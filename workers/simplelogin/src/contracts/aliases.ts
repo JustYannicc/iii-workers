@@ -20,7 +20,7 @@ import {
   Site,
   Suffix,
 } from "../shapes.ts";
-import { DeletionFailure } from "./deletions.ts";
+import { ApprovedFailure } from "./deletions.ts";
 
 const ById = Schema.Struct({ account, id: NumericId });
 const note = optional(
@@ -231,7 +231,7 @@ export const deleteAlias = defineFunction({
   approvalDescribe: describeId({ id: DELETE_ALIAS }),
   description:
     "Deletes an alias, on the person's approval of exactly this call, which names its address: mail to it bounces, and nobody else ever gets the address. One on a domain of SimpleLogin's can be restored there for 30 days, unless the person set it to delete at once, and is never made again after that. One on a domain or subdomain of their own is gone at once, whatever they set: its address can only be made anew, as another alias, once they took it off that domain's list of deleted aliases (simplelogin::domains::trash) on SimpleLogin's website.",
-  error: DeletionFailure,
+  error: ApprovedFailure,
   id: DELETE_ALIAS,
   onBehalf: "deletes_for_good",
   input: aliasDeletion.input,
@@ -322,7 +322,7 @@ export const deleteContact = defineFunction({
   approvalDescribe: describeId({ id: DELETE_CONTACT }),
   description:
     "Removes a contact from its alias, on the person's approval of exactly this call, which names them. Their reverse alias stops working for good: adding them again makes another one.",
-  error: DeletionFailure,
+  error: ApprovedFailure,
   id: DELETE_CONTACT,
   onBehalf: "deletes_for_good",
   input: contactDeletion.input,
