@@ -20,7 +20,11 @@ import type { ServiceEntry } from "./suites.ts";
 import type { McpWait } from "./waiting.ts";
 
 /** One MCP server's row as connect::mcp-accounts::list answers it. */
-export type McpRow = (typeof mcpAccountsList.output.Type)["services"][number];
+export type McpRow =
+  (typeof mcpAccountsList.output.Type)["services"][number] & {
+    /** The page could not read the list again: the row is as it was last read. */
+    readonly unread?: true;
+  };
 export type McpAccountRow = McpRow["accounts"][number];
 export type ManualAccount = NonNullable<
   (typeof mcpAccountsList.output.Type)["manual"]

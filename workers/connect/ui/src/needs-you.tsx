@@ -91,6 +91,7 @@ const suiteOf = (
 export const NeedsYou = ({
   all,
   give,
+  locked,
   problems,
   reach,
   reading,
@@ -98,6 +99,8 @@ export const NeedsYou = ({
   /** Every account of the page (listedEnds). */
   all: readonly ListedEnd[];
   give: Give;
+  /** Whether the list an account comes from is not this visit's yet. */
+  locked: (from: ListedEnd["from"]) => boolean;
   /** What the last try of each service said. */
   problems: Readonly<Record<string, string>>;
   reach: Reach;
@@ -133,8 +136,9 @@ export const NeedsYou = ({
   return (
     <>
       <EndsList
-        accounts={all.map(({ shown }) => ({
+        accounts={all.map(({ from, shown }) => ({
           ...shown,
+          locked: locked(from),
           signingIn: signingIn.has(endKey(shown)),
         }))}
         onMore={() => {

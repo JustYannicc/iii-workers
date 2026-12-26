@@ -16,6 +16,7 @@ const listed = (row: Unserved) => `${row.name} (${row.id})`;
 
 const Removal = createContext<{
   ask: (row: Unserved) => Promise<void>;
+  locked: boolean;
   waiting: boolean;
 } | null>(null);
 
@@ -41,7 +42,7 @@ export const UnservedRow = ({ row }: { row: Unserved }) => {
       </span>
       <Button
         aria-label={`Remove ${listed(row)} from the list`}
-        disabled={removal.waiting}
+        disabled={removal.locked || removal.waiting}
         onClick={() => {
           void removal.ask(row);
         }}
@@ -58,14 +59,18 @@ export const UnservedRow = ({ row }: { row: Unserved }) => {
 export const DescriptionRemoval = ({
   children,
   confirm,
+  locked = false,
 }: {
   children: ReactNode;
+  /** Whether the lists are not this visit's yet. */
+  locked?: boolean;
   confirm: ReturnType<typeof useConfirm>["confirm"];
 }) => {
   const [result, remove] = useAtom(removeDescription);
   const [name, setName] = useState<string>();
   const removal = useMemo(
     () => ({
+      locked,
       waiting: result.waiting,
       ask: async (row: Unserved) => {
         const sure = await confirm({
@@ -81,7 +86,7 @@ export const DescriptionRemoval = ({
         }
       },
     }),
-    [result.waiting, confirm, remove]
+    [locked, result.waiting, confirm, remove]
   );
   return (
     <>

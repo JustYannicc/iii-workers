@@ -224,10 +224,15 @@ const AtTheApp = ({
   ) : null;
 };
 
+const nothing = () => {
+  // No sign-in can start, so no app is chosen, added or edited for one.
+};
+
 export const Ask = ({
   about,
   apps,
   before,
+  blocked,
   flow,
   formId,
   onConnect,
@@ -239,6 +244,8 @@ export const Ask = ({
   readonly apps: readonly App[];
   /** What was asked and given before, to try again with. */
   readonly before?: Given["asked"] | undefined;
+  /** No sign-in can start now: the form keeps what was typed, and Enter does nothing. */
+  readonly blocked: boolean;
   readonly flow: Flow;
   readonly formId: string;
   readonly onConnect: (given: Given) => void;
@@ -262,6 +269,9 @@ export const Ask = ({
       id={formId}
       onSubmit={(event) => {
         event.preventDefault();
+        if (blocked) {
+          return;
+        }
         const form = new FormData(event.currentTarget);
         const why = site && whyNotSiteOf(site, flow.site ?? "");
         setWrongSite(why);
@@ -320,12 +330,15 @@ export const Ask = ({
           </>
         )}
         {signsInWithApp(service) && (
-          <AppChoice
-            apps={apps}
-            flow={flow}
-            onHappen={onHappen}
-            service={service}
-          />
+          <fieldset className="contents" disabled={blocked}>
+            <AppChoice
+              apps={apps}
+              flow={flow}
+              // Its list opens outside this form, where the fieldset turns nothing off.
+              onHappen={blocked ? nothing : onHappen}
+              service={service}
+            />
+          </fieldset>
         )}
         {asks.map((asked) =>
           asked === site ? null : (

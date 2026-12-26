@@ -3,6 +3,23 @@ import type * as Ui from "@iii-dev/console-ui";
 import { ConsolePage } from "iii-effect-ui/react";
 import type { ComponentType, ReactNode } from "react";
 
+import {
+  accountChanged,
+  clientsChanged,
+  inputChanged,
+  keeperSettingsChanged,
+  labelAccount,
+  leaveOutServices,
+  registerService,
+  removeClient,
+  removeService,
+  renameAccount,
+  setClient,
+  setDefaultAccount,
+  stepsForget,
+  stepsRename,
+  stepsWorkersChanged,
+} from "../../src/contracts.ts";
 import { AgentsPage } from "./agents-page.tsx";
 import { AccountsPage } from "./page.tsx";
 import type { OpenTab } from "./sign-in-tab.ts";
@@ -22,6 +39,35 @@ export interface WhichPage {
   readonly which: "agents" | "connections";
 }
 
+/**
+ * Heard while Connections is closed too: what another tab, an agent or a worker changed, added or
+ * took away does not come back from the last visit as it was. The functions beside the events are
+ * those that raise none.
+ */
+const CHANGED_ELSEWHERE = [
+  accountChanged,
+  clientsChanged,
+  inputChanged,
+  keeperSettingsChanged,
+  labelAccount,
+  leaveOutServices,
+  registerService,
+  removeClient,
+  removeService,
+  renameAccount,
+  setClient,
+  setDefaultAccount,
+  stepsForget,
+  stepsRename,
+  stepsWorkersChanged,
+].map(({ id }) => id);
+
+/** What the tab keeps of each page for the next visit: of the coding agents' nothing. */
+const KEEPS = {
+  agents: { remember: false },
+  connections: { outdateOn: CHANGED_ELSEWHERE },
+} as const;
+
 export const ConnectPage = ({
   host,
   ui,
@@ -32,7 +78,7 @@ export const ConnectPage = ({
     readonly host: Pick<Host, "iii" | "panels">;
     readonly ui: ConsoleUi;
   }) => (
-  <ConsolePage host={host} remember={false}>
+  <ConsolePage host={host} {...KEEPS[which]}>
     <ui.Confirmation>
       {which === "agents" ? (
         <AgentsPage ui={ui} {...props} />

@@ -37,7 +37,15 @@ export const keepSort = (sort: Sort): void => {
 export interface Places {
   readonly chosen: string;
   readonly first: ReadonlyMap<string, boolean>;
+  /** Those whose accounts were not read yet: each gets its place once they are, and no other moves. */
+  readonly unread: ReadonlySet<string>;
 }
+
+/** Whether a row waits for the accounts of an MCP server, which come from a list of their own. */
+const isUnread = (row: ServiceRow): boolean =>
+  row.mcp.some(
+    ({ manual, row: read }) => manual === undefined && read === undefined
+  );
 
 /**
  * Where each row belongs: a row keeps the place it had when the person chose this order, tab or
@@ -53,22 +61,27 @@ export const placesOf = (
   asks: (row: ServiceRow) => boolean = () => false
 ): Places => {
   const kept = before?.chosen === chosen ? before : undefined;
-  if (kept !== undefined && rows.every((row) => kept.first.has(row.name))) {
+  const placed = (row: ServiceRow): boolean =>
+    kept?.first.has(row.name) === true &&
+    (!kept.unread.has(row.name) || isUnread(row));
+  const fresh = rows.filter((row) => !placed(row));
+  if (kept !== undefined && fresh.length === 0) {
     return kept;
   }
   const now = new Set(sort === "name" ? [] : rowsUnder(rows, sort));
   return {
     chosen,
     first: new Map([
-      ...rows.map(
+      ...(kept?.first ?? []),
+      ...fresh.map(
         (row) =>
           [
             row.name,
             now.has(row) || (sort === "attention" && asks(row)),
           ] as const
       ),
-      ...(kept?.first ?? []),
     ]),
+    unread: new Set(rows.flatMap((row) => (isUnread(row) ? [row.name] : []))),
   };
 };
 

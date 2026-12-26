@@ -13,6 +13,8 @@ export interface PageKnows {
   readonly clickedHere: Action | undefined;
   /** Whether that one was refused or ran out: the next goes to a tab of its own. */
   readonly fallen: boolean;
+  /** Whether the lists are not this visit's yet: nothing that changes something can be pressed. */
+  readonly locked?: boolean;
   readonly openTab: () => Opener;
   /** Whether the lists are being read again now. */
   readonly reading?: boolean;

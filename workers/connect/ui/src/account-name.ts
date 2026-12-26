@@ -1,4 +1,4 @@
-import type { Account } from "../../src/contracts.ts";
+import type { Account } from "./suites.ts";
 
 // A provisional name from a paste, an opaque key identity, a hash or a record id.
 const MACHINE =

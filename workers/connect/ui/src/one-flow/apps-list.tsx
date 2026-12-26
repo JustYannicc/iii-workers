@@ -26,6 +26,7 @@ const detailsOf = (app: App): string =>
 
 export const AppsList = ({
   apps,
+  locked = false,
   logos,
   onAdd,
   onEdit,
@@ -33,6 +34,8 @@ export const AppsList = ({
   services,
 }: {
   readonly apps: readonly App[];
+  /** Whether the lists are not this visit's yet: no app can be added, edited or removed. */
+  readonly locked?: boolean;
   /** Each service's logo, by its id. */
   readonly logos: ReadonlyMap<string, ReactNode>;
   readonly onAdd: (service: Service) => void;
@@ -55,6 +58,7 @@ export const AppsList = ({
               <Button
                 aria-label={`Add OAuth app for ${service.name}`}
                 className="ml-auto"
+                disabled={locked}
                 onClick={() => {
                   onAdd(service);
                 }}
@@ -85,6 +89,7 @@ export const AppsList = ({
                     </div>
                     <Button
                       aria-label={`Edit ${app.name}`}
+                      disabled={locked}
                       onClick={() => {
                         onEdit(service, app);
                       }}
@@ -96,6 +101,7 @@ export const AppsList = ({
                     {app.inUse !== true && (
                       <Button
                         aria-label={`Remove ${app.name}`}
+                        disabled={locked}
                         onClick={() => {
                           onRemove(service, app);
                         }}

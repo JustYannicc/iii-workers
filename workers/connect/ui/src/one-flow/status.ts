@@ -85,7 +85,7 @@ const counted = (count: number, unit: string): string =>
 const JUST_NOW = "just now";
 
 /** How long ago a time was, as a person says it; from a week on, its day. */
-const agoOf = (at: number, now: number): string => {
+export const agoOf = (at: number, now: number): string => {
   const passed = now - at;
   if (passed < MINUTE) {
     return JUST_NOW;
