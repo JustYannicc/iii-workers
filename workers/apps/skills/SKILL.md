@@ -44,6 +44,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 - `apps::automations::save` — store a new automation, or change one by its `id` and `revision`. Fails with `NotSaved` and every problem found.
 - `apps::automations::list` — the automations, whether each is on, and why one was stopped.
 - `apps::automations::get` — one automation's definition, diagram and latest runs, with why a run failed.
+- `apps::automations::check` — which steps, saved or of a run under way, give their function an argument it does not list, or leave out one it needs. For after a worker was changed. Read the function's schema first: an argument that is not listed may still be used. Then correct the automation with `apps::automations::save`.
 - `apps::automations::switch` — switch one on or off, or take it out of the list; nothing is deleted for good.
 - `apps::automations::run` — start one now, with an `event` of your own to try it. Fails with `NotStarted` when it ran for that `event_id` before, or too often within an hour.
 - `apps::think` — a running automation's question to a model; refuses every other caller.

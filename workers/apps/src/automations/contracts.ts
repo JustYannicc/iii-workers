@@ -129,6 +129,58 @@ export const saveAutomation = defineFunction({
     }),
   }),
 });
+
+/** A step whose arguments are not the ones its function lists. */
+const Misfit = Schema.Struct({
+  automation: Id,
+  function: Schema.String,
+  missing: Schema.Array(Schema.String).annotate({
+    description: "The arguments the function needs and the step does not give.",
+  }),
+  notListed: Schema.Array(Schema.String).annotate({
+    description:
+      "The arguments the step gives and the function's schema does not list. Its schema need not say whether the function refuses one, leaves it out or uses it.",
+  }),
+  on: Schema.Boolean.annotate({
+    description: "Whether the automation starts by itself.",
+  }),
+  run: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "The run under way that has this step: it goes on with the steps it started with, whatever was corrected since. Absent for the automation as it is saved.",
+    })
+  ),
+  step: Schema.String.annotate({ description: "The step's id." }),
+});
+
+export const checkAutomations = defineFunction({
+  description:
+    "Looks through the saved automations and the runs under way for steps whose function would not take their arguments: names each argument the function does not list and each it needs and does not get. For after a worker was changed. Names only, never a value; it changes nothing.",
+  error: CallFailed,
+  id: "apps::automations::check",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    automations: Schema.Int.annotate({
+      description:
+        "How many automations were looked at: on and off, not the ones taken out.",
+    }),
+    runs: Schema.Int.annotate({
+      description: "How many runs under way were looked at.",
+    }),
+    steps: Schema.Array(Misfit),
+    unjudged: Schema.Array(
+      Schema.Struct({
+        function: Schema.String,
+        why: Schema.Literals(["not_there", "lists_none"]),
+      })
+    ).annotate({
+      description:
+        "The functions no step could be held to. not_there: it is not on this engine now. lists_none: its schema names no arguments at its top.",
+    }),
+  }),
+  readOnly: true,
+});
+
 export const describeSave = describeContract(saveAutomation);
 export const describeSwitch = describeContract(switchAutomation);
 export const describeRun = describeContract(runAutomation);

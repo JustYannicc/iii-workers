@@ -30,6 +30,8 @@ export interface FunctionFacts {
   readonly private: boolean;
   /** The argument names it takes, when its schema says them all. */
   readonly takes?: readonly string[];
+  /** The argument names its schema says, whether or not it takes others as well. */
+  readonly lists?: readonly string[];
   /** The arguments it cannot do without. */
   readonly needs: readonly string[];
   /** It says itself that it changes nothing. */
@@ -266,10 +268,25 @@ export const tellProblems = ({
   ];
 };
 
-const callProblems = (
-  step: Extract<Step, { kind: "call" }>,
-  facts: Facts
-): readonly string[] => {
+type CallStep = Extract<Step, { kind: "call" }>;
+
+/** The arguments a step does not give though its function needs them, and those that are not `listed`. */
+export const misfitOf = (
+  step: CallStep,
+  needs: readonly string[],
+  listed: readonly string[] | undefined
+) => {
+  const given = Object.keys(step.with ?? {});
+  return {
+    missing: needs.filter((name) => !given.includes(name)),
+    notListed:
+      listed === undefined
+        ? []
+        : given.filter((name) => !listed.includes(name)),
+  };
+};
+
+const callProblems = (step: CallStep, facts: Facts): readonly string[] => {
   if (step.function === THINK) {
     return [`Step ${step.id} calls ${THINK}: write it as a think step.`];
   }
@@ -297,11 +314,8 @@ const callProblems = (
       `Step ${step.id} calls ${step.function}, an event: only its own worker raises it.`,
     ];
   }
-  const given = Object.keys(step.with ?? {});
-  const missing = known.needs.filter((name) => !given.includes(name));
   const { takes } = known;
-  const extra =
-    takes === undefined ? [] : given.filter((name) => !takes.includes(name));
+  const { missing, notListed: extra } = misfitOf(step, known.needs, takes);
   return [
     ...(missing.length > 0
       ? [`Step ${step.id}: ${step.function} also needs ${missing.join(", ")}.`]
