@@ -35,7 +35,7 @@ import { hostsKey, hostsOf, pathMatches, PLAIN, plainPath } from "./rules.ts";
 import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
-import { leastContract } from "./site-shape.ts";
+import { isOrigin, leastContract } from "./site-shape.ts";
 import { spendingOf } from "./spent.ts";
 import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
@@ -201,9 +201,13 @@ const speaks = (site: typeof register.input.Type) => {
   return CONTRACTS.includes(version) && version >= leastContract(site);
 };
 
-/** What is wrong with a description's `sign_in_at`, empty when nothing: both sides are its origins. */
+/** What is wrong with a description's `sign_in_at`, empty when nothing: both sides are origins of the site. */
 const signInAtRefusal = (site: typeof register.input.Type) => {
   for (const [home, provider] of Object.entries(site.sign_in_at ?? {})) {
+    const other = [home, provider].find((origin) => !isOrigin(origin));
+    if (other !== undefined) {
+      return `sign_in_at ${other}: not written as an origin, such as https://shop.example.com: https and the host in lowercase, no path and no slash at the end`;
+    }
     if (!site.origins.includes(home) || !site.origins.includes(provider)) {
       return `sign_in_at ${home}: ${provider}: both must be among the site's origins`;
     }
