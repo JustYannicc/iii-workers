@@ -75,7 +75,7 @@ import { sweepSignedOut } from "./signed-out-tries.ts";
 import { Sessions } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 import { sweepUnconfirmed } from "./unconfirmed-functions.ts";
-import { saysKept, usableSignIn } from "./unconfirmed.ts";
+import { hasExpired, saysKept, usableSignIn } from "./unconfirmed.ts";
 
 /** The event others observe; calling it is how web-sessions announces a change. */
 export const changedLive = implement(changed, ({ site }) =>
@@ -123,6 +123,14 @@ export const listAccountsLive = implement(
       // Read whole or not at all: a list without them would say their checks are fine again.
       const missed = yield* allMissed.pipe(Effect.orDie);
       const kept = yield* allKept.pipe(Effect.orDie);
+      const nowMs = yield* Clock.currentTimeMillis;
+      /** One past its seven days waits for the hourly job to delete it, and is offered no more. */
+      const offered = (key: string) => {
+        const held = kept.get(key);
+        return held === undefined || hasExpired({ kept_at: held.since }, nowMs)
+          ? undefined
+          : held;
+      };
       const s = yield* settings.get;
       return {
         accounts: accounts
@@ -134,7 +142,7 @@ export const listAccountsLive = implement(
               ...publicState(a),
               ...shownMissed(a, missed.get(key)),
               ...shownLooks(a, described.get(a.site), missed.get(key), s),
-              ...shownKept(kept.get(key)),
+              ...shownKept(offered(key)),
             };
             const listed =
               results === undefined ? state : { ...state, sign_ins: results };

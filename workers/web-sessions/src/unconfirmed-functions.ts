@@ -22,6 +22,7 @@ import {
   dueByItself,
   hasExpired,
   stillFits,
+  usableSignIn,
 } from "./unconfirmed.ts";
 
 /**
@@ -39,6 +40,33 @@ const withoutKept = (site: Site, rec: Account) =>
       yield* needs(rec, own.why, own.fix, own.status);
     }
   });
+
+/**
+ * An account that goes back to waiting on a kept sign-in, once its newer one was ended: when the kept
+ * one went meanwhile, its own session is tried, and else it needs a new sign-in.
+ */
+export const afterGone = (site: Site, account: string) =>
+  Effect.gen(function* gone() {
+    const rec = Option.getOrUndefined(yield* findAccount(site.id, account));
+    if (rec?.why !== "not_confirmed" || activeSignIn(rec)) {
+      return;
+    }
+    if (Option.isSome(yield* usableSignIn(site, account))) {
+      return;
+    }
+    const own = yield* ownSession(site, rec);
+    if (own.works) {
+      return;
+    }
+    // They did sign in once: what is gone is that sign-in.
+    const why = own.why === "never_signed_in" ? "signed_out" : own.why;
+    yield* needs(rec, why, own.fix, own.status);
+  }).pipe(
+    saidOnce(`the account ${site.id}/${account} after a sign-in was ended`, {
+      say: "kind",
+    }),
+    Effect.asVoid
+  );
 
 /** Has the list say what is kept now, where that may be offered: read and noted in one step. */
 const noteHeld = (rec: Account, site?: Site) =>

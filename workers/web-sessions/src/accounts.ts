@@ -287,6 +287,11 @@ interface SignedIn {
   readonly kept?: string;
 }
 
+const OUTDATED = "The account changed during sign-in.";
+
+/** Whether a session was not saved since the account, or its kept sign-in, is another one by now. */
+export const isOutdated = ({ reason }: SiteUnavailable) => reason === OUTDATED;
+
 /** Checks and renewals can outlive their account. A new start takes the same lock. */
 const saveIfCurrent = (
   site: Site,
@@ -314,7 +319,7 @@ const saveIfCurrent = (
     if (Option.isNone(current) || !still) {
       return yield* new SiteUnavailable({
         site: site.id,
-        reason: "The account changed during sign-in.",
+        reason: OUTDATED,
       });
     }
     const next = yield* persist(
