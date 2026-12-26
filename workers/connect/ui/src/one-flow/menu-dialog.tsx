@@ -9,6 +9,7 @@ import { useAtomValue, usePrivateQuestion } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import type { Give } from "../actions.ts";
 import { inQuestion } from "../called.ts";
 import type { Called } from "../called.ts";
 import { lostBySwitch } from "../declared.ts";
@@ -40,7 +41,10 @@ interface Shown {
 }
 
 export interface ShownRow extends Shown {
+  readonly give: Give;
   readonly manage: Manage;
+  /** What the last try at the service said. */
+  readonly problem: string | null;
   readonly row: AccountRow;
   readonly suite: SuiteRow;
 }

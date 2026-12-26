@@ -5,6 +5,7 @@ import { PlusIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
 import { AccountLine } from "./account-line.tsx";
+import type { AheadAt } from "./ahead.ts";
 import type { Check } from "./check-now.tsx";
 import type { MenuEntry } from "./flow.ts";
 import type { Account, Service } from "./service.ts";
@@ -31,6 +32,7 @@ export const ServiceRow = ({
   now,
   onAdd,
   onFix,
+  onGive,
   onKept,
   onMenu,
   onOffer,
@@ -51,6 +53,8 @@ export const ServiceRow = ({
   readonly now: number;
   readonly onAdd: () => void;
   readonly onFix: (account: Account) => void;
+  /** Opens what a worker asked for ahead; only an account connect keeps has such. */
+  readonly onGive?: ((account: Account, at: AheadAt) => void) | undefined;
   /** Asks about the sign-in kept beside an account's own; only a website has one. */
   readonly onKept?: ((account: Account) => void) | undefined;
   readonly onMenu: (account: Account, entry: MenuEntry) => void;
@@ -81,6 +85,9 @@ export const ServiceRow = ({
         now={now}
         onFix={() => {
           onFix(account);
+        }}
+        onGive={(at) => {
+          onGive?.(account, at);
         }}
         onKept={() => {
           onKept?.(account);

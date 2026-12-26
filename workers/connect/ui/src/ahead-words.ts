@@ -1,3 +1,7 @@
+// What the page says of an input a worker asked for ahead. Whom it is for has an email in its name
+// mostly: a line is drawn covered (one-flow/covered.tsx), a question names it unless the screen is
+// shared, and what is said aloud or on a button leaves it out.
+import { isPersonal, personalParts } from "./personal.ts";
 import type { InputRow } from "./suites.ts";
 
 /** What a worker asked for ahead: whom it is for, whether it is given, and until when. */
@@ -17,6 +21,10 @@ export const whomShown = (name: string): string => {
     return name;
   }
   const at = name.lastIndexOf(" (");
+  // An address that is cut looks like none any more, and would stand there uncovered.
+  if (isPersonal(at === -1 ? name : name.slice(0, at))) {
+    return name;
+  }
   const address = at === -1 ? "" : name.slice(at);
   const room = Math.max(MOST - address.length - 1, 1);
   // Never half of a character that takes two places.
@@ -26,12 +34,54 @@ export const whomShown = (name: string): string => {
   return `${cut.trimEnd()}…${address}`;
 };
 
+const READABLE = /[\p{L}\p{N}]/u;
+/** Brackets with nothing left in them. */
+const EMPTY = /\s*[(<[]\s*[)>\]]/gu;
+
+/** Whom it is for without their email or phone number; none where the name is nothing else. */
+export const whomAloud = (name: string): string | undefined => {
+  const left = personalParts(whomShown(name))
+    .flatMap(({ text, what }) => (what === undefined ? [text] : []))
+    .join("")
+    .replaceAll(EMPTY, "")
+    .trim();
+  return READABLE.test(left) ? left : undefined;
+};
+
+const aloudFor = ({ for: whom }: AheadRow): string => {
+  const said = whom === undefined ? undefined : whomAloud(whom.name);
+  return said === undefined ? "" : ` for ${said}`;
+};
+
+/** An email in brackets at the end of a name. */
+const IN_BRACKETS = / \((?<inside>[^()]*)\)$/u;
+
+/**
+ * The name for a line that is drawn covered: "Bo Lee bo@example.com". Brackets would stand around the
+ * cover, wide apart, and on a phone the last one alone on a line.
+ */
+const whomDrawn = (name: string): string => {
+  const shown = whomShown(name);
+  const found = IN_BRACKETS.exec(shown);
+  const inside = found?.groups?.inside ?? "";
+  return found !== null && isPersonal(inside)
+    ? `${shown.slice(0, found.index)} ${inside}`
+    : shown;
+};
+
 const forWhom = ({ for: whom }: AheadRow): string =>
-  whom === undefined ? "" : ` for ${whomShown(whom.name)}`;
+  whom === undefined ? "" : ` for ${whomDrawn(whom.name)}`;
+
+const neededOf = ({ called, label }: InputRow): string =>
+  called?.needed ?? `“${label}”`;
+
+/** What is asked for, on a button: "a new password for Bo Lee". */
+export const askedAloud = (input: InputRow, ahead: AheadRow): string =>
+  `${neededOf(input)}${aloudFor(ahead)}`;
 
 /** The line under an account that works, while something is asked for ahead. */
 export const aheadLine = (input: InputRow, ahead: AheadRow): string => {
-  const needs = input.called?.needed ?? `“${input.label}”`;
+  const needs = neededOf(input);
   if (ahead.refused !== true) {
     return `iii needs ${needs}${forWhom(ahead)}.`;
   }
@@ -58,6 +108,44 @@ const timeOf = (until: string): string =>
     minute: "2-digit",
   });
 
-/** One that is given, in the list of what is saved: "New password for Bo Lee (…), saved until 15:40". */
-export const savedAhead = (input: InputRow, ahead: AheadRow): string =>
-  `${input.label}${forWhom(ahead)}, saved until ${timeOf(ahead.until)}`;
+/** One that is given, in the list of what is saved: "New password for Bo Lee …, saved until 15:40". */
+export const savedAhead = (name: string, ahead: AheadRow): string =>
+  `${name}${forWhom(ahead)}, saved until ${timeOf(ahead.until)}`;
+
+/** An input by its name, on a button or in what the page says aloud: also whose, without their email. */
+export const inputAloud = (
+  name: string,
+  { ahead }: Pick<InputRow, "ahead">
+): string => (ahead === undefined ? name : `${name}${aloudFor(ahead)}`);
+
+/**
+ * Whom it is for, in a question: with their email, since nobody should have to guess there. `live`:
+ * on a stream or a shared screen, without it.
+ */
+const inQuestionFor = ({ for: whom }: AheadRow, live: boolean): string => {
+  if (whom === undefined) {
+    return "";
+  }
+  const named = live ? whomAloud(whom.name) : whomShown(whom.name);
+  return ` for ${named ?? "somebody whose email is hidden"}`;
+};
+
+/** What the dialog that asks for one is called. */
+export const askTitle = (
+  input: InputRow,
+  ahead: AheadRow,
+  live: boolean
+): string => {
+  const whom = inQuestionFor(ahead, live);
+  return ahead.given === true
+    ? `Replace “${input.label}”${whom}`
+    : `Give ${neededOf(input)}${whom}`;
+};
+
+/** What the question before one is deleted is called. */
+export const deleteTitle = (
+  name: string,
+  { ahead }: Pick<InputRow, "ahead">,
+  live: boolean
+): string =>
+  `Delete “${name}”${ahead === undefined ? "" : inQuestionFor(ahead, live)}?`;

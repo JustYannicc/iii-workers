@@ -23,8 +23,8 @@ import type { Entrance } from "./entrance.ts";
 import { addressToCheck, appNow, asksBesidesApp, nextFlow } from "./flow.ts";
 import type { Flow, Happened, MenuEntry } from "./flow.ts";
 import { appsFrom, serviceFrom } from "./from-rows.ts";
-import { OpenOnAccount } from "./open-menu.tsx";
-import type { Needs, ShownMenu } from "./open-menu.tsx";
+import { OpenOnAccount, useNeeds } from "./open-menu.tsx";
+import type { ShownMenu } from "./open-menu.tsx";
 import {
   afterwards,
   askable,
@@ -196,7 +196,6 @@ export const SuiteFlow = ({
   const asked = useAtomValue(askedLast);
   const refreshLimits = useAtomRefresh(serviceLimits);
   const [open, setOpen] = useState<Open>();
-  const [needs, setNeeds] = useState<Needs>();
   const [shown, setShown] = useState<ShownMenu>();
   const [switching, setSwitching] = useState<Readonly<Record<string, number>>>(
     {}
@@ -205,6 +204,8 @@ export const SuiteFlow = ({
   const entrances = [main, ...otherWays] as const;
   const entranceOf = (way: string | undefined): Entrance =>
     entrances.find(({ suite }) => suite.id === way) ?? main;
+
+  const { needs, setNeeds } = useNeeds(entranceOf);
 
   // The dialog's own way in.
   const entrance = entranceOf(open?.way);
@@ -436,6 +437,14 @@ export const SuiteFlow = ({
         }}
         onCancel={cancel}
         onFix={fix}
+        onGive={(way, account, wanted) => {
+          setNeeds({
+            account,
+            asked: wanted,
+            needs: "ahead",
+            way: way.suite.id,
+          });
+        }}
         onMenu={choose}
         onOffer={(way, account) => {
           begin(way, undefined, account);

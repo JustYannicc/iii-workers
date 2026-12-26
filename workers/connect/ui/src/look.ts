@@ -17,6 +17,7 @@ import {
   waitsOnPage,
 } from "./declared.ts";
 import {
+  askedAhead,
   failsUntilFixed,
   knownWho,
   lacksInput,
@@ -387,7 +388,9 @@ export const needsAttention = (suite: SuiteRow): boolean => {
           row.needsPerson ||
           waitsOnPage(row) ||
           failsUntilFixed(row) ||
-          row.inputs.some(wantedNow)
+          row.inputs.some(wantedNow) ||
+          // The account works on, and something waits for the person all the same.
+          row.inputs.some(askedAhead)
       ))
   );
 };

@@ -4,6 +4,7 @@
 
 import { openly } from "../called.ts";
 import type { Called } from "../called.ts";
+import type { AskedFor } from "./ahead.ts";
 import type { MenuEntry } from "./flow.ts";
 import type { Status } from "./status.ts";
 
@@ -188,6 +189,8 @@ export interface Account {
   readonly checksSignIn?: true;
   /** The sign-in kept beside the one it works with, or what became of it. */
   readonly kept?: KeptSignIn;
+  /** What a worker asked the person for ahead, each a line of its own while the account works on. */
+  readonly asked?: readonly AskedFor[];
   /** Whether calls that name no account use it. */
   readonly isDefault?: true;
   /** Whether it can be checked now. */

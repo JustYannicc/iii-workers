@@ -2697,6 +2697,8 @@ export interface InputGiven {
   readonly who: string;
   readonly input: string;
   readonly label: string;
+  /** For one that is for one person: whom the page showed, by id. connect takes it for no other. */
+  readonly forId?: string;
   readonly text?: PastedOnce;
   readonly fileBase64?: PastedOnce;
 }
@@ -2704,9 +2706,19 @@ export interface InputGiven {
 /** Keeps one input of an account, or replaces it (connect::inputs::set). */
 export const giveInput = consoleRuntime.fn<InputGiven>()(
   whileConnected((given: InputGiven) => {
-    const { account, fileBase64, input, label, service, suite, text, who } =
-      given;
-    const base = { account, input, service };
+    const {
+      account,
+      fileBase64,
+      forId,
+      input,
+      label,
+      service,
+      suite,
+      text,
+      who,
+    } = given;
+    const at = { account, input, service };
+    const base = forId === undefined ? at : { ...at, for_id: forId };
     let value: typeof setInput.input.Type = base;
     if (fileBase64 !== undefined) {
       const bytes = takeOnce(fileBase64);
@@ -2777,7 +2789,7 @@ export const putAwayInputs = consoleRuntime.fn<InputsPutAway>()(
 );
 
 /** One saved input of an account, to delete. */
-export type InputAt = Omit<InputGiven, "fileBase64" | "text">;
+export type InputAt = Omit<InputGiven, "fileBase64" | "forId" | "text">;
 
 /**
  * Deletes one saved input of an account (connect::inputs::remove) and reads the lists again. Its

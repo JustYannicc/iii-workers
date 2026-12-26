@@ -6,6 +6,7 @@ import { usePrivateQuestion } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { deleteTitle, inputAloud, savedAhead } from "../ahead-words.ts";
 import { inputName, stopsWithout } from "../asked-words.ts";
 import { inQuestion } from "../called.ts";
 import { useSettledPress } from "../double-press.ts";
@@ -13,16 +14,39 @@ import { calledIn } from "../look.ts";
 import type { Manage } from "../manage.ts";
 import { useOneSend } from "../one-send.ts";
 import type { AccountRow, InputRow, SuiteRow } from "../suites.ts";
+import { isGivenAhead, whoseOf } from "./ahead.ts";
+import type { InputAhead } from "./ahead.ts";
 import { Said } from "./app-form.tsx";
+import { Covered } from "./covered.tsx";
+
+/** What one is; given for somebody, also for whom and until when. */
+const SavedName = ({
+  input,
+  name,
+}: {
+  readonly input: InputRow;
+  readonly name: string;
+}) =>
+  isGivenAhead(input) ? (
+    <Covered
+      called={whoseOf(input.ahead)}
+      text={savedAhead(name, input.ahead)}
+    />
+  ) : (
+    name
+  );
 
 export const SavedInputs = ({
   inputs,
   onDelete,
+  onReplace,
   suite,
 }: {
   readonly inputs: readonly InputRow[];
   /** Asks about one, which deletes nothing yet. */
   readonly onDelete: (input: InputRow) => void;
+  /** Opens the form for another in the place of one that was given for somebody. */
+  readonly onReplace: (input: InputAhead) => void;
   readonly suite: SuiteRow;
 }) => {
   const id = useId();
@@ -38,15 +62,30 @@ export const SavedInputs = ({
             key={`${input.service}:${input.name}`}
           >
             <div className="flex min-w-0 flex-1 flex-col wrap-anywhere">
-              <span>{inputName(suite, input)}</span>
+              <span>
+                <SavedName input={input} name={inputName(suite, input)} />
+              </span>
               {input.purpose !== undefined && (
                 <span className="text-muted-foreground text-xs text-pretty">
                   {input.purpose}
                 </span>
               )}
             </div>
+            {isGivenAhead(input) && (
+              <Button
+                aria-label={`Replace ${inputAloud(inputName(suite, input), input)}`}
+                className="shrink-0"
+                onClick={() => {
+                  onReplace(input);
+                }}
+                size="sm"
+                variant="outline"
+              >
+                Replace
+              </Button>
+            )}
             <Button
-              aria-label={`Delete ${inputName(suite, input)}`}
+              aria-label={`Delete ${inputAloud(inputName(suite, input), input)}`}
               className="shrink-0"
               onClick={() => {
                 onDelete(input);
@@ -108,7 +147,7 @@ const DeleteQuestion = ({
       logo={logo}
       onClose={onClose}
       open
-      title={`Delete “${inputName(suite, input)}”?`}
+      title={deleteTitle(inputName(suite, input), input, live)}
     >
       <p className="text-pretty">{stopsWithout(input)}</p>
       {input.purpose !== undefined && (
@@ -158,7 +197,11 @@ export const useDeleteInput = ({
     return { onDelete, question: undefined };
   }
   const input = row.saved?.find(
-    ({ name, service }) => name === asked.name && service === asked.service
+    ({ ahead, name, service }) =>
+      name === asked.name &&
+      service === asked.service &&
+      // Given for somebody else by now, it is not the one the question names.
+      ahead?.for?.id === asked.ahead?.for?.id
   );
   if (input === undefined) {
     // Gone meanwhile, such as in another window: given again, it is not asked about by itself.
