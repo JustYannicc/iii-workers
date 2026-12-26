@@ -31,6 +31,9 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in harness queue iii-directory session-manager context-manager cron state database writing ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          # The stack of this scenario ends itself 60 seconds after it is ready; the try needs longer.
+          F=harness/tests/integration/src/scenarios/streamed_text.rs
+          sed -i 's/\.scenario_timeout_ms(60_000)/.scenario_timeout_ms(600_000)/' $F && grep -n 'scenario_timeout_ms(600_000)' $F
           cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
           # A debug build of the console reads its pages from ade/web/dist, so that folder goes along.
           find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;

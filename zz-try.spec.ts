@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { registerWorker } from 'iii-browser-sdk'
 import { expect, test } from './harness-stack'
 
-test.use({ scenario: 'streamed-text', viewport: { width: 1280, height: 860 }, colorScheme: 'dark', deviceScaleFactor: 2 })
+test.use({ scenario: 'streamed-text', actionTimeout: 15_000, viewport: { width: 1280, height: 860 }, colorScheme: 'dark', deviceScaleFactor: 2 })
 test.setTimeout(600_000)
 
 const BIN = process.env.TRY_BIN as string
