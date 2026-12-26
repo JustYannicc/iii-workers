@@ -309,14 +309,15 @@ test("renaming an account never ends its token, whenever connect looks", async (
   const looks: Promise<void>[] = [];
   let looked = false;
   let lookedDuring = false;
-  const { connect, ended, github, made, run } = await world(
+  let renaming = false;
+  const { connect, ended, github, run } = await world(
     {},
     {
-      // The sign-in is under the new name already, and the account is not yet.
+      // The rename is about to write the account.
       intercept: (asked, proceed) => {
         if (
           looks.length === 0 &&
-          made.secrets.has("connect.github.renamed") &&
+          renaming &&
           writes(asked, stateSwap.id, "connect.accounts")
         ) {
           const looking = async () => {
@@ -344,12 +345,12 @@ test("renaming an account never ends its token, whenever connect looks", async (
   );
   await github.enter(SECOND, { id: 8, login: "grace" });
   assert.equal(await ended(attempt), "done");
-  for (const [account, to] of [
-    ["other", "renamed"],
-    ["renamed", "other"],
-  ] as const) {
+  renaming = true;
+  for (const to of ["renamed", "other"]) {
     // eslint-disable-next-line no-await-in-loop -- one after the other is the case
-    await run(renameAccountLive.handler({ account, service: "github", to }));
+    await run(
+      renameAccountLive.handler({ account: "other", service: "github", to })
+    );
   }
   assert.equal(looks.length, 1);
   assert.equal(lookedDuring, false);

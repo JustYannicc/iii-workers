@@ -17,7 +17,7 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { DEFAULT_INPUT_BYTES, inputChanged } from "./contracts.ts";
 import type { Service, ServiceInput } from "./contracts.ts";
-import { requestRefused, tokenStoreFailed } from "./failures.ts";
+import { requestRefused } from "./failures.ts";
 import {
   fitsEveryAccount,
   inputSecret,
@@ -475,8 +475,8 @@ const keepCaptured = Effect.fnUntraced(function* keepCaptured(
  * reader, and replaced by the marker; a `once` input carried by a request answered with success is
  * forgotten. Returns the body to pass on. A successful answer to a capturing path that is not JSON,
  * or whose field is there but not text, is refused: connect cannot keep it and never passes it back.
- * The account may have been renamed or removed while the request was out: it is found again by its
- * id, and neither happens meanwhile (changingLinks).
+ * The account may have been removed while the request was out: it is found again by its id, and is
+ * not removed meanwhile (changingLinks).
  */
 export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
   service: Service,
@@ -602,56 +602,6 @@ export const forgetInputs = (record: AccountRecord) =>
     const store = yield* TokenStore;
     for (const given of record.inputs ?? []) {
       yield* store.remove(keptUnder(record.account, given)).pipe(Effect.ignore);
-    }
-  });
-
-/**
- * Moves every input secret of an account to its new name: each is written for connect alone under
- * the new name first, and the old ones go only once every write held. When one does not, it fails
- * with the old ones untouched, and each new name is left as it was before: a copy made is deleted,
- * and what a new name held before is put back. Never in neither place.
- */
-export const moveInputs = (record: AccountRecord, to: string) =>
-  Effect.gen(function* move() {
-    const store = yield* TokenStore;
-    const moved: {
-      readonly from: string;
-      readonly next: string;
-      readonly value: Redacted.Redacted;
-      /** What the new name held before this move, put back if the move is taken back. */
-      readonly before: Option.Option<Redacted.Redacted>;
-    }[] = [];
-    const copies = Effect.gen(function* copy() {
-      for (const given of record.inputs ?? []) {
-        const from = keptUnder(record.account, given);
-        const value = yield* store.read(from);
-        if (Option.isSome(value)) {
-          const next = keptUnder(to, given);
-          const before = yield* store.read(next);
-          const written = yield* store.write(next, value.value, before);
-          if (!written) {
-            return yield* tokenStoreFailed(
-              "move an input",
-              say("inputs.written-meanwhile")
-            );
-          }
-          moved.push({ before, from, next, value: value.value });
-        }
-      }
-    });
-    // Taken back: only what this move wrote, and what the new name held before it put back.
-    const takeBack = Effect.gen(function* takeBack() {
-      for (const { before, next, value } of moved) {
-        yield* Option.match(before, {
-          onNone: () => store.remove(next),
-          onSome: (held) =>
-            store.write(next, held, Option.some(value)).pipe(Effect.asVoid),
-        }).pipe(Effect.ignore);
-      }
-    });
-    yield* copies.pipe(Effect.tapError(() => takeBack));
-    for (const { from } of moved) {
-      yield* store.remove(from).pipe(Effect.ignore);
     }
   });
 

@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
+import { asCalled, namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import { AmazonSignIns, codeLink } from "./amazon-sign-in.ts";
 import type { AmazonState } from "./amazon-sign-in.ts";
 import { followStart } from "./attempts.ts";
@@ -68,7 +68,10 @@ const stateOf = Effect.fnUntraced(function* stateOf(
   }
   return yield* backOr(
     id,
-    pages.connectedPage(state.name, yield* publicAccount(state.record))
+    pages.connectedPage(
+      state.name,
+      yield* asCalled(yield* publicAccount(state.record))
+    )
   );
 });
 

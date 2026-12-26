@@ -15,7 +15,7 @@ const PROVISIONAL = /^new-[0-9a-f]{8}$/u;
 export const isNamed = (record: Pick<Row, "account" | "named">): boolean =>
   record.named === true && !isOwnLabel(record.account);
 
-/** A step account keeps its chosen title separately. Other accounts use the chosen label. */
+/** What the person calls it: the title they gave it, else the label they chose as they made it. */
 export const titleOf = (record: Row): string | undefined =>
   record.title ?? (isNamed(record) ? record.account : undefined);
 

@@ -443,7 +443,7 @@ test("a rewritten record is read by the connect it may roll back to, and that co
   assert.equal(got.identity?.id, OPAQUE);
 });
 
-test("an Amazon account waiting for a person stays waiting when its sign-in moves in the store, as a rename moves it", async () => {
+test("an Amazon account waiting for a person stays waiting when its sign-in changes in the store, renamed or not", async () => {
   const { run, service, stand, world } = await watched();
   const exit = await run(
     Effect.gen(function* waiting() {
@@ -452,14 +452,13 @@ test("an Amazon account waiting for a person stays waiting when its sign-in move
       yield* needsSignIn(yield* storedNow, "Audible", say("said.generic"));
       yield* recover(tokenName(SERVICE, "us"), Effect.void);
       const afterRecover = yield* storedNow;
-      // A rename moves the grant, which the store announces as a change under the new name.
       yield* renameAccountLive.handler({
         account: "us",
         service: SERVICE,
         to: "renamed",
       });
-      yield* recover(tokenName(SERVICE, "renamed"), Effect.void);
-      return { afterRecover, renamed: yield* storedOf("renamed") };
+      yield* recover(tokenName(SERVICE, "us"), Effect.void);
+      return { afterRecover, renamed: yield* storedNow };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -472,7 +471,7 @@ test("an Amazon account waiting for a person stays waiting when its sign-in move
   }
   assert.deepEqual(
     world.events.map((event) => event.status),
-    ["connected", "needs_sign_in", "removed", "needs_sign_in"]
+    ["connected", "needs_sign_in"]
   );
   assertNone(stateDump(world), private_(stand), "state");
 });
@@ -863,7 +862,7 @@ test("a named Amazon account shows its label, an unnamed one Amazon account, and
         service: SERVICE,
         to: "kids",
       });
-      const movedStored = yield* storedOf("kids");
+      const titledStored = yield* storedOf("us");
       const listed = yield* listAccountsLive.handler({});
       const renamed = yield* getAccountLive.handler({
         account: "kids",
@@ -874,10 +873,10 @@ test("a named Amazon account shows its label, an unnamed one Amazon account, and
         booksStored: yield* storedOf("books"),
         last,
         listed,
-        movedStored,
+        titledStored,
         named,
         renamed,
-        renamedStored: yield* storedOf("kids"),
+        renamedStored: yield* storedOf("us"),
         unnamed,
       };
     })
@@ -889,16 +888,16 @@ test("a named Amazon account shows its label, an unnamed one Amazon account, and
   assert.equal(result.books.identity.name, "books");
   assert.equal(result.named.identity?.name, "books");
   assert.equal(result.renamed.identity?.name, "kids");
-  // The rename moved the record as it was: shown by its new name at once, and stored with it once
+  // The rename left the identity as it was: shown by its new name at once, and stored with it once
   // it is used. Amazon's name written back is gone from state after one use.
-  assert.equal(result.movedStored.identity.name, AMAZON_ACCOUNT);
+  assert.equal(result.titledStored.identity.name, AMAZON_ACCOUNT);
   assert.equal(result.renamedStored.identity.name, "kids");
   assert.equal(result.booksStored.identity.name, "books");
   assert.deepEqual(
     result.listed.accounts.map((one) => [one.account, one.identity?.name]),
     [
       ["books", "books"],
-      ["kids", "kids"],
+      ["us", "kids"],
     ]
   );
   assert.ok(!JSON.stringify(result.listed).includes(CUSTOMER_NAME));

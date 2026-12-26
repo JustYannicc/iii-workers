@@ -217,12 +217,8 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   [
-    "Replaced on page paths by a phrase of their own (keys.not-found, importer.not-saved, sign-in.not-saved, functions.inputs-not-moved).",
-    [
-      "credentials.key-missing",
-      "credentials.not-saved",
-      "inputs.written-meanwhile",
-    ],
+    "Replaced on page paths by a phrase of their own (keys.not-found, importer.not-saved, sign-in.not-saved).",
+    ["credentials.key-missing", "credentials.not-saved"],
   ],
   [
     "Said by connect::accounts::link, which the page never calls (it pastes with link-new-key).",

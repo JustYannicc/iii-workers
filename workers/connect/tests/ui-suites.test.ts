@@ -16,6 +16,7 @@ import {
 } from "../ui/src/one-flow/from-rows.ts";
 import {
   anotherAction,
+  anotherLabel,
   signInsOf,
   suitesOf,
   tidyName,
@@ -934,4 +935,16 @@ test("another account is asked for under a free name of connect's own, and the f
     }).input.account;
   assert.equal(named("work"), "main");
   assert.equal(named("main", "main-2"), "main-3");
+  // The name connect gave, until the page shows an account that has it: then the next one after.
+  const given = (...names: readonly string[]) =>
+    anotherLabel({
+      ...google,
+      accounts: names.flatMap((account) =>
+        google.accounts.slice(0, 1).map((row) => ({ ...row, account }))
+      ),
+      nextAccount: "main-2",
+    });
+  assert.equal(given("work"), "main-2");
+  assert.equal(given("work", "main-2"), "main-3");
+  assert.equal(given("main-2", "main-3"), "main-4");
 });

@@ -11,6 +11,7 @@ import { EvlogLogger } from "iii-effect";
 import {
   Announce,
   announceConnected,
+  calledOf,
   chosenDefault,
   renewalFor,
   modifyAccount,
@@ -527,7 +528,11 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       yield* (yield* Announce).send({
         account: state.account,
         at,
-        ...askingFor(`${suiteName(first)} (${state.account})`, state, reason),
+        ...askingFor(
+          `${suiteName(first)} (${calledOf(written.value.after)})`,
+          state,
+          reason
+        ),
         reason: reason.text,
         service: suite,
         sign_in_url: renewalFor(yield* publicUrl, written.value.after, members)

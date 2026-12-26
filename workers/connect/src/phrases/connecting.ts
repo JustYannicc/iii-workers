@@ -11,6 +11,8 @@ export const connectingPhrases = {
   "connecting.how-words": "{{at}}.how is words; an address goes in url",
   "connecting.url-https":
     "{{at}}.url is an https page with no user or password in it",
+  "connecting.app-per-account":
+    "connecting.app_per_account is for an OAuth app whoever runs the engine registers (auth.client of type operator)",
   "connecting.new-app-address":
     "connecting.app_from.new_app.url is the page alone; what it takes goes in query",
   "connecting.new-app-long":

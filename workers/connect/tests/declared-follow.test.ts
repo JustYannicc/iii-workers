@@ -29,6 +29,8 @@ import { keyName } from "../src/token-store.ts";
 import {
   accessOf,
   allow,
+  answer,
+  ask,
   FIXED,
   readOf,
   reviewFixture,
@@ -39,6 +41,7 @@ import {
 } from "./declared-review-world.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
+import { renamedBefore } from "./renamed-before.ts";
 
 const provider = await startProvider();
 const { onAllow, operatorApp, signInOnPage, slack } = reviewFixture(provider);
@@ -566,14 +569,299 @@ test("renaming an account keeps the Allow its copy was handed over with", async 
         });
         readsAgain(made, FIXED);
         yield* syncDeclared();
-        yield* renew(made, "office");
+        yield* renew(made, "work");
         yield* syncDeclared();
-        assert.equal(made.secrets.get(FIXED), accessOf(made, "office"));
-        assert.deepEqual(yield* status, { active: ["office"], pending: [] });
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
       }).pipe(under(team))
     )
   );
 });
+
+const rename = (account: string, to: string) =>
+  renameAccountLive.handler({ account, service: "slack", to });
+/** What the person allowed, as its copy keeps it. */
+const allowedNow = copies.list.pipe(
+  Effect.map((kept) =>
+    kept.flatMap(({ account, reviewed }) =>
+      reviewed === undefined ? [] : [{ account, id: reviewed.account_id }]
+    )
+  )
+);
+const idOf = (account: string) =>
+  findAccount("slack", account).pipe(
+    Effect.map(({ account_id: id }) => {
+      assert.ok(id !== undefined);
+      return id;
+    })
+  );
+const allowed = under(readOf(onAllow(FIXED)));
+
+test("renaming the active account keeps the person's Allow, and its copy goes on being renewed", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* renamed() {
+        yield* setup;
+        assert.equal((yield* allow("work")).status_code, 200);
+        const id = yield* idOf("work");
+        const held = made.secrets.get(FIXED);
+        assert.ok(held !== undefined);
+        yield* rename("work", "office");
+        assert.equal(made.secrets.get(FIXED), held);
+        assert.deepEqual(yield* allowedNow, [{ account: "work", id }]);
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+        assert.equal((yield* rowOf)?.review_accounts, undefined);
+        yield* renew(made, "work");
+        yield* syncDeclared();
+        assert.notEqual(made.secrets.get(FIXED), held);
+        assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+      }).pipe(allowed)
+    )
+  );
+});
+
+test("an account given an allowed one's title has none of its Allow, and the title makes neither the default", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* titleMoves() {
+        yield* setup;
+        assert.equal((yield* allow("work")).status_code, 200);
+        const id = yield* idOf("work");
+        const held = made.secrets.get(FIXED);
+        assert.ok(held !== undefined);
+        yield* rename("work", "office");
+        // Its stored name and the title it has are nobody else's to take.
+        for (const taken of ["work", "office"]) {
+          assert.ok(Exit.isFailure(yield* Effect.exit(rename("home", taken))));
+        }
+        yield* rename("work", "elsewhere");
+        yield* Effect.exit(rename("home", "office"));
+        yield* Effect.exit(choose("office"));
+        assert.notEqual((yield* ask("office")).status_code, 200);
+        yield* syncDeclared();
+        assert.equal(made.secrets.get(FIXED), held);
+        assert.deepEqual(yield* allowedNow, [{ account: "work", id }]);
+        assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+        yield* choose("home");
+        assert.equal(made.secrets.has(FIXED), false);
+        assert.deepEqual(yield* allowedNow, []);
+      }).pipe(allowed)
+    )
+  );
+});
+
+test.each(["work", "office"])(
+  "a question asked for %s allows the account it showed alone, whatever is renamed before the answer",
+  async (shownAs) => {
+    const { made, run } = world();
+    await passes(
+      run(
+        Effect.gen(function* late() {
+          yield* setup;
+          const id = yield* idOf("work");
+          yield* rename("work", "office");
+          const shown = yield* ask(shownAs);
+          yield* rename("work", "elsewhere");
+          yield* Effect.exit(rename("home", "office"));
+          yield* answer(shown.offer);
+          assert.deepEqual(
+            (yield* allowedNow).filter((each) => each.id !== id),
+            []
+          );
+          const home = accessOf(made, "home");
+          assert.ok(home !== undefined);
+          assert.notEqual(made.secrets.get(FIXED), home);
+          // Chosen meanwhile, the other account has none of the answer either.
+          yield* choose("home");
+          assert.equal(made.secrets.has(FIXED), false);
+          assert.notEqual((yield* answer(shown.offer)).status_code, 200);
+          assert.equal(made.secrets.has(FIXED), false);
+        }).pipe(allowed)
+      )
+    );
+  }
+);
+
+/** The steps are shared out, so that no one test holds a check at all of them. */
+const LANES = 4;
+
+test.each(
+  (["the rename", "the check"] as const).flatMap((older) =>
+    Array.from({ length: LANES }, (_, lane) => ({ first: lane + 1, older }))
+  )
+)(
+  "a rename and a check that meet at any step of $older keep the Allow, from step $first",
+  async ({ first, older }) => {
+    const { made, overtake, run } = overtakenWorld();
+    const steps = await passes(
+      run(
+        Effect.gen(function* everyStep() {
+          yield* setup;
+          assert.equal((yield* allow("work")).status_code, 200);
+          const id = yield* idOf("work");
+          let at = first;
+          for (;;) {
+            yield* renew(made, "work");
+            const renames = rename("work", `office-${at}`);
+            const reached = yield* older === "the rename"
+              ? overtake(at, renames, syncDeclared())
+              : overtake(at, syncDeclared(), renames);
+            if (!reached) {
+              return at;
+            }
+            assert.deepEqual(
+              yield* allowedNow,
+              [{ account: "work", id }],
+              `${at}`
+            );
+            assert.equal(
+              made.secrets.get(FIXED),
+              accessOf(made, "work"),
+              `${at}`
+            );
+            assert.deepEqual(
+              yield* status,
+              { active: ["work"], pending: [] },
+              `${at}`
+            );
+            at += LANES;
+          }
+        }).pipe(allowed)
+      )
+    );
+    assert.ok(steps > 10, `${steps} steps`);
+  }
+);
+
+const titleOf = (account: string) =>
+  findAccount("slack", account).pipe(Effect.map(({ title }) => title));
+
+test.each(
+  (["work", "home"] as const).flatMap((renamed) =>
+    (["the rename", "the switch"] as const).flatMap((older) =>
+      Array.from({ length: LANES }, (_, lane) => ({
+        first: lane + 1,
+        older,
+        renamed,
+      }))
+    )
+  )
+)(
+  "a switch and a rename of $renamed that meet at any step of $older both hold, and the Allow ends, from step $first",
+  async ({ first, older, renamed }) => {
+    const { made, overtake, run } = overtakenWorld();
+    const steps = await passes(
+      run(
+        Effect.gen(function* everyStep() {
+          yield* setup;
+          let at = first;
+          for (;;) {
+            yield* choose("work");
+            assert.equal((yield* allow("work")).status_code, 200);
+            const title = `name-${at}`;
+            const renames = rename(renamed, title);
+            const reached = yield* older === "the rename"
+              ? overtake(at, renames, choose("home"))
+              : overtake(at, choose("home"), renames);
+            if (!reached) {
+              return at;
+            }
+            assert.equal(yield* titleOf(renamed), title, `${at}`);
+            assert.deepEqual(
+              yield* status,
+              { active: [], pending: ["home"] },
+              `${at}`
+            );
+            assert.deepEqual(yield* allowedNow, [], `${at}`);
+            assert.equal(made.secrets.has(FIXED), false, `${at}`);
+            at += LANES;
+          }
+        }).pipe(allowed)
+      )
+    );
+    assert.ok(steps > 5, `${steps} steps`);
+  }
+);
+
+const keyService: Service = {
+  api: { base_url: provider.service.api.base_url },
+  auth: { in: "header", name: "x-api-key", type: "api_key" },
+  connecting: { key_from: { url: "https://example.com/keys" } },
+  id: "slack",
+  name: "Slack",
+};
+const keyed = readOf({ ...keptAs(FIXED), description: keyService });
+/** A key the person keeps in the store, linked by its reference on the page. */
+const linkKept = (account: string, name = `KEPT_${account.toUpperCase()}`) =>
+  Effect.gen(function* links() {
+    yield* bindKey(name, "slack", undefined, destinationsOf(keyService));
+    yield* linkKeyLive.handler({
+      account,
+      secret: `secret://${name}`,
+      service: "slack",
+    });
+  });
+
+test.each(
+  (["the rename", "the link"] as const).flatMap((older) =>
+    Array.from({ length: LANES }, (_, lane) => ({ first: lane + 1, older }))
+  )
+)(
+  "a key linked by reference and a rename that meet at any step of $older: the new key ends the Allow, or the link says no and changes nothing, from step $first",
+  async ({ first, older }) => {
+    const { made, overtake, run } = overtakenWorld();
+    const steps = await passes(
+      run(
+        Effect.gen(function* everyStep() {
+          yield* registerDeclared;
+          let at = first;
+          for (;;) {
+            made.secrets.set("KEPT_WORK", `old-${at}`);
+            made.secrets.set("KEPT_NEW", `new-${at}`);
+            yield* linkKept("work");
+            assert.equal((yield* allow("work")).status_code, 200);
+            assert.equal(made.secrets.get(FIXED), `old-${at}`);
+            const title = `name-${at}`;
+            const renames = rename("work", title);
+            let linked = false;
+            const links = Effect.exit(linkKept("work", "KEPT_NEW")).pipe(
+              Effect.tap((exit) =>
+                Effect.sync(() => {
+                  linked = Exit.isSuccess(exit);
+                })
+              )
+            );
+            const reached = yield* older === "the rename"
+              ? overtake(at, renames, links)
+              : overtake(at, links, renames);
+            if (!reached) {
+              return at;
+            }
+            const record = yield* findAccount("slack", "work");
+            assert.equal(record.title, title, `${at}`);
+            // Refused, it has to be pressed again: the old key and its Allow are still together.
+            assert.equal(
+              record.secret,
+              linked ? "secret://KEPT_NEW" : "secret://KEPT_WORK",
+              `${at}`
+            );
+            assert.equal((yield* allowedNow).length, linked ? 0 : 1, `${at}`);
+            assert.equal(
+              made.secrets.get(FIXED),
+              linked ? undefined : `old-${at}`,
+              `${at}`
+            );
+            at += LANES;
+          }
+        }).pipe(under(readOf({ ...onAllow(FIXED), description: keyService })))
+      )
+    );
+    assert.ok(steps > 5, `${steps} steps`);
+  }
+);
 
 test("a removed account's copy goes though a new account has its name and cannot be written yet", async () => {
   const { made, run } = world();
@@ -752,26 +1040,6 @@ test("a service turned off loses the copy it can no longer renew, and leaves the
   );
 });
 
-const keyService: Service = {
-  api: { base_url: provider.service.api.base_url },
-  auth: { in: "header", name: "x-api-key", type: "api_key" },
-  connecting: { key_from: { url: "https://example.com/keys" } },
-  id: "slack",
-  name: "Slack",
-};
-const keyed = readOf({ ...keptAs(FIXED), description: keyService });
-/** A key the person keeps in the store, linked by its reference on the page. */
-const linkKept = (account: string) =>
-  Effect.gen(function* links() {
-    const name = `KEPT_${account.toUpperCase()}`;
-    yield* bindKey(name, "slack", undefined, destinationsOf(keyService));
-    yield* linkKeyLive.handler({
-      account,
-      secret: `secret://${name}`,
-      service: "slack",
-    });
-  });
-
 test("a check overtaken by a rotated key at any step never puts the older key back", async () => {
   const { made, overtake, run } = overtakenWorld();
   const steps = await passes(
@@ -915,16 +1183,8 @@ test("the list says whose a copy is by the account, whatever it is called now", 
           yield* findAccount("slack", "work"),
           (account) => ({ ...account, status: "needs_sign_in" as const })
         );
-        yield* renameAccountLive.handler({
-          account: "work",
-          service: "slack",
-          to: "old",
-        });
-        yield* renameAccountLive.handler({
-          account: "home",
-          service: "slack",
-          to: "work",
-        });
+        yield* renamedBefore("slack", "work", "old");
+        yield* renamedBefore("slack", "home", "work");
         assert.equal((yield* rowOf)?.kept_for, "old");
         yield* choose("work");
         assert.equal((yield* rowOf)?.kept_for, "work");

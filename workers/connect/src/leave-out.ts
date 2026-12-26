@@ -5,8 +5,8 @@ import { Effect } from "effect";
 import { EvlogLogger, implement, raise } from "iii-effect";
 
 import {
+  accountAt,
   accountsOfApp,
-  findAccount,
   onOf,
   publicAccount,
   sameAccount,
@@ -121,7 +121,7 @@ const leavingOut = Effect.fnUntraced(function* leavingOut(
   }
   return {
     // Read before a rename that waits can have its turn.
-    kept: yield* findAccount(suite, record.account),
+    kept: yield* accountAt(suite, record.account),
     leftOut,
     suite,
     turnedOff,

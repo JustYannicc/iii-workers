@@ -106,8 +106,10 @@ test.each([stateSwap.id, stateGet.id])(
 test.each([SERVICE, member])(
   "an ordinary account removed during get keeps the mixed suite's missing-account response via %s",
   async (service) => {
+    let isThere = true;
     const { run, world } = await mixed((asked, proceed) => {
-      if (asked.functionId === stateGet.id && atOld(asked.payload)) {
+      if (isThere && asked.functionId === stateGet.id && atOld(asked.payload)) {
+        isThere = false;
         world.changeAccount(SERVICE, "old", (): undefined => undefined);
       }
       return proceed;

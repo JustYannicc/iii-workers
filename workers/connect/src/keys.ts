@@ -5,15 +5,16 @@ import { EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
+  accountAt,
   accountFor,
   accountsOf,
   announceConnected,
   createAccount,
-  findAccount,
   membersOf,
-  keepingInputs,
+  keepingGiven,
   modifyAccount,
   namedBy,
+  namesTaken,
   now,
   onOf,
   boundOf,
@@ -386,14 +387,12 @@ const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
 const askedName = (
   suite: string,
   account: string | undefined,
-  byIdentity: boolean,
-  others: readonly AccountRecord[]
+  byIdentity: boolean
 ) =>
   byIdentity
-    ? Effect.succeed(
-        labelFrom(
-          `new-${crypto.randomUUID().slice(0, 8)}`,
-          others.map((record) => record.account)
+    ? namesTaken(suite).pipe(
+        Effect.map((taken) =>
+          labelFrom(`new-${crypto.randomUUID().slice(0, 8)}`, taken)
         )
       )
     : accountFor(suite, account);
@@ -408,9 +407,8 @@ const namedFor = (
   secret: string,
   service: Service,
   turnsOn: number,
-  others: readonly AccountRecord[]
+  taken: readonly string[]
 ) => {
-  const taken = others.map((record) => record.account);
   if (identity.id !== unnamedId(secret) && identity.id !== secret) {
     return labelFrom(identity.name, taken);
   }
@@ -478,7 +476,7 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
           secret,
           given,
           Object.keys(onOf(trial)).length,
-          current
+          yield* namesTaken(suite)
         )
       : trial.account;
     yield* refuseConflict(
@@ -506,7 +504,7 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
         : Option.isSome(
             yield* modifyAccount(stored, (latest) =>
               JSON.stringify(latest) === JSON.stringify(existing)
-                ? Option.some(keepingInputs(record, latest))
+                ? Option.some(keepingGiven(record, latest))
                 : Option.none()
             )
           );
@@ -561,7 +559,7 @@ export const link = (
     const others = yield* accountsOf(suite);
     const byIdentity =
       options.nameByIdentity === true && input.account === undefined;
-    const asked = yield* askedName(suite, input.account, byIdentity, others);
+    const asked = yield* askedName(suite, input.account, byIdentity);
     log.set({ connect: { account: asked, service: given.id } });
     const existing = others.find((record) => record.account === asked);
     // Replace key never makes the account again under its old name: gone meanwhile, refused.
@@ -707,7 +705,7 @@ const declaredLinkRefused = Effect.fnUntraced(function* declaredLinkRefused(
 export const endOf = (id: string, account: string) =>
   Effect.gen(function* asked() {
     const service = yield* findForStart(id);
-    const record = yield* findAccount(suiteOf(service), account);
+    const record = yield* accountAt(suiteOf(service), account);
     yield* noteKeyEnd(atSite(service, record.site), record);
   }).pipe(
     // Swallowed on purpose: the key is linked, whatever became of the account or service since.
@@ -936,9 +934,17 @@ const givenOnce = Effect.fnUntraced(function* givenOnce(
   return { given_at: given.at.value, service: service.id };
 });
 
-export const linkNewKeyLive = implement(linkNewKey, (input) =>
+export const linkNewKeyLive = implement(linkNewKey, (given) =>
   Effect.gen(function* linkNewKeyHandler() {
-    const service = yield* findForStart(input.service);
+    const service = yield* findForStart(given.service);
+    // The account whose key it replaces, by its stored name from here on.
+    const input =
+      given.account === undefined
+        ? given
+        : {
+            ...given,
+            account: yield* accountFor(suiteOf(service), given.account),
+          };
     const declared = yield* acceptedFor(service.id);
     // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
     const consent = input.replace;
@@ -991,7 +997,7 @@ export const linkNewKeyLive = implement(linkNewKey, (input) =>
       return account;
     }
     // The account's key is kept as for any key; then its copy where the declaration says.
-    const put = yield* findAccount(suiteOf(service), account.account).pipe(
+    const put = yield* accountAt(suiteOf(service), account.account).pipe(
       Effect.flatMap((record) =>
         consented(service, record.account, consent).pipe(
           Effect.flatMap((replace) => copyPasted(service, record, replace))

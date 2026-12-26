@@ -1,11 +1,14 @@
 // A website keeps the app's id, never a copy of its name or sign-in. A website's name
-// stays the one its keeper uses, even when the app account is renamed.
+// is the one its keeper uses, whatever title either account has.
 import { Effect, Option, Semaphore } from "effect";
 
 import {
   accountsOf,
   findAccount,
   suiteOfAccounts,
+  isTitle,
+  namedAccount,
+  namesTaken,
   onOf,
   services,
   suiteOf,
@@ -17,7 +20,7 @@ import { say, suiteNameOf } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 
 // One Connect handles these routes. Keep the check and creation of a link together
-// with respect to a concurrent removal or rename of either account.
+// with respect to a concurrent removal of either account.
 const locks = new Map<string, Semaphore.Semaphore>();
 const lockOf = (suite: string) => {
   const lock = locks.get(suite) ?? Semaphore.makeUnsafe(1);
@@ -79,6 +82,25 @@ const appOf = Effect.fnUntraced(function* appOf(web: Service) {
   return app.value;
 });
 
+/**
+ * The stored name of the app account a name leads to; one that leads nowhere is left as it is. None
+ * when no app account was named.
+ */
+export const appNamed = Effect.fnUntraced(function* appNamed(
+  web: Service,
+  name: string | undefined
+) {
+  if (name === undefined) {
+    return;
+  }
+  const app = yield* appOf(web);
+  if (app === undefined) {
+    return name;
+  }
+  const found = yield* namedAccount(suiteOf(app), name);
+  return Option.isSome(found) ? found.value.account : name;
+});
+
 const linked = (web: AccountRecord, service: string, app: AccountRecord) =>
   web.web_app?.service === service && web.web_app.account_id === app.account_id;
 
@@ -106,8 +128,8 @@ export const appChoices = Effect.fnUntraced(function* appChoices(web: Service) {
   return { apps };
 });
 
-// An app rename leaves the keeper's name occupied. A new app under the old
-// name gets a distinct website. Never redirect an explicitly named reconnect.
+// A new app under a name an earlier app's website has gets a distinct website. Never redirect an
+// explicitly named reconnect.
 export const websiteName = Effect.fnUntraced(function* websiteName(
   web: Service,
   chosen: string
@@ -129,17 +151,11 @@ export const websiteName = Effect.fnUntraced(function* websiteName(
   }
   const taken = websites.find((row) => row.account === chosen);
   // The person calls another website account that: a new one gets a name of its own.
-  const titled = websites.some(
-    (row) => row.account !== chosen && row.title === chosen
-  );
+  const titled = taken === undefined && (yield* isTitle(suiteOf(web), chosen));
   if (taken?.web_app === undefined && !titled) {
     return chosen;
   }
-  const names = new Set(
-    websites.flatMap(({ account, title }) =>
-      title === undefined ? [account] : [account, title]
-    )
-  );
+  const names = new Set(yield* namesTaken(suiteOf(web)));
   for (let index = 2; index <= names.size + 1; index += 1) {
     const suffix = `-${index}`;
     const free = chosen.slice(0, 32 - suffix.length) + suffix;

@@ -312,12 +312,18 @@ test("an account renamed while its key is replaced holds a key that is there", a
     )
   );
   const [record, ...others] = await run(accountsOf("notes"));
-  assert.equal(record?.account, "work");
+  assert.deepEqual([record?.account, record?.title], [account, "work"]);
   assert.deepEqual(others, []);
   assert.deepEqual(
     [...made.secrets.keys()].map((name) => `secret://${name}`),
     [record?.secret]
   );
+  // Removed by the name it was given, it takes its key along.
+  const gone = await run(
+    removeAccountLive.handler({ account: "work", service: "notes" })
+  );
+  assert.deepEqual([gone.account, gone.key], [account, "deleted"]);
+  assert.deepEqual([...made.secrets.keys()], []);
 });
 
 test("a check in the middle of a removal waits, so a key that is to go keeps its mark", async () => {

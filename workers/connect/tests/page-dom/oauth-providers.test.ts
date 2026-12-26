@@ -545,6 +545,57 @@ test("a save that fails closes the tab it opened, and starts nothing", async () 
   assert.equal(button(dialog(), "Save and sign in").disabled, false);
 });
 
+test("where an app holds one account, another one gets the form of an app of its own", async () => {
+  const { service } = miro;
+  const { container, host, run } = await draw({
+    ...service,
+    connecting: { ...service.connecting, app_per_account: true },
+  });
+  await setUp(container, service);
+  await click(dialog(), "Cancel");
+  // Nobody uses the first app yet, so it is picked.
+  await click(container, addAccount(service));
+  assert.equal(field("OAuth app").textContent, "Miro app");
+  await click(dialog(), "Cancel");
+  const stored = await run(
+    Effect.gen(function* connected() {
+      const [app] = (yield* listClientsLive.handler({})).clients;
+      assert.ok(app?.client_ref !== undefined && app.client_id !== undefined);
+      yield* saveAccount({
+        account: "main",
+        client_id: app.client_id,
+        client_ref: app.client_ref,
+        connected_at: "2026-03-01T09:00:00Z",
+        identity: { id: "a", name: "Ada" },
+        on: { miro: service.api.base_url },
+        scopes: [],
+        service: "miro",
+        status: "connected",
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(stored), String(stored));
+  await act(async () => {
+    await host.fire("connect::accounts::on-changed");
+  });
+  await vi.waitFor(async () => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+    assert.match(container.textContent, /Ada/u);
+  });
+  await click(container, addAccount(service));
+  await checkRegistration();
+  assert.match(dialog().textContent, /Each Miro account needs an OAuth app/u);
+  await fillApp(service, "second-id");
+  assert.equal(field("OAuth app").textContent, "Miro app 2");
+  // Nothing asks what to call the account.
+  assert.deepEqual(
+    [...dialog().querySelectorAll("label")].map((item) => item.textContent),
+    ["OAuth app"]
+  );
+});
+
 /** Miro after its sign-in moved: an account, and an app that belongs to the address before. */
 const moved = async () => {
   const page = await draw(miro.service);

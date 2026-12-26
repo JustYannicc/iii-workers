@@ -11,7 +11,7 @@ import type { ReactElement, ReactNode } from "react";
 
 import { lostBySwitch } from "../declared.ts";
 import { AccountLimits } from "../limits.tsx";
-import { nameOnRow, removalWords } from "../look.ts";
+import { nameOnRow, removalWords, renameWords } from "../look.ts";
 import { whyNotRename } from "../manage.ts";
 import type { Manage } from "../manage.ts";
 import { goesWith, nothingElse } from "../removal.ts";
@@ -343,11 +343,7 @@ export const MenuDialog = ({
         },
         says: removalWords(suite),
       }}
-      renames={
-        suite.takes === "web"
-          ? `Only the name shown here changes. Approvals go on calling it ${row.account}.`
-          : "Anything set to use this account by its name has to use the new one."
-      }
+      renames={renameWords(suite, row)}
       unnamed={!row.named && row.title === undefined}
       uses={<UsesDialog {...shown} app={app} onTurnOn={onTurnOn} />}
     />

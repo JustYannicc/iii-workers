@@ -31,9 +31,9 @@ import {
 import { EvlogLogger } from "iii-effect";
 
 import {
+  accountAt,
   accountsOf,
   announceConnected,
-  findAccount,
   modifyAccount,
   onOf,
   sameKey,
@@ -162,7 +162,7 @@ const renewable = Effect.fnUntraced(function* renewable(
   service: Service,
   found: AccountRecord
 ) {
-  const record = yield* findAccount(suiteOf(service), found.account);
+  const record = yield* accountAt(suiteOf(service), found.account);
   const name = keyName(record.secret);
   return name !== undefined &&
     record.status === "connected" &&
@@ -359,7 +359,7 @@ const settle = Effect.fnUntraced(function* settle(
   /** It was asked for just now: the service may still be at it, and the store was tried already. */
   justAsked: boolean
 ) {
-  const record = yield* findAccount(suiteOf(given), found.account);
+  const record = yield* accountAt(suiteOf(given), found.account);
   const { key_renewal: note } = record;
   const name = keyName(record.secret);
   if (note === undefined || note.settled === true || name === undefined) {

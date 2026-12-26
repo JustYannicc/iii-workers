@@ -191,7 +191,8 @@ test("the account is found by its id, whatever it is called now", async () => {
     "status",
   ]);
   assert.equal(second.status, 200);
-  assert.equal(read.account, "moved");
+  assert.equal(read.account, "other");
+  assert.equal(read.display_name, "moved");
   assert.equal(read.account_id, ids.other);
 });
 

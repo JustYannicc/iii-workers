@@ -211,7 +211,10 @@ test("an account nobody named is renamed from an empty field, with who it is as 
   await choose(container, "ada@example.com", "Rename");
   const [name] = fields();
   assert.deepEqual([name?.value, name?.placeholder], ["", "ada@example.com"]);
-  assert.match(dialog().textContent, /by its name has to use the new one/u);
+  assert.match(
+    dialog().textContent,
+    /keeps working, under its fixed name main\./u
+  );
 });
 
 /** A forge each company runs at an address of its own, whose page for a new key is there too. */

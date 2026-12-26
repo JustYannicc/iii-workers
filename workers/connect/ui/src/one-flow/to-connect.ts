@@ -17,7 +17,7 @@ import type {
 } from "../suites.ts";
 import type { Waiting } from "../waiting.ts";
 import { ownAppName } from "./app-name.ts";
-import { nextFlow } from "./flow.ts";
+import { appsForNew, nextFlow } from "./flow.ts";
 import type { Flow, Happened } from "./flow.ts";
 import { accountsFrom } from "./from-rows.ts";
 import { AUTOMATIC, ITS_OWN } from "./service.ts";
@@ -432,11 +432,13 @@ export const flowNow = ({
   }
   if (saving === undefined) {
     // An app given in another tab meanwhile: this form is not needed any more.
-    const given =
+    const free =
       open.noApp === true && flow.step.at === "app"
-        ? (apps.find(({ isDefault }) => isDefault === true) ??
-          apps.find(({ outdated }) => outdated !== true))
-        : undefined;
+        ? appsForNew(suite, apps)
+        : [];
+    const given =
+      free.find(({ isDefault }) => isDefault === true) ??
+      free.find(({ outdated }) => outdated !== true);
     return {
       flow: given === undefined ? flow : withApp(flow, given),
       savingApp: false,

@@ -17,7 +17,7 @@ import {
 } from "./contracts.ts";
 import { titleOf } from "./display-name.ts";
 import { stepEnds } from "./ends.ts";
-import { moveTold } from "./notices.ts";
+import { forgetTold } from "./notices.ts";
 import { fromSaying, say } from "./said.ts";
 import { SharedAnswers } from "./shared-answers.ts";
 import {
@@ -340,7 +340,7 @@ export const stepsForgetLive = implement(stepsForget, (input) =>
     if (Option.isSome(removed)) {
       yield* announce(service, input.account, "removed", "steps.removed");
     }
-    yield* moveTold(service.id, input.account);
+    yield* forgetTold(service.id, input.account);
     log.set({ connect: { was_kept: Option.isSome(removed) } });
     return { removed: true };
   })

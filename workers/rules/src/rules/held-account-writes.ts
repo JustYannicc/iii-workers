@@ -69,6 +69,17 @@ export const heldAccountWrites = defineRule({
       settings: HOME,
     },
     {
+      call: {
+        account: "main",
+        effect: "write",
+        function: "mail::send",
+        kind: "agent",
+      },
+      expect: "hold",
+      says: "An account that calls know as main and Connections shows as home is held under either name, because both are listed.",
+      settings: { heldAccounts: ["main", "home"], openAccounts: ["work"] },
+    },
+    {
       call: { effect: "write", function: "mail::send", kind: "worker" },
       expect: "hold",
       says: "A send that leaves the account out goes from the service's default account, which may be a held one, so while any account is held it waits for a person too.",
@@ -112,11 +123,11 @@ export const heldAccountWrites = defineRule({
   params: {
     heldAccounts: accounts(
       "Accounts to hold",
-      "Hold sends, changes and deletes in accounts with exactly these names, as the app spells them, and any write that names no account while this list is not empty."
+      "Hold sends, changes and deletes in accounts called by exactly these names, so list both an account's fixed name and the one Connections shows, and any write that names no account while this list is not empty."
     ),
     openAccounts: accounts(
       "Accounts open for reading",
-      "Let reads of accounts with exactly these names run unasked unless another rule stops them, which matters only where reads are not already let through."
+      "Let reads of accounts called by exactly these names run unasked unless another rule stops them, which matters only where reads are not already let through."
     ),
   },
   title: "Held accounts",

@@ -4,34 +4,37 @@ import { Effect, Option, Struct } from "effect";
 import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
 
 import {
+  accountAt,
   accountFor,
   keyWorked,
+  accountIdOf,
   accountsOf,
   Announce,
-  defaultOf,
+  calledOf,
+  callNames,
   deleteAccount,
   findAccount,
   findService,
   findSuite,
-  forgetAccount,
-  linkOf,
+  giveTitle,
+  leaveTitle,
   missingAccount,
   modifyAccount,
   now,
   publicAccount,
   publicUrl,
+  readStoredAccount,
   sameAccount,
-  saveAccount,
   serviceFor,
   services,
   setDefault,
   signInUrl,
-  storedAccount,
   someoneElses,
   suiteName,
   suiteOf,
   updateAccount,
   suiteOfAccounts,
+  whileNaming,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import { AmazonSignIns } from "./amazon-sign-in.ts";
@@ -78,22 +81,21 @@ import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
 import {
   fromSaid,
-  notRenamed,
   requestRefused,
   signInFailed,
   unavailable,
 } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
-import { checkSoon } from "./first-checks.ts";
 import { GitHubTokens } from "./github-tokens.ts";
-import { forgetInputs, moveInputs } from "./inputs.ts";
+import { forgetInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
 import { renewKeys, settleRenewals } from "./key-renewal.ts";
 import { tellLowLimits } from "./limit-notices.ts";
 import { beginObservation, observeAnswer } from "./limits.ts";
 import { whyNotMedia } from "./media.ts";
-import { moveTold, tellPerson } from "./notices.ts";
+import { forgetTold, tellPerson } from "./notices.ts";
 import { Operator } from "./operator.ts";
+import { isOwnLabel } from "./own-label.ts";
 import { ownerOnlyWhenReadByOwner } from "./owner-only.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { shownTemplate } from "./path-template.ts";
@@ -101,7 +103,7 @@ import { ownPlace } from "./place.ts";
 import { heedsUse } from "./proof.ts";
 import { sweepRefusals } from "./refused-registrations.ts";
 import { doneFirst } from "./removal-first.ts";
-import { fromSaying, nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
+import { nameOf, say, sayingOf } from "./said.ts";
 import { wrongDoor } from "./secret-answers.ts";
 import { serviceForRequest, whyNotSent } from "./service-for-request.ts";
 import { Roles, sendSigned } from "./signed.ts";
@@ -110,7 +112,6 @@ import { findForStart } from "./start-service.ts";
 import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
-import { webSites } from "./web-accounts.ts";
 import { changingAccount, requireUnlinked } from "./web-links.ts";
 import { openSignIns } from "./web-open.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
@@ -273,7 +274,7 @@ export const checkAccountLive = implement(checkAccount, (input) =>
       );
       log.set({ connect: { result } });
     }
-    return yield* publicAccount(yield* findAccount(suite, record.account));
+    return yield* publicAccount(yield* accountAt(suite, record.account));
   })
 );
 
@@ -340,7 +341,7 @@ export const labelAccountLive = implement(labelAccount, (input) =>
     yield* updateAccount(record, (current) => ({ ...current, labels }));
     const log = yield* EvlogLogger;
     log.set({ connect: { labels } });
-    return yield* publicAccount(yield* findAccount(suite, record.account));
+    return yield* publicAccount(yield* accountAt(suite, record.account));
   })
 );
 
@@ -371,12 +372,12 @@ export const takeBackHandedOn = Effect.gen(function* takeBackHandedOn() {
 export const announceRemoved = Effect.fnUntraced(function* announceRemoved(
   name: string,
   suite: string,
-  account: string
+  record: AccountRecord
 ) {
   yield* (yield* Announce).send({
-    account,
+    account: record.account,
     at: yield* now,
-    message: `${name} (${account}) was removed.`,
+    message: `${name} (${calledOf(record)}) was removed.`,
     service: suite,
     status: "removed",
   });
@@ -450,7 +451,7 @@ export const removeHeld = (
     );
     // The person's inputs go with the account, and what they were told of it.
     yield* forgetInputs(record);
-    yield* moveTold(suite, record.account);
+    yield* forgetTold(suite, record.account);
     const ended =
       record.secret === undefined
         ? undefined
@@ -463,7 +464,7 @@ export const removeHeld = (
     yield* tokens.soon;
     // web-sessions forgets the session connect deleted.
     yield* forgetAtWebSessions(sites, record.account);
-    yield* announceRemoved(name, suite, record.account);
+    yield* announceRemoved(name, suite, record);
     const gone = { account: record.account, service: suite };
     return ended === undefined ? gone : { ...gone, key: ended };
   });
@@ -495,111 +496,75 @@ export const removeAccountLive = implement(removeAccount, (input) =>
   })
 );
 
+/**
+ * Only what is shown changes: the sign-in, the inputs, the copies other workers read and a person's
+ * Allow are kept under the stored name, which stays. No event is raised, since the account is the
+ * same one in the same state; an open Connections page reads again because this function ran.
+ */
 export const renameAccountLive = implement(renameAccount, (input) =>
   Effect.gen(function* renameAccountHandler() {
     const log = yield* EvlogLogger;
-    const {
-      name,
-      record: found,
-      service,
-      suite,
-    } = yield* resolveAccount(input);
-    log.set({ connect: { to: input.to } });
-    if (input.to === (found.title ?? found.account)) {
-      return { account: found.account, service: suite };
+    const { record, service, suite } = yield* resolveAccount(input);
+    const { to } = input;
+    log.set({ connect: { to } });
+    if (isBeingRemoved(record)) {
+      return yield* unavailable(suite, say("functions.being-removed"));
     }
-    if (isBeingRemoved(found)) {
-      return yield* notRenamed(say("functions.being-removed"));
-    }
-    const members = (yield* services.list).filter(
-      (member) => suiteOf(member) === suite
-    );
-    const web = webSites(members).length > 0;
-    const moving = Effect.gen(function* moving() {
-      // Read when it is this one's turn: a sign-in that finished meanwhile is moved with it.
-      const record = yield* findAccount(suite, found.account, service.id);
-      const taken = yield* storedAccount({ account: input.to, service: suite });
-      if (
-        (Option.isSome(taken) && input.to !== record.account) ||
+    const own = to === record.account;
+    const change = Effect.gen(function* changing() {
+      const rows = yield* accountsIncludingSteps(suite);
+      // What the page compares. The new name is a label, lowercase and without spaces, as every
+      // stored name and title is, so no case or space tells two of them apart.
+      const shown = rows.some(
+        (row) =>
+          row.account !== record.account &&
+          (row.account === to || row.display_name === to)
+      );
+      // Connect gives names such as main-2 to new accounts by itself.
+      if (!own && isOwnLabel(to)) {
+        return yield* new NameTaken({ account: to, own: true, service: suite });
+      }
+      // A record that does not read is in no list, and its name is still its account's.
+      const held = yield* readStoredAccount(suite, to);
+      const taken =
+        shown ||
+        held._tag !== "absent" ||
+        // In the suites of one app a name is one person's.
         (sharesApp(suite) &&
-          (yield* someoneElses(suite, record.identity.id, input.to)))
-      ) {
-        return yield* new NameTaken({ account: input.to, service: suite });
+          (yield* someoneElses(suite, record.identity.id, to)));
+      if (!own && taken) {
+        return yield* new NameTaken({ account: to, service: suite });
       }
-      if (web) {
-        // web-sessions keeps the session under the account's own name, so only its title changes.
-        const titled = (yield* accountsOf(suite)).some(
-          (other) =>
-            other.account !== record.account && other.title === input.to
-        );
-        if (titled) {
-          return yield* new NameTaken({ account: input.to, service: suite });
+      const account_id = yield* accountIdOf(record);
+      const known = { ...record, account_id };
+      if (record.title !== undefined) {
+        yield* leaveTitle(suite, record.title);
+      }
+      if (!own) {
+        yield* giveTitle(known, to);
+      }
+      return yield* modifyAccount(record, (stored) => {
+        if (!sameAccount(stored, known)) {
+          return Option.none();
         }
-        yield* modifyAccount(record, (stored) =>
-          Option.some(
-            input.to === record.account
-              ? Struct.omit(stored, ["title"])
-              : { ...stored, title: input.to }
-          )
+        return Option.some(
+          own
+            ? { ...Struct.omit(stored, ["title"]), named: true as const }
+            : { ...stored, title: to }
         );
-        return;
-      }
-      const wasDefault = Option.contains(
-        yield* defaultOf(suite),
-        record.account
-      );
-      // The sign-in moves first: if that fails, the account is still whole under its old name.
-      // The person's inputs move first: if that fails, nothing else has changed yet.
-      yield* moveInputs(record, input.to).pipe(
-        Effect.mapError(() =>
-          notRenamed(
-            say("functions.inputs-not-moved", { suite: suiteNameOf(service) })
-          )
-        )
-      );
-      yield* (yield* Credentials).move(suite, record.account, input.to);
-      // The person gave this name: the page shows it from now on.
-      yield* saveAccount({ ...record, account: input.to, named: true });
-      if (wasDefault) {
-        yield* setDefault(suite, input.to);
-      }
-      yield* forgetAccount(record);
-      yield* moveTold(suite, record.account, input.to);
-      return { record, wasDefault };
+      });
     });
-    // A sign-in may be saving this account now, or another account of the app getting this name.
-    const moved = yield* moving.pipe(oneInApp(suite));
-    if (moved === undefined) {
-      return { account: found.account, service: suite };
+    // A sign-in may be saving another account of the app under this name now.
+    const renamed = yield* change.pipe(whileNaming(suite), oneInApp(suite));
+    if (Option.isNone(renamed)) {
+      return yield* missingAccount(
+        suite,
+        record.account,
+        service.id,
+        yield* callNames(suite, yield* accountsOf(suite))
+      );
     }
-    const { record, wasDefault } = moved;
-    // A first check that waited, or was on its way, was for the name it had.
-    yield* checkSoon({ account: input.to, service: suite });
-    yield* reconcileReviews(suite, wasDefault);
-    // Another account may have the old name by now: that one was not removed.
-    if (Option.isNone(yield* storedAccount(record))) {
-      yield* announceRemoved(name, suite, record.account);
-    }
-    yield* (yield* Announce).send({
-      account: input.to,
-      at: yield* now,
-      message:
-        record.status === "connected"
-          ? `${name} (${input.to}) is connected.`
-          : `${name} (${input.to}) needs you to sign in again. ${record.reason === undefined ? "" : fromSaying(record.reason).text}`.trim(),
-      service: suite,
-      // Signing the renamed account in again renews what it has on, whichever service named it.
-      sign_in_url: yield* linkOf({
-        ...record,
-        account: input.to,
-      }),
-      status: record.status,
-      // The stored phrase, said again from connect's table; the record moved with it as it was.
-      ...(record.reason === undefined
-        ? {}
-        : { reason: fromSaying(record.reason).text }),
-    });
-    return { account: input.to, service: suite };
+    return { account: record.account, service: suite };
   }).pipe(changingAccount(input.service))
 );
 

@@ -48,6 +48,7 @@ import {
 import { pendingBeforeRead } from "../src/web-waits.ts";
 import { expectWaiting, expectEnded } from "./attempt-checks.ts";
 import { makeWorld, open, POSTED } from "./harness.ts";
+import { renamedBefore } from "./renamed-before.ts";
 
 const first = "https://shop.example.com";
 const other = "https://shop.example.org";
@@ -332,7 +333,7 @@ test("a website belongs to the chosen app id through Continue, reconnect, rename
           .web_accounts,
         undefined
       );
-      yield* renameAccountLive.handler({ ...work, to: "office" });
+      yield* renamedBefore(app, "work", "office");
       yield* saveApp("work");
       const after = yield* getAccountLive.handler(renamed);
       assert.equal(after.account_id, before.account_id);
@@ -489,7 +490,7 @@ test("a reused app name gets a free website without taking the original link", a
   await exercise(({ starts }) =>
     Effect.gen(function* reuse() {
       yield* webSignInLive.handler(chosen);
-      yield* renameAccountLive.handler({ ...work, to: "office" });
+      yield* renamedBefore(app, "work", "office");
       yield* saveApp("work");
       const next = yield* webSignInLive.handler(chosen);
       assert.equal(next.account, "work-2");
@@ -612,7 +613,7 @@ test("a website link cannot pair by name and can reopen an existing pairing afte
       assert.ok(Option.isNone(yield* storedAccount(web)));
       assert.deepEqual(starts, []);
       yield* webSignInLive.handler(chosen);
-      yield* renameAccountLive.handler({ ...work, to: "office" });
+      yield* renamedBefore(app, "work", "office");
       yield* saveApp("work");
       const reopened = yield* press();
       assert.equal(reopened.status_code, 200);

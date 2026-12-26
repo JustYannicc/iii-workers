@@ -8,6 +8,7 @@ import {
   accountsOf,
   appMembers,
   membersOfApp,
+  takenNames,
   publicUrl,
   services,
   signsInAt,
@@ -114,7 +115,9 @@ const suiteRows = (
   redirect: Effect.Success<typeof redirects>,
   records: readonly AccountRecord[],
   view: Clients,
-  place: Place
+  place: Place,
+  /** The names a new account cannot have, by suite. */
+  taken: ReadonlyMap<string, readonly string[]>
 ) => {
   const [first] = members;
   const registers =
@@ -134,7 +137,7 @@ const suiteRows = (
         : clientServes(client, at);
     const firstSignIn =
       usable && records.length === 0
-        ? firstSignIns(members, client, redirect.redirect_uri)
+        ? firstSignIns(members, client, taken, redirect.redirect_uri)
         : {};
     return {
       ...base,
@@ -180,6 +183,7 @@ const clientRows = Effect.fnUntraced(function* clientRows() {
   );
   const redirect = yield* redirects;
   const place = yield* ownPlace;
+  const taken = yield* takenNames;
   const offered = (yield* services.list).filter(hasConsentPage);
   const rows = yield* Effect.forEach(
     // A suite kept apart has no apps of its own: they are listed under the suite they are set for,
@@ -196,7 +200,8 @@ const clientRows = Effect.fnUntraced(function* clientRows() {
           redirect,
           accounts.get(suite) ?? [],
           yield* clientsOf(suite),
-          place
+          place,
+          taken
         );
       }),
     { concurrency: "unbounded" }
@@ -229,6 +234,7 @@ export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
   const members = (yield* membersOfApp(suite)).filter(hasConsentPage);
   const redirect = yield* redirects;
   const place = yield* ownPlace;
+  const taken = yield* takenNames;
   return (view: Clients, ref: string, records: readonly AccountRecord[]) => {
     const rows = suiteRows(
       members,
@@ -237,7 +243,8 @@ export const prepareAnswer = Effect.fnUntraced(function* prepareAnswer(
       redirect,
       records,
       view,
-      place
+      place,
+      taken
     );
     const found = rows.find((row) => row.client_ref === ref);
     if (found?.client_id === undefined) {

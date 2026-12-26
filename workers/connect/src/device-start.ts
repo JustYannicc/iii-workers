@@ -5,9 +5,11 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
+  accountFor,
   accountsOf,
   findService,
   namedIn,
+  namesTaken,
   renewalWidens,
   suiteOf,
 } from "./accounts.ts";
@@ -47,18 +49,20 @@ export const accountToSignIn = Effect.fnUntraced(function* accountToSignIn(
   input: { readonly account?: string; readonly again?: boolean }
 ) {
   const suite = suiteOf(service);
-  const records = yield* accountsOf(suite);
-  const suggested = freeName(records.map((record) => record.account));
+  const suggested = freeName(yield* namesTaken(suite));
   const renew = input.again === true;
   // A saved label is already exact. Tidying it again can drop a trailing dash.
-  const account = renew ? input.account : tidyName(input.account ?? suggested);
-  if (account === undefined || !isLabel(account)) {
+  const name = renew ? input.account : tidyName(input.account ?? suggested);
+  if (name === undefined || !isLabel(name)) {
     return yield* signInFailed(
       "not_set_up",
       say("device-sign-in.invalid-name")
     );
   }
-  const existing = records.find((record) => record.account === account);
+  const account = yield* accountFor(suite, name);
+  const existing = (yield* accountsOf(suite)).find(
+    (record) => record.account === account
+  );
   if (renew && renewalWidens(existing, [service.id])) {
     return yield* signInFailed(
       "not_set_up",

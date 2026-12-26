@@ -4,7 +4,7 @@
 import { Context, Effect, Option } from "effect";
 import { sayOnChange } from "iii-effect";
 
-import { accountFor, accountsOf, services, suiteOf } from "./accounts.ts";
+import { followedAccount, accountsOf, services, suiteOf } from "./accounts.ts";
 import type { DeclaredEntry, Service } from "./contracts.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { keptAccess, keptElsewhere } from "./declared-copies.ts";
@@ -33,7 +33,7 @@ const goesToCopy = Effect.fnUntraced(function* goesToCopy(
     return true;
   }
   const suite = suiteOf(service);
-  const followed = yield* accountFor(suite, handover.account);
+  const followed = yield* followedAccount(suite, handover.account);
   if (account !== undefined && handover.account !== undefined) {
     return account === followed;
   }
@@ -195,7 +195,7 @@ export const copyNameOf = Effect.fn("connect.declared.copyNameOf")(
       return Option.none<string>();
     }
     const whose =
-      account ?? (yield* accountFor(suiteOf(service), handover.account));
+      account ?? (yield* followedAccount(suiteOf(service), handover.account));
     return Option.some(nameFor(handover, whose));
   }
 );

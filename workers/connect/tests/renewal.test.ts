@@ -501,7 +501,7 @@ test("a service that replaces its refresh token is saved at every renewal", asyn
   assert.deepEqual(exit, Exit.succeed(2));
 });
 
-test("renaming an account keeps its sign-in and its place as the default", async () => {
+test("renaming an account changes only its title: its name, its sign-in and its place as the default stay, and nothing is announced", async () => {
   const world = makeWorld();
   const { close, run } = open(world);
   const exit = await run(
@@ -519,10 +519,13 @@ test("renaming an account keeps its sign-in and its place as the default", async
         service: "tasks",
       });
       const again = yield* renameAccountLive
-        .handler({ account: "personal", service: "tasks", to: "personal" })
+        .handler({ account: "main", service: "tasks", to: "personal" })
         .pipe(Effect.exit);
       return {
-        accounts: (yield* accountsOf("tasks")).map((record) => record.account),
+        accounts: (yield* accountsOf("tasks")).map((record) => [
+          record.account,
+          record.title,
+        ]),
         again: tag(again),
         asDefault,
         renamed,
@@ -531,21 +534,17 @@ test("renaming an account keeps its sign-in and its place as the default", async
   );
   await close();
   assert.ok(Exit.isSuccess(exit));
-  assert.deepEqual(exit.value.accounts, ["personal"]);
+  assert.deepEqual(exit.value.accounts, [["main", "personal"]]);
   assert.deepEqual(exit.value.renamed, {
-    account: "personal",
+    account: "main",
     service: "tasks",
   });
   assert.equal(exit.value.again, "Success");
-  assert.ok(world.secrets.has(tokenName("tasks", "personal")));
-  assert.equal(world.secrets.has(tokenName("tasks", "main")), false);
+  assert.ok(world.secrets.has(tokenName("tasks", "main")));
+  assert.equal(world.secrets.has(tokenName("tasks", "personal")), false);
   assert.deepEqual(
     world.events.map((event) => [event.account, event.status]),
-    [
-      ["main", "connected"],
-      ["main", "removed"],
-      ["personal", "connected"],
-    ]
+    [["main", "connected"]]
   );
 });
 

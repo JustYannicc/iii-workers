@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
 
-import { namedIn, publicAccount, signInUrl } from "./accounts.ts";
+import { asCalled, namedIn, publicAccount, signInUrl } from "./accounts.ts";
 import { followStart } from "./attempts.ts";
 import type { PinService } from "./contracts.ts";
 import * as pages from "./pages.ts";
@@ -69,7 +69,7 @@ const stateOf = Effect.fnUntraced(function* stateOf(
     id,
     pages.connectedPage(
       state.name,
-      yield* publicAccount(state.record),
+      yield* asCalled(yield* publicAccount(state.record)),
       [],
       false
     )

@@ -57,8 +57,8 @@ const resolveInput = Effect.fnUntraced(function* resolveInput(input: {
   return { declared, record, service };
 });
 
-// Neither runs while the account is renamed or removed (changingAccount): a value given then would
-// be left under the old name, or with no account.
+// Neither runs while the account is removed (changingAccount): a value given then would be left
+// with no account.
 export const setInputLive = implement(setInput, (input) =>
   Effect.gen(function* setInputHandler() {
     const { declared, record, service } = yield* resolveInput(input);

@@ -6,7 +6,7 @@
 // engine named the reader, and the person allows it.
 import { Effect, Option } from "effect";
 
-import { suiteName, suiteOf, unnamedIdentity } from "./accounts.ts";
+import { calledOf, suiteName, suiteOf, unnamedIdentity } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { accountsFor, moveSiblings, writeReviewed } from "./declared-copies.ts";
 import { nameFor } from "./declared-copy-records.ts";
@@ -113,7 +113,7 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
     scopes: found.stamp,
   });
   return pages.deliverPage(base, {
-    account: record.account,
+    account: calledOf(record),
     bindings: [],
     identity: unnamedIdentity(record)
       ? "identity unknown"

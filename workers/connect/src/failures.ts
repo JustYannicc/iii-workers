@@ -7,7 +7,6 @@ import {
   InputRefused,
   NotAKeeper,
   NotOwner,
-  NotRenamed,
   RequestRefused,
   ServiceKept,
   ServiceRejected,
@@ -155,10 +154,6 @@ export const renewalRefused = (
     ? oauthUnavailable(reason)
     : kept(new OAuthUnavailable({ refusal, ...carried(reason) }));
 };
-
-/** An account that was not renamed, and why. */
-export const notRenamed = (reason: Said) =>
-  kept(new NotRenamed(carried(reason)));
 
 /** A description connect keeps rather than removes, and why. */
 export const serviceKept = (reason: Said) =>

@@ -17,7 +17,7 @@ import { saidOnce } from "iii-effect";
 
 import {
   accountsOf,
-  findAccount,
+  accountAt,
   onOf,
   services,
   storedAccount,
@@ -240,11 +240,9 @@ export const confirmDelivery = Effect.fn("connect.confirmDelivery")(
     if (Option.isSome(over)) {
       return over;
     }
-    const found = yield* findAccount(
-      shown.suite,
-      shown.account,
-      service.id
-    ).pipe(Effect.option);
+    const found = yield* accountAt(shown.suite, shown.account, service.id).pipe(
+      Effect.option
+    );
     if (Option.isNone(found) || found.value.status !== "connected") {
       return Option.some(`Connect ${service.name} first.`);
     }
@@ -332,7 +330,7 @@ const deliverOne = Effect.fn("connect.deliver")(function* deliver(
     given === undefined
       ? Option.none()
       : yield* proposalOf(given, allowed.account);
-  const found = yield* findAccount(allowed.suite, allowed.account).pipe(
+  const found = yield* accountAt(allowed.suite, allowed.account).pipe(
     Effect.option
   );
   // A service that is gone first: nothing else needs to be asked.

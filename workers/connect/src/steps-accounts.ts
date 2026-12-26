@@ -6,6 +6,7 @@ import {
   accountChoices,
   accountOrder,
   accountsOf,
+  callNames,
   chosenDefault,
   defaultFrom,
   everyAccountOf,
@@ -203,7 +204,7 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
   }
   if (
     account !== undefined &&
-    ordinary.some((row) => row.account === account)
+    ordinary.some((row) => row.account === account || row.title === account)
   ) {
     // A removal between the listing and the read still needs the suite's missing-account reply.
     const row = yield* getRegular(suite, account, service.id).pipe(
@@ -211,11 +212,15 @@ export const accountForRead = Effect.fnUntraced(function* getting(input: {
       Effect.catchTag("AccountNotFound", () => Effect.succeed(Option.none()))
     );
     if (Option.isSome(row)) {
-      return { ...row.value, default: account === fallback };
+      return { ...row.value, default: row.value.account === fallback };
     }
   }
-  const available = choices
-    .map((row) => row.account)
+  const available = [
+    ...new Set([
+      ...(yield* callNames(suite, ordinary)),
+      ...peers.map((row) => row.account),
+    ]),
+  ]
     .filter(isLabel)
     .toSorted((a, b) => a.localeCompare(b));
   if (Option.isNone(direct)) {

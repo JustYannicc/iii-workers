@@ -100,6 +100,7 @@ export const SCOPES = [
   "connect.refused-registrations",
   "connect.accounts",
   "connect.defaults",
+  "connect.names",
   "connect.clients",
   "connect.sign-ins",
   "connect.operator-clients",

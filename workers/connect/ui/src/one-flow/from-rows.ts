@@ -406,7 +406,10 @@ export const appsFrom = (suite: SuiteRow): readonly App[] =>
 /** What connect refuses while nothing can be given for the account here. */
 const SIGNS_IN: Account["cannot"] = ["again", "app"];
 const KEY_ON_SERVER = "Only whoever runs this server can change this now.";
-/** Who it is once renamed, what was given with its key, who may use it, and why it needs a sign-in. */
+/**
+ * Who it is once renamed, the other name an approval may ask about it by, what was given with its key, who may
+ * use it, and why it needs a sign-in.
+ */
 const aboutOf = (
   suite: SuiteRow,
   row: AccountRow,
@@ -414,6 +417,10 @@ const aboutOf = (
 ): readonly string[] =>
   [
     accountTitle(row).who,
+    // Of several, the person has to know which one an approval means.
+    suite.accounts.length > 1 && nameOnRow(row) !== row.account
+      ? `Approvals may call it ${row.account}.`
+      : undefined,
     // With no name to tell it by, the day it was added does.
     row.nameless !== undefined && isNameless(row)
       ? `Added on ${dayOf(row.nameless.addedAt)}`

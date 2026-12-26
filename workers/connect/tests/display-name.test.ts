@@ -83,7 +83,7 @@ test("the name from the service stays beside the name a person chooses", async (
     undefined
   );
   for (const row of [after, listed.accounts[0]]) {
-    assert.equal(row?.account, "work");
+    assert.equal(row?.account, "ada");
     assert.equal(row.display_name, "work");
     assert.deepEqual(row.identity, identity);
   }

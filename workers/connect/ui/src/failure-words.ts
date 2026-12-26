@@ -243,14 +243,10 @@ const PLAIN = new Map<string, string>([
     "importer.not-saved",
     "The sign-in could not be saved here; the export still holds it, so bring it in again.",
   ],
-  // Renaming an account moves its sign-in (Credentials.move).
+  // Rename to a name another account has or had, or a new account under one taken meanwhile.
   [
-    "credentials.not-saved-renamed",
-    "The sign-in couldn't be moved to the new name. Rename it again.",
-  ],
-  [
-    "credentials.sign-in-finishing",
-    "A sign-in of this account is still finishing; try again in a moment.",
+    "accounts.name-given",
+    "That name is, or may have been, another account's. Pick another one.",
   ],
   [
     "credentials.store-silent",
@@ -563,12 +559,6 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
   [
     "input-functions.not-declared",
     (name) => `${name} asks for no input of that name.`,
-  ],
-  // An account's menu (rename, remove).
-  [
-    "functions.inputs-not-moved",
-    (name) =>
-      `${name}'s inputs could not be moved to the new name; it keeps the old one.`,
   ],
   [
     "importer.no-longer-accepted",

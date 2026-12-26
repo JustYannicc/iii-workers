@@ -123,7 +123,7 @@ export const gitHubTokensLive = Layer.effect(
       token: string,
       { api, service, unsaid }: Watched
     ) {
-      // Never while an account of the suite is renamed or removed: its sign-in is on its way then.
+      // Never while an account of the suite is removed: its sign-in is on its way then.
       const held = yield* changingLinks(
         Effect.gen(function* look() {
           return (

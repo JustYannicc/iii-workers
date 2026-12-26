@@ -107,14 +107,14 @@ test("a rename names the account, and a sign-in again keeps the name chosen", as
       });
       const after = yield* namedOf("tasks");
       // Signed in again, as the page does for an account it shows: by the account's own name.
-      yield* connect(provider, "personal");
+      yield* connect(provider, "main");
       return { after, again: yield* namedOf("tasks"), before };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value.before, { main: false });
-  assert.deepEqual(exit.value.after, { personal: true });
-  assert.deepEqual(exit.value.again, { personal: true });
+  assert.deepEqual(exit.value.after, { main: true });
+  assert.deepEqual(exit.value.again, { main: true });
 });
 
 test("a sign-in again of an account connect named, by its name, does not name it", async () => {

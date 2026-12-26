@@ -44,7 +44,8 @@ export const whyNotRename = (
   if (to === (renamed.title ?? from)) {
     return "It has that name already.";
   }
-  if (isOwnLabel(to)) {
+  // Its own fixed name takes the name it was given off again, one of connect's own too.
+  if (to !== from && isOwnLabel(to)) {
     return "Pick a name that tells it apart, such as work or personal.";
   }
   return suite.accounts.some(

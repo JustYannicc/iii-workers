@@ -5,6 +5,7 @@ import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import {
   stateGet,
+  stateKeys,
   stateList,
   stateSet,
   stateSwap,
@@ -20,12 +21,17 @@ const state = <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
 export type Read<A> =
   | { readonly _tag: "absent" }
   | { readonly _tag: "present"; readonly value: A }
-  | { readonly _tag: "unreadable" };
+  | {
+      readonly _tag: "unreadable";
+      /** The state worker answered with something that does not decode: asking again changes nothing. */
+      readonly damaged: boolean;
+    };
 
 const ABSENT = { _tag: "absent" } as const;
-const UNREADABLE = { _tag: "unreadable" } as const;
+const UNREADABLE = { _tag: "unreadable", damaged: false } as const;
+const DAMAGED = { _tag: "unreadable", damaged: true } as const;
 
-/** What a record is swapped for by the one that takes it. */
+/** What a value being removed is swapped for, for the moment until its key goes. */
 const TAKEN = { taken: true } as const;
 const isTaken = Schema.is(Schema.Struct({ taken: Schema.Literal(true) }));
 
@@ -45,6 +51,10 @@ export const collection = <A>(
       state(call(stateSwap, { key, scope, value: encode(value) })).pipe(
         Effect.map(({ swapped }) => swapped)
       ),
+    /** Every key that holds something, a value that no longer decodes included. */
+    keys: state(call(stateKeys, { scope })).pipe(
+      Effect.map(({ keys }) => keys)
+    ),
     get: (key: string) =>
       state(call(stateGet, { key, scope })).pipe(Effect.map(decode)),
     /**
@@ -94,9 +104,10 @@ export const collection = <A>(
             return ABSENT;
           }
           const decoded = decode(stored);
-          return Option.isSome(decoded)
-            ? { _tag: "present", value: decoded.value }
-            : UNREADABLE;
+          if (Option.isSome(decoded)) {
+            return { _tag: "present", value: decoded.value };
+          }
+          return isTaken(stored) ? UNREADABLE : DAMAGED;
         }),
         // Swallowed on purpose: a read that fails is the unreadable outcome, which removes nothing.
         Effect.orElseSucceed((): Read<A> => UNREADABLE)

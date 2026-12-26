@@ -123,7 +123,6 @@
     "workers/connect/src/accounts.ts": 2,
     "workers/connect/src/check.ts": 1,
     "workers/connect/src/credentials.ts": 1,
-    "workers/connect/src/functions.ts": 1,
     "workers/connect/src/grant.ts": 2,
     "workers/connect/src/import-check.ts": 1,
     "workers/connect/src/importer.ts": 1,

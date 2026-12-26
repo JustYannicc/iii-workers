@@ -57,10 +57,6 @@ export const credentialsPhrases = {
   "credentials.no-longer-accepted":
     "{{service}} no longer accepts the saved sign-in.",
   "credentials.coded": "{{code}}: {{reason}}",
-  "credentials.not-saved-renamed":
-    "the sign-in could not be saved under the new name",
   "credentials.not-saved": "the sign-in could not be saved in the token store",
-  "credentials.sign-in-finishing":
-    "a sign-in of this account is still finishing; try again in a moment",
   "credentials.site-not-sent-to": blockedSiteWords("{{service}}"),
 } as const satisfies Phrases<"credentials">;

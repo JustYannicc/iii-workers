@@ -182,7 +182,7 @@ test("a legacy record's prose is never shown, nor carried on when the account is
         to: "personal",
       });
       const moved = yield* call(stateGet, {
-        key: "tasks:personal",
+        key,
         scope: "connect.accounts",
       });
       return { moved, shown };
@@ -195,12 +195,6 @@ test("a legacy record's prose is never shown, nor carried on when the account is
   assert.equal(shown.reason, undefined);
   assert.equal(shown.last_error, undefined);
   assert.equal(shown.status, "needs_sign_in");
-  const renamed = world.events.find((event) => event.account === "personal");
-  assert.equal(renamed?.reason, "unknown earlier failure");
-  assert.ok(
-    renamed?.message.endsWith("unknown earlier failure"),
-    renamed?.message
-  );
   // What the rename wrote back is the phrase and its sentence, not the prose it read.
   assert.deepEqual(
     Schema.decodeUnknownSync(

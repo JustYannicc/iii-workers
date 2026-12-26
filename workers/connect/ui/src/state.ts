@@ -912,7 +912,7 @@ export interface Asked {
 
 /**
  * The last sign-in for several services of each suite, until another starts, it connects, or its
- * account is renamed, removed or given another choice: trying again starts from its ticks, and only one that ended as a provider's
+ * account is removed or given another choice: trying again starts from its ticks, and only one that ended as a provider's
  * refusal would is offered with less.
  */
 export const askedLast = Atom.make<ReadonlyMap<string, Asked>>(new Map()).pipe(
@@ -2916,7 +2916,7 @@ export const makeDefault = consoleRuntime.fn<AccountAt>()(
   { concurrent: true }
 );
 
-/** Gives one account another name (connect::accounts::rename). */
+/** Changes the name one account is shown by (connect::accounts::rename); its stored name stays. */
 export const renameHere = consoleRuntime.fn<
   AccountAt & { readonly to: string }
 >()(
@@ -2927,10 +2927,6 @@ export const renameHere = consoleRuntime.fn<
         renameAccount,
         { account, service: suite.id, to },
         { timeout: WRITE_TIMEOUT }
-      ).pipe(
-        // One remembered under the new name was for an account that never came to be.
-        Effect.tap(() => forgetAsked(suite, account)),
-        Effect.tap(() => forgetAsked(suite, to))
       ),
       `The ${suite.name} account is now called ${to}.`
     ),

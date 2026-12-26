@@ -12,6 +12,7 @@ import {
   signInUrl,
   suiteName,
   suiteOf,
+  takenNames,
   takesOf,
 } from "./accounts.ts";
 import { publicHost, safeAddress } from "./addresses.ts";
@@ -59,6 +60,7 @@ import { savedKeyName, savedKeyUsable } from "./key-bindings.ts";
 import { whyNotMediaOrigins } from "./media.ts";
 import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
+import { freeName } from "./own-label.ts";
 import { sendersBeside } from "./owner-only.ts";
 import { checkCosts } from "./proof.ts";
 import {
@@ -1106,6 +1108,19 @@ const ownedBy = (service: Service, owners: ReadonlyMap<string, string>) => {
   return owner === undefined ? {} : { owner, ...productHost(service) };
 };
 
+/** The name the page gives another account, where one it cannot see is taken. */
+const nextAccountOf = (
+  suite: string,
+  records: readonly { readonly account: string; readonly service: string }[],
+  taken: ReadonlyMap<string, readonly string[]>
+): { next_account?: string } => {
+  const shown = records.flatMap(({ account, service }) =>
+    service === suite ? [account] : []
+  );
+  const next = freeName(taken.get(suite) ?? []);
+  return next === freeName(shown) ? {} : { next_account: next };
+};
+
 const alsoSentBy = (workers: readonly string[] | undefined) =>
   workers === undefined ? {} : { also_sent_by: workers };
 
@@ -1281,6 +1296,7 @@ export const listServicesLive = implement(listServices, () =>
     // The workers a row may name: none for a declared service.
     const named = new Map([...owners].filter(([id]) => !declaredRows.has(id)));
     const off = yield* SelfFetch.use((self) => self.last);
+    const taken = yield* takenNames;
     const offeredRows = {
       ...refusals,
       services: known
@@ -1317,6 +1333,7 @@ export const listServicesLive = implement(listServices, () =>
           ...savedKeyOf(service.id, saved),
           ...shownByUse(service),
           ...costOf(service, known),
+          ...nextAccountOf(suiteOf(service), records, taken),
           ...askedOf(service, known),
           suite: suiteOf(service),
           suite_name: suiteName(service),

@@ -63,7 +63,7 @@ test("an account gets its id when it is first kept, and keeps it through a sign-
         service: SERVICE,
         to: "personal",
       });
-      const renamed = yield* stored("personal");
+      const renamed = yield* stored("main");
       const got = yield* getAccountLive.handler({
         account: "personal",
         service: SERVICE,

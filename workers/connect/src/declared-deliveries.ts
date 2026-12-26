@@ -4,7 +4,7 @@
 // the account, and deliverAll takes it back.
 import { Effect, Option } from "effect";
 
-import { accountFor, storedAccount, suiteOf } from "./accounts.ts";
+import { followedAccount, storedAccount, suiteOf } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import {
   copies,
@@ -33,7 +33,7 @@ const covers = Effect.fn("connect.declared.covers")(function* covers(
 ) {
   const forAccount =
     perAccountCopy(handover) ||
-    (yield* accountFor(suiteOf(service), handover.account)) ===
+    (yield* followedAccount(suiteOf(service), handover.account)) ===
       delivery.account;
   return (
     forAccount &&

@@ -139,7 +139,7 @@ export interface AccountRow {
       readonly on: readonly string[];
     }[];
   };
-  /** The name the person gave a website account, whose stored name calls go on using. */
+  /** The name the person gave the account with Rename; its stored name stays. */
   readonly title?: string;
   readonly displayName?: string | undefined;
   readonly serviceName?: string;
@@ -468,6 +468,8 @@ export interface SuiteRow {
     readonly plansUrl?: string;
   }[];
   readonly accounts: readonly AccountRow[];
+  /** What connect says to call another account, where a name the page cannot see is taken. */
+  readonly nextAccount?: string;
   /**
    * Connects the first account, or another one: always a sign-in the page starts, never connect's
    * own page of every service. A suite that asks for its address first (asksSite) is started with
@@ -568,8 +570,12 @@ export const actionFor = (
  * The name of an account beside the suite's own: one of connect's, which the page never shows. The
  * person renames the account once it is there.
  */
-export const anotherLabel = ({ accounts }: SuiteRow): string =>
-  freeName(accounts.map((row) => row.account));
+export const anotherLabel = ({ accounts, nextAccount }: SuiteRow): string =>
+  // The two lists are read apart, so the name connect gave may be on the page by now.
+  freeName(
+    accounts.map((row) => row.account),
+    nextAccount
+  );
 
 /** The sign-in that adds an account beside the suite's own. */
 export const anotherAction = (suite: SuiteRow): Action => ({
@@ -1230,6 +1236,19 @@ const waitingRow = (
   );
 };
 
+const nextAccountOf = ({
+  next_account: nextAccount,
+}: ServiceEntry): Pick<SuiteRow, "nextAccount"> =>
+  nextAccount === undefined ? {} : { nextAccount };
+
+/** The services of a suite share its apps, so one that says an app holds one account says it for all. */
+const appPerAccountOf = (
+  own: readonly ServiceEntry[]
+): Pick<SuiteRow, "appPerAccount"> =>
+  own.some(({ connecting }) => connecting?.app_per_account === true)
+    ? { appPerAccount: true }
+    : {};
+
 /** How a sign-in that is not a consent page goes: another company's account, or a code to approve. */
 const deviceWayOf = (first: ServiceEntry): Partial<SuiteRow> => {
   const way: Partial<Mutable<SuiteRow>> = {};
@@ -1325,6 +1344,8 @@ export const signInsOf = (
           ),
         ...appsOf(id, first, own),
         connect: actionFor(first),
+        ...nextAccountOf(first),
+        ...appPerAccountOf(own),
         id,
         name: first.suite_name,
         services: sorted.map((member) => {

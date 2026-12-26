@@ -4,11 +4,11 @@
 // stands. These services say in the token who signed in, so the sign-in itself proves nothing.
 import assert from "node:assert/strict";
 
-import { Effect, Option } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { onTestFinished, test, vi } from "vitest";
 
-import { findAccount, services, storedAccount } from "../src/accounts.ts";
+import { findAccount, services } from "../src/accounts.ts";
 import { checkFirst, checkNow } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { nextFirstCheck } from "../src/first-checks.ts";
@@ -184,7 +184,7 @@ test("signing in again on an account shown as an error clears what was said of i
   );
 });
 
-test("an account renamed before its first check is checked under its new name", async () => {
+test("an account renamed before its first check is checked all the same, once", async () => {
   const { asked, run } = stage();
   await run(
     Effect.gen(function* renamed() {
@@ -197,15 +197,38 @@ test("an account renamed before its first check is checked under its new name", 
       });
       asked.length = 0;
       yield* firstCheck;
-      assert.deepEqual(asked, [], "the old name has no account");
-      yield* firstCheck;
       assert.deepEqual(asked, ["/v1/check?limit=1"]);
-      const work = yield* storedAccount({
-        account: "work",
+      const work = yield* findAccount(signsIn.id, "work");
+      assert.equal(work.account, "main");
+      assert.equal(work.proved_at, at(0));
+    })
+  );
+});
+
+test("a rename loses nothing that was found out about an account, and asks its service nothing", async () => {
+  const made = stage();
+  const { asked, run } = made;
+  await run(
+    Effect.gen(function* keeps() {
+      yield* setUp;
+      yield* refusedTwice(made);
+      const before = yield* row;
+      asked.length = 0;
+      yield* renameAccountLive.handler({
+        account: "main",
         service: signsIn.id,
+        to: "work",
       });
-      assert.ok(Option.isSome(work));
-      assert.equal(work.value.proved_at, at(0));
+      const {
+        display_name: shown,
+        named: _named,
+        title,
+        ...after
+      } = yield* row;
+      const { display_name: _shown, named: _before, ...same } = before;
+      assert.deepEqual(after, same);
+      assert.deepEqual([shown, title], ["work", "work"]);
+      assert.deepEqual(asked, []);
     })
   );
 });

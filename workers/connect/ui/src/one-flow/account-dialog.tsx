@@ -110,6 +110,16 @@ const noAppYet = ({ appPerAccount, name }: Service): string =>
       : "You make one once, for all its accounts."
   }`;
 
+/** Why the form of a new app opened by itself: there is none, or none that is free. */
+const whyAnApp = (service: Service, isFirst: boolean): string | undefined => {
+  if (isFirst) {
+    return noAppYet(service);
+  }
+  return service.appPerAccount === true
+    ? `Each ${service.name} account needs an OAuth app of its own.`
+    : undefined;
+};
+
 export const AccountDialog = ({
   about,
   account,
@@ -186,8 +196,8 @@ export const AccountDialog = ({
   return (
     <Dialog
       description={
-        step.at === "app" && editing === undefined && none
-          ? noAppYet(service)
+        step.at === "app" && editing === undefined
+          ? whyAnApp(service, none)
           : undefined
       }
       footer={

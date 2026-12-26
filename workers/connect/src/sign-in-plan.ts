@@ -27,6 +27,7 @@ import { boundClient, clientServes, clientsOf } from "./oauth-clients.ts";
 import type { Client } from "./oauth-clients.ts";
 import { operatorAt } from "./oauth.ts";
 import type { OAuth } from "./oauth.ts";
+import { freeName } from "./own-label.ts";
 import { movedAddress } from "./pages.ts";
 import { ownPlace } from "./place.ts";
 import { nameOf, say, suiteNameOf } from "./said.ts";
@@ -216,6 +217,8 @@ const describeTab = (
 export const firstSignIns = (
   members: readonly OAuthService[],
   app: Client,
+  /** The names a new account cannot have, by suite: a sign-in refuses a confirmation of another. */
+  taken: ReadonlyMap<string, readonly string[]>,
   redirectUri: string
 ) => {
   const first = members.flatMap((service) => {
@@ -250,7 +253,7 @@ export const firstSignIns = (
           service,
         },
         app,
-        "main",
+        freeName(taken.get(suiteOf(service)) ?? []),
         redirectUri,
         address
       ),

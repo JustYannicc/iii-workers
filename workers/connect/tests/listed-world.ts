@@ -115,7 +115,6 @@ export const sendToListed = async (
     holds: () => Effect.die("not used"),
     machineHeld: () => Effect.succeed(Option.none()),
     machineTokenOf: () => Effect.succeed(undefined),
-    move: () => Effect.die("not used"),
     pendingGrants: Effect.die("not used"),
     reviewScopes: () => Effect.die("not used"),
     save: () => Effect.die("not used"),

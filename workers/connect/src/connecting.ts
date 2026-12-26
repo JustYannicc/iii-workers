@@ -1,5 +1,6 @@
 // What a service's description tells a person about connecting it (`connecting`): where each thing
-// it asks for comes from, why it cannot be connected yet, or the service whose row it is drawn on.
+// it asks for comes from, why it cannot be connected yet, whether each account needs an OAuth app of
+// its own, or the service whose row it is drawn on.
 // Checked at registration: an address is an https page with no user in it, words are words with no
 // address in them, and a field named is one the key asks for.
 import type { Service } from "./contracts.ts";
@@ -75,6 +76,12 @@ export const whyNotConnecting = (service: Service): Said | undefined => {
   }
   if (connecting.part_of === service.id) {
     return say("connecting.part-of");
+  }
+  if (
+    connecting.app_per_account === true &&
+    !(service.auth.type === "oauth2" && service.auth.client.type === "operator")
+  ) {
+    return say("connecting.app-per-account");
   }
   const asked =
     service.auth.type === "api_key"

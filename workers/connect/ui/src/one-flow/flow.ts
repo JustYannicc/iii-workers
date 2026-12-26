@@ -98,6 +98,17 @@ export const appsAt = (
     : usable.filter((app) => app.site === undefined || app.site === at);
 };
 
+/** The apps a new account can take: where each needs one of its own, those nobody uses. */
+export const appsForNew = (
+  { appPerAccount }: Pick<Service, "appPerAccount">,
+  apps: readonly App[]
+): readonly App[] =>
+  appPerAccount === true
+    ? apps.filter(
+        ({ accounts, inUse }) => inUse !== true && accounts.length === 0
+      )
+    : apps;
+
 /** The app a sign-in starts with: the account's own, else the default, else the first there is. */
 export const appFor = (
   service: Service,
@@ -119,12 +130,7 @@ export const appFor = (
   if (service.automatic === true) {
     return AUTOMATIC;
   }
-  const free =
-    service.appPerAccount === true
-      ? usable.filter(({ accounts, inUse }) =>
-          inUse === true ? false : accounts.length === 0
-        )
-      : usable;
+  const free = appsForNew(service, usable);
   return (free.find((app) => app.isDefault === true) ?? free[0])?.ref;
 };
 
