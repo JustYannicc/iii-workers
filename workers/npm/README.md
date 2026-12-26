@@ -84,7 +84,7 @@ Every function takes `account`, the name of a connected npm account, and uses th
 
 ## Permissions
 
-Reading is open to agents. Put the five functions that write in the deployment's approval-gate `always_ask`: their handlers run only on the receipt the gate keeps for a person's allow of exactly those arguments, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)).
+Reading is open to agents. Put the five functions that write in the deployment's approval-gate `always_ask`: their handlers run only on the receipt the gate keeps for a person's allow of exactly those arguments, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)). The person reads one line of 256 characters: the package, its version, the tag and the account always stand in it, a long deprecation message is cut with its length, and a call whose names have no room is refused.
 
 ## Events
 
