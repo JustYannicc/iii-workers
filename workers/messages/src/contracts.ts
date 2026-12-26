@@ -292,13 +292,13 @@ export const notesSend = defineFunction({
     "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. To write to anyone else, messages::send.",
   error: Schema.Union([OwnWriteFailure, NoOwnChat]),
   id: "messages::notes::send",
-  input: takesOnly(
-    Schema.Struct({
-      text: Schema.String.check(Schema.isNonEmpty()).annotate({
-        description: "What to tell the person, as plain text.",
-      }),
-    })
-  ),
+  // Other workers tell the person something through it, and are installed apart from the hub: a field
+  // this one does not know yet is left out, and the note arrives.
+  input: Schema.Struct({
+    text: Schema.String.check(Schema.isNonEmpty()).annotate({
+      description: "What to tell the person, as plain text.",
+    }),
+  }),
   onBehalf: "sends_to_person",
   output: op.SendOutput,
 });
