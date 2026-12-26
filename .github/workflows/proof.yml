@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 21ffd88c1a072a23ef7144792bde2915c4d0ce98
+      COMMIT: c85143c5576817f641d5d2c855b9c8700d32d11e
       FOLDER: cron
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
