@@ -145,6 +145,10 @@ const holdsNoCredential = (sent: Parameters<typeof credentialRefusal>[0]) => {
     : Effect.fail(new NotOffered(refused));
 };
 
+/** Where a file is read that this function does not give, and what no function reads. */
+const FILE_ROUTE =
+  "use gitlab::file::download for a package's file, an upload, an LFS file, an export, an avatar or a job's artifacts and reports, gitlab::repo::archive for a repository and gitlab::job::log for a job's log. Anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab.";
+
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* read() {
     yield* note({ method: "GET" });
@@ -162,8 +166,7 @@ export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
         // An answer comes from the GitLab that was asked.
         return yield* new ServiceRefused({
           ...given({ redirected_to: answer.host }),
-          reason:
-            "GitLab sent this on to another address, which was not followed. For a file use gitlab::file::download.",
+          reason: `GitLab sent this on to another address, which was not followed. For a file ${FILE_ROUTE}`,
           service: "GitLab",
           status,
         });
@@ -173,8 +176,7 @@ export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
           ? yield* new NotOffered({
               capability: "Reading a file that is no text here",
               reason: "its bytes would arrive damaged.",
-              route:
-                "use gitlab::file::download, or for a repository gitlab::repo::archive, for a job's artifacts gitlab::job::artifacts and for its log gitlab::job::log.",
+              route: FILE_ROUTE,
             })
           : answer.said;
       }
