@@ -6,6 +6,7 @@ import { sayingChanges } from "iii-effect";
 
 import { markConnected, ownRecord, turnOf } from "./account-of.ts";
 import { checkSession } from "./accounts.ts";
+import { isBusy } from "./app-check.ts";
 import type { Site, Why } from "./contracts.ts";
 import { endStill } from "./expiry.ts";
 import { atSignedIn } from "./origin.ts";
@@ -27,6 +28,14 @@ const over = (site: Site, why: Why): Over & { readonly site: Site } => ({
   why,
   works: false,
 });
+
+/**
+ * Whether nothing answered for the session: the browser, its route or a store, or a site that was
+ * busy or gave nothing to read. That says nothing of the session, which is asked about again.
+ */
+export const isUnanswered = ({ status, why }: Pick<Over, "status" | "why">) =>
+  why === "sign_in_unavailable" ||
+  (why === "check_refused" && (status === undefined || isBusy(status)));
 
 /** Puts the account's own session to the site's test, and marks the account connected on a yes. */
 export const checkOwn = (registered: Site, rec: Account) =>

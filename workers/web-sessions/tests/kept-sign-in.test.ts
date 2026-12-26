@@ -942,3 +942,48 @@ test("a no to the kept sign-in, with no browser for the account's own session, l
   assert.equal(rows.back?.state, "connected");
   assert.equal(own(w), "first");
 });
+
+test("a site that is busy says nothing against the account's own session, which the hourly job tries again", async () => {
+  const w = world();
+  const rows = ok(
+    await w.h.run(
+      Effect.gen(function* busy() {
+        yield* call(register, {
+          ...shop,
+          apis: [],
+          signed_in: { endpoint: "/account" },
+        });
+        yield* w.signedInOnce();
+        assert.equal((yield* w.row)?.state, "connected");
+        yield* TestClock.adjust("1 minute");
+        w.site.status = 503;
+        yield* w.passing("a check", Effect.exit(call(check, who)));
+        w.site.sid = "second";
+        yield* w.signedInOnce(true);
+        const before = yield* w.row;
+        yield* TestClock.adjust("1 minute");
+        // A no to the kept one, and then the site is busy.
+        w.site.status = 401;
+        w.site.shows = SHOWS.form;
+        w.hooks.onAccount = async () => {
+          await Promise.resolve();
+          w.hooks.onAccount = async () => {
+            await Promise.resolve();
+            w.site.status = 503;
+          };
+        };
+        const checked = yield* checkKept(w);
+        delete w.hooks.onAccount;
+        w.site.status = 200;
+        w.site.shows = SHOWS.member;
+        yield* w.sweep;
+        return { back: yield* w.row, before, checked };
+      })
+    )
+  );
+  assert.equal(rows.before?.why, "not_confirmed");
+  assert.equal(rows.checked.kept_check, "dropped");
+  assert.equal(rows.checked.why, "not_confirmed");
+  assert.equal(rows.back?.state, "connected");
+  assert.equal(own(w), "first");
+});

@@ -10,7 +10,7 @@ import { NotAllowed } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { noteKept } from "./kept.ts";
 import { needs } from "./marking.ts";
-import { ownSession } from "./own-session.ts";
+import { isUnanswered, ownSession } from "./own-session.ts";
 import { isManager } from "./owners.ts";
 import { activeSignIn, findAccount, listAccounts } from "./records.ts";
 import type { Account } from "./records.ts";
@@ -37,7 +37,7 @@ const withoutKept = (site: Site, rec: Account) =>
     }
     const own = yield* ownSession(site, rec);
     // No answer says nothing of that session: the hourly job tries it again.
-    if (!own.works && own.why !== "sign_in_unavailable") {
+    if (!own.works && !isUnanswered(own)) {
       yield* needs(rec, own.why, own.fix, own.status);
     }
   });
@@ -63,7 +63,7 @@ export const afterGone = (site: Site, rec: Account) =>
   Effect.gen(function* gone() {
     const own = yield* ownSession(site, rec);
     // No answer says nothing of that session: the hourly job tries it again.
-    if (own.works || own.why === "sign_in_unavailable") {
+    if (own.works || isUnanswered(own)) {
       return;
     }
     // They did sign in once: what is gone is that sign-in.
