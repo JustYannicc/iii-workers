@@ -1,0 +1,50 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: 0f54b0d9fc9215b9f4ba5cc84bffd16ed780d0b9
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: clippy, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: page and permissions, run: "pnpm --dir ui test && pnpm --dir ../harness/ui build && cd ../approval-gate && cargo test --locked --test repository_permissions" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Tools and engines
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers strace
+          get() { curl -fsSL -o /tmp/iii.tgz "https://github.com/iii-hq/iii/releases/download/iii%2Fv$1/iii-x86_64-unknown-linux-gnu.tar.gz"; echo "$2  /tmp/iii.tgz" | sha256sum -c -; mkdir -p "/tmp/iii-$1"; tar -xzf /tmp/iii.tgz -C "/tmp/iii-$1"; find "/tmp/iii-$1" -name iii -type f | head -1; }
+          a=$(get 0.28.0 f9bd3e80f133c7b7904bb63eccb4da77b6fe91f9ae047a8f55ee6deac5d2eb75 | tail -1)
+          b=$(get 0.27.1 367b80be42f07d682e9ac247b6671de565e81969133ff23fc107f2512a4207ac | tail -1)
+          chmod +x "$a" "$b"; echo "III_ENGINE_BIN=$a" >> "$GITHUB_ENV"; echo "III_027=$b" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Build the page
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir voice/ui build
+      - name: Run it
+        working-directory: voice
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add clippy rustfmt
+          ${{ matrix.run }}
