@@ -7,8 +7,17 @@ import { blankedOnly } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { change, IN_TRASH, refused } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { withWhom } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  addressList,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import { account, documentId, Failure, NotOffered } from "./fields.ts";
 
@@ -80,7 +89,7 @@ export const starDocument = change({
 });
 
 export const trashDocument = change({
-  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again. Drive keeps it there for 30 days; where others have it too, it is published to the web, or the account may not take it out again, google-drive::files::update-any asks the person.${calls("files::update")}`,
+  description: `Moves a Google Doc to the trash, as File > Move to trash does, or with restore takes it out again. Drive keeps it there for 30 days; where others have it too, it is published to the web, the account may not take it out again, or Drive does not say, google-drive::files::update-any asks the person.${calls("files::update")}`,
   error: Failure,
   id: "google-docs::documents::trash",
   input: Schema.Struct({
@@ -211,10 +220,9 @@ export const { contract: shareDocument, describe: describeShareDocument } =
       )
     ),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Share the Google Doc with the id ${whole(input.document_id)} with ${whole(input.email ?? input.domain ?? "anyone with the link")} (${input.type ?? "user"}) as ${input.role}${input.transfer_ownership === true ? ", giving it away" : ""}${input.notify === false ? ", without an email" : ""}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-        input.account
+      approvalLine(
+        line`Share the Google Doc with the id ${exact(input.document_id)} with ${withWhom(input)} (${own(input.type ?? "user")}) as ${own(input.role)}${input.transfer_ownership === true ? line`, giving it away` : nothing}${input.notify === false ? line`, without an email` : nothing}${input.message === undefined ? nothing : line`, saying ${cut(input.message)}`}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     output: Schema.Struct({ permission_id: Schema.String }),
@@ -229,10 +237,9 @@ export const { contract: publishDocument, describe: describePublishDocument } =
     id: "google-docs::documents::publish",
     input: Schema.Struct({ ...doc, published: Schema.Boolean }),
     line: (input) =>
-      fitted(
-        () =>
-          `${input.published ? "Publish" : "Stop publishing"} the Google Doc with the id ${whole(input.document_id)}`,
-        input.account
+      approvalLine(
+        line`${input.published ? line`Publish` : line`Stop publishing`} the Google Doc with the id ${exact(input.document_id)}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     output: Schema.Struct({
@@ -257,10 +264,9 @@ export const { contract: requestApproval, describe: describeRequestApproval } =
       reviewers: Schema.Array(email).check(Schema.isMinLength(1)),
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Ask ${input.reviewers.map(whole).join(", ")} to approve the Google Doc with the id ${whole(input.document_id)}${input.due_at === undefined ? "" : ` by ${whole(input.due_at)}`}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-        input.account
+      approvalLine(
+        line`Ask ${addressList(input.reviewers)} to approve the Google Doc with the id ${exact(input.document_id)}${input.due_at === undefined ? nothing : line` by ${exact(input.due_at)}`}${input.message === undefined ? nothing : line`, saying ${cut(input.message)}`}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     output: Schema.Struct({ approval_id: Schema.String }),

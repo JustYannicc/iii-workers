@@ -2,7 +2,7 @@
 // member first, and does nothing when either is not what the person read.
 import { Effect } from "effect";
 import { implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { requirePersonApproval, implementDescription } from "person-approval";
 
 import { heldTo, NotWhatWasApproved } from "./asks.ts";
 import {
@@ -20,16 +20,9 @@ import {
 import { GoogleMember, memberOf, spaceOfMember } from "./google.ts";
 import { below, getOne, getPage, note, pageOf, paths } from "./request.ts";
 import { service } from "./service.ts";
-import {
-  createMemberLine,
-  deleteMemberLine,
-  updateMemberLine,
-  updateMembersLine,
-} from "./space-lines.ts";
 import type { MemberChange } from "./space-lines.ts";
 import { readMeeting } from "./spaces.ts";
 import type { OnMeeting } from "./spaces.ts";
-import { describing, takesAll } from "./takes.ts";
 
 const Member = service.as(GoogleMember);
 
@@ -93,7 +86,6 @@ const isAsRead = Effect.fnUntraced(function* isAsRead(
 export const createMemberLive = implement(createMember, (input) =>
   Effect.gen(function* add() {
     yield* requirePersonApproval(createMember);
-    yield* takesAll(createMember, input);
     const { account, email, role, space_id } = input;
     yield* readMeeting(input);
     const member = yield* service
@@ -112,7 +104,6 @@ export const createMemberLive = implement(createMember, (input) =>
 export const updateMemberLive = implement(updateMember, (input) =>
   Effect.gen(function* change() {
     yield* requirePersonApproval(updateMember);
-    yield* takesAll(updateMember, input);
     const { account, member_id, role, space_id } = input;
     yield* readMeeting(input);
     yield* note({ member: member_id, space: space_id });
@@ -132,7 +123,6 @@ export const updateMemberLive = implement(updateMember, (input) =>
 export const batchUpdateMembersLive = implement(batchUpdateMembers, (input) =>
   Effect.gen(function* change() {
     yield* requirePersonApproval(batchUpdateMembers);
-    yield* takesAll(batchUpdateMembers, input);
     const { account, members, space_id } = input;
     yield* readMeeting(input);
     yield* note({ count: members.length, space: space_id });
@@ -161,7 +151,6 @@ export const batchUpdateMembersLive = implement(batchUpdateMembers, (input) =>
 export const deleteMemberLive = implement(deleteMember, (input) =>
   Effect.gen(function* remove() {
     yield* requirePersonApproval(deleteMember);
-    yield* takesAll(deleteMember, input);
     const { account, member_id, space_id } = input;
     yield* readMeeting(input);
     yield* note({ member: member_id, space: space_id });
@@ -176,8 +165,11 @@ export const deleteMemberLive = implement(deleteMember, (input) =>
 );
 
 export const describeMembersLive = [
-  describing(describeCreateMember, createMemberLine),
-  describing(describeUpdateMember, updateMemberLine),
-  describing(describeBatchUpdateMembers, updateMembersLine),
-  describing(describeDeleteMember, deleteMemberLine),
+  implementDescription(describeCreateMember, describeCreateMember.line),
+  implementDescription(describeUpdateMember, describeUpdateMember.line),
+  implementDescription(
+    describeBatchUpdateMembers,
+    describeBatchUpdateMembers.line
+  ),
+  implementDescription(describeDeleteMember, describeDeleteMember.line),
 ] as const;

@@ -1,9 +1,9 @@
 // Making and copying files, without their bytes.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking, change, closed } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { asking, change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
+import { approvalLine, cut, exact, line, nothing } from "person-approval/line";
 
 import { FileName, NamedFolder } from "./asks.ts";
 import { account, Failure, FileId, Id } from "./common.ts";
@@ -50,12 +50,12 @@ export const createFile = change({
 });
 
 const NEW = {
-  document: "a Google Doc",
-  drawing: "a Google Drawing",
-  folder: "a folder",
-  presentation: "Google Slides",
-  shortcut: "a shortcut",
-  spreadsheet: "a Google Sheet",
+  document: line`a Google Doc`,
+  drawing: line`a Google Drawing`,
+  folder: line`a folder`,
+  presentation: line`Google Slides`,
+  shortcut: line`a shortcut`,
+  spreadsheet: line`a Google Sheet`,
 } as const;
 
 export const { contract: createAnyFile, describe: describeCreateAnyFile } =
@@ -67,7 +67,7 @@ export const { contract: createAnyFile, describe: describeCreateAnyFile } =
     input: Schema.Struct({
       account,
       description: Schema.optionalKey(Schema.String),
-      folder: closed(NamedFolder).annotate({
+      folder: NamedFolder.annotate({
         description: "The folder to put it in.",
       }),
       name: Schema.NonEmptyString,
@@ -83,10 +83,9 @@ export const { contract: createAnyFile, describe: describeCreateAnyFile } =
       )
     ),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Put ${NEW[input.type]} called ${whole(input.name)}${input.target_name === undefined ? "" : `, to ${whole(input.target_name)}`}${input.description === undefined ? "" : `, described as ${quoted(input.description, most)}`}, into the Drive folder ${whole(input.folder.name)}, for everyone there; in a shared drive, that owns it`,
-        input.account
+      approvalLine(
+        line`Put ${NEW[input.type]} called ${exact(input.name)}${input.target_name === undefined ? nothing : line`, to ${exact(input.target_name)}`}${input.description === undefined ? nothing : line`, described as ${cut(input.description)}`}, into the Drive folder ${exact(input.folder.name)}, for everyone there; in a shared drive, that owns it`,
+        { account: input.account }
       ),
     output: FileDetails,
   });

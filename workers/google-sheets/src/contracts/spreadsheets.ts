@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { resets, resetsSaid } from "./replaces.ts";
 import { GoogleRequest } from "./requests.ts";
@@ -75,7 +76,9 @@ export const getSpreadsheetByDataFilter = defineFunction({
     "Reads the parts of a spreadsheet that data filters select: its title, locale, time zone and named ranges, the tabs the filters touch (not the others), and the cells each filter selects as shown in the sheet. The cell cap is shared by all of them; to read on past it, use google-sheets::values::batch-get-by-data-filter, which names the rest.",
   error: Failure,
   id: "google-sheets::spreadsheets::get-by-data-filter",
-  input: Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id }),
+  input: takesOnly(
+    Schema.Struct({ account, data_filters: DataFilters, spreadsheet_id })
+  ),
   output: Schema.Struct({
     ...About.fields,
     grids: Schema.Array(

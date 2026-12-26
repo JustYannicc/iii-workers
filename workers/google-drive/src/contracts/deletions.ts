@@ -1,9 +1,18 @@
 // Deleting for good: a file, and everything in a bin.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking } from "google-suite/asking";
-import { fitted, isShown, quoted, whole } from "google-suite/words";
+import { asking, askingWithTotals } from "google-suite/asking";
+import { clearest } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  approvalLine,
+  cut,
+  exact,
+  joined,
+  line,
+  nothing,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { FileName, fileOf, isFolder, MimeType } from "./asks.ts";
 import {
@@ -31,10 +40,9 @@ export const { contract: deleteFile, describe: describeDeleteFile } = asking({
     }),
   }),
   line: (input) =>
-    fitted(
-      () =>
-        `DELETE FOR GOOD, not to the bin, ${fileOf({ file_name: input.name, mime_type: input.mime_type })}${isFolder(input.mime_type) ? " with EVERYTHING in it that this account or its shared drive owns, shared or not" : ""}${input.others_have_it ? ", for the others who have it too" : ""}`,
-      input.account
+    approvalLine(
+      line`DELETE FOR GOOD, not to the bin, ${fileOf({ file_name: input.name, mime_type: input.mime_type })}${isFolder(input.mime_type) ? line` with EVERYTHING in it that this account or its shared drive owns, shared or not` : nothing}${input.others_have_it ? line`, for the others who have it too` : nothing}`,
+      { account: input.account }
     ),
   output: Deleted,
 });
@@ -54,10 +62,7 @@ const InBin = {
   }),
 };
 
-/** The shortest a file's name gets in the line: rather fewer names than ones that say nothing. */
-const LEAST_NAME = 20;
-
-/** The names of the latest files, as many as leave the line shown, and how many more there are. */
+/** The files of a bin the call names, never more than three, and how many others go with them. */
 const binLine = (input: {
   readonly account?: string;
   readonly drive_name?: string;
@@ -65,24 +70,24 @@ const binLine = (input: {
   readonly latest: readonly string[];
 }) => {
   const { drive_name, files, latest } = input;
-  const lineOf = (named: number) =>
-    fitted((most) => {
-      const names = latest
-        .slice(0, named)
-        .map((name) => quoted(name, Math.max(most, LEAST_NAME)));
-      const more =
-        files > named
-          ? [
-              `${files - named} ${named === 0 ? "whose names are in the call" : "more"}`,
-            ]
-          : [];
-      return `DELETE FOR GOOD ${files === 1 ? "the one file" : `all ${files} files`} in the bin of ${drive_name === undefined ? "My Drive" : `the shared drive ${whole(drive_name)}, for everyone in it`}: ${[...names, ...more].join(", ")}. Whoever can still open one loses it`;
-    }, input.account);
-  let named = latest.length;
-  while (named > 0 && !isShown(lineOf(named))) {
-    named -= 1;
-  }
-  return lineOf(named);
+  const others = files - latest.length;
+  const says = (names: Said) =>
+    approvalLine(
+      line`DELETE FOR GOOD ${files === 1 ? line`the one file` : line`all ${files} files`} in the bin of ${drive_name === undefined ? line`My Drive` : line`the shared drive ${exact(drive_name)}, for everyone in it`}: ${names}. Whoever can still open one loses it`,
+      { account: input.account }
+    );
+  // Where a long drive's name leaves no room, the names are in the call, which the person is shown whole.
+  return clearest([
+    says(
+      joined([
+        ...latest.map(cut),
+        ...(others > 0 ? [line`${others} not named here`] : []),
+      ])
+    ),
+    says(
+      line`${latest.length} named in the call${others > 0 ? line`, ${others} not` : nothing}`
+    ),
+  ]);
 };
 
 export const previewEmptyTrash = defineFunction({
@@ -95,24 +100,25 @@ export const previewEmptyTrash = defineFunction({
   output: Schema.Struct(InBin),
 });
 
-export const { contract: emptyTrash, describe: describeEmptyTrash } = asking({
-  description:
-    "Deletes everything in the bin of a Google Drive account, or of one shared drive, for good. Give files, latest and fingerprint as google-drive::files::empty-trash::preview answers them: when other files are in the bin once the person approved, nothing is deleted. A file put there in the moment between that look and Google's deletion goes too. A bin of more than 10,000 files is refused.",
-  error: Failure,
-  id: "google-drive::files::empty-trash",
-  input: Schema.Struct({
-    account,
-    drive_id,
-    drive_name: Schema.optionalKey(FileName),
-    ...InBin,
-  }).check(
-    Schema.makeFilter(
-      (input) =>
-        (input.drive_id === undefined) === (input.drive_name === undefined) ||
-        "drive_name goes with drive_id"
+export const { contract: emptyTrash, describe: describeEmptyTrash } =
+  askingWithTotals({
+    description:
+      "Deletes everything in the bin of a Google Drive account, or of one shared drive, for good. Give files, latest and fingerprint as google-drive::files::empty-trash::preview answers them: when other files are in the bin once the person approved, nothing is deleted. A file put there in the moment between that look and Google's deletion goes too. A bin of more than 10,000 files is refused.",
+    error: Failure,
+    id: "google-drive::files::empty-trash",
+    input: Schema.Struct({
+      account,
+      drive_id,
+      drive_name: Schema.optionalKey(FileName),
+      ...InBin,
+    }).check(
+      Schema.makeFilter(
+        (input) =>
+          (input.drive_id === undefined) === (input.drive_name === undefined) ||
+          "drive_name goes with drive_id"
+      ),
+      Schema.makeFilter((input) => input.files > 0 || "the bin is empty")
     ),
-    Schema.makeFilter((input) => input.files > 0 || "the bin is empty")
-  ),
-  line: binLine,
-  output: Schema.Struct({ emptied: Schema.Boolean }),
-});
+    line: binLine,
+    output: Schema.Struct({ emptied: Schema.Boolean }),
+  });

@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 // worker does it in the editor; until then it fails with NotOffered.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { fitted, quoted, whole } from "google-suite/words";
+import { approvalLine, cut, exact, line, nothing } from "person-approval/line";
 
 import {
   account,
@@ -172,10 +172,9 @@ export const { contract: addReaction, describe: describeAddReaction } =
       )
     ),
     line: (input) =>
-      fitted(
-        (most) =>
-          `React with ${quoted(input.emoji, most)} to ${input.comment_id === undefined ? `characters ${input.start_index} to ${input.end_index}` : `the comment ${whole(input.comment_id)}`} of the Google Doc ${whole(input.document_title)}${input.tab_id === undefined ? "" : placed({ tab_id: input.tab_id })}: others in the document may see that`,
-        input.account
+      approvalLine(
+        line`React with ${cut(input.emoji)} to ${input.comment_id === undefined ? line`characters ${input.start_index ?? 0} to ${input.end_index ?? 0}` : line`the comment ${exact(input.comment_id)}`} of the Google Doc ${exact(input.document_title)}${input.tab_id === undefined ? nothing : placed({ tab_id: input.tab_id })}: others in the document may see that`,
+        { account: input.account }
       ),
     onBehalf: "sends",
     output: Done,

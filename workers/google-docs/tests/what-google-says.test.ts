@@ -97,7 +97,7 @@ test("somebody named who is also the assignee is said once, anybody else beside 
   );
 });
 
-test("a reply that hands a comment on says who had it, and leaves that out only for want of room", () => {
+test("a reply that hands a comment on always says who had it, or is refused", () => {
   assert.match(
     describeReplyComment.line({ ...reply, ...handed, content: `Now +${BO}` }),
     /, reassigned from "cy@example\.com" to "bo@example\.com", who gets an email/u
@@ -109,8 +109,17 @@ test("a reply that hands a comment on says who had it, and leaves that out only 
     document_title:
       "Garden plans for the year after next, second version with prices",
   });
-  assert.match(crowded, /, reassigned to "bo@example\.com"/u);
-  assert.match(crowded, /As account "work"$/u);
+  assert.match(
+    crowded,
+    /, reassigned from "cy@example\.com" to "bo@example\.com", who gets an email\. Others in it may too\. As account "work"$/u
+  );
+  const tooLong = describeReplyComment.line({
+    ...reply,
+    ...handed,
+    assigned_now: `${"long".repeat(20)}@example.com`,
+    content: "Yours now",
+  });
+  assert.match(tooLong, /^This will be refused: /u);
 });
 
 const assignedTo = (...emails: readonly string[]) => ({

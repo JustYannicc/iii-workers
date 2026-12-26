@@ -1071,7 +1071,7 @@ test("a field a function does not take is refused by name, not dropped", async (
       ...input,
       notify: true,
     });
-    assert.match(String(failure), /it takes no field notify, only /u);
+    assert.match(String(failure), /it takes no field notify/u);
     assert.equal(sent.length, 0);
   }
 });

@@ -207,6 +207,33 @@ for (const [id, published_now] of [
   });
 }
 
+test("what google-drive refuses once the person approved it comes back as it said it", async () => {
+  const refused = new ServiceRefused({
+    reason:
+      "the account may not take the file out of the bin again: use google-drive::files::update-any, which needs the person's approval",
+    service: "Google Drive",
+    status: 403,
+  });
+  const { changes, drove, failure, success } = await allowed(
+    trashAny,
+    {
+      account: "p8",
+      id: "p8-party",
+      name_now: "Summer party",
+      published_now: true,
+    },
+    { refuses: refused }
+  );
+  assert.deepEqual(failure, refused);
+  assert.equal(success, undefined);
+  // It was asked once, and nothing else was tried.
+  assert.deepEqual(
+    drove.map(({ id }) => id),
+    [updateFile.id]
+  );
+  assert.deepEqual(changes, []);
+});
+
 test("sharing is left to google-drive's function, which asks the person, and nothing is sent", async () => {
   const inputs = [
     { email: "ada@example.com", id: "form1", role: "editor", type: "user" },

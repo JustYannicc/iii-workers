@@ -19,7 +19,6 @@ import { accountFor, drive, permissionsOf } from "./drive.ts";
 import { closed } from "./files.ts";
 import { GoogleForm } from "./google.ts";
 import { service } from "./service.ts";
-import { takesAll } from "./takes.ts";
 
 interface File {
   readonly account: string;
@@ -171,7 +170,6 @@ const tidied = Effect.fnUntraced(function* tidied(made: readonly Made[]) {
 
 export const createFormLive = implement(createForm, (input) =>
   Effect.gen(function* createFormHandler() {
-    yield* takesAll(createForm, input);
     yield* leftTo(ASKING.publish, "publishes", input.published === true);
     const log = yield* EvlogLogger;
     const account = yield* accountFor(input);

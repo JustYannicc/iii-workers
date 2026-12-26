@@ -3,6 +3,11 @@
 // changed when Google has something else than they read, what goes out once both hold, and every
 // field a call can give is in the line they read.
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import type { KeyObject } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { given } from "connect/service";
 import { wentTo } from "connect/testing";
@@ -14,9 +19,9 @@ import type { IIIWorker } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { afterAll } from "vitest";
 
 import { NotWhatWasApproved } from "./asking.ts";
-import { isShown } from "./words.ts";
 
 type Json = typeof Schema.Json.Type;
 const jsonOf = Schema.decodeUnknownSync(Schema.Json);
@@ -45,13 +50,35 @@ interface Worker {
 }
 /** person-approval's stand-in for the gate, which only a worker's tests may import. */
 interface Gate {
+  readonly allow: <I, O, E>(
+    contract: FunctionSpec<I, O, E>,
+    input: I,
+    session: string
+  ) => void;
   readonly allowShownWhole: <I, O, E>(
     contract: FunctionSpec<I, O, E>,
     input: I,
     session: string
   ) => void;
   readonly clear: () => void;
+  signing: { readonly key: KeyObject } | undefined;
 }
+
+/**
+ * The gate's receipt key as a deployment gives it to a worker: its public half in a file the
+ * environment names. Without it no answer can say that a person was shown a call whole.
+ */
+const receiptKey = () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const folder = mkdtempSync(path.join(tmpdir(), "receipt-key-"));
+  const file = path.join(folder, "approval-receipt.pub");
+  writeFileSync(file, publicKey.export({ format: "pem", type: "spki" }));
+  process.env.APPROVAL_RECEIPT_KEY_FILE = file;
+  afterAll(() => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  return privateKey;
+};
 
 const SESSION = "s_1";
 
@@ -59,55 +86,50 @@ const SESSION = "s_1";
 export const askingOf = <There>(
   gate: Gate,
   worker: (there?: There) => Worker
-) => ({
-  /** What was sent, and how the call the person allowed, or refused, ended. */
-  asked: async <I, O, E>(
-    contract: FunctionSpec<I, O, E>,
-    input: I,
-    options: { readonly allowed?: boolean; readonly there?: There } = {}
-  ) => {
-    gate.clear();
-    if (options.allowed !== false) {
-      gate.allowShownWhole(contract, input, SESSION);
-    }
-    const { run, sent } = worker(options.there);
-    const result = await run(
-      call(contract, input, { metadata: { __harness_session: SESSION } })
-    );
-    return {
-      changes: sent.filter(({ method }) => method !== "GET"),
-      failure: result._tag === "Failure" ? result.failure : undefined,
-      result,
-      sent,
-    };
-  },
-  /** The lines the person would read for these calls. */
-  linesOf: async <I>(
-    describe: Describe<I>,
-    inputs: readonly I[]
-  ): Promise<readonly string[]> => {
-    const result = await worker().run(
-      Effect.all(inputs.map((input) => call(describe, { arguments: input })))
-    );
-    assert.ok(result._tag === "Success", JSON.stringify(result));
-    return result.success.map(({ summary }) => summary);
-  },
-});
-
-const isList = Schema.is(Schema.Array(Schema.Json));
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
-
-/** Every property a JSON schema names, at any depth. */
-const propertiesOf = (schema: Json): readonly string[] => {
-  if (isList(schema)) {
-    return schema.flatMap(propertiesOf);
-  }
-  return isObject(schema)
-    ? Object.entries(schema).flatMap(([key, value]) => [
-        ...(key === "properties" && isObject(value) ? Object.keys(value) : []),
-        ...propertiesOf(value),
-      ])
-    : [];
+) => {
+  const key = receiptKey();
+  return {
+    /** What was sent, and how the call the person allowed, or refused, ended. */
+    asked: async <I, O, E>(
+      contract: FunctionSpec<I, O, E>,
+      input: I,
+      options: {
+        /** Shown whole unless said otherwise; by its line, where they read no more than that. */
+        readonly allowed?: boolean | "by its line";
+        readonly there?: There;
+      } = {}
+    ) => {
+      const { allowed = true } = options;
+      gate.clear();
+      gate.signing = { key };
+      if (allowed === "by its line") {
+        gate.allow(contract, input, SESSION);
+      } else if (allowed) {
+        gate.allowShownWhole(contract, input, SESSION);
+      }
+      const { run, sent } = worker(options.there);
+      const result = await run(
+        call(contract, input, { metadata: { __harness_session: SESSION } })
+      );
+      return {
+        changes: sent.filter(({ method }) => method !== "GET"),
+        failure: result._tag === "Failure" ? result.failure : undefined,
+        result,
+        sent,
+      };
+    },
+    /** The lines the person would read for these calls. */
+    linesOf: async <I>(
+      describe: Describe<I>,
+      inputs: readonly I[]
+    ): Promise<readonly string[]> => {
+      const result = await worker().run(
+        Effect.all(inputs.map((input) => call(describe, { arguments: input })))
+      );
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      return result.success.map(({ summary }) => summary);
+    },
+  };
 };
 
 /** A change of a call; undefined leaves a field out. */
@@ -123,8 +145,33 @@ const changed = <I, O, E>(
     given({ ...input, ...change })
   );
 
+/** The changes of a call that a contract takes, and refuses beside the long texts of `crowd`. */
+export const refusedWhenLong = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  input: I,
+  crowd: Change<I>,
+  changes: readonly Change<I>[]
+): readonly Change<I>[] => {
+  const isTaken = Schema.is(Schema.toType(contract.input));
+  return [{}, ...changes].filter(
+    (change) =>
+      isTaken(given({ ...input, ...change })) &&
+      !isTaken(given({ ...input, ...crowd, ...change }))
+  );
+};
+
 /** An id says nothing to a person: what it names is in the line, and held against Google. */
 export const KNOWN_BY_ITS_NAME: readonly never[] = [];
+
+/** person-approval's check of a line, which only a worker's tests may import. */
+type Unshown = <I extends object, O, E>(of: {
+  readonly contract: FunctionSpec<I, O, E>;
+  readonly crowd: Change<I>;
+  readonly held: Readonly<Record<string, string>>;
+  readonly lineOf: (input: I) => Promise<string>;
+  readonly plain: I;
+  readonly samples: readonly Change<I>[];
+}) => Promise<readonly string[]>;
 
 /** One function that asks: its call, what the call sends, and how its line changes with each field. */
 export interface Spec<I, There> {
@@ -136,9 +183,9 @@ export interface Spec<I, There> {
   readonly elsewhere: readonly Change<I>[];
   readonly input: I;
   readonly line: string;
-  /** What a line has whole however crowded it is. */
-  readonly keeps: RegExp;
-  /** Fields inside the call's own, by name. */
+  /** Fields the line leaves out, or that no call has alone, by their path, each with what holds it. */
+  readonly held?: Readonly<Record<string, string>>;
+  /** Changes of fields inside the call's own, by name. */
   readonly nested?: Readonly<Record<string, readonly Change<I>[]>>;
   /** For each field a change of it, each of which the line shows. */
   readonly samples: { readonly [K in keyof I]-?: readonly Change<I>[] };
@@ -155,14 +202,24 @@ export interface Case {
 
 /** The cases of a worker's table, over how it is asked. */
 export const casesOf =
-  <There>({ asked, linesOf }: ReturnType<typeof askingOf<There>>) =>
-  <I, O, E>(
+  <There>(
+    { asked, linesOf }: ReturnType<typeof askingOf<There>>,
+    unshownFields: Unshown
+  ) =>
+  <I extends object, O, E>(
     contract: FunctionSpec<I, O, E>,
     describe: Describe<I>,
     spec: Spec<I, There>
   ): Case => {
     const { id } = contract;
-    const { crowd = {}, elsewhere, input, nested = {}, samples } = spec;
+    const {
+      crowd = {},
+      elsewhere,
+      held = {},
+      input,
+      nested = {},
+      samples,
+    } = spec;
     const there = spec.there === undefined ? {} : { there: spec.there };
     const all = [
       ...Object.values<readonly Change<I>[]>(samples),
@@ -214,40 +271,29 @@ export const casesOf =
         [
           `${id} says every field in its line`,
           async () => {
-            const sampled = new Set([
-              ...Object.keys(samples),
-              ...Object.keys(nested),
-            ]);
-            const { schema } = Schema.toJsonSchemaDocument(contract.input);
+            const lineOf = async (one: I) => {
+              const [line = ""] = await linesOf(describe, [one]);
+              return line;
+            };
+            assert.equal(await lineOf(input), spec.line);
+            const ids: Readonly<Record<string, string>> = Object.fromEntries(
+              Object.entries<readonly Change<I>[]>(samples).flatMap(
+                ([name, changes]) =>
+                  changes.length === 0 ? [[name, "held against Google"]] : []
+              )
+            );
             assert.deepEqual(
-              propertiesOf(jsonOf(schema)).filter((name) => !sampled.has(name)),
+              await unshownFields({
+                contract,
+                crowd,
+                held: { ...ids, ...held },
+                lineOf,
+                plain: input,
+                samples: all,
+              }),
               []
             );
-            const [plain = "", ...rest] = await linesOf(describe, [
-              input,
-              ...all.map((sample) => changed(contract, input, sample)),
-            ]);
-            assert.equal(plain, spec.line);
-            const seen = new Set([plain]);
-            for (const [at, line] of rest.entries()) {
-              const sample = JSON.stringify(all[at]);
-              assert.ok(!seen.has(line), `${sample} changes nothing: ${line}`);
-              assert.doesNotMatch(line, /^This will be refused/u, sample);
-              seen.add(line);
-            }
-          },
-        ],
-        [
-          `${id} fits what the person is shown, its texts cut where it can be seen`,
-          async () => {
-            const [plain = ""] = await linesOf(describe, [
-              changed(contract, input, crowd),
-            ]);
-            assert.ok(isShown(plain), `${plain.length}: ${plain}`);
-            assert.match(plain, spec.keeps);
-            if (spec.crowd !== undefined) {
-              assert.match(plain, /…"/u);
-            }
+            assert.deepEqual(refusedWhenLong(contract, input, crowd, all), []);
           },
         ],
       ],

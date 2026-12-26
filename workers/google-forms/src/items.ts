@@ -4,7 +4,7 @@ import { given } from "connect/service";
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/batchUpdate#request
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { requirePersonApproval, implementDescription } from "person-approval";
 
 import { apply, changed, formOf, kindOf } from "./api.ts";
 import { ASKING, heldTo, leftTo } from "./asks.ts";
@@ -20,13 +20,10 @@ import {
 import type { Choice, Question } from "./contracts/requests.ts";
 import type { GoogleForm } from "./google.ts";
 import { changeDraft, draftNow, formAsRead } from "./on-form.ts";
-import { deleteItemLine } from "./request-lines.ts";
 import { service } from "./service.ts";
-import { describing, takesAll } from "./takes.ts";
 
 export const updateFormLive = implement(updateForm, (input) =>
   Effect.gen(function* updateFormHandler() {
-    yield* takesAll(updateForm, input);
     const form = yield* draftNow(input);
     const { description, title } = input;
     const { answer } = yield* changeDraft(input, form, [
@@ -60,7 +57,6 @@ const COLLECTION = {
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms#FormSettings
 export const setSettingsLive = implement(setSettings, (input) =>
   Effect.gen(function* setSettingsHandler() {
-    yield* takesAll(setSettings, input);
     const { email_collection, is_quiz } = input;
     yield* leftTo(ASKING.change, "quiz_off", is_quiz === false);
     const form = yield* draftNow(input);
@@ -145,7 +141,6 @@ const CreateItemReply = Schema.Struct({
 
 export const createQuestionLive = implement(createQuestion, (input) =>
   Effect.gen(function* createQuestionHandler() {
-    yield* takesAll(createQuestion, input);
     // At the end unless told: Google wants a position, so the question goes in only at the
     // revision the items were counted at.
     const form = yield* draftNow(input);
@@ -189,7 +184,6 @@ const placeOf = (form: GoogleForm, item_id: string) => {
 
 export const moveItemLive = implement(moveItem, (input) =>
   Effect.gen(function* moveItemHandler() {
-    yield* takesAll(moveItem, input);
     const form = yield* draftNow(input);
     const index = yield* placeOf(form, input.item_id);
     const { answer } = yield* changeDraft(input, form, [
@@ -207,7 +201,6 @@ export const moveItemLive = implement(moveItem, (input) =>
 export const deleteItemLive = implement(deleteItem, (input) =>
   Effect.gen(function* deleteItemHandler() {
     yield* requirePersonApproval(deleteItem);
-    yield* takesAll(deleteItem, input);
     const form = yield* formAsRead(input);
     const index = yield* placeOf(form, input.item_id);
     const item = form.items?.[index] ?? {};
@@ -227,7 +220,7 @@ export const deleteItemLive = implement(deleteItem, (input) =>
   })
 );
 
-export const describeDeleteItemLive = describing(
+export const describeDeleteItemLive = implementDescription(
   describeDeleteItem,
-  deleteItemLine
+  describeDeleteItem.line
 );

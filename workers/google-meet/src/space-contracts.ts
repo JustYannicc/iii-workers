@@ -2,18 +2,11 @@
 // link yet; changing one and ending its call ask the person: nobody can tell who has the link, and a
 // space does not say whose it is. Google lets an app end a call only in spaces it made itself.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change, lined } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
 
-import {
-  ASKS,
-  AsksFirst,
-  RecordsByItself,
-  SendFailure,
-  showsWhole,
-  WriteFailure,
-} from "./asks.ts";
+import { ASKS, AsksFirst, RecordsByItself, SendFailure } from "./asks.ts";
 import {
   account,
   ConferenceId,
@@ -33,16 +26,14 @@ import {
 const MAKES =
   "Makes a new Meet space with its own link, ready to join, with the settings given. It does not record, transcribe or take notes by itself unless the call says so, whatever the account's default is; for the other settings the account's defaults hold. If Google keeps one of the three on all the same, it fails with RecordsByItself, which has the id of the meeting made.";
 
-export const createSpace = defineFunction({
-  ...writes,
+export const createSpace = change({
   description: `${MAKES} Nobody has the link until it is given to them. auto_recording, auto_transcription or auto_smart_notes ON fail with AsksFirst, making nothing: google-meet::spaces::create-any does those, once the person approved it.`,
-  error: Schema.Union([WriteFailure, AsksFirst, RecordsByItself]),
+  error: Schema.Union([Failure, AsksFirst, RecordsByItself]),
   id: "google-meet::spaces::create",
   input: Schema.Struct({
     account,
     config: Schema.optionalKey(SpaceConfigInput),
   }),
-  onBehalf: "nobody_else",
   output: Space,
 });
 
@@ -50,18 +41,19 @@ const someSetting = Schema.isMinProperties(1, {
   description: "At least one setting.",
 });
 
-const CREATE = { id: "google-meet::spaces::create-any" };
 const CreateInput = Schema.Struct({
   account,
   config: SpaceConfigInput.check(someSetting),
 });
+const making = lined({
+  id: "google-meet::spaces::create-any",
+  input: CreateInput,
+  line: createSpaceLine,
+});
 export const createAnySpace = defineFunction({
-  ...writes,
-  ...CREATE,
-  approvalDescribe: describeId(CREATE),
+  ...making.parts,
   description: `${MAKES} It may record, transcribe or take notes by itself, which google-meet::spaces::create refuses: it captures everyone who joins, and invited people may get the files without another question. ${ASKS}`,
   error: Schema.Union([SendFailure, RecordsByItself]),
-  input: CreateInput.check(showsWhole(createSpaceLine)),
   onBehalf: "sends",
   output: Space,
 });
@@ -88,7 +80,6 @@ export const READ =
 
 export const onMeeting = { account, meeting_code_now, space_id: SpaceId };
 
-const UPDATE = { id: "google-meet::spaces::update" };
 const UpdateInput = Schema.Struct({
   ...onMeeting,
   config: SpaceConfigInput.check(someSetting),
@@ -112,49 +103,47 @@ const FIELDS = [
 ] as const satisfies readonly (keyof SpaceConfigInput)[];
 const LIMITED: ReadonlySet<string> = new Set(LIMITS);
 
+const changing = lined({
+  id: "google-meet::spaces::update",
+  input: UpdateInput,
+  line: updateSpaceLine,
+  wrong: ({ config, config_now }) => {
+    const isTold = FIELDS.every((field) => {
+      const isGiven = config_now[field] !== undefined;
+      if (config[field] === undefined && LIMITED.has(field)) {
+        // Turning host controls on may meet limits Google does not say: the worker holds those.
+        return (
+          config.moderation === "ON" ||
+          isGiven === (config.moderation === "OFF")
+        );
+      }
+      return isGiven === (config[field] !== undefined);
+    });
+    if (!isTold) {
+      return "give config_now for exactly the settings config changes, and with moderation OFF for those it resets, with ON for the limits Google says";
+    }
+    if (
+      FIELDS.some(
+        (field) =>
+          config[field] !== undefined && config[field] === config_now[field]
+      )
+    ) {
+      return "leave out a setting that stays as it is";
+    }
+    return config.moderation === "OFF" &&
+      LIMITS.some((field) => config[field] !== undefined)
+      ? "moderation OFF resets those settings: change them in a call of their own"
+      : undefined;
+  },
+});
 export const updateSpace = defineFunction({
-  ...writes,
-  ...UPDATE,
-  approvalDescribe: describeId(UPDATE),
+  ...changing.parts,
   description: `Changes the settings of a Meet space, such as who may join without knocking or whether it records itself, for everyone who has its link. Only the settings given change. ${ASKS}`,
   error: SendFailure,
-  input: UpdateInput.check(
-    showsWhole(updateSpaceLine),
-    Schema.makeFilter(({ config, config_now }) =>
-      FIELDS.every((field) => {
-        const isGiven = config_now[field] !== undefined;
-        if (config[field] === undefined && LIMITED.has(field)) {
-          // Turning host controls on may meet limits Google does not say: the worker holds those.
-          return (
-            config.moderation === "ON" ||
-            isGiven === (config.moderation === "OFF")
-          );
-        }
-        return isGiven === (config[field] !== undefined);
-      })
-        ? true
-        : "give config_now for exactly the settings config changes, and with moderation OFF for those it resets, with ON for the limits Google says"
-    ),
-    Schema.makeFilter(({ config, config_now }) =>
-      FIELDS.every(
-        (field) =>
-          config[field] === undefined || config[field] !== config_now[field]
-      )
-        ? true
-        : "leave out a setting that stays as it is"
-    ),
-    Schema.makeFilter(({ config }) =>
-      config.moderation === "OFF" &&
-      LIMITS.some((field) => config[field] !== undefined)
-        ? "moderation OFF resets those settings: change them in a call of their own"
-        : true
-    )
-  ),
   onBehalf: "sends",
   output: Space,
 });
 
-const END = { id: "google-meet::spaces::end-conference" };
 const EndInput = Schema.Struct({
   ...onMeeting,
   conference_id: ConferenceId.annotate({
@@ -167,27 +156,20 @@ const EndInput = Schema.Struct({
     description: `When it began: started_at of google-meet::conferences::get, as it says it. ${READ}`,
   }),
 });
+const ending = lined({
+  id: "google-meet::spaces::end-conference",
+  input: EndInput,
+  line: endConferenceLine,
+});
 export const endConference = defineFunction({
-  ...writes,
-  ...END,
-  approvalDescribe: describeId(END),
+  ...ending.parts,
   description: `Ends the call going on in a Meet space, removing everyone from it. Only for spaces this app made; with no call going on it fails with NotWhatWasApproved. ${ASKS}`,
   error: SendFailure,
-  input: EndInput.check(showsWhole(endConferenceLine)),
   onBehalf: "sends",
   output: Schema.Struct({ space_id: Schema.String }),
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateAnySpace = describeContract({
-  ...createAnySpace,
-  input: CreateInput,
-});
-export const describeUpdateSpace = describeContract({
-  ...updateSpace,
-  input: UpdateInput,
-});
-export const describeEndConference = describeContract({
-  ...endConference,
-  input: EndInput,
-});
+export const describeCreateAnySpace = making.describing(createAnySpace);
+export const describeUpdateSpace = changing.describing(updateSpace);
+export const describeEndConference = ending.describing(endConference);

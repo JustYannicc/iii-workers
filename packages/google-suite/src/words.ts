@@ -1,74 +1,89 @@
-// The line a person approves, and their words in it. The gate cuts a line at 256 characters, so a
-// long text is shortened here, where it can be seen, and never pushes out what the call does. People,
-// files, addresses and accounts are never shortened: two may differ only in what would be left out. A
-// line that does not fit then refuses the call (asking.ts).
-import { ADDRESSED } from "person-approval/line";
+// What the Google workers' lines and messages share beside `person-approval/line`.
+import {
+  address,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  shown,
+} from "person-approval/line";
+import type { ActsFor, Said } from "person-approval/line";
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** The pieces one after the other, with something else than a comma between them. */
+export const between = (pieces: readonly Said[], separator: Said): Said => {
+  let all = nothing;
+  for (const [at, piece] of pieces.entries()) {
+    all = at === 0 ? piece : line`${all}${separator}${piece}`;
+  }
+  return all;
+};
 
 /**
- * Characters nobody sees, that turn the direction of what follows them, or that end its line. What
- * joins an emoji's parts is left as it is.
+ * How much of an address a line says (`shown`), the fullest first. Every wording is tried with one before
+ * any with the next, so what is odd about an address is not left out where a shorter wording has room.
  */
-const TURNING =
-  /(?!\u200D|\uFE0E|\uFE0F)(?:\p{Default_Ignorable_Code_Point}|\p{Cc}|\u2028|\u2029|\u2800)/gu;
+const ADDRESSES = ["all", "once", "few"] as const;
 
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
-
-/** The start of a text in quotes, at most `room` characters as shown, cut between characters. */
-export const quoted = (words: string, room: number) => {
-  const most = Math.max(room, LEAST);
-  if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
-  }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
-      break;
+/** Of ways to say a call, the clearest first, the first that the person is shown whole. */
+export const clearest = (ways: readonly Said[]): Said => {
+  for (const addresses of ADDRESSES) {
+    const way = ways.find((each) => shown(each, { addresses }) !== undefined);
+    if (way !== undefined) {
+      return way;
     }
-    start += segment;
   }
-  return whole(`${start}…`);
+  return ways.at(-1) ?? nothing;
 };
 
-/** Which account a call acts for, its name whole: another of the person's may begin the same. */
-const asAccount = (account: string | undefined) =>
-  account === undefined ? "default account" : `account ${whole(account)}`;
+/** A text cut so short that it says too little of what it names. */
+const CUT_SHORT = /"[^"]{0,22}…"/u;
 
-/** What the gate shows of a line. */
-const SHOWN = 256;
+/** A line with a long wording and a short one that says the same: the wording is cut before the texts are. */
+export const inWords = (
+  says: (isAmple: boolean) => Said,
+  actsFor: ActsFor
+): Said => {
+  const long = approvalLine(says(true), actsFor);
+  const short = approvalLine(says(false), actsFor);
+  for (const addresses of ADDRESSES) {
+    const read = shown(long, { addresses });
+    if (read !== undefined && !CUT_SHORT.test(read)) {
+      return long;
+    }
+    if (shown(short, { addresses }) !== undefined) {
+      return short;
+    }
+  }
+  return short;
+};
 
-/** The shortest a text that is said at all gets. */
-const LEAST = 8;
-
-/** How long each text of a line may be, the longest that fits first. */
-const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
-
-/** Whether the gate shows all of a line. */
-export const isShown = (line: string) => line.length <= SHOWN;
-
-/** How a line says an address: `addressed`, or in fewer words where it has no room (`ADDRESSED`). */
-export type SayAddress = (address: string) => string;
+/** The address a text starts with, to the end of its host, after a space, a bracket or a quote too. */
+const FIRST_LINK = /^[^\p{L}\p{N}]*https?:\/\/[^\s/?#]+/iu;
+/** A text cut before its first letter. */
+const CUT_AWAY = /"[^\p{L}\p{N}"]*…"/u;
 
 /**
- * The line a person approves: what the call does, then whose account it is. The longest texts that
- * leave the whole line shown; where even the shortest do not, in fewer words behind its addresses.
+ * A line with a text the person has to recognise, such as a comment that goes for good. It is cut, but
+ * a cut never ends inside a host, so of one that starts with a link nothing may be left: then the line
+ * has that address whole, up to its host.
  */
-export const fitted = (
-  says: (most: number, address: SayAddress) => string,
-  account: string | undefined
-) => {
-  const lines = ADDRESSED.flatMap((address) =>
-    LENGTHS.map((most) => `${says(most, address)}. As ${asAccount(account)}`)
-  );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
+export const knownBy = (words: string, says: (text: Said) => Said): Said => {
+  const short = says(cut(words));
+  const [link] = FIRST_LINK.exec(words) ?? [];
+  return link !== undefined && CUT_AWAY.test(shown(short) ?? "")
+    ? says(exact(`${link}…`))
+    : short;
 };
+
+/** Whom a file is shared with, as the workers that leave it to google-drive name them. */
+export const withWhom = ({
+  domain,
+  email = domain,
+}: {
+  readonly domain?: string | undefined;
+  readonly email?: string | undefined;
+}): Said => (email === undefined ? line`anyone with the link` : address(email));
 
 /** A field's name for a message, when it is one: anything else a caller wrote is not repeated. */
 export const fieldName = (name: string) =>

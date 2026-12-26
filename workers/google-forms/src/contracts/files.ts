@@ -3,11 +3,17 @@ import { Id } from "connect/service";
 // of these, Google Drive's has them all, so each calls the google-drive worker's function after
 // checking the file is a Google Form.
 import { Schema } from "effect";
-import { writes } from "google-suite";
-import { refused } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { change, lined, refused } from "google-suite/asking";
+import { withWhom } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  approvalLine,
+  cutSized,
+  exact,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import {
   ASKING,
@@ -16,7 +22,6 @@ import {
   formName,
   RunFailure,
   SendFailure,
-  showsWhole,
 } from "../asks.ts";
 import { trashLine } from "../form-lines.ts";
 import { account, Failure, formId, NeedsAnotherRoute } from "./shared.ts";
@@ -28,8 +33,7 @@ const optional = Schema.optionalKey;
 const Name = Schema.String.check(Schema.isMinLength(1));
 const Email = Schema.String.check(Schema.isPattern(/^[^@\s]+@[^@\s]+$/u));
 
-export const copyForm = defineFunction({
-  ...writes,
+export const copyForm = change({
   description: `Copies a Google Form, questions and settings, into a new form, without its responses, through the google-drive worker. The copy is not published, also when the original is. A legacy form fails with AsksFirst: ${ASKING.copy} copies it once the person approved it.`,
   error: Schema.Union([RunFailure, CopyMayBePublished]),
   id: "google-forms::forms::copy",
@@ -46,7 +50,6 @@ export const copyForm = defineFunction({
       })
     ),
   }),
-  onBehalf: "nobody_else",
   output: Schema.Struct({ edit_link: Schema.String, id: Schema.String }),
 });
 
@@ -58,25 +61,18 @@ const Trashed = Schema.Struct({
   trashed: Schema.Boolean,
 });
 
-export const trashForm = defineFunction({
-  ...writes,
+export const trashForm = change({
   description: `Moves a Google Form of the account's own to the bin in Drive, or out of it again, through the google-drive worker. Drive keeps it there for 30 days, then deletes it for good. A published form, one that others have too, or one that is not the account's own, fails with AsksFirst, changing nothing: ${ASKING.trash} does it once the person approved it.`,
   error: RunFailure,
   id: "google-forms::forms::trash",
   input: on({ restore }),
   keeps:
     "Drive's bin gives the form back for 30 days, and restore takes it out again.",
-  onBehalf: "nobody_else",
   output: Trashed,
 });
 
-const TRASH = { id: ASKING.trash };
-export const trashAny = defineFunction({
-  ...writes,
-  ...TRASH,
-  approvalDescribe: describeId(TRASH),
-  description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, one that others have too, or one that is not the account's own. After 30 days in the bin it is deleted for good, for everyone, with its answers; a spreadsheet they also went to stays. Until then others can still open it, Google says of any file, and does not say whether people can still open and answer a published form there: google-forms::forms::set-publish-settings stops them first. ${ASKS}`,
-  error: SendFailure,
+const trash = lined({
+  id: ASKING.trash,
   input: on({
     name_now: formName,
     published_now: Schema.NullOr(Schema.Boolean).annotate({
@@ -84,19 +80,23 @@ export const trashAny = defineFunction({
         "Whether the form is published now: publish_state.published in google-forms::forms::get, and true when publish_state is null; null when the form cannot be read there, as may be in the bin. The person reads it when approving, and nothing changes when it is otherwise.",
     }),
     restore,
-  }).check(showsWhole(trashLine)),
+  }),
+  line: trashLine,
+});
+export const trashAny = defineFunction({
+  ...trash.parts,
+  description: `Moves a Google Form to the bin in Drive, or out of it again, where google-forms::forms::trash refuses: a published one, one that others have too, or one that is not the account's own. After 30 days in the bin it is deleted for good, for everyone, with its answers; a spreadsheet they also went to stays. Until then others can still open it, Google says of any file, and does not say whether people can still open and answer a published form there: google-forms::forms::set-publish-settings stops them first. ${ASKS}`,
+  error: SendFailure,
   onBehalf: "sends",
   output: Trashed,
 });
-export const describeTrashAny = describeContract(trashAny);
+export const describeTrashAny = trash.describing(trashAny);
 
-export const renameForm = defineFunction({
-  ...writes,
+export const renameForm = change({
   description: `Changes the name a Google Form has in Drive, through the google-drive worker, and hands the old one back (its title people see is google-forms::forms::update). A published form without a title fails with AsksFirst, since Google may show people this name instead: ${ASKING.change} gives it a title first.`,
   error: RunFailure,
   id: "google-forms::forms::rename",
   input: on({ name: Name }),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     before: Schema.Struct({ name: Schema.String }),
     id: Schema.String,
@@ -128,10 +128,9 @@ export const { contract: shareForm, describe: describeShareForm } = refused({
     })
   ),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Share the Google Form with the id ${whole(input.id)} with ${whole(input.email ?? input.domain ?? "anyone with the link")} (${input.type}) as ${input.role}${input.notify === false ? ", without an email" : ""}${input.message === undefined ? "" : `, saying ${quoted(input.message, most)}`}`,
-      input.account
+    approvalLine(
+      line`Share the Google Form with the id ${exact(input.id)} with ${withWhom(input)} (${own(input.type)}) as ${own(input.role)}${input.notify === false ? line`, without an email` : nothing}${input.message === undefined ? nothing : line`, saying ${cutSized(input.message)}`}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   output: Schema.Struct({ permission_id: Schema.String }),

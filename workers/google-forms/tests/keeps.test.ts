@@ -503,8 +503,8 @@ test("one of ten choices is corrected by what goes, what is new and how many sta
     await lineOf(describeBatchUpdateAny, moved),
   ];
   assert.deepEqual(said, [
-    'Change the Google Form "Guest fee…" (14) (…guests) (PUBLISHED): change multiple choice question no. 1 "How was y…" (36): LOSES choice "Answer 3" (right answer), automatic scoring; now one of 10: no. 3 "Reply 3" / 9 stay, in their order. As account "work"',
-    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change multiple choice question no. 1 "How was your stay with us this year?" to: one of 10: no. 10 "Answer 1" (submits the form) / 9 stay, IN ANOTHER ORDER. As account "work"',
+    'Change the Google Form "Guest feedback" ("…guests") (PUBLISHED): change multiple choice question no. 1 "How was your …": LOSES choice "Answer 3" (right answer), automatic scoring; now one of 10: no. 3 "Reply 3" / 9 stay, in their order. As account "work"',
+    'Change the Google Form "Guest feedback" ("…guests") (PUBLISHED): change multiple choice question no. 1 "How was your stay with us this year?" to: one of 10: no. 10 "Answer 1" (submits the form) / 9 stay, IN ANOTHER ORDER. As account "work"',
   ]);
   const there = stay(
     asking({ ...radioNow(...TEN), grading: rightly("Answer 3") })
@@ -699,11 +699,11 @@ test("the person reads what goes before what comes, in one line of ordinary leng
     )
   );
   assert.deepEqual(said, [
-    'Change the Google Form "Quiz" (…f1) (published: whoever answers it sees this): change the multiple choice question no. 1 "Capital?": LOSES choices "Zug" / "Chur", where "Bern" leads, Other; now one of "Bern" / "Basel". As account "work"',
-    'Change the Google Form "Quiz" (…f1) (published: whoever answers it sees this): change the short answer question no. 1 "Capital?": LOSES right answer "Bern", automatic scoring, feedback if right; now 3 points. As account "work"',
-    `Change the Google Form "Quiz" (…f1) (published: whoever answers it sees this): change the linear scale question no. 1 "Capital?": LOSES high end's label, low end's label; now a scale from 1 to 10. As account "work"`,
-    'Change the Google Form "Quiz" (…f1) (PUBLISHED): change no. 1 "Capital?" FROM multiple choice TO checkboxes: LOSES choice "Zug"; now any of "Bern" (may lose its grading and answer rule; given answers may not fit). As account "work"',
-    'Change the Google Form "Guest feedback" (…guests) (PUBLISHED): change multiple choice question no. 1 "How was your stay with us this year?": LOSES choice "Neither good nor bad", Other; now one of "Very good" / "Good" / "Bad". As account "work"',
+    'Change the Google Form "Quiz" ("…f1") (published: whoever answers it sees this): change the multiple choice question no. 1 "Capital?": LOSES choices "Zug" / "Chur", where "Bern" leads, Other; now one of "Bern" / "Basel". As account "work"',
+    'Change the Google Form "Quiz" ("…f1") (published: whoever answers it sees this): change the short answer question no. 1 "Capital?": LOSES right answer "Bern", automatic scoring, feedback if right; now 3 points. As account "work"',
+    `Change the Google Form "Quiz" ("…f1") (published: whoever answers it sees this): change the linear scale question no. 1 "Capital?": LOSES high end's label, low end's label; now a scale from 1 to 10. As account "work"`,
+    'Change the Google Form "Quiz" ("…f1") (PUBLISHED): change no. 1 "Capital?" FROM multiple choice TO checkboxes: LOSES choice "Zug"; now any of "Bern" (may lose its grading and answer rule; given answers may not fit). As account "work"',
+    'Change the Google Form "Guest feedback" ("…guests") (PUBLISHED): change multiple choice question no. 1 "How was your stay with us this year?": LOSES choice "Neither good nor bad", Other; now one of "Very good" / "Good" / "Bad". As account "work"',
   ]);
 });
 

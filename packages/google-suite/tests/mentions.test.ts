@@ -2,12 +2,13 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
-import { addressed } from "person-approval/line";
+import { shown } from "person-approval/line";
 import { test } from "vitest";
 
 import { allNamed, naming } from "../src/mentions.ts";
 
-const said = (text: string) => naming(text, addressed);
+/** What the line says of them. */
+const said = (text: string) => shown(naming(text));
 const takes = Schema.is(Schema.String.check(allNamed));
 
 test("each address is named whole and once", () => {

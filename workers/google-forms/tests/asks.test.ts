@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
+import { CallFailed } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
@@ -17,7 +18,6 @@ import {
   createQuestion,
   createWatch,
   deleteItem,
-  FieldNotTaken,
   getForm,
   moveItem,
   NeedsPersonApproval,
@@ -527,8 +527,10 @@ const refusesField = <I, O, E extends Failed>(
 ) => {
   test(`${contract.id} refuses ${field}, which it does not take, and changes nothing`, async () => {
     const { changes, failure } = await runs(untyped(contract), input);
-    assert.ok(failure instanceof FieldNotTaken);
-    assert.deepEqual(failure.fields, [field]);
+    // As it comes back over the wire: the caller reads which field it was.
+    assert.ok(failure instanceof CallFailed);
+    assert.equal(failure.code, "invalid_input");
+    assert.ok(failure.message.endsWith(`it takes no field ${field}`));
     assert.deepEqual(changes, []);
   });
 };
@@ -537,7 +539,7 @@ refusesField(updateForm, { ...a6, published: true, title: "x" }, "published");
 refusesField(
   batchUpdate,
   { ...a6, requests: [{ ...asJson(move), writeControl: {} }] },
-  "writeControl"
+  "requests[0].writeControl"
 );
 refusesField(
   createWatch,

@@ -6,8 +6,6 @@ import { Effect, Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 
 import { BY_ITSELF, Failure } from "./shared.ts";
-import { isWhole } from "./words.ts";
-import type { Line } from "./words.ts";
 
 const WHY = {
   records:
@@ -102,33 +100,12 @@ export const heldTo = (
     : Effect.fail(new NotWhatWasApproved({ reason }));
 };
 
-/** The call names a field the function does not take. Nothing was changed. */
-export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
-  "FieldNotTaken",
-  { fields: Schema.Array(Schema.String), function_id: Schema.String }
-) {
-  override get message() {
-    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. Leave it out, or use the function that takes it.`;
-  }
-}
-
-/** What a write can fail with. */
-export const WriteFailure = Schema.Union([Failure, FieldNotTaken]);
-
 /** What a function that asks the person can fail with. */
 export const SendFailure = Schema.Union([
-  WriteFailure,
+  Failure,
   NeedsPersonApproval,
   NotWhatWasApproved,
 ]);
 
 /** What every function that waits for the person says of it. */
 export const ASKS = "It runs only after the person approves exactly this call.";
-
-/** Refuses a call whose line would not show whole whom or what it must. */
-export const showsWhole = <I>(line: (input: I) => Line) =>
-  Schema.makeFilter((input: I) =>
-    isWhole(line(input))
-      ? true
-      : "the person could not read whole, in the 256 characters they are shown, everyone and everything this names: name fewer people or change less at once"
-  );

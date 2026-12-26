@@ -1,9 +1,23 @@
 // The contract of proposing edits, and the line the person approving them reads.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Option, Schema } from "effect";
-import { asking } from "google-suite/asking";
+import { askingWithTotals } from "google-suite/asking";
 import { resets } from "google-suite/fields";
-import { fitted, isShown, quoted, whole } from "google-suite/words";
+import { between } from "google-suite/words";
+import {
+  address,
+  approvalLine,
+  count,
+  cut,
+  elseTotals,
+  exact,
+  isOddAddress,
+  joined,
+  line,
+  named,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import {
   account,
@@ -88,112 +102,159 @@ const addressesIn = (asked: Schema.Json): readonly string[] => {
     : [];
 };
 
-/** The same without them. */
+/** Whether there is anything in it, for what only an address was taken from. */
+const isEmpty = (held: Schema.Json) =>
+  isObject(held) && Object.keys(held).length === 0;
+
+/** The same without them, and without what held nothing else. */
 const withoutAddresses = (asked: Schema.Json): Schema.Json => {
   if (isList(asked)) {
     return asked.map(withoutAddresses);
   }
   return isObject(asked)
     ? Object.fromEntries(
-        Object.entries(asked).flatMap(([key, held]) =>
-          ADDRESSES.has(key) ? [] : [[key, withoutAddresses(held)] as const]
-        )
+        Object.entries(asked).flatMap(([key, held]) => {
+          const rest = withoutAddresses(held);
+          return ADDRESSES.has(key) || (isEmpty(rest) && !isEmpty(held))
+            ? []
+            : [[key, rest] as const];
+        })
       )
     : asked;
 };
 
+/** Only signs of a keyboard, and no @. */
+const PLAIN = /^[!-?A-~]*$/u;
+/** A place in the document, a telephone number and such, with no web address behind it: no host to judge. */
+const NO_HOST =
+  /^(?:#|(?!https?:|ftp:|wss?:|mailto:)[a-z][a-z\d+-]*:(?!.*\/\/))/iu;
+
+/** Where a link leads, whole, with what is odd about it. */
+const leading = (link: string) => {
+  if (PLAIN.test(link) && NO_HOST.test(link)) {
+    return exact(link);
+  }
+  // Behind its ? a mail link has the subject and such, which is no part of the address.
+  const [mail = link] = /^mailto:[^?]*/iu.exec(link) ?? [];
+  const rest = link.slice(mail.length);
+  if (rest === "") {
+    return address(link);
+  }
+  return isOddAddress(mail)
+    ? line`${address(mail)} with ${exact(rest)}`
+    : exact(link);
+};
+
 /** Two may differ only at their ends, so each is said whole, those of edits not shown too. */
 const leadingTo = (requests: readonly Schema.Json[]) => {
-  const addresses = [...new Set(addressesIn(requests))].map(whole);
+  const addresses = [...new Set(addressesIn(requests))].map(leading);
   return addresses.length === 0
-    ? ""
-    : `. With the address${addresses.length === 1 ? "" : "es"} ${addresses.join(", ")}`;
+    ? nothing
+    : line`. With the address${addresses.length === 1 ? nothing : line`es`} ${joined(addresses)}`;
 };
 
-/** What is left of a request beside its words, such as where it goes: cut where it can be seen. */
-const besides = (asked: Schema.Json, most: number) => {
+/** What is left of a request beside its words, such as where it goes. */
+const besides = (asked: Schema.Json): readonly string[] => {
   if (!isObject(asked)) {
-    return "";
+    return [];
   }
-  const rest = Object.fromEntries(
-    Object.entries(asked).filter(
-      ([key, value]) =>
-        !["replaceText", "text", "uri"].includes(key) &&
-        !(
-          key === "containsText" &&
-          isObject(value) &&
-          Object.keys(value).every((each) => each === "text")
-        )
+  const rest = withoutAddresses(
+    Object.fromEntries(
+      Object.entries(asked).filter(
+        ([key, value]) =>
+          !["replaceText", "text", "uri"].includes(key) &&
+          !(
+            key === "containsText" &&
+            isObject(value) &&
+            Object.keys(value).every((each) => each === "text")
+          )
+      )
     )
   );
-  return Object.keys(rest).length === 0
-    ? ""
-    : quoted(JSON.stringify(withoutAddresses(rest)), most).replaceAll(
-        '\\"',
-        "'"
-      );
+  return isEmpty(rest) ? [] : [JSON.stringify(rest).replaceAll('"', "'")];
 };
 
-/** A request as its kind, with what it looks for or writes, and then its other fields. */
-const inWords = (
-  request: Readonly<Record<string, Schema.Json>>,
-  most: number
-) =>
-  Object.entries(request)
-    .map(([kind, asked]) => {
-      const said = Option.getOrElse(
-        decodeWorded(asked),
-        (): typeof Worded.Type => ({})
-      );
-      const words = [
-        said.containsText?.text,
-        said.replaceText,
-        said.text,
-      ].flatMap((each) => (each === undefined ? [] : [quoted(each, most)]));
-      return [kind, words.join(" → "), besides(asked, most)]
-        .filter((each) => each !== "")
-        .join(" ");
-    })
-    .join("+");
+/** A request as its kind, what it looks for or writes, and its other fields. */
+const partsOf = (request: Readonly<Record<string, Schema.Json>>) => {
+  const kind = SUGGESTED.find((each) => Object.hasOwn(request, each));
+  const asked = kind === undefined ? null : (request[kind] ?? null);
+  const { containsText, replaceText, text } = Option.getOrElse(
+    decodeWorded(asked),
+    (): typeof Worded.Type => ({})
+  );
+  return {
+    kind,
+    rest: besides(asked),
+    takesOut: replaceText === "",
+    words: [containsText?.text, replaceText, text].flatMap((each) =>
+      each === undefined ? [] : [each]
+    ),
+  };
+};
+type Edit = ReturnType<typeof partsOf>;
 
-const edits = (count: number) => (count === 1 ? "1 edit" : `${count} edits`);
+const inWords = ({ kind, rest, words }: Edit) =>
+  between(
+    [
+      kind === undefined ? nothing : own(kind),
+      ...(words.length === 0 ? [] : [between(words.map(cut), line` → `)]),
+      ...rest.map(cut),
+    ],
+    line` `
+  );
 
-/** The edits, as many as the line shows, how many more the call has, and all that it resets. */
+/** The same as one text, for a call with too many of them to say each in the line. */
+const asName = ({ kind, rest, words }: Edit) =>
+  [kind ?? "", words.join(" → "), ...rest]
+    .filter((each) => each !== "")
+    .join(" ");
+
+/** A replacement by nothing takes its text out too; what takes only bullets off leaves the text. */
+const isDeletion = ({ kind, takesOut }: Edit) =>
+  takesOut ||
+  (kind?.startsWith("delete") === true && kind !== "deleteParagraphBullets");
+
+/** Every edit, or, where they do not fit, how many there are, deletions first; and all that it resets. */
 export const suggestionLine = (input: {
   readonly account?: string;
   readonly document_title: string;
   readonly requests: readonly Readonly<Record<string, Schema.Json>>[];
 }) => {
   const { requests } = input;
+  const actsFor = { account: input.account };
+  const where = line`in the Google Doc ${exact(input.document_title)}, whose owner Google may email`;
+  const edits = requests.map(partsOf);
   const reset = resetBy(requests);
   // A call whose mask is not taken is refused before its line matters.
   const back = isText(reset) ? [] : [...reset];
   const resetting =
     back.length === 0
-      ? ""
-      : `. RESETS to the default ${back.map(([field, many]) => `${whole(field)}${many === 1 ? "" : ` in ${many} edits`}`).join(", ")}`;
-  const lineOf = (shown: number) =>
-    fitted(
-      (most) =>
-        `Suggest ${edits(requests.length)} in the Google Doc ${whole(input.document_title)}, whose owner Google may email: ${[
-          ...requests.slice(0, shown).map((each) => inWords(each, most)),
-          ...(shown === requests.length
-            ? []
-            : [`${requests.length - shown} more in the call`]),
-        ].join(", ")}${resetting}${leadingTo(requests)}`,
-      input.account
-    );
-  // Few fit at once, so a long call is not written out to its end.
-  let shown = Math.min(requests.length, 12);
-  while (shown > 0 && !isShown(lineOf(shown))) {
-    shown -= 1;
-  }
-  return lineOf(shown);
+      ? nothing
+      : line`. RESETS to the default ${joined(back.map(([field, many]) => line`${exact(field)}${many === 1 ? nothing : line` in ${many} edits`}`))}`;
+  // Whatever else the line has no room for, this stands in it.
+  const follows = line`${resetting}${leadingTo(requests)}`;
+  return elseTotals(
+    approvalLine(
+      line`Suggest ${count(edits.length, "edit")} ${where}: ${joined(edits.map(inWords))}${follows}`,
+      actsFor
+    ),
+    {
+      actsFor,
+      always: line`Suggest them ${where}${follows}`,
+      parts: [
+        named(edits.filter(isDeletion).map(asName), "deletion"),
+        named(
+          edits.filter((edit) => !isDeletion(edit)).map(asName),
+          edits.some(isDeletion) ? "other edit" : "edit"
+        ),
+      ],
+    }
+  );
 };
 
 /** The edits of a suggestion as Google spells them, as google-docs::documents::batch-update takes. */
 export const { contract: createSuggestion, describe: describeSuggestion } =
-  asking({
+  askingWithTotals({
     description:
       "Proposes edits to a Google Doc as suggestions, as in Suggesting mode, for its editors to accept or reject; all or none. Those who may only view the document do not see them until one is accepted. Google may email the document's owner. Requests are Google's own, such as { insertText: { text, location: { index } } }. See developers.google.com/workspace/docs/api/reference/rest/v1/documents/request.",
     error: Schema.Union([Failure, TabNotFound]),

@@ -1,6 +1,8 @@
 // Keeping a read under the cell cap: whole rows (or columns, read column by column) are kept
 // while they fit, and the A1 range of what was left out is worked out from the range Google says
 // the values cover, so a caller can read on from there.
+import { exact, line } from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 /** One cell's value as Google answers it: text, a number or a boolean. */
 export type Cell = string | number | boolean;
@@ -25,15 +27,15 @@ export const cap = <A = Cell>(
   budget: number,
   keepOne: boolean
 ): Capped<A> => {
-  const total = lines.reduce((sum, line) => sum + line.length, 0);
+  const total = lines.reduce((sum, each) => sum + each.length, 0);
   let cells = 0;
   let count = 0;
-  for (const line of lines) {
-    const fits = cells + line.length <= budget;
+  for (const each of lines) {
+    const fits = cells + each.length <= budget;
     if (!fits && !(keepOne && count === 0)) {
       break;
     }
-    cells += line.length;
+    cells += each.length;
     count += 1;
   }
   return {
@@ -103,7 +105,7 @@ export const cellsOf = (range: {
   readonly end_row_index?: number;
   readonly start_column_index?: number;
   readonly start_row_index?: number;
-}): string => {
+}): Said => {
   const {
     end_column_index: right,
     end_row_index: bottom,
@@ -111,23 +113,23 @@ export const cellsOf = (range: {
     start_row_index: top = 0,
   } = range;
   if (right === undefined && bottom === undefined && left + top === 0) {
-    return "all";
+    return line`all`;
   }
   const rows =
     top === 0 && bottom === undefined
-      ? "every row"
-      : `rows ${top + 1} to ${bottom ?? "the last"}`;
+      ? line`every row`
+      : line`rows ${top + 1} to ${bottom ?? line`the last`}`;
   if (right === undefined) {
     return left === 0
       ? rows
-      : `${rows} from column ${columnLetters(left + 1)} on`;
+      : line`${rows} from column ${exact(columnLetters(left + 1))} on`;
   }
   const first = columnLetters(left + 1);
   const last = columnLetters(right);
   if (bottom === undefined) {
     return top === 0
-      ? `columns ${first}:${last}`
-      : `columns ${first}:${last} from row ${top + 1} on`;
+      ? line`columns ${exact(`${first}:${last}`)}`
+      : line`columns ${exact(`${first}:${last}`)} from row ${top + 1} on`;
   }
-  return `${first}${top + 1}:${last}${bottom}`;
+  return exact(`${first}${top + 1}:${last}${bottom}`);
 };

@@ -2,8 +2,8 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { asking, change } from "google-suite/asking";
-import { fitted } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import { approvalLine, line, moment } from "person-approval/line";
 
 import { fileOf, Moment, onFile } from "./asks.ts";
 import {
@@ -83,7 +83,7 @@ const onVersion = {
   }),
 };
 const version = (input: { readonly modified_at: string }) =>
-  `the version of ${input.modified_at}`;
+  line`the version of ${moment(input.modified_at)}`;
 
 /**
  * What Google publishes only with every later edit.
@@ -97,8 +97,8 @@ const ALWAYS_LATEST: ReadonlySet<string> = new Set([
 /** Who reads a published version; without a word about it, Google does not say. */
 const readers = (outside: boolean | undefined) =>
   outside === false
-    ? "everyone in the organisation"
-    : "ANYONE on the internet who has its address";
+    ? line`everyone in the organisation`
+    : line`ANYONE on the internet who has its address`;
 
 export const {
   contract: updateAnyRevision,
@@ -144,16 +144,21 @@ export const {
         : "publish_auto and published_outside_domain go with published true";
     })
   ),
-  line: (input) =>
-    fitted(() => {
-      const of = `${version(input)} of ${fileOf(input)}`;
-      if (input.published === undefined) {
-        return `No longer keep ${of}: Drive may then DELETE it for good`;
-      }
-      return input.published
-        ? `PUBLISH ${of}, ${input.publish_auto === true ? "and every later edit" : "but no later edit"}: ${readers(input.published_outside_domain)} can read it`
-        : `Stop publishing ${of}`;
-    }, input.account),
+  line: (input) => {
+    const of = line`${version(input)} of ${fileOf(input)}`;
+    if (input.published === undefined) {
+      return approvalLine(
+        line`No longer keep ${of}: Drive may then DELETE it for good`,
+        { account: input.account }
+      );
+    }
+    return approvalLine(
+      input.published
+        ? line`PUBLISH ${of}, ${input.publish_auto === true ? line`and every later edit` : line`but no later edit`}: ${readers(input.published_outside_domain)} can read it`
+        : line`Stop publishing ${of}`,
+      { account: input.account }
+    );
+  },
   output: Revision,
 });
 
@@ -165,10 +170,9 @@ export const { contract: restoreRevision, describe: describeRestoreRevision } =
     id: "google-drive::revisions::restore",
     input: Schema.Struct(onVersion),
     line: (input) =>
-      fitted(
-        () =>
-          `Put ${version(input)} back as the newest of ${fileOf(input)}, for everyone who can open it. Drive keeps the one before for up to 30 days`,
-        input.account
+      approvalLine(
+        line`Put ${version(input)} back as the newest of ${fileOf(input)}, for everyone who can open it. Drive keeps the one before for up to 30 days`,
+        { account: input.account }
       ),
     output: FileDetails,
   });
@@ -181,10 +185,9 @@ export const { contract: deleteRevision, describe: describeDeleteRevision } =
     id: "google-drive::revisions::delete",
     input: Schema.Struct(onVersion),
     line: (input) =>
-      fitted(
-        () =>
-          `DELETE FOR GOOD ${version(input)} of ${fileOf(input)}, for everyone who can open it`,
-        input.account
+      approvalLine(
+        line`DELETE FOR GOOD ${version(input)} of ${fileOf(input)}, for everyone who can open it`,
+        { account: input.account }
       ),
     output: Deleted,
   });

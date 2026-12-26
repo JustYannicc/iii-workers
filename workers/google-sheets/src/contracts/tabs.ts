@@ -2,7 +2,7 @@
 // one batchUpdate request, and a copy within the spreadsheet or into another.
 import { Schema } from "effect";
 import { asking, change } from "google-suite/asking";
-import { fitted, whole } from "google-suite/words";
+import { approvalLine, exact, line } from "person-approval/line";
 
 import {
   account,
@@ -131,10 +131,9 @@ export const { contract: copyAnyTab, describe: describeCopyAnyTab } = asking({
     }),
   }),
   line: (input) =>
-    fitted(
-      () =>
-        `Copy the tab ${whole(input.tab_title)} with everything on it from the Google Sheet ${whole(input.spreadsheet_title)} into the Google Sheet ${whole(input.destination_title)}, for everyone who can open that one`,
-      input.account
+    approvalLine(
+      line`Copy the tab ${exact(input.tab_title)} with everything on it from the Google Sheet ${exact(input.spreadsheet_title)} into the Google Sheet ${exact(input.destination_title)}, for everyone who can open that one`,
+      { account: input.account }
     ),
   output: Copied,
 });

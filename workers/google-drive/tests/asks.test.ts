@@ -10,6 +10,7 @@ import {
   untyped,
 } from "google-suite/testing";
 import type { Case } from "google-suite/testing";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
@@ -30,11 +31,10 @@ import type { Said, There } from "./approvals.ts";
 const LONG = "Road trip ".repeat(20);
 const AT = "2026-12-24T17:00:00Z";
 const MADE_AT = "2026-12-08T10:00:00.000Z";
-const NAME = /"report\.pdf"/u;
 const ADA = "ada@example.com";
 const BO = "bo@example.com";
 
-const one = casesOf(asking);
+const one = casesOf(asking, unshownFields);
 
 const account = [{ account: "work" }];
 /** The file most of them are about, and how a call that has it otherwise ends. */
@@ -116,7 +116,6 @@ const answers: readonly Case[] = (
     crowd: { message: LONG },
     elsewhere: otherApproval,
     input: approval,
-    keeps: NAME,
     line: `${says} "${ADA}" for the Drive file "report.pdf", saying "Fine". ${then}Who asked and every reviewer who can open it get an email. As default account`,
     samples: {
       ...anApproval,
@@ -144,8 +143,7 @@ const sharing: readonly Case[] = [
       role: "writer",
       type: "user",
     },
-    keeps: NAME,
-    line: `Let "${BO}" edit (and share unless forbidden), until ${AT}: the Drive file "report.pdf". They get an email saying "Have a look". As default account`,
+    line: `Let "${BO}" edit (and share unless forbidden), until 2026-12-24 17:00 UTC: the Drive file "report.pdf". They get an email saying "Have a look". As default account`,
     samples: {
       ...file,
       allow_discovery: [true, false].map((allow_discovery) => ({
@@ -155,16 +153,14 @@ const sharing: readonly Case[] = [
         message: undefined,
         type: "anyone" as const,
       })),
-      domain: [
-        {
-          allow_discovery: false,
-          domain: "example.com",
-          email: undefined,
-          expires_at: undefined,
-          message: undefined,
-          type: "domain",
-        },
-      ],
+      domain: ["example.com", "example.org"].map((domain) => ({
+        allow_discovery: false,
+        domain,
+        email: undefined,
+        expires_at: undefined,
+        message: undefined,
+        type: "domain" as const,
+      })),
       email: [{ email: ADA }],
       expires_at: [{ expires_at: undefined }, { expires_at: MADE_AT }],
       is_drive: [{ is_drive: true }],
@@ -183,14 +179,14 @@ const sharing: readonly Case[] = [
       transfer_ownership: [{ ...giving, message: undefined }],
       type: [{ type: "group" }],
     },
+    held: { transfer_ownership: "it goes with role owner" },
     went: "POST /drive/v3/files/file1/permissions?emailMessage=Have+a+look&fields=id%2Ctype%2Crole%2CemailAddress%2Cdomain%2CdisplayName%2CallowFileDiscovery%2CexpirationTime%2CpendingOwner&supportsAllDrives=true",
   }),
   one(contracts.updatePermission, contracts.describeUpdatePermission, {
     body: { expirationTime: AT, role: "writer" },
     elsewhere: [...otherPermission, { expires_now: null }, { expires_now: AT }],
     input: { ...permission, expires_at: AT, expires_now: ENDS, role: "writer" },
-    keeps: NAME,
-    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until ${ENDS}; edit (and share unless forbidden) then, until ${AT}. As default account`,
+    line: `Change what "${BO}" may do with the Drive file "report.pdf": read now, until 2026-12-31 17:00 UTC; edit (and share unless forbidden) then, until 2026-12-24 17:00 UTC. As default account`,
     samples: {
       ...aPermission,
       expires_at: [{ expires_at: undefined }, { expires_at: MADE_AT }],
@@ -200,11 +196,11 @@ const sharing: readonly Case[] = [
       owner_now: [{ ...giving, owner_now: "cy@example.com" }],
       transfer_ownership: [giving],
     },
+    held: { transfer_ownership: "it goes with role owner" },
   }),
   one(contracts.deletePermission, contracts.describeDeletePermission, {
     elsewhere: otherPermission,
     input: permission,
-    keeps: NAME,
     line: `Stop sharing the Drive file "report.pdf" with "${BO}", who may read now. As default account`,
     samples: aPermission,
     went: "DELETE /drive/v3/files/file1/permissions/p1?supportsAllDrives=true",
@@ -229,7 +225,6 @@ const sharing: readonly Case[] = [
         requester: BO,
         roles: ["reader"],
       },
-      keeps: NAME,
       line: `Let "cy@example.com", for whom "${BO}" asks, read: the Drive file "report.pdf". "${BO}" gets an email. As default account`,
       samples: {
         ...file,
@@ -241,6 +236,7 @@ const sharing: readonly Case[] = [
         roles: [{ roles: ["writer"] }, { roles: ["reader", "commenter"] }],
         view: [{ view: "published" }],
       },
+      held: { action: "only accepting names roles" },
     }
   ),
 ];
@@ -264,8 +260,7 @@ const approvals: readonly Case[] = [
       on_change: "reset",
       reviewers: [BO],
     },
-    keeps: NAME,
-    line: `Ask "${BO}" to approve the Drive file "report.pdf" by ${AT}, locked (editors can unlock), edits undo approvals, the last yes locks it, saying "By Friday". They get an email if they can open it. As default account`,
+    line: `Ask "${BO}" to approve the Drive file "report.pdf" by 2026-12-24 17:00 UTC, locked (editors can unlock), edits undo approvals, the last yes locks it, saying "By Friday". They get an email if they can open it. As default account`,
     samples: {
       ...file,
       due_at: [{ due_at: MADE_AT }, { due_at: undefined }],
@@ -281,7 +276,6 @@ const approvals: readonly Case[] = [
     crowd: { message: LONG },
     elsewhere: otherApproval,
     input: approval,
-    keeps: NAME,
     line: `Comment "Fine" on the approval asked by "${ADA}" for the Drive file "report.pdf". Who asked and every reviewer who can open it get an email. As default account`,
     samples: { ...anApproval, message: [{ message: "No" }] },
   }),
@@ -300,7 +294,6 @@ const approvals: readonly Case[] = [
       add: [ADA],
       replace: [{ from: BO, to: "di@example.com" }],
     },
-    keeps: NAME,
     line: `In the approval asked by "${ADA}" for the Drive file "report.pdf": ask "${ADA}" too, ask "di@example.com" instead of "${BO}", saying "Fine". Who asked and every reviewer who can open it get an email. As default account`,
     nested: {
       from: [{ replace: [{ from: ADA, to: "di@example.com" }] }],
@@ -324,7 +317,6 @@ const comments: readonly Case[] = [
     crowd: { content: LONG, quoted: LONG },
     elsewhere: otherFile,
     input: { ...onFile, content: "Check this", quoted: "Total" },
-    keeps: NAME,
     line: 'Comment "Check this" on "Total" in the Drive file "report.pdf". People in the file may get an email. As default account',
     samples: {
       ...file,
@@ -342,7 +334,6 @@ const comments: readonly Case[] = [
       content_now: "Is this right?",
       id: "c1",
     },
-    keeps: NAME,
     line: 'Change the account\'s own comment "Is this right?" on the Drive file "report.pdf" to say "Is it?". People in the file may get an email. As default account',
     samples: {
       ...file,
@@ -365,7 +356,6 @@ const comments: readonly Case[] = [
       id: "c1",
       replies_now: 2,
     },
-    keeps: NAME,
     line: 'Delete for good, for everyone, the account\'s own comment "Is this right?" and the 2 replies to it, other people\'s too, on the Drive file "report.pdf". As default account',
     samples: {
       ...file,
@@ -392,7 +382,6 @@ const comments: readonly Case[] = [
       comment_text: "Is this right?",
       content: "Done",
     },
-    keeps: NAME,
     line: `Reply "Done" to and resolve the comment by "${ADA}", "Is this right?", on the Drive file "report.pdf". People in the file may get an email. As default account`,
     samples: {
       ...file,
@@ -418,7 +407,6 @@ const comments: readonly Case[] = [
       content_now: "Yes",
       id: "r1",
     },
-    keeps: NAME,
     line: 'Change the account\'s own reply "Yes" on the Drive file "report.pdf" to say "No". People in the file may get an email. As default account',
     samples: {
       ...file,
@@ -432,7 +420,6 @@ const comments: readonly Case[] = [
     crowd: { content_now: LONG },
     elsewhere: [...otherFile, { content_now: "Ye" }],
     input: { ...onFile, comment_id: "c1", content_now: "Yes", id: "r1" },
-    keeps: NAME,
     line: 'Delete for good, for everyone, the account\'s own reply "Yes" on the Drive file "report.pdf". As default account',
     samples: {
       ...file,
@@ -449,8 +436,7 @@ const versions: readonly Case[] = [
     body: { publishAuto: false, published: true },
     elsewhere: otherVersion,
     input: { ...version, publish_auto: false, published: true },
-    keeps: NAME,
-    line: `PUBLISH the version of ${MADE_AT} of the Drive file "report.pdf", but no later edit: ANYONE on the internet who has its address can read it. As default account`,
+    line: `PUBLISH the version of 2026-12-08 10:00 UTC of the Drive file "report.pdf", but no later edit: ANYONE on the internet who has its address can read it. As default account`,
     samples: {
       ...aVersion,
       keep_forever: [
@@ -461,19 +447,18 @@ const versions: readonly Case[] = [
       // Said or not, everyone can read it: only `false` keeps anybody out.
       published_outside_domain: [{ published_outside_domain: false }],
     },
+    held: { published: "only publishing says publish_auto" },
   }),
   one(contracts.restoreRevision, contracts.describeRestoreRevision, {
     elsewhere: otherVersion,
     input: version,
-    keeps: NAME,
-    line: `Put the version of ${MADE_AT} back as the newest of the Drive file "report.pdf", for everyone who can open it. Drive keeps the one before for up to 30 days. As default account`,
+    line: `Put the version of 2026-12-08 10:00 UTC back as the newest of the Drive file "report.pdf", for everyone who can open it. Drive keeps the one before for up to 30 days. As default account`,
     samples: aVersion,
   }),
   one(contracts.deleteRevision, contracts.describeDeleteRevision, {
     elsewhere: otherVersion,
     input: version,
-    keeps: NAME,
-    line: `DELETE FOR GOOD the version of ${MADE_AT} of the Drive file "report.pdf", for everyone who can open it. As default account`,
+    line: `DELETE FOR GOOD the version of 2026-12-08 10:00 UTC of the Drive file "report.pdf", for everyone who can open it. As default account`,
     samples: aVersion,
     went: "DELETE /drive/v3/files/file1/revisions/v1",
   }),
@@ -523,9 +508,8 @@ const files: readonly Case[] = [
       target_name: "Garden plans",
       type: "shortcut",
     },
-    keeps: /"Budget", to "Garden plans", .*into the Drive folder "Team"/u,
     line: 'Put a shortcut called "Budget", to "Garden plans", described as "For all", into the Drive folder "Team", for everyone there; in a shared drive, that owns it. As default account',
-    nested: { id: KNOWN_BY_ITS_NAME },
+    held: { "folder.id": "held against Drive by its name" },
     samples: {
       account,
       description: [{ description: "Mine" }, { description: undefined }],
@@ -546,7 +530,6 @@ const files: readonly Case[] = [
   }),
   one(contracts.updateAnyFile, contracts.describeUpdateAnyFile, {
     body: {},
-    crowd: { lock_reason: LONG, locked: true, ...stays },
     elsewhere: [
       ...otherFile,
       { from_folder: "Plan" },
@@ -563,9 +546,8 @@ const files: readonly Case[] = [
       from_folder: "Plans",
       to_folder: TEAM,
     },
-    keeps: NAME,
     line: 'Move the Drive file "report.pdf" from "Plans" to "Team". People with the new folder get it, with the old one may lose it. As default account',
-    nested: { id: KNOWN_BY_ITS_NAME, name: KNOWN_BY_ITS_NAME },
+    held: { "to_folder.id": "held against Drive by its name" },
     samples: {
       ...file,
       editors_can_share: [
@@ -618,7 +600,6 @@ const files: readonly Case[] = [
       name: "report.pdf",
       others_have_it: true,
     },
-    keeps: NAME,
     line: 'DELETE FOR GOOD, not to the bin, the Drive file "report.pdf", for the others who have it too. As default account',
     samples: {
       account,
@@ -643,12 +624,14 @@ const files: readonly Case[] = [
       fingerprint: FINGERPRINT,
       latest: ["Old plan", "Draft", "Notes"],
     },
-    keeps: /\d more/u,
-    line: 'DELETE FOR GOOD all 4 files in the bin of My Drive: "Old plan", "Draft", "Notes", 1 more. Whoever can still open one loses it. As default account',
+    line: 'DELETE FOR GOOD all 4 files in the bin of My Drive: "Old plan", "Draft", "Notes", 1 not named here. Whoever can still open one loses it. As default account',
     samples: {
       account,
       drive_id: KNOWN_BY_ITS_NAME,
-      drive_name: [{ drive_id: "sd1", drive_name: "Team" }],
+      drive_name: ["Team", "Everyone"].map((drive_name) => ({
+        drive_id: "sd1",
+        drive_name,
+      })),
       files: [{ files: 5 }],
       fingerprint: KNOWN_BY_ITS_NAME,
       latest: [{ latest: ["Old plan", "Draft", "List"] }],
@@ -658,10 +641,12 @@ const files: readonly Case[] = [
   one(contracts.replaceFile, contracts.describeReplace, {
     elsewhere: [],
     input: { file: NAMED, from: FROM },
-    keeps: NAME,
     line: 'Replace the content of the Drive file "report.pdf" ("application/pdf", 2.4 MB) with that of "report-new.pdf" ("application/pdf", 3 bytes), for everyone who can open it. As default account',
+    held: {
+      "file.id": "held against Drive by its name",
+      "from.id": "held against Drive by its name",
+    },
     nested: {
-      id: KNOWN_BY_ITS_NAME,
       mime_type: [
         { file: { ...NAMED, mime_type: "text/csv" } },
         { from: { ...FROM, mime_type: "text/csv" } },
@@ -691,10 +676,12 @@ const files: readonly Case[] = [
       folder: TEAM,
       new_name: "Prices",
     },
-    keeps: NAME,
     line: 'Copy the Drive file "report.pdf" ("application/pdf", 2.4 MB), made a Google Sheet whose formulas may fetch addresses, as "Prices" into the folder "Team", for everyone there; in a shared drive, that owns it. As default account',
+    held: {
+      "file.id": "held against Drive by its name",
+      "folder.id": "held against Drive by its name",
+    },
     nested: {
-      id: KNOWN_BY_ITS_NAME,
       mime_type: ["form", "spreadsheet"].map((kind) => ({
         file: {
           ...NAMED,
@@ -749,6 +736,9 @@ const relabelling = ({
     { goes: removed, label_id: "l2", remove: true },
   ],
 });
+const twice = (
+  kind: "dates" | "integers" | "selections" | "texts" | "users"
+) => [field({ [kind]: ["7"] }), field({ [kind]: ["8"] })];
 const DRIVE = { id: "sd1", name_now: "Team" };
 const aDrive = {
   account,
@@ -782,24 +772,23 @@ const rest: readonly Case[] = [
       relabelling({ removed: [BO] }),
       relabelling({ removed: [] }),
     ],
+    held: { "changes[].remove": "goes stands beside it, and only there" },
     input: { ...onFile, ...relabelling({}) },
-    keeps: NAME,
     line: `On the Drive file "report.pdf": label "l1", field "f1" becomes the text "Q1", NO LONGER "Q0", field "f2" emptied; take off label "l2", and with it "Late", "${BO}". Rules for labels may act on it. As default account`,
     nested: {
-      dates: [field({ dates: ["2026-12-24"] })],
+      dates: twice("dates"),
       field_id: [field({ field_id: "f9" })],
-      fields: [{ changes: [label({ fields: [] })] }],
-      integers: [field({ integers: ["7"] })],
+      integers: twice("integers"),
       label_id: [{ changes: [label({ label_id: "l9" })] }],
       goes: [
         field({ goes: ["7"], unset: true }),
         { changes: [label({ goes: ["8"], remove: true })] },
       ],
       remove: [{ changes: [label({ goes: [], remove: true })] }],
-      selections: [field({ selections: ["7"] })],
-      texts: [field({ texts: ["7"] })],
-      unset: [field({ unset: true })],
-      users: [field({ users: [BO] })],
+      selections: twice("selections"),
+      texts: twice("texts"),
+      unset: [field({}), field({ unset: true })],
+      users: twice("users"),
     },
     samples: { ...file, changes: [{ changes: [label({})] }] },
     there: {
@@ -836,7 +825,6 @@ const rest: readonly Case[] = [
       restrictions: { members_only: true },
       theme_id: "sun",
     },
-    keeps: /"Team"/u,
     line: 'Shared drive "Team": call it "Family"; give it the theme "sun"; its old look is lost; only its members may open its files, others lose them. As default account',
     nested: {
       admin_managed: [
@@ -873,7 +861,6 @@ const rest: readonly Case[] = [
       { bin_fingerprint: "0".repeat(64) },
     ],
     input: { ...DRIVE, bin_fingerprint: FINGERPRINT, files_in_bin: 4 },
-    keeps: /"Team"/u,
     line: 'DELETE FOR GOOD the shared drive "Team" and the 4 files in its bin, for everyone in it. As default account',
     samples: {
       ...aDrive,
@@ -891,6 +878,7 @@ const rest: readonly Case[] = [
         },
       ],
     },
+    held: { as_admin: "without it files_in_bin is given" },
     went: "DELETE /drive/v3/drives/sd1",
   }),
 ];
@@ -918,7 +906,7 @@ test("names are never cut: a call whose line cannot hold them is refused, and sa
   const name = `${"a".repeat(250)}.pdf`;
   const input = { id: "file1", mime_type: PDF, name, others_have_it: true };
   const { failure, sent } = await asked(untyped(contracts.deleteFile), input);
-  assert.match(String(failure), /could not read all of what and whom/u);
+  assert.match(String(failure), /could not read all of what it does/u);
   assert.equal(sent.length, 0);
   const lines = await linesOf(contracts.describeDeleteFile, [
     input,
@@ -1239,17 +1227,17 @@ const CHANGED = [
   [
     "an end set",
     { expires_at: AT, expires_now: null },
-    `${ROLES.reader} now; the same then, until ${AT}`,
+    `${ROLES.reader} now; the same then, until 2026-12-24 17:00 UTC`,
   ],
   [
     "an end removed",
     { expires_now: AT, remove_expiration: true },
-    `${ROLES.reader} now, until ${AT}; the same then, with no end`,
+    `${ROLES.reader} now, until 2026-12-24 17:00 UTC; the same then, with no end`,
   ],
   [
     "an end postponed",
     { expires_at: LATER, expires_now: AT },
-    `${ROLES.reader} now, until ${AT}; the same then, until ${LATER}`,
+    `${ROLES.reader} now, until 2026-12-24 17:00 UTC; the same then, until 2027-01-31 17:00 UTC`,
   ],
 ] as const;
 
@@ -1286,7 +1274,10 @@ test("a manager's new role in a shared drive fits with ordinary names", async ()
   ]);
   assert.match(line, /^Change what .* then, direct access stays\. As/u);
   // Google does not say what somebody loses in a shared drive when their time in it ends.
-  assert.match(ends ?? "", /; read then, until [^ ]+Z\. As account "work"$/u);
+  assert.match(
+    ends ?? "",
+    /; read then, until [^;]+ UTC\. As account "work"$/u
+  );
 });
 
 test("two long times leave room for a folder's name", async () => {
@@ -1500,7 +1491,7 @@ test("an access whose role alone changes still ends when it did", async () => {
     { ...change, expires_now: ENDS },
     { ...change, expires_now: null },
   ]);
-  assert.match(lines[0] ?? "", new RegExp(`then, still until ${ENDS}`, "u"));
+  assert.match(lines[0] ?? "", /then, still until 2026-12-31 17:00 UTC/u);
   assert.match(lines[1] ?? "", /\) then\. As/u);
 });
 
@@ -1616,12 +1607,14 @@ test("a label's line says what goes in its long words too, and with ids as long 
     set("l1"),
     set(id),
     { ...onFile, changes: [{ goes: [], label_id: "l1", remove: true }] },
+    { ...onFile, changes: [{ fields: [], label_id: "l1" }] },
   ]);
   const rules = "The organisation's rules for labels may act on that";
   assert.deepEqual(lines, [
     `On the Drive file "report.pdf", by the ids Google gives: put on the label "l1", field "f1" becomes the person "${ADA}", NO LONGER "${BO}". ${rules}. As default account`,
     `On the Drive file "report.pdf": label "${id}", field "f1" becomes the person "${ADA}", NO LONGER "${BO}". Rules for labels may act on it. As default account`,
     `On the Drive file "report.pdf", by the ids Google gives: take off the label "l1", which says nothing. ${rules}. As default account`,
+    `On the Drive file "report.pdf", by the ids Google gives: put on the label "l1". ${rules}. As default account`,
   ]);
 });
 
@@ -1706,20 +1699,38 @@ test("a change of labels too long to read says what to do instead", async () => 
   );
   const crowded = { field_id: "f1", goes: [BO], users: people };
   const alone = { ...onFile, changes: [label({ fields: [crowded] })] };
-  for (const [input, instead] of [
-    [alone, /the person changes this one in Google Drive/u],
-    [
-      { ...onFile, changes: [...alone.changes, { label_id: "l2" }] },
-      /change one label, and one field of it, in a call/u,
-    ],
-  ] as const) {
+  for (const input of [
+    alone,
+    { ...onFile, changes: [...alone.changes, { label_id: "l2" }] },
+  ]) {
     // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
     const { failure, sent } = await asked(
       untyped(contracts.modifyLabels),
       input
     );
-    assert.match(String(failure), instead);
+    assert.match(
+      String(failure),
+      /change one label, and one field of it, in a call, or let them change it in Google Drive/u
+    );
     assert.equal(sent.length, 0);
+  }
+});
+
+test("a comment that starts with a link is known by its address when it is deleted", async () => {
+  const words = "(https://example.com/plans/for/july and the rest of it)";
+  const crowded = {
+    ...onFile,
+    file_name: "n".repeat(125),
+    content_now: words,
+  };
+  const [comment = ""] = await linesOf(contracts.describeDeleteComment, [
+    { ...crowded, id: "c1", replies_now: 0 },
+  ]);
+  const [reply = ""] = await linesOf(contracts.describeDeleteReply, [
+    { ...crowded, comment_id: "c1", id: "r1" },
+  ]);
+  for (const line of [comment, reply]) {
+    assert.match(line, /own (?:comment|reply) "\(https:\/\/example\.com/u);
   }
 });
 
@@ -1765,18 +1776,34 @@ test("a bin with other files than were counted is not emptied, though number and
   assert.equal(changes.length, 0);
 });
 
-test("the line of a full bin leaves out names rather than make them say nothing", async () => {
-  const [line = ""] = await linesOf(contracts.describeEmptyTrash, [
-    {
-      account: "a".repeat(20),
-      drive_id: "sd1",
-      drive_name: "d".repeat(30),
-      files: 9,
-      fingerprint: FINGERPRINT,
-      latest: [LONG, LONG, LONG],
-    },
+test("the line of a bin says how many files the call does not name, and it is emptied only once shown whole", async () => {
+  const few = {
+    files: 4,
+    fingerprint: FINGERPRINT,
+    latest: ["Old plan", "Draft", "Notes"],
+  };
+  const full = { ...few, files: 9, latest: [LONG, "Draft", LONG] };
+  const lines = await linesOf(contracts.describeEmptyTrash, [
+    full,
+    { ...full, files: 3 },
+    { ...full, account: "a".repeat(20), drive_id: "sd1", drive_name: "Team" },
   ]);
-  assert.match(line, /"Road trip Road trip/u);
-  assert.match(line, /[78] more/u);
-  assert.ok(line.length <= 256, line);
+  assert.deepEqual(lines, [
+    'DELETE FOR GOOD all 9 files in the bin of My Drive: "Road trip Road trip Road trip Road trip Ro…", "Draft", "Road trip Road trip Road trip Road trip Ro…", 6 not named here. Whoever can still open one loses it. As default account',
+    'DELETE FOR GOOD all 3 files in the bin of My Drive: "Road trip Road trip Road trip Road trip Road trip Road tr…", "Draft", "Road trip Road trip Road trip Road trip Road trip Road tr…". Whoever can still open one loses it. As default account',
+    'DELETE FOR GOOD all 9 files in the bin of the shared drive "Team", for everyone in it: "Road trip Road trip Road tr…", "Draft", "Road trip Road trip Road tr…", 6 not named here. Whoever can still open one loses it. As account "aaaaaaaaaaaaaaaaaaaa"',
+  ]);
+  const [counted = ""] = await linesOf(contracts.describeEmptyTrash, [
+    { ...full, drive_id: "sd1", drive_name: "d".repeat(80) },
+  ]);
+  assert.match(
+    counted,
+    /, for everyone in it: 3 named in the call, 6 not\. Whoever/u
+  );
+  const byItsLine = await asked(contracts.emptyTrash, few, {
+    allowed: "by its line",
+  });
+  assert.ok(byItsLine.failure instanceof contracts.NeedsPersonApproval);
+  assert.equal(byItsLine.failure.reason, "not_shown_in_full");
+  assert.equal(byItsLine.sent.length, 0);
 });

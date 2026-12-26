@@ -2,7 +2,7 @@
 // update mask naming exactly those fields, so nothing else in the space is reset.
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { requirePersonApproval } from "person-approval";
+import { requirePersonApproval, implementDescription } from "person-approval";
 
 import {
   AsksFirst,
@@ -29,14 +29,7 @@ import {
 import { below, getOne, note, paths } from "./request.ts";
 import { service } from "./service.ts";
 import { BY_ITSELF, madeWith, SpaceConfigInput } from "./shared.ts";
-import {
-  createSpaceLine,
-  endConferenceLine,
-  LIMITS,
-  recordsItself,
-  updateSpaceLine,
-} from "./space-lines.ts";
-import { describing, takesAll } from "./takes.ts";
+import { LIMITS, recordsItself } from "./space-lines.ts";
 
 // Where each setting sits in Google's Space, under config.
 const FIELDS: Readonly<Record<keyof SpaceConfigInput, string>> = {
@@ -120,7 +113,6 @@ const make = Effect.fnUntraced(function* make(
 
 export const createSpaceLive = implement(createSpace, (input) =>
   Effect.gen(function* create() {
-    yield* takesAll(createSpace, input);
     if (recordsItself(input.config)) {
       return yield* new AsksFirst({
         function_id: createAnySpace.id,
@@ -134,7 +126,6 @@ export const createSpaceLive = implement(createSpace, (input) =>
 export const createAnySpaceLive = implement(createAnySpace, (input) =>
   Effect.gen(function* create() {
     yield* requirePersonApproval(createAnySpace);
-    yield* takesAll(createAnySpace, input);
     return yield* make(input.account, input.config);
   })
 );
@@ -176,7 +167,6 @@ const isKnown = (field: string, value: string | null | undefined) =>
 export const updateSpaceLive = implement(updateSpace, (input) =>
   Effect.gen(function* update() {
     yield* requirePersonApproval(updateSpace);
-    yield* takesAll(updateSpace, input);
     const { account, config, config_now, space_id } = input;
     const space = yield* readMeeting(input);
     const now = new Map(Object.entries(spaceOf(space).config));
@@ -221,7 +211,6 @@ export const updateSpaceLive = implement(updateSpace, (input) =>
 export const endConferenceLive = implement(endConference, (input) =>
   Effect.gen(function* end() {
     yield* requirePersonApproval(endConference);
-    yield* takesAll(endConference, input);
     const { account, conference_id, space_id, started_now } = input;
     const space = yield* readMeeting(input);
     // Google leaves activeConference out when nobody is in the space, and ending nothing would
@@ -251,7 +240,7 @@ export const endConferenceLive = implement(endConference, (input) =>
 );
 
 export const describeSpacesLive = [
-  describing(describeCreateAnySpace, createSpaceLine),
-  describing(describeUpdateSpace, updateSpaceLine),
-  describing(describeEndConference, endConferenceLine),
+  implementDescription(describeCreateAnySpace, describeCreateAnySpace.line),
+  implementDescription(describeUpdateSpace, describeUpdateSpace.line),
+  implementDescription(describeEndConference, describeEndConference.line),
 ] as const;
