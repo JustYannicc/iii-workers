@@ -236,3 +236,50 @@ test("the reserved pass waits for cancellation cleanup and only releases settled
     )
   );
 });
+
+test("work before the close keeps admission open and spends the same drain time", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* closesLate() {
+      const finish = yield* Deferred.make<undefined>();
+      const started = yield* Deferred.make<undefined>();
+      const settling = yield* Deferred.make<undefined>();
+      const runtime = yield* startRuntime({
+        ...options(),
+        drainMs: 5000,
+        beforeClose: Deferred.await(finish),
+        beforeRelease: Effect.void,
+        confirmSettled: Effect.void,
+      });
+      const drain = yield* Effect.forkChild(runtime.drain, {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust(900);
+      const call = yield* Effect.forkChild(
+        runtime.run(
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(settling, undefined))
+          ),
+          "settles"
+        )
+      );
+      yield* Deferred.await(started);
+      yield* Deferred.succeed(finish, undefined);
+      yield* Effect.yieldNow.pipe(
+        Effect.andThen(runtime.ready),
+        Effect.repeat({ while: (open) => open })
+      );
+      assert.equal(yield* Effect.isFailure(runtime.run(Effect.void)), true);
+      yield* TestClock.adjust(3099);
+      assert.equal(yield* Deferred.isDone(settling), false);
+      yield* TestClock.adjust(1);
+      yield* Deferred.await(settling);
+      yield* Fiber.await(call);
+      yield* Fiber.join(drain);
+      assert.equal(yield* Effect.isFailure(check(runtime.token)), true);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(Layer.merge(postgres, TestClock.layer()))
+    )
+  );
+});

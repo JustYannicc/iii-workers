@@ -16,6 +16,8 @@ import { changeCount } from "../routing/shared-read.ts";
 import { observeClaudeFallback } from "./claude-observation.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
+import { controlGate } from "./control-gate.ts";
+import { draining } from "./dispatch-attempt.ts";
 import { authorization } from "./dispatch.ts";
 import { GrantsUnavailable } from "./grant-recovery.ts";
 import { idleProbe } from "./idle-probe.ts";
@@ -59,6 +61,9 @@ export const runtimeStartupCode = (
 };
 
 const unavailable = () => new TeamUnavailable();
+
+// What a sign-in or an administrator change in progress gets of the drain.
+const controlMs = (drainMs: number) => Math.min(5000, Math.floor(drainMs / 5));
 
 // The managed model listener serves no identity or console operations.
 export const notFound: DoorOptions["access"] = async (_req, res) => {
@@ -191,6 +196,7 @@ export const runTeam = (
     const signals = yield* WriterSignals;
     const ready = yield* Deferred.make<Recovered>();
     const uploads = toolGate();
+    const controls = controlGate();
     const changes = changeCount();
     let recoveryStarted = false;
     let initialFault: WriterFault | undefined;
@@ -218,6 +224,10 @@ export const runTeam = (
       drainMs: config.drainMs,
       confirmSettled: Deferred.await(ready).pipe(
         Effect.flatMap((state) => state.outbox.confirmSettled)
+      ),
+      beforeClose: controls.empty.pipe(
+        Effect.timeout(controlMs(config.drainMs)),
+        Effect.ignore
       ),
       beforeRelease: Deferred.await(ready).pipe(
         Effect.flatMap((state) =>
@@ -330,11 +340,13 @@ export const runTeam = (
     status.fieldRefusals = fieldRefusals();
     const options: DoorOptions = {
       onFieldRefusal: status.fieldRefusals.record,
-      access: control.access,
-      console: control.console,
+      access: controls.count(control.access),
+      console: controls.count(control.console),
+      refusal: () => (status.draining ? draining : undefined),
       authorize: authorization({
         fault: stopOnFault(runtime, loggers, signals),
         stopped: runtime.isStopped,
+        draining: () => status.draining,
         fresh: runtime.fresh,
         ...(wait &&
           next && {
