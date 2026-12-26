@@ -56,6 +56,35 @@ test("an answer that is no address neither ends a proof nor extends it", async (
   );
 });
 
+test("an answer about another exit, or an address with a port, ends the proof", async () => {
+  const none = { ok: false, address_seen: null, direct_address: null };
+  const port = ":443";
+  const parts: readonly Partial<Address>[] = [
+    { ...none, exit_node: "second" },
+    { ...none, exit_node: null },
+    { ...none, route: "other" },
+    { ok: false, address_seen: "<html>", exit_node: "second" },
+    { ok: false, expected_by: "tailnet", direct_address: null },
+    { ok: false, address_seen: `192.0.2.77${port}` },
+    { ok: false, address_seen: `[2001:db8::7]${port}` },
+    { ok: false, direct_address: `192.0.2.1${port}` },
+  ];
+  await Promise.all(
+    parts.map(async (part) => {
+      await withOffice(({ answer, ready, connect, told }) =>
+        Effect.gen(function* answerWrong() {
+          assert.equal(yield* ready, true);
+          answer.verify = Effect.succeed({ ...seen, ...part });
+          yield* pass(5);
+          assert.equal(yield* connect, false, JSON.stringify(part));
+          assert.equal(yield* ready, false);
+          assert.equal(told.at(-1), undefined);
+        })
+      );
+    })
+  );
+});
+
 test("one status question without an answer refuses only the one who asked", async () => {
   await withOffice(({ answer, count, ready, connect, up }) =>
     Effect.gen(function* loseOne() {
