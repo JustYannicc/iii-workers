@@ -229,6 +229,9 @@
     "PUT /wiki/api/v2/folders/{id}/restriction-state": [
       "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
     ],
+    "PUT /wiki/api/v2/slides/{id}/restriction-state": [
+      "In our words: `OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+    ],
     "POST /wiki/api/v2/pages/{id}/permissions": [
       "Adds or replaces direct content permissions for the specified principals on a page.",
       "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
@@ -286,6 +289,17 @@
     "DELETE /wiki/api/v2/folders/{id}/permissions": [
       "In our words: Without a filter every permission given on it directly goes."
     ],
+    "POST /wiki/api/v2/slides/{id}/permissions": [
+      "Adds or replaces direct content permissions for the specified principals on a slide.",
+      "Permissions for other principals are preserved; use `PUT` to replace all permissions at once.",
+      "Adding `read` for a principal that currently has `update` downgrades that principal to `read`; adding `update` upgrades them."
+    ],
+    "PUT /wiki/api/v2/slides/{id}/permissions": [
+      "Replaces all direct content permissions on a slide with the provided set."
+    ],
+    "DELETE /wiki/api/v2/slides/{id}/permissions": [
+      "In our words: Without a filter every permission given on it directly goes."
+    ],
     "PUT /wiki/api/v2/blogposts/{id}": [
       "In our words: A `status` of draft on a published one deletes the draft it has. A `status` of current on one in the trash brings it back, and changes nothing else of it."
     ],
@@ -306,6 +320,17 @@
     ],
     "POST /wiki/api/v2/blogposts/{id}/redact": [
       "Redacts sensitive content in a Confluence blog post by replacing specified text ranges with redaction markers."
+    ],
+    "POST /wiki/api/v2/databases/{id}/entries": [
+      "Omitted fields use their configured defaults, where applicable.",
+      "Explicit clears suppress defaults.",
+      "After `WRITE_OUTCOME_UNKNOWN`, a gateway failure, or a lost response, the write may have saved."
+    ],
+    "PATCH /wiki/api/v2/databases/{id}/entries": [
+      "Supplied values replace the corresponding cell values, including the complete selection for select fields.",
+      "Omitted fields remain unchanged; explicit clears remove values without reapplying defaults.",
+      "Retrying can overwrite intervening edits.",
+      "After `WRITE_OUTCOME_UNKNOWN`, a gateway failure, or a lost response, the write may have saved."
     ],
     "POST /wiki/api/v2/space-permissions/transition/access-removals": [
       "This removes all space permissions for the specified combinations across the targeted spaces."
