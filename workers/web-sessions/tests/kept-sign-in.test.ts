@@ -14,13 +14,22 @@ import {
   check,
   discard,
   endSignIn,
+  register,
   signIn,
   signOut,
 } from "../src/contracts.ts";
 import { startNow } from "./harness.ts";
 import { goesAway, ok, told } from "./hours-pass.ts";
 import type { World } from "./hours-pass.ts";
-import { key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
+import {
+  app,
+  key,
+  provider,
+  shop,
+  SHOWS,
+  who,
+  world,
+} from "./unconfirmed-world.ts";
 
 const SCOPE = "web-sessions.kept";
 
@@ -733,4 +742,167 @@ test("one past its seven days is offered no more, before the hourly job deletes 
   assert.notEqual(rows.before?.kept_sign_in, undefined);
   assert.equal(rows.after?.kept_sign_in, undefined);
   assert.equal(w.h.unconfirmed.size, 1);
+});
+
+test("Cancel that finds no browser leaves the account to the hourly job, which finds its session good", async () => {
+  const w = world();
+  const rows = ok(
+    await w.h.run(
+      Effect.gen(function* refused() {
+        w.site.shows = SHOWS.member;
+        yield* w.registered;
+        yield* w.signedInOnce();
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.captcha;
+        yield* w.passing("a check", call(check, who));
+        w.site.shows = SHOWS.unsure;
+        w.site.sid = "second";
+        yield* w.signedInOnce();
+        yield* TestClock.adjust("1 minute");
+        const { ends } = yield* reaching(w);
+        const { sign_in_id: id = "" } = yield* w.passing(
+          "the tab",
+          call(signIn, who)
+        );
+        w.site.shows = SHOWS.form;
+        assert.equal((yield* ends).kept_check, "dropped");
+        w.site.shows = SHOWS.member;
+        w.hooks.noTab = true;
+        yield* w.passing("Cancel", call(endSignIn, { ...who, sign_in: id }));
+        const after = `${endSignIn.id}#after`;
+        yield* w.wait(
+          "the try to end",
+          Effect.sync(() => w.h.events),
+          (events) => events.some(({ action }) => action === after)
+        );
+        const away = yield* w.row;
+        w.hooks.noTab = false;
+        yield* w.sweep;
+        return { away, back: yield* w.row };
+      })
+    )
+  );
+  assert.equal(rows.away?.why, "not_confirmed");
+  assert.equal(rows.back?.state, "connected");
+  assert.equal(own(w), "first");
+});
+
+test("Cancel tries nothing where the account does not wait on a kept sign-in that is gone", async () => {
+  for (const setUp of [waiting, both]) {
+    const w = world();
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const result = await w.h.run(
+      Effect.gen(function* plain() {
+        yield* setUp(w);
+        const { sign_in_id: id = "" } = yield* w.passing(
+          "the tab",
+          call(signIn, { ...who, again: true })
+        );
+        const tabs = tabsOf(w);
+        yield* w.passing("Cancel", call(endSignIn, { ...who, sign_in: id }));
+        yield* TestClock.adjust("10 seconds");
+        return { opened: tabsOf(w) - tabs, row: yield* w.row };
+      })
+    );
+    const { opened, row } = ok(result);
+    assert.equal(opened, 0);
+    assert.notEqual(row?.kept_sign_in, undefined);
+    const after = `${endSignIn.id}#after`;
+    assert.ok(!w.h.events.some(({ action }) => action === after));
+  }
+});
+
+/** The shop's sign-in host, which gives whoever comes a cookie of its own. */
+const answers = (idp: string, html: string) => () =>
+  new Response(html, { headers: { "set-cookie": `idp=${idp}; Path=/` } });
+
+test("a check that cannot tell keeps what the site's sign-in host held, whatever a visitor gets there", async () => {
+  const w = world();
+  const cookies = () =>
+    w.h.unconfirmed
+      .get(key)
+      ?.session.cookies.filter(({ name }) => name === "idp")
+      .map(({ value }) => value);
+  const kept = ok(
+    await w.h.run(
+      Effect.gen(function* visitor() {
+        w.site.provider = answers("real", "Hello");
+        yield* call(register, { ...shop, origins: [app, provider] });
+        yield* w.signedInOnce();
+        const before = cookies();
+        yield* TestClock.adjust("1 minute");
+        w.site.provider = answers("visitors", SHOWS.form);
+        const checked = yield* checkKept(w);
+        return { after: cookies(), before, checked };
+      })
+    )
+  );
+  assert.equal(kept.checked.kept_check, "unclear");
+  assert.deepEqual(kept.before, ["real"]);
+  assert.deepEqual(kept.after, ["real"]);
+});
+
+test("a store that fails is said to whoever pressed Check, not called unclear", async () => {
+  const w = world();
+  let failed = 0;
+  const checked = ok(
+    await w.h.run(
+      Effect.gen(function* pressed() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.member;
+        w.hooks.down = ({ functionId, payload }) => {
+          const fails =
+            failed === 0 && functionId === stateSwap.id && connects(payload);
+          failed += fails ? 1 : 0;
+          return fails;
+        };
+        return yield* w.passing(
+          "the check",
+          Effect.flip(call(check, { ...who, kept: true }))
+        );
+      })
+    )
+  );
+  assert.equal(failed, 1);
+  assert.equal(checked._tag, "SiteUnavailable");
+});
+
+test("a yes that a new sign-in keeps out says nothing against the account to a check nobody pressed for it", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* lapsed() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        // The account's own session is over: the check goes on to the kept one, which waits.
+        w.expired.add("first");
+        let asked = 0;
+        const gate = Promise.withResolvers<boolean>();
+        w.hooks.onAccount = async () => {
+          asked += 1;
+          if (asked === 2) {
+            await gate.promise;
+          }
+        };
+        const running = yield* Effect.forkChild(
+          Effect.result(call(check, who))
+        );
+        yield* w.wait(
+          "the kept one to be asked about",
+          w.row,
+          (row) => row?.kept_sign_in?.checking === true && asked >= 2
+        );
+        w.site.shows = SHOWS.member;
+        yield* w.passing("the tab", call(signIn, { ...who, again: true }));
+        gate.resolve(true);
+        const answer = yield* w.passing("the check", Fiber.join(running));
+        return { answer, row: yield* w.row };
+      })
+    )
+  );
+  assert.ok(result.answer._tag === "Failure", JSON.stringify(result.answer));
+  assert.equal(result.answer.failure._tag, "SiteUnavailable");
+  assert.notEqual(result.row?.kept_sign_in, undefined);
+  assert.equal(result.row?.state, "signing_in");
 });

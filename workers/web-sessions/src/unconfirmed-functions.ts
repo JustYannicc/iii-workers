@@ -36,37 +36,40 @@ const withoutKept = (site: Site, rec: Account) =>
       return;
     }
     const own = yield* ownSession(site, rec);
-    if (!own.works) {
+    // No answer says nothing of that session: the hourly job tries it again.
+    if (!own.works && own.why !== "sign_in_unavailable") {
       yield* needs(rec, own.why, own.fix, own.status);
     }
   });
 
 /**
- * An account that goes back to waiting on a kept sign-in, once its newer one was ended: when the kept
- * one went meanwhile, its own session is tried, and else it needs a new sign-in.
+ * An account that waits on a kept sign-in that is gone, as when a check dropped it while a newer
+ * sign-in was open that the person then ended. Nothing when it cannot be told: the hourly job looks.
  */
-export const afterGone = (site: Site, account: string) =>
+export const waitsOnNothing = (site: Site, account: string) =>
+  Effect.gen(function* waits() {
+    const rec = yield* findAccount(site.id, account);
+    const isWaiting = Option.exists(
+      rec,
+      (found) => found.why === "not_confirmed" && !activeSignIn(found)
+    );
+    return isWaiting && Option.isNone(yield* usableSignIn(site, account))
+      ? rec
+      : Option.none<Account>();
+  }).pipe(Effect.orElseSucceed(() => Option.none<Account>()));
+
+/** Tries such an account's own session, and says that it needs a new sign-in only where that is over. */
+export const afterGone = (site: Site, rec: Account) =>
   Effect.gen(function* gone() {
-    const rec = Option.getOrUndefined(yield* findAccount(site.id, account));
-    if (rec?.why !== "not_confirmed" || activeSignIn(rec)) {
-      return;
-    }
-    if (Option.isSome(yield* usableSignIn(site, account))) {
-      return;
-    }
     const own = yield* ownSession(site, rec);
-    if (own.works) {
+    // No answer says nothing of that session: the hourly job tries it again.
+    if (own.works || own.why === "sign_in_unavailable") {
       return;
     }
     // They did sign in once: what is gone is that sign-in.
     const why = own.why === "never_signed_in" ? "signed_out" : own.why;
     yield* needs(rec, why, own.fix, own.status);
-  }).pipe(
-    saidOnce(`the account ${site.id}/${account} after a sign-in was ended`, {
-      say: "kind",
-    }),
-    Effect.asVoid
-  );
+  });
 
 /** Has the list say what is kept now, where that may be offered: read and noted in one step. */
 const noteHeld = (rec: Account, site?: Site) =>
