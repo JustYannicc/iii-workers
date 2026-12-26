@@ -628,6 +628,7 @@ The wide event's lifetime is the invocation's lifetime, which this package owns:
 | `src/tracer.ts` | The Effect tracer, its spans' failures cleaned |
 | `src/serve.ts`, `src/running.ts`, `src/ownership.ts`, `src/report.ts` | `implement` and `serve`; running invocations and their shutdown; whether the engine took the functions; what a failed invocation reports to `ErrorReporter` |
 | `src/call.ts` | `call` and `observe` |
+| `src/calls-again.ts` | When a call that never started is made again; apart from `call.ts`, which every page loads |
 | `src/guard.ts`, `src/guard-view.ts` | The guard: `guard()`, the `rules::decide` contract, what the answer does; what of a call the rules may see |
 | `src/main.ts` | `runMain` |
 | `src/test-layer.ts`, `src/test-caller-field.ts`, `src/state.ts`, `src/wait-for.ts` | `testLayer`; the engine's field in a payload; iii's state worker's contracts and its in-memory twin; `waitFor` |
