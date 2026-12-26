@@ -18,8 +18,10 @@ import {
   Schedule,
   Schema,
 } from "effect";
+import { constUndefined } from "effect/Function";
 import { call, defineFunction } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
+import { LeaseLost } from "iii-effect-adapters/generation";
 import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
@@ -247,7 +249,7 @@ const sendReplacement = (
               return "denied" as const;
             }
           }
-          if (marks && step === "commit") {
+          if (marks && step === "commit" && code !== "SECRET_NOT_FOUND") {
             onUntouched?.("unsure");
             return "denied" as const;
           }
@@ -261,6 +263,28 @@ const sendReplacement = (
       )
     );
   });
+
+// Whether the claim made way for this very commit. A read that fails decides
+// nothing.
+const readBack = (
+  options: Options,
+  account: string,
+  value: string,
+  onUntouched: Untouched | undefined
+) =>
+  readRecord(options, account).pipe(
+    Effect.map((shown) =>
+      Redacted.value(shown) === value
+        ? ("applied" as const)
+        : ("failed" as const)
+    ),
+    Effect.catch(() =>
+      Effect.sync(() => {
+        onUntouched?.("unsure");
+        return "denied" as const;
+      })
+    )
+  );
 
 const checkedSwap = (
   options: Options,
@@ -317,15 +341,8 @@ const checkedSwap = (
     // A lost post-write check is uncertain. Only the intent owner may
     // resolve it, and no caller can repeat it while the slot is quarantined.
     // A commit that finds its claim gone may have landed on an earlier try.
-    const landed =
-      result === "failed" &&
-      step === "commit" &&
-      (yield* readRecord(options, account).pipe(
-        Effect.map((shown) => Redacted.value(shown) === value),
-        Effect.orElseSucceed(() => false)
-      ));
-    if (landed) {
-      return "applied" as const;
+    if (result === "failed" && step === "commit") {
+      return yield* readBack(options, account, value, onUntouched);
     }
     if (result === "applied") {
       yield* options.marks?.wrote(true) ?? Effect.void;
@@ -354,8 +371,9 @@ const patientCommit = <E, R>(
   options: Options,
   attempt: Effect.Effect<"applied" | "failed" | "denied" | "abandoned", E, R>,
   untouched: () => Ended | undefined,
-  /** Whether the record is no longer the claim, asked without the store. */
-  moved: Effect.Effect<boolean, never, R>
+  /** What `secrets` shows of the record, asked without the store. */
+  stamp: Effect.Effect<string | undefined, never, R>,
+  before: string | undefined
 ) =>
   Effect.gen(function* commitPatiently() {
     const now = Clock.currentTimeMillis;
@@ -366,6 +384,7 @@ const patientCommit = <E, R>(
     // Once a try may have landed, giving up leaves the outcome uncertain, and
     // the journal keeps what the next writer needs to recognise it.
     let unsure = false;
+    let seen = before;
     const giveUp = (result: "applied" | "failed" | "denied" | "abandoned") =>
       unsure && result !== "applied"
         ? Effect.fail(denied())
@@ -411,8 +430,11 @@ const patientCommit = <E, R>(
           return yield* giveUp(result);
         }
         yield* Effect.sleep(1000);
-        // One that landed late is found within ten seconds.
-        if (unsure && second % 10 === 0 && (yield* moved)) {
+        // One that landed late is found within ten seconds. Each change of
+        // the record is looked at once, or the pace above would be lost.
+        const shown = unsure && second % 10 === 0 ? yield* stamp : undefined;
+        if (shown !== undefined && shown !== seen) {
+          seen = shown;
           break;
         }
       }
@@ -429,7 +451,14 @@ const auditedSwap = (
   disconnected?: AbortSignal
 ) =>
   Effect.gen(function* performSwap() {
-    const { envelope: before } = yield* verifySlot(options, account);
+    // A commit that never gets to its journal row loses its sign-in, so one
+    // failed look does not decide.
+    const look = verifySlot(options, account);
+    const { envelope: before } = yield* step === "commit"
+      ? look.pipe(
+          Effect.retry({ times: 4, schedule: Schedule.spaced("2 seconds") })
+        )
+      : look;
     let untouched: Ended | undefined;
     // Stock CAS checks the calling consumer, but cannot atomically require
     // the exact grant set or backend. Recheck inside the durable intent.
@@ -453,10 +482,11 @@ const auditedSwap = (
             options,
             once,
             () => untouched,
-            verifySlot(options, account).pipe(
-              Effect.map(({ envelope }) => envelope !== before),
-              Effect.orElseSucceed(() => false)
-            )
+            look.pipe(
+              Effect.map(({ envelope }) => envelope),
+              Effect.orElseSucceed(constUndefined)
+            ),
+            before
           )
         : once;
     const refresh = step && {
@@ -739,17 +769,46 @@ const afterDrain = (
     )
   );
 
-// The proxy never came back for the second write: it was refused, or nobody
-// knows what the provider did. Say so now instead of at the next start.
-const forsakeClaim = (
-  { audit, key }: Options,
+// Not a claim that was never written, and not a writer that is going away:
+// the next one judges what that leaves.
+const endedByItself = (cause: Cause.Cause<unknown>) =>
+  !Cause.hasInterrupts(cause) &&
+  !cause.reasons.some(
+    (reason) =>
+      Cause.isFailReason(reason) &&
+      (reason.error instanceof DrainTimeout ||
+        reason.error instanceof ClaimNotSent)
+  );
+
+// The renewal ended without a sign-in and nobody works on it any more: the
+// proxy never came back, its commit was refused before the journal had it, or
+// the journal could not take the outcome. Say so now, not at the next start.
+const forsakeRenewal = (
+  options: Options,
   account: string,
-  claim: string
-) =>
-  (audit.forsake?.(account, digestOf(key, claim)) ?? Effect.void).pipe(
-    Effect.retry({ times: 3, schedule: Schedule.spaced("5 seconds") }),
+  claim: string,
+  replacement: string | undefined
+) => {
+  const digest = digestOf(options.key, claim);
+  const proof =
+    replacement !== undefined && options.consumer === "pools"
+      ? options.commitProof?.(account, replacement)
+      : undefined;
+  return (
+    options.audit.forsake?.(
+      account,
+      (id, held) => held === digest || held === proof?.(id)
+    ) ?? Effect.void
+  ).pipe(
+    Effect.retry({
+      times: 3,
+      schedule: Schedule.spaced("5 seconds"),
+      // Another writer has the pool now, and recovers the row itself.
+      while: (error) => !(error instanceof LeaseLost),
+    }),
     Effect.catch(() => Effect.logWarning("lost_renewal_unrecorded"))
   );
+};
 
 const respond = (
   options: Options,
@@ -838,7 +897,9 @@ const respond = (
     }
     const hold = rotations.prepare(account);
     const claim = yield* claims.prepare(account, expected, retry, response);
-    yield* change.pipe(
+    // What the proxy hands over, for the journal to know its row by.
+    let replacement: string | undefined;
+    return yield* change.pipe(
       Effect.provideService(RefreshDrain, {
         ...claim,
         stopping: options.stopping,
@@ -846,29 +907,27 @@ const respond = (
       Effect.catchIf(
         (error) => error instanceof DrainTimeout,
         (timeout) => afterDrain(options, account, timeout)
-      )
-    );
-    claims.forget(account);
-    return yield* hold(
-      value,
-      response,
-      (replacement) =>
-        options.check.pipe(
-          Effect.andThen(
-            changeRecord(
-              options,
-              "refresh",
-              "commit",
-              replacement.disconnected,
-              {
+      ),
+      Effect.andThen(() => {
+        claims.forget(account);
+        return hold(value, response, (next) => {
+          replacement = next.value;
+          return options.check.pipe(
+            Effect.andThen(
+              changeRecord(options, "refresh", "commit", next.disconnected, {
                 account,
                 expected: value,
-                value: replacement.value,
-              }
+                value: next.value,
+              })
             )
-          )
-        ),
-      forsakeClaim(options, account, value)
+          );
+        });
+      }),
+      Effect.tapCause((cause) =>
+        endedByItself(cause)
+          ? forsakeRenewal(options, account, value, replacement)
+          : Effect.void
+      )
     );
   }).pipe(options.consumer === "pools" ? options.run : identity);
 

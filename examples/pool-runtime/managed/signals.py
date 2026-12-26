@@ -375,11 +375,11 @@ def _secret_store(directory, uid, snapshot, report):
 
 
 RENEWAL_REASONS = frozenset(
-    "route_closed provider_busy provider_blocks client_refused account_busy secret_store waits_for_others".split())
+    "route_closed provider_busy provider_blocks client_refused account_busy secret_store waits_for_others lost".split())
 
 
 def _renewals(directory, uid, snapshot, report, now):
-    """Accounts that serve but could not be renewed yet, or None while nobody can say."""
+    """Accounts whose due renewal did not work, or None while nobody can say."""
     item, _ = _observation(directory, uid, snapshot, report, now, "renewals", {"accounts"})
     rows = item["accounts"] if item is not None else None
     if type(rows) is not list or len(rows) > 512:

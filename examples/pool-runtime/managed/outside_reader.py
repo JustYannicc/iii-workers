@@ -194,7 +194,12 @@ class Reader:
         if current(usage) and usage["expiredPending"]:
             found.add("usage")
         report, _ = signals.check_writer(folder / "pools-health", expected_uid=UID["pools"], now_ms=now)
-        if any(row["until"] - now <= rules.RENEWAL_MS for row in report.get("renewals") or ()):
+        late = report.get("renewals")
+        if late is None or any(row["reason"] == "lost" for row in late):
+            # Nobody can say, or it was lost, which Watch reports. Neither is good news.
+            if "renewal" in self.rules.state["open"]:
+                found.add("renewal")
+        if any(row["reason"] != "lost" and row["until"] - now <= rules.RENEWAL_MS for row in late or ()):
             found.add("renewal")
         if task["gateway"] and rules.gateway_down(front, snapshot, now, since):
             found.add("gateway")

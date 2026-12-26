@@ -484,6 +484,22 @@ class OutsideReader(unittest.TestCase):
             report["renewals"] = None
             self.pass_time(300)
             self.expect()
+            # An open one is not over because nobody can say, or because it was lost.
+            row = {"position": 1, "provider": "codex", "reason": "provider_busy", "until": self.now}
+            report["renewals"] = [row]
+            self.pass_time(300)
+            self.expect("renewal")
+            for renewals in (None, [{**row, "reason": "lost"}], [row]):
+                report["renewals"] = renewals
+                self.pass_time(300)
+                self.expect()
+            report["renewals"] = []
+            self.pass_time(300)
+            self.expect("cleared")
+            # A lost one alone is said by Watch.
+            report["renewals"] = [{**row, "reason": "lost"}]
+            self.pass_time(300)
+            self.expect()
         self.end(clean=True)
 
     def test_short_failures_and_the_first_minutes_stay_quiet(self):

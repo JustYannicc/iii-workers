@@ -50,6 +50,7 @@ export const unconfirmed = (route: Route) => {
   );
 };
 
+export const unknownSlot = "Unknown account slot.";
 const badRequest = (route: Route, code: string | undefined) => {
   if (route === "set" && code === "model_unavailable") {
     return new NoticeError(
@@ -57,7 +58,7 @@ const badRequest = (route: Route, code: string | undefined) => {
     );
   }
   if (route === "status") {
-    return new NoticeError("Unknown account slot.");
+    return new NoticeError(unknownSlot);
   }
   return new NoticeError("Invalid administrator request (HTTP 400).");
 };

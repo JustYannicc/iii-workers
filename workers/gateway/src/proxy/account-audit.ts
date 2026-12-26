@@ -441,17 +441,28 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           return yield* blocked;
         }
       });
-    // A claim whose proxy will not finish it is as uncertain now as the next
-    // writer would find it. Saying so at once raises the alarm at once. The
-    // digest names the claim, so a sign-out or a later one is left alone.
-    const forsake = (account: string, digest: string) =>
+    // A renewal nobody works on any more is as uncertain now as the next
+    // writer would find it. Saying so at once raises the alarm at once.
+    // `ours` knows its row by the claim or by the commit's fingerprint, so a
+    // sign-out or a later renewal is left alone. The fingerprint stays.
+    const forsake = (
+      account: string,
+      ours: (id: string, digest: string) => boolean
+    ) =>
       transaction(
-        Effect.gen(function* closeClaim() {
+        Effect.gen(function* closeRenewal() {
           const { table } = yield* journalTable(mode);
-          yield* sql`UPDATE ${table} SET outcome='uncertain',resolved_at=clock_timestamp()
+          const [row] = yield* sql<{
+            id: string;
+            digest: string;
+          }>`SELECT id::text AS id,claim_digest AS digest FROM ${table}
           WHERE pool=${token.pool} AND generation=${token.generation} AND account=${account}
-          AND operation='refresh' AND phase='claimed' AND claim_digest=${digest}
-          AND outcome IS NULL`;
+          AND operation='refresh' AND outcome IS NULL AND claim_digest IS NOT NULL
+          FOR UPDATE`;
+          if (row && ours(row.id, row.digest)) {
+            yield* sql`UPDATE ${table} SET outcome='uncertain',resolved_at=clock_timestamp()
+            WHERE id=${row.id} AND outcome IS NULL`;
+          }
         })
       );
     const disconnect = disconnectJournal(
@@ -472,7 +483,7 @@ export type AccountAudit = Pick<
   ) => Effect.Effect<undefined | "disconnected", unknown>;
   readonly forsake?: (
     account: string,
-    digest: string
+    ours: (id: string, digest: string) => boolean
   ) => Effect.Effect<void, unknown>;
   readonly disconnect?: ReturnType<typeof disconnectJournal>;
 };

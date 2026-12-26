@@ -11,6 +11,7 @@ import {
 import { enqueue, initialize as initializeOutbox } from "./outbox.ts";
 
 const REPEAT_AFTER_MS = 6 * 60 * 60 * 1000;
+const REPAIR_MS = 24 * 60 * 60 * 1000;
 const WARNING_OBSERVATIONS = 2;
 const HEALTHY_OBSERVATIONS = 3;
 const MAX_DETAILS = 1200;
@@ -363,6 +364,14 @@ const recordHealthyMinute = (
         incident.kind === "disconnected" &&
         withdrawn.has(incident.signal_key)
       ) {
+        // The repair of a lost renewal starts with a sign-out. Wait a day for
+        // the new sign-in, so whoever repaired it hears that it worked.
+        if (
+          at - incident.updated_at < REPAIR_MS &&
+          (yield* hasRenewal(incident.incident_id))
+        ) {
+          continue;
+        }
         // An administrator took the account out on purpose. That is not a
         // recovery: close the alarm without telling anyone it reconnected.
         yield* sql`UPDATE watch_incidents SET updated_at = ${at}, state = 'closed',
@@ -387,11 +396,7 @@ const recordHealthyMinute = (
         state = ${closes ? "closed" : "open"}, revision = ${revision},
         last_notified_at = ${closes ? sql`${at}` : sql`last_notified_at`}
         WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
-      if (
-        !closes ||
-        (incident.kind === "disconnected" &&
-          (yield* hasRenewal(incident.incident_id)))
-      ) {
+      if (!closes) {
         continue;
       }
       yield* writeIncidentEvent({

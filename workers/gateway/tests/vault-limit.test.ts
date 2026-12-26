@@ -353,8 +353,9 @@ test.each(["limited", "no_answer"] as const)(
           yield* pool.ready;
           yield* pass(minute);
         }
-        yield* Fiber.join(commit);
-        assert.deepEqual(pool.forsaken, []);
+        // Now it is decided, and a loss is heard of.
+        const { status } = yield* Fiber.join(commit);
+        assert.deepEqual(pool.forsaken, status === 200 ? [] : ["account-1"]);
       })
     );
   }
@@ -386,6 +387,69 @@ test.each([
     );
   }
 );
+
+test.each([
+  { failures: 3, lost: false },
+  { failures: 1000, lost: true },
+])(
+  "a commit that $failures failed looks keep from the journal is not lost in silence",
+  async ({ failures, lost }) => {
+    await drill(({ store, pool }) =>
+      Effect.gen(function* refused() {
+        assert.equal((yield* pool.claim("account-1")).status, 200);
+        store.failLooks(failures);
+        const commit = yield* Effect.forkScoped(
+          pool.commit("account-1", sealed())
+        );
+        yield* pass(minute);
+        assert.equal((yield* Fiber.join(commit)).status, lost ? 403 : 200);
+        assert.deepEqual(pool.forsaken, lost ? ["account-1"] : []);
+      })
+    );
+  }
+);
+
+// It lands late, and the store refuses every read right after. Each look costs
+// the store a request, so the change alone must not set the pace.
+test("a commit that landed unseen is looked for rarely and found in the end", async () => {
+  await drill(({ store, pool }) =>
+    Effect.gen(function* unseen() {
+      assert.equal((yield* pool.claim("account-1")).status, 200);
+      const value = sealed();
+      store.delaySwap(minute);
+      const commit = yield* Effect.forkScoped(pool.commit("account-1", value));
+      yield* pass(1000);
+      store.trouble("unreachable");
+      const spent = store.total();
+      for (let step = 0; step < 60; step += 1) {
+        yield* pass(minute);
+      }
+      assert.ok(store.total() - spent < 40, `${store.total() - spent}`);
+      store.trouble(undefined);
+      yield* pass(20 * minute);
+      assert.equal((yield* Fiber.join(commit)).status, 200);
+      assert.equal(store.valueNow("account-1"), value);
+    })
+  );
+});
+
+test("a planned stop while nobody knows whether a commit landed leaves it uncertain", async () => {
+  await drill(({ store, pool }) =>
+    Effect.gen(function* stopping() {
+      assert.equal((yield* pool.claim("account-1")).status, 200);
+      store.delaySwap(Number.POSITIVE_INFINITY);
+      const commit = yield* Effect.forkScoped(
+        pool.commit("account-1", sealed())
+      );
+      yield* pass(minute);
+      store.trouble("no_answer");
+      pool.stop();
+      yield* pass(2000);
+      assert.equal((yield* Fiber.join(commit)).status, 403);
+      assert.deepEqual(pool.outcomes, ["refresh:applied", "refresh:uncertain"]);
+    })
+  );
+});
 
 test("a commit out of time never replaces what a sign-out wrote meanwhile", async () => {
   await drill(({ store, pool }) =>

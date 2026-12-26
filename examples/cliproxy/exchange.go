@@ -265,7 +265,7 @@ func (a *slot) reachable(ctx context.Context) bool {
 func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exchange) (string, credential, error) {
 	v := e.settle()
 	// Without a sign-in to go back to, it is out, not merely late.
-	a.trouble.Store(nil)
+	a.trouble.Store(&trouble{signInLost, time.Now()})
 	switch v {
 	case refusedGrant:
 		a.renewals.refused(a.Account)

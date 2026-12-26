@@ -329,6 +329,10 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
 	now := time.Now()
+	if !refreshDue(c, now) {
+		// A sign-in whose reply was lost, for one, leaves the old word behind.
+		a.trouble.Store(nil)
+	}
 	keep := func() (string, credential, error) {
 		if !usable() {
 			return "", credential{}, unavailable

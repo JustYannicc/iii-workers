@@ -5,7 +5,8 @@ import type { IncomingMessage, RequestListener } from "node:http";
 import { Schema } from "effect";
 
 import { NoticeError, malformed } from "./access.ts";
-import { requireReply } from "./admin-http.ts";
+import { requireReply, unknownSlot } from "./admin-http.ts";
+import type { AdminSession } from "./admin-http.ts";
 import { withAdmin } from "./admin-session.ts";
 import type { Terminal } from "./cli.ts";
 
@@ -170,6 +171,21 @@ const receive = async (
 const draining =
   "Routing stopped. The credential clear is unconfirmed. Run pools admin disconnect <account> --url <same-origin> to finish or confirm it before any new sign-in.";
 
+// A gateway from before the detail refuses the field like an unknown slot.
+const askStatus = async (
+  admin: Pick<AdminSession, "post">,
+  account: string
+) => {
+  try {
+    return await admin.post("status", { account, detail: true });
+  } catch (error) {
+    if (error instanceof NoticeError && error.message === unknownSlot) {
+      return await admin.post("status", { account });
+    }
+    throw error;
+  }
+};
+
 export const connectAccount = async (
   rt: Terminal,
   account: string | undefined,
@@ -213,7 +229,7 @@ export const connectAccount = async (
           ]),
           reason: Schema.optionalKey(Schema.String),
         }),
-        await admin.post("status", { account })
+        await askStatus(admin, account)
       );
       if (result.state === "admin_disconnected") {
         rt.tell(
@@ -223,7 +239,7 @@ export const connectAccount = async (
       }
       if (result.state === "pending" && result.reason === "secret_store") {
         rt.tell(
-          "Account pending. Its renewed sign-in is waiting for the secret store. Do nothing: the pool tries again by itself for up to 90 minutes. Do not disconnect the account now, that would throw the sign-in away."
+          "Account pending. Its sign-in is waiting for the secret store. Do nothing: the pool tries again by itself for up to 90 minutes. Do not disconnect the account now, that would throw the sign-in away."
         );
         return;
       }

@@ -247,7 +247,7 @@ Read `outside` in the same private report. It names what the last route check fo
 
 The pool [waits for the first two](#wait-for-the-office-route) instead of stopping. A wrong address, the host’s own address, a daemon that has ended or a Tailscale worker that does not answer is never named here.
 
-Read `renewals` in the same private report. It lists each account that serves although its due sign-in could not be renewed yet, the one with the least time first. `position` is its place in the accounts file, counted from 1, `until` is when its access ends in Unix milliseconds. After that it is out until a try works. An empty list means none. `null` means that nobody can say: the writer or proxy is older, or the last inventory failed. The pool keeps trying by itself. It shows here at the inventory after the failed try, so within about two minutes.
+Read `renewals` in the same private report. It lists each account whose due sign-in could not be renewed, the one with the least time first. All but the lost ones serve until then. `position` is its place in the accounts file, counted from 1, `until` is when its access ends in Unix milliseconds. After that it is out until a try works. An empty list means none. `null` means that nobody can say: the writer or proxy is older, or the last inventory failed. The pool keeps trying by itself. It shows here at the inventory after the failed try, so within about two minutes.
 
 | `reason` | What to check |
 | --- | --- |
@@ -258,8 +258,9 @@ Read `renewals` in the same private report. It lists each account that serves al
 | `account_busy` | Requests on the account did not end in time for the change. |
 | `secret_store` | The secret store takes no writes. See `secretStore`. |
 | `waits_for_others` | Other accounts of the provider failed, so they take turns. |
+| `lost` | It is out, and `until` is when that happened. [Sign it out, then in again](../../../workers/gateway/TEAM.md#reconciling-a-held-slot). |
 
-An account that is lost is not in this list. Its status says `uncertain` and Watch reports it. The [outside reader](outside-reader.md) sends one message when an account here has 15 minutes left.
+A lost account stays in this list until it is signed out or in again, or the proxy restarts. After three and a half minutes its status says `uncertain`, and Watch reports it if [its delivery is set up](../../../workers/watch/README.md#operations-channel). The [outside reader](outside-reader.md) sends one message when an account that is not lost has 15 minutes left. While that message is open, another account in the same trouble adds none: look at the list.
 
 Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. The Gateway adds the `invalid_usage` code, and takes the provider out of `checked`, when the scheduled read brings a reading that the proxy accepted and the Gateway cannot use. These signals never control readiness or admission.
 

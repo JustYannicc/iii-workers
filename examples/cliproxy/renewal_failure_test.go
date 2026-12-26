@@ -789,8 +789,24 @@ func TestTheInventoryNamesWhatCannotRenew(t *testing.T) {
 	retryNow(a)
 	is(storeRefuses)
 	f.store.unsent.Store(false)
-	// Refused: it is out, which the journal tells.
+	// Refused: it is out, and said until a new sign-in serves, also when that
+	// sign-in's own reply was lost.
 	b.answer.Store(whole(400, "", `{"error":"invalid_grant"}`))
 	retryNow(a)
+	header()
+	waitFor(t, "the end of the try", func() bool { return a.gate.during() == nil })
+	if got := header(); !strings.HasPrefix(got, "v1;one=lost,") {
+		t.Fatal("got", got)
+	}
+	f.store.mu.Lock()
+	claim := f.store.data["one"]
+	f.store.mu.Unlock()
+	fresh := credential{Access: "new", Refresh: "new", Subject: c.Subject, Issued: time.Now(), Expires: time.Now().Add(8 * time.Hour)}
+	left := a.trouble.Load()
+	if _, err := a.swap(t.Context(), claim, fresh, signIn); err != nil {
+		t.Fatal(err)
+	}
+	a.trouble.Store(left)
+	header()
 	is("")
 }

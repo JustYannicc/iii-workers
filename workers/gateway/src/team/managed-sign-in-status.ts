@@ -104,7 +104,12 @@ export interface StatusProxy extends Pick<AccountControl, "inventory"> {
 }
 
 const strict = { onExcessProperty: "error" } as const;
-const StatusInput = Schema.Struct({ account: Slot });
+// Only a caller that asks for detail gets the reason: earlier command lines
+// refuse a reply with a field they do not know.
+const StatusInput = Schema.Struct({
+  account: Slot,
+  detail: Schema.optionalKey(Schema.Literal(true)),
+});
 
 const state = (
   value:
@@ -126,7 +131,11 @@ export const signInStatusStep = (
   slots: readonly ExpectedSlot[],
   read: (account: string, signal: AbortSignal) => Promise<Journal>,
   proxy: StatusProxy
-): AdminStep<{ readonly account: string; readonly provider: string }> => ({
+): AdminStep<{
+  readonly account: string;
+  readonly provider: string;
+  readonly detail: boolean;
+}> => ({
   action: "sign-in.status",
   account: (input) => input.account,
   // Only a slot the deployment signs in: not a service or inactive one.
@@ -142,9 +151,13 @@ export const signInStatusStep = (
     );
     return slot === undefined
       ? undefined
-      : { account: slot.account, provider: slot.provider };
+      : {
+          account: slot.account,
+          provider: slot.provider,
+          detail: input?.detail === true,
+        };
   },
-  run: async (_principal, _session, { account, provider }, signal) => {
+  run: async (_principal, _session, { account, provider, detail }, signal) => {
     let journal: Journal;
     try {
       journal = await read(account, signal);
@@ -153,7 +166,7 @@ export const signInStatusStep = (
     }
     // Still pending, but signing it out now would throw a sign-in away.
     if (journal === "storing") {
-      return state("pending", "secret_store");
+      return state("pending", detail ? "secret_store" : undefined);
     }
     if (
       journal === "disconnecting" ||

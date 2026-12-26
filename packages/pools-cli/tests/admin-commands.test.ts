@@ -197,7 +197,10 @@ it.each([
     expect(f.requests.map((r) => new URL(r.url).pathname)).toEqual([
       "/pool/v1/sign-in/status",
     ]);
-    expect(await f.requests[0]?.json()).toEqual({ account: "slot-a" });
+    expect(await f.requests[0]?.json()).toEqual({
+      account: "slot-a",
+      detail: true,
+    });
     expect(f.notes[0]).toContain(`Account ${state}.`);
     expect(f.notes[0]).toMatch(guidance);
     expect(f.output).toEqual([]);
@@ -211,6 +214,20 @@ it("says to leave an account alone whose sign-in waits for the store", async () 
   await run(f.rt, slot);
   expect(f.notes[0]).toMatch(/waiting for the secret store\. Do nothing/u);
   expect(f.notes[0]).toMatch(/Do not disconnect/u);
+});
+
+it("asks a gateway that does not know the detail once more without it", async () => {
+  const f = adminFixture();
+  await f.signed();
+  f.replies.push(
+    Response.json({ error: "invalid_request" }, { status: 400 }),
+    Response.json({ state: "pending" })
+  );
+  await run(f.rt, slot);
+  expect(
+    await Promise.all(f.requests.map(async (r) => await r.json()))
+  ).toEqual([{ account: "slot-a", detail: true }, { account: "slot-a" }]);
+  expect(f.notes[0]).toContain("Account pending.");
 });
 
 it("never starts sign-in for a missing status target or malformed reply", async () => {
