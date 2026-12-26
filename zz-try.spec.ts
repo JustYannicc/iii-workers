@@ -20,6 +20,13 @@ const CHATS = {
     answer: '<draft>Please commit this change with a short, clear commit message.</draft>',
     words: 'Please commit this change with a short, clear commit message.',
   },
+  phone: {
+    title: 'Dark mode for the settings',
+    asked: 'Can you add a dark mode to the settings page?',
+    replied: 'Done. The settings page follows the system now, and a switch at the top changes it by hand. I have not looked at it on a phone yet.',
+    answer: '<draft>Please check the settings page on a phone, too.</draft>',
+    words: 'Please check the settings page on a phone, too.',
+  },
   done: { title: 'Capital of Australia', asked: 'Thanks, that was all!', replied: "You're welcome!", answer: '<draft>-</draft>', words: '' },
   off: { title: 'What cache.ts does', asked: 'What does cache.ts do?', replied: 'It keeps answers of the server for five minutes, so that the same question goes out once.', answer: '<draft>Empty the cache when the project changes.</draft>', words: 'Empty the cache when the project changes.' },
 }
@@ -131,20 +138,31 @@ test('the suggested next prompt in a running console', async ({ page, stack, con
       await expect(page.locator('[data-message-role="user"]')).toHaveCount(1)
     })
     await step('5. On a phone, a tap takes it.', async () => {
+      // A chat of its own: what step 4 took is the draft of the first one, so its box is not empty any more.
       const phone = await (await context.browser()!.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2, colorScheme: 'dark' })).newPage()
-      await phone.addInitScript(() => localStorage.setItem('iii-composer', 'rich'))
-      await phone.goto(`${stack.consoleUrl}`)
-      await expect(composerOf(phone)).toBeVisible({ timeout: 60_000 })
-      const row = phone.getByRole('button', { name: `open ${CHATS.fixed.title}`, exact: true })
-      if (!(await row.isVisible())) await phone.getByRole('button', { name: 'show chats' }).first().tap()
-      await row.getByText(CHATS.fixed.title, { exact: true }).tap()
-      await expect(hintOf(phone)).toContainText('Please commit', { timeout: 30_000 })
-      await phone.waitForTimeout(700)
-      await phone.screenshot({ path: `${PICS}/5-phone.png` })
-      await phone.locator('[data-use-suggestion]').tap()
-      await expect(composerOf(phone)).toHaveText(CHATS.fixed.words)
-      expect(asks).toHaveLength(1)
-      await phone.context().close()
+      phone.setDefaultTimeout(15_000)
+      try {
+        await phone.addInitScript(() => localStorage.setItem('iii-composer', 'rich'))
+        await phone.goto(`${stack.consoleUrl}`)
+        await expect(composerOf(phone)).toBeVisible({ timeout: 60_000 })
+        const row = phone.getByRole('button', { name: `open ${CHATS.phone.title}`, exact: true })
+        if (!(await row.isVisible())) await phone.getByRole('button', { name: 'show chats' }).first().tap()
+        await row.getByText(CHATS.phone.title, { exact: true }).tap()
+        await expect(hintOf(phone)).toContainText(CHATS.phone.words, { timeout: 30_000 })
+        await phone.waitForTimeout(700)
+        await phone.screenshot({ path: `${PICS}/5-phone.png` })
+        await phone.locator('[data-use-suggestion]').tap()
+        await expect(composerOf(phone)).toHaveText(CHATS.phone.words)
+        await phone.waitForTimeout(400)
+        await phone.screenshot({ path: `${PICS}/5-phone-taken.png` })
+        await expect(phone.locator('[data-message-role="user"]')).toHaveCount(1)
+        expect(asks.filter(({ text }) => text.includes(CHATS.phone.asked))).toHaveLength(1)
+      } catch (error) {
+        await phone.screenshot({ path: `${PICS}/failed-5-phone.png` }).catch(() => undefined)
+        throw error
+      } finally {
+        await phone.context().close()
+      }
     })
     await step('6. No idea, no suggestion, and no second try.', async () => {
       await open(page, 'done')
