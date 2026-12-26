@@ -11,13 +11,14 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
+        commit: [2713a526284c3c4522e12d079ab821cb32e6817e, 88e34f3be17680bcde6144edf8b5884c2add9463]
         run:
           - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 2713a526284c3c4522e12d079ab821cb32e6817e
+      COMMIT: ${{ matrix.commit }}
       FOLDER: session-manager
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -47,7 +48,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           UPDATE_GOLDENS=1 cargo test --locked --test schemas || true
-          git diff -- tests/golden > ../goldens.patch; wc ../goldens.patch
+          git add -N tests/golden && git diff -- tests/golden > ../goldens.patch; wc ../goldens.patch
           # A bare engine of its own, or the scenarios on a real engine are skipped and still count as passed.
           D=$(mktemp -d); printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49777 }\n  - name: configuration\n    config: { adapter: { name: fs, config: { directory: %s } } }\n' $D/c > $D/engine.yaml
           (cd $D && HOME=$D III_COMPOSE_DIR=$D nohup "$III_ENGINE_BIN" --config $D/engine.yaml --no-update-check > $D/log 2>&1 &)
@@ -58,4 +59,4 @@ jobs:
           ${{ matrix.run }}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: goldens, path: goldens.patch, retention-days: 3 }
+        with: { name: "goldens-${{ matrix.commit }}", path: goldens.patch, retention-days: 3 }
