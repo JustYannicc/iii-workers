@@ -26,6 +26,7 @@ Every record has a day: the date where and when the person lived it, from the of
 - Days, nights and workouts are read at most 400 days at a time; read a longer history in parts. Samples and changes page.
 - Forgetting deletes for good; a `forgotten` change in `health::changes::list` names the source and its days, so read those days again.
 - Settings (entry `health`) are changed by a person in iii; do not call `health::on-config-change`.
+- `health::sync` and the two `::forget` functions refuse a call with a field they do not take ("it takes no field …") and change nothing: correct the name and call again.
 
 ## Functions
 

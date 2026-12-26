@@ -959,6 +959,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
       saxes:
         specifier: 6.0.0
         version: 6.0.0
@@ -1272,6 +1275,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0
@@ -1568,6 +1574,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0
@@ -2448,6 +2457,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0
@@ -2788,6 +2800,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../../packages/iii-effect
+      person-approval:
+        specifier: workspace:*
+        version: link:../../packages/person-approval
     devDependencies:
       '@types/node':
         specifier: ^24.10.0

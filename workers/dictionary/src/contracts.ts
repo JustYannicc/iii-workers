@@ -6,6 +6,7 @@
 // what devices and agents learn arrives `suggested`, and only active entries are applied.
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 export const SaySchema = Schema.Struct({
   ipa: Schema.optionalKey(
@@ -182,18 +183,20 @@ export const add = defineFunction({
     "Adds a word, or merges into the entry the word already has: replacements and languages are added to, say is replaced field by field. From the person (the console page or iii's command line) it is active at once; from a device or an agent it is suggested until the person approves it. Give device when a device learned it.",
   error: DictionaryRefused,
   id: "dictionary::add",
-  input: Schema.Struct({
-    device: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^[\w.-]{1,64}$/u)).annotate({
-        description:
-          "The device that learned it, such as mac or phone: it is then suggested as auto-learn:<device>.",
-      })
-    ),
-    languages: Schema.optionalKey(languages),
-    replaces: Schema.optionalKey(replaces),
-    say: Schema.optionalKey(SaySchema),
-    word,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      device: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^[\w.-]{1,64}$/u)).annotate({
+          description:
+            "The device that learned it, such as mac or phone: it is then suggested as auto-learn:<device>.",
+        })
+      ),
+      languages: Schema.optionalKey(languages),
+      replaces: Schema.optionalKey(replaces),
+      say: Schema.optionalKey(SaySchema),
+      word,
+    })
+  ),
   // The person's own list; it reaches nobody else and costs nothing.
   onBehalf: "nobody_else",
   output: Changed,
@@ -205,7 +208,7 @@ export const approve = defineFunction({
     "Makes a suggested entry active, merged into the active entry of the same word if there is one. The person does this on the console page. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
   error: DictionaryRefused,
   id: "dictionary::approve",
-  input: Schema.Struct({ word }),
+  input: takesOnly(Schema.Struct({ word })),
   onBehalf: "nobody_else",
   output: Changed,
 });
@@ -218,20 +221,22 @@ export const remove = defineFunction({
   id: "dictionary::remove",
   keeps:
     "The answer hands back whole every entry it removed or took a phrase out of, so the person can add it again.",
-  input: Schema.Struct({
-    replace: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "A replacement phrase to take out wherever it is.",
-      })
-    ),
-    status: Schema.optionalKey(StatusSchema),
-    word: Schema.optionalKey(word),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      replace: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "A replacement phrase to take out wherever it is.",
+        })
+      ),
+      status: Schema.optionalKey(StatusSchema),
+      word: Schema.optionalKey(word),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     entries: Schema.Array(EntrySchema).annotate({
       description:
-        "Those entries as they were just before, uses included: what to add again to take the removal back.",
+        "Those entries as they were just before, uses included. To take the removal back, add each again with its word, replaces, say and languages, the only fields dictionary::add takes of them.",
     }),
     removed: Schema.Array(Schema.String).annotate({
       description: "The words whose entries were removed or changed.",
@@ -245,11 +250,13 @@ export const used = defineFunction({
     "Counts that a device applied these words (as a replacement or a hint), so the most used come first when hints are capped. It does not change the list's version.",
   error: DictionaryRefused,
   id: "dictionary::used",
-  input: Schema.Struct({
-    words: Schema.Array(Schema.String).annotate({
-      description: "The words applied, once each per use.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      words: Schema.Array(Schema.String).annotate({
+        description: "The words applied, once each per use.",
+      }),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ counted: Schema.Int }),
 });
@@ -268,15 +275,19 @@ export const importEntries = defineFunction({
     "Seeds the dictionary from a list the person reviewed (an export of another app's dictionary), each merged as dictionary::add merges, active unless an entry says suggested. Run it once from iii's command line. Only the person may: its console page or iii's command line; any other caller fails with not_yours.",
   error: DictionaryRefused,
   id: "dictionary::import",
-  input: Schema.Struct({
-    entries: Schema.Array(ImportedSchema).check(Schema.isMaxLength(10_000)),
-    source: Schema.optionalKey(
-      Schema.String.check(Schema.isPattern(/^import:[\w.-]{1,64}$/u)).annotate({
-        description:
-          "Where the entries came from, as import:<app> (such as import:voiceink), each entry's source; him when absent.",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      entries: Schema.Array(ImportedSchema).check(Schema.isMaxLength(10_000)),
+      source: Schema.optionalKey(
+        Schema.String.check(
+          Schema.isPattern(/^import:[\w.-]{1,64}$/u)
+        ).annotate({
+          description:
+            "Where the entries came from, as import:<app> (such as import:voiceink), each entry's source; him when absent.",
+        })
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     added: Schema.Int,

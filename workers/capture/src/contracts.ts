@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 export const ItemSchema = Schema.Struct({
   audio: Schema.Literals(["", "wav"]),
@@ -83,10 +84,12 @@ export const put = defineFunction({
     "Keep an original text capture or a short WAV with optional text. Reuse the same id only for an identical retry.",
   error: CaptureError,
   id: "capture::put",
-  input: Schema.Struct({
-    item: ItemSchema,
-    wavBase64: Schema.optionalKey(Schema.String),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      item: ItemSchema,
+      wavBase64: Schema.optionalKey(Schema.String),
+    })
+  ),
   onBehalf: "nobody_else",
   output: receipt,
 });
@@ -151,10 +154,12 @@ export const transcribe = defineFunction({
     "Request transcription of one saved WAV, queue it without waiting, or cancel its pending request. The original stays unchanged.",
   error: CaptureError,
   id: "capture::transcribe",
-  input: Schema.Struct({
-    ...Reference.fields,
-    action: Schema.optionalKey(Schema.Literals(["queue", "cancel"])),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...Reference.fields,
+      action: Schema.optionalKey(Schema.Literals(["queue", "cancel"])),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     text: Schema.String,

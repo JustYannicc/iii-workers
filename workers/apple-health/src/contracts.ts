@@ -4,6 +4,7 @@
 // reaches. Callers import this file (`apple-health/contracts`).
 import { Schema } from "effect";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { ExportObject } from "./contracts/object.ts";
 import { ImportNotRunning } from "./failures/import-not-running.ts";
@@ -171,7 +172,7 @@ export const importExport = defineFunction({
     "Starts importing an Apple Health export (export.zip, or the export.xml inside it) into the health layer from an object in iii's storage worker, by bucket and key. Returns straight away; follow it with apple-health::imports::get. Records keep their keys, so importing the same export again changes nothing; importing never deletes, so a record deleted or edited in Apple Health stays (health::sources::forget, then a new import, starts clean).",
   error: Schema.Union([ImportRunning, ImportRefused, CallFailed]),
   id: "apple-health::import",
-  input: ExportObject,
+  input: takesOnly(ExportObject),
   // Writes the person's own history into their own health layer: nobody else sees it, and it
   // costs them nothing.
   onBehalf: "nobody_else",
@@ -191,7 +192,7 @@ export const cancelImport = defineFunction({
     "Stops a running import where it is and marks it cancelled. Records already handed in stay in the layer. A cancelled import cannot be resumed: import the export again, which starts at its beginning and hands in the same keys, so nothing is counted twice.",
   error: Schema.Union([NoSuchImport, ImportNotRunning, CallFailed]),
   id: "apple-health::imports::cancel",
-  input: Schema.Struct({ import: ImportId }),
+  input: takesOnly(Schema.Struct({ import: ImportId })),
   // Stops this worker's own import.
   onBehalf: "nobody_else",
   output: Progress,

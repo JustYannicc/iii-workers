@@ -7,6 +7,7 @@
 // joins the same job. `media::on-job` tells observers each stage and the end.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 /** One thing a job tried, in order. A failed step is why a later one ran. */
 export const Step = Schema.Struct({
@@ -155,7 +156,7 @@ export const details = defineFunction({
   id: "media::details",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
   onBehalf: "nobody_else",
-  input: Schema.Struct({ fresh, link, wait_seconds: waitSeconds }),
+  input: takesOnly(Schema.Struct({ fresh, link, wait_seconds: waitSeconds })),
   output: Schema.Union([DetailsDone, Working]),
 });
 
@@ -178,7 +179,9 @@ export const captions = defineFunction({
   id: "media::captions",
   // It keeps what it read as a cache on the worker's own disk, and reaches nobody else.
   onBehalf: "nobody_else",
-  input: Schema.Struct({ fresh, language, link, wait_seconds: waitSeconds }),
+  input: takesOnly(
+    Schema.Struct({ fresh, language, link, wait_seconds: waitSeconds })
+  ),
   output: Schema.Union([CaptionsDone, Working]),
 });
 
@@ -210,28 +213,31 @@ export const transcript = defineFunction({
   onBehalf: "nobody_else",
   // One object with either field, not a union: tool APIs want an object at the top. Giving
   // both, or neither, fails with not_a_link.
-  input: Schema.Struct({
-    file: Schema.optionalKey(
-      StoredFile.annotate({
-        description:
-          "An audio or video file in iii's storage worker, such as one media::download put there, in a bucket the worker may read (setting fileBuckets). Give this or link.",
-      })
-    ),
-    fresh,
-    language,
-    link: Schema.optionalKey(
-      link.annotate({
-        description: "The http(s) link of a video or audio. Give this or file.",
-      })
-    ),
-    strict: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Refuse a link, or a redirect on its way, to this host or a private network even where this worker's host allows them, and start no job unless the network of the media guard's container is held to the internet (MEDIA_CONTAINER_ARGS), since the media tools follow redirects of their own. It can only tighten the guard; a caller passing a link on for someone else sets it.",
-      })
-    ),
-    wait_seconds: waitSeconds,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      file: Schema.optionalKey(
+        StoredFile.annotate({
+          description:
+            "An audio or video file in iii's storage worker, such as one media::download put there, in a bucket the worker may read (setting fileBuckets). Give this or link.",
+        })
+      ),
+      fresh,
+      language,
+      link: Schema.optionalKey(
+        link.annotate({
+          description:
+            "The http(s) link of a video or audio. Give this or file.",
+        })
+      ),
+      strict: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Refuse a link, or a redirect on its way, to this host or a private network even where this worker's host allows them, and start no job unless the network of the media guard's container is held to the internet (MEDIA_CONTAINER_ARGS), since the media tools follow redirects of their own. It can only tighten the guard; a caller passing a link on for someone else sets it.",
+        })
+      ),
+      wait_seconds: waitSeconds,
+    })
+  ),
   output: Schema.Union([TranscriptDone, Working]),
 });
 
@@ -255,22 +261,24 @@ export const download = defineFunction({
   // Bounded: a read of the link's site into the person's own bucket, at most maxDownloadMb,
   // deleted after keepFileHours; it charges nothing and reaches nobody else.
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    fresh,
-    link,
-    max_height: Schema.optionalKey(
-      Schema.Int.check(
-        Schema.isBetween({ maximum: 4320, minimum: 144 })
-      ).annotate({
-        description:
-          "For video: the most lines of picture, such as 720 or 1080. Without it, the best the site offers up to the size limit.",
-      })
-    ),
-    wait_seconds: waitSeconds,
-    what: Schema.Literals(["video", "audio"]).annotate({
-      description: "video: picture and sound. audio: the sound alone.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      fresh,
+      link,
+      max_height: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 4320, minimum: 144 })
+        ).annotate({
+          description:
+            "For video: the most lines of picture, such as 720 or 1080. Without it, the best the site offers up to the size limit.",
+        })
+      ),
+      wait_seconds: waitSeconds,
+      what: Schema.Literals(["video", "audio"]).annotate({
+        description: "video: picture and sound. audio: the sound alone.",
+      }),
+    })
+  ),
   output: Schema.Union([DownloadDone, Working]),
 });
 
