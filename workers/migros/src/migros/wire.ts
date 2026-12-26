@@ -175,6 +175,10 @@ export const toProductDetail = (
 export const SearchAnswer = Schema.Struct({
   items: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.Unknown))),
 });
+/** What is on offer. A list without its `items` is an answer not seen, never an empty one. */
+export const OffersAnswer = Schema.Struct({
+  items: Schema.Array(Schema.Unknown),
+});
 export const SearchHit = Schema.Struct({
   id: Schema.Int,
   type: Schema.String,

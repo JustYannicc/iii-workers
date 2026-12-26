@@ -102,7 +102,7 @@ const described: Site = {
     { method: "GET", path: "/product-display/public/v2/product-detail" },
     {
       method: "POST",
-      path: "/product-display/public/web/v2/products/promotion/search",
+      path: "/product-display/public/web/v3/products/promotion/search",
     },
     // Lists and the cart.
     { method: "GET", path: `${LIST}/v1/lists/overview` },

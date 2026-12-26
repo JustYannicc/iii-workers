@@ -10,7 +10,7 @@ This worker turns Migros's online shop (migros.ch) into functions, so an agent c
 
 **For now it only reads.** Every function that would change something in the shop (`migros::cart::add`, `set`, `remove`, `substitute`, `migros::list::to-cart`, `migros::order::reorder`, `migros::cumulus::activate`, `deactivate`, `migros::checkout::place`, `migros::order::edit`, `reslot`, `cancel`) fails with `NotOffered` and sends nothing, because nobody has yet seen the real shop answer its request. Do not retry it: tell the person what you would have done (the products and quantities, the slot and the quote from `migros::checkout::prepare`) so they can do it in the shop's own app.
 
-**At the real shop, `migros::product::search` and `migros::product::view` work for now, and need no account.** Search in German; names, ingredients and allergens come back in German. Prices and offers are the online shop's for a visitor, and can differ for an address or in a store. Never tell a person that a product is free of an allergen: `allergens` is the shop's own sentence, and what it leaves out, or a product without it, is not ruled out. `available` is no stock check. `migros::offer::list` fails with `ShopRefused`; a search shows what is on offer among its products. Everything that reads the account, starting a slot watch included, fails with `NeedsAnotherRoute`, whose `route` names the missing token, and no event is raised. Tell the person it cannot shop at Migros for them yet. Do not ask them to sign in again: it does not help.
+**At the real shop, `migros::product::search`, `migros::product::view` and `migros::offer::list` work for now, and need no account.** Search in German; names, ingredients and allergens come back in German. Prices and offers are the online shop's for a visitor, and can differ for an address or in a store. Never tell a person that a product is free of an allergen: `allergens` is the shop's own sentence, and what it leaves out, or a product without it, is not ruled out. `available` is no stock check. Everything that reads the account, starting a slot watch included, fails with `NeedsAnotherRoute`, whose `route` names the missing token, and no event is raised. Tell the person it cannot shop at Migros for them yet. Do not ask them to sign in again: it does not help.
 
 Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it; the four that spend (`migros::checkout::place`, `migros::order::edit`, `migros::order::reslot`, `migros::order::cancel`) need it named, and take `currency: "CHF"` as the preview gave it, so the person approves which account pays and how much. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 
@@ -41,7 +41,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 ## Functions
 
 - `migros::product::search`, `migros::product::view` — find products; one product with ingredients and allergens.
-- `migros::offer::list` — what is on offer online this week; the shop refuses it for now.
+- `migros::offer::list` — the first `limit` offers online this week; with `query`, those among the first 100 products the search finds.
 - `migros::favourite::list` — the account's favourites and products bought often.
 - `migros::list::list`, `migros::list::view` — shopping lists, and one with its products.
 - `migros::list::to-cart` — put a whole shopping list in the cart.
