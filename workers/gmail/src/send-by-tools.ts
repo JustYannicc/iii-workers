@@ -10,20 +10,33 @@ import { byRoute, Route } from "connect/tools";
 import { Effect, Schema } from "effect";
 
 import { heldTo, NotShownWhole } from "./asks.ts";
+import { DraftNotFound } from "./compose-contracts.ts";
 import type { DraftOf, Look, SendResult, Way } from "./send-approved.ts";
 import type { Approved } from "./sendable-now.ts";
 import { gmailTools } from "./tools.ts";
 
 const Shown = Schema.Struct({ messageId: Schema.optionalKey(Schema.String) });
 
+/** Whether Gmail's tool itself says that there is no such draft: a 404 without its code says less. */
+const saysGone = (why: { readonly _tag: string }): boolean =>
+  why instanceof ServiceRefused &&
+  why.status === 404 &&
+  why.code === "NOT_FOUND";
+
 /** The draft, as far as which message it holds now. */
 const shownByTools = ({ account, id }: DraftOf) =>
-  gmailTools.callTool(
-    "get_draft",
-    // The least there is to ask for: no subject and no text.
-    { account, arguments: { draftId: id, messageFormat: "METADATA_ONLY" } },
-    Shown
-  );
+  gmailTools
+    .callTool(
+      "get_draft",
+      // The least there is to ask for: no subject and no text.
+      { account, arguments: { draftId: id, messageFormat: "METADATA_ONLY" } },
+      Shown
+    )
+    .pipe(
+      Effect.mapError((why) =>
+        saysGone(why) ? new DraftNotFound({ id }) : why
+      )
+    );
 
 const notShown = (id: string) => Effect.fail(new NotShownWhole({ id }));
 
@@ -62,7 +75,7 @@ const sendByTools = ({ account, id }: DraftOf) =>
           if ("may_have_run" in why && why.may_have_run) {
             return { result: "may_have_gone_out", why };
           }
-          return why instanceof ServiceRefused && why.status === 404
+          return saysGone(why)
             ? { result: "draft_gone" }
             : { result: "not_sent", why };
         },
@@ -93,7 +106,7 @@ export const onRoute = Route.pipe(
   )
 );
 
-/** Whether a draft is still there, asked on the route this runs on. */
+/** Looks whether a draft is still there, on the route this runs on: DraftNotFound when it is not. */
 export const stillThere = <A, E, R>(
   draft: DraftOf,
   byApi: () => Effect.Effect<A, E, R>

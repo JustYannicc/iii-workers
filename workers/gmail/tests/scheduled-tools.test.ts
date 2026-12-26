@@ -4,25 +4,39 @@
 import "iii-effect/private";
 import assert from "node:assert/strict";
 
+import { getAccount } from "connect/contracts";
 import { toolReply, toolStandIn } from "connect/testing";
 import type { ToolReply } from "connect/testing";
-import { Effect, Predicate, Schema } from "effect";
+import { Route } from "connect/tools";
+import { Duration, Effect, Layer, Predicate, Schema } from "effect";
 import {
   gmailTools as published,
+  googleBlocked,
+  googleDeclined,
   googleRefusal,
 } from "google-suite/testing/tools";
-import { call, memoryState, waitFor } from "iii-effect";
+import {
+  call,
+  implement,
+  memoryState,
+  serve,
+  testLayer,
+  waitFor,
+} from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { sweepFunction } from "iii-effect-workflow";
+import { withJournalScopes } from "iii-effect-workflow/testing";
 import { onTestFinished, test } from "vitest";
 
 import { NotShownWhole } from "../src/asks.ts";
 import { createScheduled, listScheduled } from "../src/contracts.ts";
 import type { Scheduled } from "../src/contracts.ts";
+import { scheduleJournal } from "../src/rows.ts";
+import { sendNow, Waits } from "../src/scheduled-send.ts";
 import { gmailTools as tools } from "../src/tools.ts";
 import { DRAFT, SENDABLE } from "./drafts-there.ts";
 import { once } from "./gate.ts";
-import { gmail } from "./harness.ts";
+import { account, gmail } from "./harness.ts";
 
 const SHOWN = toolReply.answers({ id: "r1", messageId: "m9" });
 const SENT = toolReply.answers({
@@ -31,6 +45,15 @@ const SENT = toolReply.answers({
   threadId: "t9",
 });
 const GONE = googleRefusal(404, "NOT_FOUND");
+/** Answers of an address that is not there, or does not know the method: none is about a draft. */
+const NOWHERE = [
+  ["an HTTP 404", toolReply.http(404)],
+  [
+    "an HTTP 404 in the API's words",
+    toolReply.http(404, { error: { code: 404, status: "NOT_FOUND" } }),
+  ],
+  ["an unknown method", toolReply.rpcError(-32_601, 404)],
+] as const;
 
 const Listed = Schema.Struct({ keys: Schema.Array(Schema.String) });
 const keysOf = (state: MemoryState, scope: string) =>
@@ -49,7 +72,7 @@ const change = (
 };
 
 /** A state and the mails scheduled in it while everything still went over the API. */
-const before = async (drafts: readonly string[]) => {
+const before = async (drafts: readonly string[], due = 0) => {
   const state = memoryState();
   // Every scope the worker wrote, the histories of its runs among them.
   const scopes = new Set<string>();
@@ -78,9 +101,9 @@ const before = async (drafts: readonly string[]) => {
     waitFor("every run to wait", () => clocks().length === drafts.length)
   );
   await dispose();
-  // Their time has come, whatever the clock says.
+  // Their time has come, whatever the clock says, unless the test says when.
   for (const slot of clocks()) {
-    change(state, slot, { wakeUp: 0 });
+    change(state, slot, { wakeUp: due });
   }
   return state;
 };
@@ -128,16 +151,19 @@ const planned = async (
   /** What a send is answered, by which one it is. */
   send: (nth: number) => ToolReply,
   {
+    due = 0,
     early,
     look = () => SHOWN,
     ...options
   }: Pick<Parameters<typeof toolStandIn>[0], "asks" | "isListed"> & {
+    /** When the worker that uses the tools finds it due; at once unless given. */
+    readonly due?: number;
     readonly early?: Partial<Scheduled>;
     /** What a look at the draft is answered, by how many sends came before it. */
     readonly look?: (sends: number) => ToolReply;
   } = {}
 ) => {
-  const state = await before(["r1"]);
+  const state = await before(["r1"], due);
   if (early !== undefined) {
     // As a worker that stopped in the middle of the send left it.
     const [key = ""] = keysOf(state, "gmail.scheduled");
@@ -323,4 +349,145 @@ test("a new mail is not scheduled on that way: nothing is asked and no row is wr
   );
   assert.deepEqual([...sent, ...worker.sent], []);
   assert.deepEqual(keysOf(worker.state, "gmail.scheduled"), []);
+});
+
+test.each(NOWHERE)(
+  "%s at the look is tried again, and then nothing was sent and the person is told",
+  async (_, reply) => {
+    const { why = "", ...rest } = await planned(() => SENT, {
+      look: () => reply,
+    });
+    assert.deepEqual(rest, {
+      failure: "ServiceUnavailable",
+      looks: 5,
+      maybe: false,
+      sends: 0,
+      status: "failed",
+    });
+    assert.match(why, /could not be reached.* in Gmail: send it there\.$/u);
+  }
+);
+
+test.each(NOWHERE)(
+  "%s at the send is tried again, and the mail goes out once",
+  async (_, reply) => {
+    assert.deepEqual(await ended((nth) => (nth === 1 ? reply : SENT)), {
+      failure: undefined,
+      looks: 2,
+      maybe: false,
+      sends: 2,
+      status: "sent",
+    });
+    const { failure, maybe, status } = await ended(() => reply);
+    assert.deepEqual(
+      { failure, maybe, status },
+      { failure: "ServiceUnavailable", maybe: false, status: "failed" }
+    );
+  }
+);
+
+test.each(NOWHERE)(
+  "%s after a lost answer does not say that the mail went out",
+  async (_, reply) => {
+    assert.deepEqual(
+      await ended(() => toolReply.breaks, {
+        look: (sends) => (sends === 0 ? SHOWN : reply),
+      }),
+      { ...UNKNOWN, failure: "ServiceUnavailable" }
+    );
+  }
+);
+
+test("a mail its own timer wakes ends too, when its send was unclear", async () => {
+  assert.deepEqual(
+    await ended(() => toolReply.breaks, { due: Date.now() + 1500 }),
+    { ...UNKNOWN, failure: "ServiceUnavailable" }
+  );
+});
+
+test("the look after an unclear send needs no invocation around it", async () => {
+  const state = await before(["r1"]);
+  const [key = ""] = keysOf(state, "gmail.scheduled");
+  change(
+    state,
+    { key, scope: "gmail.scheduled" },
+    { may_have_gone_out: true, status: "sending" }
+  );
+  const { door, sent } = toolStandIn({ answer: () => GONE, published, tools });
+  const outcome = await Effect.runPromise(
+    sendNow({ account: "work", draft_id: "r1", id: key }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          scheduleJournal,
+          door,
+          serve(
+            implement(getAccount, ({ account: name = "work" }) =>
+              Effect.succeed(account(name))
+            )
+          )
+        ).pipe(
+          Layer.provideMerge(
+            testLayer({
+              caller: { worker: "test-worker" },
+              name: "gmail",
+              state: withJournalScopes(state),
+            })
+          )
+        )
+      ),
+      Effect.provideService(Route, "tools"),
+      Effect.provideService(Waits, {
+        notices: [],
+        state: Duration.millis(1),
+        tries: [Duration.millis(1)],
+      })
+    )
+  );
+  assert.deepEqual(outcome, { may_have_gone_out: false, status: "sent" });
+  assert.equal(sent.length, 1);
+});
+
+/** What is said last of a mail that did not go out: nothing here can be scheduled again. */
+const SEND_IT_THERE = /The draft is still in Gmail: send it there\.$/u;
+
+test.each([
+  [
+    "the person said no",
+    googleDeclined,
+    /Google asked for a yes to it, and the answer was no\./u,
+  ],
+  [
+    "an administrator does not let agents",
+    googleBlocked,
+    /an administrator of that account does not let agents send its mail\./u,
+  ],
+  [
+    "Google refused it",
+    googleRefusal(403, "PERMISSION_DENIED"),
+    /Gmail refused it\./u,
+  ],
+  [
+    "there is no sign-in for agents",
+    toolReply.http(401),
+    /no sign-in for agents that works for that account.* not the account's own sign-in\./u,
+  ],
+] as const)(
+  "when %s the person is told so, and only what they can do",
+  async (what, reply, said) => {
+    const { why = "" } = await planned(() => reply);
+    assert.match(why, said);
+    assert.match(why, SEND_IT_THERE);
+    if (what !== "Google refused it") {
+      assert.doesNotMatch(why, /Gmail refused it|sign in again/u);
+    }
+  }
+);
+
+test("a changed draft is told of without offering to schedule it", async () => {
+  const { status, why = "" } = await planned(() => SENT, {
+    look: () => toolReply.answers({ id: "r1", messageId: "m8" }),
+  });
+  assert.equal(status, "changed");
+  assert.match(why, /its draft changed after you approved it\./u);
+  assert.match(why, SEND_IT_THERE);
 });

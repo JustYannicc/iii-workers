@@ -127,10 +127,59 @@ test("nothing found is an empty answer, and empty pages are followed only so far
     call(searchMessages, { account: "work", query: "x" })
   );
   assert.ok(Result.isSuccess(result));
-  assert.deepEqual(result.success.messages, []);
+  assert.deepEqual(result.success, { messages: [], missed: [] });
   const endless = byTools(() => toolReply.answers({ nextPageToken: "more" }));
-  await endless.run(call(searchMessages, { account: "work", query: "x" }));
+  const some = await endless.run(
+    call(searchMessages, { account: "work", query: "x" })
+  );
   assert.equal(endless.sent.length, 4);
+  assert.ok(Result.isSuccess(some));
+  assert.deepEqual(some.success.incomplete, [
+    { account: "work", left_out: [], more_pages: true },
+  ]);
+});
+
+const omitted = (...counts: readonly Record<string, number | string>[]) => ({
+  omittedContent: { omittedReasonCounts: counts },
+});
+
+test("a search says what Google left out, by kind and number, page by page", async () => {
+  const { faults, run } = byTools(
+    ({ account: name, arguments: { pageToken } }) => {
+      if (name !== "work") {
+        return toolReply.answers({ omittedContent: {} });
+      }
+      return pageToken === undefined
+        ? toolReply.answers({
+            nextPageToken: "more",
+            ...omitted(
+              { omittedCount: 2, reason: "SPAM" },
+              { omittedCount: 1 }
+            ),
+          })
+        : toolReply.answers(
+            omitted(
+              { omittedCount: 3, reason: "SPAM" },
+              { omittedCount: 1, reason: "SUSPICIOUS_SENDER" }
+            )
+          );
+    },
+    ["personal", "work"]
+  );
+  const result = await run(call(searchMessages, { query: "x" }));
+  assert.ok(Result.isSuccess(result), String(result));
+  assert.deepEqual(result.success.incomplete, [
+    {
+      account: "work",
+      left_out: [
+        { count: 5, reason: "SPAM" },
+        { count: 1, reason: "OMISSION_REASON_UNSPECIFIED" },
+        { count: 1, reason: "SUSPICIOUS_SENDER" },
+      ],
+      more_pages: false,
+    },
+  ]);
+  assert.deepEqual(faults, []);
 });
 
 test("a search of every account asks each, and names the one an administrator blocks", async () => {
