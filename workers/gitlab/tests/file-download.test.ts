@@ -155,6 +155,37 @@ for (const asked of KINDS) {
   });
 }
 
+test.each([301, 302, 303, 307, 308])(
+  "what api::get is sent to the store for with a %i is no answer, and the store's address is nowhere",
+  async (status) => {
+    const { events, result, went } = await throughConnect(
+      call(apiGet, { path: "/api/v4/projects/42/packages/generic/a/1/a.json" }),
+      // GitLab writes the address into the body too.
+      () =>
+        new Response(`This resource has been moved temporarily to ${STORE}.`, {
+          headers: { "content-type": "text/plain", location: STORE },
+          status,
+        })
+    );
+    assert.ok(result._tag === "Failure", String(result));
+    assert.ok(result.failure instanceof NotOffered);
+    assert.match(result.failure.route, /use gitlab::file::download/u);
+    assert.deepEqual(
+      went.map(({ url }) => url.host),
+      ["gitlab.com"]
+    );
+    await Effect.runPromise(
+      waitFor("the read's wide event", () =>
+        JSON.stringify(events).includes(apiGet.id)
+      )
+    );
+    assert.doesNotMatch(
+      JSON.stringify([result.failure, result.failure.message, events]),
+      /store\.example|signature/u
+    );
+  }
+);
+
 const PAGE = "<!doctype html>\n<p>12 % covered</p>\n";
 const JSON_FILE = '{\n  "access_token": "x"\n}\n';
 /** Each could be read as an answer of GitLab's, and has to come as it is. */

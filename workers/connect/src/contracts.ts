@@ -5458,7 +5458,7 @@ export const request = defineFunction({
     }),
     body: Schema.Unknown.annotate({
       description:
-        "Parsed JSON, or text, or null when the response was empty. With answer base64, the bytes base64-encoded.",
+        "Parsed JSON, or text, or null when the response was empty or redirects out of the service. With answer base64, the bytes base64-encoded.",
     }),
     blanked: Schema.optionalKey(
       Schema.Literal(true).annotate({
@@ -5475,7 +5475,7 @@ export const request = defineFunction({
     headers: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
-          "The answer's headers a caller may need: link (the next page), location, retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
+          "The answer's headers a caller may need: link (the next page), location (but for a redirect that leaves the service), retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
       })
     ),
     labels: Schema.optionalKey(

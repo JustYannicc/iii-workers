@@ -1,6 +1,14 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Equal, Option, Predicate, Redacted, Stream } from "effect";
+import {
+  Effect,
+  Equal,
+  Option,
+  Predicate,
+  Redacted,
+  Stream,
+  Struct,
+} from "effect";
 import type { Types } from "effect";
 import {
   FetchHttpClient,
@@ -104,12 +112,15 @@ export interface ApiRequest {
 
 export interface ApiResponse {
   readonly status: number;
-  /** Parsed JSON, or text, or null when the response was empty; base64 when asked for. */
+  /**
+   * Parsed JSON, or text, or null when the response was empty; base64 when asked for. null too for a
+   * redirect that leaves the service.
+   */
   readonly body: unknown;
   readonly content_type: string | null;
   /** For bytes: something in them was changed, so they are not those the service sent. */
   readonly blanked?: true;
-  /** The answer's headers a caller may need: paging, redirects, rate limits. */
+  /** The answer's headers a caller may need: paging, redirects within the service, rate limits. */
   readonly headers: Readonly<Record<string, string>>;
   /** Whether the credentialed request was answered directly, without a redirect. */
   readonly credentialed?: boolean;
@@ -894,12 +905,53 @@ const leadsTo = (
     ? new URL(location, at)
     : undefined;
 
+/** Whether an answer from `at` redirects out of `own`, or came after a redirect that did. */
+const leaves = (
+  own: string,
+  {
+    at,
+    carried = true,
+    status,
+  }: {
+    readonly at: URL;
+    readonly carried?: boolean;
+    readonly status: number;
+  },
+  location: string | undefined
+) =>
+  status >= 300 &&
+  status < 400 &&
+  location !== undefined &&
+  !(
+    carried &&
+    URL.canParse(location, at.href) &&
+    new URL(location, at).origin === own
+  );
+
+/**
+ * What goes on of an answer. One that redirects out of the service goes on without its `location`,
+ * and without its body, where services write the address again. `own` is the origin that was asked;
+ * `from` says where the answer came from, with the status it came with.
+ */
+export const withoutWayOut = <A extends Pick<ApiResponse, "body" | "headers">>(
+  own: string,
+  from: Parameters<typeof leaves>[1],
+  answer: A
+) =>
+  leaves(own, from, answer.headers.location)
+    ? {
+        ...answer,
+        body: null,
+        headers: Struct.omit(answer.headers, ["location"]),
+      }
+    : answer;
+
 const isHost = Schema.is(RedirectHost);
 
 /**
  * What a caller is told of a redirect that was not followed: for `away` and `none` its path and query
  * within the service, and for `none` and a write the host of one that leads to another host, when that
- * is a name on the internet. The rest of such an address is in the answer's `location` alone.
+ * is a name on the internet. The rest of such an address is not told (`withoutWayOut`).
  */
 export const redirectTold = (
   service: Service,
@@ -1701,7 +1753,11 @@ export const send = Effect.fn("connect.send")(function* send(
     } satisfies SentAnswer;
     const judged: SentAnswer & { readonly credentialed: boolean } =
       refusedInBody ? { ...answer, refusedInBody } : answer;
-    return judged;
+    return withoutWayOut(
+      url.origin,
+      { at, carried, status: response.status },
+      judged
+    );
   }).pipe(
     Effect.timeout(TIMEOUT),
     Effect.catchIf(

@@ -23,7 +23,13 @@ import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { storeOrigin } from "./amazon-sites.ts";
-import { passedOn, protocolHeaders, redirectTold, urlOf } from "./api.ts";
+import {
+  passedOn,
+  protocolHeaders,
+  redirectTold,
+  urlOf,
+  withoutWayOut,
+} from "./api.ts";
 import {
   ExactAccountRefused,
   getAccount,
@@ -81,8 +87,9 @@ export interface Answer {
   readonly content_type?: string | null;
   /**
    * The answer's paging, redirect and rate-limit headers; none unless given. A redirect is one with
-   * its status and `location`: the stand-in follows none, and tells a write and a
-   * request with `redirects` of it. Connect would read the result of one with `redirects: "result"`.
+   * its status and `location`: the stand-in follows none, tells a write and a
+   * request with `redirects` of it, and hands on neither the address nor the body of one that leaves
+   * the service. Connect would read the result of one with `redirects: "result"`.
    */
   readonly headers?: Readonly<Record<string, string>>;
   /**
@@ -341,15 +348,16 @@ export const withConnect = (
       const isTold =
         input.redirects !== undefined ||
         (input.method !== "GET" && headers.location !== undefined);
-      if (at === undefined || !isTold) {
+      if (at === undefined) {
         return answered;
       }
       const url = yield* sendsTo(at, input);
       const { location } = headers;
-      return {
-        ...answered,
-        ...redirectTold(at, url, input, reply.status, location),
-      };
+      const { status } = reply;
+      const shown = withoutWayOut(url.origin, { at: url, status }, answered);
+      return isTold
+        ? { ...shown, ...redirectTold(at, url, input, status, location) }
+        : shown;
     });
   // Key material goes only to the service's own worker, refused before anything is recorded, and
   // only while the test runs with payloads off, as the worker does (iii-effect/private): the kit

@@ -236,6 +236,12 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
       json(response, 429, { message: "Origin busy" });
       return;
     }
+    if (url.pathname === "/moved") {
+      const location = "https://files.example.net/kept/1?part=7";
+      response.writeHead(307, { "content-type": "text/plain", location });
+      response.end(`This has been moved to ${location}.`);
+      return;
+    }
     if (url.pathname === "/refusal") {
       response.writeHead(200, { "content-type": headers.accept });
       response.end('{"error":"invalid_auth"}');
@@ -299,6 +305,7 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
     } else if (
       url.pathname === "/mcp" ||
       url.pathname === "/refusal" ||
+      url.pathname === "/moved" ||
       url.pathname === "/throttled"
     ) {
       signedOrigin(url, request.method ?? "GET", headers, body, response);
