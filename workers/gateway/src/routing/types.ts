@@ -27,6 +27,8 @@ export interface Request {
   readonly estimate: Readonly<Record<string, number>>;
   readonly principal: Principal;
   readonly verify: Effect.Effect<Principal, unknown>;
+  /** Checks to have ready before the turn. `verify` still decides inside it. */
+  readonly prepare?: Effect.Effect<void, RoutingError>;
 }
 export interface Ticket extends Model {
   readonly id: string;

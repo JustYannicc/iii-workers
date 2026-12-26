@@ -158,7 +158,18 @@ const dispatch = (
   const { router, outbox, reserve, fault } = services;
   const check = leaseCheck(services);
   const queued = performance.now();
+  // A stopped owner starts no check and passes none.
+  const prepare = Effect.suspend(() =>
+    services.stopped()
+      ? Effect.fail(unavailable())
+      : services.restored.pipe(
+          Effect.flatMap((ok) =>
+            ok && !services.stopped() ? Effect.void : Effect.fail(unavailable())
+          )
+        )
+  );
   const request: Request = {
+    prepare,
     // No paid dispatch policy is installed. Require quota before reservation.
     metered: false,
     signal: output.signal,
@@ -170,17 +181,7 @@ const dispatch = (
         ? Effect.fail(unavailable())
         : verify.pipe(
             // Nor does it check readiness once Access has answered.
-            Effect.tap(() =>
-              services.stopped()
-                ? Effect.fail(unavailable())
-                : services.restored.pipe(
-                    Effect.flatMap((ok) =>
-                      ok && !services.stopped()
-                        ? Effect.void
-                        : Effect.fail(unavailable())
-                    )
-                  )
-            )
+            Effect.tap(() => prepare)
           )
     ),
     model: input.model,

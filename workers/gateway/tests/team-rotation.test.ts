@@ -202,6 +202,7 @@ const lateDiscovery = async (atSignal: boolean) => {
         async () => await first.door.authorize(accessKey(), signal)
       );
       pause = true;
+      yield* first.elapsed.adjust(500);
       const discovery = session.discover(signal).catch(() => null);
       const resume = yield* Effect.promise(async () => await checking.promise);
       if (atSignal) {

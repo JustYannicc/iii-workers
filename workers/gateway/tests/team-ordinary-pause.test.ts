@@ -81,6 +81,7 @@ test.each(cases)(
           assert.ok(services);
           const admissions = vi.spyOn(services.router, "admit");
           const decisions = vi.spyOn(services.router, "checkDispatch");
+          active.slowAccess();
           held.checks = () => decisions.mock.calls.length;
           const pause = Effect.gen(function* pauseAndRenew() {
             yield* active.elapsed.adjust(10_000);

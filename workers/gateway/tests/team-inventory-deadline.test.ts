@@ -152,6 +152,7 @@ test.each([
               ])
           );
           const closed = once(response, "close");
+          yield* active.elapsed.adjust(500);
           yield* active.scheduler.adjust(wait);
           if (wait === 21_000) {
             yield* Effect.promise(async () => {

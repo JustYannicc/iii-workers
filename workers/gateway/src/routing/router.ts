@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { Clock, Deferred, Effect, Exit, Fiber } from "effect";
+import { Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { recordAdminAudit } from "events/admin";
 import { consistentBuckets } from "pool-routing";
@@ -30,6 +30,7 @@ import {
   unavailableReading,
   unreadable,
 } from "./reservations.ts";
+import type { shareRead } from "./shared-read.ts";
 import { digest, guarded, makeStore } from "./store.ts";
 import type { Hold, State } from "./store.ts";
 import type { CommitObserver } from "./transaction.ts";
@@ -46,81 +47,10 @@ import type {
   Ticket,
 } from "./types.ts";
 
-interface InventoryRead {
-  readonly result: Deferred.Deferred<readonly Route[], unknown>;
-  users: number;
-  worker?: Fiber.Fiber<void>;
-  ready: boolean;
-}
-
-// Subscription and selection are one operation. Even a caller suspended
-// before awaiting the answer keeps the same read alive. The last caller
-// cancels the worker if the observation hasn't already finished.
-export const shareInventory = (source: RouterOptions["inventory"]) => {
-  let pending: InventoryRead | undefined;
-  let completed: number | undefined;
-  const subscribe = Effect.gen(function* subscribeReader() {
-    while (pending?.users === 0 && pending.worker) {
-      const leaving = pending;
-      yield* Fiber.await(pending.worker);
-      if (pending === leaving) {
-        pending = undefined;
-      }
-    }
-    if (pending) {
-      pending.users += 1;
-      return pending;
-    }
-    const batch: InventoryRead = {
-      result: Deferred.makeUnsafe(),
-      users: 1,
-      ready: false,
-    };
-    pending = batch;
-    batch.worker = yield* Effect.forkDetach(
-      source.pipe(
-        Effect.onExit((exit) =>
-          Effect.sync(() => {
-            // Clear before waking anyone. A later read must not inherit
-            // this one's place in the fair rotation.
-            if (pending === batch) {
-              pending = undefined;
-              if (Exit.isSuccess(exit)) {
-                batch.ready = true;
-                completed = Date.now();
-              }
-            }
-            Deferred.doneUnsafe(batch.result, exit);
-          })
-        ),
-        Effect.ignoreCause
-      ),
-      { startImmediately: true, uninterruptible: false }
-    );
-    return batch;
-  });
-  const unsubscribe = (batch: InventoryRead) =>
-    Effect.suspend(() => {
-      batch.users -= 1;
-      if (batch.users === 0 && pending === batch && batch.worker) {
-        return Fiber.interrupt(batch.worker);
-      }
-      return Effect.void;
-    });
-  const join = (selected?: (ready: () => boolean) => void) =>
-    Effect.acquireUseRelease(
-      subscribe,
-      (batch) => {
-        selected?.(() => batch.ready);
-        return Deferred.await(batch.result);
-      },
-      unsubscribe
-    );
-  return { join, read: join(), lastSuccessAt: () => completed };
-};
-
 type AdmissionOptions = RouterOptions & {
-  readonly joinInventory?: ReturnType<typeof shareInventory>["join"];
+  readonly joinInventory?: ReturnType<
+    typeof shareRead<readonly Route[], unknown, never>
+  >["join"];
 };
 
 export {
@@ -473,17 +403,33 @@ export const routerWithStore = (
     Effect.suspend(() => {
       let prepared: readonly Route[] | undefined;
       let isReady: (() => boolean) | undefined;
+      let checked = request.prepare === undefined;
       const { joinInventory } = options;
+      // Both reads cover every account and are shared, so whoever is next in
+      // the queue waits for the same ones.
+      const check = (request.prepare ?? Effect.void).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            checked = true;
+          })
+        )
+      );
       const prepare = joinInventory
         ? {
-            read: Effect.gen(function* readBeforeTurn() {
-              prepared = yield* validated(
-                joinInventory((ready) => {
-                  isReady = ready;
-                })
-              );
-            }),
-            ready: () => isReady?.() === true,
+            read: Effect.all(
+              [
+                Effect.gen(function* readBeforeTurn() {
+                  prepared = yield* validated(
+                    joinInventory((ready) => {
+                      isReady = ready;
+                    })
+                  );
+                }),
+                check,
+              ],
+              { concurrency: 2, discard: true }
+            ),
+            ready: () => checked && isReady?.() === true,
           }
         : undefined;
       const turn = Effect.gen(function* admitTurn() {
