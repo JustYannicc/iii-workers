@@ -1,0 +1,217 @@
+"""Many requests in the same moment on fourteen accounts, with an office route whose proof takes 300 ms.
+
+One member with a few agents sends twenty at once. Is anybody refused, how long do they wait, does the pool stay
+ready, and what do the members' real clients make of a refusal? The yardstick for a release is 56 at once, none refused.
+"""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+
+import database
+import pool14
+import routes
+from cases import case, finish
+from pool14 import SLOTS, Answer, burst, every_account, key, once, route_asked
+from store_states import Table
+
+HERE = Path(__file__).resolve().parent
+STREAMS, PERSON, PEOPLE, ROUTE_MS = 8, 24, 14, 300
+
+
+def withdrawn(pool, since):
+    """When the supervisor took the pool's ready file away, and how long it was gone."""
+    rows = [(at, value) for at, name, value in pool.changes if name == "admitted" and at >= since]
+    gone = []
+    for index, (at, value) in enumerate(rows):
+        if value is False:
+            back = rows[index + 1][0] if index + 1 < len(rows) else time.time()
+            gone.append(f"at {round(at - since)} s for {round(back - at)} s")
+    return gone
+
+
+def bursts(pool, table, host):
+    bearer, since, spans = key(host), time.time(), {}
+    alone = []
+    for _ in range(10):
+        began = time.time()
+        alone += burst(pool, bearer, 1)["first byte s"][:1]
+        spans.setdefault("one alone", []).append((began, time.time()))
+        time.sleep(0.5)
+    table.note("one alone, seconds to the first byte, ten times", sorted(alone))
+    for number in (14, 28, 56):
+        began = time.time()
+        seen = burst(pool, bearer, number)
+        spans[f"{number} at once"] = [(began, time.time())]
+        table.cell(f"{number} at once, none refused", seen["served"] == number, seen)
+        time.sleep(5)
+    three = time.time()
+    for turn in range(1, 4):
+        began = time.time()
+        seen = burst(pool, bearer, 56)
+        table.cell(f"burst {turn} of three, 56 at once, none refused", seen["served"] == 56, seen)
+        time.sleep(max(0, began + 10 - time.time()))
+    table.cell("the ready file stays through three bursts", not withdrawn(pool, three), withdrawn(pool, three))
+    table.note("ready file gone in all of this part", withdrawn(pool, since))
+    for name, times in spans.items():
+        table.note(f"asked for the state of the office line, {name}",
+                   [(round(1000 * (until - began)), "ms", route_asked(host, began, until)) for began, until in times])
+
+
+def together(rows):
+    """Short requests of several people in the same moment."""
+    answers = [Answer(kind, bearer) for bearer, kind in rows]
+    for answer in answers:
+        answer.join(timeout=170)
+    good = sorted(answer.waited for answer in answers if answer.complete)
+    bad = [f"{answer.status} {answer.code}, Retry-After {answer.retry_after}" for answer in answers if not answer.complete]
+    return len(good) == len(answers), {"served": f"{len(good)} of {len(answers)}", "median, slowest s": [
+        good[len(good) // 2], good[-1]] if good else [], "refused": {word: bad.count(word) for word in set(bad)}}
+
+
+KINDS = ("claude", "claude", "claude", "codex")
+
+
+def steady(keys, seconds, seen):
+    """Each of these people sends one request after the other."""
+    def one(bearer):
+        end = time.time() + seconds
+        while time.time() < end:
+            answer = Answer("claude", bearer)
+            answer.join(timeout=60)
+            seen.append((answer.waited, answer.complete))
+            time.sleep(0.3)
+
+    threads = [threading.Thread(target=one, args=(bearer,), daemon=True) for bearer in keys]
+    for thread in threads:
+        thread.start()
+    return threads
+
+
+def waits(seen):
+    values = sorted(waited for waited, _ in seen)
+    return {"requests": len(values), "median, slowest s": [values[len(values) // 2], values[-1]] if values else [],
+            "refused": sum(not complete for _, complete in seen)}
+
+
+def long_answers(pool, bearer, number):
+    """So many answers of one person that run until they are told to end."""
+    running = []
+    for index in range(number):
+        answer = Answer(KINDS[index % 4], bearer, f"own{index}")
+        answer.started.wait(30)
+        running.append(answer)
+    return running
+
+
+def people(pool, table, host):
+    keys = [key(host)] + [key(host, f"proof-person-{number}") for number in range(2, PEOPLE + 1)]
+    print("People signed in", len(keys))
+    for name, rows in (("one person, 24 at once", [(keys[0], KINDS[index % 4]) for index in range(PERSON)]),
+                       ("14 people, 4 each at once", [(bearer, KINDS[index]) for bearer in keys for index in range(4)])):
+        good, seen = together(rows)
+        table.cell(f"{name}, none refused", good, seen)
+        time.sleep(8)
+
+    # Four others work quietly while one person has 24 answers running and sends 20 more.
+    quiet, during = [], []
+    for thread in steady(keys[1:5], 10, quiet):
+        thread.join(timeout=60)
+    running = long_answers(pool, keys[0], PERSON)
+    live = sum(answer.status == 200 and answer.ended is None for answer in running)
+    threads = steady(keys[1:5], 10, during)
+    time.sleep(2)
+    _, beyond = together([(keys[0], KINDS[index % 4]) for index in range(20)])
+    for thread in threads:
+        thread.join(timeout=60)
+    table.note("four others while the pool is quiet", waits(quiet))
+    table.cell("four others beside one person's 24 running and 20 more", not waits(during)["refused"], waits(during))
+    table.cell("beyond the own limit of 24: 429, and the answer says when to try again", live == PERSON and beyond[
+        "served"] == "0 of 20" and all("429" in word and "Retry-After 1" in word for word in beyond["refused"]), (live, beyond))
+    clients(pool, table, host, keys[0], running)
+
+
+def denied(cluster_query):
+    return int(cluster_query("""SELECT count(*) FROM (SELECT delivery, turn FROM public.ledger_attempts UNION ALL
+        SELECT delivery, turn FROM public.gateway_outbox) found WHERE turn->>'status' = 'denied';""", db="managed"))
+
+
+def client(name, bearer):
+    with tempfile.TemporaryDirectory() as folder:
+        home = Path(folder)
+        for file in (name, "real_client.py"):
+            shutil.copyfile(HERE / file, home / file)
+            (home / file).chmod(0o555)
+        bridge = home / "gateway.sock"
+        with subprocess.Popen(["socat", f"UNIX-LISTEN:{bridge},fork,mode=0600", "TCP:127.0.0.1:18317"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as relay:
+            try:
+                while not bridge.is_socket():
+                    time.sleep(0.05)
+                for path in (bridge, home):
+                    os.chown(path, 65534, 65534)
+                result = subprocess.run(["unshare", "--net", "--pid", "--mount-proc", "--fork", "--kill-child",
+                                         "/usr/bin/python3", "-IBS", home / "real_client.py", name], cwd=home,
+                                        input=bearer.encode("ascii"), capture_output=True,
+                                        env={"PATH": os.defpath + ":/usr/sbin"}, timeout=110)
+            finally:
+                relay.terminate()
+    return json.loads(result.stdout) if result.returncode == 0 else {"exit": "the client could not be started"}
+
+
+def clients(pool, table, host, bearer, running):
+    """Codex and Claude Code of somebody who is at the own limit: for good, and for a few seconds."""
+    for name in ("codex", "claude"):
+        before = denied(pool.query)
+        table.note(f"{name}, no place at all", (client(name, bearer), f"refused {denied(pool.query) - before}"))
+    for name in ("codex", "claude"):
+        if not all(answer.ended is None for answer in running):
+            running = long_answers(pool, bearer, PERSON)
+        before = denied(pool.query)
+        # The places come free while the client is between two tries.
+        timer = threading.Timer(5, lambda: [pool.provider.end(f"own{index}") for index in range(PERSON)])
+        timer.start()
+        seen = client(name, bearer)
+        timer.join()
+        refused = denied(pool.query) - before
+        table.cell(f"{name} gets through once places are free", seen["exit"] == 0 and refused > 0, (seen, f"refused {refused}"))
+        for answer in running:
+            answer.join(timeout=30)
+        for index in range(PERSON):
+            (pool.provider.folder / f"end/own{index}").unlink(missing_ok=True)
+
+
+def exercise(work, host, tasks, installer, node_trust):
+    ca, candidate = pool14.install(work, host, installer, node_trust)
+    release, failures = candidate.directory, []
+    table = Table("burst", failures)
+    assert STREAMS * len(SLOTS) == 112
+    with database.provision(host, release, ca) as (dsn, cluster), routes.issuer(host, ca, dsn) as check:
+        pool14.prepare(host, ca, streams=STREAMS)
+        pool14.route_takes(host, ROUTE_MS)
+        with case(failures, "bursts", release=release), pool14.started(host, release, tasks / "bursts") as pool:
+            table.note("seconds to ready", round(pool.ready(), 1))
+            check(pool.project, candidate.images, directory_only=True, seeded=PEOPLE - 1)
+            pool.front()
+            with case(failures, "a request on each account"):
+                every_account(pool, key(host))
+            with case(failures, "the figures"):
+                bursts(pool, table, host)
+            table.note("failed engine calls", [row.partition(" ")[2][:160] for row in pool14.failed_calls(host)][:8])
+        access = host / "inputs/access.json"
+        config = json.loads(access.read_text())
+        config["policy"]["maxConcurrent"] = PERSON
+        access.write_text(json.dumps(config))
+        with case(failures, "people with the guide's limits", release=release), \
+                pool14.started(host, release, tasks / "people") as pool:
+            pool.query = cluster.admin
+            pool.ready()
+            pool.front()
+            people(pool, table, host)
+            table.cell("still serves", once("claude", key(host)) == 200, pool.readyz())
+    table.sign_ins()
+    finish(failures)
