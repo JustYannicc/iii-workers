@@ -6,13 +6,16 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { unmarkedAddresses } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
   archiveSharedBoard,
+  createAttachment,
   createComment,
   describeArchiveSharedBoard,
   describeCopyCard,
+  describeCreateAttachment,
   describeCreateComment,
   describeInvite,
   describeMoveBoard,
@@ -357,4 +360,43 @@ test("too many people for one line are refused, and the line says so", async () 
   // One person is not too many, so the line does not say only that.
   const one = { ...comment, text: `@${"x".repeat(250)}` };
   assert.equal(await lineOf(describeCreateComment, one), says);
+});
+
+const ON_CARD = {
+  board_name: "House",
+  card_id: "5abbe4b7ddc1b351ef961420",
+  card_name: "Paint",
+  to_public_board: false,
+  to_workspace_board: true,
+};
+
+test("who is invited, and where a link leads, is said with what is odd about the address", async () => {
+  assert.deepEqual(
+    await unmarkedAddresses({
+      calls: [
+        {
+          board_id: "5abbe4b7ddc1b351ef961414",
+          board_name: "House",
+          email: "bo@example.com",
+          role: "admin",
+        },
+      ],
+      contract: invite,
+      lineOf: async (input) => await lineOf(describeInvite, input),
+    }),
+    []
+  );
+  const long = `https://example.com/${"path/".repeat(80)}`;
+  assert.deepEqual(
+    await unmarkedAddresses({
+      calls: ["https://example.com/a", long].map((url) => ({
+        ...ON_CARD,
+        name: "The colours",
+        url,
+      })),
+      contract: createAttachment,
+      lineOf: async (input) => await lineOf(describeCreateAttachment, input),
+    }),
+    []
+  );
 });

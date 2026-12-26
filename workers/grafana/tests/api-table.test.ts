@@ -234,3 +234,20 @@ test("a write that is not in the list, or not in its one form, is refused before
     );
   }
 });
+
+test("whom a contact point mails is said with what is odd about their address", async () => {
+  for (const method of ["POST", "PUT"]) {
+    const entry = TABLE.find(
+      (each) =>
+        each.method === method &&
+        each.path.startsWith("/api/v1/provisioning/contact-points")
+    );
+    assert.ok(entry, method);
+    // oxlint-disable-next-line no-await-in-loop -- one after the other.
+    const line = await lineOf(describeApiSend, {
+      ...callOf(entry),
+      fields: { ...callOf(entry).fields, addresses: ["di@ex\u0430mple.com"] },
+    });
+    assert.match(line, /"di@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u);
+  }
+});

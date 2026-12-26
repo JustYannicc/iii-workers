@@ -16,10 +16,18 @@ import {
   solvesNone,
   solvesToo,
   ticketId,
+  personSaid,
 } from "./on-ticket.ts";
 import { service } from "./service.ts";
 import { Ticket, ZendeskId } from "./shapes.ts";
-import { fitted, fittedOrBrief, listing, quoted, whole } from "./words.ts";
+import {
+  addressSaid,
+  fitted,
+  fittedOrBrief,
+  listing,
+  quoted,
+  whole,
+} from "./words.ts";
 
 const { account } = service;
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -165,14 +173,15 @@ const Requester = Schema.Union([
 
 const requesterOf = (
   requester: typeof Requester.Type | undefined,
-  isBrief: boolean
+  isBrief: boolean,
+  most: number
 ) => {
   if (requester === undefined) {
     return "you";
   }
   return "id" in requester
-    ? `${whole(requester.called)} (${requester.id})`
-    : `${whole(requester.email)}${requester.name === undefined ? "" : ` (${whole(requester.name)})`}${isBrief ? "" : " (added if new)"}`;
+    ? `${personSaid(requester.called, most)} (${requester.id})`
+    : `${addressSaid(requester.email, most)}${requester.name === undefined ? "" : ` (${whole(requester.name)})`}${isBrief ? "" : " (added if new)"}`;
 };
 
 export const { contract: createTicket, describe: describeCreateTicket } =
@@ -210,7 +219,7 @@ export const { contract: createTicket, describe: describeCreateTicket } =
           setting(input, most),
           input.tags !== undefined && `tags ${named(input.tags)}`
         );
-        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester, isBrief)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${saying(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
+        return `Open the Zendesk ticket ${quoted(input.subject, most)} for ${requesterOf(input.requester, isBrief, most)}, ${input.public === false ? "with the internal note" : "saying in PUBLIC"} ${saying(input.body, most)}${more === "" ? "" : `; ${more}`}. Zendesk may mail them and its agents`;
       }, input.account),
     output: Ticket,
     wrong: (input) =>
@@ -264,7 +273,7 @@ export const { contract: updateTicket, describe: describeUpdateTicket } =
     line: (input) =>
       fitted(
         (most) =>
-          `Change ${about(input.id, input, most)}${copied(input)}: ${listing(
+          `Change ${about(input.id, input, most)}${copied(input, most)}: ${listing(
             setting(input, most),
             input.subject !== undefined &&
               `subject ${quoted(input.subject, most)}`,
@@ -341,7 +350,7 @@ export const { contract: createComment, describe: describeCreateComment } =
     line: (input) =>
       fittedOrBrief(
         (most, isBrief) =>
-          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most, isBrief)}${copied(input)}: ${saying(input.body, most)}${
+          `${input.public ? "Reply in PUBLIC on" : "Add an internal note to"} ${about(input.ticket_id, input, most, isBrief)}${copied(input, most)}: ${saying(input.body, most)}${
             (input.uploads ?? []).length === 0
               ? ""
               : `, files ${(input.uploads ?? []).map(({ file_name: name, upload }) => `${whole(name)} (${quoted(upload, 12)})`).join(", ")}`

@@ -182,3 +182,17 @@ test("a guest with another letter is named before those taken off with a letter 
     /^6 TAKEN OFF, 21 invited\. .*ODD: "zoe@ex\u0430mple\.com" \(CYRILLIC \u0430\) and 6 more/u
   );
 });
+
+test("a calendar that is called by its address says what is odd about it", async () => {
+  // check-public: allow-next-line example.com with an umlaut, nobody's address
+  const own = "bo@xn--exmple-cua.com";
+  assert.match(
+    await lineOf(contracts.describeDeleteRule, {
+      ...team,
+      calendar_id: own,
+      calendar_name: own,
+      rule_id: `user:${DI}`,
+    }),
+    /"bo@xn--exmple-cua\.com" \(READS AS "ex\u00E4mple\.com", with \u00E4\)/u
+  );
+});

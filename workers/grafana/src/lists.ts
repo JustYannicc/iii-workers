@@ -32,10 +32,13 @@ const keysOf = (list: Json) => (Array.isArray(list) ? list.map(keyOf) : []);
 const itemShown = (item: Json) =>
   isText(item) ? whole(item) : (intervalIn(item) ?? wholeJson(item));
 
+/** How a list says one of its items. */
+export type ShowsItem = (item: Json) => string;
+
 /** Every item, or `none`. */
-export const listShown = (list: Json) =>
-  Array.isArray(list) && list.length > 0
-    ? list.map(itemShown).join(", ")
+export const listShown = (list: Json, item: ShowsItem = itemShown) =>
+  isList(list) && list.length > 0
+    ? list.map((each) => item(each)).join(", ")
     : "none";
 
 const readJson = Schema.decodeUnknownOption(
@@ -64,7 +67,12 @@ export const itemsIn = (said: string): readonly Json[] | undefined => {
  * A list that takes the place of the one `now` gives, and what falls out of that. In brief, those that are
  * in both are counted.
  */
-export const replacing = (said: string, then: Json, isBrief: boolean) => {
+export const replacing = (
+  said: string,
+  then: Json,
+  isBrief: boolean,
+  says: ShowsItem = itemShown
+) => {
   const had = itemsIn(said) ?? [];
   const before = new Set(had.map(keyOf));
   const after = new Set(keysOf(then));
@@ -76,13 +84,13 @@ export const replacing = (said: string, then: Json, isBrief: boolean) => {
   const list =
     isBrief && kept > 0
       ? [
-          ...added.map(itemShown),
+          ...added.map((each) => says(each)),
           `${kept} ${kept === 1 ? "stays" : "stay"}`,
         ].join(", ")
-      : listShown(then);
+      : listShown(then, says);
   return gone.length === 0
     ? list
-    : `${list}, NO LONGER ${gone.map(itemShown).join(", ")}`;
+    : `${list}, NO LONGER ${gone.map((each) => says(each)).join(", ")}`;
 };
 
 /** Whether `now` says a list as Grafana has it, which writes an empty one as null too. */

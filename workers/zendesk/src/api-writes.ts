@@ -2,7 +2,7 @@
 // what the person approving it reads. Pure.
 import { ELSEWHERE, plain, TABLE } from "./api-table.ts";
 import type { Entry, Fields, Named } from "./api-table.ts";
-import { PLACEHOLDER } from "./on-ticket.ts";
+import { personSaid, PLACEHOLDER } from "./on-ticket.ts";
 import { cut, fieldName, fittedOrBrief, listing, whole } from "./words.ts";
 
 export interface ApiWrite {
@@ -175,15 +175,21 @@ export const wrongWrite = (call: ApiWrite): string | undefined => {
 const NOW = /\{now:(?<thing>[^}]+)\}/gu;
 
 /** A ticket's requester, its CCs and, where the call shows them to others, its files. */
-const onIt = (one: Named, { fields = {}, now = {} }: ApiWrite) => {
+const onIt = (
+  one: Named,
+  { fields = {}, now = {} }: ApiWrite,
+  most: number
+) => {
   if (one.people === undefined) {
     return "";
   }
   const others = peopleIn(now[one.people.others ?? ""]);
   const files = now[filesOf(one, fields) ?? ""] ?? "none";
   return [
-    ` of ${whole(now[one.people.requester] ?? "")}`,
-    others.length === 0 ? "" : ` with ${others.map(whole).join(", ")}`,
+    ` of ${personSaid(now[one.people.requester] ?? "", most)}`,
+    others.length === 0
+      ? ""
+      : ` with ${others.map((person) => personSaid(person, most)).join(", ")}`,
     files === "none" ? "" : `, files ${whole(files)}`,
   ].join("");
 };
@@ -201,11 +207,12 @@ const calledIn = (
   }
   const name = call.now?.[thing] ?? "";
   const isFirst = entry.named.find((each) => each.id === one.id) === one;
+  // A subject is a text: its number and its people say which ticket it is.
+  const other = one.people === undefined ? whole(name) : cut(name, most);
   return [
-    // A subject is a text: its number and its people say which ticket it is.
-    one.people === undefined ? whole(name) : cut(name, most),
+    one.isPerson === true ? personSaid(name, most) : other,
     isFirst ? ` (${params[one.id] ?? plain(call.fields?.[one.id] ?? "")})` : "",
-    onIt(one, call),
+    onIt(one, call, most),
   ].join("");
 };
 

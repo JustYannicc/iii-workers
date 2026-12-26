@@ -371,9 +371,9 @@ const ENOUGH = 20;
 
 /**
  * How a line is made to fit, the first step that does: its texts are cut, its words get fewer, what may
- * go in the first round goes, before the words get to their shortest, then the second round, and last the
- * small note behind an address. A line
- * without `shorter` and `mayGo` is only cut.
+ * go in the first round goes, before the words get to their shortest, then the second round. Last an
+ * address takes less: a host in both forms is said once, and then the small note behind it goes. A line
+ * without `shorter`, `mayGo` and `address` is only cut.
  */
 export const STEPS = (
   [
@@ -454,8 +454,62 @@ export const fitting = (says: Said, more?: string): string | undefined => {
  */
 export const inRoom = (
   piece: Said,
-  { most, words }: Pick<Room, "most" | "words">
-): string => piece[SAYS]({ gone: 0, id: true, most, words });
+  { addresses, most, words }: Pick<Room, "addresses" | "most" | "words">
+): string =>
+  piece[SAYS]({
+    gone: 0,
+    id: true,
+    most,
+    words,
+    ...(addresses !== undefined && { addresses }),
+  });
+
+/** In what words an address stands while such a worker's lines are tried, in this order. */
+const ADDRESSES = ["all", "once", "few"] as const;
+/**
+ * The one that is tried now. A line is made at once, from start to end, so it is the same for every piece of
+ * it, and what stands between the line and an address hands on nothing but the length.
+ */
+let trying: (typeof ADDRESSES)[number] = "all";
+
+/** What a piece says in texts of at most `most` characters, in a line `firstShown` tries. */
+export const atLength = (piece: Said, most: number): string =>
+  inRoom(piece, { addresses: trying, most, words: 2 });
+
+/** One way to say a line, and how long each text in it may be, the longest first. */
+export interface Try {
+  readonly lengths: readonly number[];
+  /** The line, or several of it, the fullest first. */
+  readonly says: (most: number) => string | readonly string[];
+}
+
+/**
+ * The first line that the gate shows whole, or the last one tried, for a worker that puts its lines together
+ * itself. Every way at each of its lengths comes before an address takes less room, so that no text that
+ * could be cut stands where a word about an address had to go: then all of them again with a host in both
+ * forms said once, and again without the small note behind an address. So no call is refused for either.
+ */
+export const firstShown = (tries: readonly Try[]): string => {
+  const before = trying;
+  let last = "";
+  try {
+    for (trying of ADDRESSES) {
+      for (const { lengths, says } of tries) {
+        for (const most of lengths) {
+          for (const text of [says(most)].flat()) {
+            if (text.length <= SHOWN) {
+              return text;
+            }
+            last = text;
+          }
+        }
+      }
+    }
+  } finally {
+    trying = before;
+  }
+  return last;
+};
 
 /** What the person reads of a line, or undefined when it cannot show them all of it. */
 export const shown = (says: Said): string | undefined => fitting(says);

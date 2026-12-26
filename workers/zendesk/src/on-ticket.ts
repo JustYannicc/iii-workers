@@ -3,7 +3,7 @@
 import { Schema } from "effect";
 
 import { ZendeskId } from "./shapes.ts";
-import { cut, quoted, whole } from "./words.ts";
+import { addressSaid, cut, quoted, whole } from "./words.ts";
 
 const Said = Schema.String.check(Schema.isMinLength(1));
 const optional = <S extends Schema.Top>(schema: S, description: string) =>
@@ -38,6 +38,10 @@ export const ticketId = ZendeskId.annotate({ description: "The ticket's id." });
 export const named = (values: readonly string[]) =>
   values.length === 0 ? "none" : values.map(whole).join(", ");
 
+/** Somebody by their mail address, or by their name where Zendesk has none: that may have any letters. */
+export const personSaid = (person: string, most: number) =>
+  person.includes("@") ? addressSaid(person, most) : whole(person);
+
 export const about = (
   id: number,
   input: { readonly requester_now: string; readonly subject_now: string },
@@ -45,18 +49,23 @@ export const about = (
   isBrief = false
 ) =>
   // Its number says which ticket it is, so a short line leaves out how long its subject is.
-  `the Zendesk ticket ${(isBrief ? cut : quoted)(input.subject_now, most)} (${id}) of ${whole(input.requester_now)}`;
+  `the Zendesk ticket ${(isBrief ? cut : quoted)(input.subject_now, most)} (${id}) of ${personSaid(input.requester_now, most)}`;
 /** Whom Zendesk mails beside the requester: those copied in, and the agents who follow it. */
-export const copied = (on: {
-  readonly cc_now?: readonly string[] | undefined;
-  readonly followers_now?: readonly string[] | undefined;
-}) =>
+export const copied = (
+  on: {
+    readonly cc_now?: readonly string[] | undefined;
+    readonly followers_now?: readonly string[] | undefined;
+  },
+  most: number
+) =>
   [
     ["copied to", on.cc_now ?? []] as const,
     ["followed by", on.followers_now ?? []] as const,
   ]
     .map(([how, people]) =>
-      people.length === 0 ? "" : `, ${how} ${named(people)}`
+      people.length === 0
+        ? ""
+        : `, ${how} ${people.map((person) => personSaid(person, most)).join(", ")}`
     )
     .join("");
 

@@ -15,11 +15,16 @@ import {
   addressList,
   approvalLine,
   asAddresses,
+  atLength,
   asked,
   askedWithTotals,
   bareAddress,
+  cutAddress,
+  cutSized,
   elseTotals,
   exact,
+  firstShown,
+  inRoom,
   isOddAddress,
   line,
   named,
@@ -345,6 +350,168 @@ test("short of room a host in the form browsers send is said once, in its letter
   for (const other of ["ada@\uFF45xample.com", "ada@exa\u200Bmple.com"]) {
     assert.match(addressedInFew(other), / \(READS AS "example\.com"\)$/u);
   }
+});
+
+/** What a link says in texts of that length, and in what words an address stands. */
+const linkAt = (link: string, most: number, addresses?: "few" | "once") =>
+  inRoom(cutAddress(link), {
+    most,
+    words: 2,
+    ...(addresses !== undefined && { addresses }),
+  });
+
+test("a long link is cut after its host, never in it, and keeps what is odd about it", () => {
+  const path = "path/".repeat(80);
+  const cyrillic = `https://ex\u0430mple.com/${path}`;
+  assert.equal(
+    linkAt(cyrillic, 40),
+    '"https://ex\u0430mple.com/path/path/path/pa\u2026" (CYRILLIC \u0430)'
+  );
+  // Whole up to the end of its host, however short a text is, also where a sign of it takes six as shown.
+  assert.equal(
+    linkAt(cyrillic, 10),
+    // check-public: allow-next-line example.com with a sign in it, nobody's host
+    '"https://ex\u0430mple.com/\u2026" (CYRILLIC \u0430)'
+  );
+  assert.equal(
+    // check-public: allow-next-line example.com with a sign in it, nobody's host
+    linkAt(`https://exa"m\u200Bple.com/${path}`, 10),
+    // check-public: allow-next-line example.com with a sign in it, nobody's host
+    String.raw`"https://exa\"m\u200bple.com/…" (READS AS "exa\"mple.com")`
+  );
+  assert.equal(
+    linkAt(`https://example.com@example.org/${path}`, 10),
+    // check-public: allow-next-line example.com, cut after its host
+    '"https://example.com@example.org/\u2026" (GOES TO "example.org")'
+  );
+  assert.equal(
+    linkAt(`https://example.com?to=${path}`, 10),
+    '"https://example.com?\u2026"'
+  );
+  assert.equal(linkAt("https://example.com/a", 40), '"https://example.com/a"');
+  assert.equal(
+    linkAt(`${"a".repeat(60)}@example.com`, 10),
+    `"${"a".repeat(60)}@example.com"`
+  );
+  // Short of room the same steps as any address.
+  // check-public: allow-next-line example.com with an umlaut, nobody's host
+  const umlaut = `https://xn--exmple-cua.com/${path}`;
+  assert.match(
+    linkAt(umlaut, 10),
+    // check-public: allow-next-line example.com, cut after its host
+    /^"https:\/\/xn--exmple-cua\.com\/\u2026" \(READS AS /u
+  );
+  assert.equal(
+    linkAt(umlaut, 10, "once"),
+    // check-public: allow-next-line example.com, cut after its host
+    '"https://ex\u00E4mple.com/\u2026" (with \u00E4)'
+  );
+  // check-public: allow-next-line example.com, cut after its host
+  assert.equal(linkAt(umlaut, 10, "few"), '"https://ex\u00E4mple.com/\u2026"');
+  // In a line of its own it is what makes room for the rest.
+  assert.match(
+    shown(line`Attach ${cutAddress(cyrillic)} to ${exact("r".repeat(150))}`) ??
+      "",
+    /^Attach "https:\/\/ex\u0430mple\.com[^"]*\u2026" \(CYRILLIC \u0430\) to "r+"$/u
+  );
+});
+
+/** A line as a worker puts it together itself: a subject that says how long it is when it is cut, and whom. */
+const ownLine = (host: string, subject: string, more: number) =>
+  firstShown([
+    {
+      lengths: [60, 20, 12, 8],
+      says: (most) =>
+        `Tell ${atLength(address(`ada@${host}`), most)} of ${atLength(cutSized(subject), most)}, ${"r".repeat(more)}`,
+    },
+  ]);
+
+test("for a worker with lengths of its own an address takes less room only once every text is short", () => {
+  // check-public: allow-next-line example.com with an umlaut, nobody's host
+  const xn = "xn--exmple-cua.com";
+  const subject = "The roof of the old house by the lake leaks again";
+  assert.match(
+    ownLine(xn, subject, 100),
+    / \(READS AS "ex\u00E4mple\.com", with \u00E4\) of "The roof of the old house by the lake leaks again", /u
+  );
+  // The text is cut first, then a host in both forms is said once, then the note goes.
+  assert.match(
+    ownLine(xn, subject, 140),
+    / \(READS AS "ex\u00E4mple\.com", with \u00E4\) of "The[^"]*\u2026" \(49 characters\), /u
+  );
+  const kinds = Array.from({ length: 256 }, (_, more) => {
+    const text = ownLine(xn, subject, more);
+    if (text.length > 256) {
+      return "refused";
+    }
+    if (text.includes("READS AS")) {
+      return "all";
+    }
+    return text.includes("(with \u00E4)") ? "once" : "few";
+  });
+  assert.deepEqual(
+    kinds.filter((kind, at) => kind !== kinds[at - 1]),
+    ["all", "once", "few", "refused"]
+  );
+});
+
+test("no line is refused for a letter such as \u00FC, also where a text gets longer when it is cut", () => {
+  for (const subject of ["word word", "x-subject", "The roof leaks again"]) {
+    for (let more = 150; more < 256; more += 1) {
+      const isShown = (host: string) =>
+        ownLine(host, subject, more).length <= 256;
+      assert.equal(isShown("ex\u00E4mple.com"), isShown("example.com"));
+      // check-public: allow-next-line example.com with an umlaut, nobody's host
+      assert.equal(isShown("xn--exmple-cua.com"), isShown("example.com"));
+    }
+  }
+});
+
+test("a line that fails while it is made leaves the next one all its words", () => {
+  const umlaut = address("ada@ex\u00E4mple.com");
+  assert.throws(
+    () =>
+      firstShown([
+        {
+          lengths: [8],
+          says: (most) => {
+            if (atLength(umlaut, most).endsWith('"')) {
+              throw new Error("made wrong");
+            }
+            return "r".repeat(300);
+          },
+        },
+      ]),
+    /made wrong/u
+  );
+  assert.equal(atLength(umlaut, 8), '"ada@ex\u00E4mple.com" (with \u00E4)');
+  // One inside another begins with all of them too, and hands back where the outer one was.
+  const inner = () =>
+    firstShown([{ lengths: [8], says: (most) => atLength(umlaut, most) }]);
+  const seen: string[] = [];
+  firstShown([
+    {
+      lengths: [8],
+      says: (most) => {
+        seen.push(inner(), atLength(umlaut, most));
+        return "r".repeat(300);
+      },
+    },
+  ]);
+  assert.deepEqual(
+    seen.map((text) => text.endsWith("(with \u00E4)")),
+    [true, true, true, true, true, false]
+  );
+});
+
+test("an address read once more says the same, also after thousands of others", () => {
+  const odd = "ada@ex\u0430mple.com";
+  const first = addressed(odd);
+  for (let at = 0; at < 11_000; at += 1) {
+    assert.equal(isOddAddress(`person${at}@example.com`), false);
+  }
+  assert.equal(addressed(odd), first);
+  assert.match(first, / \(CYRILLIC \u0430\)$/u);
 });
 
 test("a word for all of them says how many are odd", () => {

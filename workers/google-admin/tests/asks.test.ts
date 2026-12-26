@@ -734,3 +734,21 @@ test("what asks says what a person would ask", async () => {
     ]
   );
 });
+
+const printerAt = async (uri: string) => {
+  const [line = ""] = await linesOf(admin.describeCreatePrinter, [
+    { printer: { displayName: "Floor 2", uri } },
+  ]);
+  return line;
+};
+
+test("where people's documents go is said with what is odd about the address", async () => {
+  assert.match(
+    await printerAt("ipp://ex\u0430mple.com:631"),
+    /at "ipp:\/\/ex\u0430mple\.com:631" \(CYRILLIC \u0430\)/u
+  );
+  assert.match(
+    await printerAt("ipp://example.com:631"),
+    /at "ipp:\/\/example\.com:631"[^(]/u
+  );
+});

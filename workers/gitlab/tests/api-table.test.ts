@@ -179,14 +179,34 @@ test.each(LINKS)(
       withLink("https://xn--exmple-cua.com/a"),
       / \(READS AS "ex\u00E4mple\.com", with \u00E4\)/u
     );
-    // Short of room it is said once, in its letters, and shortest without the small note.
-    const inRoom = (most: number) =>
-      // check-public: allow-next-line example.com with an umlaut, nobody's host
-      entry.fields[name]?.shown("https://xn--exmple-cua.com/a", most);
-    assert.equal(inRoom(12), '"https://ex\u00E4mple.com/a" (with \u00E4)');
-    assert.equal(inRoom(8), '"https://ex\u00E4mple.com/a"');
+    // Short of room it is said in fewer words, so none is refused that a plain host would not be.
+    const shownAt = (host: string) =>
+      Array.from({ length: 60 }, (_, at) => {
+        const link = `https://${host}/${"a".repeat(at * 4)}`;
+        return isShown(writeLine(withField(writeOf(entry), name, link)));
+      });
+    const plain = shownAt("example.com");
+    assert.ok(plain.includes(true) && plain.includes(false));
+    assert.deepEqual(shownAt("ex\u00E4mple.com"), plain);
+    // check-public: allow-next-line example.com with an umlaut, nobody's host
+    assert.deepEqual(shownAt("xn--exmple-cua.com"), plain);
   }
 );
+
+test("the link a badge has now is said with what is odd about it", () => {
+  const entries = TABLE.filter(({ says }) => says.includes("{now:badge}"));
+  assert.equal(entries.length, 4);
+  for (const entry of entries) {
+    const call = writeOf(entry);
+    assert.match(
+      said({
+        ...call,
+        now: { ...call.now, badge: "https://ex\u0430mple.com/a" },
+      }),
+      /the badge to "https:\/\/ex\u0430mple\.com\/a" \(CYRILLIC \u0430\)/u
+    );
+  }
+});
 
 test("the table has fields that hold a link", () => {
   assert.ok(LINKS.length >= 6, `${LINKS.length}`);

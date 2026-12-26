@@ -3,6 +3,7 @@
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
 import type { Schema } from "effect";
+import { address, atLength, firstShown } from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -53,8 +54,14 @@ export const quoted = (words: string, most: number) =>
 /** What the gate shows of a line. */
 const SHOWN = 256;
 
+/** The shortest a text of a line gets. */
+const LEAST = 10;
 /** How long each text of a line may be, the longest that fits first. */
-const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
+
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
 
 /** Whether the gate shows all of a line. */
 const isShown = (line: string) => line.length <= SHOWN;
@@ -80,11 +87,9 @@ export interface Line {
 }
 
 /** The fullest first: all there is to say, then the short wording, its texts ever shorter. */
-const ROOMS = [
-  ...LENGTHS.flatMap((most) =>
-    most >= READABLE ? [{ isAmple: true, most }] : []
-  ),
-  ...LENGTHS.map((most) => ({ isAmple: false, most })),
+const WORDINGS = [
+  { isAmple: true, lengths: LENGTHS.filter((most) => most >= READABLE) },
+  { isAmple: false, lengths: LENGTHS },
 ];
 
 /** The fullest version of the line that the gate shows, or the shortest there is. */
@@ -92,10 +97,12 @@ const fitted = ({ account, says }: Line, people: string) => {
   // Its name whole: another account of the person's may begin the same.
   const whose =
     account === undefined ? "default account" : `account ${whole(account)}`;
-  const lines = ROOMS.map(
-    (room) => `${says({ ...room, people })}. As ${whose}`
+  return firstShown(
+    WORDINGS.map(({ isAmple, lengths }) => ({
+      lengths,
+      says: (most) => `${says({ isAmple, most, people })}. As ${whose}`,
+    }))
   );
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
 /** Whether the person can read everyone and everything the line must name whole. */

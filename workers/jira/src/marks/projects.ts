@@ -1,6 +1,7 @@
 // One project and who is in it, plans, and what reaches everybody: each names the one thing it
 // changes. What several projects share is in shared-setup.ts, and always refuses.
 import {
+  address,
   addressSaid,
   cut,
   either,
@@ -71,7 +72,7 @@ const PROJECT = {
   "body.categoryId": calledWithId("in category", "category"),
   "body.description": words("about"),
   "body.leadAccountId": someone("led by"),
-  "body.url": exact("at"),
+  "body.url": address("at"),
 } satisfies Readonly<Record<string, Show>>;
 
 /** A project in the bin or the archive, where its own address may no longer answer. */
@@ -131,13 +132,22 @@ const bannerNow = kept(
   (at) => at.send({ method: "GET", path: `${API}/announcementBanner` }),
   ["isDismissible", "isEnabled", "message", "visibility"]
 );
+/** One as `webhooksNow` names it: its address, then its events. */
+const webhookSaid = (called: string, most: number) => {
+  const { events, url = called } =
+    /^(?<url>\S+) \((?<events>.*)\)$/su.exec(called)?.groups ?? {};
+  return `${addressSaid(url, most)}${events === undefined ? "" : `: ${whole(events)}`}`;
+};
 /** Webhooks by their whole addresses, each with its id: two can send the same. */
 const theWebhooks = ({
   given,
+  most,
   names,
-}: Pick<LineOf<"webhooks">, "given" | "names">) =>
+}: Pick<LineOf<"webhooks">, "given" | "most" | "names">) =>
   textsAt(given, "body", "webhookIds")
-    .map((id, at) => `${whole(names("webhooks")[at] ?? "")} (id ${id})`)
+    .map(
+      (id, at) => `${webhookSaid(names("webhooks")[at] ?? "", most)} (id ${id})`
+    )
     .join(", ");
 const allSaid = (given: Given, ...fields: readonly string[]) => {
   const missing = fields.find(
@@ -533,10 +543,8 @@ export const projects: JiraMarks = {
       names: { now: mailAddress, project: projectName("projectId") },
       said: ["body.emailAddress", "projectId"],
       says: ({ most, name, text }) => {
-        const mail = (address: string) =>
-          address === ""
-            ? "Jira's default address"
-            : addressSaid(address, most);
+        const mail = (at: string) =>
+          at === "" ? "Jira's default address" : addressSaid(at, most);
         return `Send the mails of the project ${whole(name("project"))} from ${mail(text("body.emailAddress"))} instead of ${mail(name("now"))}; answers go there too`;
       },
     }),

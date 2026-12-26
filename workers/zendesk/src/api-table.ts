@@ -7,7 +7,7 @@
 import { Schema } from "effect";
 
 import { saying } from "./on-ticket.ts";
-import { quoted, whole } from "./words.ts";
+import { addressSaid, quoted, whole } from "./words.ts";
 
 type Json = typeof Schema.Json.Type;
 /** The fields of a write, by name. */
@@ -55,7 +55,10 @@ const isAddresses = Schema.is(
 );
 const addresses: Kind = {
   is: isAddresses,
-  shown: (value) => (isAddresses(value) ? value.map(whole).join(", ") : ""),
+  shown: (value, most) =>
+    isAddresses(value)
+      ? value.map((each) => addressSaid(each, most)).join(", ")
+      : "",
   takes: "a list of email addresses",
 };
 const state: Kind = {
@@ -78,6 +81,8 @@ export interface Named {
   readonly thing: string;
   /** The placeholder or field that holds its id. */
   readonly id: string;
+  /** Whether it is somebody, by their mail address, or by their name where Zendesk has none. */
+  readonly isPerson?: true;
   /** For a ticket: what `now` calls whom it is for and, where they matter, who is copied in. */
   readonly people?: { readonly others?: string; readonly requester: string };
   /** For a ticket: what `now` calls its files, and the field that, true, shows them to others. */
@@ -200,7 +205,13 @@ const deleted = (
 const HELD_BACK = named("suspended_ticket", "suspended_tickets", "subject");
 const SUSPENDED: readonly Named[] = [
   HELD_BACK,
-  { ...HELD_BACK, by: "author.email", or: "author.name", thing: "sender" },
+  {
+    ...HELD_BACK,
+    by: "author.email",
+    or: "author.name",
+    isPerson: true,
+    thing: "sender",
+  },
 ];
 
 const organization = { details: text, external_id: name, name, notes: text };

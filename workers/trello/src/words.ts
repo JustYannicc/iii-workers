@@ -2,6 +2,13 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. Who
 // gets in, is taken off, is given something or is told is never shortened: two people may differ
 // only in what would be left out.
+import {
+  address,
+  atLength,
+  cutAddress,
+  firstShown,
+} from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
@@ -38,8 +45,17 @@ const asAccount = (account: string | undefined) =>
 /** What the gate shows of a line. */
 const SHOWN = 256;
 
+/** The shortest a text of a line gets. */
+const LEAST = 10;
 /** How long each text of a line may be, the longest that fits first. */
-const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
+
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (words: string, most: number) =>
+  atLength(address(words), most);
+/** The same of a link, whose path may be cut; its host never is. */
+export const linkSaid = (url: string, most: number) =>
+  atLength(cutAddress(url), most);
 
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
@@ -53,9 +69,9 @@ export const fitted = (
   account: string | undefined,
   id: string
 ) => {
-  const lines = LENGTHS.flatMap((most) => {
+  const both = (most: number) => {
     const line = `${says(most)}. As ${asAccount(account)}`;
     return [`${line} (${id})`, line];
-  });
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
+  };
+  return firstShown([{ lengths: LENGTHS, says: both }]);
 };

@@ -39,6 +39,7 @@ export { peopleWithin } from "./people.ts";
 export { shownText } from "./shown-adf.ts";
 export type { Name, Names } from "./names.ts";
 export {
+  address,
   calledAs,
   either,
   exact,

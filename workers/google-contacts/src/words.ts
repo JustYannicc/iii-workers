@@ -2,7 +2,7 @@
 // long text is shortened here, where it can be seen, with its length. Nothing a call sends or loses
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
-import { ADDRESSED } from "person-approval/line";
+import { ADDRESSED, addressed } from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -68,10 +68,13 @@ const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
 /** Whether the gate shows all of a line. */
 const isShown = (line: string) => line.length <= SHOWN;
 
+/** How a line says an address: `addressed`, or in fewer words where it has no room (`ADDRESSED`). */
+export type SayAddress = (address: string) => string;
+
 /** How a line is said at one length. */
 export interface Room {
   /** An address as `address` of person-approval has it, in fewer words where nothing else is left. */
-  readonly address: (address: string) => string;
+  readonly address: SayAddress;
   /** Whether there is room for the long wording; the short one says the same. */
   readonly isAmple: boolean;
   /** How long each text may be. */
@@ -84,7 +87,7 @@ export interface Room {
 export interface Line {
   readonly account?: string | undefined;
   /** Whom the call adds or takes off, each as the line names them, whole. */
-  readonly people?: readonly string[];
+  readonly people?: (address: SayAddress) => readonly string[];
   readonly says: (room: Room) => string;
   /** What the line says instead when more than its people do not fit. */
   readonly tooLong?: string;
@@ -102,19 +105,25 @@ const ROOMS = ADDRESSED.flatMap((address) => [
 ]);
 
 /** The fullest version of the line that the gate shows, or the shortest there is. */
-const fitted = ({ account, says }: Line, people: string) => {
+const fitted = (
+  { account, says }: Line,
+  people: (address: SayAddress) => readonly string[]
+) => {
   // Its name whole: another account of the person's may begin the same.
   const whose =
     account === undefined ? "default account" : `account ${whole(account)}`;
   const lines = ROOMS.map(
-    (room) => `${says({ ...room, people })}. As ${whose}`
+    (room) =>
+      `${says({ ...room, people: people(room.address).join(", ") })}. As ${whose}`
   );
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
 
+const nobody = () => [];
+
 /** Whether the person can read everyone and everything the line must name whole. */
 export const isWhole = (line: Line) =>
-  isShown(fitted(line, (line.people ?? []).join(", ")));
+  isShown(fitted(line, line.people ?? nobody));
 
 /**
  * The line for the person. One that has no room for everyone names those it can, how many more
@@ -122,14 +131,15 @@ export const isWhole = (line: Line) =>
  */
 export const lineFor = (line: Line) => {
   if (isWhole(line)) {
-    return fitted(line, (line.people ?? []).join(", "));
+    return fitted(line, line.people ?? nobody);
   }
-  const people = line.people ?? [];
-  const shorter = people.map((_, left) => {
-    const named = people.slice(0, -1 - left);
-    const more = `and ${left + 1} MORE who do not fit: this will be REFUSED`;
-    return fitted(line, [...named, more].join(", "));
-  });
+  const { people = nobody } = line;
+  const shorter = people(addressed).map((_, left) =>
+    fitted(line, (address) => [
+      ...people(address).slice(0, -1 - left),
+      `and ${left + 1} MORE who do not fit: this will be REFUSED`,
+    ])
+  );
   return (
     shorter.find(isShown) ??
     `${line.tooLong ?? "Too much to show"}: this will be refused`

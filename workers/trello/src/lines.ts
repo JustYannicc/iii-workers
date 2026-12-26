@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { mentionsIn } from "./mentions.ts";
 import { SEERS, seenBy } from "./visibility.ts";
 import type { Audience } from "./visibility.ts";
-import { fitted, isShown, quoted, whole } from "./words.ts";
+import { addressSaid, fitted, isShown, quoted, whole } from "./words.ts";
 
 /** Refuses a call whose line would not show everyone it names. */
 export const showsEveryone = <I>(lineOf: (input: I) => string) =>
@@ -77,7 +77,7 @@ export const inviteLine = ({
         email === undefined
           ? [`the Trello member ${whole(username)}`, ""]
           : [
-              whole(email),
+              addressSaid(email, most),
               "; if on it, their role changes; a guest may cost money",
             ];
       return `Invite ${who} to the Trello board ${quoted(board_name, most)} as ${AS[role]}. They are told and see it all${unsure}`;

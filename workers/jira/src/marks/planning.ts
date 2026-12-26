@@ -1,6 +1,7 @@
 // Boards, sprints, the backlog, epics, versions and components: where a team plans its work.
 // Sprints and versions start automation; moving an issue changes a field others follow.
 import {
+  address,
   calledAs,
   either,
   exact,
@@ -145,7 +146,7 @@ const COMPONENT_CHANGES = { ...COMPONENT, "body.name": words("named") };
 const RELATED = {
   "body.category": exact("as"),
   "body.title": words("titled"),
-  "body.url": exact("to"),
+  "body.url": address("to"),
 } satisfies Readonly<Record<string, Show>>;
 const PLANNED = "A team plans its work with it.";
 

@@ -4,11 +4,17 @@
 import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
+import { unmarkedAddresses } from "person-approval/testing";
 import { test } from "vitest";
 
 import { plain, TABLE } from "../src/api-table.ts";
 import type { Entry } from "../src/api-table.ts";
-import { apiWrite, describeApiWrite } from "../src/contracts.ts";
+import {
+  apiWrite,
+  createTicket,
+  describeApiWrite,
+  describeCreateTicket,
+} from "../src/contracts.ts";
 import { callOf } from "./calls.ts";
 import { allowed, lineOf, linesOf } from "./gate.ts";
 import { ok, rawTicket } from "./harness.ts";
@@ -446,4 +452,103 @@ test("a side conversation's people go as Zendesk takes them, and a changed organ
     before: { organization: { id: 12, name: "Support", notes: "Old" } },
     body: { done: "/organizations/{organization_id}" },
   });
+});
+
+test("a ticket's people are said with what is odd about their address, and a name as it is", async () => {
+  const entry = TABLE.find(({ named }) =>
+    named.some(({ people }) => people?.others === "copied in")
+  );
+  assert.ok(entry);
+  const said = async (requester: string, others: string) =>
+    await lineOf(describeApiWrite, {
+      ...callOf(entry),
+      now: {
+        ...callOf(entry).now,
+        "copied in": others,
+        "merged copied in": "nobody",
+        requester,
+      },
+    });
+  assert.match(
+    await said("ada@ex\u0430mple.com", "nobody"),
+    / of "ada@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u
+  );
+  assert.match(
+    await said("Bo M\u00FCller", "nobody"),
+    / of "Bo M\u00FCller"(?! \()/u
+  );
+  assert.match(
+    await said("Bo", "c@ex\u0430mple.com"),
+    / with "c@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u
+  );
+});
+
+const SIDE = "/tickets/{ticket_id}/side_conversations";
+test("whom a side conversation mails is said with what is odd about their address", async () => {
+  const reply = TABLE.filter(
+    ({ fields, path }) => path.startsWith(SIDE) && "to" in fields
+  );
+  assert.ok(reply.length > 1);
+  const lines = await Promise.all(
+    reply.map(async (entry) => {
+      const call = callOf(entry);
+      return await lineOf(describeApiWrite, {
+        ...call,
+        fields: { ...call.fields, to: ["di@ex\u0430mple.com"] },
+      });
+    })
+  );
+  for (const line of lines) {
+    assert.match(line, / "di@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u);
+  }
+});
+
+test("a letter such as \u00FC refuses no side conversation a plain one would not", async () => {
+  const { fields, now, ...call } = callOf(entryAt("POST", SIDE));
+  // A short subject is longer as shown once it is cut, with how long it is.
+  const isRefused = async (host: string) => {
+    const lines = await linesOf(
+      describeApiWrite,
+      Array.from({ length: 150 }, (_, length) => ({
+        ...call,
+        fields: { ...fields, subject: "x-subject", to: [`di@${host}`] },
+        now: { ...now, requester: `${"a".repeat(length + 1)}@example.com` },
+      }))
+    );
+    return lines.map((line) => line.includes("be refused"));
+  };
+  const known = await isRefused("example.com");
+  assert.ok(known.includes(true) && known.includes(false));
+  assert.deepEqual(await isRefused("ex\u00E4mple.com"), known);
+  // check-public: allow-next-line example.com with an umlaut, nobody's host
+  assert.deepEqual(await isRefused("xn--exmple-cua.com"), known);
+});
+
+test("who sent a suspended ticket is said with what is odd about their address", async () => {
+  const entries = TABLE.filter(({ says }) => says.includes("{now:sender}"));
+  assert.equal(entries.length, 2);
+  for (const entry of entries) {
+    const call = callOf(entry);
+    const now = { ...call.now, sender: "di@ex\u0430mple.com" };
+    // oxlint-disable-next-line no-await-in-loop -- one after the other, so each is seen alone
+    const line = await lineOf(describeApiWrite, { ...call, now });
+    assert.match(line, / from "di@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u);
+  }
+});
+
+test("whom a new ticket is for is said with what is odd about their address", async () => {
+  assert.deepEqual(
+    await unmarkedAddresses({
+      calls: [
+        {
+          body: "Hello",
+          requester: { email: "bo@example.com", name: "Bo" },
+          subject: "The roof",
+        },
+      ],
+      contract: createTicket,
+      lineOf: async (input) => await lineOf(describeCreateTicket, input),
+    }),
+    []
+  );
 });
