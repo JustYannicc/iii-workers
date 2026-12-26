@@ -110,7 +110,7 @@ const tell = (
     // a held call's first message has more than one: that one waits for its reminder, which has one.
     const retry =
       NOTHING_SENT.has(why) ||
-      neverLanded(result.failure) ||
+      neverLanded(result.failure, notify) ||
       (why === "OutboxUnavailable" &&
         (held === undefined || notice === REMINDER));
     if (retry) {

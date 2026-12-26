@@ -1,8 +1,10 @@
 import * as Cause from "effect/Cause";
 // Calls and observers as Effects, typed by the callee's contract.
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -20,7 +22,12 @@ import type {
   ObserverFilter,
   ObserveSource,
 } from "./service.ts";
-import { callFailure, decodeOutput, encodeInput } from "./wire-call.ts";
+import {
+  callFailure,
+  decodeOutput,
+  encodeInput,
+  isWordOf,
+} from "./wire-call.ts";
 
 export interface CallOptions {
   /** How long to wait for the result; the engine's default when absent. */
@@ -70,13 +77,9 @@ const handOver = <I, O, E>(
   });
 
 const deadlineFrom = (startedAt: bigint, options: CallOptions) => {
-  const timeout =
-    options.timeout === undefined
-      ? undefined
-      : Duration.fromInputUnsafe(options.timeout);
-  const effectiveTimeout = timeout ?? Duration.seconds(30);
+  const timeout = Duration.fromInputUnsafe(options.timeout ?? "30 seconds");
   return Option.getOrUndefined(
-    Option.map(Duration.toNanos(effectiveTimeout), (nanos) => startedAt + nanos)
+    Option.map(Duration.toNanos(timeout), (nanos) => startedAt + nanos)
   );
 };
 
@@ -129,34 +132,21 @@ const failureOf =
       const maxDetailTimeout = Duration.toNanosUnsafe(
         Duration.millis(FailureIdentifiers.FAILURE_DETAIL_TIMEOUT_MS)
       );
-      let detailTimeoutNanos: bigint | undefined;
-      if (remaining === undefined) {
-        detailTimeoutNanos = maxDetailTimeout;
-      } else if (remaining > 0n) {
-        detailTimeoutNanos =
-          remaining < maxDetailTimeout ? remaining : maxDetailTimeout;
-      }
+      const forDetail =
+        remaining === undefined || remaining > maxDetailTimeout
+          ? maxDetailTimeout
+          : remaining;
       const detailTimeout =
-        detailTimeoutNanos === undefined
-          ? undefined
-          : Duration.nanos(detailTimeoutNanos);
+        forDetail > 0n ? Duration.nanos(forDetail) : undefined;
       const resolveDetail =
         resolveReferences && canReadDetail && detailTimeout !== undefined
           ? (reference: string) => {
               const detailSpec = failureDetail(ownerOfId(spec.id));
-              const detailOptions: CallOptions =
-                options.namespace === undefined
-                  ? {
-                      dispatch: "remote",
-                      metadata: options.metadata,
-                      timeout: detailTimeout,
-                    }
-                  : {
-                      dispatch: "remote",
-                      metadata: options.metadata,
-                      namespace: options.namespace,
-                      timeout: detailTimeout,
-                    };
+              const detailOptions: CallOptions = {
+                ...options,
+                dispatch: "remote",
+                timeout: detailTimeout,
+              };
               return callInternal(
                 detailSpec,
                 { reference },
@@ -182,6 +172,23 @@ const failureOf =
     });
   };
 
+/** Makes a call of function `id` again where that is right. */
+export type CallsAgain = <A, E, R>(
+  made: Effect.Effect<A, E, R>,
+  id: string
+) => Effect.Effect<A, E, R>;
+
+/**
+ * How `call` makes a call again that never started, since the engine did not say who made it.
+ * `serve` says how (calls-again.ts) around the handler of a function that acts in a person's name
+ * (`onBehalf`). Each try has the call's whole timeout. Elsewhere, on a page too, the caller decides,
+ * and a call holds nothing of its input meanwhile.
+ */
+export const CallAgain = Context.Reference<CallsAgain | undefined>(
+  "iii-effect/CallAgain",
+  { defaultValue: constUndefined }
+);
+
 /**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
  * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
@@ -204,7 +211,9 @@ const callInternal = <I, O, E>(
   const effect = needsDeadline
     ? Effect.suspend(() => callWith({ value: undefined }))
     : callWith(undefined);
-  return effect.pipe(Effect.withSpan(`call ${spec.id}`));
+  return CallAgain.use((again) =>
+    again === undefined ? effect : again(effect, spec.id)
+  ).pipe(Effect.withSpan(`call ${spec.id}`));
 };
 
 export const call = <I, O, E>(
@@ -265,16 +274,27 @@ export const raise = <I, O, E>(
 ): Effect.Effect<O, E | CallFailed, IIIWorker> =>
   call(event, input, { ...options, dispatch: "remote" });
 
-const NEVER_LANDED = new Set(["function_not_found", "FORBIDDEN"]);
+const NEVER_LANDED = new Set([
+  "caller_unanswered",
+  "function_not_found",
+  "FORBIDDEN",
+]);
 
 /**
- * Whether a failed `raise` never reached anyone: the engine refused it (`function_not_found`,
- * `FORBIDDEN`), so the event is still due. Any other failure may have landed (`TIMEOUT`, an
+ * Whether a failed `raise` or `call` of `of` never reached its handler: the engine refused it
+ * (`function_not_found`, `FORBIDDEN`), or did not say who called one that asks
+ * (`caller_unanswered`), so nothing was done and it is still due. A failure `of` passes on from a call of its own proves
+ * nothing, whatever its code: `of` may have acted before. Any other failure may have landed (`TIMEOUT`, an
  * interruption, a lost answer; a raise made while the worker had no connection is held by the
  * SDK and fails as `TIMEOUT`, which does not say whether it was sent).
  */
-export const neverLanded = (failure: { readonly _tag: string }): boolean =>
-  failure instanceof CallFailed && NEVER_LANDED.has(failure.code);
+export const neverLanded = (
+  failure: { readonly _tag: string },
+  of: FunctionRef
+): boolean =>
+  failure instanceof CallFailed &&
+  NEVER_LANDED.has(failure.code) &&
+  isWordOf(failure, functionId(of));
 
 /**
  * Run `target` on every call of `source` for as long as the scope lives. Succeeds once the

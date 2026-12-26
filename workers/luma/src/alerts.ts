@@ -6,6 +6,7 @@ import {
   CurrentInvocation,
   EvlogLogger,
   implement,
+  neverLanded,
   observe,
 } from "iii-effect";
 import { notify } from "notify/contracts";
@@ -31,12 +32,12 @@ const causeOf = (failure: Failure) => {
     : failure._tag;
 };
 
-/** Answers that say nothing reached the person: no chat of their own, or no notify to ask. */
+/** Answers that say nothing reached the person: no chat of their own, or a call notify never ran. */
 const undelivered = (failure: Failure) =>
   !Predicate.isString(failure) &&
   (failure._tag === "NowhereToTell" ||
     failure._tag === "NotificationLinkRefused" ||
-    (failure._tag === "CallFailed" && failure.code === "function_not_found"));
+    neverLanded(failure, notify));
 
 /** Nothing could be read or kept: say why by tag, and tell nobody. */
 const unavailable = (failure: Failure) =>

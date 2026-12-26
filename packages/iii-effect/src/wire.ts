@@ -45,6 +45,15 @@ export class Denied extends Data.TaggedError("Denied")<{
   readonly message: string;
 }> {}
 
+/**
+ * The engine did not say who called a function that acts on it, so its handler never started.
+ * Becomes `CallFailed{code: "caller_unanswered"}` for the caller: nothing was done, and the same
+ * call can be made again (`neverLanded`).
+ */
+export class CallerUnanswered extends Data.TaggedError("CallerUnanswered")<{
+  readonly message: string;
+}> {}
+
 /** The rules held the call for a person. Becomes `CallFailed{code: "held"}` for the caller. */
 export class Held extends Data.TaggedError("Held")<{
   readonly message: string;
@@ -64,6 +73,11 @@ const refusal = (
       readonly message: string;
       readonly tag: "Denied";
     }
+  | {
+      readonly code: "caller_unanswered";
+      readonly message: string;
+      readonly tag: "CallerUnanswered";
+    }
   | { readonly code: "held"; readonly message: string; readonly tag: "Held" }
   | {
       readonly code: "rules_unavailable";
@@ -73,6 +87,13 @@ const refusal = (
   | undefined => {
   if (value instanceof Denied) {
     return { code: "denied", message: value.message, tag: "Denied" };
+  }
+  if (value instanceof CallerUnanswered) {
+    return {
+      code: "caller_unanswered",
+      message: value.message,
+      tag: "CallerUnanswered",
+    };
   }
   if (value instanceof Held) {
     return { code: "held", message: value.message, tag: "Held" };
@@ -88,6 +109,9 @@ const refusal = (
 
 const redactedBuiltInMessage = (code: string): string => {
   switch (code) {
+    case "caller_unanswered": {
+      return "The engine did not say who called, so nothing was done. Try again.";
+    }
     case "denied": {
       return "The call was denied.";
     }

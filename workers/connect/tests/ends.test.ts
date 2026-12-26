@@ -272,7 +272,8 @@ const told = () => {
           return yield* Effect.fail({ _tag: "TooFast" } as const);
         }
         if (reach.answer === "no_messages") {
-          return yield* missing("messages::notes::send");
+          // As notify says it: messages never took the call, so nothing was sent.
+          return yield* new NowhereToTell({ passing: true });
         }
         if (takenBack.includes(notice.deliveryId)) {
           // One taken back is never sent again under its id.

@@ -305,7 +305,7 @@ export const watching = <
       // sent again under its id, a few times.
       if (
         failure !== undefined &&
-        (neverLanded(failure) || there.countSend(id) < SENDS)
+        (neverLanded(failure, onEvent) || there.countSend(id) < SENDS)
       ) {
         return "failed" as const;
       }

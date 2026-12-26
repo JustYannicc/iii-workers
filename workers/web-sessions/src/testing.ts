@@ -13,7 +13,7 @@
 import { Clock, Effect, Layer, ManagedRuntime, Result } from "effect";
 import type { Types } from "effect";
 import type { WideEvent } from "evlog";
-import { call, memoryState, serve, testLayer } from "iii-effect";
+import { call, CallFailed, memoryState, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
 import {
@@ -56,6 +56,8 @@ export type { Answer, Pages, SiteRequest } from "./testing/scripted-site.ts";
 export type { LivePage } from "./testing/fake-browser.ts";
 
 export interface Options {
+  /** The code a call of this function fails with in the engine instead of running, if it does. */
+  readonly failsWith?: ((functionId: string) => string | undefined) | undefined;
   /**
    * What the open page does on its own after each read, as its script would (a price that
    * moves): called with how many reads the tab has made.
@@ -246,7 +248,15 @@ export const withWebSessions = async (
         Layer.provideMerge(
           testLayer({
             caller: { worker: caller },
-            intercept: fakeSecrets(vault),
+            intercept: (request, proceed) => {
+              const { functionId } = request;
+              const code = options.failsWith?.(functionId);
+              return code === undefined
+                ? fakeSecrets(vault)(request, proceed)
+                : Effect.fail(
+                    new CallFailed({ code, functionId, message: code })
+                  );
+            },
             name,
             onEvent: (event) => {
               events.push(event);

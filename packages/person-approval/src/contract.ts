@@ -14,9 +14,9 @@ import { refusesAlways } from "./always-refuses.ts";
  * - `not_through_harness`: it came neither way a call a person decided comes: through the agent
  *   harness, or from approval-gate running a call from outside iii's chats itself. So nothing held
  *   it. The name is from when there was only the first way.
- * - `caller_unnamed`: it carries a session stamp (the harness's or approval-gate's) but arrived
- *   without the name of the worker that made it, so it cannot be told from another worker's call;
- *   calling again usually carries the name.
+ * - `caller_unnamed`: it carries a session stamp (the harness's or approval-gate's) but the
+ *   engine did not say which worker made it, asked again for some seconds, so it cannot be told
+ *   from another worker's call. No approval is used, and the same call can be made again.
  * - `arguments_unreadable`: its arguments as they arrived cannot be compared.
  * - `not_shown_in_full`: approval-gate's card cannot have shown the person all of it (a string
  *   past its clip, nesting past its depth, a value under a key it masks), or its function's

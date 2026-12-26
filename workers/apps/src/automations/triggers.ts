@@ -251,10 +251,7 @@ const isOld = (
 };
 
 /** The two calls a word goes through before anything is sent. */
-const DOORS: ReadonlySet<string> = new Set([
-  "messages::notes::send",
-  "notify::send",
-]);
+const DOORS = ["messages::notes::send", "notify::send"] as const;
 
 /**
  * Whether surely nothing was sent and a moment later it may be: notify or messages is away, the chat
@@ -262,9 +259,7 @@ const DOORS: ReadonlySet<string> = new Set([
  * A worker missing further in, which notify passes on, may be missed after the message went out.
  */
 export const isToSayAgain = (failure: typeof NotTold.Type): boolean =>
-  (failure._tag === "CallFailed" &&
-    DOORS.has(failure.functionId) &&
-    neverLanded(failure)) ||
+  DOORS.some((door) => neverLanded(failure, door)) ||
   failure._tag === "NotificationLinkRefused" ||
   failure._tag === "TooFast" ||
   (failure._tag === "NowhereToTell" && failure.passing === true);

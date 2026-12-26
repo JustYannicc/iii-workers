@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, memoryState } from "iii-effect";
+import { call, memoryState, neverLanded } from "iii-effect";
 import { test } from "vitest";
 
 import { ErrorReply, launch, LaunchReply, status } from "../src/contracts.ts";
@@ -98,7 +98,6 @@ test("only the browser worker is answered, and secrets is not even asked otherwi
     { recognised: "unidentified", releases: r },
     ask()
   );
-  const down = await run({ recognised: "unanswered", releases: r }, ask());
   for (const [index, { result, resolved }] of [
     ...runs,
     elsewhere,
@@ -108,7 +107,11 @@ test("only the browser worker is answered, and secrets is not even asked otherwi
     assert.deepEqual(resolved, [], String(index));
   }
   // An engine that cannot say who is calling: not handed out, and not a refusal of the caller.
-  assert.equal(errorOf(down.result).code, "unavailable");
+  const down = await run(
+    { recognised: "unanswered", releases: r },
+    Effect.flip(ask())
+  );
+  assert.ok(neverLanded(down.result, launch));
   assert.deepEqual(down.resolved, []);
   assert.deepEqual(r.asked, []);
 });

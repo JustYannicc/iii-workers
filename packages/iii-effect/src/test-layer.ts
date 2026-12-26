@@ -6,6 +6,7 @@ import type { WideEvent } from "evlog";
 import { initLoggerLayer, loggerLayer } from "evlog/effect";
 
 import type { Recognition } from "./caller-directory.ts";
+import { CallerWait } from "./caller.ts";
 import { messageOf } from "./errors.ts";
 import { CallFailed } from "./failures.ts";
 import type { ObserveFailed } from "./failures.ts";
@@ -306,5 +307,6 @@ export const testLayer = (
       silent: true,
     }),
     namingLoggers.pipe(Layer.provide(loggerLayer())),
-    noTraceHeadersOut
+    noTraceHeadersOut,
+    Layer.succeed(CallerWait, Duration.zero)
   ).pipe(Layer.provideMerge(Layer.effect(IIIWorker, inMemory(options))));

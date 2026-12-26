@@ -7,18 +7,14 @@
 // engine lists beside it (CONNECT_SENDERS) and by connect itself, and checked for any caller.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Option } from "effect";
+import { Effect, Exit, Option } from "effect";
 import { CurrentInvocation, implement, serve } from "iii-effect";
-import type { Invocation } from "iii-effect";
+import type { Caller, Invocation, Recognition } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
-import {
-  configurationGet,
-  configurationList,
-  workersList,
-} from "../src/callees.ts";
+import { configurationGet, configurationList } from "../src/callees.ts";
 import { CallingWorker, callingWorkerLayer } from "../src/calling-worker.ts";
 import type { Service } from "../src/contracts.ts";
 import { confirmDelivery, deliverAll } from "../src/deliver.ts";
@@ -345,14 +341,20 @@ test("a door for a service's own worker fails as a call when the engine does not
   assert.doesNotMatch(String(exit), /NotOwner/u);
 });
 
-/** The same request over a connection the engine stamped, under the name it gives the call. */
-const through = (id: string, name: string) =>
+/** The same request by a caller as the engine has it; the connection id in its payload counts for nothing. */
+const through = (
+  worker: string | undefined,
+  recognised: Recognition,
+  unnamed?: Caller
+) =>
   outcome(plain()).pipe(
     Effect.provideService(CurrentInvocation, {
-      caller: { function: undefined, invocation: undefined, worker: name },
+      caller: { function: undefined, invocation: undefined, worker },
       functionId: "connect::request",
       invocationId: "test",
-      payload: { _caller_worker_id: id },
+      payload: { _caller_worker_id: "home's own" },
+      recognised: Effect.succeed(recognised),
+      unnamed: unnamed === undefined ? undefined : Effect.succeed(unnamed),
       within: undefined,
     })
   );
@@ -377,35 +379,34 @@ test("auth::get_token says to ask again when the engine does not say who asks, w
   );
 });
 
-test("the request goes by the connection the engine stamped, whatever name the call has", async () => {
+test("the request goes by who the engine says calls, whatever its payload says", async () => {
   const { run } = await world(shared);
-  const connected = serve(
-    implement(workersList, () =>
-      Effect.succeed({
-        workers: [
-          { id: "c1", name: "home", namespace: "default", status: "connected" },
-          { id: "c2", name: "home", namespace: "other", status: "connected" },
-          { id: "c3", name: "gateway", status: "connected" },
-        ],
-      })
-    )
-  );
   const exit = await run(
     Effect.all([
-      through("c1", "home"),
-      through("c2", "home"),
-      through("c3", "gateway"),
-      through("c3", "home"),
-      through("tab", "browser:tab"),
-    ]).pipe(Effect.provide(Layer.mergeAll(callingWorkerLayer, connected)))
+      through("home", "recognised"),
+      through("home", "elsewhere"),
+      through("gateway", "recognised"),
+      through("browser:tab", "recognised"),
+      through(undefined, "unidentified"),
+      through(undefined, "unidentified", {
+        name: "home",
+        recognition: "recognised",
+      }),
+      through(undefined, "unidentified", {
+        name: undefined,
+        recognition: "unanswered",
+      }),
+    ]).pipe(Effect.provide(callingWorkerLayer))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.deepEqual(exit.value, [
     "ok",
     "NotOwner",
     "NotOwner",
-    "ServiceUnavailable",
     "NotOwner",
+    "NotOwner",
+    "ok",
+    "ServiceUnavailable",
   ]);
 });
 

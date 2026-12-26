@@ -90,6 +90,7 @@ const booksToRaise = (
     const purchase: Raising = {
       counts: "purchases",
       key: `purchase/${marketplace}/${book.asin}`,
+      event: onPurchase,
       send: raise(onPurchase, {
         ...about,
         kind: book.kind,
@@ -101,6 +102,7 @@ const booksToRaise = (
     const arrival: Raising = {
       counts: "arrived",
       key: `arrived/${marketplace}/${book.asin}`,
+      event: onPreorderArrived,
       send: raise(onPreorderArrived, {
         ...about,
         ...(book.release_date !== undefined && book.release_date !== ""
@@ -141,6 +143,7 @@ const salesToRaise = (
           {
             counts: "sales" as const,
             key: `sale/${marketplace}/${book.asin}`,
+            event: onWishlistSale,
             send: raise(onWishlistSale, {
               account: label,
               asin: book.asin,

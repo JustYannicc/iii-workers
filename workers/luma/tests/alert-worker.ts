@@ -79,8 +79,8 @@ interface Mode {
   claimed: boolean;
   durable: boolean;
   loseReply: boolean;
-  /** notify answers that it delivered nothing: no own chat, or not installed. */
-  refuse: "invalid" | "nowhere" | "not_found" | undefined;
+  /** notify delivered nothing: no own chat, not installed, or the engine did not say who called. */
+  refuse: "invalid" | "nowhere" | "not_found" | "unsaid" | undefined;
   afterRead: () => Effect.Effect<void>;
   afterSwap: () => void;
 }
@@ -187,6 +187,15 @@ export const worker = (alerts: Partial<Alerts> = enabled) => {
                         code: "function_not_found",
                         functionId,
                         message: "not installed",
+                      })
+                    );
+                  }
+                  if (functionId === notify.id && mode.refuse === "unsaid") {
+                    return Effect.fail(
+                      new CallFailed({
+                        code: "caller_unanswered",
+                        functionId,
+                        message: "the engine did not say who called",
                       })
                     );
                   }
