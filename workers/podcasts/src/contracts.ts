@@ -8,8 +8,6 @@ export {
   Feed,
   FeedRefused,
   follow,
-  getEpisode,
-  getFeed,
   importFeeds,
   listEpisodes,
   listFeeds,
@@ -18,7 +16,6 @@ export {
   NoSuchEpisode,
   NoSuchFeed,
   NotThatFeed,
-  onEpisode,
   onFeedsChange,
   openFeed,
   PrivateAddress,
@@ -29,6 +26,7 @@ export {
   StoreUnavailable,
   unfollow,
 } from "./own.contracts.ts";
+export { getEpisode, getFeed, onEpisode } from "./off-page.contracts.ts";
 export {
   addToList,
   episodeItem,
