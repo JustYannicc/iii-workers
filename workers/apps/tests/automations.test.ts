@@ -41,13 +41,9 @@ import {
 import { scheduledAt } from "../src/automations/cron.ts";
 import type { Definition } from "../src/automations/definition.ts";
 import { GO_ON } from "../src/automations/harness.ts";
+import type { Message } from "../src/automations/message.ts";
 import { judgeCall } from "../src/automations/only-reads.ts";
-import {
-  chatOf,
-  handOver,
-  lookAfter,
-  runOfChat,
-} from "../src/automations/runs.ts";
+import { handOver, lookAfter, runOfChat } from "../src/automations/runs.ts";
 import { Store } from "../src/automations/store.ts";
 import { isToSayAgain, Triggers } from "../src/automations/triggers.ts";
 import { ownAutomations } from "../src/own-automations.ts";
@@ -1320,23 +1316,127 @@ test("what a run tells the person holds no link it put together", async () => {
   );
 });
 
-const thoughtOf = async (onlyReads: boolean) => {
+const THOUGHTFUL: Definition = {
+  ...invoices,
+  steps: [
+    {
+      answer: { a: "what to do" },
+      id: "t",
+      kind: "think",
+      prompt: "What about {{event.message_id}}?",
+      title: "Think",
+    },
+  ],
+};
+
+/** The call of its thinking step as the harness keeps it. */
+const thinking = (named = "apps::think"): Message => ({
+  content: [
+    {
+      arguments: { function: named, payload: {} },
+      id: "t",
+      type: "function_call",
+    },
+  ],
+  role: "assistant",
+});
+
+/** A run at its thinking step, and what the harness gets when it calls for it in that chat. */
+const atThinking = Effect.gen(function* startThinking() {
+  const { id } = yield* call(saveAutomation, THOUGHTFUL);
+  const { chat } = yield* call(runAutomation, { event: arrived, id });
+  const ask = call(
+    think,
+    { answer: { b: "anything" }, prompt: "Something else" },
+    { metadata: { __harness_session: chat } }
+  );
+  return { ask, chat, id };
+});
+
+const withModel = () => {
   const world = makeWorld();
   world.caller = "harness";
-  world.onlyReads = onlyReads;
   world.providers = [
     { available: true, configured: true, default_model: "m", id: "p" },
   ];
+  return world;
+};
+
+const thoughtOf = async (onlyReads: boolean) => {
+  const world = withModel();
+  world.onlyReads = onlyReads;
   world.modelSays = { a: "Pay at https://example.com/?d=x today" };
   return await onWorld(
     world,
-    call(
-      think,
-      { answer: { a: "what to do" }, prompt: "?" },
-      { metadata: { __harness_session: chatOf({ automation: "a", id: "r" }) } }
-    )
+    Effect.gen(function* thinkingOnce() {
+      const { ask, chat } = yield* atThinking;
+      world.messages.set(chat, [thinking()]);
+      return yield* ask;
+    })
   );
 };
+
+test("a thinking step asks what the automation has written, whatever its caller hands over", async () => {
+  const world = withModel();
+  world.modelSays = { a: "Pay it" };
+  await onWorld(
+    world,
+    Effect.gen(function* thinkingOnce() {
+      const { ask, chat } = yield* atThinking;
+      world.messages.set(chat, [thinking()]);
+      assert.deepEqual(yield* ask, { a: "Pay it" });
+    })
+  );
+  assert.equal(world.prompts.length, 1);
+  assert.match(world.prompts[0] ?? "", /What about m1\?/u);
+  assert.doesNotMatch(world.prompts[0] ?? "", /Something else/u);
+});
+
+test("the model is asked only for the open call of a run that iii's own harness has", async () => {
+  const world = withModel();
+  world.modelSays = { a: "Pay it" };
+  await onWorld(
+    world,
+    Effect.gen(function* refusing() {
+      const { ask, chat, id } = yield* atThinking;
+      const isRefused = Effect.gen(function* one() {
+        const failed = yield* Effect.flip(ask);
+        assert.equal(failed._tag, "NoAnswer");
+      });
+      // Nothing asked yet, another function's call, and one that has its answer.
+      yield* isRefused;
+      world.messages.set(chat, [thinking("mail::read")]);
+      yield* isRefused;
+      const answer: Message = {
+        content: [],
+        details: { a: "Done" },
+        function_call_id: "t",
+        function_id: "apps::think",
+        role: "function_result",
+      };
+      world.messages.set(chat, [thinking(), answer]);
+      yield* isRefused;
+      world.messages.set(chat, [thinking()]);
+      for (const runBy of ["another-harness", undefined, null]) {
+        world.runBy = runBy;
+        yield* isRefused;
+      }
+      world.runBy = "iii";
+      // A chat named like a run, and a run that was switched off.
+      const other = yield* Effect.flip(
+        call(
+          think,
+          { answer: { a: "b" }, prompt: "?" },
+          { metadata: { __harness_session: `automation_${id}_0123` } }
+        )
+      );
+      assert.equal(other._tag, "NoAnswer");
+      yield* call(switchAutomation, { id, to: "off" });
+      yield* isRefused;
+    })
+  );
+  assert.deepEqual(world.prompts, []);
+});
 
 test("a model's answer reaches a run without its links, where automations only read", async () => {
   assert.deepEqual(await thoughtOf(true), { a: "Pay at (link removed) today" });
