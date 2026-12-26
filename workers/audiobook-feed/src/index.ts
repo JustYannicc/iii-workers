@@ -2,18 +2,9 @@
 // a person owns are theirs, so they stay out.
 import "iii-effect/private";
 import { onPurchase } from "audible/contracts";
-import { Effect, Layer, Result } from "effect";
-import {
-  call,
-  consolePage,
-  layer,
-  observe,
-  runMain,
-  saidOnce,
-  serve,
-} from "iii-effect";
+import { Layer } from "effect";
+import { consolePage, layer, observe, runMain, serve } from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
-import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
 import manifest from "../package.json" with { type: "json" };
 import {
@@ -26,11 +17,12 @@ import {
   onNewBookLive,
   removeBookLive,
 } from "./books.ts";
-import { onNewBook, sync } from "./contracts.ts";
+import { onNewBook } from "./contracts.ts";
 import { routes } from "./routes.ts";
 import { settings } from "./settings.ts";
-import { entries, SCOPE } from "./store.ts";
+import { SCOPE } from "./store.ts";
 import { syncLive } from "./sync.ts";
+import { tick } from "./tick.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -39,33 +31,6 @@ const worker = layer({
   name: manifest.name,
   version: manifest.version,
 });
-
-let lastSync = 0;
-
-// Every five minutes: a sync when one is due (checkEveryMinutes), or sooner while a copy is under
-// way, so a finished copy reaches the feeds within minutes.
-const tick = schedule(
-  {
-    cron: Result.getOrThrow(cronForInterval("5 minutes")),
-    description:
-      "Runs audiobook-feed::sync when it is due, or while a copy is under way.",
-    id: "audiobook-feed::tick",
-  },
-  () =>
-    Effect.gen(function* ticking() {
-      const { checkEveryMinutes } = yield* settings.get;
-      const copying = (yield* entries).some(
-        (each) => each.status === "copying"
-      );
-      if (copying || Date.now() - lastSync >= checkEveryMinutes * 60_000) {
-        lastSync = Date.now();
-        yield* call(sync, {}).pipe(
-          saidOnce("audiobook-feed::sync"),
-          Effect.asVoid
-        );
-      }
-    })
-);
 
 const functions = serve(
   listBooksLive,
