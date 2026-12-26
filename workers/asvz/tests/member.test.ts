@@ -251,6 +251,7 @@ test("a lost answer or a gateway's error, with the place unreadable: not known, 
   for (const lost of [
     "lost",
     { body: "upstream timed out", status: 504 },
+    { body: null, status: 302 },
   ] as const) {
     let posted = false;
     const { gate, run } = standIn((request) => {
@@ -399,16 +400,20 @@ test("one lesson's enrolment: ASVZ's 404 means not enrolled", async () => {
   assert.deepEqual(result.success, { enrolled: false, enrolment: null });
 });
 
-test("a gateway's error on withdrawing is not ASVZ refusing: the outcome is not known", async () => {
-  const stand = standIn(
-    lessonThen(() => ({ body: "bad gateway", status: 502 }))
-  );
-  const result = await withdrawing(stand);
-  assert.ok(
-    result._tag === "Failure" && result.failure instanceof AsvzUnavailable,
-    JSON.stringify(result)
-  );
-});
+test.each([
+  { body: "bad gateway", status: 502 },
+  { body: null, status: 303 },
+])(
+  "a $status on withdrawing is not ASVZ refusing: the outcome is not known",
+  async (answer) => {
+    const stand = standIn(lessonThen(() => answer));
+    const result = await withdrawing(stand);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof AsvzUnavailable,
+      JSON.stringify(result)
+    );
+  }
+);
 
 test("without the person's allow of exactly this enrolment, nothing at all is sent", async () => {
   const { run, sent } = standIn(

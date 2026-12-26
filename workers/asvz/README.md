@@ -115,7 +115,7 @@ The worker makes one attempt per enrolment call, at the same pace as other reque
 
 | Failure | Means | What helps |
 | --- | --- | --- |
-| `AsvzUnavailable` | No usable answer from ASVZ: it or web-sessions could not be reached or did not answer in time, or a write's answer was a gateway's 5xx, 408 or 429. For a write it says the write may have happened | Check before trying again (`asvz::enrolments::get` for an enrolment); try later |
+| `AsvzUnavailable` | No usable answer from ASVZ: it or web-sessions could not be reached or did not answer in time, or a write's answer was a redirect or a gateway's 5xx, 408 or 429. For a write it says the write may have happened, and where to look | Look there before trying again (`asvz::enrolments::get` for an enrolment); try later |
 | `SignInRequired` | The member's session is missing or lapsed | The member signs in again through Connect, as its `reason` says |
 | `NeedsPersonApproval` | Enrolling, withdrawing, changing the profile or leaving a waitlist without the person's approval of exactly this call, or with one already used; nothing was sent | Ask the person in a way they can approve: the call goes in approval-gate's `always_ask` |
 | `LessonChanged` | The lesson's title, start, place (or withdrawal deadline) moved since the person approved it; nothing was sent | Read it again with `asvz::lessons::get` and ask again |
@@ -126,12 +126,12 @@ The worker makes one attempt per enrolment call, at the same pace as other reque
 | `NotOpenYet` | Enrolment has not opened yet; nothing was sent | Call again once it opens, at `opens` |
 | `EnrolmentClosed`, `LessonCancelled`, `NotEnrollable` | The lesson takes no enrolment now, or never here (its page shows no enrolment button: open to all, enrolment switched off, a course, or booked elsewhere); nothing was sent | Pick another lesson |
 | `EnrolmentRefused` | ASVZ refused the attempt, such as for a full lesson | Follow the lesson: `asvz::on-place-freed` says when a place comes free |
-| `EnrolmentUnknown` | The attempt's answer was lost (none, 5xx, 408, 429) and the place is not shown as held, or ASVZ took the attempt but then showed no enrolment: the member may or may not be enrolled, now or shortly | Check `asvz::enrolments::get` before trying again |
+| `EnrolmentUnknown` | The attempt's answer was lost (none, a redirect, 5xx, 408, 429) and the place is not shown as held, or ASVZ took the attempt but then showed no enrolment: the member may or may not be enrolled, now or shortly | Check `asvz::enrolments::get` before trying again |
 | `NotOnWaitlist` | No entry of the member's course waitlist has that id, title and start; nothing was sent | Take them from `asvz::registrations::waitlist` |
 | `ProfileChanged` | A field holds something else than the call said; nothing was changed | Read it again with `asvz::profile::get` and ask again |
 | `UnknownProfileField` | A profile change named a field the profile does not have, nested ones by their dotted path; nothing was changed | Use the names `asvz::profile::get` gives |
 | `ConfirmationRefused` | ASVZ would not issue the insurer confirmation, with its reason (the membership, too few lessons, too many requests) | Read its `reason` |
-| `WithdrawalRefused` | ASVZ refused, such as after the withdraw deadline. A gateway's 5xx, 408 or 429 is `AsvzUnavailable` instead: the withdrawal may have happened | — |
+| `WithdrawalRefused` | ASVZ refused, such as after the withdraw deadline. A redirect or a gateway's 5xx, 408 or 429 is `AsvzUnavailable` instead: the withdrawal may have happened | — |
 
 ## Permissions
 

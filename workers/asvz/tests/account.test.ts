@@ -311,33 +311,53 @@ test("an id that is not on the waitlist is refused, so a course registration is 
   assert.ok(!sent.some((request) => request.method === "PUT"));
 });
 
-test("a gateway's error on a write is not ASVZ saying no: it may have happened", async () => {
-  const gateway = { body: "bad gateway", status: 502 };
-  const profileChange = standIn((request) =>
-    request.method === "PUT" ? gateway : ok(profile)
-  );
-  const changed = await profileChange.approved(updateProfile, {
-    account,
-    changes: [NEW_PHONE],
-  });
-  assert.ok(
-    changed._tag === "Failure" && changed.failure instanceof AsvzUnavailable
-  );
-  const leaving = standIn((request) =>
-    request.method === "PUT" ? gateway : ok(waiting)
-  );
-  const left = await leaving.approved(leaveWaitlist, { account, ...ENTRY });
-  assert.ok(left._tag === "Failure" && left.failure instanceof AsvzUnavailable);
-  const asking = standIn((request) =>
-    request.method === "GET" ? ok(profile) : gateway
-  );
-  const asked = await asking.run(
-    call(requestInsuranceConfirmation, { membership_id: "m-1" })
-  );
-  assert.ok(
-    asked._tag === "Failure" && asked.failure instanceof AsvzUnavailable
-  );
-});
+test.each([
+  { body: "bad gateway", status: 502 },
+  { body: null, status: 302 },
+  { body: { message: "moved" }, status: 307 },
+])(
+  "a $status on a write is not ASVZ saying no: it may have happened, and the answer says where to look",
+  async (gateway) => {
+    const profileChange = standIn((request) =>
+      request.method === "PUT" ? gateway : ok(profile)
+    );
+    const changed = await profileChange.approved(updateProfile, {
+      account,
+      changes: [NEW_PHONE],
+    });
+    assert.ok(
+      changed._tag === "Failure" && changed.failure instanceof AsvzUnavailable
+    );
+    assert.match(
+      changed.failure.reason,
+      /may have happened: asvz::profile::get/u
+    );
+    const leaving = standIn((request) =>
+      request.method === "PUT" ? gateway : ok(waiting)
+    );
+    const left = await leaving.approved(leaveWaitlist, { account, ...ENTRY });
+    assert.ok(
+      left._tag === "Failure" && left.failure instanceof AsvzUnavailable
+    );
+    assert.match(
+      left.failure.reason,
+      /may have happened: asvz::registrations::waitlist/u
+    );
+    const asking = standIn((request) =>
+      request.method === "GET" ? ok(profile) : gateway
+    );
+    const asked = await asking.run(
+      call(requestInsuranceConfirmation, { membership_id: "m-1" })
+    );
+    assert.ok(
+      asked._tag === "Failure" && asked.failure instanceof AsvzUnavailable
+    );
+    assert.match(
+      asked.failure.reason,
+      /look whether it came before asking again/u
+    );
+  }
+);
 
 test("a profile change answers with what ASVZ keeps afterwards, and merges nested fields one by one", async () => {
   const withAddress = { ...profile, address: { street: "A 1", zip: "0000" } };
