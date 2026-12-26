@@ -1,10 +1,14 @@
 // What this worker offers: its own functions, and what it serves behind the `watching` layer.
 export { copyEpisode, CopyFailed, EpisodeCopy } from "./copy.contracts.ts";
 export {
+  deleteFeed,
+  describeDeleteFeed,
+  FeedsAlike,
+} from "./delete.contracts.ts";
+export {
   add,
   AlreadyFollowed,
   DirectoryUnavailable,
-  Episode,
   EpisodeCard,
   Feed,
   FeedRefused,
@@ -13,8 +17,6 @@ export {
   listEpisodes,
   listFeeds,
   move,
-  NewEpisode,
-  NoSuchEpisode,
   NoSuchFeed,
   NotThatFeed,
   onFeedsChange,
@@ -27,7 +29,14 @@ export {
   StoreUnavailable,
   unfollow,
 } from "./own.contracts.ts";
-export { getEpisode, getFeed, onEpisode } from "./off-page.contracts.ts";
+export { NoSuchEpisode } from "./episode-errors.ts";
+export { Episode } from "./episode-shapes.ts";
+export {
+  getEpisode,
+  getFeed,
+  NewEpisode,
+  onEpisode,
+} from "./off-page.contracts.ts";
 export {
   addToList,
   episodeItem,

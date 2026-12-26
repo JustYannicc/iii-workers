@@ -161,7 +161,15 @@ try {
     console.log(`no key in ${place} (${text.length} characters read)`);
   }
 } finally {
-  // Deleting for good is the page's alone: another worker is refused, and nothing is gone.
+  // Nobody said yes, so an agent's way to delete is refused, and so is the page's to another worker.
+  await assert.rejects(
+    ask(Schema.Unknown, "podcasts::feeds::delete", {
+      id: open.id,
+      private_now: false,
+      title_now: open.title,
+    }),
+    /approv/u
+  );
   await assert.rejects(
     ask(Schema.Unknown, "podcasts::feeds::remove", {
       id: open.id,

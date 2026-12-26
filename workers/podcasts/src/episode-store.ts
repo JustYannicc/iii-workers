@@ -3,7 +3,7 @@
 import { Array as Arr, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { NoSuchEpisode } from "./errors.ts";
+import { NoSuchEpisode } from "./episode-errors.ts";
 import { read, run, Text, Whole } from "./tables.ts";
 
 const EpisodeRow = Schema.Struct({

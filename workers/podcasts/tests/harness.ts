@@ -12,6 +12,7 @@ import type { IIIWorker, TestLayerOptions } from "iii-effect";
 import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 import { databaseInMemory } from "iii-effect-adapters/testing/database";
 import { CallFailed } from "iii-effect/contract";
+import { GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
 
 import { backendLive } from "../src/backend.ts";
@@ -248,11 +249,18 @@ export const podcasts = (
   settled: Partial<typeof settings.schema.Type> = {},
   {
     allowPrivate = true,
+    // Calls come from the worker's page, the only door for a private address.
+    caller = "browser:console",
+    gate = new GateStandIn(),
     secrets = true,
     slowDatabase = false,
     storage = (_asked, proceed) => proceed,
   }: {
     readonly allowPrivate?: boolean;
+    /** The worker the test's calls come from. */
+    readonly caller?: string;
+    /** approval-gate's receipts; without a person's yes in it, it approves nothing. */
+    readonly gate?: GateStandIn;
     readonly secrets?: boolean;
     readonly slowDatabase?: boolean;
     readonly storage?: NonNullable<TestLayerOptions["intercept"]>;
@@ -269,6 +277,7 @@ export const podcasts = (
       listEpisodesLive,
       getEpisodeLive,
       copyEpisodeLive,
+      gate.consume,
       ...backendLive
     ),
     readDue.layer,
@@ -299,8 +308,7 @@ export const podcasts = (
     Layer.provideMerge(database.layer),
     Layer.provideMerge(
       testLayer({
-        // Calls come from the worker's page, the only door for a private address.
-        caller: { worker: "browser:console" },
+        caller: { worker: caller },
         // Without it, a call of it finds no such function.
         intercept: (asked, proceed) => {
           const stored = storage(asked, proceed);

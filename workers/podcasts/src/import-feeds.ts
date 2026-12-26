@@ -10,7 +10,7 @@ import { readAddress } from "./addresses.ts";
 import { importFeeds } from "./contracts.ts";
 import { FeedRefused } from "./errors.ts";
 import { feedAt, insertFeed } from "./feed-store.ts";
-import { said } from "./feeds.ts";
+import { said } from "./feeds-change.ts";
 import { keysOf } from "./keys.ts";
 import { alikesOf, digestOf, knownMarks, markFor } from "./marks.ts";
 import { isPrivateFeed, note, unread, withAddress } from "./take-up.ts";

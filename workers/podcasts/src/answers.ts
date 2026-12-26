@@ -2,11 +2,12 @@
 import { Option, Schema } from "effect";
 import type { Types } from "effect";
 
+import { Linked, Medium } from "./episode-shapes.ts";
+import type { Episode } from "./episode-shapes.ts";
 import type { EpisodeRow } from "./episode-store.ts";
 import { FeedProblem, wordsOf } from "./errors.ts";
 import type { CountedFeed } from "./feed-store.ts";
-import { Linked, Medium } from "./shapes.ts";
-import type { Episode, EpisodeCard, Feed } from "./shapes.ts";
+import type { EpisodeCard, Feed } from "./shapes.ts";
 
 export const iso = (ms: number) => new Date(ms).toISOString();
 

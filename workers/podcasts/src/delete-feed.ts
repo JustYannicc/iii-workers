@@ -1,0 +1,98 @@
+// Deleting a feed for good: for an agent on the person's approval, and by the button on the page.
+import { Effect } from "effect";
+import { EvlogLogger, implement } from "iii-effect";
+import { implementDescription, requirePersonApproval } from "person-approval";
+
+import { dropAddress, ownName } from "./addresses.ts";
+import {
+  deleteFeed,
+  describeDeleteFeed,
+  FeedsAlike,
+  remove,
+} from "./contracts.ts";
+import { dropCopiesOf } from "./copy-store.ts";
+import { deletion } from "./delete.contracts.ts";
+import { NotThatFeed } from "./errors.ts";
+import * as store from "./feed-store.ts";
+import { said } from "./feeds-change.ts";
+import { together } from "./tables.ts";
+import { note } from "./take-up.ts";
+import { readAlike } from "./told-apart.ts";
+
+/** The feed to delete, when it is what the person read. */
+const theOneRead = (
+  id: string,
+  read: { readonly isPrivate?: boolean; readonly title: string }
+) =>
+  Effect.gen(function* findingIt() {
+    const row = yield* store.feedById(id);
+    const isPrivate = row.private === 1;
+    if (
+      row.title !== read.title ||
+      isPrivate !== (read.isPrivate ?? isPrivate)
+    ) {
+      return yield* new NotThatFeed({
+        id,
+        private: isPrivate,
+        title: row.title,
+      });
+    }
+    return row;
+  });
+
+const deleted = ({ id, secret }: store.FeedRow) =>
+  Effect.gen(function* deleting() {
+    // The address first: a feed left without one says so, a secret left without a feed says nothing.
+    yield* secret === null ? Effect.void : dropAddress(secret);
+    yield* together(Effect.andThen(dropCopiesOf(id), store.deleteFeed(id)));
+    // Once more: a read or a move under way may have kept one before the feed was gone. Later ones
+    // look for the feed themselves.
+    yield* dropAddress(ownName(id)).pipe(
+      Effect.tapError(() =>
+        secret === null
+          ? Effect.void
+          : Effect.logWarning(`the address of ${id} was not looked for again`)
+      ),
+      Effect.ignore
+    );
+    return { id };
+  });
+
+/** The button on the page, which asked the person itself. */
+export const removeLive = implement(remove, ({ id, title }) =>
+  note({ feed: id }).pipe(
+    Effect.andThen(theOneRead(id, { title })),
+    Effect.flatMap(deleted)
+  )
+);
+
+export const deleteFeedLive = implement(
+  deleteFeed,
+  ({ id, private_now, title_now }) =>
+    Effect.gen(function* deleteHandler() {
+      const log = yield* EvlogLogger;
+      log.set({ podcasts: { feed: id } });
+      yield* requirePersonApproval(deleteFeed);
+      const row = yield* theOneRead(id, {
+        isPrivate: private_now,
+        title: title_now,
+      });
+      const twin = (yield* store.listFeeds(true)).find(
+        (each) =>
+          each.id !== id &&
+          each.private === row.private &&
+          readAlike(each.title, row.title)
+      );
+      if (twin !== undefined) {
+        return yield* new FeedsAlike({ id, other_id: twin.id });
+      }
+      const gone = yield* deleted(row);
+      yield* said("deleted");
+      return gone;
+    })
+);
+
+export const describeDeleteFeedLive = implementDescription(
+  describeDeleteFeed,
+  deletion.line
+);
