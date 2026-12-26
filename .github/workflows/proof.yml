@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: e233c049c42d14c22a0ca4e088a9624818f4c044 # the full hash, pushed to the fork
+  COMMIT: dc01aef650d279590bcc2803fc0b5d9294a60ece # the full hash, pushed to the fork
   III_TELEMETRY_ENABLED: "false"
 jobs:
   suite:
@@ -51,6 +51,32 @@ jobs:
             make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=$scenario || failed=1
           done
           exit ${failed:-0}
+      - name: Which sessions have a trace (a listing added for this run only)
+        run: |
+          git apply --recount <<'PATCH'
+          diff --git a/harness/tests/integration/src/scenario/phases/acp_side_chat.rs b/harness/tests/integration/src/scenario/phases/acp_side_chat.rs
+          index ac425e5665..bfc76f83d9 100644
+          --- a/harness/tests/integration/src/scenario/phases/acp_side_chat.rs
+          +++ b/harness/tests/integration/src/scenario/phases/acp_side_chat.rs
+          @@ -91,6 +91,14 @@ async fn side_chat(
+                   unchanged == before,
+                   "the side chat wrote into the conversation: {unchanged:?}"
+               );
+          +    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+          +    let list = json!({ "attribute": "iii.session.id", "limit": 100, "include_internal": true });
+          +    let groups = call("engine::traces::group_by", list).await?;
+          +    let found: Vec<_> = groups["groups"].as_array().into_iter().flatten().collect();
+          +    eprintln!("TRACES conversation={main} side_chat={side}");
+          +    for group in found {
+          +        eprintln!("TRACES group={} traces={}", group["value"], group["trace_ids"]);
+          +    }
+               Ok(())
+           }
+           
+          PATCH
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin harness-integration
+          make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=INT-070 2>&1 | tee traces.log
+          grep "TRACES conversation=" traces.log && grep "TRACES group=" traces.log
       - name: What went wrong
         if: failure()
         run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
