@@ -423,6 +423,9 @@ importers:
       iii-effect:
         specifier: workspace:*
         version: link:../iii-effect
+      parse5:
+        specifier: 8.1.1
+        version: 8.1.1
       person-approval:
         specifier: workspace:*
         version: link:../person-approval
@@ -1912,9 +1915,6 @@ importers:
       notify:
         specifier: workspace:*
         version: link:../notify
-      parse5:
-        specifier: 8.1.1
-        version: 8.1.1
       person-approval:
         specifier: workspace:*
         version: link:../../packages/person-approval

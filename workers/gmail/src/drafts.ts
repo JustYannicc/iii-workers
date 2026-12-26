@@ -2,6 +2,7 @@
 // draft's message is composed in compose.ts; a 404 on a draft is DraftNotFound, so a caller can tell
 // "gone" from a refusal.
 import { Effect } from "effect";
+import { readHtml } from "google-suite/html-text";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
@@ -21,7 +22,6 @@ import { deletableOf } from "./deletable.ts";
 import { filesHeld } from "./goes.ts";
 import { AT_ONCE, Draft, DraftList, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
-import { readHtml } from "./html-text.ts";
 import { readOf, summaryOf } from "./messages.ts";
 import { gone, lookFirst, sendApproved } from "./send-approved.ts";
 import { sendableOf } from "./sendable-now.ts";

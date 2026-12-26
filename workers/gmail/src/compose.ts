@@ -2,6 +2,7 @@
 // message replied to), built into RFC 5322 here and handed to Gmail as `raw`.
 import { given } from "connect/service";
 import { Effect } from "effect";
+import { readHtml } from "google-suite/html-text";
 import { EvlogLogger } from "iii-effect";
 
 import { InvalidMessage, TooLarge } from "./compose-contracts.ts";
@@ -10,7 +11,6 @@ import { forwardOf } from "./forward.ts";
 import { everyHeader, header, ME, Message, SendAsList } from "./google.ts";
 import type { Header, SendAs } from "./google.ts";
 import { entriesIn } from "./groups.ts";
-import { readHtml } from "./html-text.ts";
 import { compose, parseAddress, UnbuildableError } from "./mime.ts";
 import type { Address, Outgoing } from "./mime.ts";
 import { lower, onePerson } from "./people.ts";

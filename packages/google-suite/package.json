@@ -12,6 +12,10 @@
     "./asking": "./src/asking.ts",
     "./mentions": "./src/mentions.ts",
     "./fields": "./src/fields.ts",
+    "./html-text": "./src/html-text.ts",
+    "./led-said": "./src/led-said.ts",
+    "./led-to": "./src/led-to.ts",
+    "./link-places": "./src/link-places.ts",
     "./testing": "./src/testing.ts",
     "./words": "./src/words.ts"
   },
@@ -24,6 +28,7 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
+    "parse5": "8.1.1",
     "person-approval": "workspace:*"
   },
   "devDependencies": {

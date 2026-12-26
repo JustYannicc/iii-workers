@@ -1,10 +1,10 @@
 // A message's MIME tree as text and attachments.
 import assert from "node:assert/strict";
 
+import { readHtml } from "google-suite/html-text";
 import { test } from "vitest";
 
 import { bodyOf } from "../src/body.ts";
-import { readHtml } from "../src/html-text.ts";
 import { b64 } from "./harness.ts";
 
 test("plain text is preferred over HTML in an alternative inside a mixed message", () => {

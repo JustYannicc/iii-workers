@@ -1,12 +1,12 @@
+import { apart, isOdd, linksInWords } from "google-suite/led-said";
+import type { Led } from "google-suite/led-to";
+import { APP, UNREADABLE } from "google-suite/link-places";
 // What the line says of the links of what goes out by itself: a vacation reply, a signature. The person reads
 // it once and it reaches everybody after that, so the line names the places. First come those a link does not
 // say itself: its words name another host, or something about the address is odd.
 import { ADDRESSED } from "person-approval/line";
 
 import { hiddenIn } from "./hidden-parts.ts";
-import { apart, isOdd, linksInWords } from "./led-said.ts";
-import type { Led } from "./led-to.ts";
-import { APP, UNREADABLE } from "./links.ts";
 import { whole } from "./words.ts";
 import type { Room } from "./words.ts";
 

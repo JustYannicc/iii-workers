@@ -2,6 +2,7 @@
 // and however long the mail and its addresses.
 import assert from "node:assert/strict";
 
+import { placesOf } from "google-suite/link-places";
 import { test } from "vitest";
 
 import {
@@ -9,7 +10,6 @@ import {
   describeSendDraft,
   sendDraft,
 } from "../src/contracts.ts";
-import { placesOf } from "../src/links.ts";
 import { sendableOf } from "../src/sendable-now.ts";
 import { lineOf, runs } from "./approvals.ts";
 import { b64 } from "./harness.ts";

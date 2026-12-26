@@ -10,7 +10,7 @@ import {
   targetsOf,
 } from "./html-text.ts";
 import type { HtmlElement, HtmlNode } from "./html-text.ts";
-import { placesOf, targetOf, UNREADABLE } from "./links.ts";
+import { placesOf, targetOf, UNREADABLE } from "./link-places.ts";
 
 /** A place a link leads to. */
 export interface Led {
@@ -146,6 +146,14 @@ const ledBy = ({ isUnseen, places, words }: Link): readonly Led[] => {
     shownAs,
   }));
 };
+
+/** Where one link leads that has these words, such as a file with a title. */
+export const ledToByWords = (href: string, words: string): readonly Led[] =>
+  ledBy({
+    isUnseen: hasName(href),
+    places: placesOf(href),
+    words: [words],
+  });
 
 /** Tags that begin a line or a cell, and so part two words. Any other can stand unseen inside one. */
 const PARTS = new Set(

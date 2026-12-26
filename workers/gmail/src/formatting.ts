@@ -7,8 +7,8 @@ import {
   isElementNode,
   isTextNode,
   textIn,
-} from "./html-text.ts";
-import type { HtmlElement, HtmlNode } from "./html-text.ts";
+} from "google-suite/html-text";
+import type { HtmlElement, HtmlNode } from "google-suite/html-text";
 
 /** Each kind as it is said of one and of several; without the second they are not counted. */
 const KINDS = {
