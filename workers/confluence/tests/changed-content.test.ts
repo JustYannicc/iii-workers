@@ -165,7 +165,39 @@ test("some listed out of their place hide nothing", async () => {
   onceEach(take(), fresh);
 });
 
-test("a list that shows nothing readable is given up after a while, and said", async () => {
+test("a top that shows nothing readable is asked for once a look, and what is below it told later", async () => {
+  const { add, clock, look, sent, take } = world();
+  const { pages } = add("work").first;
+  await look();
+  clock.later(MINUTE);
+  const below = addMany(pages, 1);
+  clock.later(1);
+  for (let at = 0; at < 100; at += 1) {
+    pages.add({ odd: { id: "nothing" } });
+  }
+  sent.splice(0);
+  for (let at = 0; at < 3; at += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each look goes on from the one before.
+    const { more } = await look();
+    assert.equal(more, false);
+    clock.later(MINUTE);
+  }
+  // The few, then a page.
+  assert.deepEqual(
+    sent.filter(isList).map(wentTo),
+    [1, 2, 3].flatMap(() => [FEW, WHOLE])
+  );
+  assert.deepEqual(take(), []);
+  const fresh = addMany(pages, 4);
+  let last = await look();
+  while (last.more) {
+    // oxlint-disable-next-line no-await-in-loop -- each look goes on from the one before.
+    last = await look();
+  }
+  onceEach(take(), [...below, ...fresh]);
+});
+
+test("a rest that shows nothing readable is given up after a while, and said", async () => {
   const { add, clock, look, sent, take } = world();
   const { pages } = add("work").first;
   await look();
@@ -173,6 +205,8 @@ test("a list that shows nothing readable is given up after a while, and said", a
   for (let at = 0; at < 700; at += 1) {
     pages.add({ odd: { id: "nothing" } });
   }
+  clock.later(1);
+  const fresh = addMany(pages, 4);
   sent.splice(0);
   let last = await look();
   while (last.more) {
@@ -182,9 +216,6 @@ test("a list that shows nothing readable is given up after a while, and said", a
   assert.deepEqual(last.looks?.[0]?.said, ["rest_given_up"]);
   // The few and a page of the top, then ten more.
   assert.equal(sent.filter(isList).length, 12);
-  clock.later(HOUR);
-  const fresh = addMany(pages, 4);
-  await look();
   onceEach(take(), fresh);
 });
 
@@ -310,6 +341,31 @@ for (const [name, status] of [
     assert.deepEqual(made.sent.filter(isList).map(wentTo), [FEW]);
   });
 }
+
+test("a top that shows nothing readable leaves the rest there is to be read on", async () => {
+  // The rest keeps its cursor while that only fails.
+  let isFailing = true;
+  const made = ticking(refusing(() => isFailing, 500));
+  const { add, take, takeGiven, tick } = made;
+  const { pages } = add("work").first;
+  await tick();
+  const absent = overTime(made, pages, 120);
+  await tick();
+  await tick();
+  // More than a look takes of the top while there is a rest.
+  for (let at = 0; at < 260; at += 1) {
+    pages.add({ odd: { id: "nothing" } });
+  }
+  await tick();
+  isFailing = false;
+  await tick();
+  await tick();
+  onceEach(
+    take(),
+    absent.map(({ id }) => id)
+  );
+  assert.deepEqual(takeGiven(), []);
+});
 
 test("the times of what is given up are in the look's words", async () => {
   let failing = false;
