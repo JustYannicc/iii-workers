@@ -2,8 +2,15 @@
 // startup and every router-ready event, with the registration token kept in iii's state.
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer, Option, Queue, Schedule, Schema } from "effect";
-import { call, defineFunction, implement, observe, serve } from "iii-effect";
+import { Effect, Layer, Queue, Schedule, Schema } from "effect";
+import {
+  call,
+  defineFunction,
+  implement,
+  observe,
+  sayingChanges,
+  serve,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { stateSwap } from "iii-effect/state";
 
@@ -12,6 +19,12 @@ import { onRouterReady } from "./contracts.ts";
 const PROVIDER = "nemo";
 const WORKER = "provider-nemo";
 const TOKEN_KEY = "registration_token";
+
+/** llm-router answered the declaration with another provider's registration, or none. */
+class UnexpectedRegistration extends Schema.TaggedError<UnexpectedRegistration>()(
+  "UnexpectedRegistration",
+  {}
+) {}
 
 const Model = Schema.Struct({
   context_window: Schema.Int,
@@ -94,30 +107,24 @@ export const registration = (
           key: TOKEN_KEY,
           value: candidate,
         });
-        const held = Schema.decodeUnknownOption(Schema.NonEmptyString)(
+        // A kept token that is no text fails as SchemaError, the only one here.
+        const held = yield* Schema.decodeUnknownEffect(Schema.NonEmptyString)(
           slot.swapped ? candidate : slot.current
         );
-        if (Option.isNone(held)) {
-          return yield* Effect.fail({ code: "invalid_registration_state" });
-        }
         const answer = yield* call(routerRegister, {
           ...declaration(model),
-          token: held.value,
+          token: held,
         });
         if (
           !answer.ok ||
           answer.id !== PROVIDER ||
-          answer.registration_token !== held.value
+          answer.registration_token !== held
         ) {
-          return yield* Effect.fail({ code: "unexpected_registration" });
+          return yield* new UnexpectedRegistration();
         }
       });
       const declareUntilAccepted = declare.pipe(
-        Effect.tapError((failed) =>
-          Effect.logWarning(
-            `provider-nemo could not register with llm-router (${failed.code})`
-          )
-        ),
+        sayingChanges("registering NeMo with llm-router"),
         Effect.retry(
           Schedule.min([
             Schedule.exponential("500 millis"),

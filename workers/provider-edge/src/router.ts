@@ -207,11 +207,7 @@ export const routerLink = Layer.effectDiscard(
     const voices = yield* Voices;
     const declareUntilAccepted = voices.cached.pipe(
       Effect.flatMap((rows) => declareOnce(languagesOf(rows ?? []))),
-      Effect.tapError((failed) =>
-        Effect.logWarning(
-          `llm-router did not take the declaration (${failed.code})`
-        )
-      ),
+      sayingChanges("declaring Edge's voices to llm-router"),
       Effect.retry(
         Schedule.min([
           Schedule.exponential("500 millis"),

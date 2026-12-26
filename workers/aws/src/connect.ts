@@ -11,7 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type { Json } from "effect/Schema";
-import { call, failureName } from "iii-effect";
+import { call, failureName, sayingChanges } from "iii-effect";
 
 import { portalSite } from "./contracts.ts";
 
@@ -114,13 +114,7 @@ const notYet = (failure: { readonly _tag: string; readonly code?: string }) =>
  */
 export const registered = Layer.effectDiscard(
   call(registerService, description).pipe(
-    Effect.tapError((failure) =>
-      notYet(failure)
-        ? Effect.logWarning(
-            `connect is not answering yet: ${failureName(failure)}`
-          )
-        : Effect.void
-    ),
+    sayingChanges("registering AWS with connect"),
     Effect.retry({ schedule: Schedule.spaced("5 seconds"), while: notYet }),
     Effect.catch(logRefusal),
     Effect.forkScoped
