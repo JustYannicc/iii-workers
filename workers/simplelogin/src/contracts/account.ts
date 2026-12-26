@@ -7,7 +7,16 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, exact, line } from "person-approval/line";
+import {
+  address,
+  approvalLine,
+  asked,
+  exact,
+  joined,
+  line,
+  own,
+  shorter,
+} from "person-approval/line";
 
 import {
   account,
@@ -26,7 +35,7 @@ import {
   Settings,
   Trash,
 } from "../shapes.ts";
-import { DeletionFailure } from "./deletions.ts";
+import { ApprovedFailure } from "./deletions.ts";
 
 export const getAccount = defineFunction({
   description:
@@ -58,30 +67,29 @@ export const listMailboxes = defineFunction({
 const CREATE_MAILBOX = "simplelogin::mailboxes::create";
 const UPDATE_MAILBOX = "simplelogin::mailboxes::update";
 
-export const createMailbox = defineFunction({
-  approvalDescribe: describeId({ id: CREATE_MAILBOX }),
-  description:
-    "Adds a mailbox. SimpleLogin mails it a link to verify it; aliases can forward to it once that is clicked. Runs only on the person's approval of exactly this call.",
-  error: Schema.Union([Failure, NeedsPersonApproval]),
-  id: CREATE_MAILBOX,
-  onBehalf: "sends",
-  input: Schema.Struct({
+const TOO_LONG =
+  "the address is too long for one line: let them do it on SimpleLogin's site";
+
+/** The input of a new mailbox, held to the line the person reads. */
+export const newMailbox = asked(
+  Schema.Struct({
     account,
     email: Schema.NonEmptyString.annotate({
       description: "The mailbox's address.",
     }),
   }),
-  output: Mailbox,
-});
+  ({ account: named, email }) =>
+    approvalLine(
+      line`Add ${address(email)} as a SimpleLogin mailbox. SimpleLogin mails that address a link to verify`,
+      { account: named }
+    ),
+  undefined,
+  TOO_LONG
+);
 
-export const updateMailbox = defineFunction({
-  description:
-    "Makes a mailbox the default, or changes its address (SimpleLogin mails the new one a link to confirm), or cancels a change not yet confirmed. Runs only on the person's approval of exactly this call.",
-  approvalDescribe: describeId({ id: UPDATE_MAILBOX }),
-  error: Schema.Union([Failure, NeedsPersonApproval]),
-  id: UPDATE_MAILBOX,
-  onBehalf: "sends",
-  input: Schema.Struct({
+/** The input of a mailbox's change, held to the line the person reads. */
+export const mailboxChange = asked(
+  Schema.Struct({
     account,
     cancel_email_change: optional(
       Schema.Literal(true),
@@ -89,9 +97,80 @@ export const updateMailbox = defineFunction({
     ),
     default: optional(Schema.Literal(true), "Make it the default mailbox."),
     email: optional(Schema.NonEmptyString, "Its new address."),
+    email_now: Schema.NonEmptyString.annotate({
+      description:
+        "Its address as it is now, as simplelogin::mailboxes::list gives it. The person approving reads it, and nothing is changed when the id is another's.",
+    }),
     id: NumericId,
   }),
+  ({
+    account: named,
+    cancel_email_change,
+    default: isDefault,
+    email,
+    email_now,
+    id,
+  }) =>
+    approvalLine(
+      line`${shorter(own("Change the SimpleLogin mailbox"), own("SimpleLogin mailbox"))} ${address(email_now)}: ${joined(
+        [
+          ...(email === undefined
+            ? []
+            : [
+                line`its address becomes ${address(email)}, ${shorter(own("once the link SimpleLogin mails there is clicked"), own("once the link mailed there is clicked"))}`,
+              ]),
+          ...(isDefault === true
+            ? [shorter(own("it becomes the default"), own("made the default"))]
+            : []),
+          ...(cancel_email_change === true
+            ? [
+                shorter(
+                  own("its pending address change is cancelled"),
+                  own("pending address change cancelled")
+                ),
+              ]
+            : []),
+        ]
+      )}`,
+      { account: named, id }
+    ),
+  ({ cancel_email_change, default: isDefault, email }) =>
+    [cancel_email_change, isDefault, email].every((one) => one === undefined)
+      ? "it names no change: give default, email or cancel_email_change"
+      : undefined,
+  TOO_LONG
+);
+
+export const createMailbox = defineFunction({
+  approvalDescribe: describeId({ id: CREATE_MAILBOX }),
+  description:
+    "Adds a mailbox. SimpleLogin mails it a link to verify it; aliases can forward to it once that is clicked. Runs only on the person's approval of exactly this call.",
+  error: Schema.Union([Failure, NeedsPersonApproval]),
+  id: CREATE_MAILBOX,
+  onBehalf: "sends",
+  input: newMailbox.input,
   output: Mailbox,
+});
+
+export const updateMailbox = defineFunction({
+  description:
+    "Makes a mailbox the default, or changes its address (SimpleLogin mails the new one a link to confirm), or cancels a change not yet confirmed. Runs only on the person's approval of exactly this call, which names the mailbox by its address now.",
+  approvalDescribe: describeId({ id: UPDATE_MAILBOX }),
+  error: ApprovedFailure,
+  id: UPDATE_MAILBOX,
+  onBehalf: "sends",
+  input: mailboxChange.input,
+  output: Mailbox,
+});
+
+/** What the person approving either reads; approval-gate calls them. They change nothing. */
+export const describeCreateMailbox = describeContract({
+  ...createMailbox,
+  input: newMailbox.described,
+});
+export const describeUpdateMailbox = describeContract({
+  ...updateMailbox,
+  input: mailboxChange.described,
 });
 
 const DELETE_MAILBOX = "simplelogin::mailboxes::delete";
@@ -159,7 +238,7 @@ export const deleteMailbox = defineFunction({
   approvalDescribe: describeId({ id: DELETE_MAILBOX }),
   description:
     "Removes a mailbox that is not the default, for good, on the person's approval of exactly this call, which names it. Its aliases move to transfer_aliases_to. When that is left out, those that forward to another mailbox too stay, and the rest go to SimpleLogin's trash for 30 days, or are deleted at once: when the person set it so there, and always when they are on a domain or subdomain of their own.",
-  error: DeletionFailure,
+  error: ApprovedFailure,
   id: DELETE_MAILBOX,
   onBehalf: "deletes_for_good",
   input: mailboxDeletion.input,
@@ -283,7 +362,3 @@ export const readNotification = defineFunction({
   input: Schema.Struct({ account, id: NumericId }),
   output: Schema.Struct({ id: Schema.Int }),
 });
-
-/** What approval-gate shows the person deciding on a mailbox added or changed. */
-export const describeCreateMailbox = describeContract(createMailbox);
-export const describeUpdateMailbox = describeContract(updateMailbox);

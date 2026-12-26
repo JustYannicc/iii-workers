@@ -51,7 +51,7 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - `simplelogin::contacts::delete` — remove a contact and its reverse alias for good; asks the person.
 - `simplelogin::mailboxes::list` — the real addresses aliases forward to, and the default.
 - `simplelogin::mailboxes::create` — add a mailbox; SimpleLogin mails it a link to verify. Runs only on the person's approval of exactly that call (`NeedsPersonApproval` otherwise).
-- `simplelogin::mailboxes::update` — make a mailbox the default, or change its address. Runs only on the person's approval of exactly that call.
+- `simplelogin::mailboxes::update` — make a mailbox the default, or change its address. Takes its address now (`email_now`), which the person reads; `NotWhatWasApproved` when it is another. Runs only on their approval of exactly that call.
 - `simplelogin::mailboxes::delete` — remove a mailbox, moving its aliases to another (`transfer_aliases_to`), or letting those without another mailbox go with it; asks the person.
 - `simplelogin::mailboxes::set-pgp` — a mailbox's PGP key; refuses with `NotOffered`.
 - `simplelogin::domains::list` — the person's own domains.

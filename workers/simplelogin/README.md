@@ -132,7 +132,7 @@ What a subscriber may rely on:
 | `UnexpectedAnswer` | SimpleLogin answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NotOffered` | SimpleLogin's API cannot do it | Tell the person; `route` says what will |
 | `NotPossible` | Only the person does it | Tell the person where in SimpleLogin |
-| `NotWhatWasApproved` | An approved deletion's id is not the alias, contact or mailbox the person read about, or it is gone | Nothing was deleted: read it again and ask again |
+| `NotWhatWasApproved` | An approved deletion's id, or that of a mailbox's change, is not the alias, contact or mailbox the person read about, or it is gone | Nothing was changed: read it again and ask again |
 | `NeedsPersonApproval` | A mailbox added or changed, or something deleted, without the person's approval of exactly that call, or on an engine without a receipt-issuing approval-gate | The person approves the held call; its `reason` says which |
 
 ## Permissions

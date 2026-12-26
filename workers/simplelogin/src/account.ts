@@ -22,9 +22,13 @@ import {
   updateMailbox,
   updateSettings,
 } from "./contracts.ts";
-import { mailboxDeletion } from "./contracts/account.ts";
+import {
+  mailboxChange,
+  mailboxDeletion,
+  newMailbox,
+} from "./contracts/account.ts";
 import { domains, mailboxes, notificationsPage, options } from "./requests.ts";
-import { accountName, note, send, service } from "./service.ts";
+import { note, send, service } from "./service.ts";
 import {
   Domain,
   Mailbox,
@@ -82,34 +86,25 @@ export const createMailboxLive = implement(
 
 export const describeCreateMailboxLive = implementDescription(
   describeCreateMailbox,
-  ({ account, email }: typeof createMailbox.input.Type) =>
-    `Add ${email} as a mailbox of ${accountName(account)}; SimpleLogin mails it a link to verify`
+  newMailbox.line
 );
 
 export const describeUpdateMailboxLive = implementDescription(
   describeUpdateMailbox,
-  (input: typeof updateMailbox.input.Type) => {
-    const changes = [
-      ...(input.email === undefined
-        ? []
-        : [
-            `change its address to ${input.email} (SimpleLogin mails it a link to confirm)`,
-          ]),
-      ...(input.default === true ? ["make it the default"] : []),
-      ...(input.cancel_email_change === true
-        ? ["cancel its address change"]
-        : []),
-    ];
-    return `Mailbox ${input.id} of ${accountName(input.account)}: ${changes.join(", ") || "no change"}`;
-  }
+  mailboxChange.line
 );
 
-// SimpleLogin answers a change with { updated: true }; the mailbox is read back after it.
+// SimpleLogin answers a change with { updated: true }; the mailbox is read back after it. By then the
+// change is made: whatever the list ends in, the caller is told so, and not to make it again.
 export const updateMailboxLive = implement(
   updateMailbox,
-  ({ account, id, ...fields }) =>
+  ({ account, email_now, id, ...fields }) =>
     Effect.gen(function* update() {
       yield* requirePersonApproval(updateMailbox);
+      const { mailboxes: before } = yield* mailboxes(account);
+      if (before.find((one) => one.id === id)?.email !== email_now) {
+        return yield* new NotWhatWasApproved({ id, what: "mailbox" });
+      }
       yield* send({
         account,
         body: given(fields),
@@ -117,7 +112,15 @@ export const updateMailboxLive = implement(
         params: { id },
         path: "/api/mailboxes/{id}",
       });
-      const { mailboxes: all } = yield* mailboxes(account);
+      const { mailboxes: all } = yield* mailboxes(account).pipe(
+        Effect.mapError(
+          () =>
+            new UnexpectedAnswer({
+              reason: `mailbox ${id} was changed, but it could not be read back; look with simplelogin::mailboxes::list before changing it again`,
+              service: service.service.name,
+            })
+        )
+      );
       const changed = all.find((one) => one.id === id);
       if (changed === undefined) {
         return yield* new UnexpectedAnswer({

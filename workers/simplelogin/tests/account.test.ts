@@ -85,9 +85,14 @@ test("a mailbox is added unverified, made the default, and the old default can t
     id: added.id,
     verified: false,
   });
-  gate.allow(updateMailbox, { default: true, id: added.id }, "s_1");
   const made = success(
-    await run(call(updateMailbox, { default: true, id: added.id }, fromSession))
+    await run(
+      approvedCall(updateMailbox, {
+        default: true,
+        email_now: "new@example.com",
+        id: added.id,
+      })
+    )
   );
   assert.equal(made.default, true);
   assert.deepEqual(
