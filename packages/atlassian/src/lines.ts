@@ -58,7 +58,7 @@ const strangerProblem = <S, F, R>(mark: Acting<S, F, R>, given: Given) => {
   return strangersIn(given, [...takenBy(mark), ...own])
     .slice(0, 1)
     .map((stranger) => {
-      const why = mark.without?.[stranger];
+      const why = mark.without?.[stranger] ?? mark.others;
       return `${quoted(stranger, MOST_OF_A_NAME)} is not taken here${why === undefined ? "" : `: ${why}`}`;
     })
     .at(0);

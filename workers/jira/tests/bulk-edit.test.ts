@@ -150,7 +150,7 @@ test("it says what is set, on which issues, what they have now, and whether they
       },
       ["customfield_10023", "duedate"],
       {
-        fields: ["Colour"],
+        fields: ["customfield_10023: Colour"],
         had: ["WEB-1 customfield_10023: Red: dark", "WEB-1 duedate: none"],
       }
     ),
@@ -197,6 +197,7 @@ const Answered = Schema.Struct({
     finished: Schema.Boolean,
     look: Schema.String,
     started: Schema.Json,
+    task: Schema.Json,
     task_id: Schema.NullOr(Schema.String),
   }),
   before: Schema.Json,
@@ -224,6 +225,19 @@ test("it answers that it was started, what each issue had, and which of them Jir
       invalidOrInaccessibleIssueCount: 1,
       status: "COMPLETE",
     }),
+    // It has a word for one of the two, and none for the other.
+    queued({
+      processedAccessibleIssues: [20_000],
+      status: "COMPLETE",
+      totalIssueCount: 1,
+    }),
+    // Counts one that the person cannot see, changed or not.
+    queued({
+      invalidOrInaccessibleIssueCount: 1,
+      processedAccessibleIssues: [20_000, 20_001],
+      status: "COMPLETE",
+      totalIssueCount: 3,
+    }),
   ];
   const all = await made(cases);
   const answers = all.map(({ result, sent }) => {
@@ -250,7 +264,19 @@ test("it answers that it was started, what each issue had, and which of them Jir
         true,
         true,
         "10779",
-        "It is complete, but not for every issue: 1 failed, by their ids in task.failedAccessibleIssues with why, and 1 it could not find or does not let the person see.",
+        "It is complete, and says of 0 of 2 issues that they were changed. 1 failed: task.failedAccessibleIssues has their ids and why. It does not say what became of 1: read the issues again.",
+      ],
+      [
+        true,
+        true,
+        "10779",
+        "It is complete, and says of 1 of 2 issues that they were changed. It does not say what became of 1: read the issues again.",
+      ],
+      [
+        true,
+        true,
+        "10779",
+        "It is complete, and says of 2 of 3 issues that they were changed. It does not say what became of 1: read the issues again.",
       ],
     ]
   );
@@ -268,6 +294,135 @@ test("it answers that it was started, what each issue had, and which of them Jir
   const [gaveUp] = await made([queued({ status: "FAILED" })]);
   assert.ok(gaveUp?.result._tag === "Failure");
   assert.ok(gaveUp.result.failure instanceof TaskFailed);
+});
+
+const SUBMITTED = { accountId: "5b10a2844c20165700ede21g" };
+/** The two answers in the description of Atlassian's read of the task, which has its times as numbers. */
+const RUNNING = {
+  created: 1_690_180_055_963,
+  progressPercent: 65,
+  started: 1_690_180_056_206,
+  status: "RUNNING",
+  submittedBy: SUBMITTED,
+  taskId: "10779",
+  updated: 169_018_005_829,
+};
+const COMPLETED = {
+  created: 1_709_189_449_954,
+  invalidOrInaccessibleIssueCount: 0,
+  processedAccessibleIssues: [10_001, 10_002],
+  progressPercent: 100,
+  started: 1_709_189_450_154,
+  status: "COMPLETE",
+  submittedBy: SUBMITTED,
+  taskId: "10000",
+  totalIssueCount: 2,
+  updated: 1_709_189_450_354,
+};
+const READS = taking(jira.apiGetBulkOperationProgress);
+test("Atlassian's own examples of the task are read, by the edit and by the read of the task", async () => {
+  const written = {
+    ...RUNNING,
+    created: "2023-07-24T06:27:35.963Z",
+    started: "2023-07-24T06:27:36.206Z",
+    updated: "2023-07-24T06:27:38.029Z",
+  };
+  const tasks = [RUNNING, COMPLETED, written];
+  const edits = await made(tasks.map((task) => queued(task)));
+  assert.deepEqual(
+    edits.map(({ result }) => {
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      const { answer, before } = readAnswer(result.success);
+      return [answer.finished, answer.task_id, before !== null, answer.task];
+    }),
+    tasks.map((task) => [task.status === "COMPLETE", "10779", true, task])
+  );
+  const reads = await made(
+    tasks.map((task) => ({
+      contract: READS,
+      input: { taskId: "10779" },
+      there: { ...THERE, [QUEUE]: task },
+    }))
+  );
+  assert.deepEqual(
+    reads.map(({ result }) =>
+      result._tag === "Success" ? result.success : result.failure
+    ),
+    tasks
+  );
+});
+
+test("a task in no form Atlassian documents never fails an edit that went out", async () => {
+  const tasks: readonly Schema.Json[] = [
+    { status: { name: "RUNNING" }, taskId: 10_779 },
+    {
+      created: { at: 1 },
+      failedAccessibleIssues: ["20001"],
+      status: "COMPLETE",
+    },
+    {
+      processedAccessibleIssues: "all",
+      status: "COMPLETE",
+      totalIssueCount: "2",
+    },
+    ["RUNNING"],
+    "RUNNING",
+    null,
+  ];
+  const all = await made(
+    tasks.map((task) => ({
+      answers: { body: { taskId: "10779" }, status: 201 },
+      there: { ...issuesThere(["WEB-1", "OPS-2"]), [QUEUE]: task },
+    }))
+  );
+  const UNTOLD =
+    "It is complete, and says of 0 of 2 issues that they were changed. It does not say what became of 2: read the issues again.";
+  assert.deepEqual(
+    all.map(({ result, sent }) => {
+      assert.ok(result._tag === "Success", JSON.stringify(result));
+      assert.equal(changes(sent).length, 1);
+      const { answer, before } = readAnswer(result.success);
+      assert.notEqual(before, null);
+      assert.equal(answer.task_id, "10779");
+      return answer.finished
+        ? answer.look
+        : /Do not send it again/u.test(answer.look);
+    }),
+    [true, UNTOLD, UNTOLD, true, true, true]
+  );
+});
+
+/** A call that sets a custom field to a choice and another to a date, with these names for them. */
+const both = (names: readonly string[]) =>
+  changing(
+    {
+      datePickerFields: [
+        {
+          date: { formattedDate: "05-01-2027" },
+          fieldId: "customfield_10024",
+        },
+      ],
+      singleSelectFields: [
+        { fieldId: "customfield_10023", option: { optionId: 501 } },
+      ],
+    },
+    ["customfield_10024", "customfield_10023"],
+    {
+      choices: ["Red"],
+      fields: names,
+      had: ["WEB-1 customfield_10023: Green", "WEB-1 customfield_10024: none"],
+    }
+  );
+test("each custom field is named behind its id, so none has another's value in the line", () => {
+  const fields = ["customfield_10023: Colour", "customfield_10024: Start"];
+  assert.match(
+    lineOf(both(fields)),
+    /^Set "Colour" \(id 10023\) to "Red", set "Start" \(id 10024\) to 5 January 2027, on /u
+  );
+  assert.match(
+    lineOf(both(fields.toReversed())),
+    /^This will be refused: names\.fields\[0\] has to begin with "customfield_10023: "/u
+  );
 });
 
 test("a label that is taken off says on which issues it was not", async () => {
@@ -317,7 +472,11 @@ test("an issue that is otherwise by then, or cannot be read, stops all of it, an
     assert.ok(result._tag === "Failure", JSON.stringify(result));
     const { failure } = result;
     assert.ok(failure instanceof NotWhatWasApproved, String(failure));
-    const { reason, what, which } = failure;
+    const { instead, reason, what, which } = failure;
+    assert.equal(
+      instead?.includes("jira::api::bulk-fetch-issues") ?? false,
+      reason === "unreadable"
+    );
     assert.deepEqual({ reason, what, which }, says);
     assert.match(failure.message, /for OPS-2/u);
     // Nothing of what stands there: failures end up in traces.
@@ -334,7 +493,7 @@ test("an issue that is otherwise by then, or cannot be read, stops all of it, an
     ["customfield_10023"],
     {
       choices: ["Red"],
-      fields: ["Colour"],
+      fields: ["customfield_10023: Colour"],
       had: ["WEB-1 customfield_10023: Green"],
     }
   );
@@ -378,7 +537,8 @@ const date = (formattedDate: string) => ({
 test("what no line could say truly is refused, with what does it instead", () => {
   const of = (edited: Given, ...fields: readonly string[]) =>
     editing(["WEB-1"], { editedFieldsInput: edited, selectedActions: fields });
-  const KINDS = /takes only labels to ADD or REMOVE.*jira::api::edit-issue/u;
+  const KINDS =
+    /takes only labels without spaces to ADD or REMOVE.*jira::api::edit-issue/u;
   const ONES = /1 to 100 issues by their keys/u;
   const FIELDS = /selectedActions has to name the fields/u;
   const cases: readonly (readonly [Given, RegExp])[] = [
@@ -399,6 +559,13 @@ test("what no line could say truly is refused, with what does it instead", () =>
         ] as const
     ),
     [of({ labelsFields: [{ ...ADDS, labels: [] }] }, "labels"), KINDS],
+    ...["two words", " ", ""].map(
+      (name) =>
+        [
+          of({ labelsFields: [{ ...ADDS, labels: [{ name }] }] }, "labels"),
+          KINDS,
+        ] as const
+    ),
     [of({}, "labels"), KINDS],
     [of(person("-1"), "assignee"), KINDS],
     // The month first, no day there is, and Atlassian's other way to write one.
@@ -418,7 +585,12 @@ test("what no line could say truly is refused, with what does it instead", () =>
     ],
     [of({ priority: HIGH }, "priority", "labels"), FIELDS],
     [of({ labelsFields: [ADDS], priority: HIGH }, "labels"), FIELDS],
-    [of({ labelsFields: [ADDS, ADDS] }, "labels", "labels"), FIELDS],
+    [of({ labelsFields: [ADDS, ADDS] }, "labels", "labels"), /two calls/u],
+    [of({ priority: HIGH }, "priority", "priority"), FIELDS],
+    [
+      of({ richTextFields: [{ fieldId: "description" }] }, "description"),
+      /richTextFields.* is not taken here: jira::api::edit-issue/u,
+    ],
     [of({ issueType: { issueTypeId: "1" } }, "issuetype"), /submit-bulk-move/u],
     [of({ status: { statusId: "1" } }, "status"), /submit-bulk-transition/u],
     [

@@ -5,10 +5,12 @@
 import type { RedirectedTo } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 import type { JsonSchema } from "effect";
+import { isNumber } from "effect/Predicate";
 import { EvlogLogger } from "iii-effect";
 
 import held from "../openapi/tasks.json" with { type: "json" };
 import type { Operation, OperationTable, Sender } from "./api.ts";
+import { textAt, textsAt, valueAt } from "./given.ts";
 import { requestOf } from "./request.ts";
 
 const SEE_OTHER = 303;
@@ -120,23 +122,10 @@ export class TaskFailed extends Schema.TaggedError<TaskFailed>()("TaskFailed", {
 const isFailed = Schema.is(TaskFailed.fields.status);
 
 const COMPLETE = "COMPLETE";
-const Task = Schema.Struct({
-  id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  result: Schema.optionalKey(Schema.Json),
-  status: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  // Of a bulk operation.
-  failedAccessibleIssues: Schema.optionalKey(
-    Schema.NullOr(Schema.Record(Schema.String, Schema.Json))
-  ),
-  invalidOrInaccessibleIssueCount: Schema.optionalKey(
-    Schema.NullOr(Schema.Int)
-  ),
-});
 /** The task's id in the answer of a bulk operation. */
 const readQueued = Schema.decodeUnknownOption(
   Schema.Struct({ taskId: Schema.NonEmptyString })
 );
-const readTask = Schema.decodeUnknownOption(Task);
 const readJson = Schema.decodeUnknownOption(Schema.Json);
 /** The names and values of an object; undefined for any other value. */
 const entriesOf = Schema.decodeUnknownOption(
@@ -177,7 +166,11 @@ export const begunSchema = (
           "true: Atlassian began it. likely: it answered as it does when it begins, and nobody can tell more. It works on in the background: neither says that it is done.",
         enum: [true, "likely"],
       },
-      task: taskOf(table, operation).output,
+      // Any JSON: the work has begun by then, and a task that reads otherwise than documented must not
+      // turn that into a failure, since whoever reads one sends the call again.
+      task: {
+        description: `The task as it stood right after, as ${lookBy(table, operation)} answers it; null when it could not be read.`,
+      },
       task_id: {
         description: "The task's id; null when Atlassian does not say it.",
         type: ["string", "null"],
@@ -214,42 +207,83 @@ const listsErrors = (value: Schema.Json): boolean => {
     return (isListed && isSomething(each)) || listsErrors(each);
   });
 };
-/** What a bulk operation left as it was; undefined when it says of no issue that it did. */
-const leftIn = ({
-  failedAccessibleIssues: failed,
-  invalidOrInaccessibleIssueCount: unseen,
-}: typeof Task.Type) => {
-  const some = Object.keys(failed ?? {}).length;
-  const others = unseen ?? 0;
-  return some + others === 0
-    ? undefined
-    : `It is complete, but not for every issue: ${some} failed, by their ids in task.failedAccessibleIssues with why, and ${others} it could not find or does not let the person see.`;
+/** How many issues a bulk operation was sent for; undefined for a task of another sort. */
+const namedBy = (
+  table: OperationTable,
+  operation: Operation,
+  body: Schema.Json
+) =>
+  beginsTask(table, operation) === "queued"
+    ? new Set(textsAt(body, "selectedIssueIdsOrKeys")).size
+    : undefined;
+const countAt = (task: Schema.Json, field: string) => {
+  const count = valueAt(task, field);
+  return isNumber(count) ? count : 0;
+};
+/**
+ * What a bulk operation that is complete says of the `named` issues it was sent for. Those it counts as
+ * invalid or out of the person's sight it counts whether they were changed or not.
+ */
+const endOf = (task: Schema.Json, named: number) => {
+  const all = Math.max(named, countAt(task, "totalIssueCount"));
+  const done = new Set(textsAt(task, "processedAccessibleIssues")).size;
+  const failed = Object.keys(
+    Option.getOrElse(
+      entriesOf(valueAt(task, "failedAccessibleIssues")),
+      (): Schema.JsonObject => ({})
+    )
+  ).length;
+  const untold = Math.max(
+    all - done - failed,
+    countAt(task, "invalidOrInaccessibleIssueCount")
+  );
+  return failed + untold === 0
+    ? "It is complete."
+    : [
+        `It is complete, and says of ${done} of ${all} issues that they were changed.`,
+        ...(failed === 0
+          ? []
+          : [
+              `${failed} failed: task.failedAccessibleIssues has their ids and why.`,
+            ]),
+        ...(untold === 0
+          ? []
+          : [
+              `It does not say what became of ${untold}: read the issues again.`,
+            ]),
+      ].join(" ");
 };
 /** Where to look, by the task's id and how it stands. */
 const lookAt = (
   table: OperationTable,
   operation: Operation,
   id: string,
-  task: typeof Task.Type
+  {
+    named,
+    task,
+  }: { readonly named: number | undefined; readonly task: Schema.Json }
 ) => {
-  const { result, status } = task;
-  if (status !== COMPLETE) {
+  if (textAt(task, "status") !== COMPLETE) {
     return `${lookBy(table, operation)} with the taskId ${id} says how it ends. ${NOT_AGAIN}`;
   }
+  if (named !== undefined) {
+    return endOf(task, named);
+  }
+  const result = valueAt(task, "result");
   return result !== undefined && listsErrors(result)
     ? "It is complete, with errors: task.result lists them, and what was not changed."
-    : (leftIn(task) ?? "It is complete.");
+    : "It is complete.";
 };
 /** The answer by how the task stands, as `begunSchema` has it; a task that failed is a failure. */
 const asBegun = (
   table: OperationTable,
   operation: Operation,
   id: string | undefined,
-  task: Schema.Json
+  come: Parameters<typeof lookAt>[3]
 ) => {
-  const how = Option.getOrElse(readTask(task), (): typeof Task.Type => ({}));
-  const { status } = how;
-  const look = id === undefined ? LOOK : lookAt(table, operation, id, how);
+  const { task } = come;
+  const status = textAt(task, "status");
+  const look = id === undefined ? LOOK : lookAt(table, operation, id, come);
   return isFailed(status)
     ? Effect.fail(new TaskFailed({ look, status, task_id: id ?? null }))
     : Effect.succeed({
@@ -274,6 +308,11 @@ export const callBeginning = <F, R>(
 ) =>
   Effect.gen(function* begun() {
     const log = yield* EvlogLogger;
+    const named = namedBy(
+      table,
+      operation,
+      Option.getOrNull(readJson(request.body))
+    );
     const answered = yield* begin(request);
     const queued =
       "answer" in answered && beginsTask(table, operation) === "queued"
@@ -289,18 +328,15 @@ export const callBeginning = <F, R>(
       }
       // Done at once, which Atlassian does not document: a task only where it says how it stands.
       const done = Option.getOrNull(readJson(came.answer));
-      const { id, status } = Option.getOrElse(
-        readTask(done),
-        (): typeof Task.Type => ({})
-      );
-      return id !== undefined && id !== null && (status ?? "") !== ""
-        ? yield* asBegun(table, operation, id, done)
-        : yield* asBegun(table, operation, undefined, null);
+      const id = textAt(done, "id");
+      return id !== undefined && (textAt(done, "status") ?? "") !== ""
+        ? yield* asBegun(table, operation, id, { named, task: done })
+        : yield* asBegun(table, operation, undefined, { named, task: null });
     }
     const { task: id } = came;
     log.set({ [table.worker]: { task: id ?? "unknown" } });
     if (id === undefined) {
-      return yield* asBegun(table, operation, undefined, null);
+      return yield* asBegun(table, operation, undefined, { named, task: null });
     }
     const task = yield* at
       .send(requestOf(table, taskOf(table, operation), { taskId: id }, at.root))
@@ -313,5 +349,5 @@ export const callBeginning = <F, R>(
         Effect.option
       );
     const read = task.pipe(Option.flatMap(readJson), Option.getOrNull);
-    return yield* asBegun(table, operation, id, read);
+    return yield* asBegun(table, operation, id, { named, task: read });
   });

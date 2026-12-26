@@ -119,7 +119,7 @@ const chosen = bulkEdited(
   ["customfield_10023", "duedate"],
   {
     choices: ["Red"],
-    fields: ["Colour"],
+    fields: ["customfield_10023: Colour"],
     had: ["PROJ-1 customfield_10023: Green", "PROJ-1 duedate: none"],
   }
 );

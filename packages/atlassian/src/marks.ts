@@ -277,6 +277,8 @@ export interface Acts<S, F, R> {
   readonly note?: string;
   /** Fields left out on purpose, each with why; the contract's description says it. */
   readonly without?: Readonly<Record<string, string>>;
+  /** What to use for any other field it does not take, for the refusal that names one. */
+  readonly others?: string;
   /** Why a call is refused, unsent, for what it says; undefined when it is not. */
   readonly refusedFor?: (given: Given) => string | undefined;
 }

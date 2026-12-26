@@ -57,5 +57,9 @@ test("one that can also be done at once answers either, and every other answer s
   assert.equal(schemaOf("delete-project"), answer);
   const { properties = {}, required } = schemaOf("submit-bulk-edit");
   assert.deepEqual(required, always.required);
-  assert.match(JSON.stringify(properties), /BulkOperationProgress/u);
+  // The work has begun by then, so no form of the task may fail the answer.
+  assert.match(
+    JSON.stringify(properties),
+    /"task":\{"description":"[^"]*jira::api::get-bulk-operation-progress[^"]*"\}/u
+  );
 });

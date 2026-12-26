@@ -44,15 +44,18 @@ const onIssues = ({ counted, given, most, names }: Call) => {
 /** Every change of a call, in words; custom fields by name and id, since two can share a name. */
 const changesOf = (call: Call) => {
   const edits = editsOf(call.given) ?? [];
-  const customs = edits
-    .map(({ field }) => field)
-    .filter((field) => isCustom(field));
   const choices = edits.flatMap((edit) =>
     edit.kind === "choice" && edit.option !== undefined ? [edit.field] : []
   );
+  /** By its id, never by its place: the line then has each value on its own field. */
+  const nameOf = (field: string) =>
+    call
+      .names("fields")
+      .find((said) => said.startsWith(`${field}: `))
+      ?.slice(field.length + 2) ?? "";
   const fieldOf = (field: string) =>
     isCustom(field)
-      ? `${quoted(call.names("fields")[customs.indexOf(field)] ?? "", call.most)} (id ${field.replace("customfield_", "")})`
+      ? `${quoted(nameOf(field), call.most)} (id ${field.replace("customfield_", "")})`
       : "the due date";
   const said = (edit: Edit): string => {
     if (edit.kind === "labels") {
@@ -95,7 +98,8 @@ export const bulkEdit: JiraMarks = {
     }),
     before: beforeBulkEdit,
     mark: "sends",
-    note: "The same change on up to 100 issues, for a few kinds of field: labels added or taken off, the priority, the assignee, one option of a custom field, and a date, day first (05-01-2027 is 5 January). It cannot take the assignee off, nor replace or clear all labels. before says of each issue what it had, its id, by which the task speaks of it, and in already the labels that were there or missing before.",
+    others: "jira::api::edit-issue changes other fields, issue by issue",
+    note: "The same change on up to 100 issues, for a few kinds of field: labels added or taken off, the priority, the assignee, one option of a custom field, and a date, day first by Atlassian's text (05-01-2027 is 5 January). No real Jira has shown yet that it reads the date so: once the task is complete, read the dates of the issues again. It cannot take the assignee off, nor replace or clear all labels. before says of each issue what it had, its id, by which the task speaks of it, and in already the labels that were there or missing before.",
     refusedFor: wrongIn,
     why: "The watchers of all these issues are mailed.",
     without: {

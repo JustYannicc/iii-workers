@@ -22,6 +22,8 @@ export const projectsIn = (given: Given) => [
 
 const Custom = Schema.String.check(Schema.isPattern(/^customfield_\d+$/u));
 export const isCustom = Schema.is(Custom);
+/** Jira refuses a label with a space in it. */
+const Label = Schema.String.check(Schema.isPattern(/^\S+$/u));
 /** The option that stands for none. */
 export const NONE = -1;
 /** Who Jira gives an issue to when it chooses by itself. */
@@ -40,9 +42,9 @@ const Edited = Schema.Struct({
       Schema.Struct({
         bulkEditMultiSelectFieldOption: Schema.Literals(["ADD", "REMOVE"]),
         fieldId: Schema.Literal("labels"),
-        labels: Schema.Array(
-          Schema.Struct({ name: Schema.NonEmptyString })
-        ).check(Schema.isMinLength(1)),
+        labels: Schema.Array(Schema.Struct({ name: Label })).check(
+          Schema.isMinLength(1)
+        ),
       })
     )
   ),
@@ -167,6 +169,9 @@ export const editsOf = (given: Given): readonly Edit[] | undefined => {
 };
 export const fieldsIn = (given: Given) =>
   (editsOf(given) ?? []).map(({ field }) => field);
+/** Its custom fields, in the order of `fieldsIn`. */
+export const customsIn = (given: Given) =>
+  fieldsIn(given).filter((field) => isCustom(field));
 /** The choices a call gives, each by its id. */
 export const choicesIn = (given: Given) =>
   (editsOf(given) ?? []).flatMap((edit) =>
@@ -190,6 +195,19 @@ export const labelsIn = (given: Given, isAdded: boolean) =>
 const isEachOnce = (all: readonly string[]) => new Set(all).size === all.length;
 const isSame = (these: readonly string[], others: readonly string[]) =>
   JSON.stringify(these.toSorted()) === JSON.stringify(others.toSorted());
+/**
+ * Which of `names.<name>` does not begin with what it is of. The person reads each beside that, so it has
+ * to stand in its own place.
+ */
+const astrayIn = (given: Given, name: string, places: readonly string[]) => {
+  const said = textsAt(given, "names", name);
+  const astray = places.findIndex(
+    (place, at) => said[at]?.startsWith(`${place}: `) === false
+  );
+  return astray === -1
+    ? undefined
+    : `names.${name}[${astray}] has to begin with "${places[astray]}: "`;
+};
 /** Why a call is refused whatever its names are; undefined when it says all it changes. */
 export const wrongIn = (given: Given): string | undefined => {
   const issues = issuesIn(given);
@@ -203,7 +221,10 @@ export const wrongIn = (given: Given): string | undefined => {
   }
   const edits = editsOf(given);
   if (edits === undefined || edits.length === 0) {
-    return `${EDITED} takes only labels to ADD or REMOVE, a priority, an assignee, one option of a custom field (-1: none) and a date as dd-mm-yyyy ("": none); for others: jira::api::edit-issue`;
+    return `${EDITED} takes only labels without spaces to ADD or REMOVE, a priority, an assignee, one option of a custom field (-1: none) and a date as dd-mm-yyyy ("": none); for others: jira::api::edit-issue`;
+  }
+  if (edits.filter(({ kind }) => kind === "labels").length > 1) {
+    return "labels to add and labels to take off have to be two calls";
   }
   const fields = fieldsIn(given);
   if (
@@ -212,13 +233,8 @@ export const wrongIn = (given: Given): string | undefined => {
   ) {
     return `${FIELDS} has to name the fields of ${EDITED}, and each has to stand there once`;
   }
-  // The person reads it beside the issue it is said of, so each has to stand in its own place.
-  const had = textsAt(given, "names", "had");
-  const places = placesIn(given);
-  const astray = places.findIndex(
-    (place, at) => had[at]?.startsWith(`${place}: `) === false
+  return (
+    astrayIn(given, "had", placesIn(given)) ??
+    astrayIn(given, "fields", customsIn(given))
   );
-  return astray === -1
-    ? undefined
-    : `names.had[${astray}] has to begin with "${places[astray]}: "`;
 };
