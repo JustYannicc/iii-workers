@@ -152,31 +152,28 @@ const lateDiscovery = async (atSignal: boolean) => {
       const checking = Promise.withResolvers<() => void>();
       const attempted = Promise.withResolvers<number>();
       let pause = false;
-      let discoveryResumed = false;
       const proxy = createServer((req, res) => {
         req.resume();
         if (req.url === "/vault-ready") {
           res.end(JSON.stringify(config.slots));
-        } else if (req.url === "/accounting" && pause) {
-          checking.resolve(() => {
-            discoveryResumed = true;
-            res.end("[]");
-          });
-        } else if (req.url === "/inventory" && !discoveryResumed) {
+        } else if (req.url === "/inventory" && !pause) {
           res.end("[]");
           startup.resolve(undefined);
         } else if (req.url === "/inventory") {
-          const claim = { expected: vault.current(), value: envelope() };
-          // Keep the admitted discovery alive until the claim has answered.
-          Effect.runPromise(post(config, claim, "claim"))
-            .then((status) => {
-              attempted.resolve(status);
-              return res.end("[]");
-            })
-            .catch(() => {
-              attempted.reject(new Error("claim did not answer"));
-              res.destroy();
-            });
+          // The discovery's read is under way when the stop begins.
+          checking.resolve(() => {
+            const claim = { expected: vault.current(), value: envelope() };
+            // Keep the admitted discovery alive until the claim has answered.
+            Effect.runPromise(post(config, claim, "claim"))
+              .then((status) => {
+                attempted.resolve(status);
+                return res.end("[]");
+              })
+              .catch(() => {
+                attempted.reject(new Error("claim did not answer"));
+                res.destroy();
+              });
+          });
         } else {
           res.end("[]");
         }

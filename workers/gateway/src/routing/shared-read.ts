@@ -47,7 +47,7 @@ export const shareRead = <A, E, R>(
   keep?: Keep<A>
 ) => {
   let pending: Read<A, E> | undefined;
-  let kept: { readonly read: Read<A, E>; readonly answer: A } | undefined;
+  let last: { readonly read: Read<A, E>; readonly answer: A } | undefined;
   let completed: number | undefined;
   let started = 0;
   const joins = keep?.joins ?? true;
@@ -59,21 +59,36 @@ export const shareRead = <A, E, R>(
       BigInt(keep.keepMs) * 1_000_000n &&
     keep.holds?.(answer, clock.currentTimeMillisUnsafe()) !== false;
 
+  // Everybody left this read and it is still cleaning up. The next one starts
+  // when it is gone. Whoever waits for that can leave as well.
+  const left = Effect.suspend(() => {
+    const leaving = pending;
+    return leaving?.users === 0 && leaving.worker
+      ? Fiber.await(leaving.worker).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              if (pending === leaving) {
+                pending = undefined;
+              }
+            })
+          )
+        )
+      : Effect.void;
+  });
+
+  /** Nothing while the last read is still being left. */
   const subscribe = (current: boolean) =>
     Effect.gen(function* subscribeReader() {
       const clock = yield* Clock.Clock;
       const usable = () =>
-        !current && kept && young(kept.read, kept.answer, clock)
-          ? kept.read
+        !current && last && young(last.read, last.answer, clock)
+          ? last.read
           : undefined;
-      while (!usable() && pending?.users === 0 && pending.worker) {
-        const leaving = pending;
-        yield* Fiber.await(pending.worker);
-        if (pending === leaving) {
-          pending = undefined;
-        }
+      const kept = usable();
+      if (!kept && pending?.users === 0) {
+        return;
       }
-      const running = usable() ?? pending;
+      const running = kept ?? pending;
       if (running) {
         running.users += 1;
         return running;
@@ -96,12 +111,12 @@ export const shareRead = <A, E, R>(
               // this one's place in the fair rotation.
               if (pending === read) {
                 pending = undefined;
-                kept = undefined;
+                last = undefined;
                 if (Exit.isSuccess(exit)) {
                   read.ready = true;
                   completed = Date.now();
                   if (young(read, exit.value, clock)) {
-                    kept = { read, answer: exit.value };
+                    last = { read, answer: exit.value };
                   }
                 }
               }
@@ -115,12 +130,12 @@ export const shareRead = <A, E, R>(
       return read;
     });
   const unsubscribe = (read: Read<A, E>) =>
-    Effect.suspend(() => {
+    Effect.sync(() => {
       read.users -= 1;
-      if (read.users === 0 && pending === read && read.worker) {
-        return Fiber.interrupt(read.worker);
+      // Whoever leaves does not wait for its clean-up either.
+      if (read.users === 0 && pending === read) {
+        read.worker?.interruptUnsafe();
       }
-      return Effect.void;
     });
 
   const ask = (selected?: Selected, current = false): Effect.Effect<A, E, R> =>
@@ -131,6 +146,9 @@ export const shareRead = <A, E, R>(
       const next: Effect.Effect<A, E, R> = Effect.acquireUseRelease(
         subscribe(current),
         (read) => {
+          if (!read) {
+            return Effect.as(left, undefined);
+          }
           let accepted = false;
           selected?.(() => accepted || (read.ready && own(read)));
           return Effect.gen(function* takeAnswer() {
@@ -144,7 +162,7 @@ export const shareRead = <A, E, R>(
             return accepted ? exit : undefined;
           });
         },
-        unsubscribe
+        (read) => (read ? unsubscribe(read) : Effect.void)
       ).pipe(Effect.flatMap((exit) => exit ?? next));
       return next;
     });

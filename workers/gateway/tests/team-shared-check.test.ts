@@ -7,11 +7,14 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 
-import { Effect, Fiber } from "effect";
+import { Clock, Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
+import { startRuntime } from "iii-effect-adapters/pool-runtime";
 import { test } from "vitest";
 
 import type { TeamConfig } from "../src/team/config.ts";
+import { recover } from "../src/team/managed-recovery.ts";
 import { teamDoor } from "../src/team/transport.ts";
 import { listen } from "./relay-fixtures.ts";
 import { route } from "./team-dispatch-fixture.ts";
@@ -25,10 +28,21 @@ import {
   vaultFixture,
 } from "./team-vault-fixture.ts";
 
+interface Sidecar {
+  ready: boolean;
+  /** What a provider call answers instead of a reply. */
+  refusal?:
+    | {
+        readonly status: number;
+        readonly headers?: Readonly<Record<string, string>>;
+      }
+    | undefined;
+}
+
 const sidecar = (config: TeamConfig) =>
   Effect.gen(function* serveSidecar() {
     const seen = { checks: 0, inventories: 0, provider: 0 };
-    const state = { ready: true };
+    const state: Sidecar = { ready: true };
     const answer = async (path: string | undefined) => {
       if (path === "/slots") {
         return config.slots;
@@ -55,6 +69,12 @@ const sidecar = (config: TeamConfig) =>
           },
         ];
       }
+      if (path === "/sign-in/pending") {
+        return { pending: false };
+      }
+      if (state.refusal) {
+        return;
+      }
       if ((await Effect.runPromise(post(config))) !== 200) {
         return;
       }
@@ -63,8 +83,14 @@ const sidecar = (config: TeamConfig) =>
     };
     const reply = async (path: string | undefined, res: ServerResponse) => {
       const body = await answer(path);
+      const { status = 503, headers } =
+        (body ? undefined : state.refusal) ?? {};
       res
-        .writeHead(body ? 200 : 503, { "content-type": "application/json" })
+        .writeHead(body ? 200 : status, {
+          "content-type": "application/json",
+          "x-pool-empty": "pool-v1",
+          ...headers,
+        })
         .end(JSON.stringify(body ?? {}));
     };
     const server = createServer((req, res) => {
@@ -198,7 +224,9 @@ test("the chosen account's own record is checked before each provider call", asy
   );
 });
 
-test("a store that takes the pool's access away is refused at once by the account's own read", async () => {
+// The stand-in store keeps no mark of a record, so each read asks it. With a
+// mark, the pool learns this from the store's status, every 15 seconds at most.
+test("an account whose record the store no longer gives out is refused at once", async () => {
   await prove(
     Effect.gen(function* refuseStore() {
       const { seen, vault, ask } = yield* pool;
@@ -250,6 +278,111 @@ test("a change through the pool drops the kept answers before the next request",
         [seen.checks, seen.inventories],
         [checks + 1, inventories + 1]
       );
+    })
+  );
+});
+
+test("a disconnect through the pool drops the kept answer, whatever becomes of it", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* disconnect() {
+      const config = configFor(yield* directory);
+      const { seen } = yield* sidecar(config);
+      const { backend } = yield* vaultFixture;
+      const still = yield* TestClock.make();
+      yield* Effect.gen(function* runs() {
+        const ready =
+          yield* Deferred.make<Effect.Success<ReturnType<typeof recover>>>();
+        const runtime = yield* startRuntime({
+          ...config,
+          probe: () => Effect.succeed(true),
+          recover: (token) =>
+            recover(config, token).pipe(
+              Effect.flatMap((state) => Deferred.succeed(ready, state)),
+              Effect.asVoid
+            ),
+        });
+        yield* Effect.addFinalizer(() => runtime.fault);
+        const active = yield* (yield* Deferred.await(ready)).activate(runtime);
+        // No time passes for the kept answer.
+        const check = active.restored.pipe(
+          Effect.provideService(Clock.Clock, still)
+        );
+        assert.equal(yield* check, true);
+        assert.equal(yield* check, true);
+        assert.equal(seen.checks, 1);
+        yield* active
+          .disconnect("one", "admin", performance.now() + 2000)
+          .pipe(Effect.exit);
+        yield* check;
+        assert.equal(seen.checks, 2);
+      }).pipe(Effect.provide(backend));
+    }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(20_000))
+  );
+});
+
+test.each([
+  { name: "a provider's 429", status: 429, headers: { "retry-after": "1" } },
+  {
+    name: "a refusal on quota",
+    status: 503,
+    headers: { "x-pool-refusal": "quota", "retry-after": "1" },
+  },
+])(
+  "$name drops the inventory and keeps the check of the records",
+  async ({ status, headers }) => {
+    await prove(
+      Effect.gen(function* refused() {
+        const { seen, state, ask } = yield* pool;
+        const { checks, inventories } = seen;
+        state.refusal = { status, headers };
+        assert.equal(yield* ask, status);
+        // The second try looks for another account in a new inventory.
+        assert.deepEqual(
+          [seen.checks, seen.inventories],
+          [checks, inventories + 1]
+        );
+      })
+    );
+  }
+);
+
+test("a refusal nobody can explain drops both kept answers", async () => {
+  await prove(
+    Effect.gen(function* unexplained() {
+      const { seen, state, ask } = yield* pool;
+      const { checks, inventories } = seen;
+      state.refusal = { status: 503 };
+      assert.equal(yield* ask, 502);
+      state.refusal = undefined;
+      assert.equal(yield* ask, 200);
+      assert.deepEqual(
+        [seen.checks, seen.inventories],
+        [checks + 1, inventories + 1]
+      );
+    })
+  );
+});
+
+test("a line that drops after the turn leaves the request unsent and uncharged", async () => {
+  await prove(
+    Effect.gen(function* dropLine() {
+      const { seen, vault, revocation, ask } = yield* pool;
+      const sql = yield* SqlClient.SqlClient;
+      const charged = sql`SELECT body::jsonb->'settled' AS settled,
+        body::jsonb->'active' AS active FROM gateway_route_state`;
+      const before = yield* charged;
+      let verified = 0;
+      Object.defineProperty(revocation, "revoked", {
+        get: () => {
+          verified += 1;
+          // Access is asked twice at the door, then in the turn.
+          vault.route.up = verified < 3;
+          return false;
+        },
+      });
+      assert.equal(yield* ask, 503);
+      assert.equal(seen.provider, 1);
+      assert.deepEqual(yield* charged, before);
     })
   );
 });
