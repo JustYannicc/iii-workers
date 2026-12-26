@@ -1,18 +1,21 @@
 // The caller check: a caller is recognised by its connection, and refused when it is not.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Schema } from "effect";
+import { Duration, Effect, Exit, Fiber, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { createLogger } from "evlog";
 import { EvlogLogger } from "evlog/effect";
 import { test } from "vitest";
 
-import type { Recognition } from "../src/caller-directory.ts";
+import type { Caller, Recognition } from "../src/caller-directory.ts";
 import {
   appCaller,
   appOnlyGuard,
   callerIs,
   callerName,
+  CallerWait,
   knownCaller,
+  settledCaller,
 } from "../src/caller.ts";
 import { defineFunction } from "../src/contract.ts";
 import { CurrentInvocation } from "../src/service.ts";
@@ -201,4 +204,121 @@ test('serve\'s check for callers: "app" refuses the mcp-apps door as Denied', ()
     String(elsewhere.cause),
     /the caller shop, whose connection it does not know as that worker here/u
   );
+});
+
+/** An invocation whose engine says `answers` one after another, the last one from then on. */
+const answering = (...answers: readonly Caller[]) => {
+  let asked = 0;
+  const next = Effect.sync(() => {
+    const answer = answers[Math.min(asked, answers.length - 1)];
+    assert.ok(answer !== undefined);
+    asked += 1;
+    return answer;
+  });
+  const { caller, ...rest } = calledBy(answers[0]?.name);
+  return {
+    asked: () => asked,
+    invocation: {
+      ...rest,
+      caller,
+      recognised: next.pipe(Effect.map(({ recognition }) => recognition)),
+      unnamed: next,
+    } satisfies Invocation,
+  };
+};
+
+/** What `settledCaller` answers after `seconds`, or nothing yet, and what the event says. */
+const settledAfter = async (invocation: Invocation, seconds: number) => {
+  const logger = createLogger();
+  const found = await Effect.runPromise(
+    Effect.gen(function* settling() {
+      const waiting = yield* Effect.forkChild(settledCaller);
+      yield* TestClock.adjust(Duration.seconds(seconds));
+      return yield* Effect.sync(() => waiting.pollUnsafe()).pipe(
+        Effect.tap((exit) =>
+          exit === undefined ? Fiber.interrupt(waiting) : Effect.void
+        )
+      );
+    }).pipe(
+      Effect.provideService(CurrentInvocation, invocation),
+      Effect.provideService(EvlogLogger, logger),
+      Effect.provide(TestClock.layer())
+    )
+  );
+  return {
+    callers: logger.getContext().callers,
+    found: found !== undefined && Exit.isSuccess(found) ? found.value : found,
+  };
+};
+
+const silent: Caller = { name: "billing", recognition: "unanswered" };
+const nameless: Caller = { name: undefined, recognition: "unanswered" };
+const settled: Caller = { name: "billing", recognition: "recognised" };
+
+test("the engine is asked again who called until it says, and the event keeps the answer only", async () => {
+  const slow = answering(silent, silent, settled);
+  assert.deepEqual(await settledAfter(slow.invocation, 1), {
+    callers: undefined,
+    found: settled,
+  });
+  assert.equal(slow.asked(), 3);
+});
+
+test("a call without its caller's name waits for the engine to have one", async () => {
+  const early = answering(nameless, settled);
+  assert.deepEqual(await settledAfter(early.invocation, 1), {
+    callers: undefined,
+    found: settled,
+  });
+});
+
+test("an engine that never says is given up on: after eight seconds, or three for a call without a name", async () => {
+  const unsaid = { unrecognised: "unanswered" };
+  const waiting = await settledAfter(answering(silent).invocation, 7);
+  assert.equal(waiting.found, undefined);
+  assert.deepEqual(await settledAfter(answering(silent).invocation, 8), {
+    callers: unsaid,
+    found: silent,
+  });
+  const waitingForName = await settledAfter(answering(nameless).invocation, 2);
+  assert.equal(waitingForName.found, undefined);
+  assert.deepEqual(await settledAfter(answering(nameless).invocation, 3), {
+    callers: unsaid,
+    found: nameless,
+  });
+});
+
+test("an answer is not asked for again", () => {
+  for (const recognition of ["recognised", "elsewhere", "console"] as const) {
+    const { asked, invocation } = answering({ name: "billing", recognition });
+    assert.equal(
+      Effect.runSync(
+        settledCaller.pipe(
+          Effect.provideService(CurrentInvocation, invocation),
+          Effect.provideService(CallerWait, Duration.infinity)
+        )
+      ).recognition,
+      recognition
+    );
+    assert.equal(asked(), 1);
+  }
+});
+
+test("a caller known by its connection alone is a name like any other", () => {
+  const { invocation } = answering(
+    { name: undefined, recognition: "unidentified" },
+    settled
+  );
+  const early = { ...invocation, unnamed: Effect.succeed(settled) };
+  assert.equal(read(early).name, "billing");
+  assert.equal(allows(early), false);
+});
+
+test("a first question that gets no answer counts for the wait too", async () => {
+  const { invocation } = answering(nameless);
+  const mute = { ...invocation, unnamed: Effect.never };
+  const early = await settledAfter(mute, 2);
+  assert.equal(early.found, undefined);
+  const late = await settledAfter(mute, 3);
+  assert.deepEqual(late.found, nameless);
 });

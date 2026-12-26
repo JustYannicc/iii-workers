@@ -73,7 +73,7 @@ const browserTab = async (name) => {
     undefined,
     `${url}/?iii_worker_namespace=${Buffer.from(NAMESPACE).toString("base64url")}`
   );
-  // Until the engine has registered it, a tab's calls name nobody and are refused.
+  // Until the engine has registered it, a tab's calls name nobody, wait and then fail.
   await session.until(({ seen }) =>
     seen.some((frame) => frame.invocation_id === invocation_id)
   );
@@ -133,10 +133,16 @@ const allowed = new Set([
 ]);
 // Gateway lets in the tabs of this namespace. Whether a panel has figures yet is not asked here.
 const denied = (error) => /\bdenied\b/u.test(error?.message ?? "");
+/** The engine did not say who called, so the function never ran. It says so in the message alone. */
+const unnamed = (error) => /\bcaller_unanswered\b/u.test(error?.message ?? "");
 const inputs = { forecast: { teamSizes: [8] }, usage: { days: 7 } };
-/** A panel without figures yet fails by itself. The port's refusal and an absent panel do not count. */
+/**
+ * A panel without figures yet fails by itself. The port's refusal, an absent panel and a call that
+ * never reached the panel do not count.
+ */
 const fromPanel = (error) =>
-  !error || (error.code === "invocation_failed" && !denied(error));
+  !error ||
+  (error.code === "invocation_failed" && !denied(error) && !unnamed(error));
 /** Whether a tab gets its page's functions, asked for all at once. */
 const readsThePage = async (session) => {
   const ids = ["pool::mode", ...panels.map(({ name }) => `team::${name}`)];
@@ -268,7 +274,7 @@ const foreign = [
 ];
 const impostors = [];
 /** The port lets every session of this namespace call the page's functions. Gateway does not. */
-const refusedByGateway = async (session) => {
+const refusedByGateway = async (session, refusal = denied) => {
   const invocation_id = randomUUID();
   await session.until(({ seen }) => seen.length > 0);
   session.send({
@@ -280,7 +286,7 @@ const refusedByGateway = async (session) => {
   });
   return await session.until(({ seen }) =>
     seen.some(
-      (frame) => frame.invocation_id === invocation_id && denied(frame.error)
+      (frame) => frame.invocation_id === invocation_id && refusal(frame.error)
     )
   );
 };
@@ -320,11 +326,11 @@ for (const name of ["pools", "gateway", "secrets", pool.backend]) {
   );
   impostors.push(impostor);
 }
-// One that never announces itself.
+// One that never announces itself: Gateway waits for its name, then does not run the call.
 const silent = await raw(
   foreign.map((id) => ({ id: `${id}-proof`, type: "registerfunction" }))
 );
-report("page-closed-to-unnamed", await refusedByGateway(silent));
+report("page-closed-to-unnamed", await refusedByGateway(silent, unnamed));
 impostors.push(silent);
 process.stdout.write("CONSOLE holding ok\n");
 await line();

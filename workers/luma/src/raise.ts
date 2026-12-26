@@ -148,7 +148,7 @@ export const raiseChanges = (
         continue;
       }
       look.notRaised[dueName(key, id)] = failed.code;
-      const counted = neverLanded(failed) ? tries : tries + 1;
+      const counted = neverLanded(failed, onChange) ? tries : tries + 1;
       if (counted >= look.attempts) {
         yield* giveUp(id);
         continue;

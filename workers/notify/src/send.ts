@@ -4,7 +4,13 @@
 // the person, so it asks nobody first. With NOTIFY_BACKEND=ntfy every notice goes to the device
 // instead and is kept for iii's own page (outbox.ts), and no chat is needed.
 import { Effect } from "effect";
-import { call, EvlogLogger, implement, knownCaller } from "iii-effect";
+import {
+  call,
+  EvlogLogger,
+  implement,
+  knownCaller,
+  neverLanded,
+} from "iii-effect";
 import { notesSend } from "messages/contracts";
 
 import { NowhereToTell, notify } from "./contracts.ts";
@@ -50,6 +56,19 @@ export const notifyLive = implement(notify, (input) =>
     return yield* call(notesSend, { text: textOf(input) }).pipe(
       Effect.catchTag("NoOwnChat", (failure) =>
         Effect.fail(new NowhereToTell({ reason: failure.reason }))
+      ),
+      // Passed on as it is, it would say nothing of whether notify had sent something: said here,
+      // where it is known, so a caller that keeps its notices sends it again.
+      Effect.catchIf(
+        (failure) => neverLanded(failure, notesSend),
+        () =>
+          Effect.fail(
+            new NowhereToTell({
+              passing: true,
+              reason:
+                "messages could not take it now, so nothing was sent; try again",
+            })
+          )
       )
     );
   })

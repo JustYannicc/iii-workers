@@ -160,7 +160,10 @@ export const raiseNotSent = (row: Scheduled) =>
     reason: row.status === "changed" ? "changed" : "failed",
     send_at: row.send_at,
   }).pipe(
-    Effect.retry({ schedule: throughOutage, while: neverLanded }),
+    Effect.retry({
+      schedule: throughOutage,
+      while: (failed) => neverLanded(failed, onScheduledNotSent),
+    }),
     saidOnce("raising that a scheduled mail did not go out", { say: "kind" }),
     Effect.asVoid
   );

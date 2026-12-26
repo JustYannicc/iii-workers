@@ -7,7 +7,7 @@ import { constUndefined, constVoid } from "effect/Function";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
-import type { Recognition } from "./caller-directory.ts";
+import type { Caller, Recognition } from "./caller-directory.ts";
 import type { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 
 /** The invocation being handled, as the engine reported it. */
@@ -33,6 +33,11 @@ export interface Invocation {
    * connection. `callerName` and `callerIs` read it. Absent, the caller is not recognised.
    */
   readonly recognised?: Effect.Effect<Recognition> | undefined;
+  /**
+   * Who called, for a call the engine names no caller of: looked up by the connection the engine
+   * says it came from, never by anything in the payload. Absent, nobody did.
+   */
+  readonly unnamed?: Effect.Effect<Caller> | undefined;
   /** The observer whose activation this invocation is (a cron tick, a queue or HTTP delivery). */
   readonly observer?: string | undefined;
   /** The per-call metadata the caller attached beside the payload (any JSON), as sent. */

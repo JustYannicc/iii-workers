@@ -60,8 +60,9 @@ test("enqueue forwards a named queue action and its namespace to the SDK", async
 
 /** What a worker in `namespace` makes of a call from `outside`, and what it asked the engine. */
 const recognising = async (
-  outside: { readonly worker_id?: string; readonly worker_name: string },
-  namespace?: string
+  outside: { readonly worker_id?: string; readonly worker_name?: string },
+  namespace?: string,
+  payload: Record<string, string> = {}
 ) => {
   const asked: string[] = [];
   const connections = [
@@ -101,18 +102,24 @@ const recognising = async (
         { description: "Asks.", request_format: {}, response_format: {} }
       );
       yield* Effect.promise(
-        async () => await client.call({ function_id: "shop::ask", payload: {} })
+        async () => await client.call({ function_id: "shop::ask", payload })
       );
     }).pipe(Effect.scoped)
   );
   const [invocation] = seen;
   assert.ok(invocation?.recognised !== undefined);
+  assert.ok(invocation.unnamed !== undefined);
   assert.deepEqual(
     asked,
     [],
     "nothing is asked before a handler wants to know"
   );
-  return { asked, found: await Effect.runPromise(invocation.recognised) };
+  return {
+    asked,
+    found: await (outside.worker_name === undefined
+      ? Effect.runPromise(invocation.unnamed)
+      : Effect.runPromise(invocation.recognised)),
+  };
 };
 
 test("an invocation's caller is recognised by the connection the SDK reports", async () => {
@@ -142,4 +149,19 @@ test("a worker's call of its own function asks the engine nothing", async () => 
     await recognising({ worker_id: "c-own", worker_name: "shop" }),
     { asked: [], found: "recognised" }
   );
+});
+
+test("a call without its caller's name is looked up by the connection the engine says it came from, never by its payload", async () => {
+  const claimed = { _caller_worker_id: "c-1", worker_id: "c-1" };
+  assert.deepEqual(
+    await recognising({ worker_id: "c-9" }, undefined, claimed),
+    {
+      asked: ["list"],
+      found: { name: "billing", recognition: "elsewhere" },
+    }
+  );
+  assert.deepEqual(await recognising({}, undefined, claimed), {
+    asked: [],
+    found: { name: undefined, recognition: "unidentified" },
+  });
 });

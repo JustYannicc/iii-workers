@@ -8,7 +8,7 @@ import { constUndefined } from "effect/Function";
 import { EvlogLogger } from "evlog/effect";
 
 import { call } from "./call.ts";
-import { knownCaller } from "./caller.ts";
+import { sureCaller } from "./caller.ts";
 import { defineFunction, Facts } from "./contract.ts";
 import type { AnySpec, GuardFacts } from "./contract.ts";
 import { nameOf } from "./errors.ts";
@@ -17,6 +17,7 @@ import { visible } from "./guard-view.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import { entryId, getEntry } from "./settings-entry.ts";
 import { Denied, Held, RulesUnavailable } from "./wire.ts";
+import type { CallerUnanswered } from "./wire.ts";
 
 /** What the rules say about one call. */
 export const Answer = Schema.Literals(["continue", "deny", "hold"]).annotate({
@@ -259,9 +260,10 @@ const question = (spec: AnySpec, input: unknown, facts: GuardFacts) =>
       input
     ).pipe(Effect.orDie);
     const caller = invocation?.caller;
-    // A caller whose connection is not recognised goes to the rules without a name, and so does one
-    // the engine does not answer for: the rules have an answer for a call that names nobody.
-    const { name, recognition } = yield* knownCaller;
+    // A caller whose connection is not recognised goes to the rules without a name: they have an
+    // answer for a call that names nobody. One the engine does not answer for is not that, and
+    // their refusal would read as final, so the call fails as one to make again.
+    const { name, recognition } = yield* sureCaller(spec);
     const worker = recognition === "recognised" ? name : undefined;
     return {
       caller: {
@@ -317,7 +319,7 @@ const ask = (
   input: unknown
 ): Effect.Effect<
   GuardDecision,
-  Denied | Held | RulesUnavailable,
+  CallerUnanswered | Denied | Held | RulesUnavailable,
   IIIWorker | EvlogLogger
 > =>
   Effect.gen(function* askTheRules() {
@@ -401,7 +403,7 @@ export const admission = (
   input: unknown
 ) => Effect.Effect<
   GuardDecision | undefined,
-  Denied | Held | RulesUnavailable,
+  CallerUnanswered | Denied | Held | RulesUnavailable,
   IIIWorker | EvlogLogger
 >) => {
   if (policy === undefined) {

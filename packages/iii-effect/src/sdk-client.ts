@@ -126,6 +126,7 @@ const invocationOf = (
     recognised: itself
       ? Effect.succeed("recognised")
       : callers.recognise(caller?.worker_id, caller?.worker_name),
+    unnamed: callers.lookUp(caller?.worker_id),
     within: (f) => snapshot(f),
   };
 };

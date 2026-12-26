@@ -82,12 +82,24 @@ export type AskEngine = (
 /** What an answer of the engine's settles about a connection. */
 type Found = Exclude<Recognition, "unidentified" | "unanswered">;
 
+/** A caller: the name the engine has for it, and what its connection is to this worker. */
+export interface Caller {
+  readonly name: string | undefined;
+  readonly recognition: Recognition;
+}
+
 export interface CallerDirectory {
   /** What connection `id`, calling under `name`, is to this worker. */
   readonly recognise: (
     id: string | undefined,
     name: string | undefined
   ) => Effect.Effect<Recognition>;
+  /**
+   * Who connection `id` is, for a call that came without its caller's name, as one made right after
+   * connecting can. A connection the engine's list has no name for is `unanswered`: it may be any
+   * worker's, and has its name a moment later.
+   */
+  readonly lookUp: (id: string | undefined) => Effect.Effect<Caller>;
 }
 
 /**
@@ -141,6 +153,26 @@ export const callerDirectory = (
       })
     );
 
+  // How many times the list was asked for, so a call that waited its turn can tell whether the
+  // engine was asked since it came.
+  let lists = 0;
+  /** Remembers every worker on the engine's list; `false` when the answer is no list. */
+  const readList = Effect.suspend(() => {
+    lists += 1;
+    return ask(LIST, {});
+  }).pipe(
+    Effect.map((answer) => {
+      const listed = decodeList(answer);
+      if (Option.isNone(listed)) {
+        return false;
+      }
+      for (const row of listed.value.workers) {
+        Option.map(decodeRow(row), remember);
+      }
+      return true;
+    })
+  );
+
   // The list answers for every ordinary worker at once. It leaves out connections that gave no
   // process id, the console's pages among them; those are found by name and namespace.
   const look = Effect.fnUntraced(function* look(id: string, name: string) {
@@ -149,12 +181,8 @@ export const callerDirectory = (
     if (meanwhile !== undefined) {
       return meanwhile;
     }
-    const listed = decodeList(yield* ask(LIST, {}));
-    if (Option.isNone(listed)) {
+    if (!(yield* readList)) {
       return "unanswered";
-    }
-    for (const row of listed.value.workers) {
-      Option.map(decodeRow(row), remember);
     }
     const fromList = yield* recall(id, name);
     if (fromList !== undefined) {
@@ -191,9 +219,40 @@ export const callerDirectory = (
     return "elsewhere" as const;
   });
 
+  /** The remembered worker of connection `id`, whatever name it has. */
+  const named = (id: string): Caller | undefined => {
+    const kept = known.get(id);
+    return kept?.until === Number.POSITIVE_INFINITY
+      ? { name: kept.name, recognition: kept.found }
+      : undefined;
+  };
+  const NAMELESS: Caller = { name: undefined, recognition: "unanswered" };
   // One question at a time, so a burst of calls from a new connection asks once.
   const turn = Semaphore.makeUnsafe(1);
+  // A list asked for after this call came answers it too: calls without a name, which nothing but
+  // the list tells apart, never queue up one question each in front of the others.
+  const find = Effect.fnUntraced(function* find(id: string) {
+    const remembered = named(id);
+    if (remembered !== undefined) {
+      return remembered;
+    }
+    const before = lists;
+    yield* Effect.suspend(() =>
+      named(id) === undefined && lists === before
+        ? Effect.asVoid(readList)
+        : Effect.void
+    ).pipe(Semaphore.withPermits(turn, 1));
+    return named(id) ?? NAMELESS;
+  });
   return {
+    lookUp: (id) =>
+      id === undefined || id === ""
+        ? Effect.succeed({ name: undefined, recognition: "unidentified" })
+        : find(id).pipe(
+            Effect.timeoutOption(ANSWERED_WITHIN),
+            Effect.map(Option.getOrElse(() => NAMELESS)),
+            Effect.orElseSucceed(() => NAMELESS)
+          ),
     recognise: Effect.fnUntraced(function* recognise(id, name) {
       if (name === undefined || name === "") {
         return "unidentified" as const;

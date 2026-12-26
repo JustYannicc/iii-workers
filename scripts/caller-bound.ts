@@ -48,7 +48,12 @@ export const GUARDS: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 /** What iii-effect exports to tell who called. */
-const TELLS = new Set(["callerIs", "callerName", "knownCaller"]);
+const TELLS = new Set([
+  "callerIs",
+  "callerName",
+  "knownCaller",
+  "settledCaller",
+]);
 
 /** The connection id the engine writes into every object payload. */
 const STAMP = "_caller_worker_id";

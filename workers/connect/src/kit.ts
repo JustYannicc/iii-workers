@@ -10,7 +10,13 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Types from "effect/Types";
 import { EvlogLogger } from "evlog/effect";
-import { call, sayingChanges, sayOnChange } from "iii-effect/client";
+import {
+  call,
+  neverLanded,
+  sayingChanges,
+  sayOnChange,
+} from "iii-effect/client";
+import type { AnySpec, CallFailed } from "iii-effect/contract";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
 import { saysApiOff } from "./api-off.ts";
@@ -293,6 +299,12 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const PLAIN_GET_ONLY =
   "an exact account is for a plain GET: no other method, body, target, site or media";
 
+/** Why connect gave no answer, and whether the request may have gone out. */
+const unasked = (failure: CallFailed, asked: AnySpec) =>
+  say(
+    neverLanded(failure, asked) ? "kit.connect-not-asked" : "kit.connect-silent"
+  );
+
 /** Everything a service worker shares across its functions, made from its description. */
 export const defineService = (service: Service) => {
   // The account field and the failures, as a contracts file gets them without the kit.
@@ -336,8 +348,8 @@ export const defineService = (service: Service) => {
     }
     const response = yield* call(requestExact, asked).pipe(
       Effect.catchTags({
-        CallFailed: () =>
-          Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
+        CallFailed: (failure) =>
+          Effect.fail(unavailable(service.id, unasked(failure, requestExact))),
         // Which account, which host and why are not said: the caller asked for one exactly.
         ExactAccountRefused: () =>
           Effect.fail(unavailable(service.id, say("kit.exact-refused"))),
@@ -403,8 +415,13 @@ export const defineService = (service: Service) => {
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
         // sign-in is untouched.
         // The call failure's own message is the engine's text, so only the fact is said.
-        CallFailed: () =>
-          Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
+        CallFailed: (failure) =>
+          Effect.fail(
+            unavailable(
+              service.id,
+              unasked(failure, secret ? requestSecret : request)
+            )
+          ),
         // Only the worker that registered the service sends for it, or one whoever runs the engine
         // lists beside it (CONNECT_SENDERS): any other is a fault in it.
         NotOwner: Effect.die,

@@ -2,44 +2,121 @@
 // recognised by its connection, not only by its name: the engine is asked which worker, in which
 // namespace, that connection is (caller-directory.ts), once per connection. The console's pages
 // connect under a `browser:` name each, which says that a page called and not whose.
-import { Effect, Option } from "effect";
+import { Context, Duration, Effect, Option, Schedule } from "effect";
 import { EvlogLogger } from "evlog/effect";
 
 import { CONSOLE_PREFIX } from "./caller-directory.ts";
-import type { Recognition } from "./caller-directory.ts";
+import type { Caller, Recognition } from "./caller-directory.ts";
+import { isCallerBound } from "./contract.ts";
 import type { AnySpec } from "./contract.ts";
 import { CurrentInvocation } from "./service.ts";
-import { Denied } from "./wire.ts";
+import { CallerUnanswered, Denied } from "./wire.ts";
 
-/**
- * The caller's name as the engine gives it (`undefined` when it gives none), and what the engine
- * says of its connection. For a handler to which the caller is a side matter, or that says
- * `unanswered`, the engine not saying who called, in a way of its own. Any other handler reads
- * `callerName`.
- */
-export const knownCaller = Effect.gen(function* know() {
+const NOBODY: Caller = { name: undefined, recognition: "unidentified" };
+
+const asked = Effect.gen(function* askCaller() {
   const invocation = yield* CurrentInvocation;
   const name = invocation?.caller?.worker;
   if (name === undefined || name === "") {
-    return { name: undefined, recognition: "unidentified" as const };
+    return yield* invocation?.unnamed ?? Effect.succeed(NOBODY);
   }
   const recognition: Recognition =
     invocation?.recognised === undefined
       ? "unidentified"
       : yield* invocation.recognised;
-  if (recognition !== "recognised") {
-    const log = yield* Effect.serviceOption(EvlogLogger);
-    if (Option.isSome(log)) {
-      log.value.set({
-        callers:
-          recognition === "console"
-            ? { page: recognition }
-            : { unrecognised: recognition },
-      });
-    }
-  }
-  return { name, recognition };
+  return { name, recognition } satisfies Caller;
 });
+
+/** Says on the wide event why a caller is not recognised, or that it is a console's page. */
+const noted = Effect.fnUntraced(function* note({ name, recognition }: Caller) {
+  if (
+    recognition === "recognised" ||
+    (name === undefined && recognition === "unidentified")
+  ) {
+    return;
+  }
+  const log = yield* Effect.serviceOption(EvlogLogger);
+  if (Option.isSome(log)) {
+    log.value.set({
+      callers:
+        recognition === "console"
+          ? { page: recognition }
+          : { unrecognised: recognition },
+    });
+  }
+});
+
+/**
+ * The caller's name as the engine has it (`undefined` when it has none), and what the engine
+ * says of its connection. For a handler to which the caller is a side matter, or that says
+ * `unanswered`, the engine not saying who called, in a way of its own. Any other handler reads
+ * `callerName`.
+ */
+export const knownCaller = asked.pipe(Effect.tap(noted));
+
+/**
+ * How long a call waits for the engine to say who made it, however often it is asked: it is slowest
+ * right after a start, when every connection is new. Less than most callers wait for an answer, so
+ * they learn that nothing was done. None in the test layer, where the answer does not change.
+ */
+export const CallerWait = Context.Reference<Duration.Duration>(
+  "iii-effect/CallerWait",
+  { defaultValue: () => Duration.seconds(8) }
+);
+/**
+ * The most of it for a call that came without a name. A worker has its name a moment after it
+ * connects; a page of the console is on no list, and its next call comes with one.
+ */
+const NAMED_WITHIN = Duration.seconds(3);
+const ASKED_AGAIN_AFTER = Duration.millis(500);
+
+/**
+ * `knownCaller`, asked again while the engine does not say, for as long as `CallerWait`. An answer
+ * is remembered for the connection, so whatever asks after it gets the same at once.
+ */
+export const settledCaller = Effect.gen(function* settle() {
+  const given = (yield* CurrentInvocation)?.caller?.worker;
+  const name = given === "" ? undefined : given;
+  const wait = yield* CallerWait;
+  const most = name === undefined ? Duration.min(wait, NAMED_WITHIN) : wait;
+  if (Duration.isZero(most)) {
+    return yield* asked;
+  }
+  return yield* asked.pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced(ASKED_AGAIN_AFTER),
+      until: ({ recognition }) => recognition !== "unanswered",
+    }),
+    Effect.timeoutOption(most),
+    Effect.map(
+      Option.getOrElse((): Caller => ({ name, recognition: "unanswered" }))
+    )
+  );
+}).pipe(Effect.tap(noted));
+
+/** `settledCaller`, failing as `CallerUnanswered` when the engine still does not say. */
+export const sureCaller = (spec: AnySpec) =>
+  settledCaller.pipe(
+    Effect.filterOrFail(
+      ({ recognition }) => recognition !== "unanswered",
+      () =>
+        new CallerUnanswered({
+          message: `the engine did not say who called ${spec.id}, so nothing was done; try again`,
+        })
+    )
+  );
+
+/**
+ * `serve`'s wait for a contract whose function acts on its caller, or says why it does not
+ * (`callerBound`): the handler starts only once the engine has said who called. Without an answer
+ * the call fails as `CallerUnanswered`, and nothing was done.
+ */
+export const callerFirst = (
+  spec: AnySpec
+): Effect.Effect<void, CallerUnanswered> =>
+  isCallerBound(spec) || spec.callerBound !== undefined
+    ? sureCaller(spec).pipe(Effect.asVoid)
+    : Effect.void;
 
 /** `knownCaller`, failing the call while the engine does not say who called. */
 const saidCaller = knownCaller.pipe(
@@ -106,25 +183,28 @@ export const appOnlyGuard = (
   if (spec.callers !== "app") {
     return () => Effect.void;
   }
-  const refuse = Effect.gen(function* refuseCaller() {
-    const named = (yield* CurrentInvocation)?.caller?.worker;
-    const known = yield* callerName;
-    const unnamed = named === undefined || named === "";
+  const refuse = Effect.fnUntraced(function* refuseCaller({
+    name,
+    recognition,
+  }: Caller) {
     const log = yield* EvlogLogger;
-    log.set({ callers: { refused: unnamed ? "unnamed" : named } });
-    const who = unnamed
-      ? "no caller"
-      : `the caller ${named}${known === undefined ? ", whose connection it does not know as that worker here" : ""}`;
+    log.set({ callers: { refused: name ?? "unnamed" } });
+    const who =
+      name === undefined
+        ? "no caller"
+        : `the caller ${name}${recognition === "recognised" ? "" : ", whose connection it does not know as that worker here"}`;
     return yield* new Denied({
       message: `${spec.id} refused: only ${self} itself and its page in iii's console call it (callers: "app"), and the engine names ${who}`,
     });
   });
   return () =>
     Effect.gen(function* checkAppCaller() {
-      const { name, recognition } = yield* saidCaller;
+      const caller = yield* saidCaller;
       const allowed =
-        recognition === "console" ||
-        (recognition === "recognised" && appCaller(self)(name));
-      yield* allowed ? Effect.void : refuse;
+        caller.recognition === "console" ||
+        (caller.recognition === "recognised" &&
+          caller.name !== undefined &&
+          appCaller(self)(caller.name));
+      yield* allowed ? Effect.void : refuse(caller);
     });
 };

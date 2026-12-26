@@ -19,6 +19,7 @@ One function to tell the person something. It arrives as a message in a chat nam
 
 - It reaches only the person. To write to anyone else, use `messages::send`.
 - `NowhereToTell` means nothing was sent. Usually no chat named as the person's own holds only them (or none is named): say so; do not retry. Only when it says `passing: true` send the same notice once more.
+- A call that failed with the code `caller_unanswered` sent nothing either: the engine did not say who called. Send the same notice once more.
 - Keep it short: a title of a few words, a body of a sentence or two. Put whose account it is, and why, into `details`: in device mode they stay in iii. A personal chat gets them too, so its preview may show them.
 - Actions are links the person opens; nothing waits for their answer here.
 

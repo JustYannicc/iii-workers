@@ -12,6 +12,7 @@ import {
   eventText,
   guard,
   implement,
+  neverLanded,
   serve,
   testLayer,
 } from "iii-effect";
@@ -850,13 +851,13 @@ test("an event from a caller the engine does not name, or that is no backend, is
   await refusedFrom({ caller: "messages-alpha", recognised: "elsewhere" });
 });
 
-test("while the engine does not say who called, an event is handed back as not raised", async () => {
+test("while the engine does not say who called, an event is not raised, and its backend knows it", async () => {
   const { events, result } = await run(call(deliver, { event: handed }), {
     caller: "messages-alpha",
     recognised: "unanswered",
   });
-  assert.ok(result._tag === "Failure" && result.failure instanceof NotRaised);
-  assert.equal(result.failure.landed, "no");
+  assert.ok(result._tag === "Failure");
+  assert.ok(neverLanded(result.failure, deliver));
   assert.deepEqual(raisedEvents(events), []);
 });
 

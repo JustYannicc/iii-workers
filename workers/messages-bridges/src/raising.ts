@@ -7,7 +7,7 @@
 // the next write gives its claim back. A count runs high, never low. A write that loses its compare,
 // or fails, ends the run: what is left is the next look's, which reads the record again.
 import { Effect, Option, Schema, Struct } from "effect";
-import { call } from "iii-effect";
+import { call, neverLanded } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 import { stateGet, stateSwap } from "iii-effect/state";
 import { deliver } from "messages/backend";
@@ -19,8 +19,6 @@ import type { FollowedRecord, Raised, WaitingEvent } from "./record.ts";
 /** Where the record is kept: this worker's own state scope, one key. */
 export const SCOPE = "messages-bridges";
 export const KEY = "events";
-/** Codes with which the engine says a call never reached anyone. */
-const REFUSED_BY_ENGINE = new Set(["function_not_found", "FORBIDDEN"]);
 
 const encode = Schema.encodeSync(Followed);
 
@@ -100,7 +98,7 @@ const outcomeOf = (failed: NotRaised | Refused | CallFailed): Raised => {
   if (failed._tag === "Refused") {
     return "refused";
   }
-  return REFUSED_BY_ENGINE.has(failed.code) ? "refused" : "unknown";
+  return neverLanded(failed, deliver) ? "refused" : "unknown";
 };
 
 /** Hands the hub one event through the engine, so an answer means the engine took it. */

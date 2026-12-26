@@ -79,6 +79,8 @@ export const idOf = (route: Route, own: string) =>
 // A rule saying no is a refusal: sending it again does not help.
 const REFUSED = new Set(["denied", "held", "FORBIDDEN"]);
 const NEVER_RAN = new Set([
+  // The engine did not say who called: nothing ran, and a moment later it may.
+  "caller_unanswered",
   "function_not_found",
   "invalid_input",
   // The rules could not be read: nothing ran, and later it may.
@@ -86,7 +88,12 @@ const NEVER_RAN = new Set([
   ...REFUSED,
 ]);
 // For a read: no answer in time, or a stop on the way; asking again may help.
-const PASSING = new Set(["TIMEOUT", "interrupted", "invocation_stopped"]);
+const PASSING = new Set([
+  "TIMEOUT",
+  "caller_unanswered",
+  "interrupted",
+  "invocation_stopped",
+]);
 
 /** A backend's call that ended in the engine, as one of the contract's failures. */
 const failureOf = (

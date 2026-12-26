@@ -468,15 +468,18 @@ test("the rules get the name of a recognised caller, and no name of another", as
     }),
     { function: "shop::page" }
   );
-  // The rules have an answer for a call that names nobody, so the call does not fail here.
-  assert.deepEqual(
-    await askedAs({
-      function: "billing::run",
-      recognised: "unanswered",
-      worker: "billing",
-    }),
-    { function: "billing::run" }
+});
+
+test("while the engine does not say who called, the rules are not asked and the call can be made again", async () => {
+  const asked: Asked[] = [];
+  const { result } = await run(
+    call(send, { account: "a", text: "hi" }),
+    serve(sendLive, rulesAnswering(CONTINUE, asked)),
+    true,
+    { function: "billing::run", recognised: "unanswered", worker: "billing" }
   );
+  assert.equal(failure(result).code, "caller_unanswered");
+  assert.deepEqual(asked, []);
 });
 
 test("facts that throw fail the call as a bug, without quoting the error or the input", async () => {
