@@ -33,6 +33,7 @@ import { choose, itemsOf } from "./discovered-bounds.ts";
 import type { Item, Refusal } from "./discovered-bounds.ts";
 import {
   fromSaid,
+  isMaybeMade,
   requestRefused,
   signInRequired,
   unavailable as serviceUnavailable,
@@ -406,9 +407,12 @@ export const sendToTarget = Effect.fn("connect.sendToTarget")(
             "request",
             { refused: onRateLimit }
           ).pipe(
-            // send's own failure, in connect's words.
+            // send's own failure, in connect's words. A change that may have been made at one address
+            // is not sent to the next.
             Effect.catchTag("ServiceUnavailable", (failure) =>
-              Effect.succeed({ unavailable: fromSaid(failure) })
+              isMaybeMade(failure)
+                ? Effect.fail(failure)
+                : Effect.succeed({ unavailable: fromSaid(failure) })
             )
           );
           if ("unavailable" in sent) {

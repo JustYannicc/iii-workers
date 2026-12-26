@@ -314,6 +314,11 @@ export const startAwsStandIn = async (): Promise<AwsStandIn> => {
   };
 
   const server = createServer((request, response) => {
+    if (request.url === "/gone") {
+      // Taken, and never answered.
+      request.socket.destroy();
+      return;
+    }
     void handle(request, response);
   });
   server.listen(0, "127.0.0.1");

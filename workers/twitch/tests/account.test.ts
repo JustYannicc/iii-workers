@@ -2,7 +2,8 @@
 // that a sign-in without the scope is never sent to Twitch.
 import assert from "node:assert/strict";
 
-import { call } from "iii-effect";
+import { Effect } from "effect";
+import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -52,6 +53,25 @@ test("the person's blocks are listed as their own, and blocking and unblocking g
       ["DELETE", "/helix/users/blocks", { target_user_id: "66" }],
     ]
   );
+});
+
+test("a change connect did not answer may have been made, and a read says nothing of one", async () => {
+  const { run } = twitch(() => noContent, {
+    intercept: ({ functionId }, proceed) =>
+      functionId === "connect::request"
+        ? Effect.fail(
+            new CallFailed({ code: "TIMEOUT", functionId, message: "too late" })
+          )
+        : proceed,
+  });
+  const blocked = await run(call(setBlocked, { blocked: true, user_id: "66" }));
+  const listed = await run(call(listBlocks, {}));
+  assert.ok(blocked._tag === "Failure" && listed._tag === "Failure");
+  assert.match(
+    String(blocked.failure),
+    /connect did not answer\. Nobody can tell whether the change was made/u
+  );
+  assert.doesNotMatch(String(listed.failure), /change/u);
 });
 
 test("the chat colour is read for the person and set as a hex code; a colour that is neither Twitch's name nor a hex code is refused before it is sent", async () => {

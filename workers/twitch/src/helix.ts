@@ -1,7 +1,7 @@
 // One request to Helix through connect: sent in the account's turn (src/pace.ts), refused with its
 // status when it is not 2xx, and at Twitch's limit holding the account until it resets.
 import { request as connectRequest } from "connect/contracts";
-import { statusMeant } from "connect/service";
+import { statusMeant, unansweredMeant } from "connect/service";
 import { ServiceRefused, ServiceUnavailable } from "connect/service-contract";
 import { Clock, Effect } from "effect";
 import type { Schema, Types } from "effect";
@@ -76,10 +76,13 @@ export const send = (input: Helix) =>
     }).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix.
-        CallFailed: ({ message }) =>
+        CallFailed: (failure) =>
           Effect.fail(
             new ServiceUnavailable({
-              reason: `connect did not answer: ${message}`,
+              reason:
+                input.method === "GET"
+                  ? `connect did not answer: ${failure.message}`
+                  : unansweredMeant(failure, input.method),
               service: service.id,
             })
           ),

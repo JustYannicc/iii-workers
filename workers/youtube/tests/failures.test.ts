@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 
 import { SignInRequired } from "connect/contracts";
 import type { Sent } from "connect/testing";
-import { call } from "iii-effect";
+import { Effect } from "effect";
+import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 import { NotOffered, NotPossible, ServiceFailed } from "watching/backend";
 
@@ -87,6 +88,33 @@ test("a token without the write scope asks the person to sign in again, with con
   );
   assert.deepEqual(sent.at(-1)?.service, "youtube-manage");
   assert.equal(sent.at(-1)?.method, "POST");
+});
+
+/** How adding a video to a list ends when connect does not answer its requests of this method. */
+const silent = async (method: string) => {
+  const { run } = standIn(
+    ok(page([])),
+    {},
+    {
+      intercept: ({ functionId, payload }, proceed) =>
+        functionId === "connect::request" &&
+        JSON.stringify(payload).includes(`"method":"${method}"`)
+          ? Effect.fail(
+              new CallFailed({ code: "TIMEOUT", functionId, message: "late" })
+            )
+          : proceed,
+    }
+  );
+  return failure(
+    await run(call(watching.addToList, { item_id: "v1", list: "PL1" }))
+  );
+};
+test("a change connect did not answer may have been made, and a read says nothing of one", async () => {
+  assert.match(
+    String(await silent("POST")),
+    /connect did not answer\. Nobody can tell whether the change was made/u
+  );
+  assert.doesNotMatch(String(await silent("GET")), /change/u);
 });
 
 test("a token without the scope, said only as Google's ErrorInfo, asks the person to sign in again too", async () => {

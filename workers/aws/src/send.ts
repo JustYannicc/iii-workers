@@ -173,17 +173,19 @@ export const send = Effect.fn("aws.send")(function* send(
 ) {
   const log = yield* EvlogLogger;
   const { tool_call_minutes: minutes } = yield* settings.get;
+  // The protocol's other requests run nothing, so connect leaves no change open for them.
+  const asked = {
+    ...input,
+    ...(!mayRun && input.method === "POST" && { reads: true as const }),
+    service: "aws",
+  };
   const answer = yield* input.sign === undefined || !mayRun
     ? call(
         request,
-        { ...input, service: "aws" },
+        asked,
         input.sign === undefined ? {} : { timeout: `${minutes} minutes` }
       ).pipe(Effect.catchTags(fromConnect))
-    : call(
-        request,
-        { ...input, service: "aws" },
-        { timeout: `${minutes} minutes` }
-      ).pipe(
+    : call(request, asked, { timeout: `${minutes} minutes` }).pipe(
         Effect.catchTags({
           ...fromConnect,
           CallFailed: unanswered(minutes),
@@ -193,7 +195,7 @@ export const send = Effect.fn("aws.send")(function* send(
               unavailable(
                 said?.id === CALLER_UNKNOWN
                   ? reason
-                  : `${reason}. ${MAY_HAVE_RUN}`
+                  : `${reason.replace(/\.$/u, "")}. ${MAY_HAVE_RUN}`
               )
             ),
         })

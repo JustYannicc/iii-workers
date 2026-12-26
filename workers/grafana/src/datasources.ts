@@ -108,6 +108,7 @@ const send = Effect.fn("grafana.query.send")(function* send(
     body,
     method: "POST" as const,
     path: "/api/ds/query",
+    reads: true as const,
     service: grafana.id,
   };
   const response = yield* call(

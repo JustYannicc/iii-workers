@@ -5737,6 +5737,12 @@ export const request = defineFunction({
         "A path under the service's base_url, such as /api/v1/tasks; with params, a template of one, such as /api/v1/projects/{project}/tasks.",
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    reads: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "On a POST that only reads, such as a search. Any other request but a GET is taken for one that changes something: when its answer is missing and it may have gone out, the failure says that nobody can tell whether the change was made.",
+      })
+    ),
     redirects: Schema.optionalKey(
       Schema.Literals(["away", "none"]).annotate({
         description:

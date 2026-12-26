@@ -629,6 +629,38 @@ test("a signed request that goes through takes back what the portal said against
   assert.equal(after.first_no, undefined);
 });
 
+test("a signed change that was cut off may have been made, and a signed read says nothing of it", async () => {
+  const { aws, run } = await setUp();
+  const asked = {
+    method: "POST",
+    path: "/gone",
+    service: "aws",
+    sign: {
+      account_id: "123456789012",
+      origin: "mcp",
+      role: "ReadOnly",
+      wait_seconds: 5,
+    },
+  } as const;
+  const exit = await run(
+    Effect.gen(function* cutOff() {
+      yield* signIn(aws);
+      return [
+        yield* Effect.exit(requestLive.handler(asked)),
+        yield* Effect.exit(requestLive.handler({ ...asked, reads: true })),
+      ] as const;
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const [changed, read] = exit.value.map(failure);
+  assert.match(
+    String(changed),
+    /the connection broke off\. Nobody can tell whether the change was made/u
+  );
+  assert.equal(read?._tag, "ServiceUnavailable");
+  assert.doesNotMatch(String(read), /change/u);
+});
+
 test("a role the portal refuses is a 403 answer, and an undeclared header is refused before anything goes", async () => {
   const { aws, run, stand } = await setUp();
   const exit = await run(

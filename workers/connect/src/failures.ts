@@ -13,6 +13,7 @@ import {
   SignInFailed,
   StepAccountNotFound,
 } from "./contracts.ts";
+import { leftOpenAfter } from "./left-open.ts";
 import { OAuthRejected } from "./oauth-rejected.ts";
 import { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { RenewalRefusal } from "./renewal-answer.ts";
@@ -75,6 +76,20 @@ export const noClearAnswer = (service: string, reason: Said) =>
   kept(
     new ServiceUnavailable({ may_have_run: true, service, ...carried(reason) })
   );
+
+/** The failures of changes that may have been made all the same, by identity. */
+const open = new WeakSet<object>();
+/**
+ * The same for a request that asked for a change and may have arrived: it says that nobody can tell
+ * whether the change was made. `reason` has no full stop.
+ */
+export const maybeMade = (service: string, reason: Said) => {
+  const failure = unavailable(service, leftOpenAfter(reason));
+  open.add(failure);
+  return failure;
+};
+/** Whether a failure was built by `maybeMade`: that request is not to be sent again. */
+export const isMaybeMade = (failure: ServiceUnavailable) => open.has(failure);
 
 /**
  * Whether connect certainly never took this one request of the worker's own, so that it was not sent

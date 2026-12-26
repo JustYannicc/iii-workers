@@ -64,6 +64,10 @@ export const ask = Effect.fn("google-health.send")(function* ask(
     path: input.path,
     service: via.id,
   };
+  // Its one POST, the daily roll-ups, only reads.
+  if (input.method === "POST") {
+    sent.reads = true;
+  }
   if (input.account !== undefined) {
     sent.account = input.account;
   }

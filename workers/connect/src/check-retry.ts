@@ -1,5 +1,6 @@
 // A missed check tells us nothing about the account. Keep its clock separate from checked_at.
 import { Context, Predicate, Schema } from "effect";
+import { HttpClientError } from "effect/http";
 
 import type { AccountRecord } from "./accounts.ts";
 import { readByOwner } from "./contracts.ts";
@@ -177,10 +178,13 @@ const localCode = (error: Error) =>
     error.code === "ENETUNREACH" ||
     error.code === "EAI_AGAIN");
 
-// The HTTP client wraps fetch's error, which wraps the OS error. A timeout, a refused
-// connection or an unreadable response could be the provider. Keep its normal schedule.
-export const offline = (
-  failure: Error | { readonly _tag: string }
+/**
+ * Whether the OS error behind a failure is such a one: the HTTP client wraps fetch's error, which wraps
+ * it. Of a group, one per address tried, each has to be.
+ */
+const isBehind = (
+  failure: Error | { readonly _tag: string },
+  is: (error: Error) => boolean
 ): boolean => {
   let error: unknown = failure;
   for (let depth = 0; depth < 4; depth += 1) {
@@ -188,10 +192,10 @@ export const offline = (
     if (error instanceof AggregateError) {
       return (
         error.errors.length > 0 &&
-        error.errors.every((part) => part instanceof Error && localCode(part))
+        error.errors.every((part) => part instanceof Error && is(part))
       );
     }
-    if (error instanceof Error && localCode(error)) {
+    if (error instanceof Error && is(error)) {
       return true;
     }
     if (!Predicate.hasProperty(error, "cause")) {
@@ -201,3 +205,45 @@ export const offline = (
   }
   return false;
 };
+
+// A timeout, a refused connection or an unreadable response could be the provider. Keep its normal
+// schedule.
+export const offline = (failure: Error | { readonly _tag: string }): boolean =>
+  isBehind(failure, localCode);
+
+/** What Node was doing when it failed: looking up the address, or connecting to it. */
+const BEFORE_SENDING = new Set(["connect", "getaddrinfo"]);
+/** A connection that was never made, or not to who it should be: nothing is written before that. */
+const NEVER_CONNECTED = new Set([
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_GET_ISSUER_CERT",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+/** A request the HTTP client could not even make. */
+const NEVER_MADE = new Set(["EncodeError", "InvalidUrlError"]);
+
+const cameBeforeSending = (error: Error) =>
+  (Predicate.hasProperty(error, "syscall") &&
+    Predicate.isString(error.syscall) &&
+    BEFORE_SENDING.has(error.syscall)) ||
+  (Predicate.hasProperty(error, "code") &&
+    Predicate.isString(error.code) &&
+    NEVER_CONNECTED.has(error.code));
+
+/**
+ * Whether a request that failed surely never left: no address was found, or no connection came about.
+ * False says nothing: it may have left. A time that ran out is such a case, since nobody knows when.
+ */
+export const neverLeft = (
+  failure: Error | { readonly _tag: string }
+): boolean =>
+  (HttpClientError.isHttpClientError(failure) &&
+    NEVER_MADE.has(failure.reason._tag)) ||
+  isBehind(failure, cameBeforeSending);

@@ -116,7 +116,7 @@ export { givenForAnother, notGivenFor } from "./inputs.ts";
  * `secret: true` when it came through connect::request-secret, and `exact` with the account and
  * host it asked for when it came through connect::request-exact.
  */
-export type Sent = typeof request.input.Type & {
+export type Sent = Omit<typeof request.input.Type, "reads"> & {
   readonly exact?: ExactAccount;
   readonly secret?: true;
 };
@@ -164,7 +164,8 @@ const filledIn = (
 ):
   | { readonly ok: true; readonly sent: Sent }
   | { readonly ok: false; readonly said: Said } => {
-  const { params, ...rest } = input;
+  // `reads` is for connect's own words: nothing of it goes to the service.
+  const { params, reads: _reads, ...rest } = input;
   if (params === undefined) {
     return { ok: true, sent: rest };
   }
