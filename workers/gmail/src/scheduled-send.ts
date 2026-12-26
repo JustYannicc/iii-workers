@@ -68,6 +68,7 @@ export const Outcome = Schema.Struct({
   gmail_status: Schema.optionalKey(Schema.Int),
   may_have_gone_out: Schema.optionalKey(Schema.Boolean),
   by_tools: Schema.optionalKey(Schema.Boolean),
+  draft_unseen: Schema.optionalKey(Schema.Boolean),
   message_id: Schema.optionalKey(Schema.String),
   refused_by: Schema.optionalKey(RefusedBy),
   status: Schema.Literals(["sent", "gone", "changed", "failed"]),
@@ -155,6 +156,7 @@ const attempts = (
 ): Effect.Effect<Outcome, CallFailed, IIIWorker | ScheduleJournal> =>
   Effect.gen(function* send() {
     const { tries } = yield* Waits;
+    const route = yield* Route;
     const isTheirs = stillOwned(
       yield* rows.ownerOf(payload.id),
       payload.account
@@ -200,6 +202,8 @@ const attempts = (
         )
       );
       let failure;
+      // A look that failed did not see the draft, and a 404 at the send says that there is none.
+      let isUnseen = result._tag === "Failure";
       if (result._tag === "Failure") {
         ({ failure } = result);
       } else {
@@ -218,6 +222,7 @@ const attempts = (
           answer.result === "draft_gone"
             ? new DraftNotFound({ id: payload.draft_id })
             : answer.why;
+        isUnseen = "status" in failure && failure.status === 404;
       }
       if (failure._tag === "CallFailed") {
         // The state worker is away: nothing was sent, and the whole of this is tried again.
@@ -244,6 +249,7 @@ const attempts = (
       if (!passing(failure) || wait === undefined) {
         return {
           ...failedBy(failure),
+          ...(isUnseen && route === "tools" && { draft_unseen: true }),
           may_have_gone_out: false,
           status: "failed",
         };

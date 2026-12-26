@@ -26,6 +26,7 @@ import {
 import type { MemoryState } from "iii-effect";
 import { sweepFunction } from "iii-effect-workflow";
 import { withJournalScopes } from "iii-effect-workflow/testing";
+import { connectAccounts } from "removed-accounts/testing";
 import { onTestFinished, test } from "vitest";
 
 import { NotShownWhole } from "../src/asks.ts";
@@ -33,6 +34,7 @@ import { createScheduled, listScheduled } from "../src/contracts.ts";
 import type { Scheduled } from "../src/contracts.ts";
 import { scheduleJournal } from "../src/rows.ts";
 import { sendNow, Waits } from "../src/scheduled-send.ts";
+import { tellPerson } from "../src/scheduled-tell.ts";
 import { gmailTools as tools } from "../src/tools.ts";
 import { DRAFT, SENDABLE } from "./drafts-there.ts";
 import { once } from "./gate.ts";
@@ -59,6 +61,13 @@ const Listed = Schema.Struct({ keys: Schema.Array(Schema.String) });
 const keysOf = (state: MemoryState, scope: string) =>
   Schema.decodeUnknownSync(Listed)(state("state::list_keys", { scope })?.value)
     .keys;
+
+/** The tool's own 404 without the code by which it says that there is no such draft. */
+const OTHER_404 = googleRefusal(404, "OTHER");
+
+/** What is said last of a mail whose draft nobody saw: not that it is still there. */
+const LOOK_THERE =
+  /iii could not see whether the draft is still in Gmail: look there, and under Sent, before you send it\.$/u;
 
 /** Changes fields of what is stored there. */
 const change = (
@@ -253,7 +262,12 @@ test("a draft changed since is not sent", async () => {
 });
 
 test.each([
-  ["over a question of its own", { asks: () => true }, SENT, "QuestionOpen"],
+  [
+    "over a question of its own",
+    { asks: ({ tool }: { readonly tool: string }) => tool === "send_message" },
+    SENT,
+    "QuestionOpen",
+  ],
   ["by refusing", {}, toolReply.asks, "ToolRefused"],
 ] as const)(
   "a mail Google wants the person's own yes for, said %s, is not sent, and they are told so",
@@ -364,7 +378,8 @@ test.each(NOWHERE)(
       sends: 0,
       status: "failed",
     });
-    assert.match(why, /could not be reached.* in Gmail: send it there\.$/u);
+    assert.match(why, /Gmail could not be reached or had no time for it\./u);
+    assert.match(why, LOOK_THERE);
   }
 );
 
@@ -386,7 +401,26 @@ test.each(NOWHERE)(
   }
 );
 
-test.each(NOWHERE)(
+test("a 404 that does not say the draft is gone ends the send, and the person is told to look", async () => {
+  const atLook = await planned(() => SENT, { look: () => OTHER_404 });
+  const atSend = await planned(() => OTHER_404);
+  for (const [{ why = "", ...rest }, sends] of [
+    [atLook, 0],
+    [atSend, 1],
+  ] as const) {
+    assert.deepEqual(rest, {
+      failure: "ServiceRefused",
+      looks: 1,
+      maybe: false,
+      sends,
+      status: "failed",
+    });
+    assert.match(why, /Gmail refused it\./u);
+    assert.match(why, LOOK_THERE);
+  }
+});
+
+test.each([...NOWHERE, ["a 404 without its code", OTHER_404]] as const)(
   "%s after a lost answer does not say that the mail went out",
   async (_, reply) => {
     assert.deepEqual(
@@ -490,4 +524,43 @@ test("a changed draft is told of without offering to schedule it", async () => {
   assert.equal(status, "changed");
   assert.match(why, /its draft changed after you approved it\./u);
   assert.match(why, SEND_IT_THERE);
+});
+
+/** What the person is told of a mail that failed on the tools' way, its account having Gmail or not. */
+const toldOf = async (fields: Partial<Scheduled>, services = ["gmail"]) => {
+  const connected = connectAccounts("gmail", "google");
+  connected.add("work");
+  connected.change("work", { services });
+  const { run, told } = gmail(() => DRAFT, { connected });
+  const result = await run(
+    tellPerson({
+      account: "work",
+      by_tools: true,
+      draft_id: "r1",
+      draft_message_id: "m9",
+      id: "s1",
+      may_have_gone_out: false,
+      scheduled_at: "2026-12-26T08:00:00.000Z",
+      send_at: "2026-12-26T09:00:00.000Z",
+      status: "failed",
+      ...fields,
+    }).pipe(Effect.provideService(Route, "tools"))
+  );
+  assert.ok(result._tag === "Success", String(result));
+  return told[0]?.details ?? "";
+};
+
+test("a missing sign-in for agents is not blamed where Gmail is turned off", async () => {
+  const failure = "SignInRequired";
+  assert.match(
+    await toldOf({ failure }, ["google-drive"]),
+    /Gmail is turned off for that account\./u
+  );
+  assert.match(await toldOf({ failure }), /no sign-in for agents/u);
+});
+
+test("a limit is told of as a limit, not as somebody's no", async () => {
+  const why = await toldOf({ failure: "ToolRefused", refused_by: "limit" });
+  assert.match(why, /Google takes no more calls from iii for now\./u);
+  assert.doesNotMatch(why, /the answer was no/u);
 });
