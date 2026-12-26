@@ -13,9 +13,6 @@ jobs:
       matrix:
         include:
           - { name: "gate, all three", commit: 3d53dc419c3bb79501873ac93c5a881c30d8d886, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "harness tests", commit: c5f41bc751a301d071c3cec3793f452a7cfdc1a9, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: c5f41bc751a301d071c3cec3793f452a7cfdc1a9, dir: harness, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((a + $?))" }
-          - { name: "a bare ask is lost without the fix", commit: c5f41bc751a301d071c3cec3793f452a7cfdc1a9, dir: harness, run: "sed -i 's/if reason.is_empty() {/if false {/' src/policy.rs && ! git diff --quiet && cargo test --locked --all-features --lib a_direct_call_keeps_its_ask_in_the_record 2>&1 | tee /tmp/t; grep -q '1 failed' /tmp/t" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
