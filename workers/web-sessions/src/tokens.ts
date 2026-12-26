@@ -82,13 +82,21 @@ const fromPage =
   };
 
 /**
- * What is left of a session when a page's token fetch gives no token: what it was just before. The
+ * What is left of a session when a page's token fetch gives no token: what it was just before that
+ * fetch, and nothing older, since whatever the tab turned over until then is the customer's own. The
  * answer in between can have put a visitor's session in the tab, whose page still shows the customer.
  */
 export interface Undo {
   before?: Saved | undefined;
+  /** A fetch began, and no token is known to have come of it. */
   failed: boolean;
 }
+
+/** The failures a sign-in host is behind: it says itself that nobody is signed in there. */
+const fromHost = new WeakSet<NeedsPerson>();
+
+/** Whether a sign-in host said so: a check of the site that says otherwise does not outweigh it. */
+export const saidByHost = (failure: NeedsPerson) => fromHost.has(failure);
 
 type TokenAuth = Extract<
   NonNullable<NonNullable<Site["apis"]>[number]["auth"]>[number],
@@ -154,13 +162,18 @@ const fetchToken = <E, R>(
         : answer.endedAt === "nobody" || answer.endedAt === "consent";
     if (refused) {
       // A visitor has no session to lose: a token it may not have is simply not sent.
-      return visitor
-        ? undefined
-        : yield* needsPerson(
-            site,
-            account,
-            answer.endedAt === "consent" ? "consent" : "signed_out"
-          );
+      if (visitor) {
+        return;
+      }
+      const failure = needsPerson(
+        site,
+        account,
+        answer.endedAt === "consent" ? "consent" : "signed_out"
+      );
+      if (answer.endedAt !== undefined) {
+        fromHost.add(failure);
+      }
+      return yield* failure;
     }
     const value =
       from.from_header === undefined
@@ -254,17 +267,22 @@ export const tokensFromPage = <E, R>({
     url,
     (...asked) =>
       Effect.gen(function* fromTab() {
-        // A visitor has no session to lose.
-        undo.before ??= visitor ? undefined : yield* snapshot;
+        // The token before this one came: its answer stays, and so does what the tab does while
+        // the turn is waited for.
+        undo.failed = false;
         yield* take;
+        if (!visitor) {
+          undo.before = yield* snapshot;
+          undo.failed = true;
+        }
         return yield* fromPage(tab, site, saved, nowMs)(...asked);
       }),
     nowMs,
     visitor
   ).pipe(
-    Effect.tapError(() =>
+    Effect.tap(() =>
       Effect.sync(() => {
-        undo.failed = !visitor;
+        undo.failed = false;
       })
     )
   );

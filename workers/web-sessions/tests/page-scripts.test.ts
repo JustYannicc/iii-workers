@@ -703,7 +703,8 @@ const framed = (to: string | undefined) => {
 
 const tradeOn = (
   to: string | undefined,
-  address = `${signInHost}/authorize?state=s-1`
+  address = `${signInHost}/authorize?state=s-1`,
+  status = 200
 ) => {
   const at = framed(to);
   const signals: (AbortSignal | undefined)[] = [];
@@ -728,7 +729,8 @@ const tradeOn = (
       const answer = Response.json(
         url.includes("/ask")
           ? { sign_in: { url: address } }
-          : { accessToken: token }
+          : { accessToken: token },
+        { status }
       );
       // As a browser's answer: with the address it came from.
       Object.defineProperty(answer, "url", { value: url });
@@ -795,6 +797,27 @@ test("an address that is not on the sign-in host is never opened", async () => {
     status: 200,
   });
   assert.equal(at.frames.length, 0);
+});
+
+test("an address in an answer that is no success is never opened", async () => {
+  const at = tradeOn(landing, undefined, 403);
+  assert.partialDeepStrictEqual(await at.running, {
+    body: null,
+    ended_at: "address",
+    status: 403,
+  });
+  assert.equal(at.frames.length, 0);
+});
+
+test("the same page on another origin is no way back", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const at = tradeOn(`${other}${landing}?code=somebody-elses&state=s-1`);
+  await vi.advanceTimersByTimeAsync(10_100);
+  assert.partialDeepStrictEqual(await at.running, { ended_at: "code" });
+  assert.equal(at.urls.length, 1);
 });
 
 test("a sign-in host that never comes back ends the wait, and the frame goes", async () => {

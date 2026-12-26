@@ -11,7 +11,7 @@ import type { Account } from "./records.ts";
 import { apiSignIn } from "./rules.ts";
 import { Sessions } from "./store.ts";
 import type { Saved } from "./store.ts";
-import { forgetTokens } from "./tokens.ts";
+import { forgetTokens, saidByHost } from "./tokens.ts";
 
 /** Renewals under way, one per site, account and kind: callers that arrive meanwhile share it. */
 const inFlight = new Map<string, Deferred.Deferred<Saved, unknown>>();
@@ -141,7 +141,9 @@ export const withRenewal = <A, E, R>(
   const repeat = (checked: Saved) =>
     on(checked).pipe(
       Effect.mapError((failure) =>
-        isSignedOut(failure) && apiSignIn(site)?.signed_out !== undefined
+        isSignedOut(failure) &&
+        !saidByHost(failure) &&
+        apiSignIn(site)?.signed_out !== undefined
           ? new SiteUnavailable({
               site: site.id,
               reason:
