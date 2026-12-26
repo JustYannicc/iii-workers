@@ -112,7 +112,7 @@ const TABLES_OFF_THE_PAGE = new Map<string, string>([
   ],
   [
     "vault-keys",
-    "Said only by connect::vault-keys::find and use, which agents call and the page never does.",
+    "Said only by connect::vault-keys::find, use and copy-for, which agents call and the page never does.",
   ],
 ]);
 

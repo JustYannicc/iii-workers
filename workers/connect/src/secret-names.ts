@@ -13,6 +13,16 @@
 export const IMPORT_PREFIX = "IMPORT_";
 
 /**
+ * The beginning of a secret that is a copy of a key from the person's vault, made for one other
+ * worker (vault-copies.ts). No sign-in, client secret, declared copy or delivery is ever named so.
+ */
+export const COPY_PREFIX = "copy.";
+
+/** Whether a name is one of those, in whatever case a secret store may tell names apart. */
+export const isCopyName = (name: string) =>
+  name.toLowerCase().startsWith(COPY_PREFIX);
+
+/**
  * The name the page saved a service's key under, before connect kept keys itself: one name per
  * service id, since a service id holds only letters, digits and dashes and each dash becomes one
  * underscore.

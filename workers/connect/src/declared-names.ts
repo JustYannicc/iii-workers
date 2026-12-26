@@ -15,12 +15,14 @@
 //
 // Every name connect itself makes is reserved, read off the very functions that make them (its
 // sign-ins, a suite's client secret and the ones it keeps, keys the page saved or connect kept,
-// inputs, the bearers of MCP and engine clients, imports): a declared name overlapping any of them is refused.
+// inputs, the bearers of MCP and engine clients, imports, copies of vault keys): a declared name
+// overlapping any of them is refused.
 import { clientSecretName } from "./client-secrets.ts";
 import { aheadSecret, inputSecret } from "./input-names.ts";
 import { keptName } from "./kept-client-secrets.ts";
 import { bearerName } from "./mcp-clients.ts";
 import {
+  COPY_PREFIX,
   engineBearerName,
   formerSavedKeyName,
   IMPORT_PREFIX,
@@ -129,6 +131,8 @@ const MADE: readonly Made[] = [
   engineBearerName(MARK),
   // An import's refresh token is kept by whoever runs the engine under this beginning.
   `${IMPORT_PREFIX}${MARK}`,
+  // A copy of a key from the person's vault, named after its item.
+  `${COPY_PREFIX}${MARK}`,
 ].map(madeOf);
 
 /** Whether a literal is a name of this kind. */

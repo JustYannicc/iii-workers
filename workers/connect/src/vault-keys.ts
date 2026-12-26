@@ -18,11 +18,17 @@ import {
 import type { AccountRecord } from "./accounts.ts";
 import { identityBound } from "./api.ts";
 import { canConnect } from "./connection-status.ts";
-import { findVaultKeys, MOST_KEY_LENGTH, useVaultKey } from "./contracts.ts";
+import {
+  copyVaultKeyFor,
+  findVaultKeys,
+  MOST_KEY_LENGTH,
+  useVaultKey,
+  VaultKeysAlike,
+} from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { closedSuite } from "./declared-gate.ts";
 import { deliverAll } from "./deliver.ts";
-import { signInFailed } from "./failures.ts";
+import { fromSaid, signInFailed } from "./failures.ts";
 import { endOf, pasteNew } from "./keys.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
@@ -30,7 +36,8 @@ import { nameOf, say } from "./said.ts";
 import { ownerOf } from "./service-owners.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
-import { keyName, TokenStore } from "./token-store.ts";
+import { keyName, secretRef, TokenStore } from "./token-store.ts";
+import { copyNameOf, makeCopy, plainTitle } from "./vault-copies.ts";
 import { answersTo, connectsByKey, isFor } from "./vault-key-match.ts";
 import { changingLinks } from "./web-links.ts";
 
@@ -79,6 +86,17 @@ const keysInVault = call(listKeys, {}, { timeout: ASK_WITHIN }).pipe(
       : Effect.succeed(answer.keys)
   )
 );
+
+/** An item with its key, read now. */
+const opened = (id: string) =>
+  call(releaseKey, { id }, { timeout: ASK_WITHIN }).pipe(
+    Effect.mapError(unreachable),
+    Effect.flatMap((answer) =>
+      "error" in answer
+        ? refusedWith(answer.error.code)
+        : Effect.succeed(answer)
+    )
+  );
 
 const sameOwner = (one: Option.Option<string>, other: Option.Option<string>) =>
   Option.isSome(one) && Option.contains(other, one.value);
@@ -307,14 +325,7 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
     if (named.length > 1) {
       return yield* signInFailed("key", say("vault-keys.ambiguous"));
     }
-    const released = yield* call(
-      releaseKey,
-      { id: only.id },
-      { timeout: ASK_WITHIN }
-    ).pipe(Effect.mapError(unreachable));
-    if ("error" in released) {
-      return yield* refusedWith(released.error.code);
-    }
+    const released = yield* opened(only.id);
     // Judged on the item as it was when its key was read, not as it was listed.
     if (
       released.title.trim() !== wanted ||
@@ -369,4 +380,61 @@ export const useVaultKeyLive = implement(useVaultKey, (input) =>
     yield* endOf(service.id, connected);
     return { account: connected, service: service.id };
   }).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
+);
+
+/** The most a copy holds. */
+const MOST_COPY_BYTES = 48 * 1024;
+
+/** The host of a website as an item holds it: an address, or a bare host. */
+const hostOf = (website: string) => {
+  const address = website.includes("://") ? website : `https://${website}`;
+  return URL.canParse(address) ? new URL(address).host : "";
+};
+
+/** A person takes "NPM Publish" and "npm-publish" for one, and is shown only the copy's name. */
+const foldedTitle = (title: string) => plainTitle(title)?.toLowerCase();
+
+export const copyVaultKeyForLive = implement(
+  copyVaultKeyFor,
+  ({ name, worker }) =>
+    Effect.gen(function* copyFor() {
+      const wanted = name.trim();
+      const secret = yield* copyNameOf(worker, wanted);
+      const listed = yield* keysInVault;
+      const only = listed.find(({ title }) => title.trim() === wanted);
+      if (only === undefined) {
+        return yield* signInFailed("key", say("vault-keys.not-found"));
+      }
+      const alike = listed.filter(
+        ({ title }) => foldedTitle(title) === foldedTitle(wanted)
+      );
+      if (alike.length > 1) {
+        return yield* new VaultKeysAlike({
+          items: alike.map(({ title, websites }) => ({
+            name: title,
+            websites: websites.map(hostOf).filter((host) => host !== ""),
+          })),
+        });
+      }
+      const released = yield* opened(only.id);
+      if (released.title.trim() !== wanted) {
+        return yield* signInFailed("key", say("vault-keys.not-found"));
+      }
+      // Whole, with its line breaks: a key file is no key without its last one.
+      if (Buffer.byteLength(released.value) > MOST_COPY_BYTES) {
+        return yield* signInFailed("key", say("vault-keys.copy-too-big"));
+      }
+      const until = yield* makeCopy(
+        secret,
+        worker,
+        Redacted.make(released.value)
+      ).pipe(
+        Effect.catchTag("TokenStoreFailed", (failure) =>
+          Effect.fail(signInFailed("store", fromSaid(failure)))
+        )
+      );
+      const log = yield* EvlogLogger;
+      log.set({ connect: { vault_key_copied_for: worker } });
+      return { until, value_from: secretRef(secret) };
+    })
 );

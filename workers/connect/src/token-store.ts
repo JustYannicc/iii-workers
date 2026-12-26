@@ -34,12 +34,19 @@ import { secretsList } from "./callees.ts";
 import { storeChanged } from "./contracts.ts";
 import { fromSaid, tokenStoreFailed } from "./failures.ts";
 import { say, sayingOf } from "./said.ts";
+import { isCopyName } from "./secret-names.ts";
 import type { StoreOperation, TokenStoreFailed } from "./token-store-failed.ts";
 
 /** A stored name and who besides connect may read it. */
 export interface StoredReaders {
   readonly name: string;
   readonly readers: readonly string[];
+}
+
+/** What tells one stored secret from another of the same name, without its value. */
+export interface StoredMark {
+  readonly created_at: string;
+  readonly fingerprint: string;
 }
 
 export interface TokenStoreShape extends StoreOperations {
@@ -100,6 +107,18 @@ interface StoreOperations {
     name: string,
     readers: readonly string[]
   ) => Effect.Effect<boolean, TokenStoreFailed>;
+  /**
+   * Leaves `reader` as the one worker that may read the secret stored under `name`, connect not
+   * among them: false when nothing is stored under it.
+   */
+  readonly handOver: (
+    name: string,
+    reader: string
+  ) => Effect.Effect<boolean, TokenStoreFailed>;
+  /** Which secret is stored under `name`: another one made there since has another mark. */
+  readonly markOf: (
+    name: string
+  ) => Effect.Effect<Option.Option<StoredMark>, TokenStoreFailed>;
   /** The stored names that start with `prefix`, with who besides connect may read each. */
   readonly readersUnder: (
     prefix: string
@@ -186,14 +205,16 @@ export const accountOf = (
 
 /**
  * The stored name a `secret://NAME` reference to a key or client secret points at. Never a
- * sign-in: one service's key cannot be another account's stored grant.
+ * sign-in: one service's key cannot be another account's stored grant. Nor a copy of a vault's key,
+ * which is another worker's.
  */
 export const keyName = (reference: string | undefined): string | undefined => {
   const name = reference?.replace(/^secret:\/\//u, "");
   return name === undefined ||
     name === "" ||
     name === reference ||
-    name.startsWith(PREFIX)
+    name.startsWith(PREFIX) ||
+    isCopyName(name)
     ? undefined
     : name;
 };
@@ -228,6 +249,15 @@ const getSecret = defineFunction({
   input: Schema.Struct({ name: Schema.String }),
   output: Schema.NullOr(
     Schema.Struct({ consumers: Schema.Array(Schema.String) })
+  ),
+});
+/** The same function, for what it says of the secret itself. */
+const getMark = defineFunction({
+  description: "A secret's description: when it was made and its fingerprint.",
+  id: "secrets::get",
+  input: Schema.Struct({ name: Schema.String }),
+  output: Schema.NullOr(
+    Schema.Struct({ created_at: Schema.String, fingerprint: Schema.String })
   ),
 });
 const access = defineFunction({
@@ -271,6 +301,20 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
         scope
       );
       // Every name, not only sign-ins: an account that is a key points at a name of its own.
+      // iii's secrets worker refuses a name nothing is stored under: that is false here.
+      const readableBy = (name: string, consumers: readonly string[]) =>
+        presentManagerToken.pipe(
+          Effect.flatMap((token) =>
+            call(access, { consumers, name, store: "vault", ...token })
+          ),
+          Effect.as(true),
+          Effect.catchIf(
+            (failure) => failure.code === "SECRET_NOT_FOUND",
+            () => Effect.succeed(false)
+          ),
+          Effect.mapError(failed("set who may read a secret")),
+          provide
+        );
       yield* observe(
         { capture: ["input"], function_id: "secrets::on-changed" },
         storeChanged
@@ -345,23 +389,12 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("delete a sign-in")),
             provide
           ),
-        // iii's secrets worker refuses a name nothing is stored under: that is false here.
-        setReaders: (name, readers) =>
-          presentManagerToken.pipe(
-            Effect.flatMap((token) =>
-              call(access, {
-                consumers: [WORKER, ...readers],
-                name,
-                store: "vault",
-                ...token,
-              })
-            ),
-            Effect.as(true),
-            Effect.catchIf(
-              (failure) => failure.code === "SECRET_NOT_FOUND",
-              () => Effect.succeed(false)
-            ),
-            Effect.mapError(failed("set who may read a secret")),
+        setReaders: (name, readers) => readableBy(name, [WORKER, ...readers]),
+        handOver: (name, reader) => readableBy(name, [reader]),
+        markOf: (name) =>
+          call(getMark, { name }).pipe(
+            Effect.map(Option.fromNullishOr),
+            Effect.mapError(failed("read who may read a secret")),
             provide
           ),
         // A new secret takes the token even with no other reader: created without it, it is recorded

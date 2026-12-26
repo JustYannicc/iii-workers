@@ -53,6 +53,7 @@ const sentTo = async (status: Schema.Json) => {
       yield* store.write(NAME, second, Option.some(first));
       yield* store.write(NAME, first, Option.some(second), ["web-sessions"]);
       yield* store.setReaders(NAME, ["web-sessions"]);
+      yield* store.handOver(NAME, "web-sessions");
       yield* store.remove(NAME);
     }).pipe(
       Effect.provide(engineTokenStore.pipe(Layer.provideMerge(engine))),
@@ -96,6 +97,11 @@ const expected = (proof: { readonly manager_token?: string }) => [
       store: "vault",
       ...proof,
     },
+  ],
+  // Handed over: connect is not among the readers any more.
+  [
+    "secrets::access",
+    { consumers: ["web-sessions"], name: NAME, store: "vault", ...proof },
   ],
   ["secrets::delete", { name: NAME, ...proof }],
 ];
