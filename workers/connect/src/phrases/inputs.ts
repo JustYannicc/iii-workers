@@ -16,7 +16,7 @@ export const inputsPhrases = {
   "inputs.no-longer-alone":
     "the input is no longer connect's alone: the person gives it again on the Connections page, under the account",
   "inputs.not-as-read":
-    "this was not sent: an input that goes with one request went with another one, was given again or was deleted just before. Try again",
+    "an input that goes with one request went with another one, was given again or was deleted just before. Try again",
   "inputs.store-silent":
     "the secret store that keeps an input did not answer; try again shortly",
   "inputs.json-only":

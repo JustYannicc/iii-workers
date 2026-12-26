@@ -331,6 +331,30 @@ test("of two connects that send the same input at once, the one whose write come
   assert.deepEqual(after.inputs, []);
 });
 
+test("of two inputs another connect takes one just then, and the other stays with the request unsent", async () => {
+  const { elsewhere, made, run } = world();
+  const { after, exit } = await run(
+    Effect.gen(function* two() {
+      yield* give(FIRST, "pin");
+      return yield* leaves(
+        Effect.sync(() => {
+          elsewhere.onWrite = () => {
+            elsewhere.onWrite = undefined;
+            made.changeAccount("tasks", "main", (stored) => ({
+              ...stored,
+              inputs: ["tasks:code"],
+            }));
+          };
+        }),
+        ["code", "pin"]
+      );
+    })
+  );
+  assert.match(saidNo(exit), /went with another one/u);
+  assert.deepEqual(after.inputs, ["tasks:code"]);
+  assert.equal(made.secrets.get(KEPT), FIRST);
+});
+
 test("an account made again under the name just then keeps what it was given", async () => {
   const { elsewhere, made, run } = world();
   const { after, exit } = await run(
