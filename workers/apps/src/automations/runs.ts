@@ -18,7 +18,9 @@ import type { CallFailed } from "iii-effect/contract";
 
 import { changed } from "../contracts.ts";
 import { announce } from "./announce.ts";
+import { ChatCounts } from "./chat-counts.ts";
 import type { Automation, RunRow } from "./contracts.ts";
+import { startsChats } from "./definition.ts";
 import {
   approvalsPending,
   GO_ON,
@@ -227,15 +229,27 @@ export const messagesOf = (
     return found;
   });
 
+export const SWITCHED_OFF = "It was switched off.";
+const STOPPED = "It was stopped.";
+
+/** Whether a run ended before its end, by nobody's wish, and it starts chats: some may be missing. */
+const lacksChats = (run: Run, why: string | undefined): boolean =>
+  why !== undefined &&
+  why !== SWITCHED_OFF &&
+  why !== STOPPED &&
+  startsChats(run.steps);
+
 /** Writes how a run ended. */
 export const finish = (run: Run, why?: string) =>
   Effect.gen(function* finishRun() {
     const at = yield* Clock.currentTimeMillis;
+    if (lacksChats(run, why)) {
+      // Before its end is written: a stop between the two tells of it twice at worst, never not at all.
+      yield* (yield* ChatCounts).leaveOut(run.automation, at, run.id);
+    }
     yield* (yield* Store).end(run, at, why);
     yield* announce;
   });
-
-export const SWITCHED_OFF = "It was switched off.";
 
 /**
  * Stops a run. From the mark on it makes no call: whatever the harness still asks for, the answer is
@@ -368,7 +382,7 @@ export const lookAfter = (run: Run) =>
     if (found === null) {
       yield* finish(run, "Its conversation was deleted.");
     } else if (found.status === "cancelled") {
-      yield* finish(run, "It was stopped.");
+      yield* finish(run, STOPPED);
     } else if (found.status === "failed") {
       yield* tryAgain(run, found);
     } else if (found.status === "completed" && (found.open_asks ?? 0) === 0) {

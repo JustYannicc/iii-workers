@@ -12,7 +12,10 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const LeftOutSchema = Schema.Struct({
+  /** The items without a chat. */
   count: Schema.Int,
+  /** The runs that ended before their end, so nobody knows how many items they left. */
+  runs: Schema.Array(Schema.String),
   since: Schema.Finite,
 });
 export type LeftOut = typeof LeftOutSchema.Type;
@@ -20,13 +23,15 @@ export type LeftOut = typeof LeftOutSchema.Type;
 const StoredChats = Schema.Struct({
   /** The chats of the last day, each once however often it was tried. */
   at: Schema.Array(Schema.Struct({ at: Schema.Finite, id: Schema.String })),
-  /** The items without a chat that nobody was told of, and when the latest was. */
+  /** What nobody was told of, and when the latest was. */
   left: Schema.optionalKey(
     Schema.Struct({ ...LeftOutSchema.fields, last: Schema.Finite })
   ),
   saidAt: Schema.optionalKey(Schema.Finite),
-  /** What is being told: kept apart, so that one left out meanwhile is told next time. */
-  saying: Schema.optionalKey(LeftOutSchema),
+  /** What is being told, and when it was tried: kept apart from what is left out meanwhile. */
+  saying: Schema.optionalKey(
+    Schema.Struct({ ...LeftOutSchema.fields, triedAt: Schema.Finite })
+  ),
 });
 type Chats = typeof StoredChats.Type;
 const table: Table<Chats> = { codec: Schema.toCodecJson(StoredChats) };
@@ -34,9 +39,10 @@ const table: Table<Chats> = { codec: Schema.toCodecJson(StoredChats) };
 /** One chat of a run: `id` names it, the same however often it is tried. */
 export interface Starting {
   readonly automation: string;
+  /** How many the run started before this one. */
+  readonly before: number;
   readonly id: string;
   readonly most: { readonly day: number; readonly run: number };
-  readonly run: string;
 }
 
 /** What is kept from now on, and what is answered; nothing is written where it stays as it is. */
@@ -44,23 +50,40 @@ type Changed<A> = readonly [answer: A, next?: Chats];
 
 const begun = (
   was: Chats,
-  { id, most, run }: Starting,
+  { before, id, most }: Starting,
   now: number
 ): Changed<boolean> => {
-  const name = `${run}/${id}`;
-  if (was.at.some((one) => one.id === name)) {
+  if (was.at.some((one) => one.id === id)) {
     return [true];
   }
   const at = was.at.filter((one) => one.at > now - DAY);
-  const ofRun = at.filter((one) => one.id.startsWith(`${run}/`));
-  return at.length < most.day && ofRun.length < most.run
-    ? [true, { ...was, at: [...at, { at: now, id: name }] }]
+  return at.length < most.day && before < most.run
+    ? [true, { ...was, at: [...at, { at: now, id }] }]
     : [false];
+};
+
+/** One more item without a chat, or one more run that ended early: each run once. */
+const leaving = (was: Chats, now: number, run?: string): Chats => {
+  const { count = 0, runs = [], since = now } = was.left ?? {};
+  const isKnown =
+    run === undefined ||
+    runs.includes(run) ||
+    was.saying?.runs.includes(run) === true;
+  const left = {
+    count: run === undefined ? count + 1 : count,
+    last: now,
+    runs: isKnown ? runs : [...runs, run],
+    since,
+  };
+  return left.count === 0 && left.runs.length === 0 ? was : { ...was, left };
 };
 
 const due = (was: Chats, now: number): Changed<LeftOut | undefined> => {
   if (was.saying !== undefined) {
-    return [was.saying];
+    // One that did not go out is tried once an hour, not at every look.
+    return was.saying.triedAt > now - HOUR
+      ? [undefined]
+      : [was.saying, { ...was, saying: { ...was.saying, triedAt: now } }];
   }
   const { left, ...rest } = was;
   // Not while more may follow at once, and once an hour at most.
@@ -71,8 +94,8 @@ const due = (was: Chats, now: number): Changed<LeftOut | undefined> => {
   if (!isDue) {
     return [undefined];
   }
-  const saying = { count: left.count, since: left.since };
-  return [saying, { ...rest, saying }];
+  const { last: _last, ...told } = left;
+  return [told, { ...rest, saying: { ...told, triedAt: now } }];
 };
 
 /** Rounds of a change that keeps meeting somebody else's. */
@@ -85,8 +108,14 @@ export class ChatCounts extends Context.Service<
   {
     /** Counts a chat, and answers whether it may be started; one counted before may, again. */
     readonly begin: (starting: Starting, now: number) => Kept<boolean>;
-    /** Counts an item that got no chat. */
-    readonly leaveOut: (automation: string, now: number) => Kept<void>;
+    /** Counts an item that got no chat, or with `run` a run that ended early. */
+    readonly leaveOut: (
+      automation: string,
+      now: number,
+      run?: string
+    ) => Kept<void>;
+    /** What nobody was told of yet: items and early ends together. */
+    readonly untold: (automation: string) => Kept<number>;
     /** What the person is to be told now of those: the same until `said`. */
     readonly due: (
       automation: string,
@@ -140,18 +169,21 @@ export const chatCountsLayer: Layer.Layer<ChatCounts, never, IIIWorker> =
         begin: (starting, now) =>
           change(starting.automation, (was) => begun(was, starting, now)),
         due: (automation, now) => change(automation, (was) => due(was, now)),
-        leaveOut: (automation, now) =>
-          change(automation, (was) => {
-            const { count = 0, since = now } = was.left ?? {};
-            const left = { count: count + 1, last: now, since };
-            return [undefined, { ...was, left }];
-          }),
+        leaveOut: (automation, now, run) =>
+          change(automation, (was) => [undefined, leaving(was, now, run)]),
         said: (automation, now) =>
           change(automation, ({ saying, ...rest }) =>
             saying === undefined
               ? [undefined]
               : [undefined, { ...rest, saidAt: now }]
           ),
+        untold: (automation) =>
+          change(automation, ({ left, saying }) => [
+            [left, saying].reduce(
+              (sum, one) => sum + (one?.count ?? 0) + (one?.runs.length ?? 0),
+              0
+            ),
+          ]),
       });
     })
   );

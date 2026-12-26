@@ -112,7 +112,7 @@ const Remove = ({
 };
 
 export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
-  const { id, name, needsEvent, on, startedBy, stoppedBecause } = row;
+  const { id, leftOut, name, needsEvent, on, startedBy, stoppedBecause } = row;
   const whenOn =
     startedBy === "by hand"
       ? "On: starts when you or a chat run it"
@@ -134,6 +134,14 @@ export const SavedControls = ({ row }: { readonly row: SavedRow }) => {
             description={stoppedBecause}
             icon={<CircleAlert />}
             title="Paused"
+          />
+        )}
+        {leftOut === undefined ? null : (
+          <BlockMessage
+            className="py-4"
+            description="They got no chat of their own. The runs below say which, and why."
+            icon={<CircleAlert />}
+            title={`${leftOut} left out`}
           />
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">

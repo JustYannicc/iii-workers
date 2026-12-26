@@ -29,7 +29,7 @@ import {
 } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { cronOf } from "./cron.ts";
-import { everyStep } from "./definition.ts";
+import { everyStep, startsChats } from "./definition.ts";
 import type { Definition } from "./definition.ts";
 import {
   describeRunning,
@@ -175,10 +175,8 @@ const inspect = (definition: Definition) =>
         "It has a think step, and no model is set up on this engine: the person adds a model account first."
       );
     }
-    const chats = everyStep(definition.steps).filter((s) => s.kind === "chat");
-    if (chats.length > 0) {
-      const named = new Set(chats.flatMap(({ mayCall = [] }) => mayCall));
-      problems.push(...(yield* chatAgent([...named])).problems);
+    if (startsChats(definition.steps)) {
+      problems.push(...(yield* chatAgent).problems);
       if (!thinks && (yield* thinkingModel) === undefined) {
         problems.push(
           "It has a chat step, and no model is set up on this engine: the person adds a model account first."

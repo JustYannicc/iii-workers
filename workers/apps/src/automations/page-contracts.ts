@@ -77,6 +77,12 @@ export type Automation = typeof StoredAutomation.Type;
 const RowFields = {
   description: Schema.String,
   id: Schema.String,
+  leftOut: Schema.optionalKey(
+    Schema.Int.annotate({
+      description:
+        "How many items of it got no chat, or runs ended early, that the person was not told of yet.",
+    })
+  ),
   name: Schema.String,
   needsEvent: Schema.Boolean.annotate({
     description:

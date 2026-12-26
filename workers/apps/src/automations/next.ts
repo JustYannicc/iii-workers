@@ -15,7 +15,7 @@ import type {
   ThinkStep,
 } from "./definition.ts";
 import { apart } from "./links.ts";
-import { asText, fill, isList, isObject, judge } from "./values.ts";
+import { asText, fill, isList, isObject, judge, mayLack } from "./values.ts";
 import type { Known } from "./values.ts";
 
 /** One finished call of a run, by the id `next` gave it. */
@@ -122,9 +122,10 @@ const argumentsOf = (step: CallingStep): Schema.Json => {
   if (step.kind === "think") {
     return { answer: step.answer, prompt: step.prompt };
   }
-  // Its task and what it may call are the step's own, and stand beside this one, not in it.
+  // Its task is the step's own, and stands beside this one, not in it. A mail without a subject is no
+  // reason to end the run, and with it the chats of all that come after.
   return step.kind === "chat"
-    ? { about: step.about }
+    ? { about: mayLack(step.about) }
     : { options: step.options, question: step.question };
 };
 

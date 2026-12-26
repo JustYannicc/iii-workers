@@ -4,17 +4,24 @@ import assert from "node:assert/strict";
 
 import { Effect } from "effect";
 import type { Schema } from "effect";
-import { call } from "iii-effect";
-import { NowhereToTell } from "notify/contracts";
+import { call, CallFailed } from "iii-effect";
+import {
+  DeliveryExpired,
+  DeliveryPending,
+  DeliveryUnknown,
+  NowhereToTell,
+} from "notify/contracts";
 import { test } from "vitest";
 
 import {
   openingOf,
   tellLeftOut as tellCount,
 } from "../src/automations/agent-chat.ts";
+import { takesNoAddress } from "../src/automations/arguments.ts";
 import { ChatCounts } from "../src/automations/chat-counts.ts";
 import {
   getAutomation,
+  listAutomations,
   onAccess,
   runAutomation,
   saveAutomation,
@@ -22,7 +29,12 @@ import {
   switchAutomation,
 } from "../src/automations/contracts.ts";
 import type { ChatStep, Definition } from "../src/automations/definition.ts";
-import { describeSaving } from "../src/automations/describe-save.ts";
+import {
+  describeRunning,
+  describeSaving,
+  describeSwitching,
+  SHOWN,
+} from "../src/automations/describe-save.ts";
 import type { Message } from "../src/automations/message.ts";
 import { settings } from "../src/settings.ts";
 import { makeWorld, nextMessage, onWorld, SETTINGS } from "./engine.ts";
@@ -167,6 +179,8 @@ test("every day at 9 each mail that is wanted gets a chat of its own, and the ot
   assert.match(first?.message ?? "", /text: Text 1/u);
   assert.doesNotMatch(first?.message ?? "", /whatever the caller says/u);
   assert.deepEqual(first?.options.functions, { allow: [], deny: [] });
+  // No name iii's memory takes: it learns nothing from the chat, and hands it nothing.
+  assert.equal(first?.session.metadata.memory_bank, "(none)");
   assert.equal(first?.options.agent, "automation-reader");
   assert.equal(first?.session.metadata.agent_profile.id, "automation-reader");
   assert.equal(first?.harness, "iii");
@@ -199,16 +213,16 @@ test("more than one run may start are left out, and the person is told once how 
       yield* tellLeftOut(automation);
       assert.deepEqual(world.told, []);
       const counts = yield* ChatCounts;
-      const soon = Date.now() + 2 * 60_000;
-      assert.equal((yield* counts.due(id, soon))?.count, 3);
+      yield* counts.leaveOut(id, Date.now() - 5 * 60_000);
       yield* tellLeftOut(automation);
       yield* tellLeftOut(automation);
       assert.equal(world.told.length, 1);
       assert.match(
         world.told[0] ?? "",
-        /"Morning mail": 3 left out: 3 items got no chat.*in Apps, in the runs/u
+        /"Morning mail": 4 items left out: 4 items got no chat.*in Apps, in the runs/u
       );
       // One left out after that is told too, an hour later at the earliest.
+      const soon = Date.now() + 2 * 60_000;
       yield* counts.leaveOut(id, soon);
       assert.equal(yield* counts.due(id, soon + 10 * 60_000), undefined);
       assert.equal((yield* counts.due(id, soon + 62 * 60_000))?.count, 1);
@@ -217,7 +231,7 @@ test("more than one run may start are left out, and the person is told once how 
   assert.equal(world.chats.length, 4);
 });
 
-test("a word about what was left out that did not go out is tried again, with the same count", async () => {
+test("a word about what was left out that did not go out is tried again, but not at every look", async () => {
   const world = withModel();
   await onWorld(
     world,
@@ -228,15 +242,45 @@ test("a word about what was left out that did not go out is tried again, with th
       yield* counts.leaveOut(id, Date.now() - 5 * 60_000);
       world.untold.push(new NowhereToTell({ reason: "no chat" }));
       yield* Effect.flip(tellLeftOut(automation));
-      yield* counts.leaveOut(id, Date.now());
       yield* tellLeftOut(automation);
-      assert.match(world.told[0] ?? "", /1 left out: One item got no chat/u);
-      const [first, second] = world.notices;
-      assert.equal(first?.deliveryId, second?.deliveryId);
+      assert.equal(world.notices.length, 1);
+      // The page still has it, and an hour later it is said again, apart from what came meanwhile.
+      yield* counts.leaveOut(id, Date.now());
+      assert.equal(yield* counts.untold(id), 2);
       const later = Date.now() + 62 * 60_000;
       assert.equal((yield* counts.due(id, later))?.count, 1);
     })
   );
+});
+
+const toldAfter = async (failure: World["untold"][number]) => {
+  const world = withModel();
+  world.untold.push(failure);
+  return await onWorld(
+    world,
+    Effect.gen(function* unsure() {
+      const { id } = yield* call(saveAutomation, daily());
+      const { automation } = yield* call(getAutomation, { id });
+      const counts = yield* ChatCounts;
+      yield* counts.leaveOut(id, Date.now() - 5 * 60_000);
+      yield* tellLeftOut(automation);
+      return yield* counts.untold(id);
+    })
+  );
+};
+
+test("a word that may have gone out is not said a second time", async () => {
+  const unsure = [
+    new DeliveryExpired({}),
+    new DeliveryUnknown({}),
+    new DeliveryPending({}),
+    new CallFailed({
+      code: "TIMEOUT",
+      functionId: "notify::send",
+      message: "no answer",
+    }),
+  ];
+  assert.deepEqual(await Promise.all(unsure.map(toldAfter)), [0, 0, 0, 0]);
 });
 
 test("a chat that could not be started is counted as left out, and the run goes on", async () => {
@@ -303,16 +347,51 @@ const problemsWith = async (
 };
 
 test("save refuses a chat that nothing would hold to reading", async () => {
-  const reads = { ...TALK, mayCall: ["mail::list"] };
-  assert.equal(await problemsWith(reads, ["mail::list"]), "");
-  assert.match(
-    await problemsWith(TALK, null),
-    /automation-reader.*cannot be read/u
-  );
+  assert.equal(await problemsWith(TALK, ["mail::list"]), "");
+  assert.match(await problemsWith(TALK, null), /reader.*cannot be read/u);
   assert.match(await problemsWith(TALK, ["mail::*"]), /by its whole id/u);
   assert.match(await problemsWith(TALK, ["mail::delete"]), /more than read/u);
-  assert.match(await problemsWith(TALK, ["web::open"]), /open an address/u);
-  assert.match(await problemsWith(reads, []), /is not among the functions/u);
+  assert.match(await problemsWith(TALK, ["web::open"]), /take an address/u);
+  assert.match(await problemsWith(TALK, ["mail::soon"]), /not on this engine/u);
+});
+
+const closed = (properties: Record<string, Schema.Json>) => ({
+  additionalProperties: false,
+  properties,
+  type: "object",
+});
+
+test("a function takes no address only when its schema lists all it takes", () => {
+  const text = { type: "string" };
+  for (const fine of [
+    closed({}),
+    closed({ id: text, most: { type: ["integer", "null"] } }),
+    closed({ of: { items: { enum: ["a", "b"] }, type: "array" } }),
+    {
+      ...closed({ of: { $ref: "#/$defs/One" } }),
+      $defs: { One: closed({ id: text }) },
+    },
+  ]) {
+    assert.equal(takesNoAddress(fine), true, JSON.stringify(fine));
+  }
+  for (const open of [
+    undefined,
+    {},
+    { type: "object" },
+    { properties: { id: text }, type: "object" },
+    { ...closed({ id: text }), additionalProperties: true },
+    { ...closed({ id: text }), patternProperties: { "^u": text } },
+    { ...closed({ id: text }), required: ["url"] },
+    closed({ url: text }),
+    closed({ site: text }),
+    closed({ id: {} }),
+    closed({ id: { format: "uri", type: "string" } }),
+    closed({ list: { type: "array" } }),
+    closed({ of: { $ref: "https://example.com/schema" } }),
+    closed({ of: { anyOf: [text, closed({ webhook: text })] } }),
+  ]) {
+    assert.equal(takesNoAddress(open), false, JSON.stringify(open));
+  }
 });
 
 test("the task is the automation's own words, never a text from outside", async () => {
@@ -360,10 +439,96 @@ test("a chat that gets full access says once that somebody else's text is in it"
   );
 });
 
-test("the question before saving says that it starts chats, and what these may read with", () => {
-  assert.match(describeSaving(daily()), /Starts chats with an agent\./u);
+const LONG = "n".repeat(80);
+const longest = (): Definition => ({
+  ...daily(),
+  name: LONG,
+  trigger: {
+    event: `mail::${"e".repeat(80)}`,
+    kind: "event",
+  },
+});
+
+test("each question says that chats are started, and stays as short as the person is shown", () => {
   assert.match(
-    describeSaving(daily({ ...TALK, mayCall: ["mail::list"] })),
-    /Starts chats with an agent that may read with mail::list\./u
+    describeSaving(daily()),
+    /Starts chats with an agent that only reads\./u
+  );
+  const changes = Array.from({ length: 40 }, (_, n) => `step "s${n}" gone`);
+  const paused = {
+    ...longest(),
+    removed: true,
+    stoppedBecause: "It started too often.",
+  };
+  for (const line of [
+    describeSaving(longest()),
+    describeSaving({ ...longest(), id: LONG, on: false }, changes),
+    describeSaving({ ...longest(), id: LONG, on: false }, "unread"),
+    describeSwitching(LONG, "on", paused),
+    describeRunning(LONG, { url: "https://example.com/" }, paused),
+  ]) {
+    assert.match(line, /Starts chats/u);
+    assert.ok(line.length <= SHOWN, `${line.length}: ${line}`);
+  }
+});
+
+test("a run that ends early is told too, since nobody knows what it left out", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* breaking() {
+      const { id } = yield* call(saveAutomation, daily());
+      const { automation } = yield* call(getAutomation, { id });
+      // The second has nothing the condition can read, which ends the run.
+      const results = yield* through(world, id, [mailOf(1), {}, mailOf(3)]);
+      assert.deepEqual(
+        results.map(({ started }) => started),
+        [true]
+      );
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "failed");
+      const listed = yield* call(listAutomations, {});
+      assert.equal(listed.automations[0]?.leftOut, 1);
+      const counts = yield* ChatCounts;
+      yield* counts.leaveOut(id, Date.now() - 5 * 60_000, "earlier");
+      yield* tellLeftOut(automation);
+      assert.match(
+        world.told[0] ?? "",
+        /"Morning mail": 2 runs ended early: 2 runs ended early, and what came after/u
+      );
+      const after = yield* call(listAutomations, {});
+      assert.equal(after.automations[0]?.leftOut, undefined);
+    })
+  );
+});
+
+test("a mail without a subject gets its chat all the same", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* lacking() {
+      const about = {
+        subject: "About: {{mail.subject}}",
+        text: "{{mail.text}}",
+      };
+      const { id } = yield* call(saveAutomation, daily({ ...TALK, about }));
+      yield* through(world, id, [{ invoice: true, text: "Text 1" }, mailOf(2)]);
+    })
+  );
+  assert.equal(world.chats.length, 2);
+  assert.match(world.chats[0]?.message ?? "", /subject: About:\ntext: Text 1/u);
+});
+
+test("a run that somebody switched off lacks nothing", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* ending() {
+      const { id } = yield* call(saveAutomation, daily());
+      yield* call(runAutomation, { id });
+      yield* call(switchAutomation, { id, to: "off" });
+      const listed = yield* call(listAutomations, {});
+      assert.equal(listed.automations[0]?.leftOut, undefined);
+    })
   );
 });
