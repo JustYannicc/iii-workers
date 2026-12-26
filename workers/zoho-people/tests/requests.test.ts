@@ -64,6 +64,25 @@ test("work-from-home requests are read in the format the answer names", async ()
   ]);
 });
 
+test.each([301, 302, 303, 307, 308])(
+  "a read answered with a %i is a refusal, and nothing is read elsewhere",
+  async (status) => {
+    const { run, sent } = standIn({
+      ...zoho({ result: { requests: [] }, status: 0 }, status),
+      headers: { location: "https://files.example.com/made-up" },
+    });
+    const result = await run(
+      call(listRemoteWork, { from: "2026-03-01", to: "2026-03-31" })
+    );
+    assert.ok(result._tag === "Failure");
+    assert.equal(refusedWith(result.failure)?.status, status);
+    assert.deepEqual(
+      sent.map(({ redirects }) => redirects),
+      ["none"]
+    );
+  }
+);
+
 test("a work-from-home refusal Zoho writes at the top of its answer is ServiceRefused", async () => {
   const { run } = standIn(
     zoho({
