@@ -13,7 +13,6 @@ version: 1
 
 rules:
   - "!watching::on-config-change"
-  - "!watching::on-watch"
   # Deletes a whole archive for good: a person undoes an import with archives/bring.ts, no agent.
   - "!watching::archives::remove"
   - watching::services::list

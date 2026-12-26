@@ -14,8 +14,7 @@ rules:
   - "!vercel::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!vercel::on-account-removed"
-  # The event: observed, never called. Its poll asks Vercel on the worker's own clock.
-  - "!vercel::on-deployment-changed"
+  # The event's poll asks Vercel on the worker's own clock.
   - "!vercel::on-deployment-changed::poll"
   - vercel::user::get
   - vercel::teams::list

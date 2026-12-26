@@ -20,9 +20,6 @@ version: 1
 
 rules:
   - "!migros::on-config-change"
-  - "!migros::on-order-changed"
-  - "!migros::on-slot-opened"
-  - "!migros::on-cart-unavailable"
   - migros::product::search
   - migros::product::view
   - migros::offer::list

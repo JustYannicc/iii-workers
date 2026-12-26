@@ -15,9 +15,6 @@ version: 1
 
 rules:
   - "!sbb::on-config-change"
-  - "!sbb::on-ticket-bought"
-  - "!sbb::on-travelcard-expiring"
-  - "!sbb::on-journey-disrupted"
   - sbb::tickets::present
   - sbb::tickets::buy::describe
   - sbb::parking::buy::describe

@@ -10,9 +10,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!github-runner::on-config-change"
-  # The events: observed, never called; only github-runner raises them.
-  - "!github-runner::on-job-finished"
-  - "!github-runner::on-status-changed"
   # Names of repositories, their last job and its result.
   - github-runner::status
   # Hands iii's console the worker's page; it holds nothing private.

@@ -12,8 +12,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!chat-history::on-config-change"
-  # The event an import raises; observe it, never call it.
-  - "!chat-history::on-conversations-changed"
   # The seam sources write through, and the worker's own background embedder.
   - "!chat-history::ingest::begin"
   - "!chat-history::ingest::add"

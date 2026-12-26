@@ -207,7 +207,7 @@ What a subscriber may rely on:
 
 ## Permissions
 
-The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). The writes marked **asks** refuse without the person's approval of exactly that call. The others do not ask by themselves, so whether an agent's call of one waits is the deployment's gate to say ([`iii-permissions.yaml`](iii-permissions.yaml)). Agents are denied the event with its poll, the settings hook, and `trello::on-account-removed`, which deletes what is kept about a removed account.
+The reads change nothing, so agents may call them without approval, and they say so to MCP hosts (`readOnly`). The writes marked **asks** refuse without the person's approval of exactly that call. The others do not ask by themselves, so whether an agent's call of one waits is the deployment's gate to say ([`iii-permissions.yaml`](iii-permissions.yaml)). Agents are denied the event's poll, the settings hook, and `trello::on-account-removed`, which deletes what is kept about a removed account.
 
 ## Files
 

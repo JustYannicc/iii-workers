@@ -134,7 +134,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 ## Permissions
 
-Agents may search, follow, read and unfollow. A copy of an episode (`podcasts::episodes::copy`) waits for the person's yes where the gate asks about what no rule allows; a player calls it directly. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions, the events and their poll are denied.
+Agents may search, follow, read and unfollow. A copy of an episode (`podcasts::episodes::copy`) waits for the person's yes where the gate asks about what no rule allows; a player calls it directly. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions and the events' poll are denied. The events are private: only the worker raises them, and a chat may observe them.
 
 ## Observability
 

@@ -72,7 +72,7 @@ Each is raised once per render's start and end (dedupe on `job` and `render`), a
 
 ## Permissions
 
-`narration::batch` writes into the person's own bucket and reaches nobody else; a paid voice is the deployment's cost through the router, as model tokens are, so it is allowed without approval. A deployment that wants a person to see each paid batch first puts it in approval-gate's `always_ask`. `narration::on-config-change` and the event are denied to agents.
+`narration::batch` writes into the person's own bucket and reaches nobody else; a paid voice is the deployment's cost through the router, as model tokens are, so it is allowed without approval. A deployment that wants a person to see each paid batch first puts it in approval-gate's `always_ask`. `narration::on-config-change` is denied to agents. The event is private: only the worker raises it, and a chat may observe it.
 
 ## Observability
 

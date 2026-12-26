@@ -11,8 +11,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!greeter::on-config-change"
-  # The event: observed, never called; only greeter raises it.
-  - "!greeter::on-greeted"
   - greeter::greet
   - greeter::welcome
   # The greeting's view calls it; through mcp-apps that is an agent's call, so it is allowed.

@@ -489,7 +489,7 @@ A generated function's input is checked against Atlassian's documented parameter
 
 ## Permissions
 
-`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event with its poll, the watch's look, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 165 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 165 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
+`iii-permissions.yaml` denies agents the worker's own `on-config-change` hook, the event's poll, the watch's look, `jira::on-account-removed`, which deletes what is kept about a removed account, and the 165 functions that decide who may do what, then lists the 19 writes that run and every read: the hand-written ones, the reads among the route functions, and the 352 generated reads. A write it does not list asks the person or refuses. `scripts/permissions.ts` writes the file from the served functions (`pnpm --filter jira permissions`), and `scripts/deny.ts` writes the same 165 into agent-guard's default deny list (`pnpm --filter jira deny`); a test fails when either is behind.
 
 On an engine whose approval gate gives no receipt of the person's answer, every function that asks refuses.
 

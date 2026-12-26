@@ -17,14 +17,10 @@ rules:
   - "!simplelogin::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!simplelogin::on-account-removed"
-  # The events: observed, never called. Their polls ask SimpleLogin on the worker's own clock.
-  - "!simplelogin::on-alias-activity"
+  # The events' polls ask SimpleLogin on the worker's own clock.
   - "!simplelogin::on-alias-activity::poll"
-  - "!simplelogin::on-alias-created"
   - "!simplelogin::on-alias-created::poll"
-  - "!simplelogin::on-contact-created"
   - "!simplelogin::on-contact-created::poll"
-  - "!simplelogin::on-notification"
   - "!simplelogin::on-notification::poll"
   - simplelogin::account::get
   - simplelogin::aliases::list

@@ -123,7 +123,7 @@ transport.opendata.ch asks callers to credit "Timetable data: opentransportdata.
 
 ## Permissions
 
-Every function only reads public data, so agents may call all of them without approval (`iii-permissions.yaml`). Denied: `swiss-open-data::on-config-change` (only the configuration worker runs it) and the two events (only the worker raises them). The watch job (the worker's name, then ::watch) is registered by `iii-effect-adapters`' schedule rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) worker on the engine: add the line swiss-open-data::watch (as it is, without quotes) to the `deny` setting of its entry `agent-guard`, keeping the defaults already there. Only the engine's cron needs to call it.
+Every function only reads public data, so agents may call all of them without approval (`iii-permissions.yaml`). Denied: `swiss-open-data::on-config-change` (only the configuration worker runs it). The two events are private: only the worker raises them, and a chat may observe them. The watch job (the worker's name, then ::watch) is registered by `iii-effect-adapters`' schedule rather than by a contract here, so `iii-permissions.yaml` cannot name it. Deny it with the [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) worker on the engine: add the line swiss-open-data::watch (as it is, without quotes) to the `deny` setting of its entry `agent-guard`, keeping the defaults already there. Only the engine's cron needs to call it.
 
 ## Observability
 

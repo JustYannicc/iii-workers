@@ -19,7 +19,6 @@ rules:
   # call for now.
   - "!aws::script::run"
   - "!aws::on-config-change"
-  - "!aws::on-accounts-changed"
   - "!aws::ui-content"
   # The person starts and follows the sign-in on the AWS page.
   - "!aws::sign-in::start"
