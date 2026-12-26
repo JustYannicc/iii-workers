@@ -21,12 +21,9 @@ rules:
   - "!gitlab::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!gitlab::on-account-removed"
-  # The events: observed, never called. Their polls ask GitLab on the worker's own clock.
-  - "!gitlab::on-merge-request-changed"
+  # The events' polls ask GitLab on the worker's own clock.
   - "!gitlab::on-merge-request-changed::poll"
-  - "!gitlab::on-issue-changed"
   - "!gitlab::on-issue-changed::poll"
-  - "!gitlab::on-pipeline-finished"
   - "!gitlab::on-pipeline-finished::poll"
   # No approval of one call bounds these (onBehalf "administers"), so no agent reaches them, whatever
   # a person allowed: any command inside a running job, with the job's rights and secrets, and how the

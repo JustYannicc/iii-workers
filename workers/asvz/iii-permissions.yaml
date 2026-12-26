@@ -23,10 +23,6 @@ version: 1
 
 rules:
   - "!asvz::on-config-change"
-  - "!asvz::on-enrolment-opening"
-  - "!asvz::on-place-freed"
-  - "!asvz::on-lesson-cancelled"
-  - "!asvz::on-lesson-moved"
   - asvz::lessons::search
   - asvz::lessons::get
   - asvz::lessons::next

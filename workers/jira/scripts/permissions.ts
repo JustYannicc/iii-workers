@@ -30,8 +30,7 @@ rules:
 
 const EVENTS = `  # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!${onAccountRemoved.id}"
-  # The event: observed, never called. Its poll asks Jira on the worker's own clock.
-  - "!${issueChanged.id}"
+  # The event's poll asks Jira on the worker's own clock.
   - "!${issueChanged.id}::poll"
   # One chat follows one issue: its look runs on the worker's own clock. jira::issues::on-event has no
   # rule: a deny would keep a chat from observing it. It is private, so only the worker calls it.

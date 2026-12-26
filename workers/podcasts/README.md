@@ -115,7 +115,7 @@ The worker asks podcast hosts itself, not through `web::fetch`: a call's payload
 
 ## Permissions
 
-Agents may search, follow, read and unfollow. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions, the events and their poll are denied.
+Agents may search, follow, read and unfollow. Nothing they can call deletes anything: `podcasts::feeds::remove` is for good, so only the person's button on the page reaches it. The page's five functions and the events' poll are denied. The events are private: only the worker raises them, and a chat may observe them.
 
 ## Observability
 

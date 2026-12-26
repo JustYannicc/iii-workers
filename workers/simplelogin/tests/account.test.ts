@@ -168,7 +168,7 @@ test("what the API cannot do refuses with its route, and what only the person do
   assert.deepEqual(sent, []);
 });
 
-test("exactly the functions that change nothing are read-only and open to agents, and every event and its poll is denied", async () => {
+test("exactly the functions that change nothing are read-only and open to agents, every event's poll is denied, and an event can be observed", async () => {
   const exported: readonly unknown[] = Object.values(
     await import("../src/contracts.ts")
   );
@@ -209,7 +209,8 @@ test("exactly the functions that change nothing are read-only and open to agents
   assert.equal(all.length - events.length, 35);
   assert.equal(events.length, 4);
   for (const event of events) {
-    assert.ok(denied.has(event) && denied.has(`${event}::poll`), event);
+    // A deny on the event itself would keep a chat from observing it; being private guards it.
+    assert.ok(!denied.has(event) && denied.has(`${event}::poll`), event);
   }
   assert.deepEqual(
     open.toSorted(),

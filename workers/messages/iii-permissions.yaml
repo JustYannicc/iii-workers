@@ -20,8 +20,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!messages::on-config-change"
-  # The event: only messages calls it; others observe it.
-  - "!messages::on-message"
   # Backends hand over their events here.
   - "!messages::backends::deliver"
   - messages::backends::list

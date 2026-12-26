@@ -21,7 +21,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!home::on-config-change"
-  - "!home::on-change"
   # Backends report changes here; only they call it.
   - "!home::changes::report"
   # Restoring a backup replaces the whole home's setup, and managing users changes who else may

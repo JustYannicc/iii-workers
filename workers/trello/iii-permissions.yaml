@@ -24,8 +24,7 @@ rules:
   - "!trello::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!trello::on-account-removed"
-  # The event: observed, never called. Its poll asks Trello on the worker's own clock.
-  - "!trello::on-card-changed"
+  # The event's poll asks Trello on the worker's own clock.
   - "!trello::on-card-changed::poll"
   - trello::members::get
   - trello::boards::list
