@@ -13,30 +13,50 @@ import {
   commentIssueAny,
   commentMr,
   commentMrAny,
+  deleteComment,
+  editComment,
+  editCommentAny,
   editIssue,
   editIssueAny,
   editMr,
   editMrAny,
   mergeMr,
   mergeMrAny,
+  rebaseMr,
+  rebaseMrAny,
   replyMr,
   replyMrAny,
   retryPipeline,
+  reviewMr,
+  reviewMrAny,
+  stopAutoMerge,
+  stopAutoMergeAny,
   watchIssue,
   watchMr,
 } from "../contracts.ts";
 import type { Action, Need } from "../contracts/items-read.ts";
+import { quickActionIn } from "../texts.ts";
 
 type Named = Pick<FunctionSpec<never, unknown, unknown>, "id">;
 interface Pair {
   /** Asks the person, and does it in any project. */
   readonly any: Named;
+  /** What the page calls it, where one entry has several under one name. */
+  readonly called?: string;
   /** Runs without asking, where it concerns nobody else. */
   readonly own?: Named;
 }
 
+/** Of a comment by itself: nobody gives a deleted one back, so that asks everywhere. */
+const OF_COMMENT = {
+  delete_comment: { any: deleteComment, called: "delete" },
+  edit_comment: { any: editCommentAny, called: "edit", own: editComment },
+};
+
 const FUNCTIONS = {
   issue: {
+    ...OF_COMMENT,
+    assignees: { any: editIssueAny, own: editIssue },
     close: { any: closeIssueAny, own: closeIssue },
     comment: { any: commentIssueAny, own: commentIssue },
     edit: { any: editIssueAny, own: editIssue },
@@ -45,7 +65,9 @@ const FUNCTIONS = {
     reopen: { any: editIssueAny, own: editIssue },
   },
   pull_request: {
+    ...OF_COMMENT,
     approve: { any: approveMrAny, own: approveMr },
+    assignees: { any: editMrAny, own: editMr },
     auto_merge: { any: mergeMrAny },
     // Closing one stops its environments, so its plain function refuses it everywhere.
     close: { any: editMrAny },
@@ -54,12 +76,18 @@ const FUNCTIONS = {
     edit: { any: editMrAny, own: editMr },
     labels: { any: editMrAny, own: editMr },
     merge: { any: mergeMrAny, own: mergeMr },
+    milestone: { any: editMrAny, own: editMr },
     ready: { any: editMrAny, own: editMr },
     reopen: { any: editMrAny, own: editMr },
-    reply: { any: replyMrAny, own: replyMr },
+    // An answer in a thread is a comment there.
+    reply: { any: replyMrAny, called: "comment", own: replyMr },
     rerun: { any: retryPipeline },
     resolve: { any: replyMrAny, own: replyMr },
+    review: { any: reviewMrAny, own: reviewMr },
+    reviewers: { any: editMrAny, own: editMr },
+    stop_auto_merge: { any: stopAutoMergeAny, own: stopAutoMerge },
     unapprove: { any: approveMrAny, own: approveMr },
+    update_branch: { any: rebaseMrAny, own: rebaseMr },
   },
 } as const satisfies Record<string, Record<string, Pair>>;
 
@@ -70,6 +98,14 @@ const NEEDS_APPROVAL: Blocked = {
   name: "needs_approval",
   why: "This needs your approval, and the web console can't ask for it yet. Do it on GitLab, or ask an agent in a chat.",
 };
+
+/** Why a text is not offered to be changed: its function refuses one with a command, whoever asks. */
+export const commandIn = (text: string): Blocked | undefined =>
+  quickActionIn(text) === undefined
+    ? undefined
+    : {
+        why: "A line of it begins with a slash and a word, which GitLab may carry out. Change it on GitLab.",
+      };
 
 interface More {
   readonly also?: readonly string[];
@@ -83,7 +119,7 @@ interface More {
 /** An action as the page gets it. `isFree`: the plain function would run here without asking. */
 const actionOf = (
   name: string,
-  { any, own }: Pair,
+  { any, called = name, own }: Pair,
   isFree: boolean,
   input: Input,
   { also = [], asks = false, blocked, choices, needs }: More
@@ -91,8 +127,7 @@ const actionOf = (
   const runs = isFree ? own : undefined;
   const why = blocked ?? (runs === undefined ? NEEDS_APPROVAL : undefined);
   return {
-    // An answer in a thread is a comment there.
-    action: name === "reply" ? "comment" : name,
+    action: called,
     asks,
     function_id: (runs ?? any).id,
     input,

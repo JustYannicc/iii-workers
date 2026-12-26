@@ -354,7 +354,7 @@ test("what this account may never do is not there, and nothing is in an archived
   });
   assert.deepEqual(
     whole.can.map(({ action }) => action),
-    ["comment", "watch"]
+    ["comment", "review", "watch"]
   );
   const archived = await readAs({
     rest: { "/projects/acme%2Fshop": ok({ ...shop, archived: true }) },

@@ -4,26 +4,30 @@ import { given } from "connect/service";
 import type { Item, Kind } from "../contracts/items-format.ts";
 import type { Action, Talk } from "../contracts/items-read.ts";
 import { nodesOf } from "../linked.ts";
-import { need, onMr } from "./actions.ts";
+import { mayName } from "../texts.ts";
+import { commandIn, need, onIssue, onMr } from "./actions.ts";
 import type { Input } from "./actions.ts";
+import type { FreeIssue } from "./free.ts";
 import { ownId } from "./graph.ts";
 import { personOf } from "./rows.ts";
 import type { Discussion, Note } from "./talk-query.ts";
 
 /** What of an item its threads need. */
 export interface Room {
+  /** What would run without asking here. */
+  readonly free: FreeIssue;
   /** What every function about it takes. */
   readonly input: Input;
   /** Set while GitLab merges it by itself, which the last thread resolved can set off. */
   readonly isAuto: boolean;
-  /** An answer would run without asking here. */
-  readonly isFree: boolean;
   /** Its description was read: else a page would begin an edit with an empty one. */
   readonly isTextRead: boolean;
   readonly item: Item;
   readonly links: Links;
   /** May resolve where a thread itself does not say so. */
   readonly mayResolve: boolean;
+  /** The account's own username there. */
+  readonly me: string;
   /** Why nobody can write there now; `no` when it is not offered at all. */
   readonly writes: "locked" | "no" | "yes";
 }
@@ -61,15 +65,43 @@ export const markdown = (value: string, links: Links) => ({
   value,
 });
 
-const saidIn = (note: Note, links: Links) => {
+/** Their own comment changed, or taken back. All of it was read, and that is what the call replaces. */
+const canAlter = (
+  { author, body, id }: Note,
+  { free, input, item, me, writes }: Room
+): Action[] => {
+  if (writes === "no" || author?.username !== me || body === "") {
+    return [];
+  }
+  const on = item.kind === "issue" ? onIssue : onMr;
+  const blocked = writes === "locked" ? LOCKED : undefined;
+  const which = {
+    ...input,
+    comment_id: Number(ownId(id)),
+    kind: item.kind === "issue" ? "issue" : "merge_request",
+    was: body,
+  };
+  return [
+    // One that names somebody is refused also with a word added.
+    on("edit_comment", free.comment && !mayName(body), which, {
+      blocked: blocked ?? commandIn(body),
+      needs: [need("body", "Comment", { required: true, value: body })],
+    }),
+    on("delete_comment", false, which, { asks: true, blocked }),
+  ];
+};
+
+const saidIn = (note: Note, room: Room) => {
   const { internal: isInternal } = note;
+  const can = note.system ? [] : canAlter(note, room);
   return {
+    ...(can.length > 0 && { can }),
     ...given({
       hidden: isInternal === true ? "internal" : undefined,
       who: note.author ? personOf(note.author) : undefined,
     }),
     at: note.createdAt,
-    body: markdown(note.body, links),
+    body: markdown(note.body, room.links),
     id: ownId(note.id),
   };
 };
@@ -108,7 +140,7 @@ const onIn = ({ position }: Note, { branch }: Item): Talk["on"] => {
 const canOn = (
   { id, resolvable, resolved, userPermissions }: Discussion,
   first: Note,
-  { input, isAuto, isFree, mayResolve, writes }: Room
+  { free, input, isAuto, mayResolve, writes }: Room
 ): Action[] => {
   const { author } = first;
   // An answer names the thread to whoever approves it: without its author it cannot.
@@ -124,7 +156,7 @@ const canOn = (
   const blocked = writes === "locked" ? LOCKED : undefined;
   const isTheirs = userPermissions?.resolveNote ?? mayResolve;
   return [
-    onMr("reply", isFree, thread, {
+    onMr("reply", free.plain, thread, {
       blocked,
       needs: [need("body", "Answer", { required: true })],
     }),
@@ -132,7 +164,7 @@ const canOn = (
       ? [
           onMr(
             "resolve",
-            isFree,
+            free.plain,
             { ...thread, resolve: resolved !== true },
             { asks: isAuto && resolved !== true, blocked }
           ),
@@ -150,8 +182,8 @@ const entryOf = (
   if (first === undefined) {
     return;
   }
-  const { item, links } = room;
-  const { body, ...said } = saidIn(first, links);
+  const { item } = room;
+  const { body, can: ofComment = [], ...said } = saidIn(first, room);
   if (first.system) {
     const review = REVIEWS.get(first.body.trim());
     return review === undefined
@@ -161,7 +193,10 @@ const entryOf = (
   const on = onIn(first, item);
   const isThread =
     on !== undefined || discussion.resolvable === true || rest.length > 0;
-  const can = kind === "issue" ? [] : canOn(discussion, first, room);
+  const can = [
+    ...(kind === "issue" ? [] : canOn(discussion, first, room)),
+    ...ofComment,
+  ];
   const { count, nodes } = discussion.notes;
   const more = (count ?? 0) - (nodes?.length ?? 0);
   const entry = {
@@ -176,7 +211,7 @@ const entryOf = (
         ...given({ on }),
         id: ownId(discussion.id),
         kind: "thread",
-        replies: rest.map((note) => saidIn(note, links)),
+        replies: rest.map((note) => saidIn(note, room)),
         ...(discussion.resolvable === true && {
           resolved: discussion.resolved === true,
         }),

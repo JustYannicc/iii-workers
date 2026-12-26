@@ -18,7 +18,8 @@ import { idOf } from "./address.ts";
 import type { Address } from "./address.ts";
 import { asked } from "./asked.ts";
 import { canIssue, canMr, roomOf } from "./can.ts";
-import { freeMr, isFreeIssue, NOT_FREE } from "./free.ts";
+import { freeIssue, freeMr, NOT_FREE } from "./free.ts";
+import type { FreeIssue } from "./free.ts";
 import { ownId } from "./graph.ts";
 import { issueDetail, mrDetail } from "./item-query.ts";
 import type { Job, MrDetail } from "./item-query.ts";
@@ -219,7 +220,7 @@ const wholeMr = (who: Account, address: Address) =>
       { concurrency: 2 }
     );
     const isTextRead = !lost.includes("description");
-    const room = roomOf(who, item, mr, place, free.plain, isTextRead);
+    const room = roomOf(who, item, mr, place, free, isTextRead);
     const { named } = mr;
     const jobs = isOfHead(named, mr) ? nodesOf(named?.jobs) : [];
     const isCut = jobs.length > 0 && (named?.jobs?.count ?? 0) > jobs.length;
@@ -260,11 +261,11 @@ const wholeIssue = (who: Account, address: Address) =>
       { concurrency: "unbounded" }
     );
     const item = issueRow(who, issue, address.scope);
-    const isFree = yield* isFreeIssue(place?.own, address.iid).pipe(
-      inTime(false)
+    const free = yield* freeIssue(place?.own, address.iid, issue).pipe(
+      inTime<FreeIssue>(NOT_FREE)
     );
     const isTextRead = !lost.includes("description");
-    const room = roomOf(who, item, issue, place, isFree, isTextRead);
+    const room = roomOf(who, item, issue, place, free, isTextRead);
     const whole: Whole = {
       ...given({ milestone: milestoneOf(issue), ties: ties.value }),
       body: markdown(issue.description ?? "", room.links),
