@@ -40,6 +40,19 @@ const withoutKept = (site: Site, rec: Account) =>
     }
   });
 
+/** Has the list say what is kept now, where that may be offered: read and noted in one step. */
+const noteHeld = (rec: Account, site?: Site) =>
+  Effect.gen(function* noting() {
+    const sessions = yield* Sessions;
+    const kept = yield* sessions.readUnconfirmed(rec.site, rec.account);
+    yield* noteKept(
+      rec,
+      kept.pipe(
+        Option.filter((held) => site === undefined || stillFits(site, held))
+      )
+    );
+  }).pipe(withSessionLock(rec.site, rec.account));
+
 /** One account's kept sign-in, looked at by the hourly job. */
 const sweepOne = (rec: Account) =>
   Effect.gen(function* one() {
@@ -48,7 +61,7 @@ const sweepOne = (rec: Account) =>
     const nowMs = yield* Clock.currentTimeMillis;
     if (Option.isNone(kept)) {
       // Dropped by another version of this worker, or by a run that could not note it.
-      yield* noteKept(rec, kept);
+      yield* noteHeld(rec);
       // Dropped by a run that ended before it could say so.
       if (rec.why === "not_confirmed") {
         yield* withoutKept(yield* siteOf(rec.site), rec);
@@ -62,11 +75,11 @@ const sweepOne = (rec: Account) =>
     }
     const site = yield* siteOf(rec.site);
     if (!stillFits(site, kept.value)) {
-      yield* noteKept(rec, Option.none());
+      yield* noteHeld(rec, site);
       yield* withoutKept(site, rec);
       return "none" as const;
     }
-    yield* noteKept(rec, kept);
+    yield* noteHeld(rec, site);
     if (!dueByItself(site, kept.value, nowMs)) {
       return "none" as const;
     }

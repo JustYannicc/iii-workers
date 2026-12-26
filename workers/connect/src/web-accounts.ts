@@ -431,7 +431,9 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
   function* applyWebState(
     answer: WebState,
     pending?: PendingBeforeRead,
-    open?: OpenBeforeRead
+    open?: OpenBeforeRead,
+    /** Which read of web-sessions' list it is from (web-kept.ts). */
+    list?: number
   ) {
     const log = yield* EvlogLogger;
     log.set({ connect: { site: answer.site, state: answer.state } });
@@ -442,7 +444,7 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     const { first, members, stored, suite } = about;
     yield* keepOpen(stored, answer, open);
     // Before a cancel holds the read back: what is kept is of another sign-in than the open one.
-    yield* keepKept(stored, answer);
+    yield* keepKept(stored, answer, list);
     if (yield* besideCancel(answer, stored)) {
       return;
     }

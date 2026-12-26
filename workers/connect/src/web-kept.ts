@@ -39,19 +39,37 @@ const keptIn = (
     : { since };
 };
 
-/** Keeps what web-sessions' list says of it, and has every open Connections page read a change. */
-export const keepKept = (record: AccountRecord, state: WebState) =>
+/** Which list each account was last told of, by the order the lists were asked for. */
+const heard = new Map<string, number>();
+
+let asked = 0;
+
+/** Counts a read of web-sessions' list, as it is asked for. */
+export const nextList = Effect.sync(() => {
+  asked += 1;
+  return asked;
+});
+
+/**
+ * Keeps what web-sessions' list says of it, and has every open Connections page read a change. Two
+ * reads can overlap, and nothing in a list dates a kept sign-in or its check: of two lists, the one
+ * asked for later (`list`) stands.
+ */
+export const keepKept = (
+  record: AccountRecord,
+  state: WebState,
+  list?: number
+) =>
   Effect.gen(function* keep() {
+    const id = record.account_id;
+    if (list !== undefined && id !== undefined) {
+      if ((heard.get(id) ?? 0) > list) {
+        return;
+      }
+      heard.set(id, list);
+    }
     const at = yield* Clock.currentTimeMillis;
     const written = yield* modifyAccount(record, (stored) => {
-      if (
-        state.checked_at !== undefined &&
-        stored.web_checked_at !== undefined &&
-        state.checked_at < stored.web_checked_at
-      ) {
-        // From before what is kept: it could bring back one that is gone.
-        return Option.none();
-      }
       const kept = keptIn(state, stored.web_kept, at);
       if (isDeepStrictEqual(kept, stored.web_kept)) {
         return Option.none();

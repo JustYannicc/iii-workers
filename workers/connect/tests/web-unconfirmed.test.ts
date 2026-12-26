@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import type { Layer } from "effect";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   CallFailed,
@@ -110,6 +110,8 @@ interface Keeper {
   readonly after?: WebState;
   readonly checking?: boolean;
   readonly asked?: unknown[];
+  /** What each read of the list answers, instead of `after`. */
+  readonly list?: () => Effect.Effect<WebState>;
 }
 
 const keeper = ({
@@ -118,6 +120,7 @@ const keeper = ({
   check = () => Effect.die(new Error(PLANTED)),
   checking,
   host = "web-sessions",
+  list = () => Effect.succeed(after),
   serves = [theirCheck.id, theirDiscard.id, theirContinue.id, theirList.id],
 }: Keeper): Layer.Layer<never, never, IIIWorker> =>
   serve(
@@ -151,7 +154,9 @@ const keeper = ({
       )
     ),
     implement(theirList, () =>
-      Effect.succeed({ accounts: [{ ...after, fix: PLANTED }] })
+      Effect.suspend(list).pipe(
+        Effect.map((said) => ({ accounts: [{ ...said, fix: PLANTED }] }))
+      )
     )
   );
 
@@ -551,4 +556,44 @@ test("an account web-sessions no longer lists has no kept sign-in either", async
   );
   assert.ok(rows.before !== undefined && "kept_sign_in" in rows.before);
   assert.ok(rows.after !== undefined && !("kept_sign_in" in rows.after));
+});
+
+test("a list asked for before another never brings back a check that is over, however late it is applied", async () => {
+  const { run } = world();
+  const rows = valueOf(
+    await run(
+      Effect.gen(function* overlapping() {
+        const asked = yield* Deferred.make<true>();
+        const answers = yield* Deferred.make<true>();
+        let reads = 0;
+        const list = () => {
+          reads += 1;
+          return reads === 1
+            ? Effect.gen(function* early() {
+                yield* Deferred.succeed(asked, true);
+                yield* Deferred.await(answers);
+                return { ...works, kept_sign_in: { checking: true, since } };
+              })
+            : Effect.succeed(works);
+        };
+        return yield* Effect.gen(function* follow() {
+          yield* kept;
+          // The scheduled read asks while a check runs; the check ends, and its event is read first.
+          const scheduled = yield* Effect.forkChild(
+            reconcileWebAccounts(undefined)
+          );
+          yield* Deferred.await(asked);
+          yield* reconcileWebAccounts("network");
+          const over = yield* account;
+          yield* Deferred.succeed(answers, true);
+          yield* Fiber.join(scheduled);
+          return { late: yield* account, over };
+        }).pipe(Effect.provide(keeper({ list })));
+      })
+    )
+  );
+  for (const row of [rows.over, rows.late]) {
+    assert.ok(row !== undefined && "kept_sign_in" in row);
+    assert.deepEqual(row.kept_sign_in, { since });
+  }
 });

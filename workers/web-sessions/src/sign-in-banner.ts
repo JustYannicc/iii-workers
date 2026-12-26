@@ -50,6 +50,8 @@ const ASKS: ReadonlySet<Why> = new Set<Why>([
 
 /** How long a second press still means that they insist. */
 const INSISTS_MS = 30_000;
+/** The same on a page that waits for them elsewhere: they find their phone and approve first. */
+const APPROVES_MS = 5 * 60_000;
 
 /**
  * Whether the button was pressed in the middle of signing in. Such a press is answered at once
@@ -66,7 +68,8 @@ export const earlyPress = (tab: Tab, site: Site) => {
     const seen = yield* stillSigningIn(tab, site);
     const page = seen?.page;
     const at = yield* Clock.currentTimeMillis;
-    const insists = last?.page === page && at - (last?.at ?? 0) < INSISTS_MS;
+    const within = seen?.waits === true ? APPROVES_MS : INSISTS_MS;
+    const insists = last?.page === page && at - (last?.at ?? 0) < within;
     const times = insists ? (last?.times ?? 0) + 1 : 1;
     const stays = times < (seen?.waits === true ? 3 : 2);
     last = page !== undefined && stays ? { at, page, times } : undefined;

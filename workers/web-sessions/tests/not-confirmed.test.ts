@@ -968,9 +968,12 @@ test("a page that waits for a phone stays on a second press too, which says so, 
       const loaded = w.sent.length;
       yield* w.press(1);
       yield* w.askedTimes(2);
+      // They look for their phone, approve, and give the page a moment, as they were told.
+      yield* TestClock.adjust("90 seconds");
       yield* w.press(2);
       yield* w.askedTimes(3);
       const stayed = w.sent.length === loaded;
+      yield* TestClock.adjust("90 seconds");
       yield* w.press(3);
       yield* w.askedTimes(4);
       const asked = w.sent

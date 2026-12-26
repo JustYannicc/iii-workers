@@ -48,7 +48,7 @@ const take = (site: Site, rec: Account, asked: Asked) =>
       return { state: "none" as const };
     }
     const kept = found.value;
-    if (isBeingChecked(rec)) {
+    if (isBeingChecked(kept.id)) {
       return { state: "running" as const };
     }
     const nowMs = yield* Clock.currentTimeMillis;
@@ -68,7 +68,7 @@ const take = (site: Site, rec: Account, asked: Asked) =>
       keys: storageKeys(site),
       ownWorks: state === "connected",
     });
-    yield* beginCheck(rec);
+    yield* beginCheck(kept.id);
     return { before: kept, kept: taken, state: "taken" as const };
   }).pipe(withSessionLock(site.id, rec.account));
 
@@ -266,7 +266,8 @@ const checkKept = (site: Site, rec: Account, asked: Asked) =>
           ? yield* checkTaken(site, rec, taken)
           : yield* notTaken(site, taken, asked);
       }),
-    (taken) => (taken.state === "taken" ? endCheck(rec) : Effect.void)
+    (taken) =>
+      taken.state === "taken" ? endCheck(rec, taken.kept.id) : Effect.void
   );
 
 /**
