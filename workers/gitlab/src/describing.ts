@@ -184,6 +184,14 @@ export const describeCreateInGroupLive = implementDescription(
   contracts.describeCreateInGroup,
   contracts.describeCreateInGroup.line
 );
+export const describeDeleteProjectLive = implementDescription(
+  contracts.describeDeleteProject,
+  contracts.describeDeleteProject.line
+);
+export const describeRestoreProjectLive = implementDescription(
+  contracts.describeRestoreProject,
+  contracts.describeRestoreProject.line
+);
 export const describeEditProjectAnyLive = implementDescription(
   contracts.describeEditProjectAny,
   contracts.describeEditProjectAny.line

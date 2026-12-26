@@ -368,7 +368,6 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     [
       ["a transfer", "PUT", `${P}/transfer`],
       ["a shared project taken back", "DELETE", `${P}/share/7`],
-      ["a deleted project", "DELETE", P],
       ["a group's variable", "POST", `${G}/variables`],
       ["a group's member", "POST", "/api/v4/groups/team/members"],
       ["a member with a format after it", "POST", `${P}/members.json`],
@@ -525,6 +524,25 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     "a project brought back",
     { method: "POST", path: `${P}/unarchive` },
     /gitlab::project::unarchive/u,
+  ],
+  [
+    "a project deleted",
+    { method: "DELETE", path: P },
+    /gitlab::project::delete/u,
+  ],
+  [
+    "a project deleted at once",
+    {
+      body: { full_path: "team/engine", permanently_remove: true },
+      method: "DELETE",
+      path: P,
+    },
+    /gitlab::project::delete/u,
+  ],
+  [
+    "a deleted project brought back",
+    { method: "POST", path: `${P}/restore` },
+    /gitlab::project::restore/u,
   ],
   [
     "a branch protected",

@@ -7,6 +7,7 @@ import * as branchProtection from "./branch-protection.ts";
 import * as ciChanges from "./ci-changes.ts";
 import * as ci from "./ci.ts";
 import * as comments from "./comments.ts";
+import * as deleting from "./deleting.ts";
 import * as describing from "./describing.ts";
 import * as fileDownload from "./file-download.ts";
 import * as files from "./files.ts";
@@ -54,6 +55,7 @@ export const functions = serve(
   ...Object.values(lettingIn),
   ...Object.values(branchProtection),
   ...Object.values(projects),
+  ...Object.values(deleting),
   ...Object.values(describing)
 );
 

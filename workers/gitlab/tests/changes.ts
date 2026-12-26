@@ -956,6 +956,51 @@ export const changes: readonly Change[] = [
     input: at,
   }),
   change({
+    answers: { message: "202 Accepted" },
+    contract: contracts.deleteProject,
+    describe: contracts.describeDeleteProject,
+    expected: {
+      bodies: [undefined],
+      line: 'Delete team/engine ("engine"). In some days (30 on GitLab.com, else 1 to 90) all in it is gone for good; till then owners can bring it back. At once: read-only, no schedules, new address: CI includes, images from it break. Tells its owners. As "work"',
+      paths: [
+        "GET /api/v4/metadata",
+        `GET ${P}`,
+        "DELETE /api/v4/projects/42",
+        "GET /api/v4/projects/42",
+      ],
+    },
+    has: ({ path }) =>
+      ok(path === "/api/v4/metadata" ? { version: "19.8.0-pre" } : project),
+    input: { ...at, name_now: "engine" },
+    other: ({ path }) =>
+      ok(
+        path === "/api/v4/metadata"
+          ? { version: "19.8.0-pre" }
+          : { ...project, name: "Other" }
+      ),
+  }),
+  change({
+    answers: project,
+    contract: contracts.restoreProject,
+    describe: contracts.describeRestoreProject,
+    expected: {
+      bodies: [undefined],
+      line: "Do not delete team/engine-deletion_scheduled-42, bring it back. Old address again, or longer if taken. It can be changed again, schedules and mirrors run. May deploy, use paid CI. Tells its owners, maintainers. As work",
+      paths: [
+        `GET ${P}-deletion_scheduled-42`,
+        "POST /api/v4/projects/42/restore",
+      ],
+    },
+    has: () =>
+      ok({
+        ...project,
+        marked_for_deletion_on: "2026-12-26",
+        path_with_namespace: "team/engine-deletion_scheduled-42",
+      }),
+    input: { account, project: "team/engine-deletion_scheduled-42" },
+    other: () => ok({ ...project, marked_for_deletion_on: "2026-12-26" }),
+  }),
+  change({
     answers: project,
     contract: contracts.editProjectAny,
     describe: contracts.describeEditProjectAny,

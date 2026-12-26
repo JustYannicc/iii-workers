@@ -593,6 +593,13 @@ const HELD: readonly Held[] = [
   ),
   held(contracts.unarchiveProject, contracts.describeUnarchiveProject, at, to),
   held(
+    contracts.deleteProject,
+    contracts.describeDeleteProject,
+    { ...at, name_now: "Engine" },
+    { ...to, name_now: [{ name_now: "Else" }] }
+  ),
+  held(contracts.restoreProject, contracts.describeRestoreProject, at, to),
+  held(
     contracts.editProjectAny,
     contracts.describeEditProjectAny,
     {

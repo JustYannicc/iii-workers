@@ -73,6 +73,17 @@ const LINES = {
     await lineOf(contracts.describeArchiveProjectAny, { ...as, project }),
   "bring a project back": async (as: As) =>
     await lineOf(contracts.describeUnarchiveProject, { ...as, project }),
+  "delete a project": async (as: As) =>
+    await lineOf(contracts.describeDeleteProject, {
+      ...as,
+      name_now: "engine-a",
+      project,
+    }),
+  "bring a deleted project back": async (as: As) =>
+    await lineOf(contracts.describeRestoreProject, {
+      ...as,
+      project: `${project}-deletion_scheduled-81234567`,
+    }),
   "rename a project": async (as: As) =>
     await lineOf(contracts.describeEditProjectAny, {
       ...as,

@@ -70,6 +70,12 @@ export {
   describeDenyRequest,
 } from "./contracts/letting-in.ts";
 export {
+  deleteProject,
+  describeDeleteProject,
+  describeRestoreProject,
+  restoreProject,
+} from "./contracts/deleting.ts";
+export {
   archiveProject,
   archiveProjectAny,
   createInGroup,
