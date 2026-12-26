@@ -145,5 +145,5 @@ const swapRow = (key: string, value: Row | null, expected?: Row) =>
   ).pipe(Effect.map((result) => result.swapped));
 export const replace = (value: Row, expected?: Row) =>
   swapRow(value.key, value, expected);
-/** A private scope has no delete: a swap to `null` removes the key. */
+/** A private scope has no delete: a swap to `null` removes the key, from state 0.24.0 on. Before, it stays as `null`. */
 export const forget = (row: Row) => swapRow(row.key, null, row);

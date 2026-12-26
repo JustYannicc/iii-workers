@@ -17,9 +17,10 @@ import {
   inboxNoticeKey,
 } from "./inbox-ids.ts";
 import { decisionOrigin, publish } from "./ntfy.ts";
+import type { Outcome } from "./ntfy.ts";
 import { attempt } from "./outbox.ts";
 import { dismiss, receiptKey } from "./receipts.ts";
-import { replace, rows } from "./store.ts";
+import { lookup, replace, rows } from "./store.ts";
 import type { Payload, Row } from "./store.ts";
 
 type Input = typeof chatNotice.input.Type;
@@ -119,7 +120,51 @@ const takeOff = (old: readonly Row[], send: typeof publish) =>
     return isGone;
   });
 
-/** Asks the device once. The sender tries again, so the notice itself is not kept. */
+/** Says that nothing older than this is wanted, so that a send which comes late does not ring. */
+const mark = (input: Input, now: number) =>
+  replace({
+    attempts: 0,
+    chat: { id: input.id, revision: input.revision },
+    created: now,
+    expires: Number.MAX_SAFE_INTEGER,
+    key: receiptKey(HARNESS, deliveryId(input)),
+    receipt: "",
+    retry: 0,
+    state: "withdrawn",
+  });
+
+const revisionsOf = (all: readonly Row[], id: string) =>
+  all.filter(({ chat }) => chat?.id === id);
+const hasNewer = (mine: readonly Row[], revision: number) =>
+  mine.some(({ chat }) => chat !== undefined && chat.revision > revision);
+
+/**
+ * The claim of an attempt that surely rang nothing goes back to pending. Storage may have kept it although
+ * it could not say so, and the next try would take it for one that may have rung.
+ */
+const reopen = (claimed: Pick<Row, "attempts" | "created" | "key">) =>
+  Effect.gen(function* freeForNextTry() {
+    const row = yield* lookup(claimed.key);
+    if (
+      row?.state === "unknown" &&
+      row.over === undefined &&
+      row.created === claimed.created &&
+      row.attempts === claimed.attempts + 1
+    ) {
+      yield* replace({ ...row, state: "pending" }, row);
+    }
+  }).pipe(Effect.ignore);
+
+/** What came of asking the device: a refusal as long as it was not asked. */
+interface Asked {
+  outcome: Outcome["kind"];
+  seen: readonly Row[];
+}
+
+/**
+ * Asks the device once. The sender tries again, so the notice itself is not kept. `seen` is what was stored
+ * right after the claim: of two calls at the same time at least one sees the other there.
+ */
 const tell = (
   input: Input,
   prior: Row | undefined,
@@ -127,39 +172,59 @@ const tell = (
   send: typeof publish
 ) =>
   Effect.gen(function* askDevice() {
-    let isAsked = false;
     const { id, revision } = input;
-    const row = yield* attempt(
-      {
-        attempts: prior?.attempts ?? 0,
-        chat: { id, revision },
-        created: prior?.created ?? now,
-        expires: Number.MAX_SAFE_INTEGER,
-        key: receiptKey(HARNESS, deliveryId(input)),
-        receipt: "",
-        retry: -1,
-        state: "pending",
-      },
+    const engine = yield* Effect.context<IIIWorker>();
+    const asked: Asked = { outcome: "refused", seen: [] };
+    const row: Row = {
+      attempts: prior?.attempts ?? 0,
+      chat: { id, revision },
+      created: prior?.created ?? now,
+      expires: Number.MAX_SAFE_INTEGER,
+      key: receiptKey(HARNESS, deliveryId(input)),
+      receipt: "",
+      retry: -1,
+      state: "pending",
+    };
+    const askUnlessPast: typeof publish = (path, payload) =>
+      Effect.gen(function* lookAgain() {
+        asked.seen = revisionsOf(yield* rows, id);
+        if (hasNewer(asked.seen, revision)) {
+          return { kind: "refused" as const };
+        }
+        const answer = yield* send(path, payload);
+        asked.outcome = answer.kind;
+        return answer;
+      }).pipe(
+        Effect.catchTag("OutboxUnavailable", () =>
+          Effect.succeed({ kind: "refused" as const })
+        ),
+        Effect.provide(engine)
+      );
+    const settled = yield* attempt(
+      row,
       payloadOf(input, yield* settingIsOn("NOTIFY_CHAT_LINKS")),
       now,
       prior,
-      (path, payload) => {
-        isAsked = true;
-        return send(path, payload);
-      }
+      askUnlessPast
     ).pipe(
-      Effect.catchTag("DeliveryUnknown", () => Effect.succeed(undefined)),
-      // Before the device was asked it is a clear refusal, after that nobody can say.
-      Effect.catchTag("OutboxUnavailable", (failure) =>
-        isAsked ? Effect.succeed(undefined) : Effect.fail(failure)
-      )
+      Effect.catchTags({
+        // Another call holds the claim or has moved it: the row says to the next try what came of that.
+        DeliveryUnknown: () => Effect.succeed(undefined),
+        OutboxUnavailable: () =>
+          asked.outcome === "refused"
+            ? reopen(row).pipe(Effect.as(undefined))
+            : Effect.succeed(undefined),
+      })
     );
-    if (row?.state === "accepted") {
-      return "sent" as const;
+    const { outcome, seen } = asked;
+    if (settled?.state === "accepted") {
+      return { result: "sent" as const, seen };
     }
-    return row?.state === "pending"
-      ? ("refused" as const)
-      : ("unknown" as const);
+    return {
+      result:
+        outcome === "refused" ? ("refused" as const) : ("unknown" as const),
+      seen,
+    };
   });
 
 export const ring = (
@@ -167,37 +232,56 @@ export const ring = (
   send = publish
 ): Effect.Effect<Result, never, IIIWorker> =>
   Effect.gen(function* tellOfChat() {
+    const { id, revision } = input;
     const now = yield* Clock.currentTimeMillis;
     const all = yield* rows;
-    const mine = all.filter(({ chat }) => chat?.id === input.id);
-    const prior = mine.find(({ chat }) => chat?.revision === input.revision);
-    const isPast = mine.some(
-      ({ chat }) => chat !== undefined && chat.revision > input.revision
-    );
-    if (isPast || prior?.state === "withdrawn" || prior?.over !== undefined) {
+    let mine: readonly Row[] = revisionsOf(all, id);
+    const prior = mine.find(({ chat }) => chat?.revision === revision);
+    if (
+      hasNewer(mine, revision) ||
+      prior?.state === "withdrawn" ||
+      prior?.over !== undefined
+    ) {
       // Replaced or taken back meanwhile: it is not wanted any more.
       return "sent" as const;
     }
     if (prior?.state === "unknown") {
       return "unknown" as const;
     }
-    const older = mine.filter((row) => row !== prior);
     if (prior?.state !== "accepted") {
       const stands = yield* behind(input, all, now);
       if (stands === "wait") {
         return "refused" as const;
       }
       if (stands === "told") {
+        if (prior === undefined) {
+          yield* mark(input, now);
+        }
         // What an older one told of is over, or it would be among the items.
         yield* Effect.ignore(takeOff(mine, send));
         return "sent" as const;
       }
-      const result = yield* tell(input, prior, now, send);
+      const { result, seen } = yield* tell(input, prior, now, send);
+      if (hasNewer(seen, revision)) {
+        yield* Effect.ignore(
+          takeOff(
+            seen.filter(({ chat }) => chat?.revision === revision),
+            send
+          )
+        );
+        return "sent" as const;
+      }
       if (result !== "sent") {
         return result;
       }
+      mine = seen;
     }
-    yield* Effect.ignore(takeOff(older, send));
+    yield* Effect.ignore(
+      takeOff(
+        mine.filter(({ chat }) => chat?.revision !== revision),
+        send
+      )
+    );
     return "sent" as const;
   }).pipe(
     Effect.catchTag("OutboxUnavailable", () =>
@@ -210,26 +294,11 @@ export const takeBack = (
   send = publish
 ): Effect.Effect<Result, never, IIIWorker> =>
   Effect.gen(function* endNotice() {
-    const { id, revision } = input;
-    const mine = (yield* rows).filter(({ chat }) => chat?.id === id);
-    const past = mine.filter(
-      ({ chat }) => chat !== undefined && chat.revision <= revision
+    // Before the look at what there is: a send that claims its place after it sees the mark.
+    yield* mark(input, yield* Clock.currentTimeMillis);
+    const past = revisionsOf(yield* rows, input.id).filter(
+      ({ chat }) => chat !== undefined && chat.revision <= input.revision
     );
-    if (
-      mine.every(({ chat }) => chat === undefined || chat.revision < revision)
-    ) {
-      // So that a send which comes late does not ring for what is over.
-      yield* replace({
-        attempts: 0,
-        chat: { id, revision },
-        created: yield* Clock.currentTimeMillis,
-        expires: Number.MAX_SAFE_INTEGER,
-        key: receiptKey(HARNESS, deliveryId(input)),
-        receipt: "",
-        retry: 0,
-        state: "withdrawn",
-      });
-    }
     return (yield* takeOff(past, send))
       ? ("sent" as const)
       : ("refused" as const);

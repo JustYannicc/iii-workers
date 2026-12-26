@@ -16,7 +16,7 @@ import {
 } from "../src/inbox-ids.ts";
 import { prepare } from "../src/ntfy.ts";
 import type { Outcome, publish } from "../src/ntfy.ts";
-import { drain, enqueue } from "../src/outbox.ts";
+import { drain, enqueue, report } from "../src/outbox.ts";
 import { receiptKey } from "../src/receipts.ts";
 import { replace, rows } from "../src/store.ts";
 import type { Row } from "../src/store.ts";
@@ -26,12 +26,17 @@ type Input = typeof chatNotice.input.Type;
 const swapped = Schema.decodeUnknownSync(
   Schema.Struct({ swapped: Schema.Boolean })
 );
-const engine = (caller: string, isDurable: () => boolean) => {
+/** One look at the raw store right before each swap. */
+type AtSwap = (store: ReturnType<typeof memoryState>) => void;
+const engine = (caller: string, isDurable: () => boolean, atSwap: AtSwap) => {
   const state = memoryState();
   return testLayer({
     caller: { worker: caller },
     name: "notify",
     state: (id, input) => {
+      if (id === "notify::state::compare-and-set") {
+        atSwap(state);
+      }
       const answer = state(id.replace(/^notify::state::/u, "state::"), input);
       return id === "notify::state::compare-and-set" && answer
         ? { value: { ...swapped(answer.value), durable: isDurable() } }
@@ -44,7 +49,10 @@ const world = (
   {
     caller = "harness",
     isDurable = () => true,
-  }: { caller?: string; isDurable?: () => boolean } = {}
+    atSwap = () => {
+      // Nothing else happens.
+    },
+  }: { atSwap?: AtSwap; caller?: string; isDurable?: () => boolean } = {}
 ) => {
   for (const [name, value] of Object.entries({
     NOTIFY_BACKEND: "ntfy",
@@ -56,7 +64,7 @@ const world = (
     vi.unstubAllEnvs();
   });
   const layer = serve(chatNoticeLive).pipe(
-    Layer.provideMerge(engine(caller, isDurable)),
+    Layer.provideMerge(engine(caller, isDurable, atSwap)),
     // The environment is read once in a process, and each test has its own.
     Layer.provideMerge(
       ConfigProvider.layer(ConfigProvider.fromEnv({ env: settings }))
@@ -350,17 +358,137 @@ test("a take-back is refused until the device confirmed it, and a late send stay
   );
 });
 
-test("without a safe place for its receipt nothing is sent, and that is a clear refusal", async () => {
+test("a claim that storage could not confirm is a clear refusal, and the next try rings", async () => {
   const { asked, send } = device();
+  let isDurable = false;
   await world(
     {},
-    { isDurable: () => false }
+    { isDurable: () => isDurable }
   )(
     Effect.gen(function* run() {
       assert.equal(yield* ring(done, send), "refused");
+      assert.equal(yield* ring(done, send), "refused");
+      assert.equal(asked.length, 0);
+      isDurable = true;
+      assert.equal(yield* ring(done, send), "sent");
+      assert.equal(asked.length, 1);
+    })
+  );
+});
+
+test("a refusal storage could not keep is still a refusal, and the next try rings", async () => {
+  const { asked, send } = device("refused");
+  let isDurable = true;
+  await world(
+    {},
+    { isDurable: () => isDurable }
+  )(
+    Effect.gen(function* run() {
+      const failing: typeof publish = (path, payload) => {
+        isDurable = false;
+        return send(path, payload);
+      };
+      assert.equal(yield* ring(done, failing), "refused");
+      isDurable = true;
+      assert.equal(yield* ring(done, send), "sent");
+      assert.equal(asked.length, 2);
+    })
+  );
+});
+
+/** Another call's row that lands between a send's look and its claim. */
+const meanwhile = (revision: number, state: "accepted" | "withdrawn") => {
+  let isIn = false;
+  const atSwap: AtSwap = (store) => {
+    if (!isIn) {
+      isIn = true;
+      store("state::compare-and-set", {
+        key: receiptKey(
+          "harness",
+          JSON.stringify(["chat-notice", "n1", revision])
+        ),
+        scope: "notify.delivery",
+        value: {
+          attempts: 1,
+          chat: { id: "n1", revision },
+          created: 0,
+          expires: Number.MAX_SAFE_INTEGER,
+          key: receiptKey(
+            "harness",
+            JSON.stringify(["chat-notice", "n1", revision])
+          ),
+          receipt: "abcdefghijkl",
+          retry: 0,
+          state,
+        },
+      });
+    }
+  };
+  return { atSwap };
+};
+
+test("a take-back between a send's look and its claim keeps it silent", async () => {
+  const { asked, send } = device();
+  await world(
+    {},
+    meanwhile(2, "withdrawn")
+  )(
+    Effect.gen(function* run() {
+      assert.equal(yield* ring(done, send), "sent");
+      assert.equal(asked.length, 0);
+      assert.deepEqual(
+        (yield* rows).map(({ state }) => state),
+        ["withdrawn", "withdrawn"]
+      );
+    })
+  );
+});
+
+test("an older notice that came between is taken off too", async () => {
+  const { asked, send } = device();
+  await world(
+    {},
+    meanwhile(1, "accepted")
+  )(
+    Effect.gen(function* run() {
+      assert.equal(yield* ring({ ...done, revision: 2 }, send), "sent");
+    })
+  );
+  assert.deepEqual(asked.slice(1), [{ withdraw: "abcdefghijkl" }]);
+});
+
+test("an older one that comes late stays silent after Inbox told of the newer", async () => {
+  const { asked, send } = device();
+  await world()(
+    Effect.gen(function* run() {
+      yield* inboxTold(askedId, "accepted");
+      assert.equal(
+        yield* ring({ ...needs(question), revision: 2 }, send),
+        "sent"
+      );
+      assert.equal(yield* ring({ ...done, kind: "needs-you" }, send), "sent");
     })
   );
   assert.equal(asked.length, 0);
+});
+
+test("a refused notice about a chat is no trouble of notify's own", async () => {
+  const { send } = device("refused", "unknown");
+  await world()(
+    Effect.gen(function* run() {
+      assert.equal(yield* ring(done, send), "refused");
+      const { oldest, pending } = yield* report;
+      assert.deepEqual({ oldest, pending }, { oldest: null, pending: 0 });
+      yield* ring({ ...done, id: "n2" }, send);
+      assert.equal((yield* report).unknown, 1);
+      yield* TestClock.adjust("2 days");
+      yield* drain(send);
+      assert.deepEqual(
+        (yield* rows).map(({ chat }) => chat?.id),
+        ["n2"]
+      );
+    })
+  );
 });
 
 test("a receipt lost after the send is not taken for a refusal", async () => {

@@ -71,7 +71,9 @@ So that the device does not ring twice for one thing, it looks for Inbox's recei
 - **Anything else,** while `INBOX_CHAT_NOTICE` is off: the same, but only a notice the service took counts. With it on, it rings at once.
 - **Several things:** it rings if one of them calls for it.
 
-An agent's call comes from the harness as well, so deny `notify::chat-notice` to agents, as `iii-permissions.yaml` does. Receipts of chats go two days after their notice was taken back, and after two weeks in any case.
+An agent's call comes from the harness as well, so deny `notify::chat-notice` to agents, as `iii-permissions.yaml` does. `notify::status` leaves out a chat's notice that was refused, which the harness shows in the console meanwhile.
+
+Receipts of chats go once they are two days old if their notice is off the device or never reached it, and after two weeks in any case. A notice older than that stays on the device until the person removes it. This needs the `state` worker 0.24.0 or later: an older one keeps an empty entry for each, which a notify from before this function cannot read.
 
 ## How it stays the person's
 
