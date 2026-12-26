@@ -120,18 +120,28 @@ const proven = (
   result.direct_address !== result.address_seen &&
   o.exits[exit]?.includes(result.address_seen) === true;
 
-// A page that broke off or answered with something else. It says nothing about
-// where the route leaves.
+const portBehind = /^\[?(?<address>[^\]]+)\]?:\d+$/u;
+const isAddress = (text: string) =>
+  isIP(text) !== 0 || isIP(portBehind.exec(text)?.groups?.address ?? "") !== 0;
+
+// A page that broke off or answered with something else than an address. It says
+// nothing about where the route leaves. An answer about another route or exit does.
 const unreadable = (
   o: RouteOptions,
   exit: string,
-  {
-    address_seen: seen,
-    direct_address: direct,
-  }: typeof egressVerify.output.Type
-) =>
-  isIP(seen ?? "") === 0 ||
-  (o.exits[exit]?.includes(seen ?? "") === true && isIP(direct ?? "") === 0);
+  result: typeof egressVerify.output.Type
+) => {
+  if (result.route !== o.route || result.exit_node !== exit) {
+    return false;
+  }
+  const { address_seen: seen, direct_address: direct } = result;
+  return (
+    !isAddress(seen ?? "") ||
+    (result.expected_by === "list" &&
+      o.exits[exit]?.includes(seen ?? "") === true &&
+      !isAddress(direct ?? ""))
+  );
+};
 
 /** The line as last seen, never put back once it was replaced: whoever still holds
  * the old one, a fetch included, holds nothing. */
