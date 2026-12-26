@@ -325,6 +325,15 @@ const lineOf = async (id: string, input: Given) => {
   ).summary;
 };
 
+/** What the describe function says of a call that is refused whatever the person says. */
+const refusedOf = async (id: string, input: Given) => {
+  const result = await run(call(describes(id), { arguments: input }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  return Schema.decodeUnknownSync(
+    Schema.Struct({ refused: Schema.optionalKey(Schema.String) })
+  )(result.success).refused;
+};
+
 const COMMENT = {
   body: {
     body: {
@@ -545,6 +554,16 @@ test("a call that lacks a name is refused, and its line says so", async () => {
     await lineOf("jira::api::add-comment", { issueIdOrKey: 7 }),
     "This will be refused: it does not fit what the function takes"
   );
+  // The same, for a gate to tell the agent.
+  assert.equal(
+    await refusedOf("jira::api::add-comment", nameless),
+    "names.issue needs one name"
+  );
+  assert.equal(
+    await refusedOf("jira::api::add-comment", { issueIdOrKey: 7 }),
+    "it does not fit what the function takes"
+  );
+  assert.equal(await refusedOf("jira::api::add-comment", COMMENT), undefined);
 });
 
 const led = (end: string) =>

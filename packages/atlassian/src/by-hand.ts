@@ -13,7 +13,13 @@ import {
 import { takesOnly } from "person-approval/line";
 
 import type { Given } from "./given.ts";
-import { problemOf, refusedBecause, shownFor, shownWhole } from "./lines.ts";
+import {
+  NOT_TAKEN,
+  problemOf,
+  refusedBecause,
+  shownFor,
+  shownWhole,
+} from "./lines.ts";
 import type { Asks } from "./marks.ts";
 import { heldToNames, NotWhatWasApproved } from "./names.ts";
 
@@ -78,17 +84,24 @@ export const askedByHand = <I, O, E, S, F, R>(
     onBehalf: mark.mark,
     output: spec.output,
   });
+  const whyRefused = (call: Given) =>
+    Option.match(fits(call), {
+      onNone: () => NOT_TAKEN,
+      // As the function's input has it: a part of a field that it drops refuses nothing there.
+      onSome: (read) => problemOf(mark, given(read)),
+    });
   const line = describeContract(
     defineFunction({
       description: spec.description,
       id: spec.id,
       input: Schema.JsonObject,
       output: spec.output,
-    })
+    }),
+    whyRefused
   );
   const shown = (call: Given) =>
     Option.match(fits(call), {
-      onNone: () => refusedBecause("it does not fit what the function takes"),
+      onNone: () => refusedBecause(NOT_TAKEN),
       onSome: () => shownFor(mark, call),
     });
   return {

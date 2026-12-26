@@ -245,3 +245,36 @@ test("nothing is told where only the function itself knows", async () => {
     { summary: "This will be refused: by hand" }
   );
 });
+
+const whyNot = ({ to }: { readonly to: string }) =>
+  to === "nobody" ? "name somebody" : undefined;
+
+test("a worker with a line of its own hands over what refuses the call in its input", async () => {
+  const send = defineFunction({
+    approvalDescribe: describeId({ id: "test::send" }),
+    description: "Sends it.",
+    error: NeedsPersonApproval,
+    id: "test::send",
+    input: Schema.Struct({ to: Schema.String }).check(
+      Schema.makeFilter((input) => whyNot(input) ?? true)
+    ),
+    onBehalf: "sends",
+    output: Schema.Struct({}),
+  });
+  const describe = describeContract(
+    { ...send, input: Schema.Struct({ to: Schema.String }) },
+    whyNot
+  );
+  const worker = serve(
+    implementDescription(describe, ({ to }) => `Send it to ${to}`)
+  ).pipe(Layer.provideMerge(testLayer()));
+  const answered = async (to: string) =>
+    await Effect.runPromise(
+      call(describe, { arguments: { to } }).pipe(Effect.provide(worker))
+    );
+  assert.deepEqual(await answered("ada"), { summary: "Send it to ada" });
+  assert.deepEqual(await answered("nobody"), {
+    refused: "name somebody",
+    summary: "Send it to nobody",
+  });
+});

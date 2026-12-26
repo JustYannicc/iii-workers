@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 
-import { refusesAlways } from "./always-refuses.ts";
+import { refusesFor } from "./why-refused.ts";
 
 /**
  * Why a call has no person's approval, in words for the person and the operator. A worker treats
@@ -72,8 +72,15 @@ export const describeId = (spec: { readonly id: string }) =>
  * which account, how much. Export it from the worker's contracts, give `spec`
  * `approvalDescribe: describeId(spec)`, and serve `implementDescription(contract, describe)`. It
  * changes nothing. Of a call that is refused whatever the person says it also answers `refused`.
+ *
+ * A worker that writes its lines without `asked` (`person-approval/line`) hands over `whyNot`: what its
+ * function's input is checked with too. A call that is said to be refused and is not would never reach the
+ * person.
  */
-export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) => {
+export const describeContract = <I, O, E>(
+  spec: FunctionSpec<I, O, E>,
+  whyNot?: (input: I) => string | undefined
+) => {
   const describes = defineFunction({
     description: `Describes a call of ${spec.id} in one line, for the person approving it. Changes nothing.`,
     id: describeId(spec),
@@ -90,7 +97,15 @@ export const describeContract = <I, O, E>(spec: FunctionSpec<I, O, E>) => {
     }),
     readOnly: true,
   });
-  return spec.refuses === undefined
-    ? describes
-    : refusesAlways(describes, spec.refuses);
+  const { refuses } = spec;
+  if (refuses !== undefined) {
+    return refusesFor(describes, () => refuses);
+  }
+  if (whyNot === undefined) {
+    return describes;
+  }
+  const isCall = Schema.is(Schema.toType(spec.input));
+  return refusesFor(describes, (input) =>
+    isCall(input) ? whyNot(input) : undefined
+  );
 };
