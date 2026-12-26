@@ -16,6 +16,7 @@ jobs:
           - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "e0855380f906689beba8e925ca66235a1424fe57", folder: ade/web, run: "console_checks" }
           - { name: "the folder watch, slowed down: main fails, the repaired test passes", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "slowed 125d8dcd1581071ede1e8061d44d97491d8d2b0b e689b0335a99d937610cc3333f29cdd25bd75bb5" }
           - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "242d6b7fde5be9c97275543e7ac1332d1a76e076", folder: ide, run: "after_deletion" }
+          - { name: "three answers to a review, harness: clippy on each, all tests", os: ubuntu-24.04, commit: "9cb315e2811888228783dab2c9267a46995c2b3f", folder: harness, run: "answers 14dc49e0aba56de143aadf65864500146ea187c6 05e2da5b14a729e1e9ca3f63c92b37499cd5d5c0" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -118,6 +119,13 @@ jobs:
             out 'if full && read_by_call' 'if false && full && read_by_call' revert_keeps_a_file_whose_rename
             out '|before| before.revision.is_some()' '|before| !before.missing' revert_skips_a_folder
             out 'turn.files.iter().all(|f| f.path != path)' 'false' a_full_record_adopts
+            return $red
+          }
+          # The newest has all three; the two below it are checked by themselves too.
+          answers() {
+            red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1
+            get "$1"; lint || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1
+            get "$2"; lint || red=1; cargo test --locked confirmed_scripts || red=1
             return $red
           }
           many_times() {
