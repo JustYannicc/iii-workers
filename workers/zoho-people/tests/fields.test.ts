@@ -129,3 +129,10 @@ test("a letter such as \u00FC refuses nothing a plain one would not", async () =
   // check-public: allow-next-line example.com with an umlaut, nobody's host
   assert.deepEqual(await isShownFor("xn--exmple-cua.com"), known);
 });
+
+test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+  assert.deepEqual(
+    changes.flatMap((one) => one.toldOtherwise()),
+    []
+  );
+});

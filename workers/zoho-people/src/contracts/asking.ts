@@ -134,8 +134,9 @@ const asGiven = <I>(input: Fielded<I>) =>
 /** The function that writes the line approval-gate shows beside a held call. */
 const lineOf = <I, O, E>(
   contract: FunctionSpec<I, O, E>,
-  line: (input: I) => string
-) => Object.assign(describeContract(contract), { line });
+  line: (input: I) => string,
+  whyNot?: (input: I) => string | undefined
+) => Object.assign(describeContract(contract, whyNot), { line });
 
 /**
  * A function that sends and asks first, and the one that writes its line for the person. `wrong`
@@ -163,13 +164,19 @@ export const asking = <I extends Given, O, E>({
     ),
     onBehalf: "sends",
   });
+  // It takes every call, one that will be refused too: the person may be asked about it.
+  const whyRefused = (input: I) =>
+    otherField(spec.input.fields, input) ?? whyNot(input);
   return {
     contract,
-    // It takes every call, one that will be refused too: the person may be asked about it.
-    describe: lineOf({ ...contract, input: asGiven(spec.input) }, (input) => {
-      const why = otherField(spec.input.fields, input) ?? whyNot(input);
-      return why === undefined ? line(input) : `This will be refused: ${why}`;
-    }),
+    describe: lineOf(
+      { ...contract, input: asGiven(spec.input) },
+      (input) => {
+        const why = whyRefused(input);
+        return why === undefined ? line(input) : `This will be refused: ${why}`;
+      },
+      whyRefused
+    ),
   };
 };
 

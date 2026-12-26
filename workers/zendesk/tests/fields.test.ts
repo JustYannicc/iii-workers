@@ -73,3 +73,10 @@ test("the line says that a call changes nothing, whether or not the engine's own
     }
   }
 });
+
+test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+  assert.deepEqual(
+    changes.flatMap((one) => one.toldOtherwise()),
+    []
+  );
+});
