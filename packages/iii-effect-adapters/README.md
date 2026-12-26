@@ -566,13 +566,14 @@ Unrecognized driver codes produce `UnknownError`. A PostgreSQL pool network refu
 - Match `SqlError.reason._tag` for statement errors. For an expected PostgreSQL duplicate, target its key with `ON CONFLICT (id) DO NOTHING RETURNING id` so other constraint failures still surface.
 - Plain SELECT runs read-only outside a transaction. PostgreSQL SQLSTATE 25006 (for example, `nextval`) fails the read without replaying it. Run locking reads inside a transaction.
 
-Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, its sole connection or `primary`), `maxRows`, `statementTimeout`, `transactionTimeout` (30 seconds unless set, at most 5 minutes), `nested` (`"fail"` or `"join"`), `transformQueryNames`, `transformResultNames`.
+Options: `dialect` (default SQLite), `connection` (the worker's `db`; omitted, its sole connection or `primary`), `maxRows`, `statementTimeout`, `transactionTimeout` (30 seconds unless set, at most 5 minutes), `nested` (`"fail"` or `"join"`), `transformQueryNames`, `transformResultNames`, `waitAtStart`.
 
 **What it guarantees**
 
 - Reads (`SELECT`, `WITH … SELECT`, `VALUES`, `EXPLAIN`, `PRAGMA`) go to `database::query`, everything else to `database::execute`; only SQLite’s `READ_ONLY` refusal retries a read on `execute`.
 - `withTransaction` is one worker transaction (`BEGIN IMMEDIATE` on SQLite), ended by commit on success and rollback on failure and on interruption; a rollback that fails is sent once more when the transaction's scope closes, and a transaction nothing ended rolls back at the worker's deadline. On an engine, the write after an interrupted transaction took 1 ms. On SQLite this client's transactions take turns.
 - Errors are `SqlError`s with Effect's reasons from the driver's `inner_code` (see the mapping above), the `CallFailed` as cause. A plain write or a commit whose call got no answer fails with an `UnknownError` saying it may have been applied, which Effect does not mark retryable: read the data back and check before running it again.
+- With `waitAtStart: "1 minute"` the layer waits up to that long for a database that cannot be reached yet, so a worker that makes its tables at its start may be started before the database worker. It asks with a read, again a second after each failure or five seconds without an answer, says in the log that it waits and when the database is there, and after that time goes on: the first real statement then fails as it would have. It waits for every failure Effect marks retryable, so a connection whose settings are wrong is reported that much later.
 - `BLOB` columns come back as `Uint8Array`, columns declared `JSON` parsed. On SQLite a `bigint` within 2^53 is sent as a number, a larger one as decimal text; `maxRows` fails a read that would return more rows instead of cutting it. A 10,000-row select was read and decoded in about 20 ms.
 
 **What it does not**

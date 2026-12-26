@@ -23,7 +23,9 @@ const worker = layer({
 
 // The history's table is made, if it is not there, before any function is served.
 const history = Layer.effectDiscard(migrate).pipe(
-  Layer.provideMerge(sqlClient({ statementTimeout: "10 seconds" }))
+  Layer.provideMerge(
+    sqlClient({ statementTimeout: "10 seconds", waitAtStart: "1 minute" })
+  )
 );
 
 runMain(
