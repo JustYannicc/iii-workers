@@ -54,17 +54,20 @@ const missingIn = ({ entries }: Pattern) =>
 // was lost. Its last minutes count as unseen, whatever they show.
 const hidden = 3 * minute;
 // A balance that refills before the next reading has nowhere to show its use.
-const refillsBy = (row: Reading, key: string, at: number) =>
-  row.routes.some(
-    (r) =>
-      accountKey(r) === key &&
-      r.windows.some((w) => w.resetAt !== null && w.resetAt <= at)
-  );
-const lastReadings = (
-  history: readonly Reading[],
-  from: number,
-  key: string
-) => {
+// Nor can planning date Codex use while any other account refills.
+const refillsBy = (row: Reading, { key, provider }: Spell, at: number) =>
+  row.routes.some((r) => {
+    const own = accountKey(r) === key;
+    return (
+      (own || (r.provider === provider && provider !== "claude")) &&
+      r.windows.some(
+        ({ resetAt }) =>
+          resetAt !== null && resetAt <= at && (own || resetAt > row.at)
+      )
+    );
+  });
+const lastReadings = (history: readonly Reading[], spell: Spell) => {
+  const { from, key } = spell;
   const lostAt = history[from]?.at ?? 0;
   let start = from;
   let before: Reading | undefined;
@@ -73,7 +76,7 @@ const lastReadings = (
     if (
       before &&
       before.at <= lostAt - hidden &&
-      !refillsBy(before, key, history[start]?.at ?? 0)
+      !refillsBy(before, spell, history[start]?.at ?? 0)
     ) {
       break;
     }
@@ -127,8 +130,8 @@ const spellsIn = (history: readonly Reading[]) => {
     }
   }
   return spells.flatMap((spell) => {
-    const { from, key, lost } = spell;
-    const last = lost ? lastReadings(history, from, key) : undefined;
+    const { key, lost } = spell;
+    const last = lost ? lastReadings(history, spell) : undefined;
     const earlier = history.slice(0, last?.start);
     // It does nothing now, so a refusal in its last minute says nothing.
     const well = earlier.findLast(
@@ -154,6 +157,8 @@ export interface Doubt {
   readonly from: number;
   readonly to: number;
   readonly used: number;
+  /** More use, which no reading of the plan holds. */
+  readonly beyond: number;
   /** The account's return shows that it was used. */
   readonly certain: boolean;
 }
@@ -185,10 +190,11 @@ const balancesOf = (
         return;
       }
       slot.push(own.balance);
-      const { certain, used } = own;
-      if (used > 0 && claudeWindow === "seven_day" && periodMs === week) {
-        const to = certain && after ? after.at : spell.lostAt;
-        doubts.push({ certain, from: before.at, provider, to, used });
+      const { balance: _own, ...use } = own;
+      const weekly = claudeWindow === "seven_day" && periodMs === week;
+      if (weekly && use.used + use.beyond > 0) {
+        const to = use.certain && after ? after.at : spell.lostAt;
+        doubts.push({ ...use, from: before.at, provider, to });
       }
     }
     slots.push(slot);

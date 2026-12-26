@@ -21,7 +21,12 @@ import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
 import type { Reading, RouteReading } from "../src/readings.ts";
-import { minute, start } from "./claude-data.ts";
+import {
+  minute,
+  route as routeAt,
+  sample as sampleAt,
+  start,
+} from "./claude-data.ts";
 import { evidenceFor, readPool } from "./session-pools.ts";
 import type { Pool } from "./session-pools.ts";
 
@@ -618,6 +623,95 @@ test.each([
     const full = forecastOf(evidenceOf({ ...pool, out: () => [] }));
     assert.equal(lost.quality, "ready");
     assert.equal(lost.required, idle.required ?? full.required);
+  }
+);
+
+test("use after a refill counts, though the old balance had no room for it", () => {
+  // The first account ends its week with one point left, is used again right
+  // after the refill, and is lost in the next minute.
+  const from = minutes + 3;
+  const pool: Pool = {
+    ...base,
+    out: (account) => (account === 0 ? [[from, never]] : []),
+    rate: (number, account) => [1, account === 0 ? 0 : 3][number] ?? 0,
+    seed: 3,
+  };
+  const drained = (history: readonly Reading[]) => {
+    const spentFrom = history[from - 1]?.routes[0]?.observedAt ?? 0;
+    const left = history[minutes - 2]?.routes[0]?.windows[1]?.remaining ?? 0;
+    const faster = 9999 / (10_000 - left);
+    return changed(history, [0, 2 * minutes + 2], (route) => ({
+      ...route,
+      windows: route.windows.map((w, i) => {
+        if (i === 0 || w.observedAt >= start + 2 * week) {
+          return w;
+        }
+        const first = Math.ceil(10_000 - (10_000 - w.remaining) * faster);
+        const again = w.observedAt < spentFrom ? 0 : 52;
+        const inFirst = w.observedAt < start + week;
+        return {
+          ...w,
+          remaining: inFirst ? Math.max(0, first) : w.remaining - again,
+        };
+      }),
+    }));
+  };
+  const [lost, twin] = [pool, { ...pool, out: () => [] }].map((own) => {
+    const history = drained(readPool(own).history);
+    return forecastOf(evidenceFor(history, 5, "claude", "account-1"));
+  });
+  assert.deepEqual([lost?.quality, twin?.quality], ["ready", "ready"]);
+  const [seen, all] = [lost?.demand ?? 0, twin?.demand ?? 0];
+  assert.ok(seen >= all && seen < all + 100, `${seen} for ${all}`);
+  assert.equal(lost?.required, twin?.required);
+});
+
+// Two Codex accounts, whose limits refill one minute apart. The second is lost.
+const codexPool = (from: number, refilled: number, idle: boolean) => {
+  const cache: LayoutCache = new Map();
+  return Array.from({ length: 2 * minutes + 20 }, (_, i) => {
+    const at = start + i * minute;
+    const routes = [refilled - 1, refilled].map((refill, account) => {
+      const origin = start + refill * minute - 60 * session;
+      // Twenty pieces of work in each session, none around a refill.
+      const usedBy = (time: number) => {
+        const into = (time - origin) % session;
+        const done = Math.floor(into / (5 * minute)) - 4;
+        const sessions = Math.floor((time - origin) / session);
+        return 200 * sessions + 10 * Math.max(0, Math.min(20, done));
+      };
+      const lost = account === 1 && i >= from;
+      const now = usedBy(lost ? start + from * minute : at);
+      const since = (period: number) =>
+        Math.max(0, now - usedBy(at - ((at - origin) % period)));
+      const used = [since(session), since(week)];
+      const own = routeAt(at, used, `account-${account}`, "gpt-5", origin);
+      const windows = own.windows.map(({ claudeWindow: _name, ...w }) => w);
+      return {
+        ...own,
+        provider: "codex",
+        ...(lost && !idle
+          ? { connected: false, healthy: false, windows: [] }
+          : { windows }),
+      };
+    });
+    return sampleAt(at, routes, cache);
+  });
+};
+
+test.each([1, 2, 3, 4])(
+  "a Codex account lost %i minutes after its refill keeps the count, though another refills beside it",
+  (after) => {
+    const refilled = minutes + 3000;
+    const [lost, twin] = [false, true].map((idle) => {
+      const rows = codexPool(refilled + after, refilled, idle);
+      return forecastOf(evidenceFor(rows, 5, "codex"));
+    });
+    assert.equal(twin?.quality, "ready");
+    assert.deepEqual(
+      [lost?.quality, lost?.required, lost?.reason],
+      [twin.quality, twin.required, twin.reason]
+    );
   }
 );
 

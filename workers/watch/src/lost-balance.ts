@@ -218,8 +218,16 @@ export const balanceOf = (
   // In the same cycle, the return shows all that was used.
   const certain = next?.resetAt === resetAt;
   const most = next && certain ? remaining - next.remaining : remaining;
-  if (resetAt !== null) {
-    balance.unseen = Math.min(most, unseenUse(history, last, loss, draw));
-  }
-  return { balance, certain, used: certain ? most : balance.unseen };
+  const unseen = resetAt === null ? 0 : unseenUse(history, last, loss, draw);
+  balance.unseen = Math.min(most, unseen);
+  // A limit that refilled before the loss may have been used beyond its old
+  // balance. Only a return within the new cycle shows that use.
+  const again = resetAt !== null && resetAt <= lostAt;
+  const shown = after !== undefined && after.at < (resetAt ?? 0) + periodMs;
+  return {
+    balance,
+    beyond: again && !shown ? Math.min(limit, unseen - balance.unseen) : 0,
+    certain,
+    used: certain ? most : balance.unseen,
+  };
 };

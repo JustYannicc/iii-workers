@@ -154,7 +154,7 @@ export const prepareCapacity = (
         if (doubt.provider === name && doubt.from < to && doubt.to >= from) {
           const inside = doubt.from >= from && doubt.to < to;
           less += inside && doubt.certain ? 0 : doubt.used;
-          more += inside ? 0 : doubt.used;
+          more += doubt.beyond + (inside ? 0 : doubt.used);
         }
       }
       return { less, more };
