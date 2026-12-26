@@ -1,0 +1,234 @@
+// What a service worker calls its service's own tools with (`connect/tools`): each tool with what
+// doing it twice means, one call that goes through connect::call-tool, and the rule that a function
+// can be run again without doing anything twice. A service may ask the person in the middle of a
+// function; the function then runs once more from its start. So a tool that must happen once comes
+// last in it and alone: anything else is a fault of the worker, and dies before it is sent.
+import { Context, Effect, Exit, Option, Schema } from "effect";
+import type { Cause } from "effect";
+import * as CauseOf from "effect/Cause";
+import { constUndefined } from "effect/Function";
+import { call, CurrentInvocation, EvlogLogger, neverLanded } from "iii-effect";
+import { payloadsOffTraces } from "iii-effect/payloads-off";
+
+import { callTool } from "./contracts.ts";
+import type { Service } from "./contracts.ts";
+import {
+  noClearAnswer,
+  readFailed,
+  unavailable,
+  unexpectedAnswer,
+} from "./failures.ts";
+import { say } from "./said.ts";
+
+/**
+ * What doing a tool again means. `reads`: it changes nothing. `repeatable`: a second time changes
+ * nothing more, such as setting a label. `once`: a second time does it twice, such as sending.
+ */
+export type Mark = "reads" | "repeatable" | "once";
+
+/** Longer than connect takes (CALL_DEADLINE), shorter than whoever called the worker waits: 30 s. */
+const WAITS = "27 seconds";
+
+const PAYLOADS_ON =
+  'connect::call-tool refused before sending: this worker keeps function payloads in traces, which would copy what the person wrote and reads into them. Make import "iii-effect/private"; the first line of its src/index.ts.';
+
+/**
+ * A fault of the worker: said in its own log, in words of the kit's alone, and then a defect. What a
+ * caller gets of a defect is redacted where a worker keeps payloads out of traces, as all here do.
+ */
+const atFault = (why: string) =>
+  Effect.logError(why).pipe(Effect.andThen(Effect.die(new Error(why))));
+
+/** What one run, an invocation as a rule, has under way and behind it. */
+interface Running {
+  /** Calls whose answer is not in. */
+  going: number;
+  /** A `once` tool went out, and nothing says that it was not done. */
+  spent: boolean;
+}
+
+/** The run a step of a workflow is, in place of an invocation. */
+const OwnRun = Context.Reference<object | undefined>("connect/OwnRun", {
+  defaultValue: constUndefined,
+});
+
+/**
+ * Makes one step of a durable workflow a run of its own for the tools it calls. A workflow goes on
+ * long after the invocation that began it, on a timer's or another invocation's fiber, so what its
+ * steps did is not that invocation's. What keeps it from doing a thing twice over several steps is
+ * its own journal, which has to say before a `once` tool goes out that it may have. Never for a
+ * function: there it would only hide a second send.
+ */
+export const asRun = <A, E, R>(
+  step: Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R> =>
+  Effect.suspend(() => Effect.provideService(step, OwnRun, {}));
+
+const runs = new WeakMap<object, Running>();
+
+const running = Effect.gen(function* running() {
+  const run = (yield* OwnRun) ?? (yield* CurrentInvocation);
+  if (run === undefined) {
+    return yield* atFault(
+      "a tool is called only inside a function's invocation, or a workflow's step made a run of its own (asRun), which holds it to once"
+    );
+  }
+  const found = runs.get(run) ?? { going: 0, spent: false };
+  runs.set(run, found);
+  return found;
+});
+
+/** Why a call may not start now, if it may not. */
+const whyNotNow = (mark: Mark, { going, spent }: Running) => {
+  if (spent) {
+    return "a once tool went out before it in this invocation: that call comes last";
+  }
+  return mark === "once" && going > 0
+    ? "it is a once tool, and another call is still under way in this invocation"
+    : undefined;
+};
+
+/** Whether a call that ended this way left nothing done: only a failure that says so. */
+const leftNothing = (
+  cause: Cause.Cause<{ readonly _tag: string; readonly may_have_run?: true }>
+): boolean =>
+  Option.match(CauseOf.findErrorOption(cause), {
+    onNone: () => false,
+    onSome: ({ may_have_run }) => may_have_run !== true,
+  });
+
+/** One call of a tool. */
+export interface ToolInput extends Pick<
+  typeof callTool.input.Type,
+  "arguments"
+> {
+  readonly account?: string | undefined;
+}
+
+const listed = (names: readonly string[]) => names.toSorted().join(", ");
+
+/** The tools a service's worker calls, each marked; the same names as its api.tools lists. */
+export const defineTools = <const Name extends string>(
+  service: Service,
+  marks: Readonly<Record<Name, Mark>>
+) => {
+  const names = service.api.tools?.names ?? [];
+  if (listed(names) !== listed(Object.keys(marks))) {
+    throw new Error(
+      `${service.id}: api.tools.names and the tools marked here differ`
+    );
+  }
+  return {
+    /**
+     * Calls one tool as an account and reads its answer's data by `answer`. Its failures say whether
+     * anything can have been done, an answer that cannot be read included: the tool has run by then.
+     */
+    callTool: Effect.fn(`${service.id}.tool`)(function* callOne<
+      A extends object,
+    >(tool: Name, input: ToolInput, answer: Schema.Codec<A, unknown>) {
+      if (!payloadsOffTraces()) {
+        return yield* atFault(PAYLOADS_ON);
+      }
+      const log = yield* EvlogLogger;
+      log.set({ [service.id]: { tool } });
+      const mark = marks[tool];
+      const state = yield* running;
+      const { account, arguments: given } = input;
+      const asked = { arguments: given, service: service.id, tool };
+      const sent = call(
+        callTool,
+        account === undefined ? asked : { ...asked, account },
+        { timeout: WAITS }
+      ).pipe(
+        Effect.catchTags({
+          CallFailed: (failure) => {
+            const silent = say("kit.connect-silent");
+            return Effect.fail(
+              neverLanded(failure)
+                ? unavailable(service.id, silent)
+                : noClearAnswer(service.id, silent)
+            );
+          },
+          NotOwner: Effect.die,
+          RequestRefused: Effect.die,
+          UnknownService: Effect.die,
+        }),
+        Effect.flatMap(({ structured }) =>
+          Schema.decodeUnknownEffect(answer)(structured).pipe(
+            // The decode's message quotes the answer, so only the fact is said.
+            Effect.mapError(() => {
+              const unread = say("kit.not-expected");
+              return mark === "reads"
+                ? unexpectedAnswer(service.name, unread)
+                : noClearAnswer(
+                    service.id,
+                    say("tools.unclear", { kind: unread })
+                  );
+            })
+          )
+        ),
+        Effect.mapError((failure) =>
+          mark === "reads" ? readFailed(failure) : failure
+        )
+      );
+      return yield* Effect.acquireUseRelease(
+        Effect.suspend(() => {
+          const why = whyNotNow(mark, state);
+          if (why !== undefined) {
+            return atFault(`${service.id}: ${tool} was not sent: ${why}`);
+          }
+          state.going += 1;
+          state.spent ||= mark === "once";
+          return Effect.void;
+        }),
+        () => sent,
+        (_, exit) =>
+          Effect.sync(() => {
+            state.going -= 1;
+            if (
+              mark === "once" &&
+              Exit.isFailure(exit) &&
+              leftNothing(exit.cause)
+            ) {
+              state.spent = false;
+            }
+          })
+      );
+    }),
+    marks,
+    service,
+  };
+};
+
+/** The tools of one service, as `defineTools` gives them. */
+export interface Tools {
+  readonly marks: Readonly<Record<string, Mark>>;
+  readonly service: Service;
+}
+
+/**
+ * Whether a function that has both ways goes through the service's tools or its API. Off everywhere:
+ * nothing but a test sets it, and it is no setting.
+ *
+ * Whoever decides it per account: gmail's scheduled sends (its src/scheduled-send.ts) read it for
+ * each try and each look, outside any call of an agent's, so it has to be decided for the account
+ * there too, and for what their notices advise (its src/scheduled-tell.ts). No answer there may turn
+ * a mail that may have gone out into a second send: that is held by the row alone, on both routes.
+ */
+export const Route = Context.Reference<"api" | "tools">("connect/Route", {
+  defaultValue: () => "api",
+});
+
+/**
+ * One of a function's two ways, chosen before anything is asked and never changed: a refusal of the
+ * tools is the function's, and does not lead to the API.
+ */
+export const byRoute = <A, E, R, B, E2, R2>(ways: {
+  readonly api: () => Effect.Effect<A, E, R>;
+  readonly tools: () => Effect.Effect<B, E2, R2>;
+}): Effect.Effect<A | B, E | E2, R | R2> =>
+  Route.pipe(
+    Effect.flatMap((route): Effect.Effect<A | B, E | E2, R | R2> =>
+      route === "tools" ? ways.tools() : ways.api()
+    )
+  );

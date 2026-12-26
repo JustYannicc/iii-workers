@@ -3,6 +3,8 @@
 // its own, its answer was lost, the worker died meanwhile) is never sent again: the draft is looked
 // at instead, since sending uses it up. Gone means that the mail went out; still there after a
 // while means that nobody can say, and the person is told so.
+import { RefusedBy } from "connect/tool-contract";
+import { asRun, Route } from "connect/tools";
 import { Context, Duration, Effect, Option, Schema } from "effect";
 import { asUnit } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
@@ -13,6 +15,7 @@ import type { ScheduleJournal } from "./rows.ts";
 import { passing, rowsIn } from "./rows.ts";
 import { Scheduled } from "./scheduled-contracts.ts";
 import { gone, sendApproved } from "./send-approved.ts";
+import { onRoute, stillThere } from "./send-by-tools.ts";
 import { service } from "./service.ts";
 import { stillOwned } from "./whose.ts";
 
@@ -64,7 +67,9 @@ export const Outcome = Schema.Struct({
   failure: Schema.optionalKey(Schema.String),
   gmail_status: Schema.optionalKey(Schema.Int),
   may_have_gone_out: Schema.optionalKey(Schema.Boolean),
+  by_tools: Schema.optionalKey(Schema.Boolean),
   message_id: Schema.optionalKey(Schema.String),
+  refused_by: Schema.optionalKey(RefusedBy),
   status: Schema.Literals(["sent", "gone", "changed", "failed"]),
 });
 export type Outcome = typeof Outcome.Type;
@@ -90,18 +95,22 @@ const draftNow = ({ account, draft_id: id }: Payload) =>
 class Dismissed extends Schema.TaggedError<Dismissed>()("Dismissed", {}) {}
 const DISMISSED: Outcome = { failure: "Dismissed", status: "failed" };
 
+type Why = Pick<Outcome, "failure" | "gmail_status" | "refused_by">;
+
 const failedBy = (failure: {
   readonly _tag: string;
+  readonly by?: RefusedBy;
   readonly status?: number;
-}): Pick<Outcome, "failure" | "gmail_status"> =>
-  failure.status === undefined
-    ? { failure: failure._tag }
-    : { failure: failure._tag, gmail_status: failure.status };
+}): Why => ({
+  failure: failure._tag,
+  ...(failure.status !== undefined && { gmail_status: failure.status }),
+  ...(failure.by !== undefined && { refused_by: failure.by }),
+});
 
 /** What became of a mail Gmail was asked to send without a clear answer, by looking at its draft. */
 const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
   payload: Payload,
-  why: Pick<Outcome, "failure" | "gmail_status">
+  why: Why
 ) {
   const { tries } = yield* Waits;
   const owner = yield* rows.ownerOf(payload.id);
@@ -109,8 +118,12 @@ const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
     yield* Effect.sleep(wait);
     const look = yield* Effect.result(
       stillOwned(owner, payload.account).pipe(
-        Effect.andThen(draftNow(payload)),
-        Effect.mapError(gone(payload.draft_id)),
+        Effect.andThen(
+          stillThere({ account: payload.account, id: payload.draft_id }, () =>
+            draftNow(payload).pipe(Effect.mapError(gone(payload.draft_id)))
+          )
+        ),
+        asRun,
         asUnit("gmail.scheduled.look", { scheduled_id: payload.id })
       )
     );
@@ -137,7 +150,7 @@ export const mayBeOut = ({ may_have_gone_out, send_attempts = 0 }: Scheduled) =>
  * Sends the draft. Just before Gmail is asked, the row says that the mail may have gone out, and
  * after a plain refusal that it has not: so a run replayed after a crash knows.
  */
-export const sendNow = (
+const attempts = (
   payload: Payload
 ): Effect.Effect<Outcome, CallFailed, IIIWorker | ScheduleJournal> =>
   Effect.gen(function* send() {
@@ -179,8 +192,10 @@ export const sendNow = (
               approved: { message_id: row.draft_message_id },
               id: payload.draft_id,
               justBefore: isTheirs.pipe(Effect.andThen(justBefore)),
+              ...(yield* onRoute),
             })
           ),
+          asRun,
           asUnit("gmail.scheduled.send", { scheduled_id: payload.id })
         )
       );
@@ -241,3 +256,17 @@ export const sendNow = (
       yield* Effect.sleep(wait);
     }
   });
+
+/** The same, saying which way it failed: what the person can do about it is not the same. */
+export const sendNow = (payload: Payload) =>
+  attempts(payload).pipe(
+    Effect.flatMap((outcome) =>
+      Route.pipe(
+        Effect.map((route): Outcome =>
+          route === "tools" && outcome.status === "failed"
+            ? { ...outcome, by_tools: true }
+            : outcome
+        )
+      )
+    )
+  );

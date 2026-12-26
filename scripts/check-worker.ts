@@ -124,6 +124,7 @@ import {
   swallowedLoopProblems,
 } from "./swallowed-loops.ts";
 import { LAYER_NOUNS, STOCK } from "./templates.ts";
+import { toolStepProblems } from "./tool-steps.ts";
 import { traceHeaderProblems } from "./trace-headers.ts";
 import { tracePayloadProblems } from "./trace-payloads.ts";
 import {
@@ -777,6 +778,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
       isRecord(pkg.dependencies) && "connect" in pkg.dependencies
     ),
     ...jsonWriteProblems(name, acts, sources),
+    ...toolStepProblems(name, sources, testSources(dir)),
     ...kitProblems(name, sources),
     ...keyGuardProblems(name, sources, KEY_GUARD_MODES),
     ...callerBoundProblems(sources, named),

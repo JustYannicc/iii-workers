@@ -72,6 +72,7 @@ It needs iii's `state`, `secrets`, `http` and `cron` workers, and its `public_ur
 - `connect::request-exact` — not for agents (denied to them): one GET as one account named by its id, to one named host, or a refusal. The kit calls it for a service worker.
 - `connect::accounts::get-by-id` — the account with this id, whatever it is called now; refused when none has it, and `AccountsUnreadable` when connect cannot tell.
 - `connect::request-secret` — not for agents (denied to them; refuses every caller but the service's own worker): `connect::request` for answers that hold key material, at the paths a service's `api.secret_answers` names; no observer sees it. The kit picks it.
+- `connect::call-tool` — not for agents (denied to them): one call of a tool of the service's own MCP server, for the service's own worker. An agent uses that worker's functions.
 - `connect::services::register` — declare how a service signs people in and where its API lives. Service workers call it when they start.
 - `connect::services::remove` — forget the description of a service no worker serves; its id stays its worker's. Only connect's page and the service's own worker may (`NotOwner` otherwise); never for agents.
 - `connect::web-sessions::claim` — reserve a waiting account before sign-in. Only the keeper may call it.

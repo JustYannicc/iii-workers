@@ -35,6 +35,7 @@ import type { Scheduled } from "./scheduled-contracts.ts";
 import { Outcome, rows, sendNow, Waits } from "./scheduled-send.ts";
 import { raiseNotSent, takeBackNotice, tellPerson } from "./scheduled-tell.ts";
 import { gone } from "./send-approved.ts";
+import { comparable } from "./send-by-tools.ts";
 import { isStill } from "./sendable-now.ts";
 import { service } from "./service.ts";
 import { describing, takesAll } from "./takes.ts";
@@ -213,6 +214,7 @@ export const createScheduledLive = implement(createScheduled, (input) =>
   Effect.gen(function* create() {
     yield* requirePersonApproval(createScheduled);
     yield* takesAll(createScheduled, input);
+    yield* comparable(input.id);
     const log = yield* EvlogLogger;
     const sendAt = yield* timeOf("send_at", input.send_at);
     const { account, id: draftId } = input;

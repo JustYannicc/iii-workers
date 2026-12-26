@@ -1,6 +1,7 @@
 {
   "sendsOrSpends": {
-    "connect::request": "sends any HTTP request to a service as the account, so it can send or spend whatever the service allows"
+    "connect::request": "sends any HTTP request to a service as the account, so it can send or spend whatever the service allows",
+    "connect::call-tool": "calls a service's own tools as the account, a send among them. It is denied to agents and answers only the service's own worker, or one listed beside it. Connect does not ask the person: that is for the worker's own function, before it calls, as with connect::request"
   },
   "exits": [
     {"id":"connect::accounts::check","to":"nobody_else","why":"asks the service who the account is and records when; reaches nobody else"},

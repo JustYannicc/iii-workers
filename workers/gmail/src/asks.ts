@@ -94,6 +94,19 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
 export const heldTo = (reason: NotWhatWasApproved["reason"], holds: boolean) =>
   holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ reason }));
 
+/**
+ * Google's own tools do not show everything a draft holds, so it cannot be held against what the
+ * person approved. Nothing was sent.
+ */
+export class NotShownWhole extends Schema.TaggedError<NotShownWhole>()(
+  "NotShownWhole",
+  { id: Schema.String.annotate({ description: "The draft's id." }) }
+) {
+  override get message() {
+    return `Draft ${this.id} was neither sent nor scheduled: on the way agents take to Gmail, Google does not show everything a draft holds, such as its files and its reply address. So it cannot be held against what was approved. The person can send it in Gmail.`;
+  }
+}
+
 /** The call names a field the function does not take. Nothing was changed. */
 export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
   "FieldNotTaken",

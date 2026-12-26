@@ -1,4 +1,5 @@
 // Reading mail: lists, searches across accounts, messages and conversations as text, attachments.
+import { byRoute } from "connect/tools";
 import { Effect, Schema } from "effect";
 import { everyAccount } from "google-suite";
 import { EvlogLogger, implement } from "iii-effect";
@@ -25,6 +26,7 @@ import {
 } from "./google.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
+import { searchByTools } from "./tools.ts";
 import { startOf } from "./words.ts";
 
 /** A message as a person scans it in a list. */
@@ -106,6 +108,27 @@ export const getMessageLive = implement(getMessage, ({ account, id }) =>
   fetchMessage(account, id, "metadata").pipe(Effect.map(summaryOf))
 );
 
+/** The messages a search finds in one account. */
+const searchByApi = (
+  account: string | undefined,
+  query: string,
+  limit: number
+) =>
+  list(account, { maxResults: limit, q: query }).pipe(
+    Effect.flatMap((found) =>
+      Effect.forEach(
+        found.messages ?? [],
+        (each) => fetchMessage(account, each.id, "metadata"),
+        { concurrency: AT_ONCE }
+      )
+    ),
+    Effect.map((messages) => ({
+      left_out: [],
+      messages: messages.map(summaryOf),
+      more_pages: false,
+    }))
+  );
+
 export const searchMessagesLive = implement(searchMessages, (input) =>
   Effect.gen(function* search() {
     const log = yield* EvlogLogger;
@@ -113,27 +136,31 @@ export const searchMessagesLive = implement(searchMessages, (input) =>
     const { missed, results } = yield* everyAccount(
       service.id,
       input.account,
-      (account) =>
-        list(account, {
-          maxResults: input.limit ?? searchLimit,
-          q: input.query,
-        }).pipe(
-          Effect.flatMap((found) =>
-            Effect.forEach(
-              found.messages ?? [],
-              (each) => fetchMessage(account, each.id, "metadata"),
-              { concurrency: AT_ONCE }
-            )
-          )
-        )
+      (account) => {
+        const limit = input.limit ?? searchLimit;
+        return byRoute({
+          api: () => searchByApi(account, input.query, limit),
+          tools: () => searchByTools(account, input.query, limit),
+        });
+      }
     );
     const messages = results
       .flatMap(({ account, value }) =>
-        value.map((message) => ({ account, ...summaryOf(message) }))
+        value.messages.map((message) => ({ account, ...message }))
       )
       .toSorted((a, b) => b.received_at.localeCompare(a.received_at));
+    const incomplete = results.flatMap(
+      ({ account, value: { left_out, more_pages } }) =>
+        left_out.length > 0 || more_pages
+          ? [{ account, left_out, more_pages }]
+          : []
+    );
     log.set({ gmail: { found: messages.length } });
-    return { messages, missed };
+    return {
+      messages,
+      missed,
+      ...(incomplete.length > 0 && { incomplete }),
+    };
   })
 );
 

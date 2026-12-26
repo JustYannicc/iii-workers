@@ -7,13 +7,14 @@ import {
 import type { Account } from "connect/contracts";
 import { asSent } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
+import { Route } from "connect/tools";
 // The worker's functions on a test worker, with stand-ins for connect::request (answering as
 // Gmail would) and connect::accounts::list, and the wide events kept. No engine, no connect, no
 // Google.
 import { Duration, Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
+import type { IIIWorker, MemoryState } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify, withdraw } from "notify/contracts";
 import type { Failure as NotifyFailure } from "notify/contracts";
@@ -65,6 +66,14 @@ export interface Options {
   readonly within?: Duration.Input;
   /** Whether the account has to be signed in again, or has Gmail off: connect refuses both alike. */
   readonly isSignedOut?: () => boolean;
+  /** connect::call-tool, standing in; not there unless given. */
+  readonly door?: Layer.Layer<never, never, IIIWorker>;
+  /** Whether that door serves connect::request too, in place of this one's. */
+  readonly isDoorAll?: boolean;
+  /** Which way the functions with two go; as shipped unless given. */
+  readonly route?: "api" | "tools";
+  /** What an earlier worker left in iii's state; empty unless given. */
+  readonly state?: MemoryState;
 }
 
 /** The waits of the scheduled sends, short enough for a test. */
@@ -85,7 +94,7 @@ export const gmail = (
   /** The ids of the notices taken back. */
   const takenBack: string[] = [];
   let speaking = FROM_HARNESS.caller.worker;
-  const state = memoryState();
+  const state = options.state ?? memoryState();
   const journalState = withJournalScopes(state);
   let onScope: ((scope: string) => void) | undefined;
   const connect = serve(
@@ -153,9 +162,16 @@ export const gmail = (
         workflowLayer({ sweep: false, worker: "gmail" }).pipe(
           Layer.provideMerge(quick(options))
         )
+      ),
+      // As shipped is what connect/tools ships, not what this file says.
+      Layer.provide(
+        options.route === undefined
+          ? Layer.empty
+          : Layer.succeed(Route, options.route)
       )
     ),
-    connect,
+    options.isDoorAll === true ? Layer.empty : connect,
+    options.door ?? Layer.empty,
     accounts,
     gated,
     serve(

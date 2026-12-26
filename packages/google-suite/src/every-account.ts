@@ -7,7 +7,8 @@ import {
   listAccounts,
   ServiceUnavailable,
 } from "connect/contracts";
-import { Effect, Predicate, Schema } from "effect";
+import { QuestionOpen } from "connect/tool-contract";
+import { Effect, Predicate, Result, Schema } from "effect";
 import { call, EvlogLogger } from "iii-effect";
 
 /** The suite every Google service belongs to; connect keeps its accounts under this id. */
@@ -39,6 +40,8 @@ export interface FanOptions {
   readonly concurrency?: number;
 }
 
+const isQuestion = Schema.is(QuestionOpen);
+
 const signInOf = (failure: unknown): { sign_in_url?: string } =>
   Predicate.hasProperty(failure, "sign_in_url") &&
   typeof failure.sign_in_url === "string"
@@ -51,7 +54,8 @@ const signInOf = (failure: unknown): { sign_in_url?: string } =>
  * - `account` named: only that one, and its failure is the caller's failure.
  * - none named: every connected account with the service on. One that fails, or waits for a
  *   person, is listed in `missed` (with its sign-in link when it has one) and the rest still
- *   answer. When no account has the service on, `ask` runs once for the account connect lists as
+ *   answer. A question a service asks the person first (`QuestionOpen`) is the caller's failure
+ *   too, whichever account it is for. When no account has the service on, `ask` runs once for the account connect lists as
  *   default (without a name when none is), so connect's own `SignInRequired` or `AccountNotFound`,
  *   with its sign-in link, reaches the caller; should it answer (the service was turned on since the
  *   listing), the result names that account. When every
@@ -113,6 +117,13 @@ export const everyAccount = Effect.fn("everyAccount")(function* fan<
       ),
     { concurrency: options.concurrency ?? 4 }
   );
+  // A question for the person waits only as the function's own failure: as one account's note
+  // among the missed, nobody would be asked.
+  for (const { result } of answers) {
+    if (Result.isFailure(result) && isQuestion(result.failure)) {
+      return yield* Effect.fail(result.failure);
+    }
+  }
   const results: { account: string; value: A }[] = [];
   const failed: Missed[] = [];
   let first: E | undefined;

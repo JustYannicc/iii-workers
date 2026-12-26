@@ -226,8 +226,13 @@ const LOST = new Set(["ServiceUnavailable", "UnexpectedAnswer", "CallFailed"]);
 /** A failure worth asking again: the answer was lost, or Gmail is briefly unwell (429, 5xx). */
 export const passing = (failure: {
   readonly _tag: string;
+  readonly by?: string;
   readonly status?: number;
 }): boolean =>
   LOST.has(failure._tag) ||
+  // connect has not got the worker's new description yet, as right after an update.
+  failure._tag === "ToolNotListed" ||
+  // Google's own tools say it so, of a call that did nothing.
+  (failure._tag === "ToolRefused" && failure.by === "limit") ||
   (failure._tag === "ServiceRefused" &&
     (failure.status === 429 || (failure.status ?? 0) >= 500));

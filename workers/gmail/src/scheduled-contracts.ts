@@ -5,6 +5,7 @@
 // function that schedules one.
 import { AccountLabel } from "connect/contracts";
 import { Id } from "connect/service";
+import { RefusedBy } from "connect/tool-contract";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -50,6 +51,12 @@ export const Status = Schema.Literals([
 
 export const Scheduled = Schema.Struct({
   account: Schema.String,
+  by_tools: opt(
+    Schema.Boolean.annotate({
+      description:
+        "When failed: true when it was to go out through Google's own tools instead of Gmail's API.",
+    })
+  ),
   draft_id: Schema.String,
   draft_message_id: opt(
     Schema.String.annotate({
@@ -83,6 +90,12 @@ export const Scheduled = Schema.Struct({
   ),
   noticed_at: opt(
     Schema.String.annotate({ description: "When the last of them was given." })
+  ),
+  refused_by: opt(
+    RefusedBy.annotate({
+      description:
+        "When failed as ToolRefused: who or what refused it, such as question: Google wants the person's own yes first.",
+    })
   ),
   scheduled_at: Schema.String,
   sending_since: opt(

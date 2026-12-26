@@ -2,6 +2,7 @@
 // Reading mail: messages, conversations, attachments, labels and drafts as a person reads them.
 import { AccountLabel } from "connect/contracts";
 import { Id } from "connect/service";
+import { toolFailures } from "connect/tool-contract";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -114,11 +115,24 @@ export const getMessage = defineFunction({
   output: Message,
 });
 
+/** Why Google's own tools leave a mail out of what they answer, as Google names it. */
+export const LeftOutReason = Schema.Literals([
+  "CONFIDENTIAL",
+  "DATA_PROTECTION_POLICY",
+  "ENCRYPTED",
+  "OMISSION_REASON_UNSPECIFIED",
+  "PROMPT_INJECTION_SUSPECTED",
+  "SPAM",
+  "SUSPICIOUS_CONTENT",
+  "SUSPICIOUS_SENDER",
+]);
+export type LeftOutReason = typeof LeftOutReason.Type;
+
 export const searchMessages = defineFunction({
   ...reads,
   description:
     "Searches Gmail with Gmail's own search language, such as from:ada is:unread newer_than:7d, in every connected Google account unless one is named. Answers each message's account, sender, recipients, subject, date, labels and first words, newest first.",
-  error: Failure,
+  error: Schema.Union([Failure, ...toolFailures]),
   id: "gmail::messages::search",
   input: Schema.Struct({
     account: Schema.optionalKey(
@@ -138,6 +152,26 @@ export const searchMessages = defineFunction({
     }),
   }),
   output: Schema.Struct({
+    incomplete: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          account: Schema.String,
+          left_out: Schema.Array(
+            Schema.Struct({ count: Schema.Int, reason: LeftOutReason })
+          ).annotate({
+            description:
+              "What Google left out of its answer, by its reason and how many, added up over the pages read. It does not say which. The person finds them in Gmail.",
+          }),
+          more_pages: Schema.Boolean.annotate({
+            description:
+              "true when Google had more to look through than was read: more may match. Search for something narrower.",
+          }),
+        })
+      ).annotate({
+        description:
+          "Accounts whose messages here are not all that matched, beside the limit, and why. Only a search through Google's own tools can say it.",
+      })
+    ),
     messages: Schema.Array(
       Schema.Struct({ account: Schema.String, ...Message.fields })
     ),

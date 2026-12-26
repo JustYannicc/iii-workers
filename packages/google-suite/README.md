@@ -9,6 +9,7 @@ To connect real Google accounts (the OAuth client, scopes per service, the opt-i
 Runs `ask` for the named account, or, with none named, for every connected Google account that has `service` turned on. It answers `{ results: [{ account, value }], missed: [{ account, reason, sign_in_url? }] }`.
 
 - An account that fails, or waits for a person, is listed in `missed` (with its sign-in link when it has one) and the others still answer.
+- A question a service asks the person first (`QuestionOpen`) is the caller's failure, once every account has answered: noted among the missed, nobody would be asked.
 - When every account asked fails, the first failure is the caller's, so a failure never reads as "nothing found".
 - When every account waits for a person, nothing is asked: the result is empty and each account is in `missed` with its link.
 - With no account for the service at all, `ask` runs once for the account connect lists as default (without a name when none is), so connect's `SignInRequired` or `AccountNotFound`, with its sign-in link, reaches the caller. Should it answer, because the service was turned on since the listing, the result names that account, so a caller can pass it back as `account`; `(default)` appears only when no account is listed as default.
@@ -54,6 +55,12 @@ Spread into a contract: `defineFunction({ ...writes, id: "gmail::messages::send"
 - Both carry the `guard` facts `{ effect, account }` that [the rules](../../workers/connect/README.md#trust) use to hold writes on some accounts. The guard is not in `iii-effect` yet; until it is, `defineFunction` drops `guard` and nothing is asked. When it lands, every contract built with these marks states its facts without being touched.
 
 A call that names no account uses the suite's default account, which the facts cannot name: the rules see `effect: "write"` without `account` for such a call. A rule that holds writes on one account has to resolve the default itself, or hold every write that names none.
+
+## `googleTools({ url, names, counts })`
+
+The `api.tools` of a Google service whose worker calls Google's own tools ([connect's README](../../workers/connect/README.md#tools-of-the-services-own)): how a person's no, an administrator's block and a spent quota read, and the day Google counts in (midnight Pacific, 5,000 calls for each product). `counts` names the tools Google counts as several, from the product's quota page.
+
+`google-suite/testing/tools` has the schemas Google publishes (`gmailTools`, written by `pnpm tool-schemas` from the list Google's servers answer without a sign-in) and Google's refusals as it documents them (`googleDeclined`, `googleBlocked`, `googleRefusal`).
 
 ## Proving a Google worker without a Google account
 

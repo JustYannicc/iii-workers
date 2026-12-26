@@ -20,6 +20,7 @@ import type { Saying } from "./said-spec.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Code, Said } from "./said.ts";
 import {
+  AnswerTooLarge,
   ServiceRefused,
   ServiceUnavailable,
   SignInRequired,
@@ -27,6 +28,8 @@ import {
 } from "./service-contract.ts";
 import { TokenStoreFailed } from "./token-store-failed.ts";
 import type { StoreOperation } from "./token-store-failed.ts";
+import { ToolRefused } from "./tool-failures.ts";
+import type { RefusedBy } from "./tool-failures.ts";
 
 /** A failure's reason, rendered, and the phrase it was rendered from. */
 const carried = (said: Said) => ({ reason: said.text, said: sayingOf(said) });
@@ -66,6 +69,12 @@ export const signInFailed = (kind: SignInFailed["kind"], reason: Said) =>
 export const unavailable = (service: string, reason: Said) =>
   kept(new ServiceUnavailable({ service, ...carried(reason) }));
 
+/** The same after a tool call went out: no clear answer came, so what it did is not known. */
+export const noClearAnswer = (service: string, reason: Said) =>
+  kept(
+    new ServiceUnavailable({ may_have_run: true, service, ...carried(reason) })
+  );
+
 /** What a refusal says beside its reason: the service, the status, and what the service declared. */
 interface RefusedFields {
   code?: string;
@@ -99,6 +108,92 @@ export const serviceRefused = (
     fields.retry_after = retryAfter;
   }
   return kept(new ServiceRefused({ ...fields, ...carried(reason) }));
+};
+
+/** What a refused tool call says: the status it stands for, its declared code, and what it left open. */
+interface ToolFailed {
+  readonly code: string;
+  readonly mayHaveRun: boolean;
+  readonly retryAfter?: number | undefined;
+  readonly status: number;
+}
+
+/** A tool call the service answered with a failure of its own, in connect's words for its status. */
+export const toolFailed = (
+  service: string,
+  { code, mayHaveRun, retryAfter, status }: ToolFailed,
+  reason: Said
+) => {
+  const refused = serviceRefused(service, status, reason, code, retryAfter);
+  if (!mayHaveRun) {
+    return refused;
+  }
+  const fields: RefusedFields & { may_have_run: true } = {
+    code,
+    may_have_run: true,
+    service,
+    status,
+  };
+  if (retryAfter !== undefined) {
+    fields.retry_after = retryAfter;
+  }
+  return kept(new ServiceRefused({ ...fields, ...carried(reason) }));
+};
+
+interface ToolRefusedFields {
+  by: RefusedBy;
+  may_have_run?: true;
+  renews_at?: string;
+  service: string;
+}
+
+/** A tool call refused by a person, an administrator, the service's list or its limit. */
+export const toolRefused = (
+  service: string,
+  by: RefusedBy,
+  mayHaveRun = false,
+  renewsAt?: string
+) => {
+  const fields: ToolRefusedFields = { by, service };
+  if (mayHaveRun) {
+    fields.may_have_run = true;
+  }
+  if (renewsAt !== undefined) {
+    fields.renews_at = renewsAt;
+  }
+  return new ToolRefused(fields);
+};
+
+/** A failure of a tool that only reads: it changes nothing, so nothing is left open. */
+export const readFailed = <E extends { readonly _tag: string }>(
+  failure: E
+): AnswerTooLarge | E | ServiceRefused | ServiceUnavailable | ToolRefused => {
+  if (failure instanceof AnswerTooLarge) {
+    const { bytes, most, service } = failure;
+    return new AnswerTooLarge({ bytes, most, service });
+  }
+  if (failure instanceof ServiceUnavailable) {
+    const { reason, service } = failure;
+    return kept(
+      new ServiceUnavailable(
+        failure.said === undefined
+          ? { reason, service }
+          : { reason, said: failure.said, service }
+      )
+    );
+  }
+  if (failure instanceof ServiceRefused) {
+    return serviceRefused(
+      failure.service,
+      failure.status,
+      fromSaying(failure.said),
+      failure.code,
+      failure.retry_after
+    );
+  }
+  return failure instanceof ToolRefused
+    ? toolRefused(failure.service, failure.by, false, failure.renews_at)
+    : failure;
 };
 
 /** An answer that is not what the function expected, and why. */
