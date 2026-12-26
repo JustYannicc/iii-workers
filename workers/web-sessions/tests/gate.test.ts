@@ -558,6 +558,7 @@ const sendsNothing = new Set([
   handOverStatus.id,
   listAccounts.id,
   register.id,
+  contracts.listRoutes.id,
   contracts.siteHosts.id,
   signOut.id,
   forHost.id,

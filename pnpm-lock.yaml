@@ -950,6 +950,9 @@ importers:
 
   workers/apps:
     dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../connect
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -977,6 +980,9 @@ importers:
       service-logos:
         specifier: workspace:*
         version: link:../../packages/service-logos
+      web-sessions:
+        specifier: workspace:*
+        version: link:../web-sessions
     devDependencies:
       '@iii-dev/console-ui':
         specifier: 0.5.0

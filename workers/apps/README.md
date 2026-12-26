@@ -14,7 +14,7 @@ tar -xzf "$bundle" -C "$dir/apps"
 pnpm engine --with "$dir/apps"
 ```
 
-To show apps it needs nothing else. With iii's `cron` it also shows schedules a person saved, and with iii's `iii-directory` each app's instructions for agents. To run automations it needs iii's `harness` (1.22 or later) with `llm-router`, `session-manager` and a `state` that persists, `cron` for schedules, `approval-gate` for a person to be asked at all, and [notify](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) for word of a pause and for what a run tells: start the engine with `pnpm engine --with harness --with approval-gate --with cron`.
+To show apps it needs nothing else. With iii's `cron` it also shows schedules a person saved, and with iii's `iii-directory` each app's instructions for agents. The map takes the accounts from [connect](https://github.com/JustYannicc/iii-workers/tree/main/workers/connect), which site leaves where from [web-sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions), and the routes from iii's `tailscale`, where they are on the engine. To run automations it needs iii's `harness` (1.22 or later) with `llm-router`, `session-manager` and a `state` that persists, `cron` for schedules, `approval-gate` for a person to be asked at all, and [notify](https://github.com/JustYannicc/iii-workers/tree/main/workers/notify) for word of a pause and for what a run tells: start the engine with `pnpm engine --with harness --with approval-gate --with cron`.
 
 ## Quickstart
 
@@ -95,6 +95,7 @@ What it does not do: catch up on a schedule missed while the engine was off, or 
 | --- | --- | --- |
 | `apps::list` | Every app, automations first and iii's own parts last: a title, one sentence, since when it is connected, and how many tools, events, schedules, web addresses and reactions it has | `CallFailed` |
 | `apps::get` | Everything about one app, by the name `apps::list` gives | `AppNotFound`, `CallFailed` |
+| `apps::map` | Only for the page: for each egress route a diagram from the accounts to the exit nodes, and the apps that take none. `unread` names what is missing since its worker did not answer |  |
 | `apps::automations::save` | Stores an automation, or changes one by its `id` and the `revision` it was read at. A change replaces the whole automation; the question for the person's yes says what is different, as far as the line has room, and counts the rest, or that it could not be compared. Answers which functions ask the person first | `NotSaved`, `NoSuchAutomation`, `ChangedMeanwhile`, `CallFailed` |
 | `apps::automations::list` | The automations, whether each is on, and why one was stopped | `CallFailed` |
 | `apps::automations::get` | One whole: definition, diagram and latest runs | `NoSuchAutomation`, `CallFailed` |
@@ -128,6 +129,8 @@ An automation saved with `apps::automations::save` also has a switch, **Run now*
 
 A diagram runs left to right where it fits and top to bottom on a phone. Lines that return to an earlier step are dashed. Its boxes are a list of buttons in reading order, and each says where it leads, so it works from the keyboard and a screen reader. `ui/src/diagram` draws any `Diagram` and knows nothing of iii.
 
+**Map**, beside the list, shows where each app's traffic is set to leave, and for which accounts: one chain per egress route, from the accounts over the apps to the route and its exit nodes, then the apps that take none, and those of which nobody said, as while web-sessions is away. Only accounts signed in on a website can take a route. A route says whether it is up, as iii's `tailscale` reports it, and one that is set but not on the engine says that. It shows what is set in web-sessions, never where traffic went; a worker that sends its own traffic through a proxy by other means stands under **Directly** all the same. It is read again when an app comes or goes and when the person comes back to the tab.
+
 ## Events
 
 | Event | Reports |
@@ -141,6 +144,10 @@ It says that something changed and not what: read `apps::list` again. It is rais
 `apps::list` and `apps::get` only read what the engine tells any worker, so agents may call them without approval. `apps::automations::list`, `get`, `switch` and `run` need none either: they reach nothing the person did not see saved.
 
 **Put `apps::automations::save` in approval-gate's `always_ask`.** A run is asked for call by call, but a call that needs no approval, such as fetching a page, can carry what the run read to an address, and a saved mistake does so every time, long after the chat. The approval shows one line: what starts the automation, the addresses and recipients written in it, what it calls and, for a change, what is different, with a count of what did not fit in the 256 characters the gate shows. A run has the deployment's own rules for agents, not those of the chat that saved it; the automation keeps that chat's id (`savedIn`).
+
+A deployment that also asks before `switch` and `run` shows a line for them: the automation's name and, for switching on and starting, what starts it, where it reaches and what it calls. They name no revision, so a yes is for the automation as it is when it is given; a change in between is a `save`, which asks for itself.
+
+`apps::map` answers only the worker's own page: it names the person's accounts and exit nodes, and which site leaves where, which web-sessions tells no agent.
 
 `apps::on-changed` and `apps::on-engine-changed` are for the engine and this worker; agents may not call them.
 

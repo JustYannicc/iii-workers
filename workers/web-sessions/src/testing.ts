@@ -35,6 +35,7 @@ import { Operator } from "./owners.ts";
 import { Pace } from "./pace.ts";
 import { saveAccount } from "./records.ts";
 import { noteAccount } from "./registry.ts";
+import { listRoutesLive } from "./routes-list.ts";
 import { hostsOf } from "./rules.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
@@ -199,6 +200,7 @@ export const withWebSessions = async (
     downloadLive,
     registerLive,
     siteHostsLive,
+    listRoutesLive,
     listAccountsLive,
     signInLive,
     canSignInLive,

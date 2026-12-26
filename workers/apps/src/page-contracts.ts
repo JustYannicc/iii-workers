@@ -3,7 +3,12 @@
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 
-import { AppSchema, AppSummarySchema } from "./shapes.ts";
+import {
+  AppSchema,
+  AppSummarySchema,
+  LeavingAppSchema,
+  TitledDiagramSchema,
+} from "./shapes.ts";
 
 export {
   ChangedMeanwhile,
@@ -55,6 +60,45 @@ export const get = defineFunction({
     }),
   }),
   output: AppSchema,
+  readOnly: true,
+});
+
+/**
+ * For the page alone: it holds the names of the person's accounts and exit nodes, and which site
+ * leaves where, which web-sessions tells no agent.
+ */
+export const map = defineFunction({
+  callers: "app",
+  description:
+    "By which route and exit node each app's traffic is set to leave, and for which accounts: a diagram per route, and the apps that take none. What is set, never where traffic went.",
+  id: "apps::map",
+  input: Schema.Struct({}),
+  internal: true,
+  // An observer would receive the names too.
+  observable: false,
+  output: Schema.Struct({
+    direct: Schema.Array(LeavingAppSchema).annotate({
+      description: "The apps that leave from where iii runs.",
+    }),
+    nowhere: Schema.Array(LeavingAppSchema).annotate({
+      description:
+        "The apps set to a browser that is not available, so that every call is refused.",
+    }),
+    routes: Schema.Array(TitledDiagramSchema).annotate({
+      description:
+        "Each route by its name, also one nothing takes: accounts, apps, the route, its exit nodes.",
+    }),
+    unknown: Schema.Array(LeavingAppSchema).annotate({
+      description:
+        "The apps on a website of which nobody said whether a route is set.",
+    }),
+    unread: Schema.Array(
+      Schema.Literals(["accounts", "routes", "sites"])
+    ).annotate({
+      description:
+        "What is missing from the map since its worker did not answer: the accounts, the state of the routes, or which site takes which.",
+    }),
+  }),
   readOnly: true,
 });
 

@@ -159,6 +159,7 @@ A field reads an element's text, an attribute with `attr` (what the page was sen
 | `web-sessions::discover` | Open the site in a private tab for the person, signed in as an account or as a visitor, and record which JSON endpoints its pages call while they use it | `UnknownSite`, `NeedsPerson`, `RouteUnavailable`, `NotAllowed` |
 | `web-sessions::discoveries::get` | What the last discovery saw: method, host, path pattern (ids as `*`), statuses. Never a body, header or query | `UnknownSite`, `NotAllowed` |
 | `web-sessions::routes::for-host` | For iii's browser filtering proxy: before dialing a host, return the engine route, its proven site-level SOCKS route, or a refusal | `NotAllowed` |
+| `web-sessions::routes::list` | Which egress route each registered site and account is set to, only for apps, which draws it. What the setting says, never whether traffic took it | `NotAllowed`, `SiteUnavailable` |
 | `web-sessions::accounts::on-changed` | Event: an account turned connected or needs_person, its checks began or stopped being missed, the last look at one called signed out left it so, or a sign-in kept as not confirmed came, went, or began or ended being checked. It carries `check_missed` and `looks_again` as `accounts::list` does; of a kept sign-in only the list tells. Observe it |  |
 | `web-sessions::hand-over::start` | For the site's owner: open a private sign-in tab, then send only the named cookies to its operator-listed bridge when the tab reaches `sign_in.done` | `UnknownSite`, `NotAllowed`, `RouteUnavailable`, `SiteUnavailable`, `CallFailed` |
 | `web-sessions::hand-over::status` | Read the state or sanitized bridge result of a hand-over this worker started | `NotAllowed` |
@@ -449,7 +450,7 @@ What remains open:
 
 ## Permissions
 
-Agents call service workers, not this worker. `agent-guard` denies `web-sessions::*` by default, and `iii-permissions.yaml` records the same: every function is denied to agents, the event and the settings hook included. `routes::for-host` is reserved for the `browser` worker.
+Agents call service workers, not this worker. `agent-guard` denies `web-sessions::*` by default, and `iii-permissions.yaml` records the same: every function is denied to agents, the event and the settings hook included. `routes::for-host` is reserved for the `browser` worker, `routes::list` for `apps`.
 
 ## Observability
 
