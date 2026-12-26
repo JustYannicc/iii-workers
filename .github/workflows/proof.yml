@@ -50,7 +50,7 @@ jobs:
       - name: Build the State worker the gate's tests start beside the engine
         if: matrix.dir == 'approval-gate'
         run: |
-          for w in state queue session-manager; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; test -x $w/target/debug/$w; done
+          for w in state queue session-manager harness; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w; test -x $w/target/debug/$w; done
           test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
       - name: Run it
         working-directory: ${{ matrix.dir }}
