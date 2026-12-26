@@ -15,6 +15,7 @@ const reasons = [
   "secret_store",
   "waits_for_others",
   "lost",
+  "unconfirmed",
 ] as const;
 
 export interface RenewalTrouble {

@@ -20,7 +20,14 @@ const (
 	othersFirst  = "waits_for_others"
 	// It is out for good. Said until it is signed out or in again.
 	signInLost = "lost"
+	// The store may have its sign-in or still take it. The status knows more.
+	unconfirmedSignIn = "unconfirmed"
 )
+
+// gone reports a sign-in that was out or in doubt. A readable one ends that.
+func (t *trouble) gone() bool {
+	return t != nil && (t.reason == signInLost || t.reason == unconfirmedSignIn)
+}
 
 const renewalsHeader = "X-Pool-Renewals"
 

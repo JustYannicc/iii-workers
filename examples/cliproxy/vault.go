@@ -329,7 +329,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
 	now := time.Now()
-	if !refreshDue(c, now) {
+	if !refreshDue(c, now) || a.trouble.Load().gone() {
 		// A sign-in whose reply was lost, for one, leaves the old word behind.
 		a.trouble.Store(nil)
 	}
@@ -404,7 +404,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return "", credential{}, unavailable
 	}
 	if err != nil {
-		a.trouble.Store(nil)
+		a.trouble.Store(&trouble{unconfirmedSignIn, time.Now()})
 		a.failed = raw
 		return "", credential{}, unavailable
 	}
@@ -419,7 +419,9 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	a.tries = 0
 	a.trouble.Store(nil)
 	version, err := a.commit(ctx, claim, c, fresh, refreshCommit)
-	if err == nil {
+	if err != nil {
+		a.trouble.Store(&trouble{unconfirmedSignIn, time.Now()})
+	} else {
 		// As above: the new credential's first reading, on our own budget.
 		a.look(detached, version, fresh)
 	}

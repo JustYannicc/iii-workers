@@ -42,6 +42,8 @@ HOST_MS = 30_000
 WATCH_MS = 120_000
 WRITER_MS = 90_000
 RENEWAL_MS = 900_000
+# Reasons of an account that is already out.
+GONE = ("lost", "unconfirmed")
 FRONT_MS = 60_000
 # How long a serving pool must stay free of problems before we say so.
 SETTLE_MS = 180_000

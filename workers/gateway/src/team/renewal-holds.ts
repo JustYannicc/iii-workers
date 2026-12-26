@@ -24,7 +24,9 @@ const withdrawn = Schema.Struct({
   occurrence: Schema.optionalKey(Schema.Never),
 });
 // A renewal still under way, which may wait for the secret store for long. It
-// may keep an account from being read, and that is no reason for an alarm.
+// may keep an account from being read, and that is no reason for an alarm. A
+// commit waits for 90 minutes, so a row open for longer explains nothing.
+const underWayFor = "100 minutes";
 const renewing = Schema.Struct({
   slot: position,
   kind: Schema.Literal("renewing"),
@@ -59,7 +61,8 @@ const inspect = ({ token, slots, key }: Writer) =>
         open: boolean;
       }>`SELECT account,id::text AS id,outcome IS NULL AS open FROM ${table}
       WHERE pool=${token.pool} AND operation='refresh' AND phase IN ('claimed','pending')
-      AND (outcome IS NULL OR (outcome='uncertain' AND reconciled_at IS NULL))`;
+      AND ((outcome IS NULL AND started_at > clock_timestamp() - ${underWayFor}::interval)
+        OR (outcome='uncertain' AND reconciled_at IS NULL))`;
       const disconnects = yield* sql<{
         account: string;
       }>`SELECT DISTINCT account

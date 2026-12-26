@@ -375,7 +375,7 @@ def _secret_store(directory, uid, snapshot, report):
 
 
 RENEWAL_REASONS = frozenset(
-    "route_closed provider_busy provider_blocks client_refused account_busy secret_store waits_for_others lost".split())
+    "route_closed provider_busy provider_blocks client_refused account_busy secret_store waits_for_others lost unconfirmed".split())
 
 
 def _renewals(directory, uid, snapshot, report, now):

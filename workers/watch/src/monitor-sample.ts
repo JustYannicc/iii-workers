@@ -27,6 +27,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
       planningWarning,
       planningInventory,
       unconfirmed,
+      writerSilent,
     } = yield* latestForMonitor(input, "scheduled", through).pipe(
       Effect.tapError((error) =>
         isInvalidCapture(error)
@@ -53,7 +54,8 @@ export const sampleCapacity = (config: Monitor, now: number) =>
         (p) =>
           p.state === "exhausted" ||
           (p.state === "disconnected" && p.withdrawn !== "all") ||
-          p.state === "stale"
+          (p.state === "stale" &&
+            (writerSilent || !unconfirmed.has(p.provider)))
       ) &&
       (!expected ||
         expected.size === 0 ||
@@ -68,6 +70,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
           planningInventory.complete && inventoryKnown(status, expected),
       },
       unconfirmed,
+      writerSilent,
       routes,
       current,
       input,

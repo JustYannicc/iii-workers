@@ -2,7 +2,15 @@
 // first. Until its outcome is durable, the slot is unavailable to all callers.
 import { randomUUID } from "node:crypto";
 
-import { Cause, Effect, ErrorReporter, Option, References } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  ErrorReporter,
+  Option,
+  References,
+} from "effect";
+import { constUndefined } from "effect/Function";
 import { SqlClient, SqlError } from "effect/sql";
 import {
   initializeAdminAuditInTransaction,
@@ -38,6 +46,15 @@ export interface RefreshStep {
   readonly digest: string;
   readonly fingerprint?: ((id: string) => string) | undefined;
 }
+
+/** Filled with the journal row of the renewal that runs with it, both steps. */
+export interface RenewalRowId {
+  id: string | undefined;
+}
+export const RenewalRow = Context.Reference<RenewalRowId | undefined>(
+  "gateway/RenewalRow",
+  { defaultValue: constUndefined }
+);
 
 type Outcome = "applied" | "failed" | "uncertain";
 
@@ -389,6 +406,10 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
           transaction,
           disconnected
         );
+        const renewal = yield* RenewalRow;
+        if (renewal) {
+          renewal.id = id;
+        }
         // A defect can contain the private payload too. An interruption
         // leaves the committed intent for the next generation to recover.
         const outcome: Outcome | "denied" | "abandoned" = yield* swap.pipe(
@@ -442,27 +463,16 @@ export const accountAudit = (generation: Generation, drain?: Drain) =>
         }
       });
     // A renewal nobody works on any more is as uncertain now as the next
-    // writer would find it. Saying so at once raises the alarm at once.
-    // `ours` knows its row by the claim or by the commit's fingerprint, so a
-    // sign-out or a later renewal is left alone. The fingerprint stays.
-    const forsake = (
-      account: string,
-      ours: (id: string, digest: string) => boolean
-    ) =>
+    // writer would find it. Saying so at once raises the alarm at once. Only
+    // its own row is closed, and the fingerprint of its commit stays.
+    const forsake = (id: string) =>
       transaction(
         Effect.gen(function* closeRenewal() {
           const { table } = yield* journalTable(mode);
-          const [row] = yield* sql<{
-            id: string;
-            digest: string;
-          }>`SELECT id::text AS id,claim_digest AS digest FROM ${table}
-          WHERE pool=${token.pool} AND generation=${token.generation} AND account=${account}
-          AND operation='refresh' AND outcome IS NULL AND claim_digest IS NOT NULL
-          FOR UPDATE`;
-          if (row && ours(row.id, row.digest)) {
-            yield* sql`UPDATE ${table} SET outcome='uncertain',resolved_at=clock_timestamp()
-            WHERE id=${row.id} AND outcome IS NULL`;
-          }
+          yield* sql`UPDATE ${table} SET outcome='uncertain',resolved_at=clock_timestamp()
+          WHERE id=${id} AND pool=${token.pool} AND generation=${token.generation}
+          AND operation='refresh' AND outcome IS NULL
+          AND (phase IN ('claimed','pending') OR claim_digest IS NOT NULL)`;
         })
       );
     const disconnect = disconnectJournal(
@@ -481,9 +491,6 @@ export type AccountAudit = Pick<
   readonly available: (
     account: string
   ) => Effect.Effect<undefined | "disconnected", unknown>;
-  readonly forsake?: (
-    account: string,
-    ours: (id: string, digest: string) => boolean
-  ) => Effect.Effect<void, unknown>;
+  readonly forsake?: (id: string) => Effect.Effect<void, unknown>;
   readonly disconnect?: ReturnType<typeof disconnectJournal>;
 };

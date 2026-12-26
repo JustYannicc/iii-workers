@@ -332,9 +332,13 @@ test("a renewal nobody finishes is called lost after three and a half minutes", 
   );
 });
 
-test.each(["limited", "no_answer"] as const)(
-  "a renewal whose write waits for the store (%s) is not called lost",
-  async (trouble) => {
+test.each([
+  // The store's own pause outlasts the last try after a limit this long.
+  { trouble: "limited", ends: 403 },
+  { trouble: "no_answer", ends: 200 },
+] as const)(
+  "a renewal whose write waits for the store ($trouble) is not called lost",
+  async ({ trouble, ends }) => {
     await drill(({ store, pool }) =>
       Effect.gen(function* waiting() {
         assert.equal((yield* pool.claim("account-1")).status, 200);
@@ -353,9 +357,12 @@ test.each(["limited", "no_answer"] as const)(
           yield* pool.ready;
           yield* pass(minute);
         }
-        // Now it is decided, and a loss is heard of.
-        const { status } = yield* Fiber.join(commit);
-        assert.deepEqual(pool.forsaken, status === 200 ? [] : ["account-1"]);
+        // Now the journal has its outcome, so nothing is left to call lost.
+        assert.equal((yield* Fiber.join(commit)).status, ends);
+        assert.deepEqual(pool.outcomes, [
+          "refresh:applied",
+          ends === 200 ? "refresh:applied" : "refresh:denied",
+        ]);
       })
     );
   }

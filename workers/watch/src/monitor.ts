@@ -146,6 +146,7 @@ const evaluateMinute = (
       planningWarning,
       planningInventory,
       unconfirmed,
+      writerSilent,
       routes,
       current,
       input,
@@ -163,7 +164,7 @@ const evaluateMinute = (
     const failures = yield* failuresAt(now, failureRate).pipe(
       Effect.orElseSucceed(() => null)
     );
-    if (!missing && unconfirmed.size === 0 && failures !== null) {
+    if (!missing && !writerSilent && failures !== null) {
       yield* checkUsageSeals(token, at, config.delivery !== null);
     }
     const read = Effect.gen(function* readScheduledPlan() {

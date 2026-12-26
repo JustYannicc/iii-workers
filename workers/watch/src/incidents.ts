@@ -328,6 +328,50 @@ export const observeLateFailures = (
     }
   });
 
+const closeQuietly = (
+  incident: Pick<IncidentRecord, "incident_id" | "revision">,
+  at: number
+) =>
+  Effect.gen(function* close() {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE watch_incidents SET updated_at = ${at}, state = 'closed',
+      revision = ${incident.revision + 1}
+      WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
+  });
+
+// A disconnect that ends without news. An administrator took the account out
+// on purpose, which is no recovery. But the repair of a lost renewal starts
+// with that sign-out: wait a day for the new sign-in, so whoever repaired it
+// hears that it worked. After that, or if the account is no longer seen, it
+// ends quietly.
+const quietEnd = (
+  incident: IncidentRecord,
+  at: number,
+  known: boolean,
+  withdrawn: ReadonlySet<string>,
+  connected: ReadonlySet<string> | undefined
+) =>
+  Effect.gen(function* endQuietly() {
+    const {
+      incident_id: id,
+      kind,
+      signal_key: key,
+      updated_at: last,
+    } = incident;
+    if (kind !== "disconnected") {
+      return;
+    }
+    const out = withdrawn.has(key);
+    const unseen = connected !== undefined && !connected.has(key) && !known;
+    if (!out && !unseen) {
+      return;
+    }
+    if (!(yield* hasRenewal(id))) {
+      return out ? ("close" as const) : undefined;
+    }
+    return at - last >= REPAIR_MS ? ("close" as const) : ("keep" as const);
+  });
+
 const recordHealthyMinute = (
   provider: string,
   at: number,
@@ -360,23 +404,14 @@ const recordHealthyMinute = (
       IncidentRow
     );
     for (const incident of open) {
-      if (
-        incident.kind === "disconnected" &&
-        withdrawn.has(incident.signal_key)
-      ) {
-        // The repair of a lost renewal starts with a sign-out. Wait a day for
-        // the new sign-in, so whoever repaired it hears that it worked.
-        if (
-          at - incident.updated_at < REPAIR_MS &&
-          (yield* hasRenewal(incident.incident_id))
-        ) {
-          continue;
-        }
-        // An administrator took the account out on purpose. That is not a
-        // recovery: close the alarm without telling anyone it reconnected.
-        yield* sql`UPDATE watch_incidents SET updated_at = ${at}, state = 'closed',
-          revision = ${incident.revision + 1}
-          WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
+      const known = knownKeys.has(
+        `${incident.kind}\u0000${incident.signal_key}`
+      );
+      const end = yield* quietEnd(incident, at, known, withdrawn, connected);
+      if (end === "close") {
+        yield* closeQuietly(incident, at);
+      }
+      if (end !== undefined) {
         continue;
       }
       if (
@@ -384,7 +419,7 @@ const recordHealthyMinute = (
           connected !== undefined &&
           !connected.has(incident.signal_key)) ||
         paused.has(incident.kind) ||
-        knownKeys.has(`${incident.kind}\u0000${incident.signal_key}`)
+        known
       ) {
         continue;
       }

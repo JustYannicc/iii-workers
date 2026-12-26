@@ -25,7 +25,12 @@ import { LeaseLost } from "iii-effect-adapters/generation";
 import type { PoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { payloadsOffTraces } from "iii-effect/payloads-off";
 
-import type { AccountAudit, VaultOperation } from "./account-audit.ts";
+import { RenewalRow } from "./account-audit.ts";
+import type {
+  AccountAudit,
+  RenewalRowId,
+  VaultOperation,
+} from "./account-audit.ts";
 import { AccountBlocked } from "./account-blocked.ts";
 import type { DisconnectWork } from "./account-disconnect.ts";
 import { DrainTimeout, RefreshDrain } from "./account-drain.ts";
@@ -783,32 +788,18 @@ const endedByItself = (cause: Cause.Cause<unknown>) =>
 // The renewal ended without a sign-in and nobody works on it any more: the
 // proxy never came back, its commit was refused before the journal had it, or
 // the journal could not take the outcome. Say so now, not at the next start.
-const forsakeRenewal = (
-  options: Options,
-  account: string,
-  claim: string,
-  replacement: string | undefined
-) => {
-  const digest = digestOf(options.key, claim);
-  const proof =
-    replacement !== undefined && options.consumer === "pools"
-      ? options.commitProof?.(account, replacement)
-      : undefined;
-  return (
-    options.audit.forsake?.(
-      account,
-      (id, held) => held === digest || held === proof?.(id)
-    ) ?? Effect.void
-  ).pipe(
-    Effect.retry({
-      times: 3,
-      schedule: Schedule.spaced("5 seconds"),
-      // Another writer has the pool now, and recovers the row itself.
-      while: (error) => !(error instanceof LeaseLost),
-    }),
-    Effect.catch(() => Effect.logWarning("lost_renewal_unrecorded"))
-  );
-};
+const forsakeRenewal = ({ audit }: Options, id: string | undefined) =>
+  id === undefined || audit.forsake === undefined
+    ? Effect.void
+    : audit.forsake(id).pipe(
+        Effect.retry({
+          times: 3,
+          schedule: Schedule.spaced("5 seconds"),
+          // Another writer has the pool now, and recovers the row itself.
+          while: (error) => !(error instanceof LeaseLost),
+        }),
+        Effect.catch(() => Effect.logWarning("lost_renewal_unrecorded"))
+      );
 
 const respond = (
   options: Options,
@@ -897,8 +888,7 @@ const respond = (
     }
     const hold = rotations.prepare(account);
     const claim = yield* claims.prepare(account, expected, retry, response);
-    // What the proxy hands over, for the journal to know its row by.
-    let replacement: string | undefined;
+    const row: RenewalRowId = { id: undefined };
     return yield* change.pipe(
       Effect.provideService(RefreshDrain, {
         ...claim,
@@ -910,9 +900,8 @@ const respond = (
       ),
       Effect.andThen(() => {
         claims.forget(account);
-        return hold(value, response, (next) => {
-          replacement = next.value;
-          return options.check.pipe(
+        return hold(value, response, (next) =>
+          options.check.pipe(
             Effect.andThen(
               changeRecord(options, "refresh", "commit", next.disconnected, {
                 account,
@@ -920,14 +909,13 @@ const respond = (
                 value: next.value,
               })
             )
-          );
-        });
+          )
+        );
       }),
       Effect.tapCause((cause) =>
-        endedByItself(cause)
-          ? forsakeRenewal(options, account, value, replacement)
-          : Effect.void
-      )
+        endedByItself(cause) ? forsakeRenewal(options, row.id) : Effect.void
+      ),
+      Effect.provideService(RenewalRow, row)
     );
   }).pipe(options.consumer === "pools" ? options.run : identity);
 

@@ -50,7 +50,8 @@ test("the sampler gets no renewal evidence or journal transaction until the writ
       const sql = yield* SqlClient.SqlClient;
       yield* sql`CREATE TABLE pool_account_audit(
         pool text,account text,id uuid,operation text,outcome text,phase text,
-        claim_digest text, reconciled_at timestamptz)`;
+        claim_digest text, reconciled_at timestamptz,
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp())`;
       // Count fence entry as well as COMMIT and ROLLBACK. A reader which
       // waits for renewal and then times out would also return null.
       assert.ok(runtime.waitForConfirmation);
@@ -99,14 +100,18 @@ test("only an unreconciled uncertain refresh produces a stable, generation-indep
       assert.equal(yield* read, null);
       yield* sql`CREATE TABLE pool_account_audit(
     pool text,account text,id uuid,operation text,outcome text,phase text,
-    claim_digest text, reconciled_at timestamptz)`;
-      yield* sql`INSERT INTO pool_account_audit VALUES
+    claim_digest text, reconciled_at timestamptz,
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp())`;
+      yield* sql`INSERT INTO pool_account_audit(pool,account,id,operation,outcome,phase,claim_digest,reconciled_at) VALUES
     (${pool},${slot.account},${id},'refresh',NULL,'claimed','present',NULL),
     (${pool},'second',gen_random_uuid(),'account.sign_in','uncertain','pending',NULL,NULL),
     (${pool},'second',gen_random_uuid(),'refresh','applied','pending',NULL,NULL),
     (${pool},'second',gen_random_uuid(),'refresh','uncertain','claimed',NULL,now()),
     ('other','second',gen_random_uuid(),'refresh','uncertain','claimed',NULL,NULL)`;
       assert.deepEqual(yield* read, [{ slot: 0, kind: "renewing" }]);
+      // Longer than any renewal can take, it explains nothing any more.
+      yield* sql`UPDATE pool_account_audit SET started_at=now()-interval '101 minutes' WHERE id=${id}`;
+      assert.deepEqual(yield* read, []);
       yield* sql`UPDATE pool_account_audit SET outcome='uncertain' WHERE id=${id}`;
       const first = yield* read;
       assert.ok(first);
@@ -133,7 +138,7 @@ test("only an unreconciled uncertain refresh produces a stable, generation-indep
       assert.deepEqual(yield* after, first);
       yield* sql`UPDATE pool_account_audit SET reconciled_at=now() WHERE id=${id}`;
       assert.deepEqual(yield* after, []);
-      yield* sql`INSERT INTO pool_account_audit VALUES
+      yield* sql`INSERT INTO pool_account_audit(pool,account,id,operation,outcome,phase,claim_digest,reconciled_at) VALUES
     (${pool},${slot.account},gen_random_uuid(),'refresh','uncertain','pending',NULL,NULL),
     (${pool},'second',gen_random_uuid(),'refresh','uncertain','claimed','present',NULL)`;
       const repeated = yield* after;

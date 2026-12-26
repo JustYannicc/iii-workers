@@ -43,9 +43,10 @@ test("a disconnect replaces an uncertain renewal with one quiet entry for its sl
       const read = readRenewalHolds(input, () => true);
       yield* sql`CREATE TABLE pool_account_audit(
     pool text,account text,id uuid,operation text,outcome text,phase text,
-    claim_digest text, reconciled_at timestamptz)`;
+    claim_digest text, reconciled_at timestamptz,
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp())`;
       const renewal = randomUUID();
-      yield* sql`INSERT INTO pool_account_audit VALUES
+      yield* sql`INSERT INTO pool_account_audit(pool,account,id,operation,outcome,phase,claim_digest,reconciled_at) VALUES
     (${pool},${slot.account},${renewal},'refresh','uncertain','claimed',NULL,NULL),
     (${pool},'service-slot',gen_random_uuid(),'account.retire',NULL,'disconnecting',NULL,NULL)`;
       const before = yield* read;
@@ -56,7 +57,7 @@ test("a disconnect replaces an uncertain renewal with one quiet entry for its sl
       yield* sql.withTransaction(
         sql`UPDATE pool_account_audit SET reconciled_at=now() WHERE id=${renewal}`.pipe(
           Effect.andThen(
-            sql`INSERT INTO pool_account_audit VALUES
+            sql`INSERT INTO pool_account_audit(pool,account,id,operation,outcome,phase,claim_digest,reconciled_at) VALUES
     (${pool},${slot.account},gen_random_uuid(),'account.retire',NULL,'disconnecting',NULL,NULL)`
           )
         )
@@ -68,7 +69,7 @@ test("a disconnect replaces an uncertain renewal with one quiet entry for its sl
       assert.deepEqual(settled, [{ slot: 0, ...withdrawn }]);
       assert.ok(!JSON.stringify(settled).includes(slot.account));
       // Even with an unreconciled renewal beside it, one entry per slot.
-      yield* sql`INSERT INTO pool_account_audit VALUES
+      yield* sql`INSERT INTO pool_account_audit(pool,account,id,operation,outcome,phase,claim_digest,reconciled_at) VALUES
     (${pool},${slot.account},gen_random_uuid(),'refresh','uncertain','pending',NULL,NULL)`;
       assert.deepEqual(yield* read, [{ slot: 0, ...withdrawn }]);
       // A fresh sign-in supersedes the disconnect: the slot is no longer held.
