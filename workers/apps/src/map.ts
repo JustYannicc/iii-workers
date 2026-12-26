@@ -14,7 +14,7 @@ import { appTitle } from "./words.ts";
 /** An account as the map needs it. */
 export interface MapAccount {
   readonly account: string;
-  /** The sign-in it belongs to, such as google. */
+  /** The sign-in it belongs to, such as google; for a website, connect holds it to the site's id. */
   readonly service: string;
   readonly title: string;
   readonly needsPerson: boolean;
@@ -94,26 +94,6 @@ interface Leaving {
   readonly app: string;
   readonly set: MapRouteSet | "unknown";
 }
-
-/**
- * The site a service is: the one of its id, else the only one of a worker that serves a single
- * website. More than one of either, and nobody says which belongs to which.
- */
-const siteOf = (
-  service: string,
-  { services, sites = [] }: Pick<MapParts, "services" | "sites">
-): MapSite | undefined => {
-  const named = sites.find(({ id }) => id === service);
-  const owner = services.get(service)?.owner;
-  if (named !== undefined || owner === undefined) {
-    return named;
-  }
-  const own = sites.filter((site) => site.owner === owner);
-  const served = [...services.values()].filter(
-    (each) => each.isSite && each.owner === owner
-  );
-  return own.length === 1 && served.length === 1 ? own[0] : undefined;
-};
 
 const routeNode = (name: string, routes: MapParts["routes"]): DiagramNode => {
   const known = routes?.find((route) => route.name === name);
@@ -254,22 +234,33 @@ interface Use {
   readonly service: string;
 }
 
+/** The site an account is signed in on; none for one that is on no website, or not known to be. */
+const siteOf = (
+  { account, service }: Use,
+  { services, sites = [] }: Pick<MapParts, "services" | "sites">
+): MapSite | undefined =>
+  account.hasOwnSteps || services.get(service)?.isSite === false
+    ? undefined
+    : sites.find(({ id }) => id === account.service);
+
+/** The route an account has of its own, which wins over its site's. */
+const ownRoute = (site: MapSite, { account }: Use) =>
+  site.accounts.find((entry) => entry.account === account.account)?.route;
+
 /** Where one account's traffic for one service is set to leave. */
 const setFor = (
-  { account, service }: Use,
+  use: Use,
   parts: Pick<MapParts, "services" | "sites">
 ): Leaving["set"] => {
+  const { account, service } = use;
   if (account.hasOwnSteps || parts.services.get(service)?.isSite === false) {
     // Its worker, or connect, sends it: no route can be set for that in web-sessions.
     return HERE;
   }
-  // None too while its worker is away, when nobody says what kind of service it is.
-  const site = siteOf(service, parts);
-  if (site === undefined) {
-    return "unknown";
-  }
-  const own = site.accounts.find((entry) => entry.account === account.account);
-  return own?.route ?? site.route ?? HERE;
+  const site = siteOf(use, parts);
+  return site === undefined
+    ? "unknown"
+    : (ownRoute(site, use) ?? site.route ?? HERE);
 };
 
 /** What leaves an app that has accounts: those set to the same place together. */
@@ -340,18 +331,17 @@ export const mapOf = (parts: MapParts): Drawn => {
       }
     }
   }
-  // A site nobody signed in to still leaves by its route, whatever else its app is signed in to.
-  const signedIn = new Set(
-    accounts.flatMap(({ hasOwnSteps, services: on }) =>
-      on.flatMap((service) =>
-        hasOwnSteps || services.get(service)?.isSite === false
-          ? []
-          : (siteOf(service, parts)?.id ?? [])
-      )
-    )
+  // A site also leaves by its route for whoever is not signed in: drawn when no account shows it.
+  const shown = new Set(
+    [...used.values()].flat().flatMap((use) => {
+      const site = siteOf(use, parts);
+      return site === undefined || ownRoute(site, use) !== undefined
+        ? []
+        : [site.id];
+    })
   );
   const visited = sites.flatMap(({ id, owner, route }): readonly Leaving[] =>
-    route === undefined || signedIn.has(id)
+    route === undefined || shown.has(id)
       ? []
       : [{ accounts: [], app: owner ?? id, set: route }]
   );

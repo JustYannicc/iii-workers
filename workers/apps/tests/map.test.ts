@@ -218,7 +218,7 @@ test("a site's route is drawn though its app is only signed in to by a key", () 
   ]);
 });
 
-test("a service of two websites does not take the route of the one that is listed", () => {
+test("a website that is not listed does not take the route of another one of the same worker", () => {
   const drawing = mapped({
     accounts: [account("me", "club")],
     services: new Map([
@@ -242,6 +242,38 @@ test("a route that keeps its first exit node says so before anybody looked at it
     "home > attic",
     "home > cellar (not used)",
   ]);
+});
+
+test("two services of one sign-in on a website both take its route", () => {
+  const drawing = mapped({
+    accounts: [account("me", "shop", ["shop-orders", "shop-lists"])],
+    routes: [HOME],
+    services: new Map([
+      ["shop-orders", site("shop")],
+      ["shop-lists", site("shop")],
+    ]),
+    sites: [shop({ route: via("home") })],
+  });
+  assert.deepEqual(drawing.unknown, []);
+  assert.deepEqual(linesOf(through(drawing, "home")).slice(0, 2), [
+    "me > Shop",
+    "Shop > home",
+  ]);
+});
+
+test("a site's route is drawn too when its only account has another one", () => {
+  const drawing = mapped({
+    accounts: [account("me", "shop")],
+    routes: [HOME],
+    sites: [
+      shop({
+        accounts: [{ account: "me", route: via("office") }],
+        route: via("home"),
+      }),
+    ],
+  });
+  assert.equal(linesOf(through(drawing, "home"))[0], "Shop > home");
+  assert.equal(linesOf(through(drawing, "office"))[0], "me > Shop");
 });
 
 test("only a route that moves on has exit nodes standing by, and only one that is up an online one", () => {
@@ -416,6 +448,17 @@ test("the worker asks the others and draws what they say, no key's name among it
     /^Down: the key it signs in with/u
   );
   assert.ok(!/EXIT_KEY|someone@/u.test(JSON.stringify(answer)));
+});
+
+test("an exit node whose name speaks of a secret is still named", async () => {
+  const [route] = SAID[IDS.routes].routes;
+  assert.ok(route);
+  const reason = "exit node `secret-lair` is offline";
+  const answer = await read({
+    ...SAID,
+    [IDS.routes]: { routes: [{ ...route, state: { ...route.state, reason } }] },
+  });
+  assert.equal(detailOf(through(answer, "home"), "home"), `Down: ${reason}`);
 });
 
 test("a worker that is silent is named; one that is not there only where something needs it", async () => {

@@ -77,7 +77,7 @@ const readAccounts = Effect.gen(function* accountsOfConnect() {
  * key is kept, in more ways than one, and is no business of a map.
  */
 const reasonOf = (said: string) =>
-  /secret|invalid_reference|env:\/\//iu.test(said)
+  /secret_unavailable|invalid_reference|(?:env|secret):\/\//iu.test(said)
     ? "the key it signs in with could not be read"
     : said;
 

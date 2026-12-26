@@ -61,7 +61,7 @@ const Apps = ({ list }: { readonly list: readonly LeavingApp[] }) => {
   const none =
     useAtomValue(drawn)?.unread.includes("accounts") === true
       ? null
-      : "No account";
+      : "No account on its website";
   const setOpened = useAtomSet(opened);
   return (
     <ul className="grid gap-x-6 gap-y-3 @xl:grid-cols-2">

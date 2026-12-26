@@ -145,7 +145,7 @@ It says that something changed and not what: read `apps::list` again. It is rais
 
 **Put `apps::automations::save` in approval-gate's `always_ask`.** A run is asked for call by call, but a call that needs no approval, such as fetching a page, can carry what the run read to an address, and a saved mistake does so every time, long after the chat. The approval shows one line: what starts the automation, the addresses and recipients written in it, what it calls and, for a change, what is different, with a count of what did not fit in the 256 characters the gate shows. A run has the deployment's own rules for agents, not those of the chat that saved it; the automation keeps that chat's id (`savedIn`).
 
-A deployment that also asks before `switch` and `run` shows a line for them: the automation's name and, for switching on and starting, what starts it, where it reaches and what it calls. They name no revision, so a yes is for the automation as it is when it is given; a change in between is a `save`, which asks for itself.
+A deployment that also asks before `switch` and `run` shows a line for them: the automation's name; for switching on and starting also where it reaches and what it calls, and for switching on what starts it. They name no revision, so a yes is for the automation as it is when it is given; a change in between is a `save`, which asks for itself.
 
 `apps::map` answers only the worker's own page: it names the person's accounts and exit nodes, and which site leaves where, which web-sessions tells no agent.
 
