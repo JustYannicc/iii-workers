@@ -376,7 +376,7 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
       ["a member with a format after it", "POST", `${P}/members.json`],
       ["an endpoint behind an encoded /", "DELETE", `${P}/hooks%2F7`],
       ["an endpoint in capitals", "DELETE", `${P}/Labels/bug`],
-      ["a protected branch", "DELETE", `${P}/protected_branches/main`],
+      ["a protected tag", "DELETE", `${P}/protected_tags/v1`],
       ["a webhook", "POST", `${P}/hooks`],
       ["an integration", "DELETE", `${P}/integrations/slack`],
       ["a mirror", "POST", `${P}/remote_mirrors`],
@@ -508,6 +508,16 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     "somebody let into a project",
     { body: { user_id: 8 }, method: "POST", path: `${P}/members` },
     /gitlab::member::add/u,
+  ],
+  [
+    "a branch protected",
+    { method: "POST", path: `${P}/protected_branches` },
+    /gitlab::branch::protect/u,
+  ],
+  [
+    "a branch unprotected",
+    { method: "DELETE", path: `${P}/protected_branches/main` },
+    /gitlab::branch::change-protection or gitlab::branch::unprotect/u,
   ],
   [
     "somebody invited",

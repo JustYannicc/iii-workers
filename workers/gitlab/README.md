@@ -98,6 +98,8 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
 | `gitlab::branch::list` | Branches with their last commit |
 | `gitlab::branch::create`, `gitlab::branch::delete` | Make one, which runs in the person's own; delete one for good, answering the commit it ended at, which asks |
+| `gitlab::branch::rules` | What protects a branch or a pattern: the project's own rule, and every other that matches some of the same branches |
+| `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Say who may push to a branch and merge into it; change it; take it off ([below](#protected-branches)). All ask |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
 | `gitlab::mr::list`, `gitlab::mr::view` | Merge requests by creation or update time; one with merge status, pipeline, what its checks say (`checks`), whether GitLab may rebase it first (`may_rebase`), what a merge may deploy to (`deploys_to`, `ci_off`), approvals and `changes_count` when available (always text, ending in `+` if capped) |
 | `gitlab::mr::diff`, `gitlab::mr::discussions` | Its changes, a page of files at a time, with any per-file `too_large` and `collapsed` flags and the diff they belong to (`sha`, `version`); its comments and review threads |
@@ -236,6 +238,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::pipeline::run`, `gitlab::job::play`, `gitlab::pipeline::retry`, `gitlab::job::retry` | What starts can deploy or message somebody, and may use CI minutes somebody pays for |
 | `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop a deploy halfway, let the next stage start, or be the last thing a merge waited for |
 | `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
+| `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Somebody can push or merge who could not, or no longer, and which pipelines get the protected CI/CD variables changes |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove`, `gitlab::invitation::create`, `gitlab::invitation::delete`, `gitlab::access-request::approve`, `gitlab::access-request::deny` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Everybody's next pipelines change, and a value replaced or deleted is gone |
@@ -247,6 +250,7 @@ The person reads one line of at most 256 characters. A number says nothing to th
 - `title_now` for an issue or merge request, `into` for a merge, `name` and `ref` for a job, `ref` for a pipeline, `thread_author` and `thread_starts_with` for a reply.
 - People go by username (`assignees`, `reviewers`) and a milestone by title.
 - `name_now` and `user_id` for a member, beside their `username`, with `role_now` and `expires_at_now` as they are; for a removal `through_groups` and `visibility`, which say whether they still get in.
+- `push_now`, `merge_now` and `allow_force_push_now` for a branch's protection, with `other_rules` and `covers_default`, which say what the rest of the rules make of it.
 - `can_open` for an upload, `replaces` for a variable (whether it exists already), and `remove_source_branch` for a merge: `false` fails when the merge request itself is set to delete its branch. `checks` for a merge: what they say now.
 - `now` for `gitlab::api`: what each number in its path stands for.
 
@@ -305,6 +309,15 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `NO LONGER IN AS A MEMBER`, `STAYS OUT AS A MEMBER`, `A GROUP MAY LET THEM IN`, `STAYS DEVELOPER THROUGH A GROUP` | Whether somebody removed still gets in. An administrator of that GitLab always does |
 | `STILL READ IT`, `PUBLIC`, `MAY STILL READ IT`, `INTERNAL` | They read what everybody, or everybody signed in to that GitLab, can |
 | `ENDS INVITATIONS THEY SENT+ON-CALL+ESCALATIONS` | What goes with somebody removed: invitations they sent that nobody took, and on paid plans their on-call shifts and the escalation rules that call them |
+| `FORCE PUSH TOO`, `NO FORCE PUSH` | Whether who may push to a protected branch may also force push, which can drop others' commits |
+| `LOOSENS "main"` | The new rule allows more on the branches of that rule than was allowed there: the most permissive counts |
+| `"m*" ALLOWS MORE` | That rule matches some of the branches too, and allows more |
+| `DEVELOPERS+ PUSH`, `DELETE`, `DEVELOPERS+ PUSH+FORCE PUSH ALL`, `DELETE ALL BUT THE DEFAULT` | Nothing protects the branch any more: every Developer and up can push, force push and delete it. The default branch nobody can delete |
+| `"*" KEEPS FORCE PUSH ON` | That rule matches some of the branches too, and who may push there may still force push |
+| `NOT WHERE "main" MATCHES` | Other rules match some of the branches, and still protect those |
+| `STILL PROTECTED` | Other rules match all of it, and allow what the line then says |
+| `CI GETS PROTECTED VARIABLES`, `CI LOSES PROTECTED VARIABLES` | Pipelines of a protected branch get the CI/CD variables that are only for those |
+| `ANY APPROVAL RULES SPREAD`, `ANY APPROVAL RULES END OR SPREAD` | An approval rule or status check that named only this branch counts for every branch once its protection is gone; one for all protected branches no longer counts for it |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
@@ -349,6 +362,24 @@ A commit can hold more files than a line has room for. The person then reads how
 - **Everything the push may do, the project, the branch, the one it is made from, whom the message tells and what it may close stand in every line.** Where room is short only the message goes from it.
 - **A commit whose project and branch have no room beside the numbers is refused.** Both together may have about 115 characters when the commit does one thing to its files, 85 when it deletes, moves, changes and adds some, and 60 when it also rewrites files it moves. A new branch has 18 more, less the name of the one it starts from beyond four characters. Make fewer kinds of change in one commit, or give the branch a shorter name.
 - **A deleted file stays in the history of the branch,** so the line does not say that it is gone for good.
+
+### Protected branches
+
+`gitlab::branch::rules` reads what a change needs: the project's own rule of a name (`rule`), and every other rule that matches some of the same branches, the group's too (`other_rules`).
+
+```sh
+iii call gitlab::branch::rules account=work project=team/engine name=main
+# { "covers_default": true, "other_rules": [], "rule": { "push": "nobody", "merge": "maintainers", "allow_force_push": false, "is_plain": true, … } }
+```
+
+- **When several rules match a branch, [the most permissive counts](https://docs.gitlab.com/user/project/repository/branches/protection_rules/).** So a new rule can open what another one keeps closed, and the line says which: `This LOOSENS what "main" protects`. Where another rule allows more than the new one, the line says that too. Force pushes are on for a branch as soon as one of its rules has them on, for everybody any of its rules lets push, so two rules can allow together what neither does alone. The worker works both out from `other_rules`, and reads them again after the approval; when they are others by then, nothing changes.
+- **`push` and `merge` are `nobody`, `administrators`, `maintainers` or `developers`,** each with the roles above it. Who may push may merge too. Administrators are for a GitLab of one's own.
+- **A name with `*` is a pattern,** and holds for branches made later. `has_branches` of `gitlab::branch::rules` says whether any branch matches it today: one with a slip in it protects nothing.
+- **Protecting also gives something:** the branch's pipelines get the CI/CD variables that are only for protected branches, and may run on the runners kept for those.
+- **A role is changed in its place,** so the rule is never taken off in between. Some GitLabs change it only on their own page and pass over it here, but take the rest of the call. So force pushes are turned on in a second request, once GitLab has the roles that were approved. `changed` is true only when all of it is as asked; otherwise `why_not` says what is not, and what did change.
+- **Only a simple rule is changed or taken off** (`is_plain`): one role for pushing, one for merging. `gitlab::branch::protect` brings back those two and force push. What else hangs on a rule goes with it for good: that approval rules and status checks name it, and its own squash and approval settings, none of which GitLab shows here. One that names people, groups or keys, asks code owners, or says who may take it off refuses with `NotOffered`; a person does it under Settings, Repository, Branch rules. So does a group's rule, which holds for every project in it.
+- **Unprotected,** a branch no other rule matches can be pushed to, force pushed and deleted by every Developer and up; the default branch nobody can delete. Where another rule matches some of a pattern's branches, the line says that those stay protected. An approval rule or a status check that named only this branch counts for every branch from then on.
+- **A project with 100 rules or more is refused,** since GitLab lists 100 and leaves the others out.
 
 ### Who is in a project
 
@@ -427,7 +458,7 @@ iii call gitlab::api account=work method=PUT path=/api/v4/projects/team%2Fengine
 - Every other number in the path is named in `now` by what GitLab calls it at the moment. A call without it is told which names to give. GitLab is asked before anything changes, and another name, or no answer, changes nothing.
 - A PUT or DELETE answers with `before`: what GitLab had at that path. A snippet's `before` is its description, not its content.
 
-Everything else refuses, whatever the person says, and is done in GitLab: who may do what in a group, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings and variables, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
+Everything else refuses, whatever the person says, and is done in GitLab: who may do what in a group, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings, a group's variables, members and rules for branches, protected tags and environments, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
 
 What another function here does refuses with that function's name; `repository/commits` and `repository/files` are `gitlab::repo::commit`.
 
@@ -533,7 +564,7 @@ A path spelled so connect would not match it to its endpoint (`variables.json`, 
 | `NotWhatWasApproved` | GitLab has the thing under another name, on another branch or open to others than the call says, or a person in another role; nothing was changed | Read it again and ask with what it says now |
 | `CallFailed` with `invalid_input` | A call no approval helps: a command in a text, a project by number, a field the function does not take, a write `gitlab::api` does not know | Its message says what to do instead |
 | `NotPossible` | Something only the person does to their own account | Tell the person where in GitLab |
-| `NotOffered` | A capability this worker cannot serve yet, a member it does not change, a download above connect's limit, or a read that would reach or carry a credential; `reason` says why, `route` what serves it | Tell the person; follow the route |
+| `NotOffered` | A capability this worker cannot serve yet, a member or a rule for branches it does not change, a download above connect's limit, or a read that would reach or carry a credential; `reason` says why, `route` what serves it | Tell the person; follow the route |
 
 `gitlab::api` and `gitlab::api::get` return GitLab's status and body, a refusal included. Their `path` is taken in one form only: `/api/v4/`, then each part exactly as `encodeURIComponent` gives it (`team%2Fengine`, `a%20page`, `me%40work`). A letter encoded without need, an encoding in small letters, a line end, an empty part, a trailing `/`, `.` and `..` refuse, so what is checked, and what the person reads, is what GitLab gets. A query string goes in `query`, never behind `?`. A read that GitLab sends on to another address of its own, as it does for a project that was renamed, follows only where that address could have been asked for; a write is never sent on. A release's downloads refuse, since their links lead anywhere. Connect's span and failures record such a path as `/api/v4/<raw path>`, and this worker's wide event names no path at all.
 
@@ -562,6 +593,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/own-merge.ts`, `src/one-at-a-time.ts` | When a merge runs without asking; merges and edits that wait for each other |
 | `src/checks.ts` | What a merge request's checks say |
 | `src/deploys.ts`, `src/follows-merge.ts` | Where a merge may deploy to; what follows it, in words |
+| `src/branch-protection.ts`, `src/branch-rules.ts` | The rules that protect branches; what several of them allow together |
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |

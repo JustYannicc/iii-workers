@@ -20,6 +20,15 @@ const merge = {
   remove_source_branch: true,
 };
 const onIssue = { iid: 1234, project, title_now: title };
+const onRule = {
+  allow_force_push_now: false,
+  covers_default: true,
+  merge_now: "maintainers",
+  name: "main",
+  other_rules: [],
+  project,
+  push_now: "nobody",
+} as const;
 const onMember = {
   name_now: "Grace Hopper",
   project,
@@ -51,6 +60,43 @@ interface As {
   readonly account?: string;
 }
 const LINES = {
+  "protect branches": async (as: As) =>
+    await lineOf(contracts.describeProtectBranch, {
+      ...as,
+      allow_force_push: false,
+      covers_default: false,
+      merge: "developers",
+      name: "release/*",
+      other_rules: [],
+      project,
+      push: "nobody",
+    }),
+  "change who may push": async (as: As) =>
+    await lineOf(contracts.describeChangeRule, {
+      ...as,
+      ...onRule,
+      allow_force_push: false,
+      merge: "developers",
+      push: "nobody",
+    }),
+  "unprotect a branch": async (as: As) =>
+    await lineOf(contracts.describeUnprotectBranch, { ...as, ...onRule }),
+  "unprotect a pattern": async (as: As) =>
+    await lineOf(contracts.describeUnprotectBranch, {
+      ...as,
+      ...onRule,
+      name: "m*",
+      other_rules: [
+        {
+          allow_force_push: false,
+          lets_in_others: false,
+          merge: "maintainers",
+          name: "main",
+          of_group: false,
+          push: "nobody",
+        },
+      ],
+    }),
   "invite somebody": async (as: As) =>
     await lineOf(contracts.describeCreateInvitation, {
       ...as,
@@ -245,7 +291,7 @@ const LINES = {
 const ACCOUNTS: readonly As[] = [{ account: "company" }, {}];
 /** Words of the short lines, one of which each of them has. */
 const IN_CAPITALS =
-  /\b(?:MAY|DELETES|KEEPS|ENDS|PAID|SQUASH|HALTS|FORK|NOT CONFIDENTIAL|FOR EVERY)\b/u;
+  /\b(?:MAY|DELETES|KEEPS|ENDS|PAID|SQUASH|HALTS|FORK|NOT CONFIDENTIAL|FOR EVERY|DEVELOPERS|LOSES|ANY APPROVAL|LINK LETS|RESETS|READS|LETS OTHERS)\b/u;
 
 for (const [what, lineFor] of Object.entries(LINES)) {
   for (const as of ACCOUNTS) {

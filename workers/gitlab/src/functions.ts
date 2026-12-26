@@ -2,6 +2,7 @@
 import { serve } from "iii-effect";
 
 import * as api from "./api.ts";
+import * as branchProtection from "./branch-protection.ts";
 import * as ciChanges from "./ci-changes.ts";
 import * as ci from "./ci.ts";
 import * as describing from "./describing.ts";
@@ -40,5 +41,6 @@ export const functions = serve(
   ...Object.values(variableChanges),
   ...Object.values(members),
   ...Object.values(lettingIn),
+  ...Object.values(branchProtection),
   ...Object.values(describing)
 );

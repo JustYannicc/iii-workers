@@ -78,7 +78,7 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::release::list`, `gitlab::release::view` — releases and their notes.
 - `gitlab::search::code`, `gitlab::search::issues`, `gitlab::search::mrs`, `gitlab::search::repos`, `gitlab::search::commits` — search across GitLab, a group or a project.
 - `gitlab::upload::create` — attach a file; returns the Markdown that shows it.
-- `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::branch::delete` — commit file changes without a clone; make a branch, or delete one for good.
+- `gitlab::repo::commit`, `gitlab::branch::create`, `gitlab::branch::delete` — commit file changes without a clone; make a branch, or delete one for good. `gitlab::branch::rules` — what protects one; `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` — who may push and merge. Read the rules first, hand on what they say, and tell the person when `has_branches` is false: the pattern matches nothing today. It is done only when `protected` or `changed` is true.
 - `gitlab::file::download` — a package's file, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job.
 - `gitlab::repo::archive`, `gitlab::job::artifacts` — a repository or a job's artifacts as one archive.
 - `gitlab::todo::list`, `gitlab::todo::done`, `gitlab::event::list` — the account's to-dos; mark one done, without asking; the account's or a project's activity.

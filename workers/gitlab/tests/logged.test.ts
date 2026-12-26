@@ -176,6 +176,20 @@ const CALLS = [
     { ...at, name_now: WORD, user_id: 8, username: WORD },
     [{ id: 8, name: WORD, username: WORD, web_url: WORD }]
   ),
+  logged(contracts.viewRules, { ...at, name: WORD }, {}),
+  logged(
+    contracts.protectBranch,
+    {
+      ...at,
+      allow_force_push: false,
+      covers_default: false,
+      merge: "nobody",
+      name: WORD,
+      other_rules: [],
+      push: "nobody",
+    },
+    {}
+  ),
   logged(contracts.runPipeline, { ...at, ref: WORD }, {}),
   logged(contracts.listPipelines, { ...at, ref: WORD }, []),
   logged(contracts.jobArtifact, { ...at, job_id: 1, path: WORD }, {}),

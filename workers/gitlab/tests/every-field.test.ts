@@ -66,6 +66,41 @@ const to = {
   project: [{ project: "team/other" }],
 } as const;
 const onMember = { ...at, name_now: "Ada", user_id: 7, username: "ada" };
+const onRule = {
+  ...at,
+  covers_default: false,
+  name: "next",
+  other_rules: [],
+} as const;
+const toRule = {
+  ...to,
+  covers_default: [{ covers_default: true }],
+  name: [{ name: "next/*" }],
+  other_rules: [
+    {
+      other_rules: [
+        {
+          allow_force_push: true,
+          lets_in_others: false,
+          merge: "developers",
+          name: "n*",
+          of_group: true,
+          push: "developers",
+        },
+      ],
+    },
+  ],
+} as const;
+const wasRule = {
+  allow_force_push_now: false,
+  merge_now: "maintainers",
+  push_now: "nobody",
+} as const;
+const toWas = {
+  allow_force_push_now: [{ allow_force_push_now: true }],
+  merge_now: [{ merge_now: "nobody" }],
+  push_now: [{ push_now: "administrators" }],
+} as const;
 const toMember = {
   ...to,
   name_now: [{ name_now: "Grace" }],
@@ -425,6 +460,46 @@ const HELD: readonly Held[] = [
     contracts.describeDenyRequest,
     onMember,
     toMember
+  ),
+  held(
+    contracts.protectBranch,
+    contracts.describeProtectBranch,
+    {
+      ...onRule,
+      allow_force_push: false,
+      merge: "developers",
+      push: "maintainers",
+    },
+    {
+      ...toRule,
+      allow_force_push: [{ allow_force_push: true }],
+      merge: [{ merge: "nobody" }],
+      push: [{ push: "nobody" }],
+    }
+  ),
+  held(
+    contracts.changeRule,
+    contracts.describeChangeRule,
+    {
+      ...onRule,
+      ...wasRule,
+      allow_force_push: false,
+      merge: "developers",
+      push: "maintainers",
+    },
+    {
+      ...toRule,
+      ...toWas,
+      allow_force_push: [{ allow_force_push: true }],
+      merge: [{ merge: "nobody" }],
+      push: [{ push: "developers" }],
+    }
+  ),
+  held(
+    contracts.unprotectBranch,
+    contracts.describeUnprotectBranch,
+    { ...onRule, ...wasRule },
+    { ...toRule, ...toWas }
   ),
 ];
 
