@@ -15,6 +15,8 @@ jobs:
           - { what: chat rows on one line, commit: c732923631b49621ab36c8f303f95b7194ae4b37 }
           - { what: groups in the list, commit: 25e9dfee34dc1d97d5094a85d6f9bf6b00762f90 }
           - { what: waits at the limit in the list, commit: 43e1727597643cd8c0b6743c18bdceecaf96fd49 }
+          - { what: a chat in its own window, commit: 1348a01c542cb61d0c406c55509f25543bf677d9 }
+          - { what: a lost file is named, commit: 2897fd07269dd67ce28c6a5ab37797213bf2e1db }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
