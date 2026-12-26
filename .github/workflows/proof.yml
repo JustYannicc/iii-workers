@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        commit: [2713a526284c3c4522e12d079ab821cb32e6817e, 88e34f3be17680bcde6144edf8b5884c2add9463]
+        commit: [cc925b9793cac3863f027f6d83976d22b8a72d2e, 920e97b994bc5b2540d0c2b8e0685b301882a1f3]
         run:
           - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
