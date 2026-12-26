@@ -178,7 +178,7 @@ test("the bio is set on the person's exact approval, once; an empty one clears i
   assert.ok(shown._tag === "Success");
   assert.equal(
     shown.success.summary,
-    'Set the public bio of the default account on Twitch to "Speedruns, mostly."'
+    'Set the public bio on Twitch, which anyone can read, to "Speedruns, mostly.". As default account'
   );
 });
 

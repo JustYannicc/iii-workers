@@ -384,7 +384,7 @@ test("what the person reads quotes the text so its own quotes cannot be misread"
   assert.ok(chat._tag === "Success");
   assert.equal(
     chat.success.summary,
-    'Write "say \\"yes\\" in chat" in the chat of twitch.tv/alpha, from account work'
+    'Write "say \\"yes\\" in chat" in the chat of twitch.tv/alpha. As account "work" (11)'
   );
   const clip = await run(
     call(describeCreateClip, {
@@ -394,7 +394,7 @@ test("what the person reads quotes the text so its own quotes cannot be misread"
   assert.ok(clip._tag === "Success");
   assert.equal(
     clip.success.summary,
-    'Publish a public clip, under your name, of the last 30 seconds of alpha\'s stream, titled "Wow", from the default account'
+    'Publish a public clip, under your name, of the last 30 seconds of the stream of twitch.tv/alpha, titled "Wow". As default account (11)'
   );
   const gift = await run(
     call(describeBuySubscription, {

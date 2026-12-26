@@ -7,10 +7,12 @@ import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
+  chatMessage,
   createClip,
   describeCreateClip,
   describeSendChat,
   listClips,
+  newClip,
   sendChat,
 } from "./contracts-social.ts";
 import type { Clip } from "./contracts-social.ts";
@@ -185,23 +187,14 @@ export const createClipLive = implement(
 export const asAccount = (account: string | undefined) =>
   account === undefined ? "the default account" : `account ${account}`;
 
-/** What the person approving a chat message reads: the text JSON-quoted, so its quotes cannot be misread. */
 export const describeSendChatLive = implementDescription(
   describeSendChat,
-  ({ account, channel_login, message, reply_to }: typeof sendChat.input.Type) =>
-    `Write ${JSON.stringify(message)} in the chat of twitch.tv/${channel_login}${reply_to === undefined ? "" : `, as a reply to message ${reply_to}, which mentions that message's writer`}, from ${asAccount(account)}`
+  chatMessage.line
 );
 
-/** What the person approving a clip reads. */
 export const describeCreateClipLive = implementDescription(
   describeCreateClip,
-  ({
-    account,
-    channel_login,
-    duration_seconds,
-    title,
-  }: typeof createClip.input.Type) =>
-    `Publish a public clip, under your name, of the last ${duration_seconds ?? 30} seconds of ${channel_login}'s stream${title === undefined ? "" : `, titled ${JSON.stringify(title)}`}, from ${asAccount(account)}`
+  newClip.line
 );
 
 export const socialLive = [
