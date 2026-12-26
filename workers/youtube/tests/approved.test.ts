@@ -138,6 +138,20 @@ test("subscribing runs only on the person's allow of exactly that subscription, 
   );
 });
 
+test("a subscription YouTube made is answered, though its time is none", async () => {
+  const made = subscription("UCa");
+  const { approvals, run } = standIn((request) =>
+    request.method === "GET"
+      ? named(request)
+      : ok({ ...made, snippet: { ...made.snippet, publishedAt: "yesterday" } })
+  );
+  approvals.allow(subscribe, subscribing, "s_1");
+  const result = await run(call(subscribe, subscribing, fromSession));
+  assert.ok(result._tag === "Success", String(result));
+  assert.equal(result.success.id, "UCa");
+  assert.equal("since" in result.success, false);
+});
+
 test("an allow is for exactly one call: another rating is refused, and the allow is used once", async () => {
   const { approvals, run, sent } = standIn(named);
   approvals.allow(rate, rating, "s_1");

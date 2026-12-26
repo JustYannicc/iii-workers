@@ -3,6 +3,7 @@
 // watching layer's shapes. Field meanings are from the Data API's resource pages:
 // https://developers.google.com/youtube/v3/docs
 import { Array as Arr, Effect, Schema } from "effect";
+import { Instant } from "watching/backend";
 import type { Item, List, Subscription } from "watching/backend";
 
 const text = Schema.optionalKey(Schema.String);
@@ -244,6 +245,7 @@ export const listOfPlaylist = (playlist: PlaylistAnswer): List => ({
   ...defined({ count: playlist.contentDetails?.itemCount }),
 });
 
+const isInstant = Schema.is(Instant);
 export const subscriptionOf = (
   subscription: SubscriptionAnswer
 ): Subscription => {
@@ -255,7 +257,10 @@ export const subscriptionOf = (
     service: "youtube",
     url: channelUrl(channel),
     ...defined({
-      since: subscription.snippet.publishedAt,
+      // Left out when it is no time: a subscription just made must not fail for it.
+      since: isInstant(subscription.snippet.publishedAt)
+        ? subscription.snippet.publishedAt
+        : undefined,
       thumbnail: pictureOf(subscription.snippet.thumbnails),
     }),
   };
