@@ -243,6 +243,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "inputs.json-only",
       "inputs.no-longer-alone",
       "inputs.no-such-input",
+      "inputs.not-as-read",
       "inputs.not-given",
       "inputs.refused",
       "inputs.store-silent",
