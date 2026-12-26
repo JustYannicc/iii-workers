@@ -15,7 +15,7 @@ import {
   Variable,
 } from "./contracts.ts";
 import { heldTo } from "./held.ts";
-import { below, get, projectAt, write } from "./requests.ts";
+import { below, change, get, projectAt, write } from "./requests.ts";
 import { note, service } from "./service.ts";
 
 const variableAt = (project: string, key: string) =>
@@ -56,9 +56,13 @@ export const setVariableLive = implement(
           body
         );
       }
-      const after = yield* service
-        .send({ account, body, method: "PUT", ...at, query })
-        .pipe(service.as(Variable));
+      const after = yield* change({
+        account,
+        body,
+        method: "PUT",
+        ...at,
+        query,
+      }).pipe(service.as(Variable));
       return { ...after, before: existing };
     })
 );
@@ -73,7 +77,7 @@ export const deleteVariableLive = implement(
       // Always the one the person read: GitLab alone would pick whichever scope the key has.
       const query = { "filter[environment_scope]": environment_scope };
       const before = yield* get(account, at, Variable, query);
-      yield* service.send({ account, method: "DELETE", ...at, query });
+      yield* change({ account, method: "DELETE", ...at, query });
       return { before, deleted: true };
     })
 );

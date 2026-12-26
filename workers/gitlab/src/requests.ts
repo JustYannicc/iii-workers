@@ -91,10 +91,21 @@ type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 export const read = (
   asked: Pick<ServiceCall, "accept" | "account" | "query"> & At
 ) =>
-  service.sendHeldWithHeaders(
-    { ...asked, method: "GET", redirects: "none" },
-    byNumber(asked)
+  Effect.suspend(() =>
+    service.sendHeldWithHeaders(
+      { ...asked, method: "GET", redirects: "none" },
+      byNumber(asked)
+    )
   );
+
+/**
+ * One request as the account that changes something. It is answered at the address it names, so it follows
+ * no redirect; the failure then says that nobody can tell whether the change was made.
+ */
+export const change = (
+  asked: Pick<ServiceCall, "account" | "body" | "bytes" | "query"> &
+    At & { readonly method: "DELETE" | "POST" | "PUT" }
+) => service.send({ ...asked, redirects: "none" });
 
 /** One GET as the account, decoded with the schema. */
 export const get = <A>(
@@ -179,19 +190,17 @@ export const write = <A>(
   schema: Schema.Codec<A, unknown>,
   body?: Readonly<Record<string, unknown>>
 ) =>
-  service
-    .send({
-      account,
-      body:
-        body === undefined
-          ? undefined
-          : Object.fromEntries(
-              Object.entries(body).filter(([, value]) => value !== undefined)
-            ),
-      method,
-      ...where,
-    })
-    .pipe(service.as(schema));
+  change({
+    account,
+    body:
+      body === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(body).filter(([, value]) => value !== undefined)
+          ),
+    method,
+    ...where,
+  }).pipe(service.as(schema));
 
 /** The same refusal with its reason in words; all else it says stays. */
 export const reworded = (refused: ServiceRefused, reason: string) =>

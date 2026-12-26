@@ -46,6 +46,10 @@ export interface Change {
   readonly refused: () => Promise<Refusal | undefined>;
   /** Approved, each read by itself sent on to there: those after which the change was made all the same. */
   readonly sentOn: (to: string) => Promise<readonly string[]>;
+  /** Approved, and the change itself sent on to there: how it failed, and how each write was sent. */
+  readonly writtenOn: (
+    to: string
+  ) => Promise<{ readonly message: string; readonly writes: readonly Sent[] }>;
   /** Made by another worker, outside any session. */
   readonly unasked: () => Promise<Ran>;
 }
@@ -218,6 +222,20 @@ export const change = <I extends object, O, E>(spec: {
         }
       }
       return went;
+    },
+    writtenOn: async (to) => {
+      allow();
+      const redirecting = gitlab((sent) =>
+        reads(sent)
+          ? has(sent)
+          : { body: null, headers: { location: to }, status: 303 }
+      );
+      const result = await redirecting.run(call(contract, input, fromSession));
+      assert.ok(result._tag === "Failure", contract.id);
+      return {
+        message: String(result.failure),
+        writes: redirecting.sent.filter((sent) => !reads(sent)),
+      };
     },
     unasked: async () => {
       allow();

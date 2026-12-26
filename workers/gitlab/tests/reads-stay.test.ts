@@ -2,14 +2,18 @@
 // the same thing of a project that was renamed, by its number. Only a file is fetched where GitLab keeps it.
 import assert from "node:assert/strict";
 
+import { withConnect } from "connect/testing";
 import type { Sent } from "connect/testing";
-import type { Schema } from "effect";
-import { call } from "iii-effect";
+import { Effect, Schema } from "effect";
+import { call, defineFunction, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { describe, test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
+import { WithId } from "../src/own.ts";
 import { byNumber } from "../src/redirects.ts";
+import { get, projectAt } from "../src/requests.ts";
+import { service } from "../src/service.ts";
 import { changes } from "./changes.ts";
 import { gitlab, job, mergeRequest, ok, project } from "./fixtures.ts";
 import { all, commitFiles, isLook, isRefused, sentOn } from "./own-world.ts";
@@ -113,10 +117,14 @@ test("nor does a commit that makes a file follow its look for folders", async ()
 });
 
 /**
- * Reads the person's yes does not wait for: which project the look for folders is in, and which
- * environments are up, where the call says that nobody knows.
+ * Reads the person's yes does not wait for: which project the look for folders is in, which environments
+ * are up, where the call says that nobody knows, and whether somebody who was removed is still let in.
  */
 const BESIDE = new Map([
+  [
+    "gitlab::member::remove",
+    "GET /api/v4/projects/team%2Fengine/members/all/8",
+  ],
   ["gitlab::mr::merge-any", "GET /api/v4/projects/team%2Fengine/environments?"],
   ["gitlab::repo::commit-any", "GET /api/v4/projects/team%2Fengine"],
 ]);
@@ -131,8 +139,30 @@ for (const [index, one] of changes.entries()) {
         []
       );
     });
+
+    test(`${index + 1}. ${one.id} is answered where it was sent, and says so when it was not`, async () => {
+      for (const to of ["/api/v4/user", OTHER]) {
+        // oxlint-disable-next-line no-await-in-loop -- one gate, one call at a time.
+        const { message, writes } = await one.writtenOn(to);
+        // It may be made or not; a comment's failure says where to look (posted.ts).
+        assert.match(message, /\blook\b.*before sending it again/iu);
+        assert.ok(writes.length > 0);
+        assert.ok(writes.every(({ redirects }) => redirects === "none"));
+      }
+    });
   }
 }
+
+test("nor does marking a to-do done", async () => {
+  const { run, sent } = gitlab(sentOn("/api/v4/user", 303));
+  const result = await run(call(contracts.doneTodo, { id: 7 }));
+  assert.ok(result._tag === "Failure");
+  assert.match(String(result.failure), /Nobody can tell whether the change/u);
+  assert.deepEqual(
+    sent.map(({ redirects }) => redirects),
+    ["none"]
+  );
+});
 
 const OLD = "/api/v4/projects/old%2Fname";
 /** GitLab after `old/name` was renamed: what is asked of it goes on to its number, as it was asked. */
@@ -180,7 +210,7 @@ describe.each([
     );
   });
 
-  test("hands on nothing from elsewhere, and names the other host", async () => {
+  test("fails when it leads elsewhere, and names the other host", async () => {
     for (const to of [OTHER, ANOTHER]) {
       const worker = gitlab(sentOn(to));
       // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
@@ -237,6 +267,68 @@ test("only the same address by a number is where a project has gone", () => {
     byNumber(ofGroup)({ path: "/api/v4/projects/42/projects", query: {} }),
     undefined
   );
+});
+
+test("a name GitLab writes with percent signs is the same name", () => {
+  const asked = {
+    params: { path: "docs/plan(final)!'*.md", project: "old/name" },
+    path: "/api/v4/projects/{project}/repository/files/{path}",
+  };
+  for (const path of [
+    "docs%2Fplan(final)!'*.md",
+    "docs%2Fplan%28final%29%21%27%2A.md",
+    "docs%2Fplan%28final%29%21%27%2a.md",
+  ]) {
+    assert.deepEqual(
+      byNumber(asked)({
+        path: `/api/v4/projects/42/repository/files/${path}`,
+        query: {},
+      }),
+      { params: { ...asked.params, project: "42" }, path: asked.path }
+    );
+  }
+});
+
+test("a read goes on once: where the number leads to another one, it stops", async () => {
+  const { run, sent } = gitlab(({ path }) => {
+    const [, number] = /projects\/(?<number>\d+)$/u.exec(path) ?? [];
+    return sentOn(
+      `/api/v4/projects/${number === undefined ? 42 : Number(number) + 1}`,
+      301
+    );
+  });
+  const result = await run(call(contracts.viewRepo, old));
+  assert.ok(result._tag === "Failure" && isRefused(result.failure));
+  assert.equal(result.failure.status, 301);
+  assert.equal(sent.length, 2);
+  assert.equal(sent.at(-1)?.path, "/api/v4/projects/42");
+});
+
+const readTwice = defineFunction({
+  description: "Runs one read twice, for the test.",
+  error: contracts.Failure,
+  id: "test-worker::read-twice",
+  input: Schema.Struct({}),
+  output: Schema.Array(Schema.Int),
+});
+test("one read that runs again goes on to the number again", async () => {
+  const once = get(undefined, projectAt(old.project), WithId);
+  const { run, sent } = withConnect(
+    serve(
+      implement(readTwice, () =>
+        Effect.all([once, once]).pipe(
+          Effect.map((both) => both.map(({ id }) => id))
+        )
+      )
+    ),
+    ({ path }) =>
+      path === OLD ? sentOn("/api/v4/projects/42", 301) : ok(project),
+    { service: service.service }
+  );
+  const result = await run(call(readTwice, {}));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, [42, 42]);
+  assert.equal(sent.length, 4);
 });
 
 test("a file is fetched from where GitLab keeps it", async () => {

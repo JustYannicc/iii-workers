@@ -13,8 +13,15 @@ import {
   Todo,
   Variable,
 } from "./contracts.ts";
-import { below, fixedAt, getPage, pageOf, projectAt } from "./requests.ts";
-import { API, note, service } from "./service.ts";
+import {
+  below,
+  change,
+  fixedAt,
+  getPage,
+  pageOf,
+  projectAt,
+} from "./requests.ts";
+import { API, note } from "./service.ts";
 
 export const listTodosLive = implement(
   listTodos,
@@ -33,7 +40,7 @@ export const listTodosLive = implement(
 export const doneTodoLive = implement(doneTodo, ({ account, id }) =>
   note({ todo: id }).pipe(
     Effect.andThen(
-      service.send({
+      change({
         account,
         method: "POST",
         params: { id },
