@@ -1025,6 +1025,38 @@ test("a record from before whose grant keeps the device but no client id is kept
   );
 });
 
+test("a request moves the customer id out of an Amazon record, and any other name, as every read does", async () => {
+  const { run, service, stand, writes } = await watched();
+  const exit = await run(
+    Effect.gen(function* requested() {
+      yield* signIn(service);
+      const send = requestLive.handler({ ...read(), account: "us" });
+      // The first request writes down that the account works, too.
+      yield* send;
+      const ready = yield* storedNow;
+      yield* asBefore(stand);
+      const before = writes.length;
+      yield* send;
+      const hashed = yield* storedNow;
+      const wrote = writes.length - before;
+      yield* plant({
+        ...hashed,
+        identity: { ...hashed.identity, name: CUSTOMER_NAME },
+      });
+      yield* send;
+      return { hashed, named: yield* storedNow, ready, wrote };
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { hashed, named, ready, wrote } = exit.value;
+  assert.deepEqual(hashed.identity, { id: OPAQUE, name: AMAZON_ACCOUNT });
+  assert.equal(hashed.identity_hashed, true);
+  assert.equal("client_id" in hashed, false);
+  assert.equal(hashed.account_id, ready.account_id);
+  assert.equal(wrote, 1);
+  assert.deepEqual(named, hashed);
+});
+
 test("a record marked hashed but holding the customer id is shown hashed, rewritten, and matched as unmarked", async () => {
   const { run, service, stand, world } = await watched();
   const exit = await run(
@@ -1115,6 +1147,7 @@ test("a record of another service is never rewritten, whatever it names and what
       yield* registerServiceLive.handler(NOTES).pipe(as("notes"));
       yield* plant(record);
       yield* findAccount("notes", "main");
+      yield* findAccount("notes", "main", "notes", NOTES);
       return yield* storedAccount({ account: "main", service: "notes" });
     })
   );

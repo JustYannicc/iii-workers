@@ -3,7 +3,7 @@
 // answered by connect::accounts::get and the kit's find, and on no listing or page.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Exit, Fiber, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Schema, Struct } from "effect";
 import { call, serve } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
@@ -18,9 +18,12 @@ import {
   getAccountLive,
   listAccountsLive,
   renameAccountLive,
+  requestLive,
 } from "../src/functions.ts";
+import { decodeGrant, encodeGrant } from "../src/grant.ts";
 import { defineService } from "../src/kit.ts";
 import { withConnect } from "../src/testing.ts";
+import { tokenName } from "../src/token-store.ts";
 import { connect, makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -109,6 +112,43 @@ test("a record from before ids gets one the first time it is read, written back 
   assert.match(first.account_id ?? "", UUID);
   assert.equal(written, first.account_id);
   assert.equal(second.account_id, first.account_id);
+});
+
+test("a request gives a record from before ids its id too", async () => {
+  const world = makeWorld();
+  const signedIn = open(world);
+  const planted = await signedIn.run(
+    Effect.gen(function* older() {
+      yield* connect(provider, "main");
+      return yield* withoutId("main");
+    })
+  );
+  await signedIn.close();
+  assert.ok(Exit.isSuccess(planted), String(planted));
+  assert.equal("account_id" in planted.value, false);
+  // Its sign-in in the token store is from before ids as well.
+  const name = tokenName(SERVICE, "main");
+  const grant = decodeGrant(world.secrets.get(name) ?? "");
+  assert.ok(Option.isSome(grant));
+  world.secrets.set(
+    name,
+    encodeGrant(Struct.omit(grant.value, ["account_id"]))
+  );
+  const { close, run } = open(world);
+  const exit = await run(
+    Effect.gen(function* requested() {
+      yield* requestLive.handler({
+        account: "main",
+        method: "GET",
+        path: "/api/me",
+        service: SERVICE,
+      });
+      return yield* stored("main");
+    })
+  );
+  await close();
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.match(exit.value ?? "", UUID);
 });
 
 test("an id a first read gives while a save is under way is the one kept", async () => {
