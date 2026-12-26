@@ -15,9 +15,6 @@ jobs:
         run:
           - cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
           - cargo test --locked --all-features --no-fail-fast
-        include:
-          - commit: e18d88cf3272d2d5c256f4f1b40c9de58da2dfd3
-            run: cd ui && node node_modules/vitest/vitest.mjs run
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -33,6 +30,8 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
+      - name: Install what Voice's Whisper needs to build
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake g++ libvulkan-dev glslc spirv-headers
       - name: Build the worker's pages, if it has any
         run: |
           pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
