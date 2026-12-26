@@ -106,6 +106,7 @@ class WatchEnd(unittest.TestCase):
             if gateway:
                 driver.gateway = gateway(driver)
                 self.task.decisions = Mock(withdrawn=driver.now)
+                self.task.decisions.withdraw.side_effect = lambda: driver.stopped.append("gateway")
             clean = self.task.shutdown(launch.writer_seconds(drain_ms))
             # A pool whose Watch died stays down for a person, however well the rest ended.
             self.assertFalse(clean)
@@ -186,15 +187,58 @@ class WatchEnd(unittest.TestCase):
         self.assertEqual(driver.killed, ["pools"])
         self.assertEqual(driver.stopped, ["watch", "ledger", "access", "engine", "proxy"])
 
-    def test_a_retiring_gateway_keeps_the_writer_as_after_a_clean_drain(self):
-        def retiring(driver):
+    def gateway(self, starting=True, takes=0):
+        def created(driver):
             def wait(seconds):
-                driver.now += seconds
-            return Mock(starting=True, removed=Mock(wait=Mock(side_effect=wait), is_set=lambda: True))
+                driver.stopped.append("wait")
+                driver.now += min(takes, seconds)
+            return Mock(starting=starting, removed=Mock(wait=Mock(side_effect=wait), is_set=lambda: True))
+        return created
 
-        driver = self.stop("exited 1 false 0 0", 0, gateway=retiring)
-        self.finished(driver)
-        self.assertEqual(driver.released - driver.began, launch.WATCH_SECONDS)
+    def order(self, driver):
+        # Several ways lead to the withdrawal. Only the first one counts.
+        return list(dict.fromkeys(driver.stopped))
+
+    def test_gateway_ends_after_the_writer_and_before_the_engine(self):
+        for watch in ("exited 1 false 0 0", RUNNING):
+            for busy in (0, 45):
+                with self.subTest(watch=watch, busy=busy):
+                    driver = self.stop(watch, busy, gateway=self.gateway())
+                    self.finished(driver)
+                    self.assertEqual(self.order(driver), ["watch", "pools", "gateway", "ledger", "access", "wait",
+                                                          "engine", "proxy"])
+
+    def test_the_wait_for_gateway_is_short_and_only_for_one_that_started(self):
+        for starting, takes, waited in ((True, 1, 1), (True, 60, 5), (False, 60, 0)):
+            with self.subTest(starting=starting, takes=takes):
+                driver = self.stop("exited 1 false 0 0", 0, gateway=self.gateway(starting, takes))
+                self.assertEqual(driver.now - driver.released, waited)
+
+    def test_the_wait_for_gateway_takes_only_time_that_is_left(self):
+        driver = self.stop(RUNNING, float("inf"), gateway=self.gateway(takes=60))
+        self.assertLessEqual(driver.now, self.stopping.deadline)
+
+    def test_gateway_is_withdrawn_whatever_ends_the_stop(self):
+        cases = {
+            "an unconfirmed Watch": {"watch": RUNNING, "killable": False},
+            "a dead writer": {"watch": "exited 1 false 0 0", "others": {"pools": "exited 82 false 0 0"}},
+            "a dead engine": {"watch": "exited 1 false 0 0", "others": {"engine": "exited 1 false 0 0"}},
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                driver = self.stop(gateway=self.gateway(), **case)
+                self.assertLess(driver.stopped.index("gateway"), driver.stopped.index("ledger"))
+        for method in ("kill_writer", "stop"):
+            with self.subTest(method):
+                driver = Containers("exited 1 false 0 0", 0)
+                task = launch.Task(driver, SupervisorShutdown())
+                task.started = set(driver.started)
+                task.decisions = Mock()
+                with patch.object(launch, "ended", return_value=False), \
+                        patch.object(driver, method, side_effect=KeyboardInterrupt), \
+                        redirect_stderr(StringIO()), self.assertRaises(KeyboardInterrupt):
+                    task.shutdown(96)
+                task.decisions.withdraw.assert_called()
 
 
 if __name__ == "__main__":

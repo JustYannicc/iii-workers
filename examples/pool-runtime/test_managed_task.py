@@ -362,6 +362,10 @@ class TaskFiles(unittest.TestCase):
                 self.assertTrue(self.driver.stop(role, seconds, time.monotonic() + 119))
                 self.assertEqual(run.call_args_list[0].args, ("stop", "--time", str(seconds), "unit"))
 
+    def test_a_second_interrupt_in_the_terminal_does_not_reach_docker(self):
+        output = docker.command(sys.executable, "-IBS", "-c", "import os; print(os.getsid(0) == os.getpid())")
+        self.assertEqual(output, b"True")
+
     def test_stop_inspects_exit_and_reports_forced_stop(self):
         self.driver.started["watch"] = "unit"
         with patch.object(self.driver, "docker", side_effect=[b"unit", b"exited 137 false"]):
