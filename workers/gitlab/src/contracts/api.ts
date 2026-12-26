@@ -6,6 +6,7 @@ import { NOT_CANONICAL, wrongWrite, writeLine } from "../api-writes.ts";
 import { segmentsOf } from "../paths.ts";
 import { belowProject, leadsElsewhere } from "../redirects.ts";
 import { asking, AskFailure, closed } from "./asking.ts";
+import { HELD_REPORTS } from "./file-download.ts";
 import { Refusal } from "./planned.ts";
 import { account, optional } from "./shapes.ts";
 
@@ -63,9 +64,29 @@ const ApiAnswer = Schema.Struct({
   }),
   status: Schema.Int,
 });
+/** The name of a query parameter as GitLab reads it: brackets around it or behind it name the same one. */
+const nameOf = (key: string) =>
+  key.replaceAll(/[[\]]/gu, "").trim().toLowerCase();
+
+/** A job's report by its type: the ones gitlab::file::download refuses are refused here too. */
+const wrongQuery = (query: Readonly<Record<string, string>>) => {
+  const held = Object.entries(query)
+    .filter(([key]) => nameOf(key) === "file_type")
+    .flatMap(([, value]) =>
+      HELD_REPORTS.filter((report) => report === value.trim().toLowerCase())
+    );
+  return held.length === 0
+    ? undefined
+    : `a ${held.join(", ")} report can hold secrets, and a secret never reaches an agent: a person opens it in GitLab, among the job's artifacts`;
+};
+
 const Query = optional(
-  Schema.Record(Schema.String, Schema.String),
-  "Query parameters, as text."
+  Schema.Record(Schema.String, Schema.String).check(
+    Schema.makeFilter(
+      (query: Readonly<Record<string, string>>) => wrongQuery(query) ?? true
+    )
+  ),
+  "Query parameters, as text. With file_type, a job's dotenv, sarif and secret_detection reports are not offered."
 );
 
 export const apiGet = defineFunction({

@@ -133,7 +133,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `lfs_file` | `project`, `path`, `ref` | A file Git LFS keeps, not its pointer; a file LFS does not keep comes as it is. The default branch without `ref` |
 | `export` | `project` or `group` | The export that is finished; `ServiceRefused` with 404 when there is none. A person starts one in GitLab, which mails them about it |
 | `avatar` | `project` or `group` | Its picture |
-| `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `junit` or `sast`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. `dotenv`, `sarif` and `secret_detection` can hold secrets in clear (a job's variables, what a scanner found) and fail with `NotOffered`: a person opens them in GitLab, among the job's artifacts |
+| `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `junit` or `sast`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. `dotenv`, `sarif` and `secret_detection` can hold secrets in clear (a job's variables, what a scanner found) and fail with `NotOffered`: a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query` |
 | `job_artifacts` | `project`, `ref`, `job`, `path` | The artifacts of the job called `job` in the latest pipeline of the branch or tag that passed: all as one zip, or the file at `path` |
 
 Every file comes as it is, JSON and pages too. An answer says `blanked: true` when something in the file was changed on the way, such as the account's own token blanked in it, so it is not byte for byte what GitLab sent.
