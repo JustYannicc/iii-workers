@@ -184,7 +184,7 @@ export const importLine = (
   }
 ): Line => ({
   account: input.account,
-  refused: /^[A-Za-z0-9+/_\s-]+[=\s]*$/u.test(input.raw)
+  refused: /^[A-Za-z0-9+/_\s-]+(?:=[=\s]*)?$/u.test(input.raw)
     ? undefined
     : "raw is not base64",
   says: ({ isAmple, most, tight }) => {

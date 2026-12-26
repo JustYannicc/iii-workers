@@ -180,19 +180,183 @@ test("the others are counted where they have no room, those that say something e
   );
 });
 
-test("a call whose line has no room for such a link is refused, and says so", async () => {
-  const signature = Array.from(
-    { length: 6 },
-    (_, at) =>
-      `<a href="https://other${at}.example.net">login.example${at}.com</a>`
+const links = (many: number, host: (at: number) => string) =>
+  Array.from({ length: many }, (_, at) =>
+    link(`https://${host(at)}/${at}`, `login.example${at}.com`)
   ).join(" ");
+
+test("a call is refused only where not even the places have room, and says so", async () => {
+  // One host behind them all, as a newsletter has it.
+  const counted = links(40, () => "click.example.net");
+  assert.match(
+    await lineOf(describeUpdateSendAs, { sendAsEmail, signature: counted }),
+    /LINKS TO click\.example\.net \(SHOWN AS 40 OTHER ADDRESSES\)\. As/u
+  );
+  // Up to three are said one by one where there is room.
+  assert.equal(
+    said(links(3, () => "click.example.net")),
+    'LINKS TO click.example.net (SHOWN AS "login.example0.com", "login.example1.com", "login.example2.com")'
+  );
+  assert.equal(
+    said(links(4, () => "click.example.net")),
+    "LINKS TO click.example.net (SHOWN AS 4 OTHER ADDRESSES)"
+  );
+  const signature = links(
+    9,
+    (at) => `a-long-name-of-a-place-${at}.example.net`
+  );
   assert.match(
     await lineOf(describeUpdateSendAs, { sendAsEmail, signature }),
     /^This will be REFUSED, whatever is answered: where its links lead has no room in one line/u
   );
   const take = Schema.decodeUnknownResult(updateSendAs.input);
   assert.equal(take({ sendAsEmail, signature })._tag, "Failure");
-  assert.equal(take({ sendAsEmail, signature: FALSE_LINK })._tag, "Success");
+  assert.equal(take({ sendAsEmail, signature: counted })._tag, "Success");
+});
+
+const WWW = "https://www.example.com";
+/** What people have in a signature, and in a vacation reply. */
+const SIGNATURES = {
+  "a file": link(`${WWW}/terms`, "AGB.pdf"),
+  "a phone": `${link("tel:+41441234567", "044.123.45.67")} ${link("mailto:ada@example.com", "ada@example.com")} ${link(WWW, "www.example.com")}`,
+  "a whole card in one link": link(
+    WWW,
+    "<div>Example AG</div><div>example.com</div><div>Old Mill 3</div>"
+  ),
+  "mail and website": `${link("mailto:ada@example.com", "ada@example.com")} ${link(WWW, "www.example.com")}`,
+  "social links": `${link(WWW, "example.com")} ${["a", "b", "c", "d"].map((at) => link(`https://${at}.example.org/example`, at.toUpperCase())).join(" ")}`,
+  "titles and places": `${link(WWW, "M.Sc., Dr.med. in St.Gallen")} ${link("tel:+41441234567", "+41 44 123 45 67")}`,
+  "two phones, social links and a file": `${link("tel:+41441234567", "Phone")} ${link("tel:+41791234567", "Mobile")} ${link("mailto:ada@example.com", "ada@example.com")} ${link(WWW, "example.com")} ${link("https://a.example.org/example", "A")} ${link("https://b.example.org/example", "B")} ${link(`${WWW}/terms`, "AGB.pdf")}`,
+};
+
+test("what people have in a signature and in a vacation reply is never refused for its links", async () => {
+  const dates = { endTime: "1799204400000", startTime: "1798599600000" };
+  for (const [what, signature] of Object.entries(SIGNATURES)) {
+    const html = `<p>Ada Lovelace</p><p>${signature}</p>`;
+    const reply = {
+      account: "work",
+      now: { ...NOW, responseSubject: "Away until January, back after it" },
+      responseBodyHtml: html,
+    };
+    // oxlint-disable-next-line no-await-in-loop -- one signature after the other.
+    const lines = await Promise.all([
+      lineOf(describeUpdateSendAs, { sendAsEmail, signature: html }),
+      lineOf(describeUpdateVacation, reply),
+      lineOf(describeUpdateVacation, { ...reply, ...dates }),
+      lineOf(describeUpdateVacation, {
+        ...reply,
+        ...dates,
+        now: { ...reply.now, responseBodyPlainText: "I am away. ".repeat(20) },
+        restrictToContacts: true,
+      }),
+    ]);
+    for (const line of lines) {
+      assert.ok(line.length <= 256, line);
+      assert.match(line, /LINK/u, what);
+      assert.doesNotMatch(line, /REFUSED|NOWHERE|READS AS/u, what);
+    }
+  }
+});
+
+test("a phone number is no odd place, and comes after the hosts", () => {
+  assert.equal(
+    said(
+      `${link("tel:+41441234567", "044.123.45.67")} ${link(WWW, "here")} ${link("mailto:", "mail")}`
+    ),
+    "LINKS TO www.example.com, mailto:, tel:+41441234567"
+  );
+});
+
+test("what nobody sees in the words of a link hides no other host", () => {
+  for (const words of [
+    "example&#8203;.com",
+    "exam&shy;ple.com",
+    "example.&#8288;com",
+    "example.c&#8205;om",
+    "example\u2024com",
+    "example\uFE52com",
+    "example\u200A.com",
+    "example&nbsp;.com",
+    "ex&zwnj;ample &#8203;.com",
+  ]) {
+    assert.equal(
+      said(link("https://other.example.net", words)),
+      'LINKS TO other.example.net (SHOWN AS "example.com")',
+      words
+    );
+  }
+  assert.equal(
+    said(link("https://other.example.net", "mu\u0308nchen.de")),
+    'LINKS TO other.example.net (SHOWN AS "m\u00FCnchen.de")'
+  );
+});
+
+test("a place nobody could tell from its link is named before any other", () => {
+  const plain = "abcd"
+    .split("")
+    .map((each) => link(`https://${each}.example.net`, "here"))
+    .join(" ");
+  const last = (html: string) =>
+    linksSaid(ledToByHtml(`${plain} ${html}`), { isAmple: false, tight: 3 });
+  for (const [html, line] of [
+    // A mail link that writes to more people than it says.
+    [
+      link("mailto:ada@example.com?bcc=eve@example.org", "ada@example.com"),
+      "eve@example.org and 5 more",
+    ],
+    [
+      link("mailto:ada@example.com,eve@example.org", "Write to us"),
+      "ada@example.com, eve@example.org and 4 more",
+    ],
+    [
+      '<base href="https://other.example.org/">',
+      "other.example.org and 4 more",
+    ],
+    // A name before the host, in a link and in its words.
+    [
+      link(
+        "https://example.net@example.com/",
+        "https://example.net@example.com/"
+      ),
+      "example.com and 4 more",
+    ],
+    ["https://example.net@example.com/", "example.com and 4 more"],
+    // What a button and a title say.
+    [
+      '<form action="https://other.example.org"><input type="submit" value="example.com"></form>',
+      'other.example.org (SHOWN AS "example.com") and 4 more',
+    ],
+    [
+      '<a href="https://other.example.org" title="example.com">here</a>',
+      'other.example.org (SHOWN AS "example.com") and 4 more',
+    ],
+  ] as const) {
+    assert.equal(last(html), `LINKS TO ${line}`, html);
+  }
+  assert.equal(last(link("mailto:ada@example.com", "Write to us")), "5 LINKS");
+});
+
+const HERE = "https://example.com";
+test("a quotation mark ends a link in a text, and a style has none", () => {
+  for (const text of [
+    `\u201E${HERE}\u201C`,
+    `\u00AB${HERE}\u00BB`,
+    `\u2018${HERE}\u2019`,
+    `${HERE}\u2026`,
+    `(${HERE}).`,
+  ]) {
+    assert.deepEqual(
+      ledToByText(text).map(({ place }) => place),
+      ["example.com"],
+      text
+    );
+  }
+  assert.equal(
+    said(
+      "<style>@import url(https://fonts.example.net/a);</style><title>https://b.example.net</title><p>Hi</p>"
+    ),
+    undefined
+  );
 });
 
 test("HTML with parts only some mail programs show is said to have them", async () => {
@@ -204,13 +368,18 @@ test("HTML with parts only some mail programs show is said to have them", async 
   );
 });
 
-test("a text without an end to its words is read all the same", () => {
-  const long = `${"a.".repeat(200_000)} https://a.example.net ${"www.".repeat(100_000)}`;
-  assert.deepEqual(ledToByText(long)[0], { place: "a.example.net" });
-  assert.equal(
-    ledToByHtml(
-      `<a href="https://a.example.net">${"a.".repeat(200_000)}</a>`
-    )[0]?.place,
-    "a.example.net"
-  );
+test("a run of signs is read once, wherever it stands", () => {
+  const MANY = 300_000;
+  for (const sign of [".", "-", ")", "*", " ", "a.", "www.", "<", "\u200B"]) {
+    const run = sign.repeat(MANY);
+    // Each of these would take minutes if it were looked for from every sign of the run.
+    assert.equal(
+      ledToByText(`https://example.com/${run}a`)[0]?.place,
+      "example.com"
+    );
+    assert.equal(
+      ledToByHtml(`<a href="https://example.com">a${run}a${run}</a>`)[0]?.place,
+      "example.com"
+    );
+  }
 });

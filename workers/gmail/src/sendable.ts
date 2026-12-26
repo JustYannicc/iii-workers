@@ -5,6 +5,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 
+import { byPlace, shownAsSaid } from "./led-to.ts";
 import { APP, UNREADABLE } from "./links.ts";
 import { addressOf, isCountable } from "./people.ts";
 import { service } from "./service.ts";
@@ -38,10 +39,13 @@ export const Sendable = Schema.Struct({
     description: "Whether it goes out as an answer to another mail.",
   }),
   links_shown_as: Schema.Array(
-    Schema.Struct({ place: Schema.String, shown_as: Schema.String })
+    Schema.Struct({
+      place: Schema.String,
+      shown_as: Schema.NullOr(Schema.String),
+    })
   ).annotate({
     description:
-      "The links in its HTML whose words name another host or mail address than they lead to: the place, as links_to has it, and what they name. The person is told of every one, and a mail with more of them than one line holds is sent in Gmail.",
+      "The links in its HTML from which nobody could tell where they lead: the place, as links_to has it, and the other host or mail address their words name. null where they name none: a mail link that also writes to somebody its words do not say, a name before the host, the base of other links. The person is told of every place among them, and a mail with more of those than one line holds is sent in Gmail.",
   }),
   links_to: Schema.Array(Schema.String).annotate({
     description:
@@ -134,6 +138,14 @@ const moreSaid = (count: number, isFormatted: boolean, tight: number) => {
   return isFormatted ? places : `${places}: open the draft`;
 };
 
+/** The places nobody could tell from a link, each once with all that is shown instead. */
+export const hiddenPlaces = ({ links_shown_as }: Sendable) =>
+  byPlace(
+    links_shown_as.map(({ place, shown_as }) => ({
+      place,
+      shownAs: shown_as ?? undefined,
+    }))
+  );
 /** The places no link with other words leads to: those that are named with what the words name. */
 export const otherPlaces = ({ links_shown_as, links_to }: Sendable) => {
   const said = new Set(links_shown_as.map(({ place }) => place));
@@ -145,8 +157,10 @@ export const otherPlaces = ({ links_shown_as, links_to }: Sendable) => {
  * many more there are.
  */
 const linksSaid = (mail: Sendable, tight: number) => {
-  const others = mail.links_shown_as.map(
-    ({ place, shown_as }) => `${unquoted(place)} (SHOWN AS ${whole(shown_as)})`
+  const others = hiddenPlaces(mail).map(({ place, shownAs }) =>
+    shownAs.length === 0
+      ? unquoted(place)
+      : `${unquoted(place)} (${shownAsSaid(shownAs, whole, tight >= 1)})`
   );
   const places = otherPlaces(mail);
   const most = tight >= 3 ? 1 : MOST_PLACES;

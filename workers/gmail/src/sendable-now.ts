@@ -20,7 +20,7 @@ import type { Header, Message, Part } from "./google.ts";
 import { hiddenIn, otherTextsIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readHtml } from "./html-text.ts";
 import type { HtmlRead } from "./html-text.ts";
-import { ledToByHtml } from "./led-to.ts";
+import { byPlace, isHidden, ledToByHtml } from "./led-to.ts";
 import { writtenIn } from "./mime.ts";
 import { ENOUGH, Sendable } from "./sendable.ts";
 import type { NotSendable } from "./sendable.ts";
@@ -92,19 +92,19 @@ const readOne = (leaf: Part): HtmlRead =>
         text: decoded(leaf),
       };
 
-/** The links in the HTML of a mail whose words name another place than they lead to, each once. */
-const shownAsIn = (leaves: readonly Part[]) => [
-  ...new Map(
-    leaves
-      .filter((leaf) => typeOf(leaf) === "text/html")
-      .flatMap((leaf) => ledToByHtml(decoded(leaf)))
-      .flatMap(({ place, shownAs }) =>
-        shownAs === undefined
-          ? []
-          : [[`${place} ${shownAs}`, { place, shown_as: shownAs }] as const]
-      )
-  ).values(),
-];
+/** The links in the HTML of a mail that do not say where they lead, each once. */
+const shownAsIn = (leaves: readonly Part[]) => {
+  const hidden = leaves
+    .filter((leaf) => typeOf(leaf) === "text/html")
+    .flatMap((leaf) => ledToByHtml(decoded(leaf)))
+    .filter(isHidden);
+  return byPlace(hidden).flatMap(({ place, shownAs }) =>
+    (shownAs.length === 0 ? [null] : shownAs).map((shown_as) => ({
+      place,
+      shown_as,
+    }))
+  );
+};
 
 /** What the mail says in a program that shows HTML and in one that does not. */
 const lookOf = (payload: Part) => {

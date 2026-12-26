@@ -21,6 +21,7 @@ import {
 } from "person-approval/line";
 import type { ElseTotals, Said } from "person-approval/line";
 
+import { FEW, LONG } from "./led-to.ts";
 import { APP, UNREADABLE } from "./links.ts";
 import {
   byNumber,
@@ -32,7 +33,13 @@ import {
   sameForm,
 } from "./people.ts";
 import type { Person } from "./people.ts";
-import { FORMATTED, MOST_PLACES, OTHER, otherPlaces } from "./sendable.ts";
+import {
+  FORMATTED,
+  hiddenPlaces,
+  MOST_PLACES,
+  OTHER,
+  otherPlaces,
+} from "./sendable.ts";
 import type { Sendable } from "./sendable.ts";
 import { unusualIn } from "./words.ts";
 
@@ -97,11 +104,24 @@ const leadsOutside = (mail: Mail) => {
   };
 };
 
-/** Every place a link's words name otherwise, whole in every form of the line. */
-const othersSaid = ({ links_shown_as }: Mail) =>
-  links_shown_as.map(
-    ({ place, shown_as }) =>
-      line`${placeSaid(place)} (SHOWN AS ${exact(shown_as)})`
+/** What the words of links to a place name instead: each, or, where there is no room, how many. */
+const namesSaid = (names: readonly string[]) => {
+  const all = line`SHOWN AS ${joined(names.map(exact))}`;
+  if (names.length === 1) {
+    return names.some((name) => name.length > LONG)
+      ? mayGo(2, all, own("SHOWN AS ANOTHER ADDRESS"))
+      : all;
+  }
+  const few = line`SHOWN AS ${count(names.length, "OTHER ADDRESS", "OTHER ADDRESSES")}`;
+  return names.length > FEW ? few : mayGo(1, all, few);
+};
+
+/** Every place nobody could tell from its link, in every form of the line. */
+const othersSaid = (mail: Mail) =>
+  hiddenPlaces(mail).map(({ place, shownAs }) =>
+    shownAs.length === 0
+      ? placeSaid(place)
+      : line`${placeSaid(place)} (${namesSaid(shownAs)})`
   );
 
 /** The same as the line says them where they stand alone; undefined for none. */

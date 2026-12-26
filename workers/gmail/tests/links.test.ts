@@ -409,6 +409,30 @@ test("the words of an honest link say nothing more", () => {
   }
 });
 
+test("a forwarded newsletter whose links go through one counting host can be sent, now or at a time", async () => {
+  const html = Array.from({ length: 12 }, (_, at) =>
+    link(`shop${at}.example.com`, `https://click.example.net/${at}`)
+  ).join(" ");
+  assert.equal(draftWith(html).links_shown_as.length, 12);
+  for (const line of await bothLines(`<p style="color:#222">${html}</p>`)) {
+    assert.ok(line.length <= 256, line);
+    assert.match(
+      line,
+      /LINKS TO click\.example\.net \(SHOWN AS 12 OTHER ADDRESSES\)/u
+    );
+  }
+});
+
+test("somebody a mail link also writes to is named before every other place", async () => {
+  const html = `<p>${some(9)} ${link("ada@example.com", "mailto:ada@example.com?bcc=eve@example.org")}</p>`;
+  assert.deepEqual(draftWith(html).links_shown_as, [
+    { place: "eve@example.org", shown_as: null },
+  ]);
+  for (const line of await bothLines(html)) {
+    assert.match(line, /LINKS TO eve@example\.org(?:, | and )/u);
+  }
+});
+
 test("a mail with more such links than a line holds is not sent, now or at a time", async () => {
   const html = Array.from({ length: 6 }, (_, at) =>
     link(`pay${at}.example.com`, `https://other-place-${at}.example.org/`)

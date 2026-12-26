@@ -104,7 +104,8 @@ export const headOf = (raw: string) => {
     .replaceAll(/\s/gu, "")
     .replaceAll("-", "+")
     .replaceAll("_", "/")
-    .replace(/[=]+$/u, "");
+    // From its own start alone, or a long run of them elsewhere would be read again and again.
+    .replace(/(?<!=)[=]+$/u, "");
   const start = fromBase64(data.slice(0, START));
   const { header } = split(start);
   return {

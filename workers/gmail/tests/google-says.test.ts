@@ -248,3 +248,14 @@ test("a new identity says who sees its certificate, with key pairs of a real len
     /Its holder reads that mail; colleagues see its certificate\. As/u
   );
 });
+
+test("a mail that is no base64 is told so at once, however long the signs in it run", async () => {
+  // Read again from every sign, each of these would take minutes.
+  for (const run of [" ".repeat(300_000), "=".repeat(300_000)]) {
+    assert.match(
+      // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
+      await lineOf(describeImportMessage, { raw: `a${run}!` }),
+      /raw is not base64/u
+    );
+  }
+});
