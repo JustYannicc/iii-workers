@@ -15,7 +15,7 @@ jobs:
           - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "ec9c89da7eef300423d63361208288e885e1be75", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
           - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "8c1899ae073cb506559f7896423d38ba913f0bbe", folder: ade/web, run: "console_checks" }
           - { name: "the folder watch, slowed down: main fails, the repaired test passes", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "slowed 125d8dcd1581071ede1e8061d44d97491d8d2b0b e689b0335a99d937610cc3333f29cdd25bd75bb5" }
-          - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "deb328536b506f445074b6a0b4f094425308e80a", folder: ide, run: "after_deletion" }
+          - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "26fff05f0374d30787101d7217242c101b1805c7", folder: ide, run: "after_deletion" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -106,12 +106,17 @@ jobs:
             for n in 1 2 3 4; do one $n & done | tee "$RUNNER_TEMP/red"; wait
             echo "failed $(grep -c "^RED" "$RUNNER_TEMP/red" || true) of 48"
           }
-          # The same tests once more with a list that makes no room: the first has to fail.
+          # Then each half of the fix taken out: its test has to fail.
           after_deletion() {
             red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1
-            K='weight(&turn.files[i]) < weight(&change)' perl -0pi -e 's/\Q$ENV{K}\E/false/' src/turns.rs; git diff --stat | grep turns.rs
-            if cargo test --locked --bin ide a_big_deletion_leaves_room >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND"; red=1; else grep -A3 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
-            git checkout -q -- src/turns.rs; return $red
+            out() {
+              K="$1" W="$2" perl -0pi -e 's/\Q$ENV{K}\E/$ENV{W}/' src/turns.rs; git diff --stat | grep turns.rs || red=1
+              if cargo test --locked --bin ide "$3" >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND: $3"; red=1; else grep -A3 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
+              git checkout -q -- src/turns.rs
+            }
+            out 'if by_calls >= MAX_FILES_PER_TURN' 'if by_calls >= MAX_FILES_PER_TURN || turn.files.len() >= MAX_FILES_PER_TURN' a_big_deletion_leaves_room
+            out 'if full && found_by_call' 'if false && full && found_by_call' revert_keeps_a_file_whose_rename
+            return $red
           }
           many_times() {
             cargo test --locked --test autocompact --no-run
