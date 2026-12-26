@@ -20,7 +20,7 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - Someone asks a question the data answers (error rate, latency, log lines with an error): `grafana::datasources::list` for the data source's uid, then `grafana::datasources::query` with PromQL or LogQL.
 - Someone asks what happened at a time (deploys, incidents): `grafana::annotations::list`.
 - Someone asks to mark a deploy, or to quiet an alert during work: `grafana::annotations::create` or `grafana::silences::create`. Both ask the person first.
-- Someone asks who may use Grafana, or wants someone added: `grafana::invites::list`, `grafana::invites::create`.
+- Someone asks who may use Grafana, or wants someone added: `grafana::invites::list`, `grafana::invites::create`. An invitation went to the wrong address, or should no longer count: `grafana::invites::revoke`.
 - Someone asks where alerts go: `grafana::contact-points::list`.
 - Someone wants to see a graph as it looks: `grafana::dashboards::render` with the dashboard's uid and the panel's id.
 - Anything else to read (folders, playlists, teams, notification policies, silences, a dashboard's JSON): `grafana::api::get`. Whether a data source works, the labels and series of a Prometheus or Loki one, the rules and alerts of a ruler outside Grafana, SLOs: `grafana::api::get-through`, which asks the person and reads only the paths its README lists; a plugin's or a proxied API is never read. To rename or move a folder, delete or restore a dashboard, change an annotation, pause a rule, or change a contact point that mails or a mute timing: `grafana::api::send`, which takes only the writes the README lists. Grafana's HTTP API reference names the paths. A path goes as given, with no query string (put it in `query`), no trailing `/` or `//`, and `%20`, `%5B`, `%5D`, `%25` for a space, `[`, `]` or `%`.
@@ -58,8 +58,9 @@ It needs `connect` running on the same engine and at least one connected Grafana
 - `grafana::silences::expire` — end a silence now. A write.
 - `grafana::invites::list` — pending invitations, without their codes or links.
 - `grafana::invites::create` — invite someone by email with a role. A write; when it fails with 412 or 500 they may be in all the same, or the invitation be kept: look where its `reason` says before asking again.
+- `grafana::invites::revoke` — withdraw every open invitation of an address. A write; whoever has joined already stays. When it fails midway, asking again withdraws the rest.
 - `grafana::contact-points::list` — contact points and their settings, secrets blanked and named.
 - `grafana::api::get` — read what Grafana itself keeps, by a path of its HTTP API.
 - `grafana::api::get-through` — a known answer of a data source, an outside ruler or the SLO app. Asks the person.
 - `grafana::api::send` — one of the writes the README lists. A write.
-- `grafana::cloud::stacks::list`, `grafana::oncall::now`, `grafana::synthetics::checks::list`, `grafana::k6::tests::list`, `grafana::admin::users::list`, `grafana::assistant::ask`, `grafana::plugins::install`, `grafana::service-accounts::tokens::create`, `grafana::contact-points::secrets::keep`, `grafana::invites::revoke` — planned; each fails with `NeedsAnotherRoute`, naming its route.
+- `grafana::cloud::stacks::list`, `grafana::oncall::now`, `grafana::synthetics::checks::list`, `grafana::k6::tests::list`, `grafana::admin::users::list`, `grafana::assistant::ask`, `grafana::plugins::install`, `grafana::service-accounts::tokens::create`, `grafana::contact-points::secrets::keep` — planned; each fails with `NeedsAnotherRoute`, naming its route.

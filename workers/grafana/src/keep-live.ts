@@ -1,12 +1,12 @@
 import { ServiceRefused } from "connect/service";
-// The handlers of keep.ts. An invitation's code never passes through here: the list drops it, and
-// revoking, which would put it in a path connect logs, waits for connect.
+// The handlers of keep.ts. An invitation's code lets whoever holds it join: the list drops it, and
+// withdrawing hands it to connect as a part of the path, which connect records without it.
 import { Effect, Option, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { refusing, requirePersonApproval } from "person-approval";
 
 import { text } from "./fields.ts";
-import { exactly } from "./held.ts";
+import { exactly, notFound } from "./held.ts";
 import {
   createInvite,
   createToken,
@@ -61,7 +61,7 @@ export const listInvitesLive = implement(listInvites, ({ account }) =>
 );
 
 const LOOK =
-  "Look at the organisation's users (grafana::api::get of /api/org/users) and at its open invitations (grafana::invites::list) before asking again; an invitation is withdrawn on Grafana's page";
+  "Look at the organisation's users (grafana::api::get of /api/org/users) and at its open invitations (grafana::invites::list) before asking again; grafana::invites::revoke withdraws one";
 
 /**
  * What a refused invitation may have left behind: Grafana adds somebody who has a user, or keeps the
@@ -119,6 +119,33 @@ export const createInviteLive = implement(
     })
 );
 
+export const revokeInviteLive = implement(revokeInvite, ({ account, email }) =>
+  Effect.gen(function* revokeInviteHandler() {
+    yield* requirePersonApproval(revokeInvite);
+    const log = yield* EvlogLogger;
+    const all = yield* exactly({ account, method: "GET", path: INVITES }).pipe(
+      grafana.as(Schema.Array(RawInvite))
+    );
+    // Somebody invited twice has two, and an address in capitals is still theirs.
+    const open = all.filter(
+      (invite) => invite.email.toLowerCase() === email.toLowerCase()
+    );
+    if (open.length === 0) {
+      return yield* notFound("invitation");
+    }
+    for (const { code } of open) {
+      yield* exactly({
+        account,
+        method: "PATCH",
+        params: { code },
+        path: `${INVITES}/{code}/revoke`,
+      });
+    }
+    log.set({ grafana: { invitesRevoked: open.length } });
+    return { revoked: open.length };
+  })
+);
+
 const RawContactPoint = Schema.Struct({
   disableResolveMessage: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
@@ -170,10 +197,7 @@ const waits = (id: string) =>
 export const keepLive = [
   listInvitesLive,
   createInviteLive,
-  implement(
-    revokeInvite,
-    refusing(revokeInvite, () => waits(revokeInvite.id))
-  ),
+  revokeInviteLive,
   listContactPointsLive,
   implement(
     keepContactPointSecrets,

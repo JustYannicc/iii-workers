@@ -73,6 +73,13 @@ export const world = (called = "Platform"): Has => {
     ],
     ["/api/folders/f2", ok({ title: called, uid: "f2", version: 1 })],
     ["/api/library-elements/l1", ok({ result: { name: called, uid: "l1" } })],
+    [
+      "/api/org/invites",
+      ok([
+        { code: "c0", email: "bo@example.com", role: "Admin" },
+        { code: "c1", email: "ada@example.com", role: "Viewer" },
+      ]),
+    ],
     ["/api/org/preferences", ok({ theme: "light" })],
     ["/api/playlists/p1", ok({ name: called, uid: "p1" })],
     ["/api/v1/provisioning/alert-rules/r1", ok(rule)],
