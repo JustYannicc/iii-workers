@@ -21,7 +21,7 @@ import {
   UnknownProfileField,
   updateProfile,
 } from "./contracts.ts";
-import { accepted, written } from "./http.ts";
+import { accepted, written, writtenAs } from "./http.ts";
 import { asMember, notBuilt, readProfile, sendApproved } from "./member.ts";
 import {
   CONFIRMATION_REFUSALS,
@@ -253,13 +253,11 @@ export const requestInsuranceConfirmationLive = implement(
         site: "schalter",
       }).pipe(
         Effect.flatMap(
-          written(
+          writtenAs(
+            RawConfirmation,
             "asking for the confirmation",
             "ASVZ sends it to the member when it was taken: look whether it came before asking again"
           )
-        ),
-        Effect.flatMap((body) =>
-          accepted(RawConfirmation)({ body, status: 200 })
         )
       );
       if (answer.responseType !== 1) {

@@ -129,6 +129,31 @@ export const written =
     );
   };
 
+/** The same for a write whose answer says more: one that cannot be read leaves open whether it happened. */
+export const writtenAs =
+  <S extends Schema.Codec<unknown, unknown>>(
+    schema: S,
+    what: string,
+    check: string
+  ) =>
+  (answer: Answer): Effect.Effect<S["Type"], AsvzRefused | AsvzUnavailable> =>
+    written(
+      what,
+      check
+    )(answer).pipe(
+      Effect.flatMap((body) =>
+        Schema.decodeUnknownEffect(schema)(body).pipe(
+          // Never the issue's words, which quote the answer.
+          Effect.mapError(
+            () =>
+              new AsvzUnavailable({
+                reason: `an answer this worker cannot read on ${what}; it may have happened: ${check}`,
+              })
+          )
+        )
+      )
+    );
+
 /** Whether ASVZ took the request. */
 export const isOk = (answer: Answer) =>
   answer.status >= 200 && answer.status < 300;
