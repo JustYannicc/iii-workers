@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { test } from "vitest";
 
 import { fairQueue } from "../src/routing/queue.ts";
-import { shareInventory } from "../src/routing/router.ts";
+import { shareRead } from "../src/routing/shared-read.ts";
 import { guarded } from "../src/routing/store.ts";
 import type { Principal } from "../src/routing/types.ts";
 
@@ -30,7 +30,7 @@ test("a new read cannot take a turn from ready callers while their callbacks are
       const resume = yield* Deferred.make<undefined>();
       const paused = yield* Deferred.make<undefined>();
       let reads = 0;
-      const shared = shareInventory(
+      const shared = shareRead(
         Effect.gen(function* source() {
           reads += 1;
           yield* Deferred.await(reads === 1 ? first : next);
@@ -87,7 +87,7 @@ test("an independent reader joins the live observation and only success advances
     Effect.gen(function* observe() {
       const release = yield* Deferred.make<undefined>();
       let reads = 0;
-      const shared = shareInventory(
+      const shared = shareRead(
         Effect.gen(function* source() {
           reads += 1;
           if (reads > 1) {
@@ -133,7 +133,7 @@ test("leaving a shared read cannot restart it beside its replacement", async () 
       let reads = 0;
       let live = 0;
       let peak = 0;
-      const shared = shareInventory(
+      const shared = shareRead(
         Effect.gen(function* source() {
           reads += 1;
           live += 1;

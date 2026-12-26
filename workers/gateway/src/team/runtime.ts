@@ -12,6 +12,7 @@ import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import { handoverRoute } from "managed-contract/routes";
 
+import { changeCount } from "../routing/shared-read.ts";
 import { observeClaudeFallback } from "./claude-observation.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
@@ -190,6 +191,7 @@ export const runTeam = (
     const signals = yield* WriterSignals;
     const ready = yield* Deferred.make<Recovered>();
     const uploads = toolGate();
+    const changes = changeCount();
     let recoveryStarted = false;
     let initialFault: WriterFault | undefined;
     const runtime = yield* startRuntime({
@@ -199,7 +201,10 @@ export const runTeam = (
       ttlMs: config.ttlMs,
       renewMs: config.renewMs,
       pauseMs: config.pauseMs,
-      onPause: signals?.invalidateAvailability,
+      onPause: () => {
+        changes.add();
+        signals?.invalidateAvailability?.();
+      },
       onLeaseFault: (cause) => {
         // A previous release must still read both v1 snapshots on rollback.
         // An uncertain release is terminal and never qualifies for restart.
@@ -223,7 +228,9 @@ export const runTeam = (
         recoveryStarted = true;
         signals?.generation(token.generation);
         return reportTakeover(token, loggers, config.renewMs).pipe(
-          Effect.andThen(recover(config, token, loggers, reportRefusal)),
+          Effect.andThen(
+            recover(config, token, loggers, reportRefusal, changes)
+          ),
           Effect.flatMap((state) => Deferred.succeed(ready, state)),
           Effect.asVoid
         );
@@ -283,6 +290,12 @@ export const runTeam = (
       privateSql,
       Effect.orElseSucceed(() => false)
     );
+    // A request asks Access about its key each time, over the same handshake.
+    const accountsReady = restored.pipe(
+      Effect.provide(context),
+      privateSql,
+      Effect.orElseSucceed(() => false)
+    );
     const canServe = async () =>
       (await runPromise(
         runtime.ready.pipe(
@@ -334,7 +347,7 @@ export const runTeam = (
         run: async (task, signal) => await run(task, signal, "settles"),
         outbox,
         check: check(token),
-        restored: strictReady,
+        restored: accountsReady,
         reserve: config.reserve,
       }),
       health: async (probe) => probe === "/livez" || (await canServe()),
@@ -372,6 +385,7 @@ export const runTeam = (
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         status.draining = true;
+        changes.add();
         stopService?.();
       }).pipe(Effect.andThen(outbox.beginDrain), Effect.andThen(runtime.drain))
     );

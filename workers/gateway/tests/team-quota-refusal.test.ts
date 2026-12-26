@@ -192,6 +192,7 @@ test.each(cases)(
         const services = observed.mock.calls[0]?.[0];
         assert.ok(services);
         const decisions = vi.spyOn(services.router, "checkDispatch");
+        active.slowAccess();
         checks.count = () => decisions.mock.calls.length;
         const socket = `${dir}/models`;
         const failed = yield* socketDoor(socket, accepting).open(active.door);

@@ -42,6 +42,7 @@ export const owner = (
     const claim = Promise.withResolvers<() => void>();
     let hold = false;
     let consumed = false;
+    let answerMs = 0;
     const access = createServer((req, res) => {
       req.resume();
       if (req.url === "/internal/ready") {
@@ -96,8 +97,14 @@ export const owner = (
           .end('{"error":"access_denied"}');
         return;
       }
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(principal));
+      const reply = async () => {
+        if (answerMs > 0) {
+          await Effect.runPromise(elapsed.adjust(answerMs));
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify(principal));
+      };
+      void reply();
     });
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -162,6 +169,11 @@ export const owner = (
       scheduler,
       status,
       service,
+      // Access is asked right before each final check. With half a second gone,
+      // that check reads the inventory itself, not what admission just read.
+      slowAccess: () => {
+        answerMs = 500;
+      },
       pauseAccess: async () => {
         paused = true;
         return await challenge.promise;

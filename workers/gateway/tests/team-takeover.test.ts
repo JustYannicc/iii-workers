@@ -73,11 +73,16 @@ test("dispatch cannot discover models while the managed vault is unavailable", a
       const proxy = yield* proxySocket(config);
       const active = yield* owner(config, yield* vaultFixture, 1);
       const { signal } = new AbortController();
+      const auth = yield* Effect.promise(
+        async () => await active.door.authorize(accessKey(), signal)
+      );
+      const models = yield* Effect.promise(
+        async () => await auth.discover(signal)
+      );
+      assert.equal(models.length, 1);
+      proxy.unavailable();
+      yield* active.elapsed.adjust(500);
       yield* Effect.promise(async () => {
-        const auth = await active.door.authorize(accessKey(), signal);
-        const models = await auth.discover(signal);
-        assert.equal(models.length, 1);
-        proxy.unavailable();
         await assert.rejects(auth.discover(signal), {
           name: "TeamUnavailable",
         });
