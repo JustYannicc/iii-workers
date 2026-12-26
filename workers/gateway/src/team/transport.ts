@@ -13,6 +13,7 @@ import { DOOR_LIMITS, refuseSocket } from "../model-routes.ts";
 import { isWebSocketHandshake } from "../relay-upgrade.ts";
 import { framingOf } from "../upstream-request.ts";
 import { responsesEndings } from "./answer.ts";
+import { delivered } from "./delivered.ts";
 import { inferenceKey, toolUpload } from "./identity.ts";
 import type { RefusedField } from "./request-fields.ts";
 import {
@@ -25,6 +26,7 @@ import {
 import type { Inference, Operation } from "./request.ts";
 import { monitor, StaleOwnerError } from "./stream-guard.ts";
 import type { StreamAuthority } from "./stream-guard.ts";
+import { confirmed, UnconfirmedTurnError } from "./unconfirmed-turn.ts";
 import { verifierUnavailable } from "./verification.ts";
 
 export interface Refusal {
@@ -51,6 +53,8 @@ const unavailable: Refusal = { status: 503, code: "unavailable" };
 export type Output = {
   readonly signal: AbortSignal;
   readonly waitForOutput?: (signal: AbortSignal) => Promise<void>;
+  /** Settles once the caller has the turn's ending. A gone caller aborts. */
+  readonly delivered?: Promise<unknown>;
 } & (
   | {
       readonly sendEvent: (json: string) => void;
@@ -84,6 +88,8 @@ export interface DoorOptions {
   readonly access: Route;
   readonly console: Route;
   readonly health: (probe: "/livez" | "/readyz") => Promise<boolean>;
+  /** The refusal for a request that carries no turn, once a drain has begun. */
+  readonly refusal?: () => Refusal | undefined;
   readonly totalMs: number;
 }
 
@@ -211,6 +217,7 @@ const httpOutput = (
   watcher: ReturnType<typeof monitor>
 ): Output => ({
   signal,
+  delivered: delivered(res),
   waitForOutput: watcher.beforeOutput,
   write: async (bytes, stream, attempt = signal) => {
     attempt.throwIfAborted();
@@ -226,15 +233,43 @@ const httpOutput = (
   },
 });
 
+// What the request line alone refuses. A draining writer refuses a turn only
+// once its body has arrived: closing on an upload could hide the answer
+// behind a reset.
+const early = (
+  options: DoorOptions,
+  req: IncomingMessage,
+  path: Operation | undefined
+): Refusal | undefined => {
+  if (req.method === "GET" && req.url === "/v1/models") {
+    return options.refusal?.();
+  }
+  return path === undefined || req.method !== "POST"
+    ? { code: "not_found", status: 404 }
+    : undefined;
+};
+
+// Only a request that provably never left may invite another try.
+const lost = (res: ServerResponse, unconfirmed: boolean) => {
+  if (!unconfirmed) {
+    reject(res, unavailable);
+    return;
+  }
+  if (!res.headersSent) {
+    res.setHeader("x-should-retry", "false");
+  }
+  reject(res, upstreamFailed);
+};
+
 const inference = async (
   options: DoorOptions,
   req: IncomingMessage,
   res: ServerResponse
 ) => {
   const path = operation(req.url);
-  const discovery = req.method === "GET" && req.url === "/v1/models";
-  if (!discovery && (path === undefined || req.method !== "POST")) {
-    reject(res, { code: "not_found", status: 404 });
+  const refused = early(options, req, path);
+  if (refused) {
+    reject(res, refused);
     return;
   }
   const stop = new AbortController();
@@ -311,9 +346,14 @@ const inference = async (
       { ...request, affinity: request.affinity ?? claudeConversation(req) },
       httpOutput(res, signal, watcher)
     );
-  } catch {
+    if (failure?.status !== 401) {
+      await confirmed(failure, async () => {
+        await watcher.beforeOutput(signal);
+      });
+    }
+  } catch (error) {
     await watcher.beforeRefusal();
-    reject(res, unavailable);
+    lost(res, error instanceof UnconfirmedTurnError);
     return;
   }
   if (failure?.status === 401) {
@@ -321,7 +361,6 @@ const inference = async (
     reject(res, unauthorized);
     return;
   }
-  await watcher.beforeOutput(signal);
   if (failure) {
     reject(res, failure);
     return;
@@ -394,6 +433,9 @@ const websocket = (
   );
   const watcher = monitor(auth, stop);
   let busy = false;
+  // The ending before. A caller who stops reading waits here, and holds one
+  // place at most.
+  let before: Promise<undefined> | undefined;
   const checkOutput = () => {
     signal.throwIfAborted();
     watcher.assertCurrent();
@@ -402,13 +444,14 @@ const websocket = (
       signal.throwIfAborted();
     }
   };
-  const sendEvent = (data: string) => {
+  const sendEvent = (data: string, sent?: () => void) => {
     checkOutput();
-    ws.send(data);
+    ws.send(data, sent);
   };
   // Returns the events that end the turn, held until it has settled.
   const turn = async (
-    data: Buffer
+    data: Buffer,
+    sent: Promise<unknown>
   ): Promise<readonly string[] | FieldRefusal> => {
     const request = parseTurn("/v1/responses", data, true);
     if (!request || "code" in request) {
@@ -437,6 +480,7 @@ const websocket = (
     let endedAt = -1;
     let malformed = false;
     const failure = await auth.dispatch(request, {
+      delivered: sent,
       waitForOutput: watcher.beforeOutput,
       sendEvent: (event) => {
         if (endedAt >= 0) {
@@ -483,7 +527,9 @@ const websocket = (
   // Held events wait until the turn has settled, so authorization is checked
   // again before they go out: it may have ended while the turn settled.
   const settle = async (data: Buffer) => {
-    const ending = await turn(data);
+    await before;
+    const flushed = Promise.withResolvers<undefined>();
+    const ending = await turn(data, flushed.promise);
     await watcher.recheck();
     signal.throwIfAborted();
     await watcher.beforeOutput(signal);
@@ -499,8 +545,15 @@ const websocket = (
       onFieldRefusal?.(ending.field);
       return;
     }
-    for (const event of ending) {
-      sendEvent(event);
+    // Frames leave in order, so the last one stands for all of them.
+    before = flushed.promise;
+    const last = ending.length - 1;
+    for (const [at, event] of ending.entries()) {
+      sendEvent(event, () => {
+        if (at === last) {
+          flushed.resolve(undefined);
+        }
+      });
     }
   };
   ws.on("message", (data, binary) => {
@@ -547,6 +600,16 @@ const upgrade = async (
     req.headers.origin !== undefined
   ) {
     refuseSocket(socket, "400 Bad Request", refusalBody(invalid));
+    return;
+  }
+  const refused = options.refusal?.();
+  if (refused) {
+    refuseSocket(
+      socket,
+      "503 Service Unavailable",
+      refusalBody(refused),
+      refused.retryAfterSeconds
+    );
     return;
   }
   const auth = await authenticate(options, req, stop.signal);

@@ -72,6 +72,8 @@ export interface Services {
   // the next generation; nothing here retries or replays it.
   readonly fault: Fault;
   readonly stopped: () => boolean;
+  /** A planned drain has begun: no new turn, but running ones go on. */
+  readonly draining?: () => boolean;
   // Synchronous because a stalled owner can resume with buffered output
   // before the heartbeat gets a turn to notice a lost lease.
   readonly fresh: () => boolean;
@@ -121,6 +123,14 @@ export const routingFailure = (error: RoutingError): Refusal => {
     return { code, status };
   }
   return { status: 503, code: "unavailable" };
+};
+
+// Not one byte of the request went anywhere, and the pool will be away for a
+// moment. The same wait as for unavailable inventory.
+export const draining: Refusal = {
+  status: 503,
+  code: "unavailable",
+  retryAfterSeconds: 5,
 };
 
 export const finalVerificationFailure = (error: RoutingError) =>

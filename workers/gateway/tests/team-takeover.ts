@@ -44,6 +44,8 @@ export const proxySocket = (
     // Reads each record as the real proxy does, naming the one it has.
     let reads = false;
     let stalled: (() => void) | undefined;
+    let silent = false;
+    const taken = Promise.withResolvers<undefined>();
     const found = new Map<string, string>();
     const mark = markWith(Redacted.value(config.credentials));
     const readable = async (account: string, ticket: string) => {
@@ -129,6 +131,10 @@ export const proxySocket = (
           aborted.resolve(undefined);
         }
       });
+      if (silent) {
+        taken.resolve(undefined);
+        return;
+      }
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(prefix);
       resume = () => {
@@ -162,6 +168,11 @@ export const proxySocket = (
       },
       resumeReady: () => {
         stalled = undefined;
+      },
+      /** It takes the next request and never sends a byte of an answer. */
+      silence: async () => {
+        silent = true;
+        await taken.promise;
       },
       mismatch: () => {
         declared = false;

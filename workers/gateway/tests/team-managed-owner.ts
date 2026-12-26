@@ -12,6 +12,7 @@ import { lookup } from "iii-effect-adapters/generation";
 import type { TeamConfig } from "../src/team/config.ts";
 import type { ManagedService } from "../src/team/managed-service.ts";
 import { runTeam, statusHolder } from "../src/team/runtime.ts";
+import type { Opener } from "../src/team/runtime.ts";
 import type { DoorOptions } from "../src/team/transport.ts";
 import { listen } from "./relay-fixtures.ts";
 import type { vaultFixture } from "./team-vault-fixture.ts";
@@ -24,7 +25,9 @@ export const owner = (
   generation: number,
   observation?: ManagedService,
   // Read at each verification, so a test can revoke the caller later.
-  revocation?: { revoked: boolean }
+  revocation?: { revoked: boolean },
+  // Serve on this listener too, which closes after the writer's drain.
+  listener?: Opener
 ) =>
   Effect.gen(function* serveOwner() {
     const principal = {
@@ -43,6 +46,9 @@ export const owner = (
     let hold = false;
     let consumed = false;
     let answerMs = 0;
+    let verified = 0;
+    let verifying: PromiseWithResolvers<() => void> | undefined;
+    const exchanged = Promise.withResolvers<() => void>();
     const access = createServer((req, res) => {
       req.resume();
       if (req.url === "/internal/ready") {
@@ -90,6 +96,13 @@ export const owner = (
         reply();
         return;
       }
+      if (req.url === "/access/v1/device/start") {
+        exchanged.resolve(() => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end('{"interval":5}');
+        });
+        return;
+      }
       assert.equal(req.url, "/internal/verify");
       if (revocation?.revoked === true) {
         res
@@ -101,9 +114,17 @@ export const owner = (
         if (answerMs > 0) {
           await Effect.runPromise(elapsed.adjust(answerMs));
         }
+        verified += 1;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(principal));
       };
+      if (verifying) {
+        verifying.resolve(() => {
+          void reply();
+        });
+        verifying = undefined;
+        return;
+      }
       void reply();
     });
     yield* Effect.addFinalizer(() =>
@@ -121,9 +142,11 @@ export const owner = (
     const service = yield* Effect.forkChild(
       runTeam(
         { ...config, accessPort },
-        (door) =>
-          Effect.succeed(
-            Deferred.succeed(opened, door).pipe(Effect.andThen(Effect.never))
+        (door, writer) =>
+          (listener?.(door, writer) ?? Effect.succeed(Effect.never)).pipe(
+            Effect.map((failed) =>
+              Deferred.succeed(opened, door).pipe(Effect.andThen(failed))
+            )
           ),
         status,
         yield* References.CurrentLoggers,
@@ -174,6 +197,14 @@ export const owner = (
       slowAccess: () => {
         answerMs = 500;
       },
+      verified: () => verified,
+      /** Access takes its next key check and answers when told to. */
+      holdVerify: async () => {
+        verifying = Promise.withResolvers<() => void>();
+        return await verifying.promise;
+      },
+      /** The device start Access has taken, and answers when told to. */
+      exchanged: exchanged.promise,
       pauseAccess: async () => {
         paused = true;
         return await challenge.promise;

@@ -59,15 +59,15 @@ test.each([
 
 const attempt = async (
   controls: NonNullable<Parameters<typeof fixture>[2]>,
-  output: Output
+  output: Output,
+  // Once the provider may have run it, the caller must not try again.
+  name: "StaleOwnerError" | "UnconfirmedTurnError" = "StaleOwnerError"
 ) => {
   const { authorize, calls } = fixture(undefined, undefined, controls);
   const session = await authorize(randomUUID(), output.signal);
   const input = parseInference("/v1/responses", Buffer.from(body), false);
   assert.ok(input);
-  await assert.rejects(session.dispatch(input, output), {
-    name: "StaleOwnerError",
-  });
+  await assert.rejects(session.dispatch(input, output), { name });
   return calls;
 };
 const noWrite = () => ({
@@ -120,7 +120,8 @@ test("a stale partial event stops the read loop before parsing or fetching more 
           { headers: { "content-type": "text/event-stream" } }
         ),
     },
-    { signal: new AbortController().signal, sendEvent: unexpected }
+    { signal: new AbortController().signal, sendEvent: unexpected },
+    "UnconfirmedTurnError"
   );
   assert.equal(reads, 1);
   assert.deepEqual(calls.slice(-2), ["interrupted", "interrupted"]);
@@ -146,7 +147,8 @@ test("freshness lost while parsing prevents the HTTP write", async () => {
         writes += 1;
         await Promise.resolve();
       },
-    }
+    },
+    "UnconfirmedTurnError"
   );
   assert.equal(writes, 0);
   assert.deepEqual(calls.slice(-2), ["interrupted", "interrupted"]);
@@ -162,7 +164,8 @@ test("freshness lost after the last write prevents a completed settlement", asyn
         fresh = false;
         await Promise.resolve();
       },
-    }
+    },
+    "UnconfirmedTurnError"
   );
   assert.equal(fresh, false);
   assert.deepEqual(calls.slice(-2), ["interrupted", "interrupted"]);

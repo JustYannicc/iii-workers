@@ -6,7 +6,9 @@ import { setImmediate } from "node:timers/promises";
 import { AccessVerificationError } from "access/client";
 import { test, vi } from "vitest";
 
+import { StaleOwnerError } from "../src/team/stream-guard.ts";
 import { teamDoor } from "../src/team/transport.ts";
+import type { Refusal } from "../src/team/transport.ts";
 import { listen } from "./relay-fixtures.ts";
 
 const unexpected = (): never => {
@@ -96,6 +98,69 @@ test.each(["verified", "revoked", "dispatch error"] as const)(
       denied.resolve(undefined);
       door.close();
       vi.useRealTimers();
+    }
+  }
+);
+
+test.each<{
+  name: string;
+  reply: Refusal | undefined;
+  status: number;
+  retry: string | null;
+}>([
+  {
+    name: "broke off at the provider",
+    reply: { status: 502, code: "upstream_failed" },
+    status: 502,
+    retry: "false",
+  },
+  { name: "finished", reply: undefined, status: 502, retry: "false" },
+  {
+    name: "was refused before anything left",
+    reply: { status: 429, code: "capacity" },
+    status: 503,
+    retry: null,
+  },
+])(
+  "an owner gone stale after a turn that $name never invites a second charge",
+  async ({ reply, status, retry }) => {
+    let settled = false;
+    const door = teamDoor({
+      authorize: async () =>
+        await Promise.resolve({
+          fresh: () => !settled,
+          waitForConfirmation: async () => await Promise.resolve(false),
+          discover: unexpected,
+          recheck: async () => {
+            if (settled) {
+              throw new StaleOwnerError();
+            }
+            await Promise.resolve();
+          },
+          dispatch: async () => {
+            settled = true;
+            return await Promise.resolve(reply);
+          },
+        }),
+      access: unexpected,
+      console: unexpected,
+      health: unexpected,
+      totalMs: 60_000,
+    });
+    try {
+      const port = await listen(door.server);
+      const response = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
+        method: "POST",
+        body: JSON.stringify({ model: "version" }),
+        headers: {
+          authorization: `Bearer ${randomUUID()}`,
+          "content-type": "application/json",
+        },
+      });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("x-should-retry"), retry);
+    } finally {
+      door.close();
     }
   }
 );
