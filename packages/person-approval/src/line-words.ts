@@ -5,7 +5,7 @@
 // values, so none gets in without that choice.
 import * as Predicate from "effect/Predicate";
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+import { fittingStart } from "./line-cut.ts";
 
 /**
  * Characters nobody sees, that turn the direction of what follows them, or that end its line. The
@@ -33,16 +33,9 @@ const whole = (words: string) =>
  * never inside the host of a link; undefined for one that has room whole.
  */
 const startOf = (words: string, most: number) => {
-  if (words.length <= most && whole(words).length <= most) {
+  const start = fittingStart(words, most, whole);
+  if (start === undefined) {
     return;
-  }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
   }
   // A link is cut after its host or before it: the start of a host can read as another one.
   return /^[^\s/?#]/u.test(words.slice(start.length))

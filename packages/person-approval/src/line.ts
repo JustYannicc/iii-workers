@@ -13,6 +13,8 @@ export {
 } from "./line-address.ts";
 export { asked, askedWithTotals, REFUSED, takesOnly } from "./line-asked.ts";
 export type { LineOf } from "./line-asked.ts";
+export { linksFollow, startOfName, startOfText } from "./line-cut.ts";
+export type { Whole } from "./line-cut.ts";
 export { leavesNamesOut } from "./line-made.ts";
 export { asAddresses, elseTotals, named, oddCount } from "./line-totals.ts";
 export type { ElseTotals, Part, Totals } from "./line-totals.ts";
