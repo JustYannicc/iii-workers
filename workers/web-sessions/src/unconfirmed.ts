@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { Clock, Effect, Option } from "effect";
 
 import type { Site, Why } from "./contracts.ts";
+import { noteKept } from "./kept.ts";
 import { reorder } from "./origin.ts";
 import { canonical } from "./preview.ts";
 import { apiSignIn, hostsOf } from "./rules.ts";
@@ -103,5 +104,6 @@ export const dropSignIn = (site: string, account: string, id: string) =>
     const kept = yield* sessions.readUnconfirmed(site, account);
     if (Option.exists(kept, (current) => current.id === id)) {
       yield* sessions.dropUnconfirmed(site, account);
+      yield* noteKept({ account, site }, Option.none());
     }
   }).pipe(withSessionLock(site, account));

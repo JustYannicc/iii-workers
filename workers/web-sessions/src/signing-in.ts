@@ -71,6 +71,17 @@ const signingInOn = (site: Site, { matched, origin, path }: Probe) => {
 };
 
 /**
+ * Whether such a page only waits, as for an approval on a phone: it is not the app's own, or one the
+ * site stops a person at, and nothing on it is theirs to fill in. Moving it loses the approval.
+ */
+const waitsOn = (site: Site, { matched, origin, path }: Probe) =>
+  (!isOwn(site, origin) || stopsAt(site, path)) &&
+  !["asks", "asks_name", "asks_text", "signed_out"].some((what) =>
+    matched.includes(what)
+  ) &&
+  classify(matched) === "fine";
+
+/**
  * What page they are still signing in on, by its address and what it asks for, since every step
  * can have the same address; nothing when they are not. A page that cannot be seen counts as one:
  * a wrong guess costs one more press, a wrong move the sign-in.
@@ -93,9 +104,10 @@ export const stillSigningIn = (tab: Tab, site: Site) =>
             page: [seen.origin, seen.path, ...seen.matched.toSorted()].join(
               " "
             ),
+            waits: waitsOn(site, seen),
           }
         : undefined
     ),
     lookedAgain,
-    Effect.orElseSucceed(() => ({ asks: true, page: "unseen" }))
+    Effect.orElseSucceed(() => ({ asks: true, page: "unseen", waits: false }))
   );

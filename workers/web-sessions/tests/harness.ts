@@ -38,6 +38,7 @@ import {
   handOverStatusLive,
   handOversLayer,
 } from "../src/hand-over.ts";
+import { tellOfKept } from "../src/kept.ts";
 import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
 import { settings } from "../src/settings.ts";
@@ -58,6 +59,14 @@ export const sweepNow = defineFunction({
   id: "web-sessions::sweep-now",
   input: Schema.Struct({}),
   output: Schema.Struct({ checked: Schema.Int, unroutable: Schema.Int }),
+});
+
+/** What web-sessions does as it starts, run by a test. */
+export const startNow = defineFunction({
+  description: "Tells of the kept sign-ins now.",
+  id: "web-sessions::start-now",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
 });
 
 // The stand-in site runs on this machine, as the operator allows for tests and proofs.
@@ -248,7 +257,8 @@ export const harness = (
     handOverStatusLive,
     handOverCancelLive,
     handOverOnDoneLive,
-    implement(sweepNow, () => sweepDue.pipe(Effect.orDie))
+    implement(sweepNow, () => sweepDue.pipe(Effect.orDie)),
+    implement(startNow, () => tellOfKept.pipe(Effect.orDie, Effect.as({})))
   ).pipe(
     Layer.merge(options.functions ?? Layer.empty),
     Layer.provideMerge(

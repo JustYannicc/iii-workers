@@ -35,6 +35,7 @@ import { rereadPages } from "./pages-reread.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { besideCancel, keepsReason } from "./web-cancelling.ts";
+import { keepKept } from "./web-kept.ts";
 import { keepOpen } from "./web-open.ts";
 import type { OpenBeforeRead } from "./web-open.ts";
 import {
@@ -440,6 +441,8 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
     }
     const { first, members, stored, suite } = about;
     yield* keepOpen(stored, answer, open);
+    // Before a cancel holds the read back: what is kept is of another sign-in than the open one.
+    yield* keepKept(stored, answer);
     if (yield* besideCancel(answer, stored)) {
       return;
     }

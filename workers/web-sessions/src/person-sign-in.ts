@@ -26,6 +26,7 @@ import {
   AGAIN,
   earlyPress,
   firstWords,
+  isOnlyAnswered,
   tooEarly,
   whatIsLeft,
 } from "./sign-in-banner.ts";
@@ -204,8 +205,8 @@ export const byPerson = (
         return yield* closed;
       }
       const early = end === "pressed" ? yield* pressedEarly : "no";
-      if (early === "first") {
-        words = yield* tooEarly(site);
+      if (isOnlyAnswered(early)) {
+        words = yield* tooEarly(site, early);
         continue;
       }
       const before = yield* readApp(tab, site);

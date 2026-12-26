@@ -486,8 +486,15 @@ export const webCheck = defineFunction({
   description: "Checks an account's sign-in to a site in web-sessions.",
   error: WebTooFast,
   id: "web-sessions::accounts::check",
-  input: Schema.Struct({ account: Schema.String, site: Schema.String }),
+  input: Schema.Struct({
+    account: Schema.String,
+    // The sign-in kept for it, where there is one, though the account is connected. A web-sessions
+    // from before checks the account.
+    kept: Schema.optionalKey(Schema.Literal(true)),
+    site: Schema.String,
+  }),
   output: Schema.Struct({
+    kept_check: Schema.optionalKey(Schema.String),
     state: Schema.String,
     why: Schema.optionalKey(Schema.String),
   }),
@@ -513,6 +520,13 @@ export const WebAccountState = Schema.Struct({
   check_status: Schema.optionalKey(Schema.Int),
   // Its checks since then could not finish. An older web-sessions does not say so.
   check_missed: Schema.optionalKey(Schema.Struct({ since: Schema.String })),
+  // Kept because the site could not confirm it. An older web-sessions does not say so.
+  kept_sign_in: Schema.optionalKey(
+    Schema.Struct({
+      checking: Schema.optionalKey(Schema.Boolean),
+      since: Schema.String,
+    })
+  ),
   // Called signed out, and still looked at again by itself. An older web-sessions does not say so.
   looks_again: Schema.optionalKey(Schema.Boolean),
   account: Schema.String,

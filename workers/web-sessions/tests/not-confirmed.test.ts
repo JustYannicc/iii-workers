@@ -952,6 +952,40 @@ for (const [what, at, html, more] of [
   });
 }
 
+test("a page that waits for a phone stays on a second press too, which says so, and a third asks the site", async () => {
+  const w = world();
+  w.site.shows = "Approve the notification";
+  const result = await w.h.run(
+    Effect.gen(function* approving() {
+      yield* call(register, {
+        ...shop,
+        origins: [app, "https://login.example.com"],
+      });
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...w.h.browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* tab.go("https://login.example.com/approve");
+      const loaded = w.sent.length;
+      yield* w.press(1);
+      yield* w.askedTimes(2);
+      yield* w.press(2);
+      yield* w.askedTimes(3);
+      const stayed = w.sent.length === loaded;
+      yield* w.press(3);
+      yield* w.askedTimes(4);
+      const asked = w.sent
+        .slice(loaded)
+        .some(({ path }) => path === "/account");
+      yield* w.press(4, false);
+      yield* w.settled;
+      return { asked, stayed };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, { asked: true, stayed: true });
+  assert.match(w.asked[2] ?? "", /^Shop may be waiting for you/u);
+});
+
 test("the next step of a sign-in at the same address is a page of its own", async () => {
   const w = world();
   w.site.shows = '<input type="email">';

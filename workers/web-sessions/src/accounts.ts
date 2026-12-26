@@ -17,6 +17,7 @@ import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
 import { openTab } from "./gate.ts";
+import { noteKept } from "./kept.ts";
 import { loginAllowed } from "./logins.ts";
 import { renewalWorked } from "./missed.ts";
 import { signedInHere, signInBase } from "./origin.ts";
@@ -317,6 +318,12 @@ const saveIfCurrent = (
     );
     if (signedIn !== undefined) {
       forgetTokens(site.id, rec.account);
+      // Any sign-in ends the one that was kept. A tab's result and a check's end are told anyway.
+      yield* noteKept(
+        rec,
+        Option.none(),
+        signedIn.finished !== undefined || signedIn.kept !== undefined
+      );
       yield* markConnected(rec, {
         expected: current.value,
         finished: signedIn.finished,

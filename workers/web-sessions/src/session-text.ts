@@ -66,15 +66,19 @@ const placeOf = ({ area, key, of, origin }: Omit<Entry, "size">) =>
 const CACHE_BYTES = 8192;
 const CREDENTIAL = /auth|credential|csrf|jwt|oidc|session|token|user/iu;
 
+/** What a page calls its own cache, whoever it is of: `user_cache`. */
+const CACHE = /cache/iu;
+
 /** The rank of what is named like a credential. */
 const NAMED = 2;
 
 /** What goes first when not everything fits: large caches, and last what is named like a credential. */
 const rank = ({ key, size }: Entry) => {
-  if (CREDENTIAL.test(key)) {
+  const large = size > CACHE_BYTES;
+  if (CREDENTIAL.test(key) && !(large && CACHE.test(key))) {
     return NAMED;
   }
-  return size > CACHE_BYTES ? 0 : 1;
+  return large ? 0 : 1;
 };
 
 const savedOf = (held: Held, of: Entry["of"]) =>

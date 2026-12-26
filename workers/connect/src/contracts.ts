@@ -2867,6 +2867,19 @@ export const OpenSignIn = Schema.Struct({
   ),
 });
 
+/** A website sign-in the site could not confirm, kept until it can be. */
+export const KeptSignIn = Schema.Struct({
+  checking: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "It is being checked now. The list is read again when that ends, whatever comes of it.",
+    })
+  ),
+  since: Schema.String.annotate({
+    description: "When the person signed in.",
+  }),
+});
+
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
   ...Account.fields,
@@ -2874,6 +2887,12 @@ const ServiceAccountRow = Schema.Struct({
     OpenSignIn.annotate({
       description:
         "For connect's own page: a website sign-in of this account is open and waits for the person to say they are signed in.",
+    })
+  ),
+  kept_sign_in: Schema.optionalKey(
+    KeptSignIn.annotate({
+      description:
+        "For connect's own page: a website sign-in the site could not confirm is kept for this account, whether or not it works without it. connect::accounts::web-check checks it again and connect::accounts::web-discard drops it.",
     })
   ),
   delivers: Schema.optionalKey(
@@ -5065,7 +5084,7 @@ export const AccountAt = Schema.Struct({
 export const webCheckFn = defineFunction({
   callers: "app",
   description:
-    "Checks again a web account's sign-in that could not be confirmed, in a tab of its own: the account turns connected, still cannot be confirmed, or needs a new sign-in. Nothing is checked while another sign-in of the account is open. For connect's own page.",
+    "Checks again a web account's sign-in that could not be confirmed, in a tab of its own: the account turns connected, still cannot be confirmed, or needs a new sign-in. An account that is connected keeps its own session unless the site confirms the kept one; dropped says that one is no good and the account goes on. Nothing is checked while another sign-in of the account is open or a check of it runs. For connect's own page.",
   error: Schema.Union([UnknownService, SignInFailed]),
   id: "connect::accounts::web-check",
   input: AccountAt,
@@ -5080,11 +5099,16 @@ export const webCheckFn = defineFunction({
     ),
     state: Schema.Literals([
       "connected",
+      "dropped",
       "not_confirmed",
       "needs_sign_in",
       "signing_in",
+      "still_checking",
       "too_soon",
-    ]),
+    ]).annotate({
+      description:
+        "still_checking: the check goes on, and the list says when it is done.",
+    }),
   }),
   visibility: ["app"],
 });

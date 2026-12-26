@@ -4,16 +4,25 @@ import assert from "node:assert/strict";
 
 import type { Layer } from "effect";
 import { Effect, Exit, Option, Schema } from "effect";
-import { defineFunction, implement, serve } from "iii-effect";
+import { TestClock } from "effect/testing";
+import {
+  CallFailed,
+  CurrentInvocation,
+  defineFunction,
+  implement,
+  serve,
+} from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { modifyAccount, services } from "../src/accounts.ts";
 import { functionsList, workersList } from "../src/callees.ts";
 import type { WebState } from "../src/callees.ts";
+import { checksFinished } from "../src/contracts.ts";
 import type { Service } from "../src/contracts.ts";
 import { listAccountsLive } from "../src/functions.ts";
 import { applyWebState } from "../src/web-accounts.ts";
+import { reconcileWebAccounts } from "../src/web-reconcile.ts";
 import { keepWaitingWebAccount } from "../src/web-session-custody.ts";
 import { webContinueLive } from "../src/web-sign-in.ts";
 import { webCheckLive, webDiscardLive } from "../src/web-unconfirmed.ts";
@@ -40,9 +49,15 @@ const theirCheck = defineFunction({
   description: "web-sessions' check, as it answers.",
   error: TooFast,
   id: "web-sessions::accounts::check",
-  input: At,
+  input: Schema.Struct({
+    ...At.fields,
+    kept: Schema.optionalKey(Schema.Literal(true)),
+  }),
   output: Schema.Struct({
     ...At.fields,
+    kept_check: Schema.optionalKey(
+      Schema.Literals(["confirmed", "dropped", "running", "unclear"])
+    ),
     fix: Schema.optionalKey(Schema.String),
     state: Schema.Literals(["connected", "needs_person", "signing_in"]),
     why: Schema.optionalKey(Schema.String),
@@ -85,7 +100,11 @@ interface Keeper {
   readonly host?: string;
   readonly serves?: readonly string[];
   readonly check?: () => Effect.Effect<
-    { state: "connected" | "needs_person" | "signing_in"; why?: string },
+    {
+      kept_check?: "confirmed" | "dropped" | "running" | "unclear";
+      state: "connected" | "needs_person" | "signing_in";
+      why?: string;
+    },
     TooFast
   >;
   readonly after?: WebState;
@@ -110,9 +129,9 @@ const keeper = ({
     implement(workersList, () =>
       Effect.succeed({ workers: [{ name: host, status: "connected" }] })
     ),
-    implement(theirCheck, (at) =>
+    implement(theirCheck, ({ kept: ofKept, ...at }) =>
       Effect.suspend(() => {
-        asked.push(["check", at]);
+        asked.push([ofKept === true ? "check kept" : "check", at]);
         return check().pipe(
           Effect.map((answer) => ({ ...at, fix: PLANTED, ...answer }))
         );
@@ -149,6 +168,19 @@ const kept = Effect.gen(function* setUp() {
 const account = listAccountsLive
   .handler({})
   .pipe(Effect.map(({ accounts }) => accounts[0]));
+
+/** Run as another worker's call. */
+const asWorker =
+  (worker: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.provideService(effect, CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker },
+      functionId: listAccountsLive.spec.id,
+      invocationId: "test",
+      observer: undefined,
+      recognised: Effect.succeed("recognised" as const),
+      within: undefined,
+    });
 
 const world = () => {
   const made = makeWorld();
@@ -225,7 +257,9 @@ for (const { after, answer, name, status } of [
       result.shown.not_confirmed,
       name === "not_confirmed" ? true : undefined
     );
-    assert.deepEqual(asked, [["check", { account: "home", site: "network" }]]);
+    assert.deepEqual(asked, [
+      ["check kept", { account: "home", site: "network" }],
+    ]);
   });
 }
 
@@ -332,4 +366,189 @@ test("Continue passes on that the sign-in is still being checked, and only then"
     );
     assert.deepEqual(valueOf(exit), expected);
   }
+});
+
+const since = "2026-01-01T00:00:00Z";
+const works: WebState = {
+  account: "home",
+  checked_at: "2026-01-01T00:00:00Z",
+  kept_sign_in: { since },
+  site: "network",
+  state: "connected",
+};
+
+for (const { answer, expected } of [
+  {
+    answer: { kept_check: "dropped", state: "connected" },
+    expected: "dropped",
+  },
+  {
+    answer: { kept_check: "unclear", state: "connected" },
+    expected: "not_confirmed",
+  },
+  {
+    answer: { kept_check: "confirmed", state: "connected" },
+    expected: "connected",
+  },
+  {
+    answer: { kept_check: "running", state: "connected" },
+    expected: "still_checking",
+  },
+  {
+    answer: {
+      kept_check: "running",
+      state: "needs_person",
+      why: "not_confirmed",
+    },
+    expected: "still_checking",
+  },
+  {
+    answer: {
+      kept_check: "dropped",
+      state: "needs_person",
+      why: "signed_out",
+    },
+    expected: "needs_sign_in",
+  },
+  // From a web-sessions before kept_check: it checked the account.
+  { answer: { state: "connected" }, expected: "connected" },
+] as const) {
+  test(`a check answered ${JSON.stringify(answer)} says ${expected}`, async () => {
+    const { run } = world();
+    const checked = valueOf(
+      await run(
+        Effect.andThen(kept, webCheckLive.handler(key)).pipe(
+          Effect.provide(keeper({ check: () => Effect.succeed(answer) }))
+        )
+      )
+    );
+    assert.deepEqual(checked, { state: expected });
+  });
+}
+
+test("a check that takes over two minutes goes on, and is said to", async () => {
+  const made = makeWorld({}, ({ functionId }, proceed) =>
+    functionId === theirCheck.id
+      ? Effect.fail(
+          new CallFailed({
+            code: "TIMEOUT",
+            functionId,
+            message: "timed out after 2m",
+          })
+        )
+      : proceed
+  );
+  const { close, run } = open(made);
+  onTestFinished(close);
+  const checked = valueOf(
+    await run(
+      Effect.andThen(kept, webCheckLive.handler(key)).pipe(
+        Effect.provide(keeper({}))
+      )
+    )
+  );
+  assert.deepEqual(checked, { state: "still_checking" });
+});
+
+test("connect's page alone is told of a kept sign-in and its check, and reads only when that changed", async () => {
+  let told = 0;
+  const made = makeWorld({}, ({ functionId }, proceed) => {
+    if (functionId === checksFinished.id) {
+      told += 1;
+    }
+    return proceed;
+  });
+  const { close, run } = open(made);
+  onTestFinished(close);
+  const result = valueOf(
+    await run(
+      Effect.gen(function* follow() {
+        yield* kept;
+        const says = (more: Partial<WebState>) =>
+          Effect.gen(function* said() {
+            const before = told;
+            yield* applyWebState({ ...works, ...more });
+            return { reads: told - before, row: yield* account };
+          });
+        const listed = yield* says({});
+        const same = yield* says({});
+        const checking = yield* says({
+          kept_sign_in: { checking: true, since },
+        });
+        const still = yield* says({ kept_sign_in: { checking: true, since } });
+        const other = yield* listAccountsLive
+          .handler({})
+          .pipe(asWorker("someone-else"));
+        const done = yield* says({});
+        const { kept_sign_in: _kept, ...without } = works;
+        const before = told;
+        yield* applyWebState(without);
+        return {
+          checking,
+          done,
+          gone: { reads: told - before, row: yield* account },
+          listed,
+          other: other.accounts[0],
+          same,
+          still,
+        };
+      })
+    )
+  );
+  const shown = ({ row }: { row: typeof result.other }) =>
+    row !== undefined && "kept_sign_in" in row ? row.kept_sign_in : undefined;
+  assert.deepEqual(shown(result.listed), { since });
+  assert.deepEqual(shown(result.checking), { checking: true, since });
+  assert.deepEqual(shown(result.done), { since });
+  assert.equal(shown(result.gone), undefined);
+  assert.equal(shown({ row: result.other }), undefined);
+  assert.equal(result.same.reads, 0);
+  assert.equal(result.still.reads, 0);
+  for (const { reads } of [result.checking, result.done, result.gone]) {
+    assert.equal(reads, 1);
+  }
+  assert.ok(!JSON.stringify(result.checking.row).includes("checking_until"));
+});
+
+test("a check nobody told the end of stops being shown as running after ten minutes", async () => {
+  const { run } = world();
+  const result = valueOf(
+    await run(
+      Effect.gen(function* lost() {
+        yield* kept;
+        yield* applyWebState({
+          ...works,
+          kept_sign_in: { checking: true, since },
+        });
+        const during = yield* account;
+        yield* TestClock.adjust("10 minutes");
+        return { after: yield* account, during };
+      }).pipe(Effect.provide(TestClock.layer()))
+    )
+  );
+  assert.deepEqual(result.during, {
+    ...result.during,
+    kept_sign_in: { checking: true, since },
+  });
+  assert.deepEqual(result.after, { ...result.after, kept_sign_in: { since } });
+});
+
+test("an account web-sessions no longer lists has no kept sign-in either", async () => {
+  const { run } = world();
+  const rows = valueOf(
+    await run(
+      Effect.gen(function* gone() {
+        yield* kept;
+        // Already waiting for its person: nothing else about it changes.
+        yield* applyWebState({ ...waiting, kept_sign_in: { since } });
+        const before = yield* account;
+        yield* reconcileWebAccounts("network");
+        return { after: yield* account, before };
+      }).pipe(
+        Effect.provide(keeper({ after: { ...waiting, account: "else" } }))
+      )
+    )
+  );
+  assert.ok(rows.before !== undefined && "kept_sign_in" in rows.before);
+  assert.ok(rows.after !== undefined && !("kept_sign_in" in rows.after));
 });

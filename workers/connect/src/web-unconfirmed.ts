@@ -45,8 +45,23 @@ export const webCheckLive = implement(webCheckFn, (input) =>
       "web-sign-in.not-checked"
     );
     // A check opens the site in a tab, at a person's pace.
-    const outcome = yield* call(webCheck, at, { timeout: "2 minutes" }).pipe(
-      Effect.map(({ state, why }) => {
+    const outcome = yield* call(
+      webCheck,
+      { ...at, kept: true },
+      { timeout: "2 minutes" }
+    ).pipe(
+      Effect.map(({ kept_check: check, state, why }) => {
+        // Another press started it, and this one started nothing.
+        if (check === "running") {
+          return { state: "still_checking" } as const;
+        }
+        if (state === "connected" && check === "dropped") {
+          return { state: "dropped" } as const;
+        }
+        // The account works as before, and that says nothing of the sign-in that was checked.
+        if (state === "connected" && check === "unclear") {
+          return { state: "not_confirmed" } as const;
+        }
         // Another sign-in of the account waits in its tab: nothing was checked.
         if (state === "connected" || state === "signing_in") {
           return { state } as const;
@@ -58,12 +73,16 @@ export const webCheckLive = implement(webCheckFn, (input) =>
               : ("needs_sign_in" as const),
         };
       }),
-      Effect.catch((error) =>
-        error._tag === "TooFast"
-          ? Effect.succeed({
-              retry_after_s: Math.ceil(error.retry_after_ms / 1000),
-              state: "too_soon" as const,
-            })
+      Effect.catchTag("TooFast", ({ retry_after_ms: left }) =>
+        Effect.succeed({
+          retry_after_s: Math.ceil(left / 1000),
+          state: "too_soon" as const,
+        })
+      ),
+      Effect.catchTag("CallFailed", ({ code }) =>
+        // web-sessions goes on with it, and its list says when it is done.
+        code === "TIMEOUT"
+          ? Effect.succeed({ state: "still_checking" as const })
           : Effect.fail(no)
       )
     );
