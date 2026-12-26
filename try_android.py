@@ -10,8 +10,8 @@ work = pathlib.Path("work"); work.mkdir(exist_ok=True)
 failed, me = [], {"udid": "Try_Phone"}
 
 
-def call(fn, seconds=200, **payload):
-    done = subprocess.run([III, "call", "--engine", URL, "--timeout-ms", str(seconds * 1000), f"android::{fn}", "--json", json.dumps(payload)],
+def call(fn, wait=200, **payload):
+    done = subprocess.run([III, "call", "--engine", URL, "--timeout-ms", str(wait * 1000), f"android::{fn}", "--json", json.dumps(payload)],
                           capture_output=True, text=True)
     return (None, (done.stderr + done.stdout).strip()) if done.returncode else (json.loads(done.stdout), None)
 
@@ -144,7 +144,7 @@ try:
 
     tap = dict(kind="tap", x=w / 2, y=h / 2, **me)
     taken = ok("a person takes control", call("control", seconds=60, holder="a", **me))
-    check("it is theirs", taken.get("control", {}).get("yours") is True, taken)
+    check("it is theirs", (taken or {}).get("control", {}).get("yours") is True, taken)
     refused("a tap is refused", "a person has control", call("gesture", **tap)); refused("a picture too", "a person has control", call("screenshot", **me))
     ok("their own tap isn't", call("gesture", holder="a", **tap)); ok("given back", call("control", seconds=0, holder="a", **me))
     slow = []; t = threading.Thread(target=lambda: slow.append(call("gesture", kind="swipe", x=w / 2, y=h * .8, to_x=w / 2, to_y=h * .3, duration_ms=15000, **me)))

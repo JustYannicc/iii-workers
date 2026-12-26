@@ -9,8 +9,8 @@ work = pathlib.Path("work"); work.mkdir(exist_ok=True)
 failed = []
 
 
-def call(fn, seconds=180, **payload):
-    done = subprocess.run([III, "call", "--engine", URL, "--timeout-ms", str(seconds * 1000), f"ios-simulator::{fn}",
+def call(fn, wait=180, **payload):
+    done = subprocess.run([III, "call", "--engine", URL, "--timeout-ms", str(wait * 1000), f"ios-simulator::{fn}",
                            "--json", json.dumps(payload)], capture_output=True, text=True)
     if done.returncode:
         return None, (done.stderr + done.stdout).strip()
@@ -76,11 +76,11 @@ try:
     listed = [d for d in call("devices::list", **B)[0]["devices"] if d["udid"] == me["udid"]][0]
     check("B's list says somebody has it", listed.get("control", {}).get("yours") is False, listed)
     renewed = ok("a touch of B's takes nothing", call("control", seconds=60, if_free=True, **me, **B))
-    check("A keeps it", renewed["control"]["yours"] is False, renewed)
+    check("A keeps it", ((renewed or {}).get("control") or {}).get("yours") is False, renewed)
     ok("B takes over", call("control", seconds=60, **me, **B))
     busy("now A is refused", call("gesture", **tap, **A))
     given = ok("B gives it back", call("control", seconds=0, **me, **B))
-    check("nobody has it", "control" not in given, given)
+    check("nobody has it", given is not None and "control" not in given, given)
     ok("anybody taps again", call("gesture", **tap))
 
     slow = []
