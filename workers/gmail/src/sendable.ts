@@ -5,7 +5,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 
-import { byPlace, shownAsSaid } from "./led-to.ts";
+import { byPlace, linksInWords } from "./led-said.ts";
 import { APP, UNREADABLE } from "./links.ts";
 import { addressOf, isCountable } from "./people.ts";
 import { service } from "./service.ts";
@@ -157,20 +157,19 @@ export const otherPlaces = ({ links_shown_as, links_to }: Sendable) => {
  * many more there are.
  */
 const linksSaid = (mail: Sendable, tight: number) => {
-  const others = hiddenPlaces(mail).map(({ place, shownAs }) =>
-    shownAs.length === 0
-      ? unquoted(place)
-      : `${unquoted(place)} (${shownAsSaid(shownAs, whole, tight >= 1)})`
-  );
+  const named = hiddenPlaces(mail);
   const places = otherPlaces(mail);
   const most = tight >= 3 ? 1 : MOST_PLACES;
-  const some = places.slice(0, Math.max(most - others.length, 0));
-  const named = [...others, ...some.map(unquoted)];
-  if (named.length === 0) {
-    return;
-  }
-  const more = places.length - some.length;
-  return `LINKS TO ${named.join(", ")}${more > 0 ? ` and ${moreSaid(more, mail.formatted, tight)}` : ""}`;
+  const some = places.slice(0, Math.max(most - named.length, 0));
+  return linksInWords(
+    { more: places.length - some.length, named, some },
+    {
+      andMore: (more) => ` and ${moreSaid(more, mail.formatted, tight)}`,
+      quoted: whole,
+      say: unquoted,
+    },
+    tight
+  );
 };
 
 /** Said in every line of such a mail, before anything else. */

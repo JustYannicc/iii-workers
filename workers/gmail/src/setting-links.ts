@@ -4,7 +4,7 @@
 import { ADDRESSED } from "person-approval/line";
 
 import { hiddenIn } from "./hidden-parts.ts";
-import { apart, isOdd, shownAsSaid } from "./led-to.ts";
+import { apart, isOdd, linksInWords } from "./led-said.ts";
 import type { Led } from "./led-to.ts";
 import { APP, UNREADABLE } from "./links.ts";
 import { whole } from "./words.ts";
@@ -51,19 +51,11 @@ export const linksSaid = (
   const { named, others } = apart(led);
   const some = others.slice(0, Math.max(mostNamed(room) - named.length, 0));
   const more = others.length - some.length;
-  const said = [
-    ...named.map(({ place, shownAs }) => {
-      const words = placeSaid(place, room.tight);
-      return shownAs.length === 0
-        ? words
-        : `${words} (${shownAsSaid(shownAs, whole, room.tight >= 1)})`;
-    }),
-    ...some.map((place) => placeSaid(place, room.tight)),
-  ];
-  if (said.length === 0) {
-    return more === 0 ? undefined : `${more} ${more === 1 ? "LINK" : "LINKS"}`;
-  }
-  return `LINKS TO ${said.join(", ")}${more === 0 ? "" : ` and ${more} more`}`;
+  const say = (place: string) => placeSaid(place, room.tight);
+  return (
+    linksInWords({ more, named, some }, { quoted: whole, say }, room.tight) ??
+    (more === 0 ? undefined : `${more} ${more === 1 ? "LINK" : "LINKS"}`)
+  );
 };
 
 /** What the person does with one whose links have no room, for `Line.tooLong`. */

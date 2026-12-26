@@ -75,6 +75,7 @@ test("a link is said to be shown as another place only where its words name one"
       "example.com:8443",
     ],
     [link("https://example.com", "write to ada@example.com"), "example.com"],
+    [link("https://example.com", "mail.example.com"), "example.com"],
     // Words that are no host.
     [link("https://example.com", "Version 3.5, see here. Now"), "example.com"],
     [
@@ -278,6 +279,16 @@ test("what nobody sees in the words of a link hides no other host", () => {
     "example\u200A.com",
     "example&nbsp;.com",
     "ex&zwnj;ample &#8203;.com",
+    // After the dot too, and what stands unseen between two letters.
+    "example.<x></x>com",
+    "example.<del></del>com",
+    "example.<label></label>com",
+    'example.<img src="t.png" width="0">com',
+    "example.\u200Acom",
+    "example.\u2009com",
+    "example\u2800.com",
+    "example.\u2800com",
+    "example.\u0332com",
   ]) {
     assert.equal(
       said(link("https://other.example.net", words)),
@@ -288,6 +299,119 @@ test("what nobody sees in the words of a link hides no other host", () => {
   assert.equal(
     said(link("https://other.example.net", "mu\u0308nchen.de")),
     'LINKS TO other.example.net (SHOWN AS "m\u00FCnchen.de")'
+  );
+});
+
+/** As one gets a link by copying it from a page of Google's. */
+const wrapped = (target: string) =>
+  `https://www.google.com/url?sa=D&q=${encodeURIComponent(target)}`;
+test("a link wrapped by Google's own pages leads where it sends on to", () => {
+  const meeting = "https://meet.example.net/j/1";
+  for (const [html, line] of [
+    [link(wrapped(meeting), "meet.example.net/j/1"), "meet.example.net"],
+    [
+      link(wrapped("https://other.example.org/"), "meet.example.net/j/1"),
+      'other.example.org (SHOWN AS "meet.example.net")',
+    ],
+    [
+      link(wrapped("https://other.example.org/"), "google.com"),
+      'other.example.org (SHOWN AS "google.com")',
+    ],
+    [
+      link(
+        `https://www.google.com/url?q=&url=${encodeURIComponent(meeting)}`,
+        "meet.example.net/j/1"
+      ),
+      "meet.example.net",
+    ],
+    // With two targets nobody can say which it is.
+    ...[
+      `q=${meeting}&url=https://other.example.org`,
+      `url=${meeting}&q=https://other.example.org`,
+      `q=${meeting}&q=https://other.example.org`,
+    ].map(
+      (query) =>
+        [
+          link(`https://www.google.com/url?${query}`, "meet.example.net"),
+          'www.google.com (SHOWN AS "meet.example.net")',
+        ] as const
+    ),
+    // What it does not send on to, and any other page of theirs.
+    [link(wrapped("ftp://files.example.net/a"), "here"), "www.google.com"],
+    [
+      link(`https://www.google.com/search?q=${meeting}`, "here"),
+      "www.google.com",
+    ],
+  ] as const) {
+    assert.equal(said(html), `LINKS TO ${line}`, html);
+  }
+});
+
+test("many people in one mail link beside many in its words take no longer than they are long", () => {
+  const MANY = 20_000;
+  const people = (host: string) =>
+    Array.from({ length: MANY }, (_, at) => `p${at}@${host}`);
+  const [first] = ledToByHtml(
+    link(
+      `mailto:${people("example.com").join(",")}`,
+      people("example.org").join(" ")
+    )
+  );
+  // Each compared with each, this would take minutes.
+  assert.deepEqual(first, {
+    isUnseen: true,
+    place: "p0@example.com",
+    shownAs: "p0@example.org",
+  });
+});
+
+test("where room is shortest, that several places are shown as others is said once", () => {
+  const html = `${["a", "b", "c"].map((at) => link(`https://${at}.example.net`, `${at}.example.org`)).join(" ")} ${link("mailto:ada@example.com?cc=eve@example.org", "ada@example.com")} ${link(WWW, "here")}`;
+  const led = ledToByHtml(html);
+  assert.equal(
+    linksSaid(led, { isAmple: false, tight: 3 }),
+    "LINKS SHOWN AS OTHERS TO a.example.net, b.example.net, c.example.net, LINKS TO eve@example.org and 2 more"
+  );
+  assert.match(
+    linksSaid(led, { isAmple: false, tight: 2 }) ?? "",
+    /^LINKS TO a\.example\.net \(SHOWN AS "a\.example\.org"\), b/u
+  );
+});
+
+test("a long name shown for a place is said as another where room is short", () => {
+  const name = "a-long-name-of-a-department.example.org";
+  const led = ledToByHtml(link("https://other.example.net", name));
+  assert.equal(
+    linksSaid(led, { isAmple: false, tight: 0 }),
+    `LINKS TO other.example.net (SHOWN AS "${name}")`
+  );
+  assert.equal(
+    linksSaid(led, { isAmple: false, tight: 1 }),
+    "LINKS TO other.example.net (SHOWN AS ANOTHER)"
+  );
+});
+
+/** Links to these hosts, all shown as another, where room is shortest. */
+const shownAt = (hosts: readonly string[]) =>
+  linksSaid(
+    ledToByHtml(
+      hosts.map((host) => link(`https://${host}`, "example.org")).join(" ")
+    ),
+    { isAmple: false, tight: 3 }
+  );
+
+test("several hosts below one other are said together there, but none that is nobody's", () => {
+  assert.equal(
+    shownAt(["a.go.example.net", "b.example.net", "b.go.example.net"]),
+    "LINKS SHOWN AS OTHERS TO 2 HOSTS AT go.example.net, b.example.net"
+  );
+  assert.equal(
+    shownAt(["a.example.net", "b.example.net"]),
+    "LINKS SHOWN AS OTHERS TO a.example.net, b.example.net"
+  );
+  assert.equal(
+    shownAt(["203.0.113.7", "198.0.113.7"]),
+    "LINKS SHOWN AS OTHERS TO 203.0.113.7, 198.0.113.7"
   );
 });
 
