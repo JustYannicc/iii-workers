@@ -519,6 +519,8 @@ const run = async <A, E>(
     readonly guarded?: boolean;
     /** What the engine answers instead of running a function, by its id. */
     readonly engineFails?: Readonly<Record<string, string>>;
+    /** The function a failure of `engineFails` came from, when the one asked only passed it on. */
+    readonly failsFrom?: string;
     readonly rules?: Rules;
     /** The buckets the hub's environment names; the attachments bucket and sending from it unless given. */
     readonly buckets?: FileBuckets;
@@ -551,6 +553,7 @@ const run = async <A, E>(
               code,
               functionId: sent.functionId,
               message: `the engine answered ${code}`,
+              origin: options.failsFrom,
             })
           );
     },
@@ -1235,6 +1238,7 @@ for (const code of [
 }
 
 for (const code of [
+  "caller_unanswered",
   "denied",
   "FORBIDDEN",
   "held",
@@ -1255,6 +1259,18 @@ for (const code of [
     assert.equal(result.failure.code, code);
   });
 }
+
+test("a send whose backend passed on that somebody else did not say who called may have gone out", async () => {
+  const { result } = await run(tellThePerson({ text: "the parcel came" }), {
+    ...fromNotify,
+    engineFails: { "messages-alpha::send": "caller_unanswered" },
+    failsFrom: "storage::getObject",
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof OutcomeUnknown,
+    JSON.stringify(result)
+  );
+});
 
 test("a note to the person whose answer is lost may have gone out; a read whose answer is late is unavailable", async () => {
   gate.clear();
