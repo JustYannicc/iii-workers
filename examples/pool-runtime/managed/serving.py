@@ -69,7 +69,7 @@ class Serving:
         """Close admission. The terminal hears of every failure, the short host history of the first of each kind."""
         if error.stage != "serving" or error.reason == "not started":
             self.unverified = True
-        # Ctrl+C at the terminal reaches a running command too.
+        # A service manager that signals the whole group reaches a running command too.
         if self.stopping.is_set():
             return
         self.pause()

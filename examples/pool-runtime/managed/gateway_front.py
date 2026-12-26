@@ -6,6 +6,7 @@ import time
 from managed.front_control import Launch
 from managed.front_lifecycle import Front, Member
 from managed.front_peer import require
+from managed.front_work import Withdrawn
 from managed.gateway_container import GatewayContainer, Reading
 
 LOSS_SECONDS = 30
@@ -83,6 +84,27 @@ class Gateway(Front):
         self._record("checking")
 
     def _serve(self):
+        try:
+            self._watch()
+        except Withdrawn:
+            self._hold()
+            raise
+
+    def _hold(self):
+        """Keep Gateway while the core stops, for the answers the writer still finishes.
+
+        The writer refuses new requests itself. Its end closes every relayed
+        connection, and the core withdraws right after it. No limit here: the
+        core's own deadline holds, and it withdraws on every way out.
+        """
+        self.available = False
+        self._record("withdrawing")
+        self.held = True
+        while self.withdrawn is None and self.decisions is not None and self.decisions.withdrawn is None:
+            self.wake.wait(0.1)
+            self.wake.clear()
+
+    def _watch(self):
         health = Readiness(self.startup)
         pending = None
         next_probe = 0
