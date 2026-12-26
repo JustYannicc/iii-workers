@@ -19,11 +19,11 @@ jobs:
           - { name: "permissions", commit: 32682003a4352eb76aac16705532ff967f17f179, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
           - { name: "ide tests", commit: c189200068bb2d3d720d34358fb6c81765ae4ac9, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "ide clippy", commit: c189200068bb2d3d720d34358fb6c81765ae4ac9, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "harness tests", commit: 4eeceea685edab75e906329e92f1436fa2018194, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 4eeceea685edab75e906329e92f1436fa2018194, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "terminal client", commit: 4eeceea685edab75e906329e92f1436fa2018194, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "scenario crate", commit: 4eeceea685edab75e906329e92f1436fa2018194, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "permissions with the card", commit: 4eeceea685edab75e906329e92f1436fa2018194, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: "harness tests", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "terminal client", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "scenario crate", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "permissions with the card", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -60,7 +60,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 4eeceea685edab75e906329e92f1436fa2018194 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 3cd7d9c31abc7f89c07e908bec48a1771b227c94 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Engine
         run: |
@@ -117,7 +117,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the card", commit: 4eeceea685edab75e906329e92f1436fa2018194, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "the card", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
           - { name: "the shell", commit: c189200068bb2d3d720d34358fb6c81765ae4ac9, run: "pnpm --dir ide/ui build && pnpm --dir ide/ui test" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
