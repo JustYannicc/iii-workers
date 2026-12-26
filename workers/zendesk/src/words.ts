@@ -2,9 +2,14 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. People,
 // groups, files, tags, addresses and accounts are never shortened: two may differ only in what would
 // be left out. A line that does not fit then refuses the call (asking.ts).
-import { address, atLength, firstShown } from "person-approval/line";
-
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+import {
+  address,
+  atLength,
+  firstShown,
+  linksFollow,
+  startOfText,
+} from "person-approval/line";
+import type { Try } from "person-approval/line";
 
 /** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
 const TURNING =
@@ -17,29 +22,35 @@ export const whole = (words: string) =>
     (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
   );
 
-/** A text in quotes, or its start, at most `room` characters as shown, cut between characters. */
+/** Whether a text that is cut says that links follow: until a line has no room for it at all. */
+let areLinksSaid = true;
+
+/** A text in quotes, or its start, at most `room` characters as shown, and what is said of the rest. */
+const cutTo = (words: string, room: number) => {
+  const start = startOfText(words, Math.max(room, LEAST), whole);
+  return start === undefined
+    ? { isCut: false, links: undefined, shown: whole(words) }
+    : {
+        isCut: true,
+        links: areLinksSaid
+          ? linksFollow(words.slice(start.length))
+          : undefined,
+        shown: whole(`${start}…`),
+      };
+};
+
+/** A text in quotes, or its start, never cut inside an address, and whether links follow in the rest. */
 export const cut = (words: string, room: number) => {
-  const most = Math.max(room, LEAST);
-  if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
-  }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
-  }
-  return whole(`${start}…`);
+  const { links, shown } = cutTo(words, room);
+  return links === undefined ? shown : `${shown} (${links})`;
 };
 
 /** The same, and how long the whole of it is when it is cut. */
 export const quoted = (words: string, room: number) => {
-  const shown = cut(words, room);
-  return shown === whole(words)
-    ? shown
-    : `${shown} (${words.length} characters)`;
+  const { isCut, links, shown } = cutTo(words, room);
+  return isCut
+    ? `${shown} (${words.length} characters${links === undefined ? "" : `, ${links}`})`
+    : shown;
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */
@@ -62,6 +73,20 @@ export const addressSaid = (words: string, most: number) =>
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
 
+/** The first line that is shown whole. That links follow in a text goes last, before the call is refused. */
+const firstWhole = (tries: readonly Try[]) => {
+  const line = firstShown(tries);
+  if (isShown(line)) {
+    return line;
+  }
+  areLinksSaid = false;
+  try {
+    return firstShown(tries);
+  } finally {
+    areLinksSaid = true;
+  }
+};
+
 /**
  * The line a person approves: what the call does, then whose account it is. The longest texts that
  * leave the whole line shown.
@@ -70,7 +95,7 @@ export const fitted = (
   says: (most: number) => string,
   account: string | undefined
 ) =>
-  firstShown([
+  firstWhole([
     {
       lengths: LENGTHS,
       says: (most) => `${says(most)}. As ${asAccount(account)}`,
@@ -85,7 +110,7 @@ export const fittedOrBrief = (
   says: (most: number, isBrief: boolean) => string,
   account: string | undefined
 ) =>
-  firstShown(
+  firstWhole(
     [false, true].map((isBrief) => ({
       lengths: LENGTHS,
       says: (most) => `${says(most, isBrief)}. As ${asAccount(account)}`,
