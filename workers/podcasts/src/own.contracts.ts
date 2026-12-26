@@ -1,6 +1,7 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The worker's own functions, its page's among them. The page imports them from here, so it carries
-// nothing of the `watching` layer's (backend.contracts.ts).
+// nothing of the `watching` layer's (backend.contracts.ts), nor what it never calls
+// (off-page.contracts.ts).
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
@@ -8,14 +9,12 @@ import {
   AlreadyFollowed,
   DirectoryUnavailable,
   FeedRefused,
-  NoSuchEpisode,
   NoSuchFeed,
   NotThatFeed,
   PrivateAddress,
   StoreUnavailable,
 } from "./errors.ts";
 import {
-  Episode,
   EpisodeCard,
   EpisodeId,
   Feed,
@@ -37,7 +36,8 @@ export {
 } from "./errors.ts";
 export { Episode, EpisodeCard, Feed } from "./shapes.ts";
 
-const Kept = Schema.Union([NoSuchFeed, StoreUnavailable]);
+/** What a feed that is kept may be missing for. */
+export const Kept = Schema.Union([NoSuchFeed, StoreUnavailable]);
 const Reading = Schema.Union([
   FeedRefused,
   AlreadyFollowed,
@@ -228,15 +228,6 @@ export const listFeeds = defineFunction({
   readOnly: true,
 });
 
-export const getFeed = defineFunction({
-  description: "One podcast feed.",
-  error: Kept,
-  id: "podcasts::feeds::get",
-  input: Schema.Struct({ id: FeedId }),
-  output: Feed,
-  readOnly: true,
-});
-
 export const refresh = defineFunction({
   description:
     "Reads one followed feed now instead of at its next turn. A feed read less than a minute ago is not asked again.",
@@ -321,16 +312,6 @@ export const listEpisodes = defineFunction({
   readOnly: true,
 });
 
-export const getEpisode = defineFunction({
-  description:
-    "One podcast episode: what it is about, its recording and other forms of it, its chapters file and transcripts.",
-  error: Schema.Union([NoSuchEpisode, StoreUnavailable]),
-  id: "podcasts::episodes::get",
-  input: Schema.Struct({ id: EpisodeId }),
-  output: Episode,
-  readOnly: true,
-});
-
 export const NewEpisode = Schema.Struct({
   episode_id: EpisodeId,
   event_id: Schema.String.annotate({
@@ -342,15 +323,6 @@ export const NewEpisode = Schema.Struct({
   title: optional(Schema.String, "The episode's title, for a public feed."),
 });
 export type NewEpisode = typeof NewEpisode.Type;
-
-export const onEpisode = defineFunction({
-  description:
-    "Raised once for each new episode of a followed podcast feed, at least once while observed; dedupe on event_id. A private feed's episode carries only ids. Observe it; never call it. Read it with podcasts::episodes::get { id: episode_id }.",
-  id: "podcasts::on-episode",
-  input: NewEpisode,
-  output: NewEpisode,
-  private: true,
-});
 
 const FeedsChange = Schema.Struct({
   change: Schema.Literals(["added", "moved", "imported"]),
