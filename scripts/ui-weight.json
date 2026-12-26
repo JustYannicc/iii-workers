@@ -11,6 +11,7 @@
     "greeter": 450,
     "inbox": 430,
     "package-updates": 470,
+    "podcasts": 450,
     "sample-service": 430
   },
   "pages": {
@@ -25,6 +26,7 @@
     "greeter": 90,
     "inbox": 50,
     "package-updates": 260,
+    "podcasts": 70,
     "sample-service": 60
   }
 }
