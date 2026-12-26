@@ -10,7 +10,7 @@ What we would change in other people's software so that ours works, and what we 
 
 An entry marked _security_ describes a way to read or change what one should not. It never goes into a public pull request or issue with a recipe: iii has no security policy and private reporting is off on both repositories, so those wait for a private channel (the only address iii publishes is its team address) or go out as a neutral change that does not describe the weakness.
 
-Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b5ade`, evlog `11890d1` (and `v3` `09e9bcd`) and Effect-TS/effect `e9c5f23` (effect 4.2.1; Effect 4 moved there from the archived effect-smol), and against each repository's open and closed issues and pull requests. Versions in an entry are the versions at those heads unless it says otherwise. `pnpm upstream` prints how many entries have each status and every filing with its state; CI runs `pnpm upstream --check`, which validates each entry's status line.
+Every entry was checked against iii `ba3b5fe` (0.28.0-rc.4), iii-hq/workers `50b5ade`, evlog `11890d1` (and `v3` `09e9bcd`) and Effect-TS/effect `e9c5f23` (effect 4.2.1; Effect 4 moved there from the archived effect-smol), and against each repository's open and closed issues and pull requests. Versions in an entry are the versions at those heads unless it says otherwise. This file explains the changes that need explaining. GitHub has the full list of our pull requests, with their current state: [iii-hq/iii](https://github.com/iii-hq/iii/pulls?q=is%3Apr+author%3AJustYannicc) and [iii-hq/workers](https://github.com/iii-hq/workers/pulls?q=is%3Apr+author%3AJustYannicc). Look there too before building something for iii. `pnpm upstream` prints how many entries have each status and every filing with its state; CI runs `pnpm upstream --check`, which validates each entry's status line.
 
 ## To evlog
 
@@ -52,7 +52,7 @@ Status: **pr** to evloghq/evlog (`packages/evlog/src/effect`, with a test).
 
 Status: **filed** [iii-hq/iii#2734](https://github.com/iii-hq/iii/pull/2734), merged as `c93f222`.
 
-The Node and Python SDKs on `main` preserve the code of an `InvocationError` thrown by a handler. The Node releases `0.28.0` and `0.28.1-rc.1` still return `invocation_failed` for that case.
+The Node and Python SDKs preserve the code of an `InvocationError` thrown by a handler. Released in 0.28.1; 0.28.0 still returns `invocation_failed`.
 
 A code alone cannot carry a typed failure's fields. [The wire tests](../packages/iii-effect/tests/wire.test.ts) round-trip a failure with its numeric limit using the JSON envelope in `iii-effect`. [iii-hq/iii#2749](https://github.com/iii-hq/iii/pull/2749) added optional JSON `error.details` to `feat/effects`. The envelope remains necessary until the engine and SDKs in use can carry those fields end to end.
 
@@ -193,9 +193,9 @@ A channel is pumped after the invocation's result is sent (iii-sdk 0.27.1), so t
 
 ### Keep an incoming trace across a Node handler
 
-Status: **filed** [iii-hq/iii#2835](https://github.com/iii-hq/iii/pull/2835), merged as `eed83c7fd`.
+Status: **filed** [iii-hq/iii#2835](https://github.com/iii-hq/iii/pull/2835), merged as `eed83c7fd`. Follow-up [iii-hq/iii#2936](https://github.com/iii-hq/iii/pull/2936), open.
 
-With SDK tracing disabled, the Node SDK could lose the caller's trace ID or change its sampling decision. The change carries a valid version `00` W3C `traceparent` through asynchronous handlers and outgoing SDK calls without recording a span.
+With SDK tracing disabled, the Node SDK could lose the caller's trace ID or change its sampling decision. The change carries a valid version `00` W3C `traceparent` through asynchronous handlers and outgoing SDK calls without recording a span. The follow-up also continues a parent of a later version, as version `00` with only the sampled flag, and adds shared test vectors for the Node, Python, Rust and Go SDKs.
 
 ### Reject duplicate function IDs in an interface file
 
@@ -221,6 +221,12 @@ Status: **filed** [iii-hq/iii#2821](https://github.com/iii-hq/iii/pull/2821), op
 
 The proposed SDKs use UniFFI to expose the Rust SDK to Swift and Kotlin applications, so both can share its implementation of the engine protocol.
 
+### Carry the trace on Swift and Kotlin calls
+
+Status: **filed** [iii-hq/iii#2901](https://github.com/iii-hq/iii/pull/2901), open. Builds on [#2821](https://github.com/iii-hq/iii/pull/2821).
+
+A call made within an invocation joins that invocation's trace. An app can pass the W3C `traceparent` of its own span on each call. Without this, a call from a Swift or Kotlin handler leaves its caller's trace, since the Rust SDK looks for the trace on the thread that polls the call.
+
 ### Bound React Native streams and show how Expo handles app state
 
 Status: **filed** [iii-hq/iii#2827](https://github.com/iii-hq/iii/pull/2827), open.
@@ -235,11 +241,37 @@ Status: **filed** [iii-hq/iii#2822](https://github.com/iii-hq/iii/pull/2822), op
 
 The proposed `worker_names` field lists the exact names an RBAC session may register. The engine checks the name it will store before granting a lease or waiting for one. An empty list permits no name. Omitting the field or returning `null` preserves current behaviour.
 
+### Keep observers waiting when a reattaching connection closes
+
+Status: **filed** [iii-hq/iii#2940](https://github.com/iii-hq/iii/pull/2940), open. Builds on [#2822](https://github.com/iii-hq/iii/pull/2822).
+
+When a worker's new connection closes while its `Reattach` is still running, the engine marks the observers connected to a connection that is gone, and they stay for good. With the change they stay suspended for the next `Reattach`, or are disposed when the grace period ends. A late answer of the registration hook no longer touches an observer that another connection has taken over.
+
+### Say who a calling connection belongs to
+
+Status: **filed** [iii-hq/iii#2906](https://github.com/iii-hq/iii/pull/2906), open.
+
+An auth function can return `caller_context`, an object of ids such as a chat's. The engine stamps it on every call the connection makes, as `caller.context`, and a client cannot set it. A function that keeps something per chat can then rely on it instead of an id in the payload, which is only a claim.
+
+### Say which namespace a caller is in
+
+Status: **filed** [iii-hq/iii#2934](https://github.com/iii-hq/iii/pull/2934), open. Builds on [#2906](https://github.com/iii-hq/iii/pull/2906).
+
+`caller.namespace` names the namespace the calling worker registered in, for functions and for observers' filters. A worker name is unique only within its namespace, so the name alone does not identify a caller.
+
+### Say when `engine::functions::list` has not changed
+
+Status: **filed** [iii-hq/iii#2905](https://github.com/iii-hq/iii/pull/2905), open.
+
+Every answer carries a `version`. A caller that sends it back as `known_version` gets a short "unchanged" answer while the rows are the same, and `fields` picks what each row carries. A page that keeps the list no longer fetches all of it after every reconnect.
+
 ### Give each console page its own realm and connection
 
-Status: **filed** [iii-hq/iii#2783](https://github.com/iii-hq/iii/issues/2783), open.
+Status: **filed** [iii-hq/iii#2926](https://github.com/iii-hq/iii/pull/2926), open. Addresses the engine's part of [#2783](https://github.com/iii-hq/iii/issues/2783), also open.
 
-Every worker page in a console tab shares one engine connection under the browser SDK's default `browser:<random>` name, so a function cannot tell which page called it. The issue proposes a realm and a named connection per page, reserved `page:` and `browser:` prefixes granted through the auth function, a confirm the console renders itself, and loading a page only for allowed worker versions.
+Every worker page in a console tab shares one engine connection under the browser SDK's default `browser:<random>` name, so a function cannot tell which page called it. The pull request reserves worker names that start with `page:`: a session registers one only if its auth function grants the exact name, or a prefix in the new `worker_name_prefixes`. It builds on [#2822](https://github.com/iii-hq/iii/pull/2822) and includes its commits until that merges.
+
+The console's part of the issue has no pull request yet: a realm and a connection per page, a confirm the console renders itself, and loading a page only for allowed worker versions.
 
 ### Let a configuration entry name the workers that may write it
 
@@ -251,7 +283,7 @@ The proposed `writers` list on a configuration entry names the workers that may 
 
 Status: **filed** [iii-hq/iii#2697](https://github.com/iii-hq/iii/issues/2697), open.
 
-The [original request](#logs-filter-by-attribute-keep-more-than-1000) covers filters, eviction reporting, a cursor and disk retention. Filters and eviction reporting have merged. [#2825](https://github.com/iii-hq/iii/pull/2825) adds the cursor.
+The [original request](#logs-filter-by-attribute-keep-more-than-1000) covers filters, eviction reporting, a cursor and disk retention. Filters, eviction reporting and the cursor have merged.
 
 **Disk retention remains open.** Should the engine offer opt-in log storage with independent age and byte limits, or should a worker archive what it reads? A cursor can reveal a gap, but a worker cannot recover unread records lost when the engine restarts. An engine archive would need bounded writes, a clear operation that also accounts for pending writes, and tests for restarts, disk limits and gaps.
 
@@ -278,6 +310,18 @@ Part of #2697. The response counts the records the store evicted or cleared (`ev
 Status: **filed** [iii-hq/iii#2825](https://github.com/iii-hq/iii/pull/2825), merged as `be0095184`.
 
 Part of #2697. A reader can pass `after` to resume in arrival order from the last `sequence` it processed. The response includes `store_id` to detect a new store and `newest_evicted_sequence` to tell whether unread records might have been lost.
+
+### Answer a time window in `engine::traces::list` without reading every trace
+
+Status: **filed** [iii-hq/iii#2909](https://github.com/iii-hq/iii/pull/2909), open.
+
+A call with `start_time` or `end_time` read the headers and attributes of every stored trace. The change picks the candidates from the first start and last end the store already keeps per trace. On a store of 13,388 traces, the list of the last 10 seconds went from 730 ms of processor time to under 10 ms.
+
+### An allocator of its own for the musl build
+
+Status: **filed** [iii-hq/iii#2927](https://github.com/iii-hq/iii/pull/2927), open.
+
+musl's allocator takes one lock for every allocation, so an engine that builds large answers for several workers at once mostly waits for it. With mimalloc, opening console pages took about 1 s of processor time instead of 4 s, close to the glibc build. The documentation for choosing a build is [an entry of its own](#say-which-linux-build-to-use-on-a-server).
 
 ### Keep SDK metrics beyond the engine's memory
 
@@ -377,6 +421,30 @@ At [`3e1e4e9`](https://github.com/iii-hq/iii/blob/3e1e4e9b839ad076488dbe52233e36
 
 `compose::update-check` takes the same `file`, `worker` and `workers` as `compose::update` and shares its resolver. It reports the locked and proposed versions, the resulting selector and why a worker would stay put, without downloading packages, writing files or restarting workers.
 
+### One restart policy for every worker in a Compose file
+
+Status: **filed** [iii-hq/iii#2907](https://github.com/iii-hq/iii/pull/2907), merged as `36341ddfd`.
+
+`restart_default` in `worker-compose.yaml` is the restart policy of every worker that declares none. Without either, a worker stays down after a crash.
+
+### List what a Compose daemon is doing
+
+Status: **filed** [iii-hq/iii#2933](https://github.com/iii-hq/iii/pull/2933), open.
+
+`compose::operations` answers at once with every accepted operation that has not ended and every project a change holds. A script that stops or replaces the daemon can then ask whether a change is under way.
+
+### `fx::check`: name an HTTP method that has no effect type
+
+Status: **filed** [iii-hq/iii#2908](https://github.com/iii-hq/iii/pull/2908), open against `feat/effects`.
+
+Only `GET` and `POST` have HTTP effect types. For any other method in a mock, `fx::check` now says so and grades the function `unknown`, instead of asking for a type that does not exist.
+
+### A Compose test that read a log too early
+
+Status: **filed** [iii-hq/iii#2896](https://github.com/iii-hq/iii/pull/2896), merged as `0d34ec772`.
+
+A test of a double Ctrl-C during an update read the guard's log before its last line was written, so it failed at random on slow runners. It now waits for that line.
+
 ### Publish dates, and a minimum age on `compose::update`
 
 Status: **issue** to iii-hq/iii (Compose, registry): the registry's resolve answer is served by code that is not in the public repository.
@@ -421,11 +489,11 @@ Status: **pr** to iii-hq/workers (`state`).
 
 `state::set` accepts and ignores a `ttl` field (`structs.rs:8-17`; no expiry code anywhere in `state/src`). Rate-limiter records, released locks, expired cache entries and finished workflow rows stay forever. A `ttl_ms` on `set` and compare-and-set, with a `deleted` event when it fires, would bound that and make a lease one call. #638 asked the same in the Motia days and was closed.
 
-### `state`: list entries by prefix, in pages; delete by prefix
+### `state`: delete keys by prefix
 
 Status: **pr** to iii-hq/workers (`state`).
 
-`state::list` returns values only and `state::list_keys` keys only, neither with a prefix or paging (10,000 values came back as one 1.2 MB answer, 0.27.1), and there is no delete by prefix, so Effect's `KeyValueStore.clearPrefix` costs one non-atomic call per key. Entries (key and value) with a `prefix` and a cursor, and an atomic `delete_prefix`.
+`state` has no delete by prefix, so Effect's `KeyValueStore.clearPrefix` costs one non-atomic call per key. An atomic `delete_prefix` closes it. The other half of this entry is done upstream: since [#2426](https://github.com/iii-hq/workers/pull/2426), `state::entries` returns keys with their values by `prefix`, in pages with a cursor.
 
 ### `state`: a version per key
 
@@ -501,21 +569,21 @@ Status: **pr** to iii-hq/workers (`queue`), with the iii queues page.
 
 ### `cron`: a time zone on a schedule
 
-Status: **pr** to iii-hq/workers (`cron`).
+Status: **withdrawn**. Done upstream: saved schedules ([iii-hq/workers#2427](https://github.com/iii-hq/workers/pull/2427), merged as `68e2cc059`) take an IANA `timezone`.
 
-`cron::on-tick` refuses a `timezone` (`on_tick.rs:50-55`) and the scheduler is UTC only. A job at 09:00 in a zone with daylight saving observes a wider expression and skips the wrong ticks: 730 ticks a year for a daily job, half of them skipped. A `tz` argument with `chrono-tz`, the job keyed by expression and zone. The cron how-to page has a TODO for time-zone behaviour.
+`cron::on-tick` itself still reads its expression in UTC, so a job observed that way observes a wider expression and skips the wrong ticks.
 
 ### `cron`: optional catch-up
 
-Status: **pr** to iii-hq/workers (`cron`); low.
+Status: **withdrawn**. Done upstream: a saved schedule ([iii-hq/workers#2427](https://github.com/iii-hq/workers/pull/2427)) with `missed: "run_once"` runs once on return, however many fires passed while nothing could run them.
 
-With the engine down for 7 s, four ticks of a 2-second schedule never fired and none was replayed; the scheduler counts from now on purpose and keeps no last fire. An opt-in `catch_up: "once"` for daily jobs that must not silently skip a day. Related: #1257.
+`cron::on-tick` still replays nothing. Related: #1257.
 
 ### `cron`: a one-shot that survives a restart
 
-Status: **pr** to iii-hq/workers (`cron`).
+Status: **withdrawn**. Done upstream: a saved schedule ([iii-hq/workers#2427](https://github.com/iii-hq/workers/pull/2427)) is kept in `state`. With `max_fires: 1` and `missed: "run_once"` it runs once, also when its time passed while the engine was down.
 
-No function in iii keeps a timer across a restart: the cron worker keeps nothing on disk and refuses a one-shot expression whose time has passed, `harness::on-timer` is armed in memory, and the stock `workflow` worker sweeps its own deadlines once a minute. So every durable wait is a record in `state` plus a sweep on a tick, written again by each worker that needs one (`iii-effect-workflow`'s `DurableClock` does it). Persisting the seven-field (year) expressions `cron` already accepts, and firing one at start when its time passed during downtime, would give every worker a timer. Related: [`cron`: optional catch-up](#cron-optional-catch-up).
+A run that a crash interrupts is not started again, so work that must be done at least once still needs a record of its own.
 
 ### `http`: let a failed call reach a web caller as what it is
 
@@ -645,9 +713,9 @@ Every provider already reports `input` as the cache-miss slice, separate from `c
 
 ### Request interception hangs `browser::dynamic-fetch`
 
-Status: **pr** to iii-hq/workers (`browser`).
+Status: **withdrawn**. Done upstream: [iii-hq/workers#2331](https://github.com/iii-hq/workers/pull/2331), merged as `daa90140e`, released in browser 0.3.15.
 
-With `block_ads: true` the call runs into its timeout (browser 0.3.10). With `block_ads`, `disable_resources`, `blocked_domains` or proxy authentication the worker enables `Fetch` interception for every request (`raw_browser.rs:1958-1971`) and then awaits `Page.navigate` (`:1004-1021`) before its event loop handles `Fetch.requestPaused` (`:1320`), so the paused document request is never continued and navigation never answers. Reproduced on a headless Chrome: `Page.navigate` answered as soon as the request was continued. Handle paused requests while navigation is pending, with a test.
+With `block_ads`, `disable_resources`, `blocked_domains` or proxy authentication, a call ran into its timeout because the paused document request was never continued.
 
 ### TLS for `browser::sessions::attach`
 
@@ -857,9 +925,9 @@ The proposed `tailscale::dns::config::*`, `users::*` and `tailnet::settings::*` 
 
 ### `tailscale`: egress routes through an exit node
 
-Status: **pr** to iii-hq/workers (`tailscale`), on the fork's `tailscale/egress`.
+Status: **filed** [iii-hq/workers#2776](https://github.com/iii-hq/workers/pull/2776), open. Builds on [#2663](https://github.com/iii-hq/workers/pull/2663).
 
-A program's traffic out through a chosen exit node, without the host's: a userspace `tailscaled` per route with the exit node fixed, behind a loopback gate that forwards only while that exit node is in use and online, so it fails closed, including just after the daemon starts. `tailscale::egress::status`, `verify`, `use` and `on-changed`; `on_down: fail-closed` or `fail-over` with switch-back; probes for an exit node that looks online and passes no traffic; a SOCKS5 and an optional HTTP proxy per route. Nothing in iii sends one program's traffic through a given exit node.
+An egress route sends one program's traffic out through a fixed exit node, while the host's own Tailscale stays as it is. Each route is a userspace `tailscaled` with its own node, behind a loopback proxy that forwards only while the exit node is online and in use. The pull request names the two moments in which traffic can still leave from the host. Two follow-ups build on it: a route can make its node's auth key ([#2780](https://github.com/iii-hq/workers/pull/2780)), and a locked route stays as it is until the worker restarts ([#2796](https://github.com/iii-hq/workers/pull/2796)).
 
 ### `tailscale`: whois reports what the policy grants a caller
 
@@ -1206,6 +1274,18 @@ Nothing in iii searches the web as a function: `web` fetches, `browser` drives a
 Status: **filed** [iii-hq/iii#2824](https://github.com/iii-hq/iii/pull/2824), open against `feat/effects`.
 
 The reference explains which local Rust dependencies the scanner follows and when incomplete coverage yields `unknown` or `declared`. A credential example shows why permission to read a resource does not by itself grant permission to receive the result.
+
+### Show a workspace registration the scan cannot resolve
+
+Status: **filed** [iii-hq/iii#2904](https://github.com/iii-hq/iii/pull/2904), open against `feat/effects`.
+
+An `fx::check` replay and a reference example for a TypeScript worker that registers one function directly and another through a workspace package with an id the scan cannot read. Only the second gets a missing-registration error and the grade `unknown`.
+
+### Say which Linux build to use on a server
+
+Status: **filed** [iii-hq/iii#2928](https://github.com/iii-hq/iii/pull/2928), open.
+
+The install page lists `III_USE_GLIBC` but not when to set it. The new paragraph recommends the glibc build on a server and says what comes with it. It has to change if [#2927](#an-allocator-of-its-own-for-the-musl-build) merges.
 
 ### Docs that disagree with the engine
 
