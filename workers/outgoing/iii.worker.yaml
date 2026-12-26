@@ -1,7 +1,7 @@
 iii: v1
 name: outgoing
 language: javascript
-description: Puts a file of an agent's own chat where another worker can send it.
+description: Puts a file of an agent's own chat or browser tab where another worker can send it.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

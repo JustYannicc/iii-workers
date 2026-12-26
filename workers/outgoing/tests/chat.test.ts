@@ -8,13 +8,14 @@ import {
   answered,
   asked,
   CHAT,
+  entry,
   putAs,
   storageSays,
   world,
 } from "./stand-ins.ts";
-import type { World } from "./stand-ins.ts";
+import type { Entry, World } from "./stand-ins.ts";
 
-type Said = readonly ReturnType<typeof asked>[];
+type Said = readonly Entry[];
 const said = (at: World, messages: Said, harness = "iii") => {
   at.chats.set(CHAT, { harness, said: messages });
 };
@@ -45,7 +46,7 @@ const block = (
   type: "function_call",
 });
 const written = (made: Block): Said => [
-  { message: { content: [made], role: "assistant" } },
+  entry({ content: [made], role: "assistant" }),
 ];
 
 test.each(["another-harness", "iii-two", "III", ""])(
@@ -81,15 +82,13 @@ const NOT_ITS_CALL: readonly (readonly [string, Said])[] = [
   [
     "the person's words only",
     [
-      {
-        message: {
-          content: [
-            block(put.id, { from: { attachment: "a_1" } }),
-            { text: "outgoing::put a_1", type: "text" },
-          ],
-          role: "user",
-        },
-      },
+      entry({
+        content: [
+          block(put.id, { from: { attachment: "a_1" } }),
+          { text: "outgoing::put a_1", type: "text" },
+        ],
+        role: "user",
+      }),
     ],
   ],
   [
@@ -194,23 +193,18 @@ test.each(["session::get", "session::messages-tail"])(
   }
 );
 
-/** An item of the record with a field changed, as another version might write it. */
-const answer = (
-  message: NonNullable<ReturnType<typeof answered>["message"]>
-): ReturnType<typeof asked> => ({ message });
-
 test.each([
-  ["no id", answer({ content: [], role: "function_result" })],
+  ["no id", entry({ content: [], role: "function_result" })],
   [
     "an empty id",
-    answer({ content: [], function_call_id: "", role: "function_result" }),
+    entry({ content: [], function_call_id: "", role: "function_result" }),
   ],
   ["the id of a call the record does not show", answered("other-1")],
   [
     "a role this version does not know",
-    answer({ content: [], function_call_id: "call_1", role: "tool_result" }),
+    entry({ content: [], function_call_id: "call_1", role: "tool_result" }),
   ],
-  ["no message", {}],
+  ["no message", { entry_id: "e_none" }],
 ])("an answer with %s leaves no call open", async (_what, last) => {
   const at = world();
   said(at, [asked(), last]);
@@ -223,7 +217,7 @@ test("a call whose id cannot be read leaves no call open", async () => {
   const at = world();
   said(at, [
     asked(),
-    { message: { content: [{ type: "function_call" }], role: "assistant" } },
+    entry({ content: [{ type: "function_call" }], role: "assistant" }),
   ]);
   assert.equal(await outcome(at), "unavailable");
 });
@@ -237,10 +231,10 @@ test("an answer to an older call, from before what is looked at, is no doubt", a
 test("the person's words, a notice and other calls beside it are no doubt", async () => {
   const at = world();
   said(at, [
-    { message: { content: [{ text: "Hi", type: "text" }], role: "user" } },
+    entry({ content: [{ text: "Hi", type: "text" }], role: "user" }),
     asked("a_2", "call_0"),
     answered("call_0"),
-    { message: { content: [], role: "custom" } },
+    entry({ content: [], role: "custom" }),
     asked(),
   ]);
   assert.equal(await outcome(at), "handed on");
@@ -261,15 +255,15 @@ test("an agent whose call was repaired otherwise is told how to write it", async
   assert.ok(result._tag === "Failure");
   assert.match(
     result.failure.message,
-    /send "from" as an object and call again, with exactly \{ "from": \{ "attachment": "a_1" \} \}/u
+    /send "from" as an object and call again, with exactly \{ "from": \{"attachment":"a_1"\} \}/u
   );
 });
 
 test.each([
-  ["no id", answer({ content: [], role: "function_result" })],
+  ["no id", entry({ content: [], role: "function_result" })],
   [
     "an empty id",
-    answer({ content: [], function_call_id: "", role: "function_result" }),
+    entry({ content: [], function_call_id: "", role: "function_result" }),
   ],
 ])(
   "an answer to another call with %s is a doubt about the whole record",
