@@ -247,11 +247,11 @@ def writer_snapshot(task, release, token):
 
 
 def inventories(task, release, token):
-    """The minute of the last scheduled inventory this writer finished. One starts at each second 35."""
+    """The minute of the last inventory this writer finished, or None before the first. One starts at each second 35."""
     # The row's own count only rises when the state changes, not with each inventory.
     rows = writer_snapshot(task, release, token)["rows"]
-    return max((row["observedAt"] - 35_000) // 60_000 for row in rows
-               if row["code"] == "scheduled_inventory_available")
+    return max(((row["observedAt"] - 35_000) // 60_000 for row in rows
+                if row["code"] == "scheduled_inventory_available"), default=None)
 
 
 def check_capture(snapshot, earliest, healthy):

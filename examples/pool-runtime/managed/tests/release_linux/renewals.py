@@ -25,7 +25,9 @@ def counts(cluster):
 
 def reports_lost(release, revision):
     """Whether this release's writer also asks the journal for its report. Only the earlier build may not."""
-    found = "UNLISTED_MS" in (release / "managed/reader_rules.py").read_text(encoding="utf-8")
+    # The oldest release a rehearsal upgrades from has no outside reader, so no such file either.
+    rules = release / "managed/reader_rules.py"
+    found = rules.is_file() and "UNLISTED_MS" in rules.read_text(encoding="utf-8")
     assert found or revision == 1, "The candidate must report lost accounts from the journal"
     return found
 
@@ -42,7 +44,19 @@ def settled(cluster, inventories):
     raise TimeoutError("Scheduled inventories kept ending during the count")
 
 
+def first_inventory(inventories):
+    """Wait until the writer has finished one inventory, so that there is a minute to count from."""
+    # The one at its start fails while the proxy isn't up yet. The next starts at
+    # second 35, at most a minute later, and has 20 seconds.
+    end = time.monotonic() + 90
+    while inventories() is None:
+        if time.monotonic() >= end:
+            raise TimeoutError("The writer finished no inventory")
+        time.sleep(1)
+
+
 def begin_pair(cluster, startup, inventories):
+    first_inventory(inventories)
     # Pools starts before the supervisor publishes readiness. Keep the
     # startup challenge but count lookups only across two future ticks.
     # The previous tick can start through second 6 and run for 30 seconds.
