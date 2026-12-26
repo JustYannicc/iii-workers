@@ -143,6 +143,16 @@ test.each([
       await lineOf(describe, { email: "bo@ex\u0430mple.com" }),
       /"bo@ex\u0430mple\.com" \(CYRILLIC \u0430\)/u
     );
+    // A letter such as \u00FC refuses nothing a plain one would not.
+    const lineTo = async (before: number, host: string) =>
+      await lineOf(describe, { email: `${"b".repeat(before)}@${host}` });
+    const { length } = await lineTo(40, "example.com");
+    const most = 40 + 256 - length;
+    const plain = await lineTo(most, "example.com");
+    assert.equal(plain.length, 256);
+    assert.match(await lineTo(most + 1, "example.com"), /will be refused/u);
+    const umlaut = await lineTo(most, "ex\u00E4mple.com");
+    assert.equal(umlaut.length, 256);
   }
 );
 

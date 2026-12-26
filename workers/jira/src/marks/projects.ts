@@ -1,6 +1,7 @@
 // One project and who is in it, plans, and what reaches everybody: each names the one thing it
 // changes. What several projects share is in shared-setup.ts, and always refuses.
 import {
+  addressSaid,
   cut,
   either,
   exact,
@@ -15,7 +16,6 @@ import {
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Effect, Schema } from "effect";
-import { addressed } from "person-approval/line";
 
 import { idOf, kept, keptOf } from "../before.ts";
 import { changesNothing, lacks } from "../lacks.ts";
@@ -365,8 +365,8 @@ export const projects: JiraMarks = {
     asks: asks({
       also: { "body.webhooks": hooks },
       said: ["body.url"],
-      says: ({ text }) =>
-        `Send Jira's events for 30 days to the outside address ${addressed(text("body.url"))}`,
+      says: ({ most, text }) =>
+        `Send Jira's events for 30 days to the outside address ${addressSaid(text("body.url"), most)}`,
     }),
     mark: "sends",
     refusedFor: lacks("body.webhooks", "has to say which events"),
@@ -532,9 +532,12 @@ export const projects: JiraMarks = {
     asks: asks({
       names: { now: mailAddress, project: projectName("projectId") },
       said: ["body.emailAddress", "projectId"],
-      says: ({ name, text }) => {
-        const next = text("body.emailAddress");
-        return `Send the mails of the project ${whole(name("project"))} from ${next === "" ? "Jira's default address" : whole(next)} instead of ${whole(name("now"))}; answers go there too`;
+      says: ({ most, name, text }) => {
+        const mail = (address: string) =>
+          address === ""
+            ? "Jira's default address"
+            : addressSaid(address, most);
+        return `Send the mails of the project ${whole(name("project"))} from ${mail(text("body.emailAddress"))} instead of ${mail(name("now"))}; answers go there too`;
       },
     }),
     before: kept(

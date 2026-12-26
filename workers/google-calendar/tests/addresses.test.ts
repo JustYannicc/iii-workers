@@ -154,3 +154,31 @@ test("a rule for an address in its xn-- form reads in its letters", async () => 
     / \(READS AS "ex\u00E4mple\.com", with \u00E4\)/u
   );
 });
+
+test("a file at a long address counts as odd where the line says only that there are files", async () => {
+  assert.match(
+    await lineOf(contracts.describeCreateAny, {
+      ...party,
+      attachments: [
+        { file_url: `https://ex\u0430mple.com/${"a".repeat(240)}` },
+      ],
+    }),
+    /, files \(1 ODD\)/u
+  );
+});
+
+test("a guest with another letter is named before those taken off with a letter such as \u00FC", async () => {
+  assert.match(
+    await lineOf(contracts.describeUpdateAny, {
+      ...event,
+      ...RIGHTS_NOW,
+      add_guests: [...guests(20), "zoe@ex\u0430mple.com"],
+      guests_now: 6,
+      remove_guests: Array.from(
+        { length: 6 },
+        (_, at) => `other${at}@ex\u00E4mple.com`
+      ),
+    }),
+    /^6 TAKEN OFF, 21 invited\. .*ODD: "zoe@ex\u0430mple\.com" \(CYRILLIC \u0430\) and 6 more/u
+  );
+});

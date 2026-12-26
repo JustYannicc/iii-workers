@@ -166,6 +166,34 @@ test("commenting and publishing refuse, naming the function of google-drive that
   assert.equal(sent.length, 0);
 });
 
+test("whom a comment names is said with what is odd about it", async () => {
+  const { run } = slides();
+  const text = "Look +\u0430da@example.com";
+  const lines = [
+    await run(
+      call(describeCreateComment, {
+        arguments: { presentation_id: DECK, text },
+      })
+    ),
+    await run(
+      call(describeResolveComment, {
+        arguments: {
+          comment_id: "c1",
+          presentation_id: DECK,
+          reply: text,
+          resolved: true,
+        },
+      })
+    ),
+  ].map((line) => (line._tag === "Success" ? line.success.summary : ""));
+  for (const line of lines) {
+    assert.match(
+      line,
+      /, naming "\+\u0430da@example\.com" \(CYRILLIC \u0430\)/u
+    );
+  }
+});
+
 test("each function says whom it acts for, and none that runs reaches others", () => {
   assert.deepEqual(
     handlers.flatMap(({ spec }) =>

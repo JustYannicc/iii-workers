@@ -4,7 +4,7 @@
 import { Schema } from "effect";
 import { ENOUGH, isShown, whole } from "google-suite/words";
 import type { SayAddress } from "google-suite/words";
-import { addressed, addressedInFew } from "person-approval/line";
+import { ADDRESSED } from "person-approval/line";
 
 import { account, FileId, Id } from "./common.ts";
 
@@ -100,13 +100,13 @@ export const withAll = (type: string) =>
 /** Of ways to say a call, the clearest first, the first that the person is shown whole. */
 export const clearest = (lines: readonly string[]) =>
   lines.find(isShown) ?? lines.at(-1) ?? "";
-/** The same of a line in several wordings: all of them before the small note behind an address goes. */
+/** The same of a line in several wordings: all of them before the words behind an address get fewer. */
 export const clearestOf = <Words>(
   wordings: readonly Words[],
   says: (words: Words, address: SayAddress) => string
 ) =>
   clearest(
-    [addressed, addressedInFew].flatMap((address) =>
+    ADDRESSED.flatMap((address) =>
       wordings.map((words) => says(words, address))
     )
   );

@@ -2,7 +2,7 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. People,
 // files, addresses and accounts are never shortened: two may differ only in what would be left out. A
 // line that does not fit then refuses the call (asking.ts).
-import { addressed, addressedInFew } from "person-approval/line";
+import { ADDRESSED } from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -53,18 +53,18 @@ const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, LEAST] as const;
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
 
-/** How a line says an address: `addressed`, or `addressedInFew` where it has no room. */
+/** How a line says an address: `addressed`, or in fewer words where it has no room (`ADDRESSED`). */
 export type SayAddress = (address: string) => string;
 
 /**
  * The line a person approves: what the call does, then whose account it is. The longest texts that
- * leave the whole line shown; where even the shortest do not, without the small notes behind addresses.
+ * leave the whole line shown; where even the shortest do not, in fewer words behind its addresses.
  */
 export const fitted = (
   says: (most: number, address: SayAddress) => string,
   account: string | undefined
 ) => {
-  const lines = [addressed, addressedInFew].flatMap((address) =>
+  const lines = ADDRESSED.flatMap((address) =>
     LENGTHS.map((most) => `${says(most, address)}. As ${asAccount(account)}`)
   );
   return lines.find(isShown) ?? lines.at(-1) ?? "";

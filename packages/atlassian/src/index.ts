@@ -49,4 +49,12 @@ export {
 } from "./shows.ts";
 export type { Show } from "./shows.ts";
 export { keptSaid, partedIn } from "./kept-adf.ts";
-export { cut, listing, quoted, shownId, whole, wholeList } from "./words.ts";
+export {
+  addressSaid,
+  cut,
+  listing,
+  quoted,
+  shownId,
+  whole,
+  wholeList,
+} from "./words.ts";

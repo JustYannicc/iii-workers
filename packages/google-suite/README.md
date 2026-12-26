@@ -36,7 +36,7 @@ A worker's writes are made with these instead of `defineFunction`, so that each 
 
 `google-suite/words` has the line's parts: `fitted` picks the longest texts that leave the whole line shown and ends it with the account, `quoted` cuts a text where it can be seen, and `whole` never cuts, for people, addresses, files and accounts.
 
-`google-suite/mentions` has what a comment needs beside them: `naming(text)` names every address in it, and the filter `allNamed` refuses a text in which one could be missed or shown as another: a domain in other than plain letters, or a character nobody sees beside an `@`.
+`google-suite/mentions` has what a comment needs beside them: `naming(text, address)` names every address in it, with what is odd about it, and the filter `allNamed` refuses a text in which one could be missed or shown as another: a domain in other than plain letters, or a character nobody sees beside an `@`.
 
 `google-suite/fields` is for a function that takes Google's own request objects. `fieldTable(text)` reads the fields of each type from Google's discovery document, and `whyNotTaken(table, type, value)` says which field is not among them, at any depth. A field that a mask (`fields`) names and that has no value goes back to Google's default: with the input `resets` and the check `resetsSaid(table)`, a call has to say each of them; `*` names every field.
 

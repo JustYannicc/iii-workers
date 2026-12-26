@@ -39,6 +39,7 @@ export interface Part {
 
 /** An address with something odd about it, and what stands behind it. */
 interface Odd {
+  readonly isInCapitals: boolean;
   readonly mark: string;
   readonly name: string;
 }
@@ -73,18 +74,19 @@ export const named: Named = (
   return { [PART]: { isFirst, kind, names, total: `${names.length} ${kind}` } };
 };
 
+/** What is more than a letter such as ü first. */
+const byLoudness = (one: Odd, other: Odd) =>
+  Number(other.isInCapitals) - Number(one.isInCapitals);
+
 /** Those of some addresses with something odd about them, each once. */
 const oddAmong = (addresses: readonly string[]): readonly Odd[] =>
   [...new Set(addresses)]
     .toSorted()
     .flatMap((name) => {
       const mark = markOf(name);
-      return mark === "" ? [] : [{ mark, name }];
+      return mark === "" ? [] : [{ isInCapitals: isLoud(name), mark, name }];
     })
-    // What is more than a sign to a plain letter first.
-    .toSorted(
-      (one, other) => Number(isLoud(other.name)) - Number(isLoud(one.name))
-    );
+    .toSorted(byLoudness);
 
 /**
  * The same part where its names are addresses, each said as `address` says it. Those with something odd
@@ -181,11 +183,11 @@ const howMany = (odd: readonly Odd[]): Said => {
     return nothing;
   }
   const few = verbatim(` (${odd.length} ODD)`);
-  return odd.some(({ name }) => isLoud(name))
+  return odd.some(({ isInCapitals }) => isInCapitals)
     ? shorter(verbatim(` (${odd.length} WITH ODD LETTERS)`), few)
     : shorter(
         verbatim(` (${odd.length} with letters like ü)`),
-        verbatim(` (${odd.length} with ü)`)
+        verbatim(` (${odd.length} like ü)`)
       );
 };
 
@@ -215,7 +217,7 @@ const oddNamed = (odd: readonly Odd[], many: number, isByHost: boolean) => {
     return `${words}${one.mark}`;
   });
   const more = odd.length - many;
-  return `. ${odd.some(({ name }) => isLoud(name)) ? "ODD" : "Note"}: ${said.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `. ${odd.some(({ isInCapitals }) => isInCapitals) ? "ODD" : "Note"}: ${said.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 };
 
 /** As many of the names as fit in `room`, each kind said before its first. */
@@ -250,7 +252,10 @@ const withOdd = (
   given: readonly Part[],
   says: (some: string, room: Omit<Room, "id">) => string
 ): string | undefined => {
-  const odd = given.flatMap(({ [PART]: part }) => part.odd ?? []);
+  // Of all of them together: a letter such as ü in one part never stands before another alphabet in the next.
+  const odd = given
+    .flatMap(({ [PART]: part }) => part.odd ?? [])
+    .toSorted(byLoudness);
   if (odd.length === 0) {
     return undefined;
   }

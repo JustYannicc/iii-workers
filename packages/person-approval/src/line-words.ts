@@ -61,15 +61,16 @@ const SAYS: unique symbol = Symbol("a piece of the line a person approves");
 /**
  * How much room a line has: how long each text that may be cut is, whether the id is in it, how short
  * its wording is (`words`, in `shorter`), which parts are gone (`gone`, in `mayGo`), whether every
- * name has to stand whole (`all`), because the call has another line for when they do not fit, and
- * whether even the small note behind an address is gone (`noNotes`), so that no call is refused for it.
+ * name has to stand whole (`all`), because the call has another line for when they do not fit, and how
+ * an address is said (`addresses`): with all there is to it, once where the call has its host in another
+ * form than its letters, or without the small note behind it too, so that no call is refused for either.
  */
 export interface Room {
+  readonly addresses?: "all" | "few" | "once";
   readonly all?: boolean;
   readonly gone: 0 | 1 | 2;
   readonly id: boolean;
   readonly most: number;
-  readonly noNotes?: boolean;
   readonly words: 0 | 1 | 2;
 }
 
@@ -382,8 +383,10 @@ export const STEPS = (
     { gone: 0, words: 2 },
     { gone: 1, words: 2 },
     { gone: 2, words: 2 },
-    { gone: 0, noNotes: true, words: 2 },
-    { gone: 2, noNotes: true, words: 2 },
+    { addresses: "once", gone: 0, words: 2 },
+    { addresses: "once", gone: 2, words: 2 },
+    { addresses: "few", gone: 0, words: 2 },
+    { addresses: "few", gone: 2, words: 2 },
   ] as const
 ).map((step) => {
   const lengths = LENGTHS.filter((most) => step.words === 2 || most >= ENOUGH);

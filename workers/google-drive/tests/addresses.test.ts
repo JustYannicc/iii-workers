@@ -126,6 +126,98 @@ test.each([
   assert.deepEqual(await problems(), []);
 });
 
+// check-public: allow-next-line example.com with an umlaut, nobody's address
+const XN = "ada@xn--exmple-cua.com";
+const inFolder = (length: number) => ({
+  file_id: "file1",
+  file_name: "r".repeat(length),
+  mime_type: "application/vnd.google-apps.folder",
+});
+
+const ending = (length: number) => ({
+  ...inFolder(length),
+  id: "p1",
+  role_now: "reader",
+  whom: XN,
+});
+const sharing = (email: string) => ({
+  ...inFolder(170),
+  email,
+  role: "writer" as const,
+  type: "user" as const,
+});
+
+test("sharing can end where the same address in its letters has room", async () => {
+  assert.match(
+    await lineOf(contracts.describeDeletePermission, ending(70)),
+    / with "ada@ex\u00E4mple\.com" \(with \u00E4\), who may read now/u
+  );
+  assert.match(
+    await lineOf(contracts.describeDeletePermission, ending(140)),
+    /^This will be refused: .* they are shown: the person does it in Drive, under Share/u
+  );
+});
+
+test("a share or a change that has no room says what to do instead", async () => {
+  assert.match(
+    await lineOf(contracts.describeCreatePermission, sharing(XN)),
+    /^This will be refused: .* they are shown: the person does it in Drive, under Share/u
+  );
+  assert.match(
+    await lineOf(contracts.describeUpdatePermission, {
+      ...ending(170),
+      expires_now: null,
+      role: "writer",
+    }),
+    /^This will be refused: .* they are shown: the person does it in Drive, under Share/u
+  );
+});
+
+// check-public: allow-next-line example.com with an umlaut, nobody's address
+const ODD_ONE = "bo@xn--exmple-cua.com";
+const content = `+${ODD_ONE} have a look`;
+const changed = { content, content_now: "Fine", id: "c1" };
+test.each([
+  {
+    line: async () =>
+      await lineOf(contracts.describeCreateComment, { ...file, content }),
+    what: "a comment",
+  },
+  {
+    line: async () =>
+      await lineOf(contracts.describeUpdateComment, {
+        ...file,
+        ...changed,
+      }),
+    what: "a changed comment",
+  },
+  {
+    line: async () =>
+      await lineOf(contracts.describeUpdateReply, {
+        ...file,
+        ...changed,
+        comment_id: "c0",
+      }),
+    what: "a changed reply",
+  },
+  {
+    line: async () =>
+      await lineOf(contracts.describeCreateReply, {
+        ...file,
+        comment_by: "Ada",
+        comment_id: "c0",
+        comment_text: "Fine",
+        content,
+      }),
+    what: "a reply",
+  },
+])("whom $what names is said with what is odd about it", async ({ line }) => {
+  assert.match(
+    await line(),
+    /, naming "\+bo@xn--exmple-cua\.com" \(READS AS "ex\u00E4mple\.com", with \u00E4\)/u
+  );
+});
+
 const askedBy = async (started_by: string) =>
   await lineOf(contracts.describeApproveApproval, {
     ...onApproval,

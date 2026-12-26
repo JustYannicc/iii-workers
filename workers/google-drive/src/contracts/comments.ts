@@ -113,8 +113,8 @@ export const { contract: createComment, describe: describeCreateComment } =
     }),
     line: (input) =>
       fitted(
-        (most) =>
-          `Comment ${quoted(input.content, most)}${naming(input.content)} on ${input.quoted === undefined ? "" : `${quoted(input.quoted, most)} in `}${fileOf(input)}. ${TOLD}`,
+        (most, address) =>
+          `Comment ${quoted(input.content, most)}${naming(input.content, address)} on ${input.quoted === undefined ? "" : `${quoted(input.quoted, most)} in `}${fileOf(input)}. ${TOLD}`,
         input.account
       ),
     output: Comment,
@@ -135,8 +135,8 @@ export const { contract: updateComment, describe: describeUpdateComment } =
     }),
     line: (input) =>
       fitted(
-        (most) =>
-          `Change the account's own comment ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content)}. ${TOLD}`,
+        (most, address) =>
+          `Change the account's own comment ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content, address)}. ${TOLD}`,
         input.account
       ),
     output: Comment,
@@ -234,7 +234,7 @@ export const { contract: createReply, describe: describeCreateReply } = asking({
       if (input.content === undefined) {
         return `${input.action === "reopen" ? "Reopen" : "Resolve"} ${on}. ${TOLD}`;
       }
-      return `Reply ${quoted(input.content, most)}${naming(input.content)} to ${input.action === undefined ? "" : `and ${input.action} `}${on}. ${TOLD}`;
+      return `Reply ${quoted(input.content, most)}${naming(input.content, address)} to ${input.action === undefined ? "" : `and ${input.action} `}${on}. ${TOLD}`;
     }, input.account),
   output: Reply,
 });
@@ -252,8 +252,8 @@ export const { contract: updateReply, describe: describeUpdateReply } = asking({
   }),
   line: (input) =>
     fitted(
-      (most) =>
-        `Change the account's own reply ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content)}. ${TOLD}`,
+      (most, address) =>
+        `Change the account's own reply ${quoted(input.content_now, most)} on ${fileOf(input)} to say ${quoted(input.content, most)}${naming(input.content, address)}. ${TOLD}`,
       input.account
     ),
   output: Reply,

@@ -7,6 +7,7 @@ import { Schema } from "effect";
 import { asking } from "google-suite/asking";
 import { allNamed } from "google-suite/mentions";
 import { ENOUGH, fitted, isShown, quoted, whole } from "google-suite/words";
+import type { SayAddress } from "google-suite/words";
 
 import { handedTo, mentioned, TOLD } from "./comment-people.ts";
 import {
@@ -105,8 +106,8 @@ export const { contract: createComment, describe: describeCreateComment } =
     }).check(rangeChecked),
     line: (input) =>
       fitted(
-        (most) =>
-          `Comment ${quoted(input.content, most)}${mentioned(input.content, input.assignee_email)} on ${quoted(input.on_text, most)} in ${docOf(input)}${handedTo(input.assignee_email)}. ${TOLD}`,
+        (most, address) =>
+          `Comment ${quoted(input.content, most)}${mentioned(input.content, address, input.assignee_email)} on ${quoted(input.on_text, most)} in ${docOf(input)}${handedTo(input.assignee_email, address)}. ${TOLD}`,
         input.account
       ),
     output: Schema.Struct({ ...editedFields, comment_id: Schema.String }),
@@ -171,27 +172,36 @@ export const { contract: replyComment, describe: describeReplyComment } =
       )
     ),
     line: (input) => {
-      const says = (reassigned: string) => (most: number) => {
-        const words =
-          input.content === undefined
-            ? []
-            : [
-                `reply ${quoted(input.content, most)}${mentioned(input.content, input.assignee_email)} to`,
-              ];
-        const acts = input.action === undefined ? [] : [ACTIONS[input.action]];
-        const kind = input.comment_id === undefined ? "suggestion" : "comment";
-        return `${upper([...words, ...acts].join(" and "))} the ${kind} ${by(input.thread_author)}, ${quoted(input.thread_text, most)}, in ${docOf(input)}${handedTo(input.assignee_email, reassigned)}. ${TOLD}`;
-      };
+      const says =
+        (reassigned: (address: SayAddress) => string) =>
+        (most: number, address: SayAddress) => {
+          const words =
+            input.content === undefined
+              ? []
+              : [
+                  `reply ${quoted(input.content, most)}${mentioned(input.content, address, input.assignee_email)} to`,
+                ];
+          const acts =
+            input.action === undefined ? [] : [ACTIONS[input.action]];
+          const kind =
+            input.comment_id === undefined ? "suggestion" : "comment";
+          return `${upper([...words, ...acts].join(" and "))} the ${kind} ${by(input.thread_author)}, ${quoted(input.thread_text, most)}, in ${docOf(input)}${handedTo(input.assignee_email, address, reassigned(address))}. ${TOLD}`;
+        };
       const full = fitted(
-        says(
+        says((address) =>
           input.assigned_now === undefined
             ? "reassigned"
-            : `reassigned from ${whole(input.assigned_now)}`
+            : `reassigned from ${address(input.assigned_now)}`
         ),
         input.account
       );
       // Who has it now goes first where room is short: the call is held to it either way.
-      return isShown(full) ? full : fitted(says("reassigned"), input.account);
+      return isShown(full)
+        ? full
+        : fitted(
+            says(() => "reassigned"),
+            input.account
+          );
     },
     output: Schema.Struct({ ...editedFields, post_id: Schema.String }),
   });
@@ -211,8 +221,8 @@ export const { contract: updateComment, describe: describeUpdateComment } =
     }).check(oneThread),
     line: (input) =>
       fitted(
-        (most) =>
-          `Change the account's own comment ${quoted(input.content_now, most)} in ${docOf(input)} to say ${quoted(input.content, most)}${mentioned(input.content)}. ${TOLD}`,
+        (most, address) =>
+          `Change the account's own comment ${quoted(input.content_now, most)} in ${docOf(input)} to say ${quoted(input.content, most)}${mentioned(input.content, address)}. ${TOLD}`,
         input.account
       ),
     output: Edited,

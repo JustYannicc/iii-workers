@@ -2,6 +2,8 @@
 // long text is shortened here, where it can be seen, with its length. Nothing a call sends or loses
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
+import { ADDRESSED } from "person-approval/line";
+
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 /**
@@ -68,6 +70,8 @@ const isShown = (line: string) => line.length <= SHOWN;
 
 /** How a line is said at one length. */
 export interface Room {
+  /** An address as `address` of person-approval has it, in fewer words where nothing else is left. */
+  readonly address: (address: string) => string;
   /** Whether there is room for the long wording; the short one says the same. */
   readonly isAmple: boolean;
   /** How long each text may be. */
@@ -86,13 +90,16 @@ export interface Line {
   readonly tooLong?: string;
 }
 
-/** The fullest first: all there is to say, then the short wording, its texts ever shorter. */
-const ROOMS = [
+/**
+ * The fullest first: all there is to say, then the short wording, its texts ever shorter, then fewer
+ * words behind an address.
+ */
+const ROOMS = ADDRESSED.flatMap((address) => [
   ...LENGTHS.flatMap((most) =>
-    most >= READABLE ? [{ isAmple: true, most }] : []
+    most >= READABLE ? [{ address, isAmple: true, most }] : []
   ),
-  ...LENGTHS.map((most) => ({ isAmple: false, most })),
-];
+  ...LENGTHS.map((most) => ({ address, isAmple: false, most })),
+]);
 
 /** The fullest version of the line that the gate shows, or the shortest there is. */
 const fitted = ({ account, says }: Line, people: string) => {

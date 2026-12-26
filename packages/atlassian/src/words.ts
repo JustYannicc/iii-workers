@@ -2,6 +2,8 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. Who
 // gets in, is taken off, is given something or is told is never shortened: two people may differ
 // only in what would be left out.
+import { addressed, addressedInFew, addressedOnce } from "person-approval/line";
+
 import { textAt } from "./given.ts";
 import type { Given } from "./given.ts";
 
@@ -61,8 +63,20 @@ export const listing = (...parts: readonly (string | false | undefined)[]) =>
 /** What the gate shows of a line. */
 export const SHOWN = 256;
 
+/** The two shortest a text of a line gets. */
+const SHORT = 12;
+const LEAST = 10;
 /** How long each text of a line may be, the longest that fits first. */
-const LENGTHS = [60, 45, 36, 30, 24, 20, 16, 12, 10] as const;
+const LENGTHS = [60, 45, 36, 30, 24, 20, 16, SHORT, LEAST] as const;
+
+/** In what words an address stands where the texts of a line are at their shortest. */
+const SHORT_OF_ROOM = new Map([
+  [SHORT, addressedOnce],
+  [LEAST, addressedInFew],
+]);
+/** An address the person judges by, whole, with what is odd about it in words behind it. */
+export const addressSaid = (address: string, most: number) =>
+  (SHORT_OF_ROOM.get(most) ?? addressed)(address);
 
 /** Whether the gate shows all of a line. */
 export const isShown = (line: string) => line.length <= SHOWN;
