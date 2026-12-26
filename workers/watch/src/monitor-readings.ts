@@ -66,6 +66,41 @@ const regularHour = (rows: readonly (typeof RecordedMinute.Type)[]) => {
   return true;
 };
 
+const serves = (route: RouteReading) =>
+  route.connected &&
+  route.healthy &&
+  route.windows.length > 0 &&
+  route.windows.every((window) => window.remaining > 0);
+
+// A missing writer answer, or a renewal under way, withholds the last balance.
+// It cannot itself prove a provider outage. Still alarm if this capture stops
+// arriving. A writer that says nothing excuses everyone. One renewal excuses
+// its own account, while another of that provider can serve and none is
+// unavailable without an excuse.
+const excuses = (
+  latest: typeof RecordedMinute.Type | undefined,
+  now: number
+) => {
+  const routes: readonly RouteReading[] = latest?.routes ?? [];
+  const excused = (route: RouteReading) =>
+    route.unavailableReason === "writer_unconfirmed" &&
+    latest !== undefined &&
+    observedInTime(route, latest.at, now, DEFAULT_MAX_SAMPLE_GAP_MS);
+  const subscriptions = routes.filter((route) => route.billing === "quota");
+  const writerSilent = subscriptions.length > 0 && subscriptions.every(excused);
+  const unconfirmed = new Set<string>();
+  for (const [provider, group] of Map.groupBy(routes, (r) => r.provider)) {
+    if (
+      group.some(excused) &&
+      group.every((route) => route.unavailable !== true || excused(route)) &&
+      (writerSilent || group.some(serves))
+    ) {
+      unconfirmed.add(provider);
+    }
+  }
+  return { unconfirmed, writerSilent };
+};
+
 export const monitorReadings = (
   samples: readonly (typeof RecordedMinute.Type)[],
   now: number,
@@ -119,27 +154,7 @@ export const monitorReadings = (
   // Missing evidence confirms neither a disconnect nor a recovery.
   const routes =
     latest?.routes.filter((route) => route.unavailable !== true) ?? [];
-  // A missing writer answer, or a renewal under way, withholds the last
-  // balance. It cannot itself prove a provider outage. Still alarm if this
-  // capture stops arriving, or if another account has no such excuse.
-  const excused = (route: RouteReading) =>
-    route.unavailableReason === "writer_unconfirmed" &&
-    latest !== undefined &&
-    observedInTime(route, latest.at, now, DEFAULT_MAX_SAMPLE_GAP_MS);
-  const all = latest?.routes ?? [];
-  const unexcused = new Set(
-    all
-      .filter((route) => route.unavailable === true && !excused(route))
-      .map((route) => route.provider)
-  );
-  const unconfirmed = new Set(
-    all
-      .filter((route) => excused(route) && !unexcused.has(route.provider))
-      .map((route) => route.provider)
-  );
-  // One renewal leaves the other accounts readable. A silent writer does not.
-  const subscriptions = all.filter((route) => route.billing === "quota");
-  const writerSilent = subscriptions.length > 0 && subscriptions.every(excused);
+  const { unconfirmed, writerSilent } = excuses(latest, now);
   const warning = planningWarning(latest);
   return {
     unconfirmed,
