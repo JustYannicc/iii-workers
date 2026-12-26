@@ -12,7 +12,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "three answers to a review, harness: clippy on each, all tests", os: ubuntu-24.04, commit: "10b2c3f41d9a98d7f096532ab2aa0ca42e0d1732", folder: harness, run: "answers 9c9f8594288df4fc5234e86466f2030ca8794502 a0231390bfffcf0d50c05ee4fbc56769d25443ac" }
+          - { name: "three answers to a review, harness: clippy on each, all tests", os: ubuntu-24.04, commit: "9e7532a77008ebddc815f539d1ef3f4126c790ba", folder: harness, run: "answers 9c9f8594288df4fc5234e86466f2030ca8794502 a0231390bfffcf0d50c05ee4fbc56769d25443ac" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
