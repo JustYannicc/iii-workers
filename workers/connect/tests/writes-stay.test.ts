@@ -180,7 +180,7 @@ test("a caller that says so reads the result a service keeps elsewhere, and send
   assert.equal(home.signed.length, 5);
 });
 
-test("connect::request names the host a write was redirected to, and a read is as ever", async () => {
+test("connect::request names the host a write was redirected to, and a file is fetched where it lies", async () => {
   const { abroad, leadsTo, run } = await signedIn();
   const ask = async (asked: Partial<typeof request.input.Type> = {}) => {
     const exit = await run(
@@ -205,7 +205,11 @@ test("connect::request names the host a write was redirected to, and a read is a
   assert.deepEqual(await ask({ path: "/api/me" }), [200, undefined, undefined]);
   leadsTo(`${abroad.origin}/file`);
   assert.deepEqual(await ask(), [302, undefined, null]);
-  assert.deepEqual(await ask({ method: "GET" }), [200, undefined, undefined]);
+  assert.deepEqual(await ask({ answer: "base64", method: "GET" }), [
+    200,
+    undefined,
+    undefined,
+  ]);
   assert.deepEqual(abroad.seen, ["GET /file"]);
 });
 
