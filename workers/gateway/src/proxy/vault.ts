@@ -190,8 +190,9 @@ const beforeSaving = new Set([
   unanswered,
 ]);
 /** How a swap ended that did not visibly apply: nothing was saved, as the store
- * said or because it did not answer, or, for a commit, nobody knows yet. */
-type Ended = "refused" | "unanswered" | "unsure";
+ * said or because it did not answer, or, for a commit, nobody knows yet.
+ * `unread`: the store confirmed the commit, and the look at it failed. */
+type Ended = "refused" | "unanswered" | "unsure" | "unread";
 type Untouched = (ended: Ended) => void;
 
 /** Sends one swap, its checks done, and tells the marks how it ended. */
@@ -291,6 +292,33 @@ const readBack = (
     )
   );
 
+// The store confirmed the write. The record itself has the last word: one that
+// shows anything else, or is no longer the slot's, is in doubt at once. A
+// commit that nobody could look at is told so, to be looked at again.
+const confirmSaved = (
+  options: Options,
+  account: string,
+  value: string,
+  onUnread: Untouched | undefined
+) =>
+  Effect.gen(function* lookAtSaved() {
+    const shown = yield* Effect.option(readRecord(options, account));
+    if (shown._tag === "Some" && Redacted.value(shown.value) === value) {
+      return "applied" as const;
+    }
+    if (shown._tag === "Some" || !onUnread) {
+      return yield* Effect.fail(denied());
+    }
+    yield* verifySlot(options, account).pipe(
+      Effect.catchIf(
+        (failure) => failure === "unanswered",
+        () => Effect.void
+      )
+    );
+    onUnread("unread");
+    return "denied" as const;
+  });
+
 const checkedSwap = (
   options: Options,
   account: string,
@@ -351,10 +379,12 @@ const checkedSwap = (
     }
     if (result === "applied") {
       yield* options.marks?.wrote(true) ?? Effect.void;
-      const committed = yield* readRecord(options, account);
-      if (Redacted.value(committed) !== value) {
-        return yield* Effect.fail(denied());
-      }
+      return yield* confirmSaved(
+        options,
+        account,
+        value,
+        step === "commit" ? onUntouched : undefined
+      );
     }
     return result;
   });
@@ -362,7 +392,7 @@ const checkedSwap = (
 // A commit holds the only copy of a sign-in: the one the provider just issued,
 // or the old one on its way back. A store that refused it before saving, at
 // its limit for example, may take it later, so it waits with the slot closed.
-// Every try checks the lease and the record again, and still replaces only its
+// Every write checks the lease and the record again, and still replaces only its
 // own claim: a sign-out meanwhile wins. A refusal can also be a write the
 // store's worker could not confirm, which leaves an item too, so these tries
 // grow rare quickly: fifteen at most. After an hourly limit the 1Password
@@ -372,6 +402,8 @@ const commitPatienceMs = 90 * 60_000;
 // it into an item nobody uses. So the next one comes late, then ever later:
 // at most six such items however long it hangs.
 const unansweredWaitMs = 5 * 60_000;
+const maybeLanded = (ended: Ended | undefined) =>
+  ended === "unsure" || ended === "unread";
 const patientCommit = <E, R>(
   options: Options,
   attempt: Effect.Effect<"applied" | "failed" | "denied" | "abandoned", E, R>,
@@ -397,7 +429,7 @@ const patientCommit = <E, R>(
     while (true) {
       const result = yield* attempt;
       const ended = untouched();
-      unsure ||= ended === "unsure";
+      unsure ||= maybeLanded(ended);
       // Only the store's own trouble starts the wait. After that, a check
       // that fails before a try is sent costs that try alone.
       if (
@@ -428,7 +460,7 @@ const patientCommit = <E, R>(
       ) {
         if (options.stopping()) {
           const last = yield* attempt;
-          unsure ||= untouched() === "unsure";
+          unsure ||= maybeLanded(untouched());
           return yield* giveUp(last);
         }
         if ((yield* now) > deadline) {
@@ -467,19 +499,24 @@ const auditedSwap = (
     let untouched: Ended | undefined;
     // Stock CAS checks the calling consumer, but cannot atomically require
     // the exact grant set or backend. Recheck inside the durable intent.
+    const tell: Untouched = (ended) => {
+      untouched = ended;
+    };
     const once = Effect.suspend(() => {
+      const saved = untouched === "unread";
       untouched = undefined;
-      return checkedSwap(
-        options,
-        account,
-        expected,
-        value,
-        step,
-        disconnected,
-        (ended) => {
-          untouched = ended;
-        }
-      );
+      // What the store has confirmed is never sent again, only looked for.
+      return saved
+        ? confirmSaved(options, account, value, tell)
+        : checkedSwap(
+            options,
+            account,
+            expected,
+            value,
+            step,
+            disconnected,
+            tell
+          );
     });
     const attempt =
       step === "commit"
