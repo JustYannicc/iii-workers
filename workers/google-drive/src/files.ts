@@ -1,4 +1,5 @@
 // One account's files: a page of them, what is known about one, and one read as text.
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
@@ -254,7 +255,9 @@ export const readFileLive = implement(readFile, (input) =>
     // Downloaded with files.get and alt=media, or exported:
     // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/get
     // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export
-    const body = yield* service.send({
+    // As a file, whose content Google may keep at another address, and as Drive has it: a JSON file
+    // read as an answer would come parsed and written anew.
+    const { base64, blanked } = yield* service.download({
       account,
       method: "GET",
       ...(exported === undefined
@@ -267,8 +270,7 @@ export const readFileLive = implement(readFile, (input) =>
             query: { mimeType: exported.mime },
           }),
     });
-    // Connect parses a JSON file; it is text all the same.
-    const text = typeof body === "string" ? body : JSON.stringify(body ?? "");
+    const text = Buffer.from(base64, "base64").toString("utf-8");
     // An answer goes to whoever called, an agent's turn included: never more than the person's
     // setting, whatever the caller asks for. The rest comes in further parts.
     const { maxChars } = yield* settings.get;
@@ -278,8 +280,16 @@ export const readFileLive = implement(readFile, (input) =>
     const part = rest.length > most ? cut(rest, most) : rest;
     const end = from + part.length;
     const truncated = end < text.length;
-    log.set({ file: { chars: text.length, from, truncated } });
+    log.set({
+      file: {
+        chars: text.length,
+        file_changed: blanked === true,
+        from,
+        truncated,
+      },
+    });
     return {
+      ...given({ blanked }),
       format: exported?.format ?? formatOf(file.mimeType),
       id: file.id,
       mime_type: file.mimeType,

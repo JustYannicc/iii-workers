@@ -35,7 +35,7 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - Words found by content come back in Drive's order of relevance per account, then newest first; narrow the words rather than raising `limit`. When `incomplete` is true, Drive skipped some shared drives.
 - `google-drive::files::search` answers one merged list; `google-drive::files::list` and other lists page with `next_page_token`.
 - Trashed files are left out of a search, not of a list.
-- `blanked: true` on a downloaded file or version: something in it was changed on the way, so it is not byte for byte Drive's. Tell the person, and never upload it in place of the original. A part (`range`) fails with `UnexpectedAnswer` instead, and `google-drive::files::replace` and `google-drive::revisions::restore` refuse such content with nothing done.
+- `blanked: true` on a downloaded file or version, or on a text read: something in it was changed on the way, so it is not byte for byte Drive's. Tell the person, and never upload it in place of the original. A part (`range`) fails with `UnexpectedAnswer` instead, and `google-drive::files::replace` and `google-drive::revisions::restore` refuse such content with nothing done.
 
 ## Functions
 

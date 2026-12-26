@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 
 import { request } from "connect/contracts";
+import { AnswerTooLarge } from "connect/service";
 import { asSent, withConnect } from "connect/testing";
-import type { Answer, Sent } from "connect/testing";
+import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer } from "effect";
 import type { WideEvent } from "evlog";
 import { call, implement, serve, testLayer, waitFor } from "iii-effect";
@@ -49,9 +50,16 @@ const META = {
   supportsAllDrives: "true",
 };
 
-/** Drive as one account: metadata by id, and the content of each file. */
+/** A text as connect hands on a file: its bytes, base64-encoded. */
+const bytesOf = (text: string) => Buffer.from(text, "utf-8").toString("base64");
+
+/** Drive as one account: metadata by id, and the content of each file, `changed` on the way or not. */
 const drive =
-  (files: Record<string, object>, content: Record<string, string>) =>
+  (
+    files: Record<string, object>,
+    content: Record<string, string>,
+    changed: Pick<Answer, "blanked"> = {}
+  ) =>
   (sent: Sent): Answer => {
     const [, id, rest] =
       /^\/drive\/v3\/files\/(?<id>[^/]+)(?<rest>\/export)?$/u.exec(sent.path) ??
@@ -64,9 +72,12 @@ const drive =
       };
     }
     const wantsContent = rest !== undefined || sent.query?.alt === "media";
-    return wantsContent
-      ? { body: content[id] ?? "", status: 200 }
-      : { body: file, status: 200 };
+    if (!wantsContent) {
+      return { body: file, status: 200 };
+    }
+    // Content is asked for as a file, whatever kind of text it is.
+    assert.equal(sent.answer, "base64");
+    return { ...changed, body: bytesOf(content[id] ?? ""), status: 200 };
   };
 
 test("a page of files covers shared drives and is newest first", async () => {
@@ -225,6 +236,80 @@ test("a text file is downloaded as it is, from any drive", async () => {
   );
 });
 
+/** What reading a JSON file that holds `text` answers. */
+const jsonFile = async (text: string) => {
+  const { run } = withConnect(
+    functions(),
+    drive({ [ID]: { ...DOC, mimeType: "application/json" } }, { [ID]: text }),
+    { service: service.service }
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.ok(result._tag === "Success");
+  return result.success;
+};
+
+/** Why reading a document fails when its content is answered with `answer`. */
+const contentAnswered = async (answer: Answer | ConnectFailure) => {
+  const { run } = withConnect(
+    functions(),
+    (sent) => (sent.answer === "base64" ? answer : { body: DOC, status: 200 }),
+    { service: service.service }
+  );
+  const result = await run(call(readFile, { id: ID }));
+  assert.ok(result._tag === "Failure");
+  return result.failure;
+};
+
+test("a JSON file is read as Drive has it, and an empty file as no text", async () => {
+  const json = '{\n  "a": 1.0,\n  "a": 12345678901234567890\n}\n';
+  const [whole, empty] = await Promise.all([jsonFile(json), jsonFile("")]);
+  assert.equal(whole.text, json);
+  assert.equal(whole.blanked, undefined);
+  assert.deepEqual(
+    [empty.text, empty.next_char, empty.truncated],
+    ["", null, false]
+  );
+});
+
+test("a text something was changed in says so, in every part of it", async () => {
+  const { run } = withConnect(
+    functions(),
+    drive({ [ID]: DOC }, { [ID]: "key [withheld]" }, { blanked: true }),
+    { service: service.service }
+  );
+  const parts = await Promise.all(
+    [0, 4].map(
+      async (from) =>
+        await run(call(readFile, { from_char: from, id: ID, max_chars: 4 }))
+    )
+  );
+  assert.deepEqual(
+    parts.map((part) =>
+      part._tag === "Success"
+        ? [part.success.text, part.success.blanked]
+        : ["failed"]
+    ),
+    [
+      ["key ", true],
+      ["[wit", true],
+    ]
+  );
+});
+
+test("a text larger than connect passes on fails with AnswerTooLarge, and Drive's refusal stays one", async () => {
+  const large = await contentAnswered(
+    new AnswerTooLarge({ bytes: 11, most: 10, service: "google-drive" })
+  );
+  assert.ok(large instanceof AnswerTooLarge);
+  const refused = await contentAnswered({
+    body: bytesOf('{"error":{"code":403}}'),
+    content_type: "application/json",
+    status: 403,
+  });
+  assert.ok(refused instanceof ServiceRefused);
+  assert.equal(refused.status, 403);
+});
+
 test("text is cut at what the caller asks for, never past the setting, and the rest follows from next_char", async () => {
   const long = `${"a".repeat(1000)}${"b".repeat(1000)}${"c".repeat(500)}`;
   const { run } = withConnect(
@@ -354,6 +439,7 @@ test("the wide event says which file and how much, never its name or text", asyn
   const event = events.find((each) => "file" in each);
   assert.deepEqual(event?.file, {
     chars: 9,
+    file_changed: false,
     from: 0,
     id: ID,
     link: false,

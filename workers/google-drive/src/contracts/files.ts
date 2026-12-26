@@ -1,5 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // Finding and reading files.
+import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { Missed, reads } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -234,6 +235,7 @@ export const readFile = defineFunction({
     ),
   }),
   output: Schema.Struct({
+    blanked,
     format: Schema.Literals(["markdown", "csv", "text"]),
     id: Schema.String.annotate({
       description:
