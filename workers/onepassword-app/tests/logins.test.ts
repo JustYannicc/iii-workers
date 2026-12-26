@@ -6,9 +6,9 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import type { WideEvent } from "evlog";
-import { call, CallFailed, serve, testLayer } from "iii-effect";
+import { call, CallFailed, defineFunction, serve, testLayer } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { callersLayer } from "onepassword/login-provider";
 import { beforeAll, test } from "vitest";
@@ -291,6 +291,26 @@ test.each(["conn-other", "conn-nobody"])(
     assert.deepEqual(notices, []);
   }
 );
+
+test("the browser's id in the payload lets no other caller in", async () => {
+  const claiming = defineFunction({
+    ...findLogins,
+    input: Schema.Struct({
+      _caller_worker_id: Schema.String,
+      origin: Schema.String,
+      unlock: Schema.Boolean,
+    }),
+  });
+  const { answer, notices } = await run(
+    call(
+      claiming,
+      { _caller_worker_id: BROWSER, origin: SHOP, unlock: true },
+      from("conn-other")
+    )
+  );
+  assert.equal(codeOf(answer), "LOGINS_FORBIDDEN");
+  assert.deepEqual(notices, []);
+});
 
 test("nobody is asked for a page that is not protected", async () => {
   const { answer, notices } = await run(find(true, "http://shop.example.com"));

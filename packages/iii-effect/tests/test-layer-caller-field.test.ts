@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import {
   call,
+  callerConnection,
   CurrentInvocation,
   defineFunction,
   implement,
@@ -126,4 +127,28 @@ test("an activation comes from the engine, without a caller's id", async () => {
   assert.deepEqual(await got({ [FIELD]: "sent", a: 1 }, { metadata }), {
     a: 1,
   });
+});
+
+test("the handler is told the connection the payload carries, and none for an activation", async () => {
+  const asks = defineFunction({
+    description: "Answers the connection it was called from.",
+    id: "shop::asks",
+    input: Schema.Struct({}),
+    output: Schema.NullOr(Schema.String),
+  });
+  const told = async (options?: CallOptions) =>
+    await Effect.runPromise(
+      call(asks, {}, options).pipe(
+        Effect.provide(
+          serve(
+            implement(asks, () =>
+              callerConnection.pipe(Effect.map((id) => id ?? null))
+            )
+          ).pipe(Layer.provideMerge(testLayer({ name: "shop" })))
+        )
+      )
+    );
+  assert.equal(await told({ metadata: { __test_connection: "c-1" } }), "c-1");
+  assert.equal(await told(), idOf(await got({})));
+  assert.equal(await told({ metadata: { __test_observer: "o-1" } }), null);
 });

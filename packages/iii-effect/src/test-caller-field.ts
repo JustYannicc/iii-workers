@@ -56,28 +56,40 @@ export interface Sender {
   readonly worker: string | undefined;
 }
 
-/** The payload as the function gets it on an engine. */
-export const asDelivered = (
-  { dispatch, functionId, metadata, payload }: Request,
+/**
+ * The connection the engine names for a call, in its payload and in the invocation alike. Undefined
+ * where no connection makes it: an observer's activation, and a call that never meets the engine.
+ */
+export const connectionFor = (
+  { dispatch, functionId, metadata }: Request,
   { activation, from, worker }: Sender
-): Request["payload"] => {
-  if (!Predicate.isObject(payload)) {
-    return payload;
-  }
-  if (activation) {
-    const { [FIELD]: _sent, ...rest } = payload;
-    return rest;
-  }
+): string | undefined => {
   const inProcess =
     from !== undefined &&
     dispatch !== "remote" &&
     ownerOfId(from) === ownerOfId(functionId);
-  return inProcess
+  return activation || inProcess
+    ? undefined
+    : Option.getOrElse(connectionOf(metadata), () =>
+        madeUpId(worker ?? UNNAMED)
+      );
+};
+
+/** The payload as the function gets it on an engine. */
+export const asDelivered = (
+  request: Request,
+  sender: Sender
+): Request["payload"] => {
+  const { payload } = request;
+  if (!Predicate.isObject(payload)) {
+    return payload;
+  }
+  if (sender.activation) {
+    const { [FIELD]: _sent, ...rest } = payload;
+    return rest;
+  }
+  const connection = connectionFor(request, sender);
+  return connection === undefined
     ? payload
-    : {
-        ...payload,
-        [FIELD]: Option.getOrElse(connectionOf(metadata), () =>
-          madeUpId(worker ?? UNNAMED)
-        ),
-      };
+    : { ...payload, [FIELD]: connection };
 };
