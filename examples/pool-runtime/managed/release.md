@@ -120,7 +120,22 @@ Stage the files in [supervisor step 2](supervisor.md#2-stage-the-inputs) under `
 
 Write `egress.json` as one JSON object. Set `route` to the Tailscale route name, `port` to its integer loopback SOCKS port, `exits` to an object mapping each allowed exit name to an array of its expected public IP addresses and `hosts` to the exact lowercase destination names required by the active providers. Match `expect_addresses` and the route probes in `tailscale.yaml`. Verify the observed exit address differs from the direct address. Never allow direct fallback.
 
-**Block the direct way to the providers before you start.** Nothing on the host, containers included, may reach a provider’s address except through the route, over IPv4 or IPv6. The pool does not check this. It compares its exit address about every five seconds and not before each connection. If the Tailscale worker is ever wrong about its own line, only this block keeps new connections from leaving directly until the pool notices, usually within 6 seconds and at most 15. Check it on the host and again from a container in the engine’s network, with every name in `hosts` in place of `example.com`: `curl -4 --noproxy '*' --connect-timeout 5 https://example.com/` and the same with `-6` must both fail to connect. A name that does not resolve proves nothing.
+**Block the direct way to the providers.** The pool does not check this. It compares its exit address about every five seconds and not before each connection. If the Tailscale worker is ever wrong about its own line, only this block keeps new connections from leaving directly until the pool notices, usually within 6 seconds and at most 15.
+
+- Deny outgoing connections by default, over IPv4 and IPv6, for the host and for every container network, including those Docker creates later. Each launch gets a new network, so a rule for one bridge or subnet misses the next. Name the exceptions. A list of blocked provider addresses is not enough, because they change.
+- The Tailscale daemon runs in the engine container as user 10001 and needs a way out of its own, and the worker fetches the page at `check_url` directly too. Allow them the addresses they need, never everything for that container or user.
+
+Check it after the first start, before you sign in the first account, and again after every change to the firewall. Use an image with `curl` that you trust as `IMAGE` and the engine container's ID as `ENGINE`. Replace `example.com` as described below:
+
+```sh
+curl -4 --noproxy '*' --connect-timeout 5 -o /dev/null https://example.com/
+docker run --rm IMAGE curl -4 --noproxy '*' --connect-timeout 5 -o /dev/null https://example.com/
+docker run --rm --network container:ENGINE --user 10001:10001 IMAGE \
+  curl -4 --noproxy '*' --connect-timeout 5 -o /dev/null https://example.com/
+```
+
+1. Run the third command with the address in `check_url`. It must exit 0. Otherwise the test proves nothing.
+2. Run all three with every name in `hosts`, once with `-4` and once with `-6`. Exit 7 or 28 means closed. Exit 6 means that the name has no address of that kind or did not resolve, so nothing was tested. **Any other result means open**, also a TLS error or an HTTP status.
 
 Use the same `POOL_NAME`. Set `TASK` to a fresh path under private administrator-owned tmpfs as in supervisor step 3. Set `ORIGIN` to the canonical HTTPS console origin without a trailing slash. Set `ENGINE` to a separate administrator-owned absolute directory, mode 0700. Use only letters, digits, dots, underscores, dashes and slashes in these paths. Fence any prior engine before attaching its storage.
 
