@@ -5,7 +5,7 @@ import { globSync, readFileSync } from "node:fs";
 import * as Schema from "effect/Schema";
 import { ConsolePage } from "iii-effect-ui/react";
 import { fakeConsole } from "iii-effect-ui/testing";
-import { Connections } from "iii-effect/contract";
+import { Connections } from "iii-effect/connections-contract";
 import { createElement } from "react";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

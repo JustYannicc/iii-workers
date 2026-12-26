@@ -1,5 +1,6 @@
 // What a worker needs to be connected, as schemas and the contract of `<worker>::connections`,
-// with nothing that needs Node: a worker's page (connect's Connections page) imports it through
+// with nothing that needs Node: `iii-effect/connections-contract`, an entry of its own, since only
+// connect's Connections page draws it and every other page would carry it along with
 // `iii-effect/contract`. The layer that serves it is in connections.ts.
 import * as Schema from "effect/Schema";
 
