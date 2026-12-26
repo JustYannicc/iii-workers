@@ -22,8 +22,8 @@ export {
 } from "@effect/atom-react";
 export { bring } from "./bring.ts";
 
-export { confirmPrivate, Private } from "./private.tsx";
-export type { PrivateProps } from "./private.tsx";
+export { confirmPrivate, Private, usePrivateQuestion } from "./private.tsx";
+export type { PrivateProps, PrivateQuestion } from "./private.tsx";
 
 const NONE: readonly string[] = [];
 

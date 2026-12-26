@@ -2,7 +2,13 @@
 // screenshot. A console that sets `<html data-broadcast>` is on a stream or a shared screen: there
 // nothing shows a detail.
 import type { useConfirm } from "@iii-dev/console-ui";
-import { useState, useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CSSProperties, PointerEvent } from "react";
 
 const BROADCAST = "data-broadcast";
@@ -53,6 +59,35 @@ const watchPresses = () => {
 };
 
 /**
+ * Whether a yes was meant for the text on screen. The text a question opened with counts as read;
+ * one that took its place while it was open does once it had been there to read for a while.
+ */
+const watchReading = () => {
+  const presses = watchPresses();
+  let shownAt = Number.NEGATIVE_INFINITY;
+  let frame = 0;
+  return {
+    /** Another text takes the place of the one before. */
+    changed: () => {
+      shownAt = Number.POSITIVE_INFINITY;
+      cancelAnimationFrame(frame);
+      // The first frame draws the new text, the second comes after it is on screen.
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          shownAt = performance.now();
+        });
+      });
+    },
+    /** Whether the press behind the last click began once the text could be read. */
+    wasRead: () => presses.began() >= shownAt + READ,
+    stop: () => {
+      presses.stop();
+      cancelAnimationFrame(frame);
+    },
+  };
+};
+
+/**
  * The console's question about something with a personal detail in its name. `words` gives its text
  * and is told whether the console is on a stream or a shared screen: then it names no detail. When
  * that changes while the question is open it is asked anew, since its text is fixed once it shows. A
@@ -63,22 +98,13 @@ export const confirmPrivate = async (
   confirm: Confirm,
   words: (live: boolean) => Parameters<Confirm>[0]
 ): Promise<boolean> => {
-  const presses = watchPresses();
+  const reading = watchReading();
   const ask = async () => await confirm(words(isBroadcasting()));
   let open = ask();
-  let shownAt = Number.NEGATIVE_INFINITY;
-  let frame = 0;
   // Asking again answers the one that is open with no.
   const askAnew = () => {
     open = ask();
-    shownAt = Number.POSITIVE_INFINITY;
-    cancelAnimationFrame(frame);
-    // The first frame draws the new text, the second comes after it is on screen.
-    frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        shownAt = performance.now();
-      });
-    });
+    reading.changed();
   };
   const stop = onBroadcast(askAnew);
   const last = async (): Promise<boolean> => {
@@ -87,7 +113,7 @@ export const confirmPrivate = async (
     if (asked !== open) {
       return await last();
     }
-    if (answer && presses.began() < shownAt + READ) {
+    if (answer && !reading.wasRead()) {
       askAnew();
       return await last();
     }
@@ -97,9 +123,51 @@ export const confirmPrivate = async (
     return await last();
   } finally {
     stop();
-    presses.stop();
-    cancelAnimationFrame(frame);
+    reading.stop();
   }
+};
+
+const useBroadcasting = () =>
+  useSyncExternalStore(onBroadcast, isBroadcasting, () => false);
+
+/** What a question a page draws itself goes by. */
+export interface PrivateQuestion {
+  /** The console is on a stream or a shared screen: the question names no detail. */
+  readonly live: boolean;
+  /**
+   * For the click on its yes, asked in the click's own handler: false for one that began before the
+   * text that is there now could be read. It was meant for the text before, so it doesn't count.
+   */
+  readonly wasRead: () => boolean;
+}
+
+/**
+ * `confirmPrivate` for a dialog a page draws itself: `live` changes while it is open, and its text
+ * with it. Used in the part that is drawn only while the question is asked.
+ */
+export const usePrivateQuestion = (): PrivateQuestion => {
+  const live = useBroadcasting();
+  const reading = useRef<ReturnType<typeof watchReading>>(undefined);
+  const drawn = useRef(live);
+  // Before anything can be pressed, and in step with the text the same change draws.
+  useLayoutEffect(() => {
+    const watched = watchReading();
+    reading.current = watched;
+    return () => {
+      reading.current = undefined;
+      watched.stop();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (drawn.current !== live) {
+      drawn.current = live;
+      reading.current?.changed();
+    }
+  }, [live]);
+  return useMemo(
+    () => ({ live, wasRead: () => reading.current?.wasRead() !== false }),
+    [live]
+  );
 };
 
 /** The same under every cover: it gives away neither the length nor the shape of what is there. */
@@ -184,7 +252,7 @@ export const Private = ({ value, what, of, room }: PrivateProps) => {
   const [pointed, setPointed] = useState(false);
   /** The value it was kept shown for: another one starts covered. */
   const [keptFor, setKeptFor] = useState<string | undefined>(undefined);
-  const live = useSyncExternalStore(onBroadcast, isBroadcasting, () => false);
+  const live = useBroadcasting();
   if (keptFor !== undefined && (live || keptFor !== value)) {
     setKeptFor(undefined);
   }
