@@ -35,7 +35,7 @@ import { codeIn, refusalBody } from "./error-code.ts";
 import type { Refusal } from "./error-code.ts";
 import { serviceRefused, unavailable, unexpectedAnswer } from "./failures.ts";
 import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
-import { asksFor, REDIRECTS } from "./http-redirects.ts";
+import { REDIRECTS } from "./http-redirects.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
 import type { Said } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
@@ -175,17 +175,15 @@ export interface ServiceCall {
    */
   readonly media?: { readonly origin: string } | undefined;
   /**
-   * Left out, a redirect within the service is followed, but for a 301 or 302 to a PUT, a PATCH or a
-   * DELETE. One out of it is followed only by a `download`: an answer that is read comes from the
-   * service it was asked of, a file may lie elsewhere. `none`: none is followed at all.
-   * `result`: for a service that keeps the result of a write at another host, a 303, and for a POST a
-   * 301 or 302, that leaves the service is read there, without the credential or anything the
-   * write carried. One that is not followed is a `ServiceRefused` with its status, for a write or with
-   * `none` naming another host it leads to when that has a name on the internet; for a write it says
-   * that nobody can tell whether the change was made, as does any refusal of the read that a redirect
-   * made of it.
+   * Left out, a redirect within the service is followed, but for a request that changes something only
+   * a 307 or 308, which asks for it again: any other does not say whether the change was made. One out
+   * of the service is followed only by a `download`: an answer that is read comes from the service it
+   * was asked of, a file may lie elsewhere. `none`: none is followed at all.
+   * One that is not followed is a `ServiceRefused` with its status, for a write or with `none` naming
+   * another host it leads to when that has a name on the internet; for a write it says that nobody can
+   * tell whether the change was made.
    */
-  readonly redirects?: "none" | "result" | undefined;
+  readonly redirects?: "none" | undefined;
   /** Only on a POST that reads: see ReadingPost. */
   readonly reads?: undefined;
 }
@@ -216,36 +214,24 @@ export interface RedirectedTo {
 const MOST_REDIRECTS = 5;
 
 /**
- * The read a redirect asks for; undefined for one that would send a write again, since none is repeated
- * at an address nobody asked for, or that asks for nothing. A name given twice in a query has no place
- * in ours.
+ * The read a redirect of a read asks for; undefined for one that asks for nothing. A name given twice in
+ * a query has no place in ours.
  */
-const redirectedTo = (
-  redirect: string,
-  status: number,
-  method: ServiceCall["method"]
-): RedirectedTo | undefined => {
+const redirectedTo = (redirect: string): RedirectedTo | undefined => {
   const at = redirect.indexOf("?");
   const pairs = [
     ...new URLSearchParams(at === -1 ? "" : redirect.slice(at)).entries(),
   ];
   const query = Object.fromEntries(pairs);
-  return (method !== "GET" && asksFor(status, method) !== "read") ||
-    Object.keys(query).length !== pairs.length
-    ? undefined
-    : { path: at === -1 ? redirect : redirect.slice(0, at), query };
+  return Object.keys(query).length === pairs.length
+    ? { path: at === -1 ? redirect : redirect.slice(0, at), query }
+    : undefined;
 };
 
 /** An answer with the headers connect passes back. */
 export interface WithHeaders {
   readonly body: unknown;
   readonly headers: Readonly<Record<string, string>>;
-  /**
-   * A redirect made a GET of a request that changes something, and this is the answer to that GET. A
-   * service that makes a thing and points to it answers so, and so does one that points to its start
-   * page having done nothing: only the worker can tell which, by what the body holds.
-   */
-  readonly becameRead?: true;
 }
 
 /** A file or an image as the service answered it. */
@@ -447,13 +433,10 @@ export const defineService = (service: Service) => {
     return response;
   });
 
-  /**
-   * The answer, or `ServiceRefused` when it is not a 2xx. `isOpen`: the answer is to a read that a
-   * write became, so that its status does not say whether the write was done.
-   */
+  /** The answer, or `ServiceRefused` when it is not a 2xx. */
   const accepted = Effect.fnUntraced(function* accepted<
     A extends Pick<typeof request.output.Type, "body" | "headers" | "status">,
-  >(response: A, answer: "json" | "base64", isOpen: boolean) {
+  >(response: A, answer: "json" | "base64") {
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
@@ -465,7 +448,7 @@ export const defineService = (service: Service) => {
       return yield* serviceRefused(
         service.name,
         response.status,
-        isOpen ? leftOpen(say("kit.became-read")) : reason,
+        reason,
         code,
         secondsIn(response.headers?.["retry-after"])
       );
@@ -517,9 +500,7 @@ export const defineService = (service: Service) => {
       ? exactly(input, account, answer)
       : asNamed(input, account, answer);
     yield* stopped(input, response);
-    const isOpen =
-      "became_read" in response && response.became_read && input.reads !== true;
-    return yield* accepted(response, answer, isOpen);
+    return yield* accepted(response, answer);
   });
 
   /**
@@ -527,8 +508,9 @@ export const defineService = (service: Service) => {
    * passes back, those of the last answer when a redirect was followed. `held` is the
    * worker's own rule for reading a path: a redirect within the service goes through it too, and
    * is followed only where it answers how to send that one; otherwise the redirect is the answer.
-   * What follows is always a read: no write goes to an address the caller did not name. One that
-   * leaves the service is not followed.
+   * Only a read's is followed: no write goes to an address the caller did not name, but the rule is
+   * told where that redirect points, such as to the task the service began. One that leaves the service
+   * is not followed, and the rule is not asked.
    */
   const exchangeHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
     input: Pick<
@@ -547,15 +529,11 @@ export const defineService = (service: Service) => {
       const to =
         redirect === null || sent === MOST_REDIRECTS
           ? undefined
-          : redirectedTo(redirect, response.status, asked.method);
+          : redirectedTo(redirect);
       const where = to === undefined ? undefined : held(to);
-      if (to === undefined || where === undefined) {
+      if (to === undefined || where === undefined || asked.method !== "GET") {
         yield* stopped(input, response);
-        const { body, headers } = yield* accepted(
-          response,
-          "json",
-          asked.method !== input.method
-        );
+        const { body, headers } = yield* accepted(response, "json");
         return { body, headers: headers ?? {} };
       }
       const log = yield* EvlogLogger;
@@ -566,8 +544,7 @@ export const defineService = (service: Service) => {
         account: response.account,
         method: "GET",
         query: to.query,
-        // What a write led to stays with the service as the write does.
-        redirects: input.method === "GET" ? input.redirects : "none",
+        redirects: input.redirects,
         ...where,
       };
     }
@@ -587,15 +564,10 @@ export const defineService = (service: Service) => {
    */
   const sendWithHeaders = (input: AccountCall | ReadingPost) =>
     exchange(input, "json").pipe(
-      Effect.map((response): WithHeaders => {
-        const answer = {
-          body: response.body,
-          headers: response.headers ?? {},
-        };
-        return "became_read" in response && response.became_read
-          ? { ...answer, becameRead: true }
-          : answer;
-      })
+      Effect.map((response): WithHeaders => ({
+        body: response.body,
+        headers: response.headers ?? {},
+      }))
     );
 
   /**

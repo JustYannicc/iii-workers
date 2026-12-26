@@ -74,40 +74,24 @@ test("nor does one that carries JSON or a file, or goes by a worker's own rule f
   assert.deepEqual(abroad.seen, []);
 });
 
-test("within the service a write's redirect is followed as ever, until one leads out of it", async () => {
+test("within the service a write goes on only where it is asked for again, until one leads out of it", async () => {
   const { abroad, home, kit, leadsTo, run } = await signedIn();
   leadsTo("/api/me");
-  const read = await run(kit.send({ method: "POST", path: "/to/303" }));
-  assert.ok(Exit.isSuccess(read), String(read));
   const repeated = await run(kit.send({ method: "POST", path: "/to/307" }));
   assert.ok(Exit.isSuccess(repeated), String(repeated));
-  assert.deepEqual(home.seen, [
-    "POST /to/303",
-    "GET /api/me",
-    "POST /to/307",
-    "POST /api/me",
-  ]);
+  assert.deepEqual(home.seen, ["POST /to/307", "POST /api/me"]);
   home.seen.length = 0;
-  leadsTo(`${abroad.origin}/sign-in`, { "/to/303": "/to/302" });
-  const write = { method: "POST", path: "/to/303" } as const;
-  // By connect, and by a worker's own rule for paths.
-  for (const out of [
-    await run(kit.send(write)),
-    await run(kit.sendHeld(write, ({ path }) => ({ path }))),
-  ].map(refusalOf)) {
-    assert.equal(out.status, 302);
-    assert.match(out.message, UNSURE);
-  }
-  assert.deepEqual(home.seen, [
-    "POST /to/303",
-    "GET /to/302",
-    "POST /to/303",
-    "GET /to/302",
-  ]);
+  leadsTo(`${abroad.origin}/sign-in`, { "/to/307": "/to/308" });
+  const out = refusalOf(
+    await run(kit.send({ method: "POST", path: "/to/307" }))
+  );
+  assert.equal(out.status, 308);
+  assert.match(out.message, UNSURE);
+  assert.deepEqual(home.seen, ["POST /to/307", "POST /to/308"]);
   assert.deepEqual(abroad.seen, []);
 });
 
-test("a write that a redirect turned into a read stays one, and only 307 and 308 send it again", async () => {
+test("a write that was asked for again stops at the first redirect that does not ask for it", async () => {
   const { home, kit, leadsTo, run } = await signedIn();
   const body = { name: "x" };
   const json = JSON.stringify(body);
@@ -118,25 +102,22 @@ test("a write that a redirect turned into a read stays one, and only 307 and 308
     const exit = await run(
       kit.send({ body, method: "POST", path: `/to/${first}` })
     );
-    assert.ok(Exit.isSuccess(exit), String(exit));
-    return { bodies: [...home.bodies], seen: [...home.seen] };
+    assert.deepEqual(
+      home.bodies,
+      home.seen.map((one) => `${one} ${json}`)
+    );
+    return { ended: exit._tag, seen: [...home.seen] };
   };
   assert.deepEqual(await received(303, 307), {
-    bodies: [`POST /to/303 ${json}`],
-    seen: ["POST /to/303", "GET /to/307", "GET /api/me"],
-  });
-  assert.deepEqual(await received(303, 308), {
-    bodies: [`POST /to/303 ${json}`],
-    seen: ["POST /to/303", "GET /to/308", "GET /api/me"],
+    ended: "Failure",
+    seen: ["POST /to/303"],
   });
   assert.deepEqual(await received(307, 303), {
-    bodies: [`POST /to/307 ${json}`, `POST /to/303 ${json}`],
-    seen: ["POST /to/307", "POST /to/303", "GET /api/me"],
+    ended: "Failure",
+    seen: ["POST /to/307", "POST /to/303"],
   });
   assert.deepEqual(await received(307, 308), {
-    bodies: ["/to/307", "/to/308", "/api/me"].map(
-      (path) => `POST ${path} ${json}`
-    ),
+    ended: "Success",
     seen: ["POST /to/307", "POST /to/308", "POST /api/me"],
   });
 });
@@ -150,34 +131,6 @@ test("a worker that reads the answer itself has the same words for a write's red
   assert.doesNotMatch(statusMeant(302), UNSURE);
   assert.doesNotMatch(refusalMeant(service, refusal).reason, UNSURE);
   assert.equal(statusMeant(403, "POST"), statusMeant(403));
-});
-
-test("a caller that says so reads the result a service keeps elsewhere, and sends nothing there", async () => {
-  const { abroad, home, kit, leadsTo, run } = await signedIn();
-  leadsTo(`${abroad.origin}/result`);
-  const ask = async (status: number) =>
-    await run(
-      kit.send({
-        body: { name: "x" },
-        method: "POST",
-        path: `/to/${status}`,
-        redirects: "result",
-      })
-    );
-  const kept = [await ask(301), await ask(302), await ask(303)];
-  for (const exit of kept) {
-    assert.ok(Exit.isSuccess(exit), String(exit));
-    assert.deepEqual(exit.value, { email: "ada@example.com", id: "u-1" });
-  }
-  const read = kept.map(() => "GET /result");
-  assert.deepEqual(abroad.seen, read);
-  // Those two would repeat the write there.
-  for (const refused of [await ask(307), await ask(308)].map(refusalOf)) {
-    assert.match(refused.message, UNSURE);
-  }
-  assert.deepEqual(abroad.seen, read);
-  assert.deepEqual(abroad.signed, []);
-  assert.equal(home.signed.length, 5);
 });
 
 test("connect::request names the host a write was redirected to, and a file is fetched where it lies", async () => {

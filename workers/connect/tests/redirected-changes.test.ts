@@ -1,6 +1,5 @@
-// Which redirect sends a request again, which makes a read of it and which is the answer, and what a
-// caller is told where a write became a read. Against connect's own request code and a service on this
-// machine.
+// Which redirect sends a request again and which is the answer, and what a caller is told of a change
+// then. Against connect's own request code and a service on this machine.
 import assert from "node:assert/strict";
 
 import { Effect, Exit } from "effect";
@@ -8,23 +7,17 @@ import { call } from "iii-effect";
 import { test } from "vitest";
 
 import { request } from "../src/contracts.ts";
-import { asksFor } from "../src/http-redirects.ts";
-import { ServiceUnavailable } from "../src/service-contract.ts";
+import { isFollowed } from "../src/http-redirects.ts";
 import { refusalOf, signedIn, STATUSES, UNSURE } from "./redirecting.ts";
 
 const WRITES = ["DELETE", "PATCH", "POST", "PUT"] as const;
 const BODY = { name: "x" };
 const JSON_BODY = JSON.stringify(BODY);
 
-/** What arrives where a write's redirect within the service leads; undefined for nothing. */
-const arrives = (method: string, status: number) => {
-  if (status === 307 || status === 308) {
-    return method;
-  }
-  return status === 303 || method === "POST" ? "GET" : undefined;
-};
+/** Those that ask for the same request again. */
+const AGAIN = new Set([307, 308]);
 
-test("a redirect within the service sends a write again, makes a read of it, or is the answer", async () => {
+test("a redirect within the service sends a change again as it was, or is the answer: none makes a read of it", async () => {
   const { home, kit, leadsTo, run } = await signedIn();
   leadsTo("/api/me");
   const writes = WRITES.flatMap((method) =>
@@ -36,37 +29,31 @@ test("a redirect within the service sends a write again, makes a read of it, or 
     const asked = `${method} ${path}`;
     // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is told apart.
     const exit = await run(kit.send({ body: BODY, method, path }));
-    const arrived = arrives(method, status);
-    const then = arrived === undefined ? [] : [`${arrived} /api/me`];
-    assert.deepEqual(home.seen, [asked, ...then]);
+    const arrived = AGAIN.has(status) ? [asked, `${method} /api/me`] : [asked];
+    assert.deepEqual(home.seen, arrived);
     assert.deepEqual(
       home.bodies,
-      [asked, ...then.filter((one) => !one.startsWith("GET"))].map(
-        (one) => `${one} ${JSON_BODY}`
-      )
+      arrived.map((one) => `${one} ${JSON_BODY}`)
     );
-    if (arrived === undefined) {
+    if (AGAIN.has(status)) {
+      assert.ok(Exit.isSuccess(exit), String(exit));
+    } else {
       const refused = refusalOf(exit);
       assert.equal(refused.status, status);
       assert.match(refused.message, UNSURE);
-    } else {
-      assert.ok(Exit.isSuccess(exit), String(exit));
+      assert.match(refused.message, /look before sending it again/u);
     }
   }
 });
 
-const asked = (method: string) =>
-  STATUSES.map((status) => asksFor(status, method));
+const followed = (method: string) =>
+  STATUSES.filter((status) => isFollowed(status, method));
 
-test("the rule by itself: a read stays one, and only a PUT, a PATCH or a DELETE stops", () => {
-  const stops = ["stop", "stop", "read", "again", "again"];
-  const reads = ["read", "read", "read", "again", "again"];
-  assert.deepEqual(["GET", "POST"].map(asked), [reads, reads]);
-  assert.deepEqual(["PUT", "PATCH", "DELETE"].map(asked), [
-    stops,
-    stops,
-    stops,
-  ]);
+test("the rule by itself: every redirect of a read, and only a 307 and a 308 of a change", () => {
+  assert.deepEqual(followed("GET"), STATUSES);
+  for (const method of WRITES) {
+    assert.deepEqual(followed(method), [307, 308]);
+  }
 });
 
 test("a write that goes round in a circle ends, and the last redirect is the one not followed", async () => {
@@ -92,6 +79,9 @@ test("a worker's own rule for paths never sends a write again: that redirect is 
     ["PUT", 301],
     ["PATCH", 302],
     ["DELETE", 302],
+    ["PUT", 303],
+    ["POST", 302],
+    ["POST", 303],
     ["POST", 308],
   ] as const) {
     home.seen.length = 0;
@@ -106,86 +96,74 @@ test("a worker's own rule for paths never sends a write again: that redirect is 
   }
 });
 
-test("a refusal of the read that a write became does not say that the write was refused", async () => {
-  const { abroad, kit, leadsTo, run } = await signedIn();
-  const write = { method: "POST", path: "/to/303" } as const;
-  leadsTo("/no/404");
-  const here = [
-    await run(kit.send(write)),
-    await run(kit.sendHeld(write, ({ path }) => ({ path }))),
-  ];
-  leadsTo(`${abroad.origin}/no/403`);
-  const there = await run(kit.send({ ...write, redirects: "result" }));
-  const refused = [...here, there].map(refusalOf);
-  assert.deepEqual(
-    refused.map(({ status }) => status),
-    [404, 404, 403]
-  );
-  for (const { message } of refused) {
-    assert.match(message, UNSURE);
+test("the rule is told where a write's redirect within the service points, and its answer sends nothing", async () => {
+  const { home, kit, leadsTo, run } = await signedIn();
+  const write = { method: "DELETE", path: "/to/303" } as const;
+  const told: unknown[] = [];
+  leadsTo("/api/task/42?expand=all");
+  for (const answer of [undefined, { path: "/api/me" }]) {
+    const refused = refusalOf(
+      // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is told apart.
+      await run(
+        kit.sendHeld(write, (to) => {
+          told.push(to);
+          return answer;
+        })
+      )
+    );
+    assert.equal(refused.status, 303);
+    assert.equal(refused.redirected_to, undefined);
   }
-  // One that was sent again as it was is refused as itself.
+  const task = { path: "/api/task/42", query: { expand: "all" } };
+  assert.deepEqual(told, [task, task]);
+  // Out of the service the rule is not asked: the failure says which host it was.
+  leadsTo("https://login.example.com/api/task/42");
+  let isAsked = false;
+  const out = refusalOf(
+    await run(
+      kit.sendHeld(write, () => {
+        isAsked = true;
+      })
+    )
+  );
+  assert.equal(isAsked, false);
+  assert.equal(out.status, 303);
+  assert.equal(out.redirected_to, "login.example.com");
+  assert.deepEqual(home.seen, [
+    "DELETE /to/303",
+    "DELETE /to/303",
+    "DELETE /to/303",
+  ]);
+});
+
+test("a change that was sent again as it was is refused as itself", async () => {
+  const { kit, leadsTo, run } = await signedIn();
   leadsTo("/no/404");
-  const again = refusalOf(await run(kit.send({ ...write, path: "/to/307" })));
-  assert.doesNotMatch(again.message, UNSURE);
-});
-
-test("nor does another host that does not answer", async () => {
-  const { abroad, kit, leadsTo, run } = await signedIn();
-  leadsTo(`${abroad.origin}/gone`);
-  const exit = await run(
-    kit.send({ method: "POST", path: "/to/303", redirects: "result" })
-  );
-  assert.ok(Exit.isFailure(exit));
-  const [reason] = exit.cause.reasons;
-  assert.ok(
-    reason?._tag === "Fail" && reason.error instanceof ServiceUnavailable
-  );
-  assert.match(reason.error.message, /look whether it was made/u);
-});
-
-test("the result kept elsewhere is found through a second redirect there, whatever its status", async () => {
-  const { abroad, kit, leadsTo, run } = await signedIn();
-  leadsTo(`${abroad.origin}/to/307`);
-  abroad.leadsTo("/result");
-  const exit = await run(
-    kit.send({
-      body: BODY,
-      method: "POST",
-      path: "/to/303",
-      redirects: "result",
-    })
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.deepEqual(abroad.seen, ["GET /to/307", "GET /result"]);
-  assert.deepEqual([...abroad.bodies, ...abroad.signed], []);
-});
-
-test("a PUT with a 302 stops, also for a caller that wants the result kept elsewhere", async () => {
-  const { abroad, kit, leadsTo, run } = await signedIn();
-  leadsTo(`${abroad.origin}/result`);
   const refused = refusalOf(
-    await run(kit.send({ method: "PUT", path: "/to/302", redirects: "result" }))
+    await run(kit.send({ method: "POST", path: "/to/307" }))
   );
-  assert.match(refused.message, UNSURE);
-  assert.deepEqual(abroad.seen, []);
+  assert.equal(refused.status, 404);
+  assert.doesNotMatch(refused.message, UNSURE);
 });
 
-test("connect::request says that the answer is to a read a write became, and only then", async () => {
-  const { leadsTo, run } = await signedIn();
+test("connect::request hands on the redirect of a change with its own status, and asks nothing more", async () => {
+  const { home, leadsTo, run } = await signedIn();
   leadsTo("/api/me");
-  const became = async (
-    method: (typeof request.input.Type)["method"],
-    path: string
-  ) => {
-    const exit = await run(call(request, { method, path, service: "tasks" }));
+  const answered = async (redirects?: "away") => {
+    const exit = await run(
+      call(request, {
+        method: "POST",
+        path: "/to/303",
+        service: "tasks",
+        ...(redirects !== undefined && { redirects }),
+      })
+    );
     assert.ok(Exit.isSuccess(exit), String(exit));
-    return exit.value.became_read;
+    return [exit.value.status, exit.value.redirect];
   };
-  assert.equal(await became("POST", "/to/302"), true);
-  assert.equal(await became("PUT", "/to/303"), true);
-  assert.equal(await became("POST", "/api/me"), undefined);
-  assert.equal(await became("GET", "/to/302"), undefined);
+  assert.deepEqual(await answered(), [303, undefined]);
+  assert.deepEqual(await answered("away"), [303, "/api/me"]);
+  assert.deepEqual(home.seen, ["POST /to/303", "POST /to/303"]);
 });
 
 test("a call that only reads, though it goes out as a POST, is told of no change", async () => {
@@ -195,27 +173,13 @@ test("a call that only reads, though it goes out as a POST, is told of no change
   const out = refusalOf(await run(kit.send(read)));
   assert.equal(out.status, 302);
   assert.match(out.message, /that was not followed/u);
-  leadsTo("/no/404");
-  const missing = refusalOf(await run(kit.send(read)));
-  for (const { message } of [out, missing]) {
+  leadsTo("/api/me");
+  const within = refusalOf(await run(kit.send(read)));
+  for (const { message } of [out, within]) {
     assert.doesNotMatch(message, UNSURE);
   }
-  assert.deepEqual(home.seen, ["POST /to/302", "POST /to/302", "GET /no/404"]);
+  assert.deepEqual(home.seen, ["POST /to/302", "POST /to/302"]);
   assert.deepEqual(abroad.seen, []);
-});
-
-test("sendWithHeaders hands on that a redirect made a read of a write, whose body then tells", async () => {
-  const { kit, leadsTo, run } = await signedIn();
-  leadsTo("/api/me");
-  const became = async (path: string) => {
-    const exit = await run(kit.sendWithHeaders({ method: "POST", path }));
-    assert.ok(Exit.isSuccess(exit), String(exit));
-    return exit.value.becameRead;
-  };
-  assert.deepEqual(
-    [await became("/to/302"), await became("/to/307"), await became("/api/me")],
-    [true, undefined, undefined]
-  );
 });
 
 test("only a POST says that it reads", async () => {

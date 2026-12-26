@@ -111,6 +111,7 @@ test("an answer whose redirect leaves the service says nowhere where it led", as
     assert.equal(answer.value.status, Number(asked[at]?.path.slice(4)));
     assert.equal(answer.value.body, null);
     assert.equal(answer.value.headers?.location, undefined);
+    assert.equal(answer.value.headers?.link, undefined);
     assert.doesNotMatch(JSON.stringify(answer.value), LED);
   }
   assert.deepEqual(abroad.seen, []);
@@ -153,5 +154,6 @@ test("where something new lies, and a redirect within the service, are handed on
   );
   assert.ok(Exit.isSuccess(within), String(within));
   assert.equal(within.value.headers?.location, "/api/me");
+  assert.equal(within.value.headers?.link, "</api/me>; rel=next");
   assert.equal(within.value.redirect, "/api/me");
 });
