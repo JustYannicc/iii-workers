@@ -6,7 +6,12 @@ import { usePrivateQuestion } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
-import { deleteTitle, inputAloud, savedAhead } from "../ahead-words.ts";
+import {
+  deleteTitle,
+  inputAloud,
+  savedAhead,
+  savedUntil,
+} from "../ahead-words.ts";
 import { inputName, stopsWithout } from "../asked-words.ts";
 import { inQuestion } from "../called.ts";
 import { useSettledPress } from "../double-press.ts";
@@ -19,7 +24,7 @@ import type { InputAhead } from "./ahead.ts";
 import { Said } from "./app-form.tsx";
 import { Covered } from "./covered.tsx";
 
-/** What one is; given for somebody, also for whom and until when. */
+/** What one is; given for somebody, also for whom. */
 const SavedName = ({
   input,
   name,
@@ -36,10 +41,17 @@ const SavedName = ({
     name
   );
 
+/** What it is for, after until when it is kept; nothing where neither is said. */
+const aboutOf = (input: InputRow): string =>
+  [isGivenAhead(input) ? savedUntil(input.ahead) : undefined, input.purpose]
+    .filter((said) => said !== undefined)
+    .join(" ");
+
 export const SavedInputs = ({
   inputs,
   onDelete,
   onReplace,
+  stayed,
   suite,
 }: {
   readonly inputs: readonly InputRow[];
@@ -47,6 +59,8 @@ export const SavedInputs = ({
   readonly onDelete: (input: InputRow) => void;
   /** Opens the form for another in the place of one that was given for somebody. */
   readonly onReplace: (input: InputAhead) => void;
+  /** Why one that was to be deleted is still there. */
+  readonly stayed: string | undefined;
   readonly suite: SuiteRow;
 }) => {
   const id = useId();
@@ -65,9 +79,9 @@ export const SavedInputs = ({
               <span>
                 <SavedName input={input} name={inputName(suite, input)} />
               </span>
-              {input.purpose !== undefined && (
+              {aboutOf(input) !== "" && (
                 <span className="text-muted-foreground text-xs text-pretty">
-                  {input.purpose}
+                  {aboutOf(input)}
                 </span>
               )}
             </div>
@@ -98,6 +112,7 @@ export const SavedInputs = ({
           </li>
         ))}
       </ul>
+      <Said said={stayed} />
     </div>
   );
 };
@@ -165,6 +180,8 @@ interface DeletesInput {
   /** Asks about one, which deletes nothing yet. */
   readonly onDelete: (input: InputRow) => void;
   readonly question: ReactElement | undefined;
+  /** Why the last one stayed, once its question went because the input is somebody else's by now. */
+  readonly stayed: string | undefined;
 }
 
 /**
@@ -194,7 +211,15 @@ export const useDeleteInput = ({
     setAsked(input);
   };
   if (asked === undefined) {
-    return { onDelete, question: undefined };
+    const isThere = row.saved?.some(
+      ({ name, service }) =>
+        name === problem?.of.name && service === problem.of.service
+    );
+    return {
+      onDelete,
+      question: undefined,
+      stayed: isThere === true ? problem?.why : undefined,
+    };
   }
   const input = row.saved?.find(
     ({ ahead, name, service }) =>
@@ -206,11 +231,12 @@ export const useDeleteInput = ({
   if (input === undefined) {
     // Gone meanwhile, such as in another window: given again, it is not asked about by itself.
     setAsked(undefined);
-    return { onDelete, question: undefined };
+    return { onDelete, question: undefined, stayed: undefined };
   }
   const close = () => {
     if (!inFlight()) {
       setAsked(undefined);
+      setProblem(undefined);
     }
   };
   const agree = async () => {
@@ -242,5 +268,5 @@ export const useDeleteInput = ({
       suite={suite}
     />
   );
-  return { onDelete, question };
+  return { onDelete, question, stayed: undefined };
 };

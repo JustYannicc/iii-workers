@@ -89,7 +89,7 @@ export const aheadLine = (input: InputRow, ahead: AheadRow): string => {
     input.called === undefined
       ? "what you gave last"
       : `the last ${input.called.last}`;
-  return `${input.serviceName} refused ${last}${forWhom(ahead)}. iii needs another.`;
+  return `${input.serviceName} refused ${last}. iii needs another${forWhom(ahead)}.`;
 };
 
 /** What stands beside the field, so that nobody wonders later where it went. */
@@ -108,9 +108,13 @@ const timeOf = (until: string): string =>
     minute: "2-digit",
   });
 
-/** One that is given, in the list of what is saved: "New password for Bo Lee …, saved until 15:40". */
+/** One that is given, in the list of what is saved: "New password for Bo Lee …". */
 export const savedAhead = (name: string, ahead: AheadRow): string =>
-  `${name}${forWhom(ahead)}, saved until ${timeOf(ahead.until)}`;
+  `${name}${forWhom(ahead)}`;
+
+/** On the small line under it. */
+export const savedUntil = ({ until }: AheadRow): string =>
+  `Saved until ${timeOf(until)}.`;
 
 /** An input by its name, on a button or in what the page says aloud: also whose, without their email. */
 export const inputAloud = (

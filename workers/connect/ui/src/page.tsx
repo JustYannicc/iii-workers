@@ -833,7 +833,11 @@ export const AccountsPage = ({
       putAwayInputs: (suite, row, inputs) => {
         putAway({
           account: row.account,
-          inputs: inputs.map(({ name, service }) => ({ input: name, service })),
+          inputs: inputs.map(({ ahead, name, service }) => ({
+            forId: ahead?.for?.id,
+            input: name,
+            service,
+          })),
           suite,
         });
       },
@@ -910,6 +914,7 @@ export const AccountsPage = ({
       deleteInput: async (suite, row, input) =>
         await deleteOne({
           account: row.account,
+          ...(input.ahead?.for !== undefined && { forId: input.ahead.for.id }),
           input: input.name,
           label: inputAloud(input.label, input),
           service: input.service,

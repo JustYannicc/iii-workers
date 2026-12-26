@@ -172,6 +172,15 @@ export const removeInputLive = implement(removeInput, (input) =>
     const { declared, record, service } = yield* resolveInput(input);
     const given = givenKey(service.id, input.input);
     const isForOne = declared?.for_whom === true;
+    // The person said yes about the one the page showed: nobody else's goes in their place.
+    const standing = aheadOf(record, given, yield* now);
+    if (
+      input.for_id !== undefined &&
+      standing !== undefined &&
+      standing.for?.id !== input.for_id
+    ) {
+      return yield* inputRefused(say("input-functions.for-whom-changed"));
+    }
     const tellGone = tellInput(record, service.id, input.input, "not_given");
     const deleted = (isAhead: boolean) =>
       deleteKept({ input: given, isForOne: isAhead, record }).pipe(

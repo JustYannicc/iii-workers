@@ -223,7 +223,7 @@ const PLAIN = new Map<string, string>([
   ["input-functions.text-needed", "Type or paste it first."],
   [
     "input-functions.for-whom-changed",
-    "iii doesn't need this any more, or needs it for somebody else now. Close this and look at the account again.",
+    "iii doesn't need this any more, or needs it for somebody else now. Look at the account again.",
   ],
   [
     "functions.not-removed",
