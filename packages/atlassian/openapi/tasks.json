@@ -1,0 +1,20 @@
+{
+  "jira": {
+    "DELETE /rest/api/3/field/{fieldId}/context/{contextId}/option/{optionId}/issue": "always",
+    "DELETE /rest/api/3/field/{fieldKey}/option/{optionId}/issue": "always",
+    "DELETE /rest/api/3/field/{id}": "always",
+    "POST /rest/api/3/issue/properties": "always",
+    "POST /rest/api/3/issue/properties/multi": "always",
+    "PUT /rest/api/3/issue/properties/{propertyKey}": "always",
+    "DELETE /rest/api/3/issue/properties/{propertyKey}": "always",
+    "PUT /rest/api/3/issuesecurityschemes/project": "always",
+    "DELETE /rest/api/3/issuesecurityschemes/{schemeId}/level/{levelId}": "always",
+    "DELETE /rest/api/3/priority/{id}": "always",
+    "POST /rest/api/3/project-template": "always",
+    "POST /rest/api/3/project/{projectIdOrKey}/delete": "always",
+    "DELETE /rest/api/3/resolution/{id}": "always",
+    "POST /rest/api/3/workflowscheme/project/switch": "always",
+    "POST /rest/api/3/workflowscheme/update": "sometimes",
+    "POST /rest/api/3/workflowscheme/{id}/draft/publish": "sometimes"
+  }
+}

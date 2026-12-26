@@ -20,7 +20,7 @@ import type {
   Refusal as Refused,
 } from "person-approval";
 
-import { describedBy, idOf } from "./api.ts";
+import { describedBy, failingAs, idOf } from "./api.ts";
 import type {
   InputSchema,
   Operation,
@@ -49,6 +49,8 @@ import { dotSegment } from "./request.ts";
 import { leftOut, refusedLine, withBefore } from "./said-in-contracts.ts";
 import { schemasOf } from "./schemas.ts";
 import type { WithSchemas } from "./schemas.ts";
+import { begunSaid } from "./tasks.ts";
+import type { TaskFailed } from "./tasks.ts";
 
 /** What was there, and the call to send in place of the one given, when it is another. */
 interface Looked {
@@ -112,7 +114,12 @@ export const markedFunctions = <
       `workers/${worker}/src/marks.ts does not say what every write does:\n${wrong.join("\n")}`
     );
   }
-  type Failures = F | NeedsPersonApproval | NothingChanged | NotWhatWasApproved;
+  type Failures =
+    | F
+    | NeedsPersonApproval
+    | NothingChanged
+    | NotWhatWasApproved
+    | TaskFailed;
   type Contract = FunctionSpec<Given, unknown, Failures>;
   /** What each function was built of, by its id. */
   const built = new Map<
@@ -191,9 +198,15 @@ export const markedFunctions = <
   const functionOf = (table: OperationTable, found: WithSchemas) => {
     const { input, operation, output } = found;
     const id = idOf(table, operation);
-    const about = describedBy(table, operation);
-    const plain = { error: options.failure, id, input, output };
+    const failure = failingAs(options.failure, table, operation);
+    const plain = { error: failure, id, input, output };
     const mark = marks[markKey(table, operation)];
+    // One that always refuses begins nothing.
+    const begins =
+      mark !== undefined && "refuses" in mark
+        ? ""
+        : begunSaid(table, operation);
+    const about = `${describedBy(table, operation)}${begins}`;
     built.set(id, { mark, operation, table });
     if (mark === undefined) {
       const contract: Contract = defineFunction({
@@ -220,7 +233,7 @@ export const markedFunctions = <
           : defineFunction({
               ...refusing,
               approvalDescribe: refused.id,
-              error: Schema.Union([options.failure, NeedsPersonApproval]),
+              error: Schema.Union([failure, NeedsPersonApproval]),
             });
       return { contract, live: undefined, says: undefined };
     }
@@ -236,7 +249,7 @@ export const markedFunctions = <
         ...plain,
         description: `${about}${leftOut(mark)}`,
         ...(mark.before !== undefined && {
-          error: Schema.Union([options.failure, NothingChanged]),
+          error: Schema.Union([failure, NothingChanged]),
         }),
         input: checked,
         keeps: mark.keeps,
@@ -261,11 +274,7 @@ export const markedFunctions = <
       ...plain,
       approvalDescribe: describeId({ id }),
       description: `${about} Runs only once the person approved exactly this call.${leftOut(mark)}`,
-      error: Schema.Union([
-        options.failure,
-        NotWhatWasApproved,
-        NeedsPersonApproval,
-      ]),
+      error: Schema.Union([failure, NotWhatWasApproved, NeedsPersonApproval]),
       input: checked,
       onBehalf: mark.mark,
     });

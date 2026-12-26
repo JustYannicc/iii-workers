@@ -35,6 +35,7 @@ export {
   several,
 } from "./names.ts";
 export { NothingChanged } from "./nothing-changed.ts";
+export { begins, TaskFailed } from "./tasks.ts";
 export { peopleWithin } from "./people.ts";
 export { shownText } from "./shown-adf.ts";
 export type { Name, Names } from "./names.ts";

@@ -6,6 +6,7 @@
 // describe it, and its documented shapes are too loose for this worker to stand behind field by
 // field, so a function that read them strictly would refuse real answers.
 import type { ServiceCall } from "connect/service";
+import { Schema } from "effect";
 import type { Effect, JsonSchema } from "effect";
 import { defineFunction, implement } from "iii-effect";
 
@@ -14,6 +15,8 @@ import type { Calling } from "./call.ts";
 import { deprecationOf, deprecationSaid } from "./deprecated.ts";
 import { replacesSaid } from "./replaces.ts";
 import { schemasOf } from "./schemas.ts";
+import { beginsTask, begunSaid, TaskFailed } from "./tasks.ts";
+import type { Begun } from "./tasks.ts";
 
 export { multipart } from "./request.ts";
 
@@ -89,6 +92,10 @@ export interface Sender<F, R> {
     F,
     R
   >;
+  /** One write that may begin a task (`begins`), for a table with such operations. */
+  readonly begin?: (
+    request: Omit<ServiceCall, "account">
+  ) => Effect.Effect<Begun, F, R>;
 }
 
 /** Why an operation is not sent, and what would let it be. */
@@ -128,6 +135,16 @@ export const describedBy = (table: OperationTable, operation: Operation) => {
   return `${says} Atlassian's ${operation.method} ${operation.path}, from ${table.title}.`;
 };
 
+/** What a function of `operation` can fail with: one that begins a task, with a task that failed too. */
+export const failingAs = <F>(
+  failure: Schema.Codec<F, unknown>,
+  table: OperationTable,
+  operation: Operation
+): Schema.Codec<F | TaskFailed, unknown> =>
+  beginsTask(table, operation) === undefined
+    ? failure
+    : Schema.Union([failure, TaskFailed]);
+
 /**
  * The functions of `table`: their contracts, and their implementations on `at`, which resolves
  * the call's account and site. `failure` is the product's failure schema.
@@ -142,8 +159,8 @@ export const apiFunctions = <F, R>(
   return schemasOf(table, options).map(({ input, operation, output }) =>
     implement(
       defineFunction({
-        description: describedBy(table, operation),
-        error: options.failure,
+        description: `${describedBy(table, operation)}${begunSaid(table, operation)}`,
+        error: failingAs(options.failure, table, operation),
         id: idOf(table, operation),
         input,
         output,

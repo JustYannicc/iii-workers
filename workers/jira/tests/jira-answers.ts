@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { SiteLookup, TenantLookup } from "atlassian";
 import type { Given } from "atlassian";
 import { withConnect } from "connect/testing";
-import type { Sent } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import type { Schema } from "effect";
 import { Effect, Layer, Option } from "effect";
 import { call, serve } from "iii-effect";
@@ -14,6 +14,7 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { GateStandIn } from "person-approval/testing";
 
 import { served } from "../src/functions.ts";
+import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
 const SITE = {
@@ -315,6 +316,8 @@ export interface Asked {
   readonly there: Readonly<Record<string, Schema.Json>>;
   /** What Jira answers the change with, when not what `madeBy` says. */
   readonly made?: Schema.Json | undefined;
+  /** All of what Jira answers the change with, a redirect among it. */
+  readonly answers?: Answer | undefined;
 }
 
 const FROM_AGENT = { metadata: { __harness_session: "s_1" } };
@@ -352,6 +355,7 @@ export const make = async (calls: readonly Asked[]) => {
   let bodies: unknown[] = [];
   let queries: string[] = [];
   let made: Asked["made"];
+  let answers: Asked["answers"];
   const answer = ({ body, method, path, query }: Sent) => {
     const asked = path.replace(PREFIX, "");
     sent.push(`${method} ${asked}`);
@@ -360,7 +364,7 @@ export const make = async (calls: readonly Asked[]) => {
     }
     if (method !== "GET") {
       bodies.push(body);
-      return { body: made ?? madeBy(asked), status: 200 };
+      return answers ?? { body: made ?? madeBy(asked), status: 200 };
     }
     // A later page of a list is held under its own start.
     const held =
@@ -372,13 +376,13 @@ export const make = async (calls: readonly Asked[]) => {
   const { run } = withConnect(
     Layer.mergeAll(served.pipe(Layer.provide(sites)), serve(gate.consume)),
     answer,
-    { caller: { worker: "harness" } }
+    { caller: { worker: "harness" }, service: service.service }
   );
   const all = await run(
     Effect.all(
       calls.map((each) =>
         Effect.gen(function* makes() {
-          ({ made, there } = each);
+          ({ answers, made, there } = each);
           sent = [];
           bodies = [];
           queries = [];
