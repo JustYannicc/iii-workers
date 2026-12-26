@@ -6,6 +6,7 @@ import { defineFunction } from "iii-effect/contract";
 export {
   onAccess,
   ChangedMeanwhile,
+  checkAutomations,
   describeRun,
   describeSave,
   describeSwitch,

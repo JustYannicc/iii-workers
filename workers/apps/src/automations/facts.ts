@@ -57,10 +57,13 @@ const factsOf = (
   const named = takesThese?.properties;
   // Fields a schema does not list are refused only by one that says it lists them all; an event's
   // listed fields are the ones to filter on.
-  return named !== undefined &&
-    (takesThese?.additionalProperties === false || isPrivate)
-    ? { ...facts, takes: Object.keys(named) }
-    : facts;
+  if (named === undefined) {
+    return facts;
+  }
+  const lists = Object.keys(named);
+  return takesThese?.additionalProperties === false || isPrivate
+    ? { ...facts, lists, takes: lists }
+    : { ...facts, lists };
 };
 
 /** What the engine knows of these functions now; one it does not know is left out. */

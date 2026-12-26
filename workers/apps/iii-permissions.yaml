@@ -25,6 +25,7 @@ rules:
   - apps::get
   - apps::automations::list
   - apps::automations::get
+  - apps::automations::check
   # apps::automations::save has no rule on purpose, so a person is asked: a mistake in what it saves
   # goes on by itself. Its describe line says what starts it, where it goes and what it calls.
   - apps::automations::switch

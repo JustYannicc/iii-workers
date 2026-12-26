@@ -38,6 +38,7 @@ import {
   describeSwitchLive,
   saveLive,
 } from "./save.ts";
+import { checkLive } from "./saved-check.ts";
 import { Store } from "./store.ts";
 import { tellLive } from "./tell.ts";
 import { startRun } from "./triggers.ts";
@@ -251,7 +252,7 @@ const thinkLive = implement(think, () =>
 );
 
 export const automationFunctions = Layer.mergeAll(
-  serve(saveLive, describeSaveLive, listLive, getLive),
+  serve(saveLive, describeSaveLive, listLive, getLive, checkLive),
   serve(describeSwitchLive, describeRunLive),
   serve(switchLive, runLive, thinkLive, tellLive),
   serve(startChatLive, onAccessLive)

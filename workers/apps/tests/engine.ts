@@ -131,6 +131,8 @@ export interface World {
   modelSays: Readonly<Record<string, string>>;
   /** Functions whose worker is away. */
   readonly gone: string[];
+  /** Functions whose worker takes other arguments by now, with what it lists. */
+  readonly changed: Map<string, Schema.Json>;
   /** The marks `mail::read` has. */
   marks: Readonly<Record<string, Schema.Json>>;
 }
@@ -147,6 +149,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   callerIs: "recognised",
   guardSays: undefined,
   gone: [],
+  changed: new Map(),
   modelSays: {},
   settingsUnread: false,
   marks: {},
@@ -221,9 +224,15 @@ const standIns = (world: World) =>
           const known = world.gone.includes(function_id)
             ? undefined
             : FUNCTIONS.get(function_id);
+          const now = world.changed.get(function_id);
           return known === undefined
             ? { error: "not_found", function_id }
-            : { function_id, metadata: world.marks, ...known };
+            : {
+                function_id,
+                metadata: world.marks,
+                ...known,
+                ...(now !== undefined && { request_schema: now }),
+              };
         }),
       })
     ),
