@@ -87,6 +87,7 @@ import {
 } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
 import { GitHubTokens } from "./github-tokens.ts";
+import { lookThroughInputs } from "./input-over.ts";
 import { isPast } from "./inputs-ahead.ts";
 import { forgetInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
@@ -322,6 +323,7 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     // then tells nobody who observes this function that it ran.
     yield* rereadPages;
     yield* sweepLeaving;
+    yield* lookThroughInputs;
     const known = yield* services.list;
     const steps = yield* stepServices.list;
     const told = yield* tellPerson((id) => {

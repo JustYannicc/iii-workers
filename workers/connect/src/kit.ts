@@ -43,6 +43,7 @@ import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
 
+export { InputRefused } from "./contracts.ts";
 export type { Service } from "./contracts.ts";
 export { inputFor } from "./inputs-ahead.ts";
 
@@ -692,7 +693,9 @@ export const defineService = (service: Service) => {
      * Asks the person on the Connections page for one of the service's inputs before a request needs
      * it, and for whom when it is for one person; the request then names them with `inputFor`. It
      * answers at once: `asked`, `given` when it is there already, or `taken` while it is for somebody
-     * else. Not before the person approved what it is for, unless a function does nothing but ask.
+     * else. For a function that does nothing but ask: one that needs an approval does not call it
+     * before the person approved. An id or name connect does not take is an `InputRefused` that says
+     * why, which the function names among its failures.
      */
     askInput: (input: Omit<typeof askInput.input.Type, "service">) =>
       call(askInput, { ...input, service: service.id }).pipe(
@@ -705,8 +708,7 @@ export const defineService = (service: Service) => {
             ),
           CallFailed: () =>
             Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
-          // The worker's own description and its own service: a mistake in the worker.
-          InputRefused: Effect.die,
+          // The worker's own service, which it registers: a mistake in the worker.
           NotOwner: Effect.die,
           UnknownService: Effect.die,
         })

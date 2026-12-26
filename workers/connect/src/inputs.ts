@@ -26,11 +26,13 @@ import {
 } from "./input-names.ts";
 import {
   aheadOf,
+  keptUnder,
   namedBy,
   secretOf,
   valueFor,
   withoutAhead,
 } from "./inputs-ahead.ts";
+import { letGo } from "./inputs-kept.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -41,12 +43,6 @@ export { inputSecret } from "./input-names.ts";
 /** How an account records a given input: the service it belongs to and its name, service:name. */
 export const givenKey = (service: string, input: string) =>
   `${service}:${input}`;
-
-/** The secret a recorded input is kept under, from its record. */
-export const keptUnder = (account: string, given: string, isForOne = false) => {
-  const at = given.indexOf(":");
-  return secretOf(given.slice(0, at), account, given.slice(at + 1), isForOne);
-};
 
 /** Tells an open Connections page that an input was asked for, given or let go. Never fails. */
 export const tellInput = (
@@ -75,6 +71,15 @@ export const withoutAsked = (
   const left = asked.filter((each) => each.input !== input);
   return left.length === 0 ? current : { ...current, inputs_asked: left };
 };
+
+/** The account without an input recorded as given. */
+export const withoutGiven = (
+  { inputs, ...current }: AccountRecord,
+  given: string
+): AccountRecord =>
+  inputs === undefined
+    ? current
+    : { ...current, inputs: inputs.filter((each) => each !== given) };
 
 /** The account with an input given, and so no longer asked for. */
 export const withInput = (
@@ -163,6 +168,14 @@ interface Placed {
   readonly pointer: string;
 }
 
+type Fill = ServiceInput["fills"][number];
+
+/** Where a request goes: a path, or a template of one with its parameters. */
+interface Addressed {
+  readonly params?: Readonly<Record<string, string>> | undefined;
+  readonly path: string;
+}
+
 /** One key or index as a JSON pointer writes it (RFC 6901): ~ as ~0, / as ~1. */
 const token = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
 
@@ -192,6 +205,29 @@ export const namedInputs = (body: Json | undefined): readonly string[] => [
   ...new Set(placedInputs(body).map(({ name }) => name)),
 ];
 
+/** The text a body holds at a JSON pointer, if it holds one there. */
+const textAt = (body: Json | undefined, pointer: string) => {
+  let value = body;
+  for (const part of pointer.split("/").slice(1)) {
+    const key = part.replaceAll("~1", "/").replaceAll("~0", "~");
+    value =
+      isObject(value) && Object.hasOwn(value, key) ? value[key] : undefined;
+  }
+  return isText(value) ? value : undefined;
+};
+
+/** Whom a request is about: what stands in the path, or for somebody only being made in the body. */
+const whoIsNamed = (
+  { whom }: Fill,
+  params: Addressed["params"],
+  body: Json | undefined
+) => {
+  if (whom === undefined) {
+    return;
+  }
+  return whom.startsWith("/") ? textAt(body, whom) : params?.[whom];
+};
+
 /**
  * Why a body's markers cannot be filled for a request to `path`, if they cannot: each must name a
  * declared input and stand at one of the pointers that input fills at that path. A marker anywhere
@@ -199,7 +235,7 @@ export const namedInputs = (body: Json | undefined): readonly string[] => [
  */
 export const whyNotPlaced = (
   service: Service,
-  path: string,
+  { params, path }: Addressed,
   body: Json | undefined
 ): Said | undefined => {
   for (const { name: marked, pointer } of placedInputs(body)) {
@@ -222,6 +258,10 @@ export const whyNotPlaced = (
       // Where the marker stands is the caller's, so it is never said; nor are the description's
       // pointers and path, which are no name connect may repeat.
       return say("inputs.not-where-it-stands");
+    }
+    // The id is the worker's word twice, for the ask and for the request: here they have to agree.
+    if (whom !== undefined && whoIsNamed(fill, params, body) !== whom) {
+      return say("inputs.not-theirs");
     }
   }
   return undefined;
@@ -281,6 +321,40 @@ export interface Filled<R> {
 const refuse = (service: Service, reason: Said) =>
   requestRefused(say("inputs.refused", { reason, service: nameOf(service) }));
 
+/**
+ * What the store holds of an input: `sent` as it is kept, and `text`, the value a request may carry,
+ * which there is only while the secret is connect's alone and for this very person. Fails when the
+ * store cannot say.
+ */
+export const keptValue = Effect.fnUntraced(function* keptValue(
+  service: Service,
+  record: Pick<AccountRecord, "account">,
+  name: string,
+  whom: string | undefined
+) {
+  const kept = secretOf(service.id, record.account, name, whom !== undefined);
+  const store = yield* TokenStore;
+  if (Option.isNone(yield* store.readersOf(kept))) {
+    return { sent: undefined, sole: true, text: undefined };
+  }
+  // Read only while it is connect's alone.
+  if (!(yield* store.soleReader(kept))) {
+    return { sent: undefined, sole: false, text: undefined };
+  }
+  const sent = (yield* store.read(kept)).pipe(
+    Option.map(Redacted.value),
+    Option.getOrUndefined
+  );
+  return {
+    sent,
+    sole: true,
+    text:
+      whom === undefined || sent === undefined
+        ? sent
+        : Option.getOrUndefined(valueFor(whom, sent)),
+  };
+});
+
 /** An input's value, or why the person has to give it. */
 type Held =
   | {
@@ -317,35 +391,24 @@ const valueOf = Effect.fnUntraced(function* valueOf(
       return yield* refuse(service, say("inputs.given-for-another"));
     }
   }
-  const kept = secretOf(service.id, record.account, name, whom !== undefined);
   // A store that cannot say is no reason to ask the person for what they gave.
-  const store = yield* TokenStore;
-  const { sole, value } = yield* Effect.gen(function* look() {
-    if (Option.isNone(yield* store.readersOf(kept))) {
-      return { sole: true, value: Option.none<Redacted.Redacted>() };
-    }
-    // Read only while it is connect's alone.
-    return (yield* store.soleReader(kept))
-      ? { sole: true, value: yield* store.read(kept) }
-      : { sole: false, value: Option.none<Redacted.Redacted>() };
-  }).pipe(
+  const { sent, sole, text } = yield* keptValue(
+    service,
+    record,
+    name,
+    whom
+  ).pipe(
     Effect.catchTag("TokenStoreFailed", () =>
       refuse(service, say("inputs.store-silent"))
     )
   );
-  const sent = value.pipe(Option.map(Redacted.value));
-  const text = Option.getOrUndefined(
-    whom === undefined
-      ? sent
-      : sent.pipe(Option.flatMap((held) => valueFor(whom, held)))
-  );
-  if (whom !== undefined && (!sole || text === undefined)) {
+  if (whom !== undefined && text === undefined) {
     return yield* refuse(service, say("inputs.not-given-for"));
   }
   if (!sole) {
     return missing(say("inputs.no-longer-alone"));
   }
-  if (Option.isNone(sent) || text === undefined) {
+  if (sent === undefined || text === undefined) {
     return missing(say("inputs.not-given"));
   }
   const badFile = input.kind === "file" ? whyNotFile(input, text) : undefined;
@@ -354,7 +417,7 @@ const valueOf = Effect.fnUntraced(function* valueOf(
   }
   const held: Held = {
     _tag: "held",
-    once: input.once === true ? { name, sent: sent.value, whom } : undefined,
+    once: input.once === true ? { name, sent, whom } : undefined,
     text,
   };
   return held;
@@ -369,6 +432,7 @@ const valueOf = Effect.fnUntraced(function* valueOf(
 export const fillInputs = Effect.fnUntraced(function* fillInputs<
   R extends {
     readonly path: string;
+    readonly params?: Addressed["params"];
     readonly body?: unknown;
     readonly url?: string;
     readonly answer?: "json" | "base64" | undefined;
@@ -389,7 +453,7 @@ export const fillInputs = Effect.fnUntraced(function* fillInputs<
   if (request.url !== undefined) {
     return yield* refuse(service, say("inputs.api-only"));
   }
-  const misplaced = whyNotPlaced(service, request.path, body);
+  const misplaced = whyNotPlaced(service, request, body);
   if (misplaced !== undefined) {
     return yield* refuse(service, misplaced);
   }
@@ -527,19 +591,12 @@ export const takeOnce = Effect.fnUntraced(function* takeOnce(
       if (!isMine) {
         return yield* refuse(service, say("inputs.not-as-read"));
       }
-      const store = yield* TokenStore;
       for (const { name, whom } of once) {
-        yield* store
-          .remove(
-            secretOf(service.id, account.account, name, whom !== undefined)
-          )
-          .pipe(
-            Effect.catchTag("TokenStoreFailed", () =>
-              Effect.logWarning(
-                `an input used once could not be deleted and stays in the secret store: ${service.id}, ${account.account}, ${name}`
-              )
-            )
-          );
+        yield* letGo({
+          input: givenKey(service.id, name),
+          isForOne: whom !== undefined,
+          record: account,
+        });
         yield* tellInput(account, service.id, name, "not_given");
       }
       // Off the account, nothing would delete it later: a caller that stops waiting stops after.
@@ -636,10 +693,17 @@ const isOwnPath = (path: string) =>
 const isPointer = (pointer: string) =>
   pointer.startsWith("/") && !/~(?![01])/u.test(pointer);
 
+/** Whether a path or body can name whom an input is for there: its parameter, or without any a field. */
+const canName = (whom: string, { path, pointers }: Fill) =>
+  path.includes("{")
+    ? path.includes(`{${whom}}`)
+    : isPointer(whom) && !pointers.includes(whom);
+
 /** Why one of an input's fills cannot be taken, if it cannot; `seen` holds its paths so far. */
 const whyNotFill =
-  (seen: Set<string>) =>
-  ({ path, pointers }: ServiceInput["fills"][number]): Said | undefined => {
+  (seen: Set<string>, isForOne: boolean) =>
+  (fill: Fill): Said | undefined => {
+    const { path, pointers, whom } = fill;
     if (!isOwnPath(path)) {
       return say("inputs.fill-not-own-path");
     }
@@ -650,15 +714,24 @@ const whyNotFill =
     if (pointers.length === 0) {
       return say("inputs.fill-no-place");
     }
-    const bad = pointers.find((pointer) => !isPointer(pointer));
-    return bad === undefined ? undefined : say("inputs.fill-bad-pointer");
+    if (pointers.some((pointer) => !isPointer(pointer))) {
+      return say("inputs.fill-bad-pointer");
+    }
+    if (isForOne !== (whom !== undefined)) {
+      return say("inputs.fill-whom");
+    }
+    return whom === undefined || canName(whom, fill)
+      ? undefined
+      : say("inputs.fill-whom-nowhere");
   };
 
 /** Why an input's fills cannot be taken, if they cannot: the first fill that cannot. */
 const whyNotFills = (input: ServiceInput): Said | undefined =>
   input.fills.length === 0
     ? say("inputs.no-path")
-    : input.fills.map(whyNotFill(new Set())).find((why) => why !== undefined);
+    : input.fills
+        .map(whyNotFill(new Set(), input.for_whom === true))
+        .find((why) => why !== undefined);
 
 /** Why a description's inputs and captures cannot be taken, if they cannot. */
 export const whyNotInputs = ({ api, id }: Service): Said | undefined => {
@@ -697,20 +770,18 @@ export const whyNotInputs = ({ api, id }: Service): Said | undefined => {
 };
 
 /** Deletes every input secret of an account: it is being removed. Never fails. */
-export const forgetInputs = (record: AccountRecord) =>
-  Effect.gen(function* forget() {
-    const store = yield* TokenStore;
-    for (const given of record.inputs ?? []) {
-      yield* store.remove(keptUnder(record.account, given)).pipe(Effect.ignore);
+export const forgetInputs = Effect.fnUntraced(function* forgetInputs(
+  record: AccountRecord
+) {
+  for (const input of record.inputs ?? []) {
+    yield* letGo({ input, isForOne: false, record });
+  }
+  for (const { for: whom, given, input } of record.inputs_ahead ?? []) {
+    if (given === true && whom !== undefined) {
+      yield* letGo({ input, isForOne: true, record });
     }
-    for (const { for: whom, given, input } of record.inputs_ahead ?? []) {
-      if (given === true && whom !== undefined) {
-        yield* store
-          .remove(keptUnder(record.account, input, true))
-          .pipe(Effect.ignore);
-      }
-    }
-  });
+  }
+});
 
 /**
  * Takes off every account the inputs recorded as given whose secret is not there (given under a

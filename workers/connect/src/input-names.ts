@@ -13,9 +13,6 @@ const under = (...parts: readonly string[]) =>
 export const inputSecret = (service: string, account: string, input: string) =>
   under("input", service, account, input);
 
-/** What the name of every input given for one person starts with. */
-export const AHEAD = "INPUTFOR__";
-
 /** The secret an input given for one person is kept under (inputs-ahead.ts). */
 export const aheadSecret = (service: string, account: string, input: string) =>
   under("inputfor", service, account, input);

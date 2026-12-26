@@ -2,150 +2,47 @@
 // that person alone, once, and within the hour; and an earlier connect never finds it.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Option, Schema } from "effect";
-import { call, CurrentInvocation, implement, serve } from "iii-effect";
-import type { Recognition } from "iii-effect";
+import { Effect, Option, Schema } from "effect";
+import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { storedAccount } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
-import { askInput, inputChanged, request } from "../src/contracts.ts";
+import { request } from "../src/contracts.ts";
 import type { OAuthService, ServiceInput } from "../src/contracts.ts";
-import {
-  listAccountsLive,
-  removeAccountLive,
-  requestLive,
-} from "../src/functions.ts";
+import { listAccountsLive, removeAccountLive } from "../src/functions.ts";
 import { askInputLive } from "../src/input-ask.ts";
-import { removeInputLive, setInputLive } from "../src/input-functions.ts";
-import { aheadSecret, inputSecret } from "../src/input-names.ts";
-import { dropPast, sweepAhead } from "../src/input-over.ts";
-import { inputFor } from "../src/inputs-ahead.ts";
+import { removeInputLive } from "../src/input-functions.ts";
+import { inputSecret } from "../src/input-names.ts";
+import { dropPast } from "../src/input-over.ts";
+import { inputFor, whyNotWhom } from "../src/inputs-ahead.ts";
 import { whyNotInputs } from "../src/inputs.ts";
-import { registerServiceLive } from "../src/services.ts";
 import { OldAccountRecord } from "./fixtures/stored-333cef97.ts";
-import { connect, makeWorld } from "./harness.ts";
-import { startProvider } from "./provider.ts";
+import {
+  ADA,
+  anHourLater,
+  as,
+  ask,
+  BO,
+  FOR_ADA,
+  FOR_BO,
+  give,
+  KEPT,
+  main,
+  NEW,
+  password,
+  posted,
+  provider,
+  record,
+  saidNo,
+  send,
+  shown,
+  tasks,
+  world,
+} from "./inputs-ahead-world.ts";
 
-const provider = await startProvider();
-const FOR_BO = "the-password-for-bo-01";
-const FOR_ADA = "the-password-for-ada-1";
-const BO = { id: "1002", name: "Bo Lee (bo@example.com)" };
-const ADA = { id: "1001", name: "Ada Lovelace (ada@example.com)" };
-const KEPT = aheadSecret("tasks", "main", "password");
-const PATH = "/api/body";
-
-const password: ServiceInput = {
-  fills: [{ path: PATH, pointers: ["/password"] }],
-  for_whom: true,
-  kind: "text",
-  label: "New password",
-  name: "password",
-  once: true,
-};
-const certificate: ServiceInput = {
-  fills: [{ path: PATH, pointers: ["/certificate"] }],
-  kind: "text",
-  label: "Your certificate",
-  name: "certificate",
-  once: true,
-};
-/** The stand-in service, with a password that is for one person and a certificate for nobody. */
-const tasks: OAuthService = {
-  ...provider.service,
-  api: { ...provider.service.api, inputs: [password, certificate] },
-};
-
-/** Runs `effect` as if `worker` called it. */
-const as =
-  (worker: string, recognised: Recognition = "recognised") =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provideService(effect, CurrentInvocation, {
-      caller: { function: undefined, invocation: undefined, worker },
-      functionId: "test",
-      invocationId: "test",
-      recognised: Effect.succeed(recognised),
-      within: undefined,
-    });
-
-const world = () => {
-  const told: (typeof inputChanged.input.Type)["status"][] = [];
-  const made = makeWorld({ caller: { worker: "connect" } });
-  const live = serve(
-    requestLive,
-    // What connect tells an open page of an input.
-    implement(inputChanged, ({ status }) =>
-      Effect.sync(() => {
-        told.push(status);
-        return {};
-      })
-    )
-  ).pipe(Layer.provideMerge(made.layer));
-  const run = async <A, E>(
-    effect: Effect.Effect<A, E, Layer.Success<typeof live>>
-  ) => {
-    const exit = await Effect.runPromiseExit(
-      Effect.gen(function* ready() {
-        yield* registerServiceLive.handler(tasks).pipe(as("tasks"));
-        yield* connect(provider, "main", tasks);
-        return yield* effect;
-      }).pipe(Effect.provide(live))
-    );
-    assert.ok(Exit.isSuccess(exit), String(exit));
-    return exit.value;
-  };
-  return { made, run, told };
-};
-
-const main = { account: "main", service: "tasks" };
-const record = Effect.flatMap(storedAccount(main), Effect.fromOption);
-
-const ask = (
-  whom: typeof BO | undefined,
-  more: { readonly input?: string; readonly refused?: true } = {}
-) =>
-  askInputLive
-    .handler({
-      ...main,
-      input: "password",
-      ...(whom !== undefined && { for: whom }),
-      ...more,
-    })
-    .pipe(as("tasks"));
-
-/** The person gives it on the page, which showed whom it is for. */
-const give = (text: string, for_id?: string, input = "password") =>
-  setInputLive.handler({
-    ...main,
-    input,
-    text,
-    ...(for_id !== undefined && { for_id }),
-  });
-
-const send = (body: typeof request.input.Type.body) =>
-  call(request, { ...main, body, method: "POST", path: PATH });
-
-/** What the account's row on the page is told. */
-const shown = listAccountsLive
-  .handler({ service: "tasks" })
-  .pipe(Effect.map(({ accounts: [row] }) => row?.inputs_ahead ?? []));
-
-const saidNo = (exit: Exit.Exit<unknown, unknown>) =>
-  Exit.isFailure(exit) ? String(exit.cause) : "";
-const posted = (before: number) =>
-  provider.apiCalls.slice(before).filter((each) => each.startsWith("POST"));
-
-/** The account as if this much of the hour were over. */
-const anHourLater = (made: ReturnType<typeof world>["made"]) =>
-  Effect.sync(() => {
-    made.changeAccount("tasks", "main", (stored) => ({
-      ...stored,
-      inputs_ahead: (stored.inputs_ahead ?? []).map((each) => ({
-        ...each,
-        until: new Date(0).toISOString(),
-      })),
-    }));
-  });
+/** A request that makes a user. */
+const make = (body: typeof request.input.Type.body) =>
+  call(request, { ...main, body, method: "POST", path: NEW });
 
 test("what is asked for one person is given for them, and goes into the one request that names them", async () => {
   const { made, run, told } = world();
@@ -172,7 +69,7 @@ test("what is asked for one person is given for them, and goes into the one requ
     [{ for: BO, given: true, input: "tasks:password" }]
   );
   assert.equal(seen.answer.status, 200);
-  assert.deepEqual(posted(before), [`POST ${PATH}`]);
+  assert.deepEqual(posted(before), [`POST /api/users/${BO.id}`]);
   // The value went, and neither it nor whom it was for is left.
   assert.match(JSON.stringify(seen.answer.body), /withheld/u);
   assert.equal(seen.after.inputs_ahead, undefined);
@@ -206,7 +103,7 @@ test("what is given for one person goes to no other, and stays for them", async 
       yield* ask(BO);
       yield* give(FOR_BO, BO.id);
       const refused = yield* Effect.exit(
-        send({ password: inputFor("password", ADA.id) })
+        send({ password: inputFor("password", ADA.id) }, ADA.id)
       );
       return { after: yield* record, refused };
     })
@@ -387,26 +284,120 @@ test("asking for somebody else after the hour leaves nothing of the value before
   assert.equal(made.secrets.has(KEPT), false);
 });
 
-test("whom it is for is one line that reads as it is written", () => {
-  const isTaken = Schema.is(askInput.input);
-  const asked = { ...main, for: BO, input: "password" };
-  assert.ok(isTaken(asked));
-  // Persian joins letters with one that shows nothing.
-  assert.ok(
-    isTaken({ ...asked, for: { ...BO, name: "\u0645\u06CC\u200C\u062E" } })
+/** Why whom it is for is not taken; nothing when it is. */
+const whyWrong = (whom: Partial<typeof BO>) =>
+  whyNotWhom(true, { ...BO, ...whom })?.text ?? "";
+
+test("whatever a service may use as an id is taken, and a name that reads as it is written", () => {
+  const ids = [
+    "o'brien@example.com",
+    "b\u00FCro@example.com",
+    "1:2",
+    "a b",
+    "org/7",
+    "cn=Bo,dc=example",
+    "\u738B",
+    "a".repeat(512),
+  ];
+  assert.deepEqual(
+    ids.filter((id) => whyWrong({ id }) !== ""),
+    []
+  );
+  for (const id of ["", "a\nb", "a".repeat(513)]) {
+    assert.match(whyWrong({ id }), /an id of 1 to 512 characters/u);
+  }
+  const names = [
+    // Persian joins letters with one that shows nothing.
+    "\u0645\u06CC\u200C\u062E",
+    // A Japanese name with a variant of its first letter.
+    "\u8FBB\u{E0100}",
+    "Sean O'Brien \u2764\uFE0F (o'brien@example.com)",
+  ];
+  assert.deepEqual(
+    names.filter((name) => whyWrong({ name }) !== ""),
+    []
   );
   for (const name of [
     "",
     "Bo\nLee",
+    "Bo\u2028Lee",
     "\u202Eada",
     "\u2066ada",
+    "\u061Cada",
+    "a\u200Bda",
+    "\uFEFFada",
+    "ada\u{E0041}",
+    "\u3164",
+    "   ",
+    "()",
     "a".repeat(321),
   ]) {
-    assert.ok(!isTaken({ ...asked, for: { ...BO, name } }));
+    assert.match(whyWrong({ name }), /a name of 1 to 320 characters/u);
   }
-  for (const id of ["", "a b", "1/2", "1:2"]) {
-    assert.ok(!isTaken({ ...asked, for: { ...BO, id } }));
+});
+
+test("a worker is told what is wrong with whom it asks for", async () => {
+  const { run } = world();
+  const seen = await run(
+    Effect.gen(function* wrong() {
+      const irish = { ...BO, id: "o'brien@example.com" };
+      return {
+        id: yield* Effect.exit(ask({ ...BO, id: "" })),
+        name: yield* Effect.exit(ask({ ...BO, name: "\u200B" })),
+        taken: (yield* ask(irish)).status,
+      };
+    })
+  );
+  assert.equal(seen.taken, "asked");
+  assert.match(saidNo(seen.id), /InputRefused.*needs an id/u);
+  assert.match(saidNo(seen.name), /InputRefused.*needs a name/u);
+});
+
+test("what is given for one goes into no request that is about another", async () => {
+  const { made, run } = world();
+  const before = provider.apiCalls.length;
+  const mine = { password: inputFor("password", BO.id) };
+  const seen = await run(
+    Effect.gen(function* mixed() {
+      yield* ask(BO);
+      yield* give(FOR_BO, BO.id);
+      const refused = [
+        yield* Effect.exit(send(mine, ADA.id)),
+        // The address of the same person is not the id it was asked for with.
+        yield* Effect.exit(send(mine, "bo@example.com")),
+        // One that is only being made is named by the body.
+        yield* Effect.exit(make({ ...mine, primaryEmail: ADA.id })),
+        yield* Effect.exit(make({ ...mine, user: BO.id })),
+        yield* Effect.exit(make({ ...mine, primaryEmail: { id: BO.id } })),
+      ];
+      return { after: yield* record, refused };
+    })
+  );
+  for (const each of seen.refused) {
+    assert.match(saidNo(each), /RequestRefused.*the request is for another/u);
   }
+  assert.deepEqual(posted(before), []);
+  assert.equal(seen.after.inputs_ahead?.[0]?.given, true);
+  assert.ok(made.secrets.has(KEPT));
+});
+
+test("one who is only being made is given a password by their new address", async () => {
+  const { made, run } = world();
+  const before = provider.apiCalls.length;
+  const id = "o'brien@example.com";
+  const answer = await run(
+    Effect.gen(function* first() {
+      yield* ask({ id, name: `Sean O'Brien (${id})` });
+      yield* give(FOR_BO, id);
+      return yield* make({
+        password: inputFor("password", id),
+        primaryEmail: id,
+      });
+    })
+  );
+  assert.equal(answer.status, 200);
+  assert.deepEqual(posted(before), [`POST ${NEW}`]);
+  assert.equal(made.secrets.has(KEPT), false);
 });
 
 test("letting go of what is over leaves what is not", async () => {
@@ -564,21 +555,6 @@ test("an earlier connect does not find it: it says the input is not given, and h
   assert.notEqual(inputFor("password", BO.id).$input, "password");
 });
 
-test("at start a value no account names is deleted, and one that is named stays", async () => {
-  const { made, run } = world();
-  const orphan = aheadSecret("tasks", "gone", "password");
-  await run(
-    Effect.gen(function* start() {
-      yield* ask(BO);
-      yield* give(FOR_BO, BO.id);
-      made.secrets.set(orphan, "left by an earlier connect");
-      yield* sweepAhead(0);
-    })
-  );
-  assert.equal(made.secrets.has(orphan), false);
-  assert.ok(made.secrets.has(KEPT));
-});
-
 /** Why a description with this input alone is refused; nothing when it is not. */
 const why = (
   input: ServiceInput,
@@ -596,4 +572,28 @@ test("an input for one person goes with one request, is never always needed, and
     why(password, [{ field: "token", input: "password", path: "/api/mint" }]),
     /api\.captures/u
   );
+});
+
+test("an input for one person says at each path where the request names them, and no other does", () => {
+  const { for_whom: _forWhom, ...forNobody } = password;
+  const at = (path: string, whom?: string) =>
+    why({
+      ...password,
+      fills: [
+        { path, pointers: ["/password"], ...(whom !== undefined && { whom }) },
+      ],
+    });
+  assert.equal(at("/users/{user}", "user"), "");
+  assert.equal(at("/users", "/primaryEmail"), "");
+  assert.match(at("/users/{user}"), /says at each path/u);
+  assert.match(why(forNobody), /no other input does/u);
+  for (const wrong of [
+    at("/users/{user}", "person"),
+    // The path says who is changed: a field in the body may say what they become.
+    at("/users/{user}", "/primaryEmail"),
+    at("/users", "user"),
+    at("/users", "/password"),
+  ]) {
+    assert.match(wrong, /is a parameter of that path/u);
+  }
 });

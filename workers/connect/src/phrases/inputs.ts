@@ -21,6 +21,16 @@ export const inputsPhrases = {
     "the input is not for one person, and it is said for whom",
   "inputs.for-whom-once":
     "an input that is for one person goes with one request (once), and is not always needed",
+  "inputs.whom-id":
+    "whom the input is for needs an id of 1 to {{count}} characters, without control characters",
+  "inputs.whom-name":
+    "whom the input is for needs a name of 1 to {{count}} characters on one line, with a letter or number and nothing that is not shown or turns the direction",
+  "inputs.not-theirs":
+    "the input is for one person, and the request is for another or does not say for whom where the input's description looks",
+  "inputs.fill-whom":
+    "an input that is for one person says at each path where the request names them (whom), and no other input does",
+  "inputs.fill-whom-nowhere":
+    "where a request names whom an input is for (whom) is a parameter of that path, such as user in /users/{user}; only for a path without any it is a place in the body, such as /primaryEmail, that the input does not fill",
   "inputs.not-given-for":
     "this needs something only the person can give, and it is not given for this one: ask for it first",
   "inputs.given-for-another":

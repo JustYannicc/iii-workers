@@ -49,6 +49,7 @@ import type {
 import { holds } from "./exact-account.ts";
 import { inputRefused, notOwner, requestRefused } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
+import { whyNotWhom } from "./inputs-ahead.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { atMediaOrigin, whyNotMedia } from "./media.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
@@ -134,7 +135,9 @@ export interface StandInOptions extends Pick<
   readonly owner?: string;
   /**
    * What connect::inputs::ask answers: asked, unless given. A function of what was asked says it for
-   * each ask, such as given for one person and taken for another.
+   * each ask, such as given for one person and taken for another. The stand-in keeps none of it: a
+   * request with `inputFor` goes through whether or not anything was asked for or given, where
+   * connect would refuse it, so assert what a function asked.
    */
   readonly asks?: (asked: AskedInput) => AskAnswer;
 }
@@ -145,7 +148,7 @@ type AskAnswer = Omit<typeof askInput.output.Type, "account">;
 
 const ASKED: AskAnswer = {
   status: "asked",
-  until: "2026-01-01T01:00:00.000Z",
+  until: "2099-01-01T01:00:00.000Z",
 };
 
 /** The request with its path filled in as connect fills it, or why connect would refuse it. */
@@ -201,7 +204,7 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
   const misplaced =
     input.sign !== undefined && namedInputs(body).length > 0
       ? say("testing.input-signed")
-      : whyNotPlaced(service, input.path, body);
+      : whyNotPlaced(service, input, body);
   if (misplaced !== undefined) {
     return yield* requestRefused(
       say("testing.refused", { reason: misplaced, service: nameOf(service) })
@@ -431,7 +434,7 @@ export const withConnect = (
     });
   const asked: AskedInput[] = [];
   // As connect holds it: only the service's own worker, a declared input, and whom it is for exactly
-  // when it is for one person. What was asked is recorded once it is taken.
+  // when it is for one person, by an id and name connect takes. What was asked is recorded once it is taken.
   const askedFor = (input: AskedInput) =>
     Effect.gen(function* asksFor() {
       if ((yield* callerName) !== owner) {
@@ -440,20 +443,14 @@ export const withConnect = (
       const declared = service?.api.inputs?.find(
         ({ name }) => name === input.input
       );
-      if (
-        service !== undefined &&
-        (declared === undefined ||
-          (declared.for_whom === true) !== (input.for !== undefined))
-      ) {
-        return yield* inputRefused(
+      if (service !== undefined) {
+        const refused =
           declared === undefined
             ? say("input-functions.not-declared", { service: nameOf(service) })
-            : say(
-                input.for === undefined
-                  ? "inputs.for-whom-unsaid"
-                  : "inputs.for-nobody"
-              )
-        );
+            : whyNotWhom(declared.for_whom === true, input.for);
+        if (refused !== undefined) {
+          return yield* inputRefused(refused);
+        }
       }
       asked.push(input);
       return { account: input.account ?? "work", ...asks(input) };

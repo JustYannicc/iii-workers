@@ -16,7 +16,7 @@
 // sign-ins, a suite's client secret and the ones it keeps, keys the page saved or connect kept,
 // inputs, the bearers of MCP and engine clients, imports): a declared name overlapping any of them is refused.
 import { clientSecretName } from "./client-secrets.ts";
-import { inputSecret } from "./input-names.ts";
+import { aheadSecret, inputSecret } from "./input-names.ts";
 import { keptName } from "./kept-client-secrets.ts";
 import { bearerName } from "./mcp-clients.ts";
 import {
@@ -121,6 +121,7 @@ const MADE: readonly Made[] = [
   formerSavedKeyName(MARK),
   keptKeyName(MARK),
   inputSecret(MARK, MARK, MARK),
+  aheadSecret(MARK, MARK, MARK),
   bearerName(MARK),
   engineBearerName(MARK),
   // An import's refresh token is kept by whoever runs the engine under this beginning.

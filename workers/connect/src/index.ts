@@ -95,7 +95,7 @@ import {
   removeInputLive,
   setInputLive,
 } from "./input-functions.ts";
-import { sweepAhead } from "./input-over.ts";
+import { resumeAhead } from "./input-over.ts";
 import { dropStaleInputs } from "./inputs.ts";
 import {
   keeperSettingsChangedLive,
@@ -439,12 +439,9 @@ const observers = Layer.effectDiscard(
       Effect.delay("5 seconds"),
       Effect.forkScoped
     );
-    // At start, inputs asked for or given ahead go when their time comes, and values no account
-    // names, as an earlier connect leaves them, are deleted.
-    yield* sweepAhead("1 minute").pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("inputs given ahead were not looked through", cause)
-      ),
+    // At start, inputs asked for or given ahead go when their time comes; the scheduled check looks
+    // for what is left.
+    yield* resumeAhead.pipe(
       withLogger("connect.start-inputs-ahead"),
       Effect.delay("5 seconds"),
       Effect.forkScoped
