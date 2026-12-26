@@ -38,6 +38,7 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - Reminders go to the person alone, never to someone else, and not at a place. It does not invite people to a project or change the order of things.
 - `todoist::tasks::list-completed` takes full date-times (`2026-12-01T00:00:00Z`); `until` is exclusive, and Todoist refuses a range longer than three months. Ask for a long stretch in three-month pieces.
 - Adding and changing tasks works in shared projects too; the members see it. Commenting there, and completing or reopening a task somebody else made, assigned or has, is refused (`ServiceRefused`, 403, nothing done), since it may tell them; so is completing one with sub-tasks, reopening one under another task, and one Todoist says too little about. Use the `-shared` function the refusal names; it runs once the person approved exactly that call. Give it the project's name, and for a task its title, exactly as Todoist has them, since that is what the person reads; a wrong one is refused with 409.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 - Every write acts in the person's name, and others see it in a shared project.
 - Lists come in pages: pass `next_cursor` back as `cursor` until it is null.
 

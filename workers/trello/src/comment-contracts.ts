@@ -8,6 +8,7 @@ import {
   describeId,
   refusedBy,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { ChangeFailure, SendFailure } from "./failures.ts";
 import {
@@ -83,13 +84,15 @@ export const listComments = defineFunction({
 });
 
 /** What it takes, whether or not its line can show everyone it names. */
-const CreateInput = Schema.Struct({
-  ...onCard,
-  ...seenBy,
-  text: Schema.NonEmptyString.annotate({
-    description: "The comment, Markdown.",
-  }),
-});
+const CreateInput = takesOnly(
+  Schema.Struct({
+    ...onCard,
+    ...seenBy,
+    text: Schema.NonEmptyString.annotate({
+      description: "The comment, Markdown.",
+    }),
+  })
+);
 
 export const createComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::create" }),
@@ -102,12 +105,14 @@ export const createComment = defineFunction({
 });
 
 /** What it takes, whether or not its line can show everyone it names. */
-const UpdateInput = Schema.Struct({
-  ...onComment,
-  text: Schema.NonEmptyString.annotate({
-    description: "The comment's whole new text, Markdown.",
-  }),
-});
+const UpdateInput = takesOnly(
+  Schema.Struct({
+    ...onComment,
+    text: Schema.NonEmptyString.annotate({
+      description: "The comment's whole new text, Markdown.",
+    }),
+  })
+);
 
 export const updateComment = defineFunction({
   approvalDescribe: describeId({ id: "trello::comments::update" }),
@@ -127,7 +132,7 @@ export const deleteComment = defineFunction({
   description: `Deletes a comment on a Trello card for good, for everyone on the board. It runs only after the person approves exactly this call.`,
   error: SendFailure,
   id: "trello::comments::delete",
-  input: Schema.Struct(onComment),
+  input: takesOnly(Schema.Struct(onComment)),
   onBehalf: "sends",
   output: Done,
 });

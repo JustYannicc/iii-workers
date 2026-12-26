@@ -6,6 +6,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { AsksFirst } from "./asks-first.ts";
 import {
@@ -51,12 +52,14 @@ export const createSection = defineFunction({
     "Adds a section to one project of a Todoist account, for everyone in it.",
   error: Failure,
   id: "todoist::sections::create",
-  input: Schema.Struct({
-    account,
-    description: optional(Schema.String, "Notes about the section."),
-    name: Schema.NonEmptyString,
-    project_id: Id,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      description: optional(Schema.String, "Notes about the section."),
+      name: Schema.NonEmptyString,
+      project_id: Id,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Section,
 });
@@ -65,15 +68,17 @@ export const updateSection = defineFunction({
   description: `Renames one section of a Todoist account or changes its notes, for everyone in the project; fields left out stay. ${HANDS_BACK}`,
   error: Failure,
   id: "todoist::sections::update",
-  input: Schema.Struct({
-    account,
-    description: optional(
-      Schema.String,
-      "The new notes about the section; empty for none."
-    ),
-    id: Id,
-    name: optional(Schema.NonEmptyString, "The section's new name."),
-  }).check(changesSomething("name", "description")),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      description: optional(
+        Schema.String,
+        "The new notes about the section; empty for none."
+      ),
+      id: Id,
+      name: optional(Schema.NonEmptyString, "The section's new name."),
+    })
+  ).check(changesSomething("name", "description")),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Section.fields,
@@ -102,7 +107,7 @@ export const archiveSection = defineFunction({
   description: `Archives one section of a Todoist account that has no open tasks in it, for everyone in the project; ${UNARCHIVE} brings it back. Archiving completes open tasks, and they do not come back with the section, so with any in it this fails with AsksFirst, changing nothing: ${ARCHIVE_WHOLE} does that.`,
   error: Schema.Union([Failure, AsksFirst]),
   id: "todoist::sections::archive",
-  input: ById,
+  input: takesOnly(ById),
   onBehalf: "nobody_else",
   output: Section,
 });
@@ -113,14 +118,16 @@ export const archiveWholeSection = defineFunction({
     "Archives one section of a Todoist account with open tasks in it, for everyone in the project. Its open tasks are completed and stay completed when it is unarchived, and Todoist may tell whoever made, assigned or has them, so it runs only after the person approves exactly this call.",
   error: SendFailure,
   id: ARCHIVE_WHOLE,
-  input: Schema.Struct({
-    ...ById.fields,
-    name_now: nameNow("section"),
-    open_tasks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description:
-        "How many open tasks are in it, those below others included: todoist::tasks::list with its project_id says which, by section_id and parent_id. The person reads it when approving, and nothing changes when it is another number.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...ById.fields,
+      name_now: nameNow("section"),
+      open_tasks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description:
+          "How many open tasks are in it, those below others included: todoist::tasks::list with its project_id says which, by section_id and parent_id. The person reads it when approving, and nothing changes when it is another number.",
+      }),
+    })
+  ),
   onBehalf: "sends",
   output: Archived,
 });
@@ -130,7 +137,7 @@ export const unarchiveSection = defineFunction({
     "Brings one archived section of a Todoist account back, for everyone in the project. The tasks that archiving it completed stay completed: todoist::tasks::reopen opens each again.",
   error: Failure,
   id: UNARCHIVE,
-  input: ById,
+  input: takesOnly(ById),
   onBehalf: "nobody_else",
   output: Section,
 });
@@ -141,7 +148,9 @@ export const deleteSection = defineFunction({
     "Deletes one section of a Todoist account for good, with all its tasks, completed ones too, for everyone the project is shared with. It runs only after the person approves exactly this call. To put it away, use todoist::sections::archive, or todoist::sections::archive-whole when it has open tasks.",
   error: SendFailure,
   id: "todoist::sections::delete",
-  input: Schema.Struct({ ...ById.fields, name_now: nameNow("section") }),
+  input: takesOnly(
+    Schema.Struct({ ...ById.fields, name_now: nameNow("section") })
+  ),
   onBehalf: "sends",
   output: Done,
 });

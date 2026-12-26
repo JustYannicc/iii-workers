@@ -10,6 +10,7 @@ import {
   describeId,
   refusedBy,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { ChangeFailure, RunsOrAsks, SendFailure } from "./failures.ts";
 import {
@@ -48,7 +49,7 @@ const link = {
 };
 
 /** What it takes, whether or not its line can show where the link leads. */
-const LinkInput = Schema.Struct({ ...onCard, ...link, ...seenBy });
+const LinkInput = takesOnly(Schema.Struct({ ...onCard, ...link, ...seenBy }));
 
 export const createAttachment = defineFunction({
   approvalDescribe: describeId({ id: "trello::attachments::create" }),
@@ -70,7 +71,9 @@ export const createOwnAttachment = defineFunction({
     "Attaches a link to a card of a private Trello board nobody but the person can see: they are alone on it, and it is in no Workspace or in one only they are in, with no Enterprise above it, since the admins of a paid Workspace and of an Enterprise see its private boards. On any other board, or when that cannot be told, it fails with AsksFirst, attaching nothing: trello::attachments::create does that.",
   error: RunsOrAsks,
   id: "trello::attachments::create-on-own-board",
-  input: Schema.Struct({ ...link, account, card_id: onCard.card_id }),
+  input: takesOnly(
+    Schema.Struct({ ...link, account, card_id: onCard.card_id })
+  ),
   onBehalf: "nobody_else",
   output: Attachment,
 });
@@ -81,11 +84,13 @@ export const deleteAttachment = defineFunction({
     "Removes a file or link from a Trello card for good, for everyone on the board. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "trello::attachments::delete",
-  input: Schema.Struct({
-    ...onCard,
-    id: Id.annotate({ description: "From trello::attachments::list." }),
-    name_now: nameNow("attachment"),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...onCard,
+      id: Id.annotate({ description: "From trello::attachments::list." }),
+      name_now: nameNow("attachment"),
+    })
+  ),
   onBehalf: "sends",
   output: Done,
 });

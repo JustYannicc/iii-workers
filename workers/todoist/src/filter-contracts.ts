@@ -5,7 +5,13 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { approvalLine, asked, cutName, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutName,
+  line,
+  takesOnly,
+} from "person-approval/line";
 
 import {
   account,
@@ -61,12 +67,14 @@ export const createFilter = defineFunction({
     "Saves a filter in a Todoist account. How many a person can have depends on their Todoist plan.",
   error: Failure,
   id: "todoist::filters::create",
-  input: Schema.Struct({
-    ...looks,
-    account,
-    name: Schema.NonEmptyString,
-    query,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...looks,
+      account,
+      name: Schema.NonEmptyString,
+      query,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Done,
 });
@@ -75,13 +83,15 @@ export const updateFilter = defineFunction({
   description: `Changes one saved filter of a Todoist account; fields left out stay. ${HANDS_BACK}`,
   error: OwnFailure,
   id: "todoist::filters::update",
-  input: Schema.Struct({
-    ...looks,
-    account,
-    id: Id,
-    name: optional(Schema.NonEmptyString, "The filter's new name."),
-    query: Schema.optionalKey(query),
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      ...looks,
+      account,
+      id: Id,
+      name: optional(Schema.NonEmptyString, "The filter's new name."),
+      query: Schema.optionalKey(query),
+    })
+  ).check(
     changesSomething("name", "query", "description", "color", "is_favorite")
   ),
   onBehalf: "nobody_else",

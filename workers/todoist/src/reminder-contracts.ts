@@ -6,7 +6,13 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { approvalLine, asked, cutName, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutName,
+  line,
+  takesOnly,
+} from "person-approval/line";
 
 import {
   account,
@@ -107,15 +113,17 @@ export const createReminder = defineFunction({
     "Reminds the person of a task in a Todoist account: give exactly one of minute_offset, due_date and due_string. Todoist refuses with 403 what the person's plan does not include.",
   error: Failure,
   id: "todoist::reminders::create",
-  input: Schema.Struct({
-    ...when,
-    account,
-    is_urgent: optional(
-      Schema.Boolean,
-      "Whether it goes off as an alarm; not unless given."
-    ),
-    task_id: Id,
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      ...when,
+      account,
+      is_urgent: optional(
+        Schema.Boolean,
+        "Whether it goes off as an alarm; not unless given."
+      ),
+      task_id: Id,
+    })
+  ).check(
     Schema.makeFilter((input) =>
       timesGiven(input) === 1
         ? true
@@ -130,12 +138,14 @@ export const updateReminder = defineFunction({
   description: `Changes when one of the person's reminders in a Todoist account goes off, or whether it is an alarm: minute_offset for a relative one, due_date or due_string for an absolute one, as its type says. One that reminds someone else is left alone. ${HANDS_BACK}`,
   error: Schema.Union([Failure, NotTheirReminder, OtherKindOfReminder]),
   id: "todoist::reminders::update",
-  input: Schema.Struct({
-    ...when,
-    account,
-    id: Id,
-    is_urgent: optional(Schema.Boolean, "Whether it goes off as an alarm."),
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      ...when,
+      account,
+      id: Id,
+      is_urgent: optional(Schema.Boolean, "Whether it goes off as an alarm."),
+    })
+  ).check(
     Schema.makeFilter((input) => {
       const times = timesGiven(input);
       return times === 1 || (times === 0 && input.is_urgent !== undefined)

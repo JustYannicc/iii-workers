@@ -10,6 +10,7 @@ import {
   describeId,
   refusedBy,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   AlreadyOnBoard,
@@ -57,23 +58,25 @@ export const createBoard = defineFunction({
   description: `Makes a private Trello board with nobody on it but the person; the admins of a paid Workspace can see every board in it all the same. Without a Workspace Trello picks one. Any other visibility fails with AsksFirst, making nothing: make it private, then ${SET_VISIBILITY} opens it once the person approved it.`,
   error: RunsOrAsks,
   id: "trello::boards::create",
-  input: Schema.Struct({
-    account,
-    default_lists: optional(
-      Schema.Boolean,
-      "Whether it starts with To Do, Doing and Done; it does unless given false."
-    ),
-    desc: optional(Schema.String, "What the board is for."),
-    name: boardName,
-    visibility: optional(
-      Visibility,
-      `private, its members alone, which it is unless given. org and public are not taken here: ${SET_VISIBILITY} does that.`
-    ),
-    workspace_id: optional(
-      Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/u)),
-      "The Workspace it goes in, by its id from trello::workspaces::list."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      default_lists: optional(
+        Schema.Boolean,
+        "Whether it starts with To Do, Doing and Done; it does unless given false."
+      ),
+      desc: optional(Schema.String, "What the board is for."),
+      name: boardName,
+      visibility: optional(
+        Visibility,
+        `private, its members alone, which it is unless given. org and public are not taken here: ${SET_VISIBILITY} does that.`
+      ),
+      workspace_id: optional(
+        Schema.String.check(Schema.isPattern(/^[0-9a-f]{24}$/u)),
+        "The Workspace it goes in, by its id from trello::workspaces::list."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: ChangedBoard,
 });
@@ -82,24 +85,26 @@ export const updateBoard = defineFunction({
   description: `Renames a Trello board, changes its description, or archives it (closed: true) and brings it back (closed: false) when nobody but the person sees it; fields left out stay. ${HANDS_BACK} Archiving one that others are on, invited ones included, or can see, or of which Trello does not say, fails with AsksFirst, changing nothing: ${ARCHIVE_SHARED} does that once the person approved it, and ${REOPEN} brings such a one back. Changing who sees it and moving it fail with AsksFirst, changing nothing: ${SET_VISIBILITY} and ${MOVE} do those, each asking the person.`,
   error: RunsOrAsks,
   id: "trello::boards::update",
-  input: Schema.Struct({
-    account,
-    board_id: onBoard.board_id,
-    closed: optional(
-      Schema.Boolean,
-      `true archives the board and false brings it back, when only the person sees it: ${ARCHIVE_SHARED} and ${REOPEN} do so for any other.`
-    ),
-    desc: optional(Schema.String, "The new description."),
-    name: optional(boardName, "The board's new name."),
-    visibility: optional(
-      Visibility,
-      `Not taken here: ${SET_VISIBILITY} sets who sees it.`
-    ),
-    workspace_id: optional(
-      Id,
-      `Not taken here: ${MOVE} moves it to another Workspace.`
-    ),
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      board_id: onBoard.board_id,
+      closed: optional(
+        Schema.Boolean,
+        `true archives the board and false brings it back, when only the person sees it: ${ARCHIVE_SHARED} and ${REOPEN} do so for any other.`
+      ),
+      desc: optional(Schema.String, "The new description."),
+      name: optional(boardName, "The board's new name."),
+      visibility: optional(
+        Visibility,
+        `Not taken here: ${SET_VISIBILITY} sets who sees it.`
+      ),
+      workspace_id: optional(
+        Id,
+        `Not taken here: ${MOVE} moves it to another Workspace.`
+      ),
+    })
+  ).check(
     changesSomething("name", "desc", "closed", "visibility", "workspace_id")
   ),
   onBehalf: "nobody_else",
@@ -123,18 +128,20 @@ export const setBoardVisibility = defineFunction({
   description: `Sets who sees a Trello board: its members, its whole Workspace, or anyone on the internet. The Workspace may also join and change a board it sees, unless the board's settings forbid it; on a public one whoever uses Trello may comment and vote, as its settings say, and its files open without an account; its Workspace may still join and change it. ${ASKS} For a board in a Workspace: ${LATER_RIGHT}`,
   error: ChangeFailure,
   id: SET_VISIBILITY,
-  input: Schema.Struct({
-    ...onBoard,
-    visibility: Visibility.annotate({
-      description:
-        "Who sees it from now on: private (its members, and the admins of a paid Workspace), org (its whole Workspace) or public (anyone on the internet).",
-    }),
-    visibility_now,
-    workspace_name: Schema.NullOr(nameNow("board's Workspace")).annotate({
-      description:
-        "What the board's Workspace is called now, displayName of trello::workspaces::list; null when it is in none. The person reads it when approving, and nothing changes when it is another.",
-    }),
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      ...onBoard,
+      visibility: Visibility.annotate({
+        description:
+          "Who sees it from now on: private (its members, and the admins of a paid Workspace), org (its whole Workspace) or public (anyone on the internet).",
+      }),
+      visibility_now,
+      workspace_name: Schema.NullOr(nameNow("board's Workspace")).annotate({
+        description:
+          "What the board's Workspace is called now, displayName of trello::workspaces::list; null when it is in none. The person reads it when approving, and nothing changes when it is another.",
+      }),
+    })
+  ).check(
     Schema.makeFilter((input) => {
       if (input.visibility === input.visibility_now) {
         return "it is seen so already: give another visibility";
@@ -149,7 +156,7 @@ export const setBoardVisibility = defineFunction({
 });
 
 /** What it takes, whether or not its line can show the name whole. */
-const ArchiveInput = Schema.Struct({ ...onBoard, visibility_now });
+const ArchiveInput = takesOnly(Schema.Struct({ ...onBoard, visibility_now }));
 
 export const archiveSharedBoard = defineFunction({
   approvalDescribe: describeId({ id: ARCHIVE_SHARED }),
@@ -175,7 +182,7 @@ export const reopenBoard = defineFunction({
   description: `Brings an archived Trello board back, for everyone who could see it; Trello lets only its admins do that. Its people then count towards the 10 of a free Workspace again, and above 10 every board there can only be looked at. ${GUESTS} ${ASKS} One only the person sees is brought back by trello::boards::update without asking. ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: REOPEN,
-  input: Schema.Struct(onBoard),
+  input: takesOnly(Schema.Struct(onBoard)),
   onBehalf: "sends",
   output: ChangedBoard,
 });
@@ -185,14 +192,16 @@ export const moveBoard = defineFunction({
   description: `Moves a Trello board to another Workspace the person is in too; Trello lets only its admins do that. Those of its people who are not in that Workspace become guests there, and count towards the 10 of a free Workspace, above which every board there can only be looked at. What the new Workspace's plan lacks, such as custom fields, cannot be used there. ${GUESTS} ${ASKS} ${LATER_RIGHT}`,
   error: Schema.Union([ChangeFailure, GuestsAffected]),
   id: MOVE,
-  input: Schema.Struct({
-    ...onBoard,
-    workspace_id: Id.annotate({
-      description: "The Workspace it goes to, from trello::workspaces::list.",
-    }),
-    visibility_now,
-    workspace_name: nameNow("Workspace"),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...onBoard,
+      workspace_id: Id.annotate({
+        description: "The Workspace it goes to, from trello::workspaces::list.",
+      }),
+      visibility_now,
+      workspace_name: nameNow("Workspace"),
+    })
+  ),
   onBehalf: "sends",
   output: ChangedBoard,
 });
@@ -202,7 +211,7 @@ export const deleteBoard = defineFunction({
   description: `Deletes a Trello board for good, with its lists and cards, for everyone on it. In Trello itself only an archived board can be deleted, so archive it first if this fails. It runs only after the person approves exactly this call. ${LATER_RIGHT} To put a board away, archive it.`,
   error: SendFailure,
   id: "trello::boards::delete",
-  input: Schema.Struct(onBoard),
+  input: takesOnly(Schema.Struct(onBoard)),
   onBehalf: "sends",
   output: Done,
 });
@@ -244,21 +253,23 @@ export const listBoardMembers = defineFunction({
 });
 
 /** What it takes, whether or not its line can show everyone it names. */
-const InviteInput = Schema.Struct({
-  ...onBoard,
-  email: optional(
-    Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)),
-    "Who to invite, by email address. Give this or username."
-  ),
-  role: optional(
-    Role,
-    "What they may do: normal (change cards, and add or remove people unless the board leaves that to its admins; unless given), observer (look, and comment where the board allows it; only in a Premium or Enterprise Workspace) or admin (everything, other members included)."
-  ),
-  username: optional(
-    Username,
-    "Who to invite, by Trello username, never an id. Give this or email."
-  ),
-}).check(
+const InviteInput = takesOnly(
+  Schema.Struct({
+    ...onBoard,
+    email: optional(
+      Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u)),
+      "Who to invite, by email address. Give this or username."
+    ),
+    role: optional(
+      Role,
+      "What they may do: normal (change cards, and add or remove people unless the board leaves that to its admins; unless given), observer (look, and comment where the board allows it; only in a Premium or Enterprise Workspace) or admin (everything, other members included)."
+    ),
+    username: optional(
+      Username,
+      "Who to invite, by Trello username, never an id. Give this or email."
+    ),
+  })
+).check(
   Schema.makeFilter(({ email, username }) =>
     (email === undefined) === (username === undefined)
       ? "give exactly one of email and username"
@@ -288,13 +299,15 @@ export const invite = defineFunction({
 });
 
 /** What it takes, whether or not its line can show everyone it names. */
-const RemoveInput = Schema.Struct({
-  ...onBoard,
-  username: Username.annotate({
-    description:
-      "Who, by the username trello::board-members::list gives, never an id.",
-  }),
-});
+const RemoveInput = takesOnly(
+  Schema.Struct({
+    ...onBoard,
+    username: Username.annotate({
+      description:
+        "Who, by the username trello::board-members::list gives, never an id.",
+    }),
+  })
+);
 
 export const removeBoardMember = defineFunction({
   approvalDescribe: describeId({ id: "trello::board-members::remove" }),

@@ -8,6 +8,7 @@ import {
   describeId,
   refusedBy,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { ChangeFailure, SendFailure } from "./failures.ts";
 import {
@@ -35,32 +36,34 @@ export const copyCard = defineFunction({
   description: `Copies a Trello card into a list, on the same board or another, with everything on it, comments and attachments included, unless keep says what to take. Trello tells whoever watches that list or board, and the members it puts on the copy. ${ASKS}`,
   error: ChangeFailure,
   id: "trello::cards::copy",
-  input: Schema.Struct({
-    ...onCard,
-    keep: optional(
-      Schema.Array(
-        Schema.Literals([
-          "attachments",
-          "checklists",
-          "comments",
-          "customFields",
-          "due",
-          "labels",
-          "members",
-          "start",
-          "stickers",
-        ])
-      ).check(Schema.isMinLength(1)),
-      "What to take over beside the title and description; everything unless given."
-    ),
-    name: optional(Schema.NonEmptyString, "The copy's title, if another."),
-    pos: position,
-    to_another_board: Schema.Boolean.annotate({
-      description:
-        "Whether the list is on another board than the card, whose members then see the copy. The person reads it when approving, and nothing is copied when it is otherwise.",
-    }),
-    ...toList,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...onCard,
+      keep: optional(
+        Schema.Array(
+          Schema.Literals([
+            "attachments",
+            "checklists",
+            "comments",
+            "customFields",
+            "due",
+            "labels",
+            "members",
+            "start",
+            "stickers",
+          ])
+        ).check(Schema.isMinLength(1)),
+        "What to take over beside the title and description; everything unless given."
+      ),
+      name: optional(Schema.NonEmptyString, "The copy's title, if another."),
+      pos: position,
+      to_another_board: Schema.Boolean.annotate({
+        description:
+          "Whether the list is on another board than the card, whose members then see the copy. The person reads it when approving, and nothing is copied when it is otherwise.",
+      }),
+      ...toList,
+    })
+  ),
   onBehalf: "sends",
   output: Card,
 });
@@ -70,23 +73,25 @@ export const moveCard = defineFunction({
   description: `Moves a Trello card, with its text, checklists, attachments and comments, to a list of another board, whose members then see it. Its history stays behind, and members who are not on that board come off it. Trello tells whoever watches it. ${ASKS} Within its board, trello::cards::update moves it without asking.`,
   error: ChangeFailure,
   id: "trello::cards::move",
-  input: Schema.Struct({ ...onCard, ...toList, pos: position }),
+  input: takesOnly(Schema.Struct({ ...onCard, ...toList, pos: position })),
   onBehalf: "sends",
   output: Card,
 });
 
 /** What it takes, whether or not its line can show everyone it names. */
-const MembersInput = Schema.Struct({
-  ...onCard,
-  taken_off: Schema.Array(Id).annotate({
-    description:
-      "Everyone who is on the card now and not among usernames, by username; empty for nobody. idMembers of trello::cards::get says who is on it, and trello::board-members::list what they are called. The person reads them when approving, and nothing changes when they are others.",
-  }),
-  usernames: Schema.Array(Id).annotate({
-    description:
-      "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",
-  }),
-});
+const MembersInput = takesOnly(
+  Schema.Struct({
+    ...onCard,
+    taken_off: Schema.Array(Id).annotate({
+      description:
+        "Everyone who is on the card now and not among usernames, by username; empty for nobody. idMembers of trello::cards::get says who is on it, and trello::board-members::list what they are called. The person reads them when approving, and nothing changes when they are others.",
+    }),
+    usernames: Schema.Array(Id).annotate({
+      description:
+        "Everyone who is on the card from then on, by the username trello::board-members::list gives, never an id; empty for nobody.",
+    }),
+  })
+);
 
 export const setCardMembers = defineFunction({
   approvalDescribe: describeId({ id: "trello::cards::set-members" }),
@@ -104,7 +109,7 @@ export const deleteCard = defineFunction({
     "Deletes a Trello card for good, with its comments, checklists and attachments, for everyone on the board. It runs only after the person approves exactly this call. To put a card away, archive it with trello::cards::update.",
   error: SendFailure,
   id: "trello::cards::delete",
-  input: Schema.Struct(onCard),
+  input: takesOnly(Schema.Struct(onCard)),
   onBehalf: "sends",
   output: Done,
 });
