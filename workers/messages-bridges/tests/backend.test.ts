@@ -263,6 +263,24 @@ test("writes: send, reply, a file, edit, react and unreact, unsend, mark read", 
     })
   );
   assert.ok(reaction?.unsigned?.redacted_because !== undefined);
+  // None is left: saying it was done would hide one the person set in the network's own app.
+  const none = await w.run(
+    call(c.react, {
+      account: `whatsapp:${LOGIN}`,
+      chat: ROOM,
+      message: first.event_id,
+      reaction: "❤️",
+      remove: true,
+    })
+  );
+  assert.ok(
+    none._tag === "Failure" && none.failure._tag === "Refused",
+    JSON.stringify(none)
+  );
+  assert.match(
+    none.failure.reason,
+    /no such reaction of this account's was found/u
+  );
 
   await ok(
     w,

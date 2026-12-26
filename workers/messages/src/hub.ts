@@ -64,10 +64,14 @@ export const historyFromEnvironment = Layer.unwrap(
 
 // The hourly sweep of received files and the backfill of history run on iii's cron (sweep.ts,
 // backfill.ts).
-export const hub = Layer.mergeAll(serve(...functions), sweep.layer).pipe(
-  Layer.provide(historyFromEnvironment),
-  Layer.provide(knownLayer),
-  Layer.provide(pace),
-  Layer.provide(ownChatsFromEnvironment),
-  Layer.provide(bucketsFromEnvironment)
-);
+const served = serve(...functions);
+/** The hub with `given` in place of its functions, for a test of a write no backend carries yet. */
+export const hubServing = (given: typeof served) =>
+  Layer.mergeAll(given, sweep.layer).pipe(
+    Layer.provide(historyFromEnvironment),
+    Layer.provide(knownLayer),
+    Layer.provide(pace),
+    Layer.provide(ownChatsFromEnvironment),
+    Layer.provide(bucketsFromEnvironment)
+  );
+export const hub = hubServing(served);

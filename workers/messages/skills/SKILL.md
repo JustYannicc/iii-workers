@@ -23,11 +23,13 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - Every write but `notes::send` acts in the person's name and needs approval. A write in a chat names `to`, `network`, `from` (which of the person's accounts sends it) and `recipients` beside the chat's id: take all four from `messages::chats::get`'s `shown` and pass them as they are. A write as an account names `from` too: the account's number or handle from `messages::accounts::list` (`self`) with its id in brackets (`+15550199 (bridges:whatsapp:15550199)`), or the id alone. `from` is checked on the id, so two accounts of one name are told apart; it is not search's `from` (who sent a message) nor forward's `from_chat`. `recipients` is who receives it (a name with a handle or number, or a group's size and first members), which tells two people of one name apart.
 - When writing by person id, copy `id`, `name` and any `name_lookup` unchanged from `messages::people::search`. A generated name such as “a Signal contact” without its lookup fails with `invalid_input` before approval is spent. Search again and use the result instead of a chat title or recipient label. Starting a chat by phone, email or username alone needs no lookup.
 - After approval the hub checks the chat and directory. A mismatch or missing `recipients` outside the person's own chat fails with `NotWhatWasShown`. That approval is spent. Refresh the chat or contact and ask the person again.
-- Every write another person sees (a message, an edit, a reaction, a read receipt, typing, leaving, a group's name, a block, a profile, a story), `send` to the person's own chat included, runs only after the person allows exactly that call in approval-gate, once. Otherwise it fails with `NeedsPersonApproval` and nothing is sent: treat every `reason` alike, tell the person, and never retry the same call. An allow rule, a grant or mode `full` is not the person's allow. The approval card shows strings up to 256 characters, so a longer message is refused (`not_shown_in_full`): keep messages short, or offer to draft it for the person. Only `chats::arrange` (archive, mute, pin a chat, low priority) and `chats::mark-unread` change nothing others see and need no approval.
+- Every write another person sees (a message, an edit, an unsend, a reaction, a read receipt), `send` to the person's own chat included, runs only after the person allows exactly that call in approval-gate, once. Otherwise it fails with `NeedsPersonApproval` and nothing is sent: treat every `reason` alike, tell the person, and never retry the same call. An allow rule, a grant or mode `full` is not the person's allow. The approval card shows strings up to 256 characters, so a longer message is refused (`not_shown_in_full`): keep messages short, or offer to draft it for the person. Only `chats::arrange` (archive, mute, pin a chat, low priority) and `chats::mark-unread` change nothing others see and need no approval.
 - To tell the person something (a reminder, a result, a heads-up), call `messages::notes::send` with `text` only: it goes to their own chat, needs no approval since it reaches nobody else, and fails with `NoOwnChat` (nothing sent) when no chat named as theirs holds only them now; say so, do not fall back to `messages::send`. `notify::send` does the same with a title, a link and actions.
 - A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again. `messages::notes::send` leaves such a field out and sends the note.
 - Writes to people keep a person's pace whoever calls: past it they fail with `TooFast`, naming the account, and its `retry_after_seconds`; each account keeps its own pace. Wait or ask the person; do not loop.
 - A write is attempted once. `OutcomeUnknown`, or a call that got no answer (`TIMEOUT`), means it may have gone through, or still go through: wait a minute and look in the chat with `messages::list`, or ask the person to look when agents may not read that network, and never make the call again before that. Another try needs a new approval.
+- Sixteen writes no backend carries yet refuse every call before anybody is asked (`NeedsAnotherRoute`; marked "not yet" below): tell the person to do it in the network's own app.
+- `delete` is for everyone; `for_everyone: false` is refused. A write whose approval line has no room for whom it reaches (a long file name) is refused too: say less in one call.
 - `NotSupported` means the network or backend cannot do it; its `route` says whether another route exists and its `reason` names it (`needs another route: the network's own app …`). Tell the person; do not retry.
 - A call across every account lists backends that could not answer under `unanswered`, with a `cursor` to ask that one again; `has_more` speaks only for those that answered.
 - Files go through iii's storage worker, never inline: `attachments::get` puts one there and answers `file: { bucket, key, etag }` with its type and size; for a file another worker put there, `files::get` gives the same. A write sends one by that `file`, etag included, with `mime_type` and `size_bytes` as given and a `file_name`, only from a bucket whoever runs the engine named (`MESSAGES_FILE_BUCKETS`). The hub refuses with `NotWhatWasShown` when storage now holds another object, type or size: get the file's details again and ask the person again. You cannot write to storage yourself: send a file some worker put there (`attachments::get`, `media::download`). Received files are deleted after the `attachmentHours` setting (24 by default).
@@ -42,9 +44,9 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::accounts::list` — every account and whether it works; a `needs_person` one needs its owner: tell them its `note`; if that names no step, they sign in again
 - `messages::chats::list` — chats newest first; `account`, `inbox`, `unread_only`, `kind`, `query`, `cursor` to page
 - `messages::chats::get` — one chat with participants and read state, and `shown`: the `to`, `network`, `from` and `recipients` every write in it passes
-- `messages::chats::start` — open a direct chat by `person` id, phone, email or username, optionally with `text`; names `network`
-- `messages::chats::create` — a group on one `account` with `people` and a `title`; names `network`
-- `messages::chats::update` — a group's `title` and `description`, `disappearing_seconds`: what the others see
+- `messages::chats::start` — open a direct chat; not yet: always `NeedsAnotherRoute`
+- `messages::chats::create` — make a group; not yet: always `NeedsAnotherRoute`
+- `messages::chats::update` — a group's name, description, disappearing messages; not yet: always `NeedsAnotherRoute`
 - `messages::chats::arrange` — archive, mute, pin a chat, low priority; only the owner sees it, no approval
 - `messages::chats::mark-read` — mark read, up to `message` if given
 - `messages::chats::mark-unread` — mark unread
@@ -61,21 +63,21 @@ Start with `messages::accounts::list` or `messages::chats::list`: the ids they g
 - `messages::chats::own` — the chats named as the person's own and whether each holds only them now; a write to one still needs approval
 - `messages::notes::send` — tell the person something: `text` to their own chat, no approval; `NoOwnChat` when there is none
 - `messages::chats::own-candidates` — chats that look like the person's own, for whoever runs the engine to name; looking like it decides nothing
-- `messages::chats::members` — `add` or `remove` people in a group; may answer `NotSupported`
-- `messages::chats::admins` — make members admins (`add`) or plain members (`remove`); may answer `NotSupported`
-- `messages::chats::leave` — leave a group; may answer `NotSupported`
-- `messages::people::block` — block or unblock a `person`; may answer `NotSupported`
-- `messages::typing` — show or stop showing typing; may answer `NotSupported`
-- `messages::pin` — pin or unpin a message; may answer `NotSupported`
-- `messages::polls::create` — a poll with a `question` and `choices`; may answer `NotSupported`
-- `messages::profile::update` — the person's own `name`, `about` or `photo` (a file in storage); may answer `NotSupported`
-- `messages::calls::start` — a call; may answer `NotSupported` naming the network's own app
-- `messages::locations::share` — a place by `latitude` and `longitude`, with a `name`; may answer `NotSupported`
-- `messages::forward` — forward `message` of `from_chat` to `chat` (whose `shown` it names); may answer `NotSupported`
-- `messages::report` — report a `message`, or the chat itself, to the network's moderators; may answer `NotSupported`
+- `messages::chats::members` — add or remove people in a group; not yet: always `NeedsAnotherRoute`
+- `messages::chats::admins` — make members admins; not yet: always `NeedsAnotherRoute`
+- `messages::chats::leave` — leave a group; not yet: always `NeedsAnotherRoute`
+- `messages::people::block` — block someone; not yet: always `NeedsAnotherRoute`
+- `messages::typing` — show typing; not yet: always `NeedsAnotherRoute`
+- `messages::pin` — pin a message; not yet: always `NeedsAnotherRoute`
+- `messages::polls::create` — a poll; not yet: always `NeedsAnotherRoute`
+- `messages::profile::update` — the person's own name, about or photo; not yet: always `NeedsAnotherRoute`
+- `messages::calls::start` — a call; not yet: always `NeedsAnotherRoute`
+- `messages::locations::share` — share a place; not yet: always `NeedsAnotherRoute`
+- `messages::forward` — forward a message; not yet: always `NeedsAnotherRoute`
+- `messages::report` — report to the network's moderators; not yet: always `NeedsAnotherRoute`
 - `messages::accounts::link` — always `NotSupported`: the person links an account in the backend's own app
 - `messages::backups::create` — always `NotSupported`: the network's own app backs up chats
-- `messages::stories::post` — a story or status from a file in storage; answers `NotSupported` where a backend cannot post one
+- `messages::stories::post` — a story or status; not yet: always `NeedsAnotherRoute`
 - `messages::on-message` — the event of a message arriving, edited or deleted, ids only and at least once; observe it, see below
 
 ## Observing events

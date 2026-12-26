@@ -39,7 +39,7 @@ test("a forward distinguishes both chats without printing either UUID", async ()
   );
   assert.equal(
     summary,
-    "Forward message m1 of chat bridges:#69b26a8a71ab to chat bridges:#f8a61aad9b0f (Club, Signal, from bridges:acc)"
+    "This will be refused: no backend of messages does this yet; the person does it in the network's own app. Forward message m1 of chat bridges:#69b26a8a71ab to chat bridges:#f8a61aad9b0f (Club, Signal, from bridges:acc)"
   );
 });
 

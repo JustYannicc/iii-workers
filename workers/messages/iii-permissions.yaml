@@ -3,10 +3,9 @@
 # Reads are open, but for the networks the setting agentsMayRead switches off, which the hub itself
 # refuses. Anything that acts in the person's name on a chat network needs approval.
 #
-# A write another person sees (a message, an edit, a reaction, a read receipt, typing, a group's
-# name, a block, a profile, a story…) runs only on the person's approval of exactly that call,
-# spent once (package person-approval), messages::send to a chat named as the person's own
-# included. Its guard facts say write. In approval-gate's asking modes (manual, auto) it is held
+# A write another person sees (a message, an edit, an unsend, a reaction, a read receipt) runs only
+# on the person's approval of exactly that call, spent once (package person-approval),
+# messages::send to a chat named as the person's own included. Its guard facts say write. In approval-gate's asking modes (manual, auto) it is held
 # for the person, and their allow leaves the receipt it runs on, once. Under an allow rule or a
 # grant, or in mode full, nothing is held and no receipt is left, so it is refused with
 # NeedsPersonApproval and nothing is sent; from a worker the gate never holds, it is refused in
@@ -64,10 +63,11 @@ rules:
   - messages::chats::admins::describe
   - messages::report::describe
   - messages::forward::describe
-  # Not listed, so each needs approval: every write (send, edit, delete, react, typing, pin,
-  # forward, report, chats::start, chats::create, chats::update, chats::mark-read,
-  # chats::members, chats::admins, chats::leave, people::block, polls::create, profile::update,
-  # calls::start, locations::share, stories::post). Nor are chats::arrange and chats::mark-unread,
+  # Not listed, so each needs approval: send, edit, delete, react and chats::mark-read. Nor are the
+  # writes no backend carries yet, which refuse every call: typing, pin, forward, report,
+  # chats::start, chats::create, chats::update, chats::members, chats::admins, chats::leave,
+  # people::block, polls::create, profile::update, calls::start, locations::share, stories::post.
+  # Nor are chats::arrange and chats::mark-unread,
   # which change only what the owner sees and run without a receipt: the gate holds an agent's
   # call in its asking modes, and an allow rule lets it through. Nor is
   # messages::attachments::sweep, the hourly sweep's function, nor messages::history::backfill, the

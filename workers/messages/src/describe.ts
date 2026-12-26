@@ -4,9 +4,17 @@
 // who receives it, every word it would send, quoted, and every file by name, type and size. Built
 // from the call's arguments alone: nothing is looked up, and nothing changes.
 import { implementDescription } from "person-approval";
+import { REFUSED } from "person-approval/line";
 
-import { named, namesOf, seenBy, senderLabel } from "./approval-labels.ts";
 import {
+  fromParts,
+  named,
+  namesOf,
+  seenBy,
+  senderLabel,
+} from "./approval-labels.ts";
+import {
+  askedLines,
   describeAdmins,
   describeBlock,
   describeCall,
@@ -37,23 +45,18 @@ import type {
   chatsMembers,
   chatsStart,
   chatsUpdate,
-  edit,
   forward,
   locationsShare,
-  markRead,
   peopleBlock,
   pin,
   pollsCreate,
   profileUpdate,
-  react,
-  remove,
   report,
-  send,
   storiesPost,
   typing,
 } from "./contracts.ts";
 import { displayName, reference } from "./display.ts";
-import { fromParts } from "./shown.ts";
+import { NOT_CARRIED } from "./model.ts";
 
 type In<S extends { readonly input: { readonly Type: unknown } }> =
   S["input"]["Type"];
@@ -81,6 +84,15 @@ const chatOf = (input: {
       : `, seen by ${seenBy(input.network, input.recipients)}`;
   return `chat ${reference(input.chat)} (${title}, ${input.network}, from ${senderLabel(input.from)}${seen})`;
 };
+/**
+ * The line of a write no backend carries yet: that it is refused, before what it would have done, so
+ * no cut hides it from a person whose gate asks them all the same.
+ */
+const refusedFirst =
+  <I>(lineOf: (input: I) => string) =>
+  (input: I) =>
+    `${REFUSED}${NOT_CARRIED}. ${lineOf(input)}`;
+
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 
 const asAccountOf = (input: {
@@ -111,171 +123,170 @@ const fileOf = (file: {
 }) =>
   `the file ${quoted(file.file_name)} (${file.mime_type}, ${sizeOf(file.size_bytes)})`;
 
-const sendWhat = (input: In<typeof send>) => {
-  if (input.attachment === undefined) {
-    return `Send ${input.text === undefined ? "nothing" : quoted(input.text)}`;
-  }
-  return `Send ${fileOf(input.attachment)}, ${input.text === undefined ? "with no caption" : `captioned ${quoted(input.text)}`}`;
-};
-
 export const describeSendLive = implementDescription(
   describeSend,
-  (input: In<typeof send>) =>
-    [
-      sendWhat(input),
-      ...(input.reply_to === undefined
-        ? []
-        : [`replying to message ${reference(input.reply_to)}`]),
-      inChatOf(input),
-    ].join(", ")
+  askedLines.send
 );
 
 export const describeEditLive = implementDescription(
   describeEdit,
-  (input: In<typeof edit>) =>
-    `Change message ${reference(input.message)} ${inChatOf(input)} to say ${quoted(input.text)}`
+  askedLines.edit
 );
 
 export const describeRemoveLive = implementDescription(
   describeRemove,
-  (input: In<typeof remove>) =>
-    `Delete message ${reference(input.message)} ${inChatOf(input)}, ${input.for_everyone === false ? "only the person's own copy" : "for everyone"}`
+  askedLines.remove
 );
 
 export const describeReactLive = implementDescription(
   describeReact,
-  (input: In<typeof react>) =>
-    `${input.remove === true ? "Take away the reaction" : "React with"} ${quoted(input.reaction)} ${input.remove === true ? "from" : "to"} message ${reference(input.message)} ${inChatOf(input)}`
+  askedLines.react
 );
 
+export const membersLine = (input: In<typeof chatsMembers>) =>
+  `Add ${namesOf(input.network, input.add)}, remove ${namesOf(input.network, input.remove)} ${inChatOf(input)}`;
 export const describeMembersLive = implementDescription(
   describeMembers,
-  (input: In<typeof chatsMembers>) =>
-    `Add ${namesOf(input.network, input.add)}, remove ${namesOf(input.network, input.remove)} ${inChatOf(input)}`
+  refusedFirst(membersLine)
 );
 
+export const leaveLine = (input: In<typeof chatsLeave>) =>
+  `Leave the group ${inChatOf(input)}`;
 export const describeLeaveLive = implementDescription(
   describeLeave,
-  (input: In<typeof chatsLeave>) => `Leave the group ${inChatOf(input)}`
+  refusedFirst(leaveLine)
 );
 
+export const pinLine = (input: In<typeof pin>) =>
+  `${input.pinned ? "Pin" : "Unpin"} message ${reference(input.message)} ${inChatOf(input)}`;
 export const describePinLive = implementDescription(
   describePin,
-  (input: In<typeof pin>) =>
-    `${input.pinned ? "Pin" : "Unpin"} message ${reference(input.message)} ${inChatOf(input)}`
+  refusedFirst(pinLine)
 );
 
+export const pollLine = (input: In<typeof pollsCreate>) =>
+  `Start a poll ${inChatOf(input)}: ${quoted(input.question)}, choices ${input.choices.map(quoted).join(", ")}`;
 export const describePollLive = implementDescription(
   describePoll,
-  (input: In<typeof pollsCreate>) =>
-    `Start a poll ${inChatOf(input)}: ${quoted(input.question)}, choices ${input.choices.map(quoted).join(", ")}`
+  refusedFirst(pollLine)
 );
 
+export const callLine = (input: In<typeof callsStart>) =>
+  `Start a ${input.video === true ? "video" : "voice"} call ${inChatOf(input)}`;
 export const describeCallLive = implementDescription(
   describeCall,
-  (input: In<typeof callsStart>) =>
-    `Start a ${input.video === true ? "video" : "voice"} call ${inChatOf(input)}`
+  refusedFirst(callLine)
 );
 
+export const startLine = (input: In<typeof chatsStart>) =>
+  [
+    `Open a direct chat with ${named(input.network, input.person)} ${asAccountOf(input)}`,
+    ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
+  ].join(", ");
 export const describeStartLive = implementDescription(
   describeStart,
-  (input: In<typeof chatsStart>) =>
-    [
-      `Open a direct chat with ${named(input.network, input.person)} ${asAccountOf(input)}`,
-      ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
-    ].join(", ")
+  refusedFirst(startLine)
 );
 
+export const createLine = (input: In<typeof chatsCreate>) =>
+  [
+    `Create the group ${quoted(input.title)} with ${namesOf(input.network, input.people, "")} ${asAccountOf(input)}`,
+    ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
+  ].join(", ");
 export const describeCreateLive = implementDescription(
   describeCreate,
-  (input: In<typeof chatsCreate>) =>
-    [
-      `Create the group ${quoted(input.title)} with ${namesOf(input.network, input.people, "")} ${asAccountOf(input)}`,
-      ...(input.text === undefined ? [] : [`sending ${quoted(input.text)}`]),
-    ].join(", ")
+  refusedFirst(createLine)
 );
 
+export const blockLine = (input: In<typeof peopleBlock>) =>
+  `${input.blocked ? "Block" : "Unblock"} ${named(input.network, input.person)} ${asAccountOf(input)}`;
 export const describeBlockLive = implementDescription(
   describeBlock,
-  (input: In<typeof peopleBlock>) =>
-    `${input.blocked ? "Block" : "Unblock"} ${named(input.network, input.person)} ${asAccountOf(input)}`
+  refusedFirst(blockLine)
 );
 
+export const profileLine = (input: In<typeof profileUpdate>) =>
+  `Change the profile ${asAccountOf(input)}: ${[
+    ...(input.name === undefined ? [] : [`name ${quoted(input.name)}`]),
+    ...(input.about === undefined ? [] : [`about ${quoted(input.about)}`]),
+    ...(input.photo === undefined
+      ? []
+      : [`a new photo, ${fileOf(input.photo)}`]),
+  ].join(", ")}`;
 export const describeProfileLive = implementDescription(
   describeProfile,
-  (input: In<typeof profileUpdate>) =>
-    `Change the profile ${asAccountOf(input)}: ${[
-      ...(input.name === undefined ? [] : [`name ${quoted(input.name)}`]),
-      ...(input.about === undefined ? [] : [`about ${quoted(input.about)}`]),
-      ...(input.photo === undefined
-        ? []
-        : [`a new photo, ${fileOf(input.photo)}`]),
-    ].join(", ")}`
+  refusedFirst(profileLine)
 );
 
+export const storyLine = (input: In<typeof storiesPost>) =>
+  [
+    `Post a story ${asAccountOf(input)}: ${fileOf(input.attachment)}`,
+    ...(input.text === undefined ? [] : [`saying ${quoted(input.text)}`]),
+  ].join(", ");
 export const describeStoryLive = implementDescription(
   describeStory,
-  (input: In<typeof storiesPost>) =>
-    [
-      `Post a story ${asAccountOf(input)}: ${fileOf(input.attachment)}`,
-      ...(input.text === undefined ? [] : [`saying ${quoted(input.text)}`]),
-    ].join(", ")
+  refusedFirst(storyLine)
 );
 
+export const updateLine = (input: In<typeof chatsUpdate>) => {
+  const changes = [
+    ...(input.title === undefined ? [] : [`name ${quoted(input.title)}`]),
+    ...(input.description === undefined
+      ? []
+      : [`description ${quoted(input.description)}`]),
+    ...(input.disappearing_seconds === undefined
+      ? []
+      : [
+          input.disappearing_seconds === null
+            ? "messages no longer disappear"
+            : `messages disappear after ${input.disappearing_seconds} seconds`,
+        ]),
+  ];
+  return `Change the ${chatOf(input)}: ${changes.join(", ")}`;
+};
 export const describeUpdateLive = implementDescription(
   describeUpdate,
-  (input: In<typeof chatsUpdate>) => {
-    const changes = [
-      ...(input.title === undefined ? [] : [`name ${quoted(input.title)}`]),
-      ...(input.description === undefined
-        ? []
-        : [`description ${quoted(input.description)}`]),
-      ...(input.disappearing_seconds === undefined
-        ? []
-        : [
-            input.disappearing_seconds === null
-              ? "messages no longer disappear"
-              : `messages disappear after ${input.disappearing_seconds} seconds`,
-          ]),
-    ];
-    return `Change the ${chatOf(input)}: ${changes.join(", ")}`;
-  }
+  refusedFirst(updateLine)
 );
 
 export const describeMarkReadLive = implementDescription(
   describeMarkRead,
-  (input: In<typeof markRead>) =>
-    `Mark read ${inChatOf(input)}${input.message === undefined ? "" : `, up to message ${reference(input.message)}`}; the others may see it was read`
+  askedLines.markRead
 );
 
+export const typingLine = (input: In<typeof typing>) =>
+  `${input.typing ? "Show" : "Stop showing"} the others ${inChatOf(input)} that the person is typing`;
 export const describeTypingLive = implementDescription(
   describeTyping,
-  (input: In<typeof typing>) =>
-    `${input.typing ? "Show" : "Stop showing"} the others ${inChatOf(input)} that the person is typing`
+  refusedFirst(typingLine)
 );
 
+export const locationLine = (input: In<typeof locationsShare>) =>
+  `Share the location ${input.latitude}, ${input.longitude}${input.name === undefined ? "" : ` (${quoted(input.name)})`} ${inChatOf(input)}`;
 export const describeLocationLive = implementDescription(
   describeLocation,
-  (input: In<typeof locationsShare>) =>
-    `Share the location ${input.latitude}, ${input.longitude}${input.name === undefined ? "" : ` (${quoted(input.name)})`} ${inChatOf(input)}`
+  refusedFirst(locationLine)
 );
 
+export const adminsLine = (input: In<typeof chatsAdmins>) =>
+  `Make ${namesOf(input.network, input.add)} admins, and ${namesOf(input.network, input.remove)} plain members again, ${inChatOf(input)}`;
 export const describeAdminsLive = implementDescription(
   describeAdmins,
-  (input: In<typeof chatsAdmins>) =>
-    `Make ${namesOf(input.network, input.add)} admins, and ${namesOf(input.network, input.remove)} plain members again, ${inChatOf(input)}`
+  refusedFirst(adminsLine)
 );
 
+export const reportLine = (input: In<typeof report>) =>
+  `Report ${input.message === undefined ? "the chat itself" : `message ${reference(input.message)}`} to ${input.network}'s moderators, ${inChatOf(input)}`;
 export const describeReportLive = implementDescription(
   describeReport,
-  (input: In<typeof report>) =>
-    `Report ${input.message === undefined ? "the chat itself" : `message ${reference(input.message)}`} to ${input.network}'s moderators, ${inChatOf(input)}`
+  refusedFirst(reportLine)
 );
 
+export const forwardLine = (input: In<typeof forward>) =>
+  `Forward message ${reference(input.message)} of chat ${reference(input.from_chat)} to ${chatOf(input)}`;
 export const describeForwardLive = implementDescription(
   describeForward,
-  (input: In<typeof forward>) =>
-    `Forward message ${reference(input.message)} of chat ${reference(input.from_chat)} to ${chatOf(input)}`
+  refusedFirst(forwardLine)
 );
 
 export const descriptions = [

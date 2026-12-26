@@ -152,7 +152,7 @@ test("Signal approvals distinguish two unnamed senders without UUIDs and stay bo
   );
   assert.ok(!first.summary.includes(id), first.summary);
   assert.ok(!profile.summary.includes(id), profile.summary);
-  assert.match(first.summary, /from Signal account/u);
+  assert.match(first.summary, /\. As "Signal account \(/u);
   await messages.runPromise(hub.approvedSend(first.input));
   w.hs.setPortal(GROUP, "signal", other);
   const second = await approval();
@@ -271,9 +271,12 @@ test("a send approval hides the contact UUID and keeps the chat title and exact 
   const { summary } = await messages.runPromise(
     call(describeSend, { arguments: input })
   );
-  assert.match(summary, /Book club, Signal, from Signal account/u);
+  assert.match(
+    summary,
+    /in "Book club" on Signal, .*\. As "Signal account \(/u
+  );
   assert.ok(!summary.toLowerCase().includes(other), summary);
-  assert.match(summary, /seen by a Signal contact/u);
+  assert.match(summary, /seen by "a Signal contact/u);
   assert.equal(shown.from, `Signal account (bridges:signal:${id})`);
   await messages.runPromise(hub.approvedSend(input));
   assert.ok(hub.events.some((event) => event.action === "messages::send"));

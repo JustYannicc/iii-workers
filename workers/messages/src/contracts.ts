@@ -8,9 +8,18 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { takesOnly } from "person-approval/line";
+import { asked, takesOnly } from "person-approval/line";
 
 import { contactNames } from "./contact-names.ts";
+import {
+  editLine,
+  markReadLine,
+  reactLine,
+  removeLine,
+  removeWrong,
+  sendLine,
+  sendWrong,
+} from "./lines.ts";
 import {
   Account,
   BackendName,
@@ -19,8 +28,10 @@ import {
   Chat,
   Message,
   MessageEvent,
+  NeedsAnotherRoute,
   NoOwnChat,
   NoSuchBackend,
+  NOT_CARRIED,
   NotRaised,
   NotSupported,
   NotWhatWasShown,
@@ -36,6 +47,7 @@ import * as op from "./operations.ts";
 export {
   BackendUnavailable,
   BadId,
+  NeedsAnotherRoute,
   NoOwnChat,
   NoSuchBackend,
   NotRaised,
@@ -100,8 +112,9 @@ export const Shown = {
     "The chat's title as chats::list shows it. Checked before anything is sent."
   ),
 };
-const shown = <F extends op.WireFields>(fields: F) =>
-  takesOnly(Schema.Struct({ ...fields, ...Shown }));
+const inChat = <F extends op.WireFields>(fields: F) =>
+  Schema.Struct({ ...fields, ...Shown });
+const shown = <F extends op.WireFields>(fields: F) => takesOnly(inChat(fields));
 const onNetwork = <F extends op.WireFields>(fields: F) =>
   takesOnly(Schema.Struct({ ...fields, from: From, network: Shown.network }));
 
@@ -134,6 +147,16 @@ const sends = (id: string) => ({
   error: WriteFailure,
   id,
   onBehalf: "sends" as const,
+});
+
+/**
+ * A write others can see that no backend carries yet: it refuses before anybody is asked, so nobody
+ * says yes to what then fails. Once one does, this goes back to `sends` (writes-ahead.ts).
+ */
+const notCarried = (id: string) => ({
+  ...sends(id),
+  error: Schema.Union([WriteFailure, NeedsAnotherRoute]),
+  refuses: NOT_CARRIED,
 });
 const read = { readOnly: true };
 
@@ -330,7 +353,7 @@ const memberChanges = (fields: typeof op.MembersInput.fields) => ({
 });
 
 export const chatsStart = defineFunction({
-  ...sends("messages::chats::start"),
+  ...notCarried("messages::chats::start"),
   description:
     "Opens a direct chat with someone on one account, by id, phone, email or username, and sends a first message if given. Finds the existing chat when there is one.",
   input: onNetwork({
@@ -344,7 +367,7 @@ export const chatsStart = defineFunction({
 });
 
 export const chatsUpdate = defineFunction({
-  ...sends("messages::chats::update"),
+  ...notCarried("messages::chats::update"),
   description:
     "Renames a group, sets its description, or makes messages disappear: what the others in the chat see. Archiving, muting and pinning a chat are messages::chats::arrange.",
   input: shown(op.ChatsUpdateInput.fields),
@@ -361,11 +384,12 @@ export const chatsArrange = defineFunction({
   output: op.Done,
 });
 
+const markReadAsk = asked(inChat(op.MarkReadInput.fields), markReadLine);
 export const markRead = defineFunction({
   ...sends("messages::chats::mark-read"),
   description:
     "Marks a chat read, up to a message if given; the network may tell the others it was read.",
-  input: shown(op.MarkReadInput.fields),
+  input: markReadAsk.input,
   output: op.Done,
 });
 
@@ -421,40 +445,48 @@ const fileToSend = (description: string) =>
     description: `${description} A file in iii's storage worker, in a bucket MESSAGES_FILE_BUCKETS names in the hub's environment: file, mime_type and size_bytes as messages::attachments::get or messages::files::get gave them.`,
   });
 
-export const send = defineFunction({
-  ...sends("messages::send"),
-  description:
-    "Sends a message as the person: text, a file from storage with a caption, or a reply to a message. It is sent once; when the answer is lost, check with messages::get before sending again.",
-  input: shown({
+const sendAsk = asked(
+  inChat({
     ...op.SendInput.fields,
     attachment: optional(
       fileToSend("One file to send, with text as its caption.")
     ),
   }),
+  sendLine,
+  sendWrong
+);
+export const send = defineFunction({
+  ...sends("messages::send"),
+  description:
+    "Sends a message as the person: text, a file from storage with a caption, or a reply to a message. It is sent once; when the answer is lost, check with messages::get before sending again.",
+  input: sendAsk.input,
   output: op.SendOutput,
 });
 
+const editAsk = asked(inChat(op.EditInput.fields), editLine);
 export const edit = defineFunction({
   ...sends("messages::edit"),
   description:
     "Changes the text of a message the person sent, where the network allows it. The new text replaces the old as plain text, so formatting is not kept; a message that is not plain text (a picture, a voice note, a location) may be refused, to be edited in the network's own app.",
-  input: shown(op.EditInput.fields),
+  input: editAsk.input,
   output: op.Done,
 });
 
+const removeAsk = asked(inChat(op.DeleteInput.fields), removeLine, removeWrong);
 export const remove = defineFunction({
   ...sends("messages::delete"),
   description:
-    "Deletes a message the person sent, for everyone where the network allows it, else only their copy.",
-  input: shown(op.DeleteInput.fields),
+    "Deletes a message the person sent, for everyone. Deleting only their own copy (for_everyone false) is refused: the network's own app does that.",
+  input: removeAsk.input,
   output: op.Done,
 });
 
+const reactAsk = asked(inChat(op.ReactInput.fields), reactLine);
 export const react = defineFunction({
   ...sends("messages::react"),
   description:
     "Reacts to a message with an emoji, or takes the person's reaction away.",
-  input: shown(op.ReactInput.fields),
+  input: reactAsk.input,
   output: op.Done,
 });
 
@@ -505,7 +537,7 @@ export const peopleSearch = defineFunction({
 });
 
 export const chatsCreate = defineFunction({
-  ...sends("messages::chats::create"),
+  ...notCarried("messages::chats::create"),
   description:
     "Creates a group on one account with the people named, and sends a first message if given.",
   input: onNetwork({
@@ -518,7 +550,7 @@ export const chatsCreate = defineFunction({
 });
 
 export const chatsMembers = defineFunction({
-  ...sends("messages::chats::members"),
+  ...notCarried("messages::chats::members"),
   description: "Adds people to a group or removes them.",
   input: shown({
     ...op.MembersInput.fields,
@@ -528,14 +560,14 @@ export const chatsMembers = defineFunction({
 });
 
 export const chatsLeave = defineFunction({
-  ...sends("messages::chats::leave"),
+  ...notCarried("messages::chats::leave"),
   description: "Leaves a group.",
   input: shown(op.ChatInput.fields),
   output: op.Done,
 });
 
 export const peopleBlock = defineFunction({
-  ...sends("messages::people::block"),
+  ...notCarried("messages::people::block"),
   description: "Blocks or unblocks someone on one account.",
   input: onNetwork({ ...op.BlockInput.fields, person: namedContact }).check(
     contactNames
@@ -544,7 +576,7 @@ export const peopleBlock = defineFunction({
 });
 
 export const typing = defineFunction({
-  ...sends("messages::typing"),
+  ...notCarried("messages::typing"),
   description:
     "Shows the others in a chat that the person is typing, or stops.",
   input: shown(op.TypingInput.fields),
@@ -552,21 +584,21 @@ export const typing = defineFunction({
 });
 
 export const pin = defineFunction({
-  ...sends("messages::pin"),
+  ...notCarried("messages::pin"),
   description: "Pins a message in a chat, or unpins it.",
   input: shown(op.PinInput.fields),
   output: op.Done,
 });
 
 export const pollsCreate = defineFunction({
-  ...sends("messages::polls::create"),
+  ...notCarried("messages::polls::create"),
   description: "Starts a poll in a chat.",
   input: shown(op.PollInput.fields),
   output: op.Done,
 });
 
 export const profileUpdate = defineFunction({
-  ...sends("messages::profile::update"),
+  ...notCarried("messages::profile::update"),
   description:
     "Changes the person's own name, about line or photo on one account.",
   input: onNetwork({
@@ -577,14 +609,14 @@ export const profileUpdate = defineFunction({
 });
 
 export const callsStart = defineFunction({
-  ...sends("messages::calls::start"),
+  ...notCarried("messages::calls::start"),
   description: "Starts a voice or video call in a chat.",
   input: shown(op.CallInput.fields),
   output: op.Done,
 });
 
 export const storiesPost = defineFunction({
-  ...sends("messages::stories::post"),
+  ...notCarried("messages::stories::post"),
   description: "Posts a story or status on one account.",
   input: onNetwork({
     ...op.StoryInput.fields,
@@ -594,14 +626,14 @@ export const storiesPost = defineFunction({
 });
 
 export const locationsShare = defineFunction({
-  ...sends("messages::locations::share"),
+  ...notCarried("messages::locations::share"),
   description: "Shares a place in a chat, by its coordinates.",
   input: shown(op.LocationInput.fields),
   output: op.Done,
 });
 
 export const chatsAdmins = defineFunction({
-  ...sends("messages::chats::admins"),
+  ...notCarried("messages::chats::admins"),
   description: "Makes members of a group its admins, or plain members again.",
   input: shown({
     ...op.AdminsInput.fields,
@@ -611,7 +643,7 @@ export const chatsAdmins = defineFunction({
 });
 
 export const report = defineFunction({
-  ...sends("messages::report"),
+  ...notCarried("messages::report"),
   description:
     "Reports a message, or a chat and in a direct chat its other person, to the network's moderators.",
   input: shown(op.ReportInput.fields),
@@ -619,7 +651,7 @@ export const report = defineFunction({
 });
 
 export const forward = defineFunction({
-  ...sends("messages::forward"),
+  ...notCarried("messages::forward"),
   description:
     "Forwards a message to another chat of the same account, marked as forwarded where the network marks it. The shown fields are the chat it goes to.",
   input: shown(op.ForwardInput.fields),
@@ -704,10 +736,22 @@ export const deliver = defineFunction({
 
 // What approval-gate calls to describe a held write in one line, for the person deciding it
 // (describe.ts serves them). Each changes nothing.
-export const describeSend = describeContract(send);
-export const describeEdit = describeContract(edit);
-export const describeRemove = describeContract(remove);
-export const describeReact = describeContract(react);
+export const describeSend = describeContract({
+  ...send,
+  input: sendAsk.described,
+});
+export const describeEdit = describeContract({
+  ...edit,
+  input: editAsk.described,
+});
+export const describeRemove = describeContract({
+  ...remove,
+  input: removeAsk.described,
+});
+export const describeReact = describeContract({
+  ...react,
+  input: reactAsk.described,
+});
 export const describeMembers = describeContract(chatsMembers);
 export const describeLeave = describeContract(chatsLeave);
 export const describePin = describeContract(pin);
@@ -719,9 +763,21 @@ export const describeBlock = describeContract(peopleBlock);
 export const describeProfile = describeContract(profileUpdate);
 export const describeStory = describeContract(storiesPost);
 export const describeUpdate = describeContract(chatsUpdate);
-export const describeMarkRead = describeContract(markRead);
+export const describeMarkRead = describeContract({
+  ...markRead,
+  input: markReadAsk.described,
+});
 export const describeTyping = describeContract(typing);
 export const describeLocation = describeContract(locationsShare);
 export const describeAdmins = describeContract(chatsAdmins);
 export const describeReport = describeContract(report);
 export const describeForward = describeContract(forward);
+
+/** The line of each write the backends carry, which its input holds a call to (lines.ts). */
+export const askedLines = {
+  edit: editAsk.line,
+  markRead: markReadAsk.line,
+  react: reactAsk.line,
+  remove: removeAsk.line,
+  send: sendAsk.line,
+};
