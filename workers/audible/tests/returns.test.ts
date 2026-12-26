@@ -59,6 +59,8 @@ interface Audible {
   removes: boolean;
   /** Whether the book is in the library, as Audible's API answers. */
   owned: boolean;
+  /** Whether Audible's API answers at all about the library. */
+  libraryAnswers: boolean;
   readonly returned: string[];
   /** The website each confirmed return and each credits read went to. */
   readonly returnedOn: string[];
@@ -72,6 +74,7 @@ const audible = (): Audible => ({
   amount: "1",
   balance: "3 credits",
   currency: "Credit",
+  libraryAnswers: true,
   owned: true,
   paid: "1 Credit",
   removes: true,
@@ -169,6 +172,16 @@ const connectFor = (page: Audible) =>
     implement(request, (input) =>
       Effect.sync(() => {
         page.libraryChecks.push(input.account);
+        if (!page.libraryAnswers) {
+          return {
+            account: input.account ?? page.app,
+            body: {},
+            content_type: "application/json",
+            headers: {},
+            labels: [],
+            status: 503,
+          };
+        }
         return {
           account: input.account ?? page.app,
           body: page.owned ? { item: product(ASIN) } : {},
@@ -417,6 +430,20 @@ test("an unreadable confirmation with the book still in the library stays MaybeD
   const { h, input, page } = await previewed();
   page.confirmation = null;
   page.removes = false;
+  gate.allow(returnBook, input, "s_1");
+  const result = await h.run(call(returnBook, input, fromSession), asAgent);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof MaybeDone,
+    JSON.stringify(result)
+  );
+  assert.equal(page.returned.length, 1, "the confirm click went once");
+  await h.close();
+});
+
+test("an unreadable confirmation with a library that cannot be read stays MaybeDone", async () => {
+  const { h, input, page } = await previewed();
+  page.confirmation = null;
+  page.libraryAnswers = false;
   gate.allow(returnBook, input, "s_1");
   const result = await h.run(call(returnBook, input, fromSession), asAgent);
   assert.ok(

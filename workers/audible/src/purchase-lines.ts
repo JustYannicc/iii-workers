@@ -34,6 +34,7 @@ const costOf = (pay: Pay) =>
     ? count(pay.credits, "credit")
     : line`${amountOf(pay.price)} on the card on the account`;
 
+/** Its ASIN stands beside the title: two volumes can share all of a title the line has room for. */
 export const buyLine = (input: {
   readonly account?: string | undefined;
   readonly asin: string;
@@ -42,11 +43,11 @@ export const buyLine = (input: {
   readonly title: string;
 }) =>
   approvalLine(
-    line`Buy ${cut(input.title)} on Audible (${own(input.marketplace ?? "us")}) for ${costOf(input.pay)}`,
-    { account: input.account, id: input.asin }
+    line`Buy ${cut(input.title)} (${exact(input.asin)}) on Audible (${own(input.marketplace ?? "us")}) for ${costOf(input.pay)}`,
+    { account: input.account }
   );
 
-/** Its ASIN stands beside the title: two volumes can share all of a title the line has room for. */
+/** The same holds for a return. */
 export const returnLine = (input: {
   readonly account: string;
   readonly asin: string;

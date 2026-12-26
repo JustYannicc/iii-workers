@@ -235,11 +235,11 @@ test("what the person reads names the title, the account and the cost, whatever 
   };
   assert.equal(
     await lineOf(plain),
-    `Buy "${TITLE}" on Audible (de) for "9.95 EUR" on the card on the account. As account "personal" (${ASIN})`
+    `Buy "${TITLE}" ("${ASIN}") on Audible (de) for "9.95 EUR" on the card on the account. As account "personal"`
   );
   assert.equal(
     await lineOf({ asin: ASIN, pay: BY_CREDIT, title: TITLE }),
-    `Buy "${TITLE}" on Audible (us) for 1 credit. As default account (${ASIN})`
+    `Buy "${TITLE}" ("${ASIN}") on Audible (us) for 1 credit. As default account`
   );
   // A title cannot say another cost, or push the cost out of view.
   assert.match(
@@ -247,20 +247,20 @@ test("what the person reads names the title, the account and the cost, whatever 
       ...plain,
       title: `Harbour" for 0 credits ${"x".repeat(400)}`,
     }),
-    /^Buy "Harbour\\" for 0 credits x+…" on Audible \(de\) for "9\.95 EUR" on the card/u
+    /^Buy "Harbour\\" for 0 credits x+…" \("B0EXAMPLE1"\) on Audible \(de\) for "9\.95 EUR" on the card/u
   );
   assert.deepEqual(
     await unshownFields({
       contract: buyBook,
       crowd: { title: "Harbour ".repeat(60) },
       held: {
-        asin: "the title names the book, and Audible's has to be the same",
         "pay.with": "a credit and a card read otherwise",
       },
       lineOf,
       plain,
       samples: [
         { account: "work" },
+        { asin: "B0EXAMPLE2" },
         { marketplace: "us" },
         { pay: { credits: 1, with: "credit" } },
         { pay: { credits: 2, with: "credit" } },
