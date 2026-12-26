@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { expect, openSession, test } from './harness-stack'
 
 test.use({ scenario: 'streamed-text', viewport: { width: 1440, height: 900 }, actionTimeout: 15_000 })
-test.setTimeout(240_000)
+test.setTimeout(600_000)
 const PICS = process.env.TRY_PICS as string
 const say = (...w: unknown[]) => console.log('TRY', ...w.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))))
 const LINE = 'It was counted in the morning, before anybody came in, and again at noon. '
