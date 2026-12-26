@@ -6,7 +6,7 @@ The outside reader is one small process on the pool's host. It runs outside the 
 
 ## Set it up
 
-You need a webhook that accepts a JSON object with a `text` field, such as a Slack incoming webhook for a private administrators' channel. For the optional heartbeat you need a service on another host that expects a GET request every minute and alarms when none arrives. **Without it nobody hears about a dead host**, because nothing on a dead host can report its own death. Allow the reader outbound HTTPS to both.
+You need a webhook that accepts a JSON object with a `text` field, such as a Slack incoming webhook for a private administrators' channel. For the optional heartbeat you need a service on another host that expects a GET request every minute and alarms when none arrives. **Without it nobody hears about a dead host**, because nothing on a dead host can report its own death. Allow the reader outbound HTTPS to both. One address of each that can be reached is enough, so IPv6 may stay closed if both also have an IPv4 address.
 
 Run as root from the unpacked release. The addresses are asked for without echo, tested once and saved in `/var/lib/managed-pool-reader`, readable by root only. Leave the second one empty for no heartbeat.
 

@@ -5,10 +5,13 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 from threading import Thread
+import time
 from types import SimpleNamespace
 import unittest
 import uuid
@@ -27,7 +30,7 @@ MEMORY = "/dev/shm" if os.access("/dev/shm", os.W_OK | os.X_OK) else None
 class Receiver:
     """Record what a webhook would see. Closing it refuses connections on the same port."""
 
-    def __init__(self, port=0, status=200):
+    def __init__(self, port=0, status=200, tls=None):
         self.posts, self.beats = [], 0
         receiver = self
 
@@ -51,6 +54,8 @@ class Receiver:
         self.status = status
         self.server = HTTPServer(("127.0.0.1", port), Handler)
         self.port = self.server.server_port
+        if tls:
+            self.server.socket = tls.wrap_socket(self.server.socket, server_side=True)
         self.thread = Thread(target=self.server.serve_forever)
         self.thread.start()
 
@@ -908,6 +913,82 @@ class Delivery(unittest.TestCase):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(json.loads(path.read_bytes()), {"webhook": self.address, "heartbeat": self.address})
             self.assertNotIn(MARKER, output.getvalue() + str(refused.exception))
+
+
+class SeveralAddresses(unittest.TestCase):
+    """The real child on real sockets. Only the name lookup is made up."""
+
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.folder = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        # A full queue of new connections swallows the next one, as a firewall's DROP does.
+        full = stack.enter_context(socket.create_server(("127.0.0.1", 0), backlog=0))
+        self.swallowed = full.getsockname()
+        for _ in range(1000):
+            filler = stack.enter_context(socket.socket())
+            filler.settimeout(0.3)
+            try:
+                filler.connect(self.swallowed)
+            except TimeoutError:
+                break
+        else:
+            self.fail("The queue never filled.")
+        stack.enter_context(patch.object(outside_reader, "HERE", self.folder))
+
+    def swallowed_six(self):
+        return socket.AF_INET6, ("::ffff:127.0.0.1", self.swallowed[1], 0, 0)
+
+    def ask(self, addresses, url="http://localhost/hook"):
+        found = [(int(family), int(socket.SOCK_STREAM), 6, "", where) for family, where in addresses]
+        (self.folder / "outside_reader.py").write_text(f"""import socket, sys
+sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})
+from managed import outside_reader
+socket.getaddrinfo = lambda *_, **__: {found!r}
+sys.exit(outside_reader.send())
+""")
+        began = time.monotonic()
+        return outside_reader.request(url, {"text": "one"}), time.monotonic() - began
+
+    def test_one_address_that_answers_is_enough(self):
+        receiver = Receiver()
+        self.addCleanup(receiver.close)
+        good, dead = (socket.AF_INET, ("127.0.0.1", receiver.port)), (socket.AF_INET, self.swallowed)
+        for name, addresses in (("one IPv6", [self.swallowed_six(), good]), ("IPv4 only", [dead, good]),
+                                ("many IPv6", [self.swallowed_six()] * 30 + [good]),
+                                ("refused", [(socket.AF_INET, ("127.0.0.1", 1)), good])):
+            with self.subTest(name=name):
+                delivered, took = self.ask(addresses)
+                self.assertTrue(delivered)
+                # Waiting for one address to fail, or for every IPv6 address first, takes longer.
+                self.assertLess(took, 5)
+                self.assertEqual(receiver.posts, [{"text": "one"}])
+                receiver.posts.clear()
+
+    def test_no_address_answers(self):
+        with patch.object(outside_reader, "SEND_SECONDS", 2):
+            delivered, took = self.ask([self.swallowed_six(), (socket.AF_INET, self.swallowed)])
+        self.assertFalse(delivered)
+        self.assertLess(took, 4)
+
+    def test_certificate_must_carry_the_name_at_every_address(self):
+        certificate, key = self.folder / "certificate.pem", self.folder / "key.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                        "-nodes", "-days", "1", "-subj", "/CN=right.example.org", "-addext",
+                        "subjectAltName=DNS:right.example.org", "-keyout", key, "-out", certificate],
+                       check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        receiver = Receiver(tls=context)
+        self.addCleanup(receiver.close)
+        good = socket.AF_INET, ("127.0.0.1", receiver.port)
+        with patch.dict(os.environ, SSL_CERT_FILE=str(certificate)):
+            for addresses in ([good], [self.swallowed_six(), good]):
+                self.assertFalse(self.ask(addresses, "https://wrong.example.org/hook")[0])
+                self.assertEqual(receiver.posts, [])
+                self.assertTrue(self.ask(addresses, "https://right.example.org/hook")[0])
+                self.assertEqual(receiver.posts, [{"text": "one"}])
+                receiver.posts.clear()
 
 
 if __name__ == "__main__":
