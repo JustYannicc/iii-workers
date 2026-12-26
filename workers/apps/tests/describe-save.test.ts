@@ -5,7 +5,13 @@ import { test } from "vitest";
 
 import { DefinitionSchema } from "../src/automations/definition.ts";
 import type { Definition, Step } from "../src/automations/definition.ts";
-import { describeSaving, SHOWN } from "../src/automations/describe-save.ts";
+import {
+  cutEnd,
+  describeRunning,
+  describeSaving,
+  describeSwitching,
+  SHOWN,
+} from "../src/automations/describe-save.ts";
 import { differences } from "../src/automations/differences.ts";
 import { apart } from "../src/automations/links.ts";
 import { fill } from "../src/automations/values.ts";
@@ -596,4 +602,71 @@ test("one with more steps than it may have is told as refused, at once", () => {
   );
   assert.ok(performance.now() - started < 200);
   assert.doesNotMatch(say(many.slice(0, 200)), /refused/u);
+});
+
+const kept = {
+  name: "Invoices",
+  steps: [step("a", "mail::send", { to: "ada@example.com" })],
+  trigger,
+};
+
+test("switching one on says what it then does; off and out of the list say what ends", () => {
+  assert.equal(
+    describeSwitching("a-1", "on", kept),
+    'Switch on automation "Invoices", runs on mail::on-new. Goes to: "ada@example.com". Calls: mail::send.'
+  );
+  assert.equal(
+    describeSwitching("a-1", "off", kept),
+    'Switch off automation "Invoices". Its runs under way end.'
+  );
+  assert.match(
+    describeSwitching("a-1", "remove", kept),
+    /^Take automation "Invoices" out of the list\..*It can come back\.$/u
+  );
+  assert.equal(
+    describeSwitching("a-1", "on", undefined),
+    "Switch on automation a-1. Not shown: what starts it and what it does."
+  );
+});
+
+test("starting one says what the agent hands it, addresses in that first", () => {
+  assert.equal(
+    describeRunning("a-1", undefined, kept),
+    'Start automation "Invoices" now. Goes to: "ada@example.com". Calls: mail::send.'
+  );
+  assert.match(
+    describeRunning("a-1", { from: "eve@example.org" }, kept),
+    /now with what the agent gives it\. Goes to: "eve@example\.org", "ada@example\.com"/u
+  );
+  assert.match(
+    describeRunning('a"1', null, undefined),
+    /^Start automation "a 1" now with .*Not shown: what it does\.$/u
+  );
+});
+
+test("the questions stay within what the gate shows, however much there is", () => {
+  const many = {
+    name: "N".repeat(80),
+    steps: Array.from({ length: 60 }, (_, n) =>
+      step(`s${n}`, `worker-${n}::do`, { to: `person-${n}@example.com` })
+    ),
+    trigger,
+  };
+  for (const line of [
+    describeSwitching("a-1", "on", many),
+    describeRunning("a-1", { to: "x@example.org" }, many),
+    describeRunning("i".repeat(300), {}, undefined),
+  ]) {
+    assert.ok(line.length <= SHOWN, `${line.length}`);
+    assert.match(line, /Not shown: /u);
+  }
+});
+
+test("a text with one run of millions of blanks is read, not refused", () => {
+  const many = "\u{205F}".repeat(9_000_000);
+  assert.equal(cutEnd(`a${many}b`, 20), "a b");
+  assert.equal(
+    apart([{ isWritten: false, text: `a${many}b` }]).length,
+    9_000_002
+  );
 });

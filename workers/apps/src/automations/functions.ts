@@ -28,7 +28,12 @@ import { withoutLinks } from "./links.ts";
 import { thinkingModel } from "./model.ts";
 import { refusedNow } from "./only-reads.ts";
 import { chatOf, lastRunShown, rowOf, rowOfEnded, runOfChat } from "./runs.ts";
-import { describeSaveLive, saveLive } from "./save.ts";
+import {
+  describeRunLive,
+  describeSaveLive,
+  describeSwitchLive,
+  saveLive,
+} from "./save.ts";
 import { callersChat } from "./session.ts";
 import { Store } from "./store.ts";
 import { tellLive } from "./tell.ts";
@@ -222,5 +227,6 @@ const thinkLive = implement(think, ({ answer, prompt }) =>
 
 export const automationFunctions = Layer.mergeAll(
   serve(saveLive, describeSaveLive, listLive, getLive),
+  serve(describeSwitchLive, describeRunLive),
   serve(switchLive, runLive, thinkLive, tellLive)
 );

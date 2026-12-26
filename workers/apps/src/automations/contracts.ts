@@ -5,7 +5,13 @@ import { CallFailed, defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
 
 import { DefinitionSchema } from "./definition.ts";
-import { ChangedMeanwhile, Id, NoSuchAutomation } from "./page-contracts.ts";
+import {
+  ChangedMeanwhile,
+  Id,
+  NoSuchAutomation,
+  runAutomation,
+  switchAutomation,
+} from "./page-contracts.ts";
 
 export {
   ChangedMeanwhile,
@@ -124,6 +130,8 @@ export const saveAutomation = defineFunction({
   }),
 });
 export const describeSave = describeContract(saveAutomation);
+export const describeSwitch = describeContract(switchAutomation);
+export const describeRun = describeContract(runAutomation);
 
 export const think = defineFunction({
   description:
