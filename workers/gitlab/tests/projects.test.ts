@@ -32,6 +32,7 @@ import {
   archiveProject,
   asksInstead,
   editProject,
+  endless,
   isLook,
   mine,
   NAMED,
@@ -263,7 +264,23 @@ const WITH_SITE: readonly (readonly [string, Answers])[] = [
     { [NAMED]: says({ ...mine, forks_count: undefined }) },
   ],
 ];
-for (const [what, answers] of WITH_SITE) {
+const MRS = `${P}/merge_requests`;
+const MINE = "/api/v4/merge_requests";
+const between = (source_project_id: number | null, target_project_id: number) =>
+  ok([{ source_project_id, target_project_id }]);
+const WITH_MRS: readonly (readonly [string, Answers])[] = [
+  ["a merge request from another project", { [MRS]: between(77, 42) }],
+  ["one from a project that is gone", { [MRS]: between(null, 42) }],
+  ["one to another project", { [MINE]: between(42, 77) }],
+  ["merge requests withheld", { [MRS]: refusal(403) }],
+  ["the person's own withheld", { [MINE]: refusal(500) }],
+  ["merge requests GitLab says otherwise", { [MRS]: ok([{ iid: 1 }]) }],
+  [
+    "more of them than GitLab lists",
+    { [MINE]: endless({ source_project_id: 5, target_project_id: 5 }) },
+  ],
+];
+for (const [what, answers] of [...WITH_SITE, ...WITH_MRS]) {
   test(`a project with ${what} is not put away without asking`, async () => {
     await asksInstead(archiveProject, answers);
   });
@@ -272,6 +289,16 @@ test("a project with neither a website nor a domain is put away", async () => {
   await runs(archiveProject, {
     [`${P}/pages`]: ok({ deployments: [] }),
     [`${P}/pages/domains`]: ok([]),
+  });
+});
+test("merge requests within it, and between others, do not keep it from being put away", async () => {
+  await runs(archiveProject, {
+    [MRS]: between(42, 42),
+    [MINE]: ok([
+      { source_project_id: 42, target_project_id: 42 },
+      { source_project_id: 5, target_project_id: 6 },
+      { source_project_id: null, target_project_id: 6 },
+    ]),
   });
 });
 test("putting away says what does not come back", async () => {
@@ -370,8 +397,10 @@ test("topics GitLab leaves out are not none, and are not replaced", async () => 
     })
   );
   assert.ok(result._tag === "Failure");
-  assert.ok(result.failure instanceof NotWhatWasApproved);
-  assert.equal(result.failure.what, "topic");
+  assert.match(
+    JSON.stringify(result.failure),
+    /nobody can tell which would fall/u
+  );
   assert.ok(sent.every(isLook));
 });
 test("a project is not given topics in place of others than were read", async () => {

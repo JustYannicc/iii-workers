@@ -119,7 +119,7 @@ export const {
       as
     ),
   output: Schema.Struct({ archived: Schema.Boolean }),
-  when: "it has no website, no domain for one and no forks, whose links end with it",
+  when: "it has no website, no domain for one and no forks, whose links end with it, and no open merge request from or to another project, which would close",
 });
 
 export const {
