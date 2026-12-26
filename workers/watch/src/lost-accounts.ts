@@ -3,7 +3,7 @@ import { accountKey } from "./capture-layout.ts";
 import { balanceOf, heaviestDraws, valuesAt, week } from "./lost-balance.ts";
 import type { Balance } from "./lost-balance.ts";
 import { minute } from "./page-quarters.ts";
-import type { Reading } from "./readings.ts";
+import type { Reading, RouteReading } from "./readings.ts";
 
 type Pattern = NonNullable<ReturnType<typeof patternOf>>;
 
@@ -218,7 +218,19 @@ const standIn = (
   spells: readonly LostSpell[],
   assumed: Assumed
 ) => {
-  const { before, donor, from, key, start } = spell;
+  const { before, donor, from, key, provider, start } = spell;
+  const waits = (route: RouteReading) =>
+    spells.some(
+      (own) =>
+        !own.before &&
+        own.to === history.length &&
+        own.key === accountKey(route)
+    );
+  // With nobody left in the plan, the page would not name the provider at all.
+  const others = history
+    .at(-1)
+    ?.routes.some((r) => r.provider === provider && !waits(r));
+  const joins = !before && others === true;
   const known = balancesOf(history, spell, spells, assumed);
   const slots = known?.slots ?? slotsOf(history[from], key).map(() => []);
   // As old as the last answer was, or a cycle would end with a smaller
@@ -226,14 +238,14 @@ const standIn = (
   const seen = known?.slots[0]?.[0]?.observedAt ?? 0;
   const age = Math.min(minute, (before?.at ?? 0) - seen);
   const found: Kind = known ? "lost" : "unread";
+  const layout = known && donor ? patternOf(donor) : unreadable(history[from]);
   return {
     ...spell,
     doubts: known?.doubts ?? [],
     from: known ? start : from,
     /** Whether the plan counts it, or leaves it out until it signs in. */
-    kind: before ? found : ("waiting" as const),
-    pattern:
-      before && (known && donor ? patternOf(donor) : unreadable(history[from])),
+    kind: joins ? ("waiting" as const) : found,
+    pattern: joins ? undefined : layout,
     values: (at: number) => {
       const values: number[] = [];
       for (const slot of slots) {

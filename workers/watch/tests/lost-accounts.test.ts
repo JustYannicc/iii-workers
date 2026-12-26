@@ -655,6 +655,25 @@ test("an account that never served leaves the count alone", () => {
   assert.equal(added.additional, Math.max(0, (full.additional ?? 0) - 1));
 });
 
+test("a provider whose accounts never served stays on the page", () => {
+  const { history } = readPool({
+    ...base,
+    accounts: 2,
+    out: () => [[0, never]],
+  });
+  const row = forecastOf(evidenceFor(history, 5));
+  assert.deepEqual(
+    [row.healthy, row.paid, row.required, row.additional],
+    [0, 2, null, null]
+  );
+  const [dial] = gaugeView(
+    prepareCapacity(evidenceFor(history, 5), [], true)
+  ).providers;
+  assert.equal(dial?.state, "unavailable");
+  assert.ok("signedOut" in dial);
+  assert.deepEqual(dial.signedOut, { of: 2, out: 2 });
+});
+
 const stagesOf = (accounts: number, waiting: number) => {
   const evidence = evidenceOf({
     ...base,
