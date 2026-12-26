@@ -289,6 +289,23 @@ class Deadline(unittest.TestCase):
                 self.driver.admission.assert_not_called()
                 self.assertEqual(proof.unverified, unverified)
 
+    def test_a_worker_still_missing_in_the_recheck_does_not_reopen_the_pool(self):
+        self.is_set = lambda: False
+        self.driver.serving_failure = None
+        self.driver.live.return_value = True
+        self.driver.serving_registered.return_value = False
+        self.driver.missing = ("secrets",)
+        self.driver.status.side_effect = {"pools": {"protocol": 1, "ready": True}, "ledger": {"state": "ready"},
+                                          "access": {"ready": True}}.get
+        self.driver.generation.return_value = 7
+        proof = restart_stop.ShutdownProof(self.driver, self, 7)
+        with patch.object(restart_stop.time, "monotonic", side_effect=lambda: self.wall / 1000), \
+                patch.object(restart_stop.signals, "task_stop_requested", create=True, return_value=False), \
+                patch.object(restart_stop, "inspect", side_effect=self.renew), redirect_stderr(StringIO()):
+            self.assertFalse(proof.retry_readiness(Serving(self.driver, self, 7), 96))
+        self.driver.admission.assert_not_called()
+        self.assertFalse(proof.unverified)
+
     def test_a_finding_later_in_the_recheck_keeps_the_veto(self):
         self.is_set = lambda: False
         self.driver.serving_failure = None

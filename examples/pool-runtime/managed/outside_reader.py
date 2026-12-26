@@ -201,6 +201,8 @@ class Reader:
 
     def problems(self, view, snapshot, task, front):
         found = {"unrecorded"} if snapshot["publicationFailed"] else set()
+        if rules.losing(snapshot, time.time_ns() // 1_000_000):
+            found.add("losing")
         since = max(view.ready, self.rules.awake)
         if (task or {}).get("runSequence") != view.run:
             return found | {"unfound"}, True

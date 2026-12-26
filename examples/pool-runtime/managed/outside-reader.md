@@ -54,6 +54,7 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool waits for the office route | The route has been away for a minute. Sent again after an hour, then once a day. |
 | The pool waits for its address check | The page that confirms the office address has given no answer in time for a minute. Sent again like the one above. A line that has just gone often looks like this first. |
 | The pool waits for its secret store | The store has turned the pool down, or could not be reached for so long that the last reads no longer count. Sent and repeated like the two above. |
+| The pool keeps losing one of its own workers | The same worker was found missing three times within an hour. The [host history](supervisor.md#read-the-private-host-history) names it. |
 | Watch has not reported for 120 seconds | Counted from the last valid reading, or from readiness if there is none. Damaged and future readings count as none. |
 | Watch reports that the pool needs attention | `healthy` is false. Ignored for readings from the first two minutes after a start. |
 | Watch could not deliver a notice | `deliveryFailed` stays true for 45 seconds. |

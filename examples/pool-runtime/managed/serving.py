@@ -40,7 +40,7 @@ class Serving:
         self.waiting = None
         self.cause = None, 0
         self.starting = self.only_pools = False
-        # What failed to answer since the pool last served: (stage, service).
+        # What failed to answer or was missing since the pool last served: (cause, stage, service).
         self.unanswered = set()
         # This look could not verify the containers or the generation, or could not even start a command.
         self.unverified = False
@@ -73,12 +73,23 @@ class Serving:
         if self.stopping.is_set():
             return
         self.pause()
-        asked = error.stage, error.service
-        if asked not in self.unanswered:
-            self.unanswered.add(asked)
-            self.record("failure", "command_failed", *asked)
+        self.first("command_failed", error.stage, error.service)
         print(f"A serving check got no answer: {error.service or error.stage}, {error.reason}. Admission is closed.",
               file=sys.stderr, flush=True)
+
+    def absent(self, names):
+        """Close admission. The engine starts its own workers again, and the others reconnect by themselves."""
+        self.pause()
+        # Said here. What this look still finds has its own cause.
+        self.driver.clear_failure()
+        for name in names:
+            self.first("registration_missing", *host_schema.missing_worker(name))
+        print(f"Not registered with the engine: {', '.join(names)}. Admission is closed.", file=sys.stderr, flush=True)
+
+    def first(self, *finding):
+        if finding not in self.unanswered:
+            self.unanswered.add(finding)
+            self.record("failure", *finding)
 
     def live(self):
         answered, live = self.ask(self.driver.live)
@@ -117,10 +128,13 @@ class Serving:
         answered, registered = self.ask(self.driver.serving_registered)
         if not answered:
             return False, False
-        require(registered, "lost worker registration", "registration_missing")
-        healthy = others = True
+        gone = () if registered else self.driver.missing
+        require(registered or gone, "lost worker registration", "registration_missing")
+        if gone:
+            self.absent(gone)
+        healthy = others = not gone
         for role in ("pools", "ledger", "access"):
-            if not self.status(role):
+            if role not in gone and not self.status(role):
                 healthy = False
                 others = others and role == "pools"
                 self.pause()
@@ -131,7 +145,7 @@ class Serving:
         except GenerationLost:
             raise Failed("lost the task generation", "generation_changed") from None
         except GenerationUnavailable as error:
-            return False, error.database_unavailable
+            return False, error.database_unavailable and not gone
         if not answered:
             return False, False
         require(type(generation) is int and generation == self.token, "lost the task generation", "generation_changed")

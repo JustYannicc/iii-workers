@@ -165,6 +165,20 @@ class HostSignals(unittest.TestCase):
                          [("access_config_invalid", "preflight", "access"), ("cleanup_failed", "cleanup", None)])
         self.assertNotIn(PRIVATE, self.path.read_text() + self.errors.getvalue())
 
+    def test_a_missing_worker_is_named_only_by_the_reader(self):
+        names = ("state", "cron", "secrets", "tailscale", "events", "onepassword", "pools", "access", "ledger", "watch")
+        with control.running(PROJECT) as run:
+            with host_signals.observing(run, self.driver, self.stopping) as observer:
+                for name in names:
+                    observer.record("failure", "registration_missing", *host_schema.missing_worker(name))
+        self.assertNotIn("secrets", self.path.read_text())
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        rows = [row for row in value["history"] if row["cause"] == "registration_missing"]
+        self.assertEqual([row["worker"] for row in rows],
+                         ["secret store" if name == "onepassword" else name for name in names])
+        self.assertTrue(all(row["explanation"] for row in rows))
+
     def test_socket_cleanup_explanations_leave_the_private_record_compatible(self):
         with control.running(PROJECT) as run:
             with host_signals.observing(run, self.driver, self.stopping) as observer:
