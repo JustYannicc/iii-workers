@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# Only L13 after its fix: format, clippy and the unit tests. The rest is green in run 52012333519.
+# L13 after its fix: format, clippy and the unit tests; and two workers no run had since L11 and L12. The rest is green in run 52012333519.
 # iii's main (L0) is merged in at L5: what it changed beside this stack is run again.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
@@ -28,10 +28,12 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         include:
           - { name: defaults, layers: "13", kind: units, pages: harness }
+          - { name: copilot, layers: "11", kind: merged, crates: provider-github-copilot, pages: "llm-router provider-github-copilot", engine: true }
+          - { name: codex, layers: "12", kind: merged, crates: codex, pages: codex, engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
