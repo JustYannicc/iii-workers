@@ -137,6 +137,8 @@ export interface WorldOptions extends Partial<ToolServerOptions> {
   readonly megabytes?: number;
   /** What a renewal answers, in place of the same sign-in with a new token. */
   readonly renewed?: ToolSignIn;
+  /** Runs before a renewal answers; it answers at once unless given. */
+  readonly renewing?: Effect.Effect<void>;
   readonly senders?: Readonly<Record<string, readonly string[]>>;
   readonly service?: Service;
   /** The account's sign-in for tools: one made for notes at its address unless given. */
@@ -157,7 +159,11 @@ export const signInOf = (
   ...changed,
 });
 
-const signedIn = (current: ToolSignIn, renewed: ToolSignIn, ended: string[]) =>
+const signedIn = (
+  current: ToolSignIn,
+  renewed: Effect.Effect<ToolSignIn>,
+  ended: string[]
+) =>
   Layer.succeed(ToolSignIns, {
     current: () => Effect.succeed(current),
     ended: (service, account, { token }) => {
@@ -167,7 +173,7 @@ const signedIn = (current: ToolSignIn, renewed: ToolSignIn, ended: string[]) =>
         say("tools.sign-in-ended", { service: nameOf(service) })
       );
     },
-    renewed: () => Effect.succeed(renewed),
+    renewed: () => renewed,
   });
 
 export const world = (options: WorldOptions = {}) => {
@@ -192,7 +198,14 @@ export const world = (options: WorldOptions = {}) => {
   });
   const events: WideEvent[] = [];
   const ended: string[] = [];
-  const renewed = options.renewed ?? signInOf(SECOND);
+  /** One entry for each renewal asked for. */
+  const renewals: string[] = [];
+  const renewed = Effect.suspend(() => {
+    renewals.push("asked");
+    return (options.renewing ?? Effect.void).pipe(
+      Effect.as(options.renewed ?? signInOf(SECOND))
+    );
+  });
   const seams = Layer.mergeAll(
     options.signIns === "none"
       ? noToolSignIns
@@ -253,5 +266,5 @@ export const world = (options: WorldOptions = {}) => {
       ? run
       : run.pipe(Effect.withTracer(options.tracer));
   };
-  return { ask, ended, events, provided, server, state };
+  return { ask, ended, events, provided, renewals, server, state };
 };
