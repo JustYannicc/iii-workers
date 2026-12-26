@@ -7,6 +7,7 @@ import { CONTRACT_VERSION, providerContracts } from "./provider-contracts.ts";
 export {
   backendContracts,
   CONTRACT_VERSION,
+  MAY_SERVE,
   OPERATIONS,
   parseProviderId,
   providerContracts,

@@ -20,6 +20,15 @@ export const migrateLater = Effect.gen(function* migrateLater() {
     again INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (service, account, item_id)
   )`;
+  // place: where it was asked for. One line for a thing and a place.
+  yield* sql`CREATE TABLE IF NOT EXISTS watching_requests (
+    id TEXT PRIMARY KEY,
+    place TEXT NOT NULL,
+    item JSON NOT NULL,
+    at TEXT NOT NULL,
+    note TEXT,
+    withdrawn INTEGER NOT NULL DEFAULT 0
+  )`;
   yield* sql`INSERT OR IGNORE INTO watching_own_lists ${sql.insert([
     { id: LATER, kind: "watch_later", name: nameOf(LATER) },
     { id: UP_NEXT, kind: "other", name: nameOf(UP_NEXT) },

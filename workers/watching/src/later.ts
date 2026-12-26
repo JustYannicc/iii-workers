@@ -155,10 +155,8 @@ const suggested = (
   if (series !== undefined) {
     suggestion.show_so_far = series;
   }
-  if (
-    item.published_at !== undefined &&
-    Date.parse(item.published_at) > nowMs
-  ) {
+  const out = item.published_at ?? item.released_at;
+  if (out !== undefined && Date.parse(out) > nowMs) {
     suggestion.not_out = true;
   }
   return suggestion;

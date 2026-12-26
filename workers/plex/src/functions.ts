@@ -13,7 +13,7 @@ import {
   searchItems,
 } from "./contracts.ts";
 import type { Session } from "./contracts.ts";
-import { container, Directory, Metadata, Page, toItem } from "./plex.ts";
+import { container, Directory, Hubs, Page, toItem } from "./plex.ts";
 import { choose, machineId, server, serversOf, toServer } from "./server.ts";
 import type { PlexServer } from "./server.ts";
 import { settings } from "./settings.ts";
@@ -147,14 +147,6 @@ export const getItemLive = implement(getItem, ({ account, id }) =>
     };
   })
 );
-
-const Hubs = container({
-  Hub: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ Metadata: Schema.optionalKey(Schema.Array(Metadata)) })
-    )
-  ),
-});
 
 export const searchItemsLive = implement(
   searchItems,

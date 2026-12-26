@@ -147,6 +147,7 @@ export const leftOf = (startMs: number, totalMs: number) =>
 
 /** Codes only the layer gives; a service sending one meant something else. */
 const RESERVED = new Set([
+  "not_certain",
   "not_offered",
   "not_possible",
   "timed_out",

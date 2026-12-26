@@ -20,7 +20,7 @@ const sameName = (a: string, b: string) =>
   plainName(a) !== "" && plainName(a) === plainName(b);
 
 /** True when they share a catalogue id, false when a catalogue tells them apart, else undefined. */
-const byCatalogue = (a: Item, b: Item) => {
+export const byCatalogue = (a: Item, b: Item) => {
   const shared = Object.entries(a.external_ids ?? {}).flatMap(([name, id]) => {
     const other = b.external_ids?.[name];
     return other === undefined ? [] : [other === id];

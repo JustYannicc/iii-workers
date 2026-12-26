@@ -1,4 +1,4 @@
-// What a service serves to sit behind the watching layer: up to ten functions under
+// What a service serves to sit behind the watching layer: up to eleven functions under
 // `<service>::watching::…`, marked internal, which the layer finds by id the way iii's `judge`
 // finds its providers, and `<service>::watching::version`, which says which version of this
 // contract it speaks. A service serves the operations it does, and may serve one it does not,
@@ -82,7 +82,22 @@ export const OPERATIONS = [
   "watched::set",
   "history::list",
 ] as const;
-export type Operation = (typeof OPERATIONS)[number];
+
+/** What a service may serve besides: only for one that can look a thing up in what it holds. */
+export const MAY_SERVE = ["items::find"] as const;
+export type Operation = (typeof MAY_SERVE | typeof OPERATIONS)[number];
+
+/** How a service looked for a thing, so that finding nothing is not taken for more than it is. */
+export const howLooked = {
+  looked_in: Schema.NonEmptyString.annotate({
+    description:
+      "What was looked through, in words a person reads, such as the one server used of several.",
+  }),
+  looked_up: Schema.Boolean.annotate({
+    description:
+      "True when it was looked up by an id the service knows things by; false when only its title was searched, which misses it under another title.",
+  }),
+} as const;
 
 const make = (service: string) => {
   const id = (operation: Operation) => `${service}::watching::${operation}`;
@@ -156,6 +171,26 @@ const make = (service: string) => {
       output: Schema.Struct({
         account: used,
         progress: Schema.Array(Progress),
+      }),
+      readOnly: true,
+    }),
+    find: defineFunction({
+      ...shared,
+      description: `Whether ${service} has a thing another service or a catalogue names, taken only for an exact id and never for its name alone.`,
+      id: id("items::find"),
+      input: Schema.Struct({
+        account,
+        item: Item.annotate({
+          description:
+            "The thing looked for, of any service; its external_ids say which it is.",
+        }),
+      }),
+      output: Schema.Struct({
+        account: used,
+        items: Schema.Array(Item).annotate({
+          description: "The thing as the service has it, once per copy.",
+        }),
+        ...howLooked,
       }),
       readOnly: true,
     }),
@@ -260,11 +295,19 @@ export const parseProviderId = (
     /^(?<service>[a-z][a-z0-9-]*)::watching::(?<operation>.+)$/u.exec(
       functionId
     )?.groups ?? {};
-  const known = OPERATIONS.find((each) => each === operation);
+  const known = [...OPERATIONS, ...MAY_SERVE].find(
+    (each) => each === operation
+  );
   return service === undefined || known === undefined
     ? undefined
     : { operation: known, service };
 };
 
-/** The contracts a backend serves, by the name `check:worker` reads for every layer: the same as providerContracts. */
-export const backendContracts = providerContracts;
+/**
+ * The contracts every backend serves, by the name `check:worker` reads for every layer:
+ * providerContracts without what a service only may serve (`MAY_SERVE`).
+ */
+export const backendContracts = (service: string) => {
+  const { find: _maybe, ...served } = providerContracts(service);
+  return served;
+};

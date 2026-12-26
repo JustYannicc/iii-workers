@@ -79,7 +79,7 @@ Every function takes `account`, the name of a linked Plex account, and uses the 
 | `plex::items::download` | Download an item's file; refuses with `NotOffered`: connect does not stream a download into storage |
 | `plex::libraries::share` | Share libraries with another Plex user; refuses with `NotOffered`: connect does not reach plex.tv's sharing API |
 
-Behind `watching` (internal, called through the layer as `plex::watching::…`): `lists::list` (On Deck, Watchlist, video playlists), `list-items::list`, `list-items::add` (watchlist, playlists), `list-items::remove` (watchlist, playlists, On Deck), `releases::list` (recently added since), `progress::get`, `progress::set`, `watched::set`, `history::list` (the server's finished plays, or on a server shared with the account the account's own). `subscriptions::list` fails with `NotPossible`: Plex follows nothing.
+Behind `watching` (internal, called through the layer as `plex::watching::…`): `lists::list` (On Deck, Watchlist, video playlists), `list-items::list`, `list-items::add` (watchlist, playlists), `list-items::remove` (watchlist, playlists, On Deck), `releases::list` (recently added since), `progress::get`, `progress::set`, `watched::set`, `history::list` (the server's finished plays, or on a server shared with the account the account's own), `items::find` (whether the server has a film, show or episode another service or a catalogue names: by Plex's own id on the whole server in use, else by searching the title and comparing the ids of IMDb, TMDB or TVDB; a film the server matched to no catalogue is not found). `subscriptions::list` fails with `NotPossible`: Plex follows nothing.
 
 ## What a person can do in Plex, and how it is reached here
 

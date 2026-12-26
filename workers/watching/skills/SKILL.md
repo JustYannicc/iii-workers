@@ -19,6 +19,8 @@ It also keeps the person's watch history in the engine. Services record plays in
 - "Save this for later", "watch this next": `watching::later::save` with the whole item, `why` in the person's words, and `place` 1 to put it first in the queue. It works for a thing of any service.
 - "What have I saved?": `watching::later::list`, every service's Watch Later and watchlists included, each thing once.
 - "What should I watch now?": `watching::next::list`, with `most_seconds` for the time they have and `item_kinds`; choose from the facts it gives and say why.
+- "Is it out?", "do I have it on Plex?", "did I ask for it?": `watching::availability::get` with the whole item. `release`, `here` and `requests` are three answers, so say them apart. `not_found` is no proof: say where it was looked (`looked_in`), and that it may be there unmatched, more so when `looked_up` is false.
+- They asked somebody for a film or show elsewhere: `watching::requests::record` with `where`, after it was really asked; it asks nobody itself.
 - Put something on Watch Later or a watchlist in the service itself, or take it off: `watching::list-items::add` / `remove` with the list's id.
 - "Where was I?" or "mark it watched": `watching::progress::get` / `set`, `watching::watched::set` (these change the service itself). Say it is done only when `check.holds` is `yes`: `no` means the service has it otherwise, `unknown` that it could not be read back.
 - "What did I watch last week?": `watching::history::list` with `since`, `until`, `service`, `finished`.
@@ -70,6 +72,10 @@ It also keeps the person's watch history in the engine. Services record plays in
 - `watching::later::remove` — take a thing off Later and the queue.
 - `watching::later::list` — everything that waits, across every service, each thing once.
 - `watching::next::list` — a few things to play next, with what is known for choosing.
+- `watching::availability::get` — whether a thing is out, which services have it, and where it was asked for.
+- `watching::requests::record` — write down that a thing was asked for somewhere.
+- `watching::requests::withdraw` — mark such a request as withdrawn; the line stays.
+- `watching::requests::list` — what was asked for and where, newest first.
 - `watching::on-watch` — the event raised at most once for each change to the history; observe it, never call it.
 
 ## Observing events

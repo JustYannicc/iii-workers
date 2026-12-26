@@ -7,6 +7,7 @@ import { NotPossible, providerContracts, versionLive } from "watching/backend";
 
 import { accountPlaysPage } from "./account-history.ts";
 import { plexId, watchingFailures } from "./failures.ts";
+import { findLive } from "./find.ts";
 import { historyPage } from "./history.ts";
 import {
   addToListLive,
@@ -187,4 +188,5 @@ export const watchingLive = [
   setProgressLive,
   setWatchedLive,
   historyLive,
+  findLive,
 ] as const;

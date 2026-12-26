@@ -6,7 +6,7 @@
 import { Schema } from "effect";
 import { HttpReply, HttpRequest } from "iii-effect-adapters/http-api";
 import { defineFunction } from "iii-effect/contract";
-import { backendContracts, Item } from "watching/backend";
+import { backendContracts, Item, providerContracts } from "watching/backend";
 
 import { plexTv } from "./service.ts";
 
@@ -316,3 +316,5 @@ export const watchingProgress = watching.progress;
 export const watchingSetProgress = watching.setProgress;
 export const watchingSetWatched = watching.setWatched;
 export const watchingHistory = watching.history;
+// One a backend only may serve, so backendContracts leaves it out.
+export const watchingFind = providerContracts("plex").find;

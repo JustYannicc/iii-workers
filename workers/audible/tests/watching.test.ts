@@ -187,6 +187,7 @@ test("the wishlist of each marketplace and the books begun are lists, page by pa
     kind: "audiobook",
     plays_in: "Audible",
     published_at: "2021-03-04T00:00:00.000Z",
+    released_at: "2021-03-04T00:00:00.000Z",
     service: "audible",
     show: { episode: 2, title: "The Stand-ins" },
     thumbnail: "https://images.example.com/cover.jpg",
