@@ -250,8 +250,12 @@ export const observeRenewal = (run: Run) => {
       ]
     );
     const [one] = incidents;
+    const saysWhatToDo =
+      messages[0]?.includes(
+        "Disconnect it with pools admin disconnect, then sign in again"
+      ) === true;
     run.check(
-      "one open incident, reconciliation notice and receipt across observations",
+      "one open incident, one notice that says what to do and one receipt across observations",
       incidents.length === 1 &&
         one?.state === "open" &&
         one.matches &&
@@ -260,8 +264,8 @@ export const observeRenewal = (run: Run) => {
         one.sent &&
         one.receipt &&
         messages.length === 1 &&
-        messages[0]?.includes("Reconcile") === true,
-      { incidents, posts: messages.length, observations }
+        saysWhatToDo,
+      { incidents, posts: messages.length, observations, saysWhatToDo }
     );
   };
 };
