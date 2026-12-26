@@ -22,6 +22,7 @@ import { loginAllowed } from "./logins.ts";
 import { renewalWorked } from "./missed.ts";
 import { signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
+import { activeSignIn, findAccount } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
 import { boundTo, differs, empty, rebased, strayHosts } from "./saved.ts";
 import { withSessionLock } from "./session-lock.ts";
@@ -295,7 +296,14 @@ const saveIfCurrent = (
   signedIn?: SignedIn
 ) =>
   Effect.gen(function* finish() {
-    const current = yield* ownRecord(rec, "save");
+    // What the site confirmed goes by the kept sign-in's id: the account may have been checked or
+    // marked since that check began. Not over a sign-in the person has open now.
+    const current =
+      signedIn?.kept === undefined
+        ? yield* ownRecord(rec, "save")
+        : (yield* findAccount(rec.site, rec.account)).pipe(
+            Option.filter((found) => !activeSignIn(found))
+          );
     const sessions = yield* Sessions;
     const still =
       signedIn?.kept === undefined ||
@@ -324,7 +332,8 @@ const saveIfCurrent = (
         Option.none(),
         signedIn.finished !== undefined || signedIn.kept !== undefined
       );
-      yield* markConnected(rec, {
+      const owner = signedIn.kept === undefined ? rec : current.value;
+      yield* markConnected(owner, {
         expected: current.value,
         finished: signedIn.finished,
         endsAt: signedIn.endsAt,

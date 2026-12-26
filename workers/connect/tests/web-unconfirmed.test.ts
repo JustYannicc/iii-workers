@@ -527,7 +527,14 @@ test("a check nobody told the end of stops being shown as running after ten minu
         });
         const during = yield* account;
         yield* TestClock.adjust("10 minutes");
-        return { after: yield* account, during };
+        const after = yield* account;
+        // Another check of the same one, by the list: it is shown for as long as any.
+        yield* applyWebState({
+          ...works,
+          kept_sign_in: { checking: true, since },
+        });
+        yield* TestClock.adjust("9 minutes");
+        return { after, again: yield* account, during };
       }).pipe(Effect.provide(TestClock.layer()))
     )
   );
@@ -536,6 +543,10 @@ test("a check nobody told the end of stops being shown as running after ten minu
     kept_sign_in: { checking: true, since },
   });
   assert.deepEqual(result.after, { ...result.after, kept_sign_in: { since } });
+  assert.deepEqual(result.again, {
+    ...result.again,
+    kept_sign_in: { checking: true, since },
+  });
 });
 
 test("an account web-sessions no longer lists has no kept sign-in either", async () => {
@@ -593,6 +604,45 @@ test("a list asked for before another never brings back a check that is over, ho
     )
   );
   for (const row of [rows.over, rows.late]) {
+    assert.ok(row !== undefined && "kept_sign_in" in row);
+    assert.deepEqual(row.kept_sign_in, { since });
+  }
+});
+
+test("a list asked for earlier, without the account, takes no kept sign-in from it", async () => {
+  const { run } = world();
+  const rows = valueOf(
+    await run(
+      Effect.gen(function* overlapping() {
+        const asked = yield* Deferred.make<true>();
+        const answers = yield* Deferred.make<true>();
+        let reads = 0;
+        const list = () => {
+          reads += 1;
+          return reads === 1
+            ? Effect.gen(function* early() {
+                yield* Deferred.succeed(asked, true);
+                yield* Deferred.await(answers);
+                return { ...works, account: "else" };
+              })
+            : Effect.succeed(works);
+        };
+        return yield* Effect.gen(function* follow() {
+          yield* kept;
+          const scheduled = yield* Effect.forkChild(
+            reconcileWebAccounts(undefined)
+          );
+          yield* Deferred.await(asked);
+          yield* reconcileWebAccounts("network");
+          const listed = yield* account;
+          yield* Deferred.succeed(answers, true);
+          yield* Fiber.join(scheduled);
+          return { late: yield* account, listed };
+        }).pipe(Effect.provide(keeper({ list })));
+      })
+    )
+  );
+  for (const row of [rows.listed, rows.late]) {
     assert.ok(row !== undefined && "kept_sign_in" in row);
     assert.deepEqual(row.kept_sign_in, { since });
   }

@@ -5,11 +5,12 @@
 // checked is known only to the process that checks it, so a restart leaves none behind.
 import { Effect, Layer, Option, Schedule, Schema } from "effect";
 import { call, saidOnce } from "iii-effect";
-import type { IIIWorker } from "iii-effect";
 import { stateGet, stateList, stateSet, stateTake } from "iii-effect/state";
 
 import type { listAccounts as listed } from "./account-contracts.ts";
 import { changed } from "./contracts.ts";
+import { looksLeft } from "./looks-again.ts";
+import { readMissed, shownMissed } from "./missed.ts";
 import {
   accountKey,
   announce,
@@ -67,16 +68,25 @@ export const shownKept = (kept: Kept | undefined): Shown => {
   };
 };
 
+/** The account as every event of it says it, with the checks it misses and the looks to come. */
+const asTold = (rec: Account) =>
+  Effect.gen(function* telling() {
+    const { missed } = yield* readMissed(rec.site, rec.account);
+    return {
+      ...publicState(rec),
+      ...shownMissed(rec, missed),
+      ...(yield* looksLeft(rec)),
+    };
+  });
+
 /** Has observers read the list again, for what it says beside the account's own state. */
 const tell = (site: string, account: string) =>
-  findAccount(site, account).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.void,
-        onSome: (rec) => announce(publicState(rec)),
-      })
-    )
-  );
+  Effect.gen(function* telling() {
+    const rec = Option.getOrUndefined(yield* findAccount(site, account));
+    if (rec !== undefined) {
+      yield* announce(yield* asTold(rec));
+    }
+  });
 
 /**
  * Brings what the list says in step with what the account's secret holds now, and has observers
@@ -143,7 +153,7 @@ export const tellOfKept = Effect.gen(function* telling() {
   }
   for (const rec of yield* listAccounts()) {
     if (kept.has(accountKey(rec.site, rec.account))) {
-      yield* call(changed, publicState(rec));
+      yield* call(changed, yield* asTold(rec));
     }
   }
 });
@@ -152,12 +162,11 @@ export const tellOfKept = Effect.gen(function* telling() {
  * At start: a check the last process was making ended with it, and nobody was told. Tried again
  * until the engine names this worker as the one that calls.
  */
-export const keptAtStart: Layer.Layer<never, never, IIIWorker> =
-  Layer.effectDiscard(
-    tellOfKept.pipe(
-      Effect.retry({ schedule: Schedule.exponential("1 second"), times: 5 }),
-      saidOnce("telling of the kept sign-ins after the start", { say: "kind" }),
-      Effect.forkDetach,
-      Effect.asVoid
-    )
-  );
+export const keptAtStart = Layer.effectDiscard(
+  tellOfKept.pipe(
+    Effect.retry({ schedule: Schedule.exponential("1 second"), times: 5 }),
+    saidOnce("telling of the kept sign-ins after the start", { say: "kind" }),
+    Effect.forkDetach,
+    Effect.asVoid
+  )
+);

@@ -3,13 +3,20 @@
 // connected account without a risk to the session that works.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { test } from "vitest";
 
-import { check, discard, signOut } from "../src/contracts.ts";
+import {
+  changed,
+  check,
+  discard,
+  endSignIn,
+  signIn,
+  signOut,
+} from "../src/contracts.ts";
 import { startNow } from "./harness.ts";
 import { goesAway, ok, told } from "./hours-pass.ts";
 import type { World } from "./hours-pass.ts";
@@ -461,4 +468,169 @@ test("a sign-in kept while an older one is checked is not said to be checked", a
     "third",
     "the older check changes nothing about it"
   );
+});
+
+/** What an event says of the account's missed checks. */
+const missedIn = Schema.decodeUnknownSync(
+  Schema.Struct({
+    check_missed: Schema.optionalKey(Schema.Struct({ since: Schema.String })),
+  })
+);
+
+/** A check of the kept sign-in that has reached the site, and waits there for its answer. */
+const reaching = (w: World) =>
+  Effect.gen(function* started() {
+    const gate = held(w);
+    const running = yield* Effect.forkChild(
+      call(check, { ...who, kept: true })
+    );
+    yield* gate.reached;
+    return {
+      ends: Effect.suspend(() => {
+        gate.go();
+        return w.passing("the check", Fiber.join(running));
+      }),
+    };
+  });
+
+for (const [what, meanwhile] of [
+  [
+    "its own session was found over",
+    (w: World) =>
+      Effect.gen(function* over() {
+        w.expired.add("first");
+        w.site.shows = SHOWS.form;
+        const other = yield* w.passing("the other check", call(check, who));
+        assert.equal(other.why, "not_confirmed");
+      }),
+  ],
+  [
+    "it was checked twice",
+    (w: World) =>
+      Effect.gen(function* twice() {
+        w.site.shows = SHOWS.member;
+        for (const nth of ["first", "second"]) {
+          const other = yield* w.passing(`the ${nth} check`, call(check, who));
+          assert.equal(other.state, "connected");
+        }
+      }),
+  ],
+] as const) {
+  test(`a yes to the kept sign-in connects the account though meanwhile ${what}`, async () => {
+    const w = world();
+    const result = ok(
+      await w.h.run(
+        Effect.gen(function* changing() {
+          yield* both(w);
+          yield* TestClock.adjust("1 minute");
+          const { ends } = yield* reaching(w);
+          yield* meanwhile(w);
+          w.site.shows = SHOWS.member;
+          return { checked: yield* ends, row: yield* w.row };
+        })
+      )
+    );
+    assert.equal(result.checked.kept_check, "confirmed");
+    assert.equal(result.checked.state, "connected");
+    assert.equal(result.row?.state, "connected");
+    assert.equal(result.row.kept_sign_in, undefined);
+    assert.equal(own(w), "second");
+  });
+}
+
+test("a yes while a new sign-in is open leaves that one alone, and the kept one for later", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* opened() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        const { ends } = yield* reaching(w);
+        const started = yield* w.passing(
+          "the tab",
+          call(signIn, { ...who, again: true })
+        );
+        w.site.shows = SHOWS.member;
+        const checked = yield* ends;
+        return { checked, row: yield* w.row, started };
+      })
+    )
+  );
+  assert.equal(result.checked.kept_check, "unclear");
+  assert.equal(result.row?.active_sign_in, result.started.sign_in_id);
+  assert.notEqual(result.row?.kept_sign_in, undefined);
+  assert.equal(w.h.unconfirmed.get(key)?.session.cookies[0]?.value, "second");
+  assert.equal(own(w), "first");
+});
+
+test("a sign-in discarded while its check cannot tell is not waited on again", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* discarded() {
+        yield* waiting(w);
+        yield* TestClock.adjust("1 minute");
+        const { ends } = yield* reaching(w);
+        yield* w.passing("the discard", call(discard, who));
+        const without = yield* w.row;
+        return { checked: yield* ends, row: yield* w.row, without };
+      })
+    )
+  );
+  assert.equal(result.without?.why, "never_signed_in");
+  assert.equal(result.row?.why, "never_signed_in");
+  assert.equal(result.checked.why, "never_signed_in");
+  assert.equal(result.row.kept_sign_in, undefined);
+});
+
+test("what is told of a kept sign-in says the account's missed checks too", async () => {
+  const w = world();
+  const said: unknown[] = [];
+  const row = ok(
+    await w.h.run(
+      Effect.gen(function* missing() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        goesAway(w);
+        yield* Effect.exit(w.passing("a check", call(check, who)));
+        delete w.hooks.onAccount;
+        w.hooks.onCall = ({ functionId, payload }) => {
+          if (functionId === changed.id) {
+            said.push(payload);
+          }
+        };
+        yield* checkKept(w);
+        return yield* w.row;
+      })
+    )
+  );
+  assert.notEqual(row?.check_missed, undefined);
+  assert.ok(said.length >= 2, "its start and its end");
+  for (const event of said) {
+    assert.deepEqual(missedIn(event), { check_missed: row?.check_missed });
+  }
+});
+
+test("Cancel of a new sign-in does not bring back waiting on a kept one that is gone since", async () => {
+  const w = world();
+  const row = ok(
+    await w.h.run(
+      Effect.gen(function* cancelled() {
+        yield* waiting(w);
+        yield* TestClock.adjust("1 minute");
+        const { ends } = yield* reaching(w);
+        const { sign_in_id: id = "" } = yield* w.passing(
+          "the tab",
+          call(signIn, who)
+        );
+        w.site.shows = SHOWS.form;
+        assert.equal((yield* ends).kept_check, "dropped");
+        yield* w.passing("Cancel", call(endSignIn, { ...who, sign_in: id }));
+        return yield* w.row;
+      })
+    )
+  );
+  assert.equal(row?.state, "needs_person");
+  assert.equal(row.why, "signed_out");
+  assert.equal(row.kept_sign_in, undefined);
 });
