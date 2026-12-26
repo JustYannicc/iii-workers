@@ -6,9 +6,9 @@ import { Effect, Option, Schema } from "effect";
 
 import {
   choicesIn,
+  customsIn,
   EDITED,
   fieldsIn,
-  isCustom,
   ISSUES,
   issuesIn,
   labelsIn,
@@ -18,7 +18,7 @@ import {
 import type { Edit } from "../bulk-edit.ts";
 import { service } from "../service.ts";
 import { API } from "../site.ts";
-import { fieldNames } from "./issues.ts";
+import { fieldsCalled } from "./issues.ts";
 import { all, has, idAt, known, Named, text } from "./reads.ts";
 import type { Fails, Needs, Site } from "./reads.ts";
 
@@ -97,6 +97,9 @@ const replacedOf = (given: Given) =>
     replacedIn(given).map((edit) => ({ edit, key }))
   );
 
+/** An issue is held under the key it was asked by, and one that moved has another. */
+const READ_AGAIN =
+  "read the issues with jira::api::bulk-fetch-issues; one that was moved has another key now, and one that was deleted has none";
 const PRIORITY = `${EDITED}.priority.priorityId`;
 export const bulkNames = {
   choices: several<Site, Fails, Needs>({
@@ -118,11 +121,26 @@ export const bulkNames = {
           )
       ).pipe(Effect.map(all)),
   }),
-  fields: fieldNames((given) => fieldsIn(given).filter(isCustom)),
+  fields: several<Site, Fails, Needs>({
+    count: (given) => customsIn(given).length,
+    description:
+      'What each custom field of the call is called, behind its id: "customfield_10023: Colour". First those of singleSelectFields, then those of datePickerFields, each in the order of the call; left out when there is none.',
+    of: [],
+    places: customsIn,
+    read: (given, at) =>
+      fieldsCalled(customsIn(given), at).pipe(
+        Effect.map((names) =>
+          customsIn(given).map((id, place) =>
+            names[place] === undefined ? undefined : `${id}: ${names[place]}`
+          )
+        )
+      ),
+  }),
   had: several<Site, Fails, Needs>({
     count: (given) => replacedOf(given).length,
     description:
       'What each issue has now in each field that gets another value, issue by issue in the order of the call and in each the fields in the order priority, assignee, singleSelectFields, datePickerFields: "PROJ-1 priority: Medium", "PROJ-1 assignee: Ada Lovelace (id …7d4ef5)" with the last six characters of the account id, "PROJ-1 customfield_10040: Berlin", "PROJ-1 duedate: 2027-01-05", each with none where it has nothing. jira::api::bulk-fetch-issues reads them. Left out when only labels change.',
+    instead: READ_AGAIN,
     of: [],
     places: placesIn,
     read: (given, at) =>
@@ -139,6 +157,7 @@ export const bulkNames = {
   issues: several<Site, Fails, Needs>({
     count: (given) => issuesIn(given).length,
     description: "The issues' titles, in the order of the call.",
+    instead: READ_AGAIN,
     of: [ISSUES],
     places: issuesIn,
     read: (given, at) =>

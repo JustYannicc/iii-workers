@@ -138,6 +138,14 @@ export const subtasksOfAll = (field: string): Reads =>
     },
   });
 
+/** What each of these fields is called, in that order; undefined for one Jira does not say. */
+export const fieldsCalled = (ids: readonly string[], at: Site) =>
+  at.send({ method: "GET", path: `${API}/field` }).pipe(
+    service.as(Schema.Array(Schema.Struct({ id: text, name: text }))),
+    Effect.map((fields) =>
+      ids.map((id) => known(fields.find((field) => field.id === id)?.name))
+    )
+  );
 /** The names of the custom fields in `ids`, in that order. */
 export const fieldNames = (ids: (given: Given) => readonly string[]): Reads =>
   several({
@@ -145,17 +153,7 @@ export const fieldNames = (ids: (given: Given) => readonly string[]): Reads =>
     description:
       "What each custom field of the call (customfield_10023) is called, in the order they stand in it; left out when it has none.",
     of: [],
-    read: (given, at) =>
-      at.send({ method: "GET", path: `${API}/field` }).pipe(
-        service.as(Schema.Array(Schema.Struct({ id: text, name: text }))),
-        Effect.map((fields) =>
-          all(
-            ids(given).map((id) =>
-              known(fields.find((field) => field.id === id)?.name)
-            )
-          )
-        )
-      ),
+    read: (given, at) => fieldsCalled(ids(given), at).pipe(Effect.map(all)),
   });
 
 /**

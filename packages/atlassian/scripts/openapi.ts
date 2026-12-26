@@ -44,6 +44,8 @@ interface Source {
   readonly aside?: Readonly<Record<string, Aside>>;
   /** Fields that may be null by Atlassian's own words though not by their type, as `<schema>.<field>`. */
   readonly nullable?: readonly string[];
+  /** Fields of answers its own examples give as numbers though their type says text, as `<schema>.<field>`. */
+  readonly numbers?: readonly string[];
   readonly excluded: readonly {
     readonly operationId: string;
     readonly method: string;
@@ -666,9 +668,9 @@ const tagOf = (op: Node) =>
     ? op.tags[0]
     : "Other";
 
-/** Marks each of `fields` in `schemas` as one that may be null; one that is not there stops the build. */
-const allowNull = (schemas: Node, fields: Source["nullable"] = []) => {
-  for (const path of fields) {
+/** Each of `fields` in `schemas`; one that is not there stops the build. */
+const fieldsAt = (schemas: Node, fields: readonly string[] = []) =>
+  fields.map((path) => {
     const [name = "", field = ""] = path.split(".");
     const properties = isNode(schemas[name])
       ? schemas[name].properties
@@ -677,7 +679,16 @@ const allowNull = (schemas: Node, fields: Source["nullable"] = []) => {
     if (!isNode(found)) {
       throw new Error(`${path} is not in the document any more`);
     }
-    found.nullable = true;
+    return found;
+  });
+
+/** Gives the fields `source` names the types they have by Atlassian's own words and examples. */
+const correct = (schemas: Node, source: Source) => {
+  for (const field of fieldsAt(schemas, source.nullable)) {
+    field.nullable = true;
+  }
+  for (const field of fieldsAt(schemas, source.numbers)) {
+    field.type = ["string", "number"];
   }
 };
 
@@ -690,7 +701,7 @@ const build = (source: Source, document: string) => {
   const spec = isNode(parsed) ? parsed : {};
   const components = isNode(spec.components) ? spec.components : {};
   const schemas = isNode(components.schemas) ? components.schemas : {};
-  allowNull(schemas, source.nullable);
+  correct(schemas, source);
   const responses = isNode(components.responses) ? components.responses : {};
   const answerRefs = new Set<string>();
   const context: Context = {

@@ -8,6 +8,11 @@
       "url": "https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json",
       "sha256": "c075ce5e2b274425b24b735103858391e9a827d63b195fcf3976e03239854a35",
       "base": "",
+      "numbers": [
+        "BulkOperationProgress.created",
+        "BulkOperationProgress.started",
+        "BulkOperationProgress.updated"
+      ],
       "queries": [
         "analyseExpression",
         "bulkFetchIssues",
