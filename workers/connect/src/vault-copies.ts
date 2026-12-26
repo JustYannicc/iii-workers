@@ -83,7 +83,11 @@ const isOurs = Effect.fnUntraced(function* isOurs(copy: Copy) {
   );
 });
 
-/** Deletes a copy, if it is still the one connect made, and forgets it. */
+/**
+ * Deletes a copy, if it is still the one connect made, and forgets it. The secrets worker deletes by
+ * name alone, so one that somebody puts there between the look and the deletion goes too: only that
+ * worker could close this, by deleting a secret only while it has the mark it was asked about.
+ */
 const drop = Effect.fnUntraced(function* drop(copy: Copy) {
   if (yield* isOurs(copy)) {
     yield* (yield* TokenStore).remove(copy.secret);
@@ -144,12 +148,13 @@ const isOfferedNoMore = call(listKeys, {}, { timeout: "10 seconds" }).pipe(
 );
 
 /**
- * Whether a copy was cut short: nobody was told of it, so nobody will use it. One whose secret is
- * not there may still arrive, where the store was slow to answer, so its record waits for it.
+ * Whether nobody will use a copy any more. One that was handed over and is gone was used, or somebody
+ * deleted it. Of one cut short before that nobody was told; where its secret is not there it may
+ * still arrive, the store being slow to answer, so its record waits for it.
  */
-const isCutShort = (copy: Copy) => {
+const isDone = (copy: Copy) => {
   if (copy.handed_over === true) {
-    return Effect.succeed(false);
+    return isOurs(copy).pipe(Effect.map((ours) => !ours));
   }
   return copy.mark === undefined
     ? TokenStore.pipe(
@@ -160,8 +165,8 @@ const isCutShort = (copy: Copy) => {
 };
 
 /**
- * Deletes the copies that were cut short, those nobody used within a day, and all of them once the
- * person turned the offer off. One that cannot be deleted stops none of the others, and fails the
+ * Forgets the copies that were used, and deletes those that were cut short, those nobody used within
+ * a day, and all of them once the person turned the offer off. One that cannot be deleted stops none of the others, and fails the
  * whole at the end.
  */
 export const sweepVaultCopies = Effect.gen(function* sweep() {
@@ -173,8 +178,8 @@ export const sweepVaultCopies = Effect.gen(function* sweep() {
   const isOver = ({ made_at }: Copy) => at - Date.parse(made_at) >= KEPT_FOR_MS;
   const judged = yield* Effect.all(
     all.map((copy) =>
-      isCutShort(copy).pipe(
-        Effect.map((cut) => ({ copy, goes: cut || isOver(copy) }))
+      isDone(copy).pipe(
+        Effect.map((done) => ({ copy, goes: done || isOver(copy) }))
       )
     )
   );

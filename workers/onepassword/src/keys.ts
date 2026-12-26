@@ -1,5 +1,5 @@
 // The keys a person put in the vault themselves, for the connect worker alone: their names, and the
-// value of the one it is about to connect. The wide event gets counts and codes, never a title, a
+// value of the one it is about to connect or to copy for another worker. The wide event gets counts and codes, never a title, a
 // website or a value.
 import { Effect } from "effect";
 import { callerConnection, EvlogLogger, implement } from "iii-effect";
