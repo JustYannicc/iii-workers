@@ -2,6 +2,8 @@
 // queued pull requests make it, what CI said about each prefix, what to do with each pull request
 // once it has, and how much of the train the time left can land. Who is queued is
 // lander-queue.ts's. Pure, so each answer has a test (lander.test.ts).
+import { Option, Schema } from "effect";
+
 import { BY_HAND_CHECK, short } from "./land-decision.ts";
 import { quoted } from "./lander-queue.ts";
 
@@ -9,8 +11,8 @@ import { quoted } from "./lander-queue.ts";
 export const BATCH_SIZE = 5;
 
 /**
- * How many the run after a red batch takes, with a CI run on each prefix of them in parallel: that
- * tells which pull request broke it, and lands those ahead of it.
+ * How many a run takes while a red batch has suspects left (Suspect), with a CI run on each prefix
+ * of them in parallel: that tells which pull request broke it, and lands those ahead of it.
  */
 export const SPLIT_SIZE = 3;
 
@@ -452,7 +454,10 @@ export const SMALL_TRAIN = "Lander next train of one";
 /** The title of the annotation that says main may hold what CI never ran on, and none was started. */
 export const UNPROVED_MAIN_TITLE = "Lander left main unproved";
 
-/** The title of the annotation a finish leaves when its batch was red: the next run splits. */
+/**
+ * The title of the annotation a finish leaves when its batch was red, and after any later train, split
+ * or not, while suspects of one are left (Suspect): the next run splits them.
+ */
 export const SPLIT_TRAIN = "Lander next train split";
 
 /** Whether the next train is one pull request: a prefix of this one was unknown. */
@@ -499,6 +504,129 @@ export const nextTrainSize = (
     return TRAIN_WHEN_UNREADABLE;
   }
   return trainSize(asked, previous === "split" ? SPLIT_SIZE : BATCH_SIZE);
+};
+
+/**
+ * A pull request of a red batch, at the head it had there. It stays one until it landed, got a
+ * verdict or left the queue; a new head of it is an ordinary one. While one can be proved, a train
+ * holds only suspects, so what broke the batch gets into no other. When none can be proved now the
+ * rest goes on without them, and when their list cannot be read the front of the queue is split.
+ */
+export const SuspectSchema = Schema.Struct({
+  head: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u)),
+  number: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+export type Suspect = typeof SuspectSchema.Type;
+
+/** The message of a SPLIT_TRAIN annotation: why, for whoever reads the run, then the suspects. */
+export const splitNote = (why: string, suspects: readonly Suspect[]): string =>
+  `${why}. ${JSON.stringify({ suspects })}`;
+
+const decodeSplitNote = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({ suspects: Schema.NonEmptyArray(SuspectSchema) })
+  )
+);
+
+/** The suspects such a message names; undefined when it is cut off or says anything else. */
+export const parseSplitNote = (
+  message: string
+): readonly Suspect[] | undefined => {
+  const start = message.indexOf("{");
+  return start === -1
+    ? undefined
+    : Option.getOrUndefined(decodeSplitNote(message.slice(start)))?.suspects;
+};
+
+/**
+ * The suspects a pick still has: those queued at the same head, and those it could not read this
+ * time (`unread`), which nothing says are out.
+ */
+export const stillSuspects = (
+  before: readonly Suspect[],
+  queued: readonly Suspect[],
+  unread: ReadonlySet<number>
+): readonly Suspect[] =>
+  before.filter(
+    ({ head, number }) =>
+      unread.has(number) ||
+      queued.some((each) => each.number === number && each.head === head)
+  );
+
+/**
+ * The suspects a train leaves: a red batch adds all of its own, and those that landed or got a verdict
+ * (`settled`) are none any more. One whose prefix passed but that did not land stays one, so the next
+ * train starts with it again and none behind it overtakes it. A split train starts with a suspect
+ * alone, which lands or gets its verdict; what repeats a train is what repeats any other: main moved,
+ * the time ran out, GitHub refused for now, or CI gave no complete answer (SMALL_TRAIN).
+ */
+export const suspectsAfter = (
+  before: readonly Suspect[],
+  redBatch: readonly Suspect[],
+  settled: ReadonlySet<number>
+): readonly Suspect[] =>
+  [...before, ...redBatch].flatMap(({ head, number }) =>
+    settled.has(number) ? [] : [{ head, number }]
+  );
+
+/** What a pick may make its train from, how it is sized and proved, and what the run says of it. */
+export interface TrainSource<T> {
+  readonly from: readonly T[];
+  readonly asks: PreviousTrain;
+  readonly says?: string;
+}
+
+/**
+ * What a pick tries in turn, until one gives a train: the suspects, then the rest of the queue. When
+ * none of the suspects can be proved now (checks still running, say) the rest need not wait for
+ * them: without them it is an ordinary train. `suspects` is undefined when no annotation names any,
+ * or it could not be read: then the front of the queue is taken as the last train asked.
+ */
+export const trainSources = <T extends { readonly number: number }>(
+  previous: PreviousTrain,
+  queued: readonly T[],
+  suspects: readonly Suspect[] | undefined
+): readonly TrainSource<T>[] => {
+  if (suspects === undefined) {
+    return [
+      {
+        asks: previous,
+        from: queued,
+        ...(previous === "split" && {
+          says: "Which pull requests the red batch held could not be read: this train takes the front of the queue",
+        }),
+      },
+    ];
+  }
+  const numbers = new Set(suspects.map((each) => each.number));
+  const held = queued.filter((each) => numbers.has(each.number));
+  const rest = {
+    asks: previous === "split" ? "default" : previous,
+    from: queued.filter((each) => !numbers.has(each.number)),
+  } as const;
+  if (held.length === 0) {
+    return [
+      {
+        ...rest,
+        says:
+          suspects.length === 0
+            ? "No suspect of a red batch is left in the queue: this train is made as usual"
+            : "Whether the suspects of a red batch are still queued is not known this time: the rest of the queue goes on without them",
+      },
+    ];
+  }
+  const sources: TrainSource<T>[] = [
+    {
+      asks: previous,
+      from: held,
+      says: `Suspects of a red batch: ${held.map((each) => `#${each.number}`).join(", ")}; this train takes only them, and the rest of the queue waits`,
+    },
+    {
+      ...rest,
+      says: "None of the suspects can be proved now: the rest of the queue goes on without them",
+    },
+  ];
+  return sources.filter((each) => each.from.length > 0);
 };
 
 /** What CI runs on for one entry of the matrix: `ref`, holding the changes made since `onto`. */

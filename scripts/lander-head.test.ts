@@ -13,7 +13,9 @@ import path from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
 import { PINS } from "./land-decision.ts";
-import { SPLIT_TRAIN } from "./lander-decision.ts";
+import { SPLIT_TRAIN, splitNote } from "./lander-decision.ts";
+import type { Suspect } from "./lander-decision.ts";
+import { MOST_READ } from "./lander-queue.ts";
 
 // Run pick against a local origin. Only GitHub's API is simulated. The second read
 // happens after Git has returned a different commit for the pull ref.
@@ -72,11 +74,16 @@ if (args.includes("graphql")) {
   send({ id: 411, name: "finish", status: "completed", conclusion: "failure", startedAt: at,
     completedAt: at, annotationsCount: 1 });
 } else if (call.includes("check-runs/411/annotations")) {
-  send({ title: process.env.PREVIOUS, message: "" });
+  send({ title: process.env.PREVIOUS, message: process.env.NOTE });
 } else if (call.includes("/permission")) {
   console.log("write");
 } else if (call.includes("/comments?")) {
   const n = Number(call.match(/issues\/(\d+)/)[1]);
+  if (n === 26) {
+    console.error("gh: Bad Gateway (HTTP 502)");
+    process.exitCode = 1;
+    return;
+  }
   send(comment(n));
   if (n === 20) {
     const { execFileSync } = require("node:child_process");
@@ -215,7 +222,8 @@ const setup = () => {
       queued: Record<number, string>,
       stacks: Record<number, number> = {},
       previous = "",
-      started = ""
+      started = "",
+      note = ""
     ) => {
       for (const file of ["calls", "summary", "output"]) {
         writeFileSync(path.join(checkout, file), "");
@@ -235,6 +243,7 @@ const setup = () => {
             GITHUB_STEP_SUMMARY: path.join(checkout, "summary"),
             HEADS: JSON.stringify(queued),
             MOVED: stale,
+            NOTE: note,
             NOW: new Date().toISOString(),
             PREVIOUS: previous,
             STACKS: JSON.stringify(stacks),
@@ -325,6 +334,11 @@ let leftovers: PickResult;
 let upper: string;
 let batch: PickResult;
 let split: PickResult;
+let suspectOnly: PickResult;
+let pushedSuspect: PickResult;
+let unreadySuspect: PickResult;
+let unreadSuspect: PickResult;
+let unknownSuspects: PickResult;
 let overtaken: PickResult;
 let notRebaseable: PickResult;
 let noWord: PickResult;
@@ -348,6 +362,9 @@ beforeAll(() => {
 beforeAll(() => {
   blocked = fixture.run({ 9: fixture.workflow });
   pinned = fixture.run({ 9: fixture.pins });
+});
+
+beforeAll(() => {
   movedLate = fixture.run({ 11: fixture.head, 12: fixture.normal });
 });
 
@@ -375,6 +392,62 @@ beforeAll(() => {
   const both = { 13: fixture.normal, 19: fixture.head };
   batch = fixture.run(both, {}, "Anything else");
   split = fixture.run(both, {}, SPLIT_TRAIN);
+});
+
+/** A pick after a red batch that held these. */
+const pickAfter = (
+  queued: Record<number, string>,
+  ...suspects: readonly Suspect[]
+): PickResult =>
+  fixture.run(queued, {}, SPLIT_TRAIN, "", splitNote("CI was red", suspects));
+
+// One pick a hook: two can outlast a hook's time on a busy machine.
+beforeAll(() => {
+  const { head, normal, stale } = fixture;
+  suspectOnly = pickAfter(
+    { 9: stale, 13: normal, 19: head },
+    { head, number: 19 },
+    { head: normal, number: 13 }
+  );
+});
+
+beforeAll(() => {
+  const { head, normal, stale } = fixture;
+  pushedSuspect = pickAfter(
+    { 13: normal, 19: head },
+    { head: stale, number: 19 }
+  );
+});
+
+beforeAll(() => {
+  const { missing, normal } = fixture;
+  unreadySuspect = pickAfter(
+    { 1: missing, 13: normal },
+    { head: missing, number: 1 }
+  );
+});
+
+beforeAll(() => {
+  const { heads, normal } = fixture;
+  // The checks of 6 change between the two reads a stale pull ref costs.
+  unreadSuspect = pickAfter(
+    { 6: heads[6], 13: normal },
+    { head: heads[6], number: 6 }
+  );
+});
+
+beforeAll(() => {
+  const { head, normal } = fixture;
+  // Listed but queued at no head, as many as leave the last one, 99, past what a pick reads.
+  const fillers = Object.fromEntries(
+    Array.from({ length: MOST_READ - 2 }, (_, index) => [30 + index, ""])
+  );
+  // The comments of 26 cannot be read.
+  unknownSuspects = pickAfter(
+    { ...fillers, 13: normal, 26: head, 99: head },
+    { head, number: 26 },
+    { head, number: 99 }
+  );
 });
 
 beforeAll(() => {
@@ -420,6 +493,53 @@ test("pick has CI run once on a batch, and on each prefix after a red one", () =
   assert.match(batch.output, /"split":false/u);
   assert.deepEqual(prefixesOf(split), ["1", "2"], split.log);
   assert.match(split.output, /"split":true/u);
+});
+
+test("after a red batch a pick takes only its suspects, oldest first, though another was queued before", () => {
+  assert.deepEqual(prefixesOf(suspectOnly), ["1", "2"], suspectOnly.log);
+  assert.match(suspectOnly.log, /#13: .*prefix-1\n/u);
+  assert.match(suspectOnly.log, /#19: .*prefix-2\n/u);
+  assert.ok(!suspectOnly.output.includes('"number":9,'));
+  assert.match(suspectOnly.output, /"split":true/u);
+  assert.match(suspectOnly.log, /Suspects of a red batch: #13, #19; this/u);
+});
+
+test("a suspect pushed to since is an ordinary one, and with none left the train is a batch", () => {
+  assert.deepEqual(prefixesOf(pushedSuspect), ["2"], pushedSuspect.log);
+  assert.match(pushedSuspect.output, /"split":false,"suspects":\[\]/u);
+});
+
+test("a suspect that cannot be proved now holds nobody up, and stays one", () => {
+  const { heads, missing } = fixture;
+  const cases = [
+    [unreadySuspect, 1, missing, /None of the suspects can be proved now/u],
+    [unreadSuspect, 6, heads[6], /is not known this time: the rest/u],
+  ] as const;
+  for (const [run, number, head, says] of cases) {
+    assert.match(run.log, says);
+    assert.ok(run.output.includes('"number":13'), run.log);
+    assert.ok(
+      run.output.includes(
+        `"split":false,"suspects":[{"head":"${head}","number":${number}}]`
+      )
+    );
+  }
+});
+
+test("a suspect whose comments, or that itself, a pick could not read stays one", () => {
+  const { head } = fixture;
+  assert.match(unknownSuspects.log, /1 more listed pull requests are read by/u);
+  assert.match(
+    unknownSuspects.log,
+    /passed over #26 \(queue state unreadable/u
+  );
+  assert.deepEqual(prefixesOf(unknownSuspects), ["1"], unknownSuspects.log);
+  assert.ok(unknownSuspects.output.includes('"number":13'));
+  assert.ok(
+    unknownSuspects.output.includes(
+      `"suspects":[{"head":"${head}","number":26},{"head":"${head}","number":99}]`
+    )
+  );
 });
 
 // Last: it moves main.
