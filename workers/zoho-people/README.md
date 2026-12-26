@@ -165,7 +165,7 @@ Every function takes `account`; most take `employee`, another employee's email, 
 
 Reads are open to agents without approval. `time-logs::create`, `time-logs::update`, `timers::start`, `::pause` and `::resume` touch only the person's own time, refuse anybody else's, and run without asking. Each also refuses time that is submitted or approved, and to put time on a day in a timesheet that is. `pages::sign-in` runs without asking too: only the person can finish it.
 
-Every other write goes to an approver or a colleague, or changes the employer's record, so the worker holds it to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
+Every other write goes to an approver or a colleague, or changes the employer's record, so the worker holds it to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. A write refuses a call with a field it does not take, names the field and changes nothing. The person reads one line, for example:
 
 > Cancel your leave in Zoho People: "Vacation" (900000000000000017), 2026-03-05 to 2026-03-06, reason "Plans changed". If it was approved, the approver may have to agree first. As account "work"
 
