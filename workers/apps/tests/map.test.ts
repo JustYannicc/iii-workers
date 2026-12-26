@@ -276,6 +276,25 @@ test("a site's route is drawn too when its only account has another one", () => 
   assert.equal(linesOf(through(drawing, "office"))[0], "me > Shop");
 });
 
+test("an app with two websites on one route is drawn once, with one line to it", () => {
+  const drawing = mapped({
+    accounts: [account("me", "shop")],
+    routes: [HOME],
+    sites: [
+      shop({ route: via("home") }),
+      shop({ id: "stores", route: via("home") }),
+    ],
+  });
+  const chain = through(drawing, "home");
+  assert.deepEqual(linesOf(chain).slice(0, 3), [
+    "me > Shop",
+    "Shop > home",
+    "home > attic",
+  ]);
+  const ids = chain.nodes.map(({ id }) => id);
+  assert.deepEqual(ids, [...new Set(ids)]);
+});
+
 test("only a route that moves on has exit nodes standing by, and only one that is up an online one", () => {
   const chain = through(
     mapped({

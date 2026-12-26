@@ -170,12 +170,27 @@ interface Through extends Leaving {
 /** One app twice, where some of its accounts may leave directly instead and others may not. */
 const appId = ({ app, set }: Through) => idOf("app", app, set.on_down);
 
+/** Each app once: two websites of one worker may both be set to a route. */
+const eachOnce = (through: readonly Through[]): readonly Through[] => {
+  const apps = new Map<string, Through>();
+  for (const leaving of through) {
+    const id = appId(leaving);
+    const accounts = new Set([
+      ...(apps.get(id)?.accounts ?? []),
+      ...leaving.accounts,
+    ]);
+    apps.set(id, { ...leaving, accounts: [...accounts] });
+  }
+  return [...apps.values()];
+};
+
 /** One route's chain, from the accounts to the exit nodes. */
 const chainOf = (
   name: string,
-  through: readonly Through[],
+  leavings: readonly Through[],
   routes: MapParts["routes"]
 ): Diagram => {
+  const through = eachOnce(leavings);
   const known = routes?.find((route) => route.name === name);
   const exits = known === undefined ? { edges: [], nodes: [] } : exitsOf(known);
   // One account may be used by several apps that take this route.
