@@ -250,3 +250,33 @@ test("an import Google refuses part way answers what was created and where it st
   assert.equal(rest.success.created.length, 50);
   assert.equal(rest.success.stopped, null);
 });
+
+test("a batch Google made and answered oddly is not made again: the import stops behind it, with what came before", async () => {
+  const { run, sent } = withConnect(functions(), (asked) => {
+    if (asked.path !== "/v1/people:batchCreateContacts") {
+      return google(asked);
+    }
+    const creates = sent.filter((each) => each.path === asked.path).length;
+    return creates === 2
+      ? {
+          body: { createdPeople: [{ person: { resourceName: "?? odd" } }] },
+          status: 200,
+        }
+      : google(asked);
+  });
+  const cards = Array.from(
+    { length: 450 },
+    (_, index) =>
+      `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:P ${index}\r\nN:${index};P;;;\r\nEND:VCARD\r\n`
+  ).join("");
+  const result = await run(
+    call(importPeople, { format: "vcard", label_name: "Friends", text: cards })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.equal(result.success.created.length, 200);
+  assert.equal(result.success.stopped?.at, 400);
+  assert.match(
+    result.success.stopped?.reason ?? "",
+    /took the contacts from 200 to 399, .*look for them under the label/u
+  );
+});
