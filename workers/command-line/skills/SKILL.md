@@ -26,6 +26,7 @@ Each command starts fresh, without files, without a network of its own and witho
 - Commands that need a folder (deploy, publish, build) have none here.
 - `ToolNotRun` with `not_offered`: choose another command. With `not_set_up` or `not_listed`: whoever runs the machine has to finish the setup. With `too_long` or `broke_off` after a `run`, read what is there before trying again: some changes may have been made.
 - For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`. Never ask for a token.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

@@ -11,6 +11,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 import { NotOffered } from "watching/backend";
 
 import { asWrite, EVENTSUB, WEB_SESSION } from "./routes.ts";
@@ -82,14 +83,16 @@ export const setFollowing = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::follows::set",
-      input: Schema.Struct({
-        account,
-        channel_id,
-        channel_login,
-        following: Schema.Boolean.annotate({
-          description: "true to follow, false to unfollow.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id,
+          channel_login,
+          following: Schema.Boolean.annotate({
+            description: "true to follow, false to unfollow.",
+          }),
+        })
+      ),
       // The channel's owner sees a new follower: it tells someone else, in the person's name.
       onBehalf: "sends",
       output: Done,
@@ -139,18 +142,22 @@ export const sendWhisper = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::whispers::send",
-      input: Schema.Struct({
-        account,
-        message: Schema.NonEmptyString.check(Schema.isMaxLength(256)).annotate({
-          description:
-            "What to whisper, 256 characters at most (all the person's approval shows).",
-        }),
-        to_user_id: TwitchId,
-        to_user_login: Login.annotate({
-          description:
-            "The user's login, which the person reads when approving; it must name the user of to_user_id.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          message: Schema.NonEmptyString.check(
+            Schema.isMaxLength(256)
+          ).annotate({
+            description:
+              "What to whisper, 256 characters at most (all the person's approval shows).",
+          }),
+          to_user_id: TwitchId,
+          to_user_login: Login.annotate({
+            description:
+              "The user's login, which the person reads when approving; it must name the user of to_user_id.",
+          }),
+        })
+      ),
       onBehalf: "sends",
       output: Done,
     })
@@ -192,18 +199,20 @@ export const buySubscription = gapped(
       guard: asWrite,
       id: "twitch::subscriptions::buy",
       onBehalf: "spends",
-      input: Schema.Struct({
-        account,
-        channel_id,
-        channel_login,
-        gift_to_user_login: optional(
-          Login,
-          "Gift it to the user with this login; the person's own sub unless given."
-        ),
-        tier: Schema.Literals(["1000", "2000", "3000"]).annotate({
-          description: "Tier 1, 2 or 3, as Twitch numbers them.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id,
+          channel_login,
+          gift_to_user_login: optional(
+            Login,
+            "Gift it to the user with this login; the person's own sub unless given."
+          ),
+          tier: Schema.Literals(["1000", "2000", "3000"]).annotate({
+            description: "Tier 1, 2 or 3, as Twitch numbers them.",
+          }),
+        })
+      ),
       output: Done,
     })
 );
@@ -258,14 +267,16 @@ export const predict = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::predictions::predict",
-      input: Schema.Struct({
-        account,
-        channel_id,
-        channel_login,
-        outcome_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-        points: Schema.Int.check(Schema.isGreaterThan(0)),
-        prediction_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id,
+          channel_login,
+          outcome_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+          points: Schema.Int.check(Schema.isGreaterThan(0)),
+          prediction_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+        })
+      ),
       // It spends the person's channel points, earned by watching.
       onBehalf: "spends",
       output: Done,
@@ -316,20 +327,22 @@ export const redeemReward = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::channel-points::redeem",
-      input: Schema.Struct({
-        account,
-        channel_id,
-        channel_login,
-        cost: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
-          description:
-            "What the reward costs, in channel points, as the channel lists it: the person approves the amount too.",
-        }),
-        reward_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-        text: optional(
-          shownText,
-          "What the reward asks the person to write, when it asks; 256 characters at most."
-        ),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id,
+          channel_login,
+          cost: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+            description:
+              "What the reward costs, in channel points, as the channel lists it: the person approves the amount too.",
+          }),
+          reward_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+          text: optional(
+            shownText,
+            "What the reward asks the person to write, when it asks; 256 characters at most."
+          ),
+        })
+      ),
       // It spends the person's channel points, earned by watching, as a prediction does.
       onBehalf: "spends",
       output: Done,
@@ -353,16 +366,18 @@ export const cheer = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::bits::cheer",
-      input: Schema.Struct({
-        account,
-        bits: Schema.Int.check(Schema.isGreaterThan(0)),
-        channel_id,
-        channel_login,
-        message: optional(
-          shownText,
-          "What to write with the cheer; 256 characters at most."
-        ),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          bits: Schema.Int.check(Schema.isGreaterThan(0)),
+          channel_id,
+          channel_login,
+          message: optional(
+            shownText,
+            "What to write with the cheer; 256 characters at most."
+          ),
+        })
+      ),
       onBehalf: "spends",
       output: Done,
     })
@@ -385,13 +400,15 @@ export const votePoll = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::polls::vote",
-      input: Schema.Struct({
-        account,
-        channel_id,
-        channel_login,
-        choice_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-        poll_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id,
+          channel_login,
+          choice_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+          poll_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+        })
+      ),
       // The channel and everyone watching see the poll's count move: a reaction, in the
       // person's name.
       onBehalf: "sends",

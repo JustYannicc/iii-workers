@@ -16,6 +16,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 import { NotOffered } from "watching/backend";
 
 import { service } from "./service.ts";
@@ -65,18 +66,20 @@ export const joinMembership = defineFunction({
   id: JOIN_MEMBERSHIP,
   refuses:
     "YouTube's API cannot join a membership; the person confirms the payment in Google's own dialog.",
-  input: Schema.Struct({
-    account,
-    amount: Amount.annotate({
-      description:
-        "What the tier costs a month, in currency, as the channel's join page shows it.",
-    }),
-    channel_id: ChannelId,
-    currency: Currency,
-    tier: Schema.NonEmptyString.annotate({
-      description: "The tier's name, as the channel's join page shows it.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      amount: Amount.annotate({
+        description:
+          "What the tier costs a month, in currency, as the channel's join page shows it.",
+      }),
+      channel_id: ChannelId,
+      currency: Currency,
+      tier: Schema.NonEmptyString.annotate({
+        description: "The tier's name, as the channel's join page shows it.",
+      }),
+    })
+  ),
   onBehalf: "spends",
   output: Done,
 });
@@ -92,11 +95,13 @@ export const setBell = defineFunction({
   id: "youtube::subscriptions::bell",
   onBehalf: "nobody_else",
   refuses: "YouTube's API has no notification setting for a subscription.",
-  input: Schema.Struct({
-    account,
-    channel_id: ChannelId,
-    bell: Schema.Literals(["all", "personalized", "none"]),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      channel_id: ChannelId,
+      bell: Schema.Literals(["all", "personalized", "none"]),
+    })
+  ),
   output: Done,
 });
 
@@ -123,7 +128,7 @@ export const notInterested = defineFunction({
   onBehalf: "nobody_else",
   refuses:
     "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
-  input: Schema.Struct({ account, id: VideoId }),
+  input: takesOnly(Schema.Struct({ account, id: VideoId })),
   output: Done,
 });
 
@@ -168,13 +173,15 @@ export const postComment = defineFunction({
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: POST_COMMENT,
   refuses: "This worker does not post comments yet; YouTube's API offers it.",
-  input: Schema.Struct({
-    account,
-    text: Schema.NonEmptyString.annotate({
-      description: "The comment, as it will read.",
-    }),
-    video_id: VideoId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      text: Schema.NonEmptyString.annotate({
+        description: "The comment, as it will read.",
+      }),
+      video_id: VideoId,
+    })
+  ),
   onBehalf: "sends",
   output: Done,
 });
@@ -193,13 +200,15 @@ export const superChat = defineFunction({
   id: SUPER_CHAT,
   refuses:
     "YouTube's API cannot send a Super Chat; the person confirms the payment in Google's own dialog.",
-  input: Schema.Struct({
-    account,
-    amount: Amount.annotate({ description: "What to pay, in currency." }),
-    currency: Currency,
-    text: Schema.NonEmptyString,
-    video_id: VideoId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      amount: Amount.annotate({ description: "What to pay, in currency." }),
+      currency: Currency,
+      text: Schema.NonEmptyString,
+      video_id: VideoId,
+    })
+  ),
   onBehalf: "spends",
   output: Done,
 });
@@ -220,7 +229,7 @@ export const pauseHistory = defineFunction({
   id: "youtube::history::pause",
   onBehalf: "nobody_else",
   refuses: "YouTube's API cannot read or change the watch history.",
-  input: Schema.Struct({ account, paused: Schema.Boolean }),
+  input: takesOnly(Schema.Struct({ account, paused: Schema.Boolean })),
   output: Done,
 });
 
@@ -235,7 +244,7 @@ export const clearHistory = defineFunction({
   id: CLEAR_HISTORY,
   onBehalf: "deletes_for_good",
   refuses: "YouTube's API cannot read or change the watch history.",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Done,
 });
 
@@ -251,7 +260,7 @@ export const dontRecommend = defineFunction({
   onBehalf: "nobody_else",
   refuses:
     "YouTube's API has no feedback on recommendations; the home feed's own menu sends it.",
-  input: Schema.Struct({ account, channel_id: ChannelId }),
+  input: takesOnly(Schema.Struct({ account, channel_id: ChannelId })),
   output: Done,
 });
 
@@ -263,7 +272,7 @@ export const savePlaylist = defineFunction({
   id: "youtube::playlists::save",
   onBehalf: "nobody_else",
   refuses: "YouTube's API keeps no library of others' playlists.",
-  input: Schema.Struct({ account, id: PlaylistId }),
+  input: takesOnly(Schema.Struct({ account, id: PlaylistId })),
   output: Done,
 });
 
@@ -282,16 +291,19 @@ export const uploadVideo = defineFunction({
   id: UPLOAD_VIDEO,
   onBehalf: "sends",
   refuses: NOT_PUBLISHING,
-  input: Schema.Struct({
-    account,
-    file: Schema.Struct({ bucket: Schema.String, key: Schema.String }).annotate(
-      {
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      file: Schema.Struct({
+        bucket: Schema.String,
+        key: Schema.String,
+      }).annotate({
         description: "The video file, in iii's storage.",
-      }
-    ),
-    privacy: Schema.optionalKey(Privacy),
-    title: Schema.NonEmptyString,
-  }),
+      }),
+      privacy: Schema.optionalKey(Privacy),
+      title: Schema.NonEmptyString,
+    })
+  ),
   output: Schema.Struct({ id: Schema.String }),
 });
 
@@ -307,13 +319,15 @@ export const updateVideo = defineFunction({
   id: UPDATE_VIDEO,
   onBehalf: "sends",
   refuses: NOT_PUBLISHING,
-  input: Schema.Struct({
-    account,
-    description: Schema.optionalKey(Schema.String),
-    id: VideoId,
-    privacy: Schema.optionalKey(Privacy),
-    title: Schema.optionalKey(Schema.NonEmptyString),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      description: Schema.optionalKey(Schema.String),
+      id: VideoId,
+      privacy: Schema.optionalKey(Privacy),
+      title: Schema.optionalKey(Schema.NonEmptyString),
+    })
+  ),
   output: Done,
 });
 
@@ -327,7 +341,7 @@ export const deleteVideo = defineFunction({
     "Deletes one of the person's own videos, which others watch, so it is marked to run only on the person's approval of exactly this call. This worker does not publish their own videos, so it refuses with NotOffered first, naming the Data API's videos.delete, before any approval is asked for or used.",
   error: Schema.Union([NotOffered, NeedsPersonApproval]),
   id: DELETE_VIDEO,
-  input: Schema.Struct({ account, id: VideoId }),
+  input: takesOnly(Schema.Struct({ account, id: VideoId })),
   onBehalf: "sends",
   output: Done,
   refuses: NOT_PUBLISHING,

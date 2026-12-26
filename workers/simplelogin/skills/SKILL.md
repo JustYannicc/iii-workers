@@ -31,6 +31,7 @@ It holds no mail. Mail sent to an alias arrives in the person's mailbox, where `
 - Lists come 20 at a time: pass `next_page` back as `page` until it is null.
 - No event says an alias was turned on or off or deleted: SimpleLogin's API cannot show it cheaply. Read the alias when it matters.
 - Adding a custom domain, directories, a mailbox's PGP key and importing aliases fail with `NotOffered` (SimpleLogin's API cannot; the route is named). Password, two-factor, API keys, deleting the account and paying fail with `NotPossible`: tell the person to do it in SimpleLogin.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

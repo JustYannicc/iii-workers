@@ -54,6 +54,8 @@ iii call watching::history::import service=plex
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing. What the functions behind the watching layer take is that layer's to say.
+
 Every function takes `account`, the name of a linked Plex account, and uses the default without it.
 
 | Function | Does |

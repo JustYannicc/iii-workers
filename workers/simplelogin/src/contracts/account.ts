@@ -16,6 +16,7 @@ import {
   line,
   own,
   shorter,
+  takesOnly,
 } from "person-approval/line";
 
 import {
@@ -274,26 +275,28 @@ export const updateDomain = defineFunction({
   error: Failure,
   id: "simplelogin::domains::update",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    catch_all: optional(
-      Schema.Boolean,
-      "Make an alias on the fly for mail to any address at it."
-    ),
-    id: NumericId,
-    mailbox_ids: optional(
-      Schema.NonEmptyArray(NumericId),
-      "The mailboxes its aliases forward to."
-    ),
-    name: optional(
-      Schema.NullOr(Schema.String),
-      "The display name for its aliases; null removes it."
-    ),
-    random_prefix_generation: optional(
-      Schema.Boolean,
-      "Offer it for random aliases."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      catch_all: optional(
+        Schema.Boolean,
+        "Make an alias on the fly for mail to any address at it."
+      ),
+      id: NumericId,
+      mailbox_ids: optional(
+        Schema.NonEmptyArray(NumericId),
+        "The mailboxes its aliases forward to."
+      ),
+      name: optional(
+        Schema.NullOr(Schema.String),
+        "The display name for its aliases; null removes it."
+      ),
+      random_prefix_generation: optional(
+        Schema.Boolean,
+        "Offer it for random aliases."
+      ),
+    })
+  ),
   output: Domain,
 });
 
@@ -325,26 +328,28 @@ export const updateSettings = defineFunction({
   error: Failure,
   id: "simplelogin::settings::update",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    alias_generator: optional(AliasGenerator, "How random aliases are made."),
-    notification: optional(
-      Schema.Boolean,
-      "Whether SimpleLogin sends its newsletters."
-    ),
-    random_alias_default_domain: optional(
-      Schema.NonEmptyString,
-      "One of the domains simplelogin::settings::get lists."
-    ),
-    random_alias_suffix: optional(
-      Schema.Literals(["word", "random_string"]),
-      "What ends a random alias's prefix."
-    ),
-    sender_format: optional(
-      Schema.Literals(["AT", "A", "NAME_ONLY", "AT_ONLY", "NO_NAME"]),
-      "How a forwarded mail's sender is shown."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      alias_generator: optional(AliasGenerator, "How random aliases are made."),
+      notification: optional(
+        Schema.Boolean,
+        "Whether SimpleLogin sends its newsletters."
+      ),
+      random_alias_default_domain: optional(
+        Schema.NonEmptyString,
+        "One of the domains simplelogin::settings::get lists."
+      ),
+      random_alias_suffix: optional(
+        Schema.Literals(["word", "random_string"]),
+        "What ends a random alias's prefix."
+      ),
+      sender_format: optional(
+        Schema.Literals(["AT", "A", "NAME_ONLY", "AT_ONLY", "NO_NAME"]),
+        "How a forwarded mail's sender is shown."
+      ),
+    })
+  ),
   output: Settings,
 });
 
@@ -366,6 +371,6 @@ export const readNotification = defineFunction({
   error: Failure,
   id: "simplelogin::notifications::read",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ account, id: NumericId }),
+  input: takesOnly(Schema.Struct({ account, id: NumericId })),
   output: Schema.Struct({ id: Schema.Int }),
 });

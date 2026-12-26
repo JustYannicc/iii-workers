@@ -43,6 +43,8 @@ SimpleLogin holds no mail, so nothing here sits behind iii's `email` worker. Mai
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Every function takes `account`, the name of a connected SimpleLogin account, and uses the default account without it. Ids are SimpleLogin's numbers; lists come 20 at a time, with `next_page` to pass back as `page`.
 
 What SimpleLogin's own app does, and where it is here: 35 functions and 4 events. 26 functions and the 4 events work through its API, 4 functions need another route, and 5 are not possible for an agent.

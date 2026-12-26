@@ -8,6 +8,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   ApprovedRefusal,
@@ -42,19 +43,23 @@ export const sendReport = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::reports::send",
-      input: Schema.Struct({
-        about: Schema.Literals(["user", "stream", "chat"]).annotate({
-          description:
-            "What is reported: the user, their live stream, or what they wrote in chat.",
-        }),
-        account,
-        reason: Schema.NonEmptyString.check(Schema.isMaxLength(256)).annotate({
-          description:
-            "Why, in the person's words, 256 characters at most (all the person's approval shows).",
-        }),
-        user_id: TwitchId,
-        user_login,
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          about: Schema.Literals(["user", "stream", "chat"]).annotate({
+            description:
+              "What is reported: the user, their live stream, or what they wrote in chat.",
+          }),
+          account,
+          reason: Schema.NonEmptyString.check(Schema.isMaxLength(256)).annotate(
+            {
+              description:
+                "Why, in the person's words, 256 characters at most (all the person's approval shows).",
+            }
+          ),
+          user_id: TwitchId,
+          user_login,
+        })
+      ),
       // Twitch's staff act on it against someone else, on the person's word.
       onBehalf: "sends",
       output: Done,
@@ -78,13 +83,15 @@ export const setNotifications = gapped(
       // The person's own setting: nobody else is told.
       onBehalf: "nobody_else",
       refuses,
-      input: Schema.Struct({
-        account,
-        channel_id: TwitchId,
-        notify: Schema.Boolean.annotate({
-          description: "true for the bell on, false for off.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id: TwitchId,
+          notify: Schema.Boolean.annotate({
+            description: "true for the bell on, false for off.",
+          }),
+        })
+      ),
       output: Done,
     })
 );
@@ -105,13 +112,15 @@ export const followCategory = gapped(
       // A category has no owner to tell: only the person's own list changes.
       onBehalf: "nobody_else",
       refuses,
-      input: Schema.Struct({
-        account,
-        category_id: TwitchId,
-        following: Schema.Boolean.annotate({
-          description: "true to follow, false to unfollow.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          category_id: TwitchId,
+          following: Schema.Boolean.annotate({
+            description: "true to follow, false to unfollow.",
+          }),
+        })
+      ),
       output: Done,
     })
 );
@@ -186,24 +195,26 @@ export const moderate = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::moderation::act",
-      input: Schema.Struct({
-        account,
-        action: Schema.Literals(["timeout", "ban", "unban"]),
-        channel_id: TwitchId,
-        channel_login,
-        duration_seconds: optional(
-          Schema.Int.check(
-            Schema.isBetween({ maximum: 1_209_600, minimum: 1 })
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          action: Schema.Literals(["timeout", "ban", "unban"]),
+          channel_id: TwitchId,
+          channel_login,
+          duration_seconds: optional(
+            Schema.Int.check(
+              Schema.isBetween({ maximum: 1_209_600, minimum: 1 })
+            ),
+            "How long a timeout lasts, up to two weeks; 600 unless given."
           ),
-          "How long a timeout lasts, up to two weeks; 600 unless given."
-        ),
-        reason: optional(
-          shownText,
-          "Why, as the user is told; 256 characters at most."
-        ),
-        user_id: TwitchId,
-        user_login,
-      }),
+          reason: optional(
+            shownText,
+            "Why, as the user is told; 256 characters at most."
+          ),
+          user_id: TwitchId,
+          user_login,
+        })
+      ),
       // It acts on someone else, in a channel others read, in the person's name.
       onBehalf: "sends",
       output: Done,
@@ -228,11 +239,13 @@ export const updateChannel = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::channel::update",
-      input: Schema.Struct({
-        account,
-        category_id: optional(TwitchId, "The category to stream in."),
-        title: optional(shownText, "The stream's title."),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          category_id: optional(TwitchId, "The category to stream in."),
+          title: optional(shownText, "The stream's title."),
+        })
+      ),
       // Every viewer and follower sees the channel's title and category.
       onBehalf: "sends",
       output: Done,
@@ -256,12 +269,14 @@ export const useExtension = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::extensions::use",
-      input: Schema.Struct({
-        account,
-        channel_id: TwitchId,
-        channel_login,
-        extension_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          channel_id: TwitchId,
+          channel_login,
+          extension_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+        })
+      ),
       // An extension can take the person's Bits, and shows what they do to the channel.
       onBehalf: "spends",
       output: Done,
@@ -285,17 +300,19 @@ export const changeAccountSettings = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::account-settings::change",
-      input: Schema.Struct({
-        account,
-        setting: Schema.Literals([
-          "display_name",
-          "picture",
-          "banner",
-          "email",
-          "password",
-          "two_factor",
-        ]),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          setting: Schema.Literals([
+            "display_name",
+            "picture",
+            "banner",
+            "email",
+            "password",
+            "two_factor",
+          ]),
+        })
+      ),
       // Others see the display name, picture and banner; the rest is the account's security.
       onBehalf: "sends",
       output: Done,

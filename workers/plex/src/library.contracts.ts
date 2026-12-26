@@ -7,7 +7,13 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutSized,
+  line,
+  takesOnly,
+} from "person-approval/line";
 import { Item } from "watching/backend";
 
 import { NotThatPlaylist } from "./not-that-playlist.ts";
@@ -147,11 +153,13 @@ export const createPlaylist = defineFunction({
     "Makes a video playlist on the person's server with these items, in this order.",
   error: Failure,
   id: "plex::playlists::create",
-  input: Schema.Struct({
-    account,
-    item_ids: Schema.Array(PlexId).check(Schema.isMinLength(1)),
-    title: Schema.NonEmptyString,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      item_ids: Schema.Array(PlexId).check(Schema.isMinLength(1)),
+      title: Schema.NonEmptyString,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     id: Schema.String.annotate({
@@ -164,7 +172,9 @@ export const renamePlaylist = defineFunction({
   description: "Gives one of the person's playlists another title.",
   error: Failure,
   id: "plex::playlists::rename",
-  input: Schema.Struct({ account, id: PlexId, title: Schema.NonEmptyString }),
+  input: takesOnly(
+    Schema.Struct({ account, id: PlexId, title: Schema.NonEmptyString })
+  ),
   onBehalf: "nobody_else",
   output: Done,
 });
@@ -246,7 +256,7 @@ export const addToCollection = defineFunction({
   description: "Puts an item of the same library into a collection.",
   error: Failure,
   id: "plex::collection-items::add",
-  input: collectionChange,
+  input: takesOnly(collectionChange),
   onBehalf: "nobody_else",
   output: Done,
 });
@@ -255,7 +265,7 @@ export const removeFromCollection = defineFunction({
   description: "Takes an item out of a collection; it stays in the library.",
   error: Failure,
   id: "plex::collection-items::remove",
-  input: collectionChange,
+  input: takesOnly(collectionChange),
   keeps:
     "The item stays in the library and can be put in the collection again.",
   onBehalf: "nobody_else",

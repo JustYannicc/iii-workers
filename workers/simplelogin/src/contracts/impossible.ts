@@ -9,6 +9,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, Failure, Done } from "../shapes.ts";
 
@@ -64,7 +65,7 @@ const accountAction = (
     defineFunction({
       ...parts,
       id,
-      input: Schema.Struct({ account }),
+      input: takesOnly(Schema.Struct({ account })),
       output: Done,
     })
   );
@@ -105,7 +106,7 @@ export const upgradePlan = impossible(
       approvalDescribe: describeId({ id: UPGRADE }),
       error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
       id: UPGRADE,
-      input: Schema.Struct({ account }),
+      input: takesOnly(Schema.Struct({ account })),
       onBehalf: "spends",
       output: Done,
     })
@@ -126,7 +127,7 @@ export const deleteAccount = impossible(
       approvalDescribe: describeId({ id: DELETE_ACCOUNT }),
       error: Schema.Union([Failure, NotPossible, NeedsPersonApproval]),
       id: DELETE_ACCOUNT,
-      input: Schema.Struct({ account }),
+      input: takesOnly(Schema.Struct({ account })),
       onBehalf: "deletes_for_good",
       output: Done,
     })

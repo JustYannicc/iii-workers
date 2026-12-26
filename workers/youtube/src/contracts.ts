@@ -20,6 +20,7 @@ import {
   exact,
   line,
   own,
+  takesOnly,
 } from "person-approval/line";
 import { accountRemoved } from "removed-accounts/contract";
 import {
@@ -227,12 +228,14 @@ export const createPlaylist = defineFunction({
   error: NeedsChannel,
   id: "youtube::playlists::create",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    description: optional(Schema.String, "What it is for."),
-    privacy: optional(Privacy, "private unless given."),
-    title: Schema.NonEmptyString,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      description: optional(Schema.String, "What it is for."),
+      privacy: optional(Privacy, "private unless given."),
+      title: Schema.NonEmptyString,
+    })
+  ),
   output: List,
 });
 
@@ -243,13 +246,15 @@ export const updatePlaylist = defineFunction({
   error: NeedsChannel,
   id: "youtube::playlists::update",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    description: optional(Schema.String, "Its new description."),
-    id: PlaylistId,
-    privacy: optional(Privacy, "Its new privacy."),
-    title: optional(Schema.NonEmptyString, "Its new name."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      description: optional(Schema.String, "Its new description."),
+      id: PlaylistId,
+      privacy: optional(Privacy, "Its new privacy."),
+      title: optional(Schema.NonEmptyString, "Its new name."),
+    })
+  ),
   output: List,
 });
 
@@ -356,7 +361,7 @@ export const unsubscribe = defineFunction({
   id: "youtube::subscriptions::delete",
   keeps: "The person can subscribe to the channel again.",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ account, channel_id: ChannelId }),
+  input: takesOnly(Schema.Struct({ account, channel_id: ChannelId })),
   output: Schema.Struct({}),
 });
 
@@ -371,7 +376,7 @@ export const removeFromHistory = defineFunction({
   id: REMOVE_FROM_HISTORY,
   onBehalf: "deletes_for_good",
   refuses: "YouTube's Data API cannot read or change the watch history.",
-  input: Schema.Struct({ account, id: VideoId }),
+  input: takesOnly(Schema.Struct({ account, id: VideoId })),
   output: Schema.Struct({}),
 });
 
@@ -385,14 +390,16 @@ export const movePlaylistItem = defineFunction({
   error: NeedsChannel,
   id: "youtube::playlist-items::move",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    item_id: VideoId,
-    list: PlaylistId,
-    position: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description: "Where the video goes, 0 the first.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      item_id: VideoId,
+      list: PlaylistId,
+      position: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description: "Where the video goes, 0 the first.",
+      }),
+    })
+  ),
   output: Schema.Struct({}),
 });
 
@@ -431,22 +438,24 @@ export const reportVideo = defineFunction({
   id: REPORT_VIDEO,
   refuses:
     "This worker sends no reports: a report is a judgement about someone else's video, which the person makes from the video's Report menu in YouTube's own app.",
-  input: Schema.Struct({
-    account,
-    comments: optional(Schema.String, "What else YouTube should know."),
-    id: VideoId,
-    language: optional(
-      Schema.NonEmptyString,
-      "The language the video is in, such as en."
-    ),
-    reason_id: Schema.NonEmptyString.annotate({
-      description: "A reason's id, from youtube::videos::report-reasons.",
-    }),
-    secondary_reason_id: optional(
-      Schema.NonEmptyString,
-      "A finer reason's id under it."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      comments: optional(Schema.String, "What else YouTube should know."),
+      id: VideoId,
+      language: optional(
+        Schema.NonEmptyString,
+        "The language the video is in, such as en."
+      ),
+      reason_id: Schema.NonEmptyString.annotate({
+        description: "A reason's id, from youtube::videos::report-reasons.",
+      }),
+      secondary_reason_id: optional(
+        Schema.NonEmptyString,
+        "A finer reason's id under it."
+      ),
+    })
+  ),
   onBehalf: "sends",
   output: Schema.Struct({}),
 });

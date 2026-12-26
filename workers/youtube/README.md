@@ -80,6 +80,8 @@ Whoever runs the engine sets up one Google OAuth app ([Connecting the Google sui
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing. What the functions behind the watching layer take is that layer's to say.
+
 Every function takes `account`, the name of a connected Google account, and uses the default account without it.
 
 | Function | Does |
