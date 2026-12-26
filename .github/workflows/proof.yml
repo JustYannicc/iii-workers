@@ -1,0 +1,125 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "ec9c89da7eef300423d63361208288e885e1be75", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
+          - { name: "the folder watch, slowed down: main fails, the repaired test passes", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "slowed 125d8dcd1581071ede1e8061d44d97491d8d2b0b e689b0335a99d937610cc3333f29cdd25bd75bb5" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      FOLDER: ${{ matrix.folder }}
+      COMMIT: ${{ matrix.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1 && git --version
+      - name: Build the worker's pages, if it has any
+        if: matrix.folder != 'ade/web'
+        run: |
+          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
+          # Its tests build the harness, which wants its own page.
+          if [ "$FOLDER" = approval-gate ]; then pages="$pages harness/ui"; fi
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        if: matrix.folder == 'harness'
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          # All there is first, then the check: "-D warnings" ends at the first crate that has one.
+          lint() { cargo clippy --locked --all-targets --all-features --keep-going || true; cargo clippy --locked --all-targets --all-features -- -D warnings; }
+          # As iii's own "ide E2E" does it.
+          e2e() {
+            export III_RELEASE_TAG=iii/v0.27.0; curl -fsSL --retry 3 --retry-connrefused https://install.iii.dev/iii/main/install.sh | sh
+            export PATH="$HOME/.local/bin:$PATH"; iii --version; sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134 >/dev/null
+            red=0; (cd tests/e2e && ./run-tests.sh) || red=1
+            grep -B1 -A3 worktree_create tests/e2e/reports/report.json || red=1
+            return $red
+          }
+          on_btrfs() {
+            sudo apt-get install -y -qq btrfs-progs >/dev/null
+            truncate -s 3G "$RUNNER_TEMP/disk" && mkfs.btrfs -q "$RUNNER_TEMP/disk"
+            sudo mkdir /mnt/cow && sudo mount -o loop "$RUNNER_TEMP/disk" /mnt/cow && sudo chmod 1777 /mnt/cow
+            TMPDIR=/mnt/cow "$@"
+          }
+          # A failed look prints how many files each turn holds.
+          show_turns() {
+            perl -0pi -e 's/(                return true;\n            \}\n        \}\n)(        false\n    \}\n\n    #\[tokio::test\]\n    async fn a_lone_watch)/$1        let record = observers.log.load("s1").await.unwrap();\n        eprintln!("TURNS {:?}", record.turns.iter().map(|t| (t.turn_id.clone(), t.files.len())).collect::<Vec<_>>());\n$2/' src/turn_observe.rs
+            grep -q 'eprintln!("TURNS' src/turn_observe.rs
+          }
+          # The fault put back in, once for each half of the test: it has to fail both times, at another place.
+          bites() {
+            T=trees_renamed_or_deleted_mid_turn_stop_counting; K='self.watched.retain(|dir| dir.is_dir());'; red=0
+            cargo test --locked --bin ide $T || red=1
+            for with in '' 'self.watched.retain(|dir| dir.is_dir() || dir.to_string_lossy().contains("big2"));'; do
+              K="$K" W="$with" perl -0pi -e 's/\Q$ENV{K}\E/$ENV{W}/' src/events.rs; git diff --stat
+              if cargo test --locked --bin ide $T >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND with: $with"; red=1; else grep -A1 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
+              git checkout -q -- src/events.rs
+            done; return $red
+          }
+          # The watch gets behind by 0.7 seconds, as on a busy machine. $1 has the test as it was, $2 the repaired one.
+          slowed() {
+            T=trees_renamed_or_deleted_mid_turn_stop_counting; bad=0
+            for c in "$1" "$2"; do
+              get "$c"; show_turns
+              perl -0pi -e 's/(        let Some\(\(turn_id, turn_root\)\) = observers\.current_turn\(&session_id\) else \{)/        tokio::time::sleep(Duration::from_millis(700)).await;\n$1/' src/turn_observe.rs; grep -c 'from_millis(700)' src/turn_observe.rs
+              cargo test --locked --bin ide --no-run
+              for i in 1 2 3 4 5; do if cargo test -q --locked --bin ide $T >"$RUNNER_TEMP/s" 2>&1; then echo "$c $i PASSED"; [ "$c" = "$2" ] || bad=1; else echo "$c $i FAILED"; grep -A1 "panicked at\|^TURNS" "$RUNNER_TEMP/s"; [ "$c" = "$1" ] || bad=1; fi; done
+              git -C "$GITHUB_WORKSPACE" checkout -q -- .
+            done; return $bad
+          }
+          # Reports a number, is never red.
+          whole_many() {
+            show_turns; cargo test --locked --bin ide --no-run; bad=0
+            for i in $(seq 25); do cargo test -q --locked --bin ide >"$RUNNER_TEMP/w$i" 2>&1 || { bad=$((bad+1)); echo "RED $i"; grep -E "^test .* FAILED|^    [a-z_:]+$|panicked at|^TURNS" "$RUNNER_TEMP/w$i" | sort -u; }; done
+            echo "failed $bad of 25"
+          }
+          # Four at once, as busy as the whole suite is. Reports a number, is never red.
+          watch_many() {
+            cargo test --locked --bin ide --no-run
+            one() { for i in $(seq 12); do cargo test -q --locked --bin ide turn_observe:: >"$RUNNER_TEMP/w$1.$i" 2>&1 || { echo "RED $1.$i"; grep -A1 "panicked at" "$RUNNER_TEMP/w$1.$i"; }; done; }
+            for n in 1 2 3 4; do one $n & done | tee "$RUNNER_TEMP/red"; wait
+            echo "failed $(grep -c "^RED" "$RUNNER_TEMP/red" || true) of 48"
+          }
+          many_times() {
+            cargo test --locked --test autocompact --no-run
+            failed=0
+            for i in $(seq 60); do cargo test -q --locked --test autocompact "$1" >"$RUNNER_TEMP/out" 2>&1 || { failed=$((failed+1)); grep -A4 panicked "$RUNNER_TEMP/out" | head -6; }; done
+            echo "failed $failed of 60"
+          }
+          get() { git -C "$GITHUB_WORKSPACE" fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$1" && git -C "$GITHUB_WORKSPACE" checkout -qf FETCH_HEAD && git log --oneline -1; }
+          each_alone() {
+            red=0; lint || red=1
+            for c in "$@"; do get "$c"; lint || red=1; done; return $red
+          }
+          console_ready() { npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node scripts/generate-vendor-shims.mjs; }
+          console_checks() { console_ready; red=0; pnpm typecheck || red=1; pnpm lint:design || red=1; pnpm test || red=1; return $red; }
+          console_steps() {
+            console_ready; red=0
+            for c in "$@"; do get "$c"; pnpm typecheck || red=1; pnpm exec vitest run src/components/chat src/components/projects src/pages/Configuration src/lib src/hooks || red=1; done; return $red
+          }
+          case "$FOLDER" in ade/web) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
+          ${{ matrix.run }}
