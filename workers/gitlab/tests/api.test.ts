@@ -11,6 +11,7 @@ import {
   api,
   apiGet,
   describeApi,
+  HELD_REPORTS,
   NotOffered,
   NotWhatWasApproved,
 } from "../src/contracts.ts";
@@ -137,6 +138,48 @@ test("gitlab::api::get reads REST only: GraphQL, secure files, Terraform state a
       assert.equal(result._tag, "Failure", path);
       assert.equal(sent.length, 0, path);
     })
+  );
+});
+
+const ARTIFACTS = "/api/v4/projects/42/jobs/7/artifacts";
+
+test("a report gitlab::file::download refuses is not read by its type either", async () => {
+  const blocked = HELD_REPORTS.flatMap((report) => [
+    { file_type: report },
+    { "[file_type]": report },
+    { "file_type[]": report },
+    { file_type: ` ${report.toUpperCase()} ` },
+    { file_type: "junit", "file_type[]": report },
+  ]);
+  await Promise.all(
+    blocked.map(async (query) => {
+      const { run, sent } = gitlab(ok({}));
+      const result = await run(call(apiGet, { path: ARTIFACTS, query }));
+      assert.equal(result._tag, "Failure", JSON.stringify(query));
+      assert.equal(sent.length, 0, JSON.stringify(query));
+    })
+  );
+  // Nor where GitLab sends another read on to one.
+  const moved = gitlab({
+    body: null,
+    headers: { location: `${ARTIFACTS}?file_type=dotenv` },
+    status: 302,
+  });
+  const led = await moved.run(call(apiGet, { path: "/api/v4/version" }));
+  assert.ok(led._tag === "Failure" && led.failure instanceof NotOffered);
+  assert.equal(moved.sent.length, 1);
+});
+
+test("other reports are read by their type, and a query may hold those words elsewhere", async () => {
+  const { run, sent } = gitlab(ok({ vulnerabilities: [] }));
+  const queries = [{ file_type: "sast" }, { search: "dotenv" }];
+  const result = await run(
+    Effect.all(queries.map((query) => call(apiGet, { path: ARTIFACTS, query })))
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(
+    sent.map(({ query }) => query),
+    queries
   );
 });
 
