@@ -31,6 +31,8 @@ export interface Balance {
   unseen: number;
   readonly opened: number;
   readonly ends: number;
+  /** What it was until it refilled, if that was just before the loss. */
+  readonly before: WindowReading | undefined;
 }
 
 // Nothing is used, so a limit that refills stays whole.
@@ -53,7 +55,15 @@ const passTime = (w: Balance, at: number) => {
  * minute in which another account refills. */
 export const valuesAt = (w: Balance, at: number, observed: number) => {
   passTime(w, at);
-  const { ends, limit, opened, periodMs, remaining, resetAt, unseen } = w;
+  const { before, ends, limit, opened, periodMs, remaining, resetAt } = w;
+  if (before && at < (before.resetAt ?? 0)) {
+    return [
+      Math.max(observed, before.observedAt),
+      before.remaining,
+      0,
+      before.resetAt ?? -1,
+    ];
+  }
   const observedAt = Math.max(observed, w.observedAt);
   if (remaining === limit && observedAt + RESET_LEAD_MS < opened) {
     return [observedAt, limit, 0, -1];
@@ -61,7 +71,7 @@ export const valuesAt = (w: Balance, at: number, observed: number) => {
   const begins = Math.min(opened, ends - 1);
   const time = periodMs === undefined ? ends - begins : 1;
   const part = Math.min(1, Math.max(0, (at - begins) / time));
-  const left = remaining - Math.ceil(unseen * part);
+  const left = remaining - Math.ceil(w.unseen * part);
   return [observedAt, left, 0, resetAt ?? -1];
 };
 
@@ -187,9 +197,23 @@ export const balanceOf = (
   if (!isFixed(last) || (last.resetAt === null && !claude)) {
     return;
   }
-  const { limit, observedAt, periodMs, remaining } = last;
-  const { opened, resetAt } = cycleOf(history, loss, last, begun);
+  const { limit, periodMs } = last;
+  const refill =
+    last.resetAt !== null && last.resetAt <= lostAt ? last.resetAt : undefined;
+  // Such a limit is a new one from its refill on.
+  const own =
+    refill === undefined
+      ? last
+      : {
+          ...last,
+          observedAt: refill,
+          remaining: limit,
+          resetAt: claude ? null : refill + periodMs,
+        };
+  const { observedAt, remaining } = own;
+  const { opened, resetAt } = cycleOf(history, loss, own, begun);
   const balance = {
+    before: refill === undefined ? undefined : last,
     ends: lostAt,
     limit,
     observedAt,

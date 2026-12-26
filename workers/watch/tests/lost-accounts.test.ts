@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 import { forGaugeReader } from "health-contract/gauges";
 import { test } from "vitest";
 
+import { bridgeReadings } from "../src/bridged-readings.ts";
 import { published } from "../src/capacity-forecast.ts";
 import { openCapture, recapture } from "../src/capture-format.ts";
 import { packCapture } from "../src/capture-layout.ts";
@@ -543,6 +544,67 @@ test("a minimum rests on measured use alone", () => {
   assert.ok(least[1] !== undefined);
   assert.ok(least[1] <= (minimum(plain.request, plain.verify)[1] ?? 0));
 });
+
+// At these sizes a few hundred points more in one session need an account more.
+const minimaAt22 = (pool: Pool) => {
+  const evidence = evidenceOf(pool);
+  const { request, verify } = prepareCapacity(
+    evidence,
+    [17, 4, 9],
+    false,
+    true
+  );
+  const { stages } = projectCapacity(request, verify, "exhausted");
+  return stages.slice(1).map((stage) => stage.providers[0]?.minimumAccounts);
+};
+
+test("a minimum holds no estimate for a five-hour limit either", () => {
+  // Lost in the last minutes of a full session, and back within the same limit
+  // week, so its weekly use is certain.
+  const from = 10_676;
+  const pool: Pool = {
+    accounts: 3,
+    out: (account) => (account === 0 ? [[from, from + 1440]] : []),
+    people: 5,
+    rate: (_week, account) => (account === 0 ? 1 : 0),
+    seed: 3,
+    sessionCost: 90,
+    // So there is only a minimum.
+    unread: (i, account) => account === 1 && i >= 14_500 && i < 14_510,
+    weeks: 2,
+  };
+  assert.deepEqual(minimaAt22(pool), minimaAt22({ ...pool, idle: true }));
+});
+
+// The weekly limits refill here, at a different time before each loss.
+test.each([1, 2, 3])(
+  "use beside a refill %i minutes before the loss is not lost",
+  (after) => {
+    const from = minutes + after;
+    const { history } = readPool({
+      ...base,
+      out: (account) => (account === 0 ? [[from, never]] : []),
+      seed: 3,
+    });
+    const rows = bridgeReadings(history);
+    const total = (own: readonly Reading[]) => {
+      let sum = 0;
+      let last = 0;
+      for (const row of own.slice(from - 10, from + 5)) {
+        const w = row.routes[0]?.windows[1];
+        const used = w ? (w.limit ?? 0) - w.remaining : last;
+        sum += used < last ? used : used - last;
+        last = used;
+      }
+      return sum;
+    };
+    assert.ok(total(restoreLost(rows).history) >= total(rows));
+    // Its old balance shows until then, and no more use of it afterwards.
+    const [own] = restoreLost(rows).history[from + 2]?.routes ?? [];
+    const w = own?.windows[1];
+    assert.ok(w && w.remaining < 10_000 && w.remaining > 9900);
+  }
+);
 
 test("an account unread for longer around its loss gives only a minimum", () => {
   const from = 1.5 * minutes;

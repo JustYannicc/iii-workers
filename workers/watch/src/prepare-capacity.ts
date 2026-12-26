@@ -159,9 +159,9 @@ export const prepareCapacity = (
       }
       return { less, more };
     });
-  const isUnsure = (name: string) => unsureIn(name).some((u) => u.less > 0);
-  // The weeks without any estimate. Growth in them could come from a minute
-  // that nobody saw, so a minimum leaves it out.
+  const follows = (name: string) => followed?.follows(name, cutoff) === true;
+  // The weeks without any estimate, for every minimum. Growth in them could
+  // come from a minute that nobody saw, so a minimum leaves it out.
   let kept: View | undefined;
   const measuredView = () => {
     kept ??= {
@@ -413,7 +413,7 @@ export const prepareCapacity = (
             sameAccounts(row, inventoryNow, name)
         )
       : inventoryNow;
-    const base = isUnsure(name) ? measuredView() : everything;
+    const base = follows(name) ? measuredView() : everything;
     const whole = missing.size ? { ...base, latest: known } : base;
     const runs =
       base === everything
@@ -488,7 +488,7 @@ export const prepareCapacity = (
     const first = planWeeks(current, training, cutoff, false, everything);
     const { replay } = first;
     const claude = current.provider === "claude";
-    if (!replay || !claude || followed?.follows("claude", cutoff) !== true) {
+    if (!replay || !claude || !follows("claude")) {
       return first;
     }
     const rows = restoreLost(punctual, { begun: false }).history;
@@ -524,7 +524,7 @@ export const prepareCapacity = (
       checks.set(name, replay);
     }
     const ranged = (): ProjectionProvider =>
-      exact && isUnsure(name)
+      exact && follows(name)
         ? {
             ...plan,
             measured: () => measuredPlan(current),
