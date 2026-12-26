@@ -115,7 +115,11 @@ const whyNot = (row: Scheduled, kept: Kept, again: string) => {
     return `no account of that name is connected any more. Connect it on the Connections page in iii's console. ${again}`;
   }
   if (row.failure === "AccountChanged") {
-    return "another Google account is connected under that name now, and a mail never goes out as somebody else. The draft is still in Gmail of the account you scheduled it from: send it there.";
+    const where =
+      row.draft_unseen === true
+        ? "iii could not see whether the draft is still in Gmail of the account you scheduled it from: look there, and under Sent, before you send it."
+        : "The draft is still in Gmail of the account you scheduled it from: send it there.";
+    return `another Google account is connected under that name now, and a mail never goes out as somebody else. ${where}`;
   }
   if (row.failure === "OutcomeUnknown") {
     return `it was cut short before Gmail was asked. ${again}`;
