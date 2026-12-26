@@ -255,6 +255,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "inputs.no-longer-alone",
       "inputs.no-such-input",
       "inputs.not-as-read",
+      "inputs.not-theirs",
       "inputs.not-given",
       "inputs.not-given-for",
       "inputs.refused",
@@ -271,6 +272,8 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "inputs.fill-no-place",
       "inputs.fill-not-own-path",
       "inputs.fill-twice",
+      "inputs.fill-whom",
+      "inputs.fill-whom-nowhere",
       "inputs.for-whom-once",
       "inputs.max-bytes-text",
       "inputs.name-too-long",
@@ -394,7 +397,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
   ],
   [
     "Said to a worker that asks for an input ahead (connect::inputs::ask).",
-    ["input-functions.not-asked"],
+    ["input-functions.not-asked", "inputs.whom-id", "inputs.whom-name"],
   ],
   [
     "Said to a worker that sends a request or asks for a token; the page does neither.",

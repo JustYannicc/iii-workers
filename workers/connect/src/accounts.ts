@@ -167,7 +167,8 @@ const RecordFields = {
   ),
   // What the person is asked for ahead of any request, and what they gave for one person, each until
   // a time (inputs-ahead.ts). An older connect ignores it, says that the input is not given, and
-  // drops it when it writes the record back: the value is then deleted at the next start.
+  // drops it when it writes the record back: a newer one finds the value in its list and deletes it
+  // (inputs-kept.ts).
   inputs_ahead: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({

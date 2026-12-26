@@ -7,6 +7,8 @@ import { Option, Schema } from "effect";
 
 import type { AccountRecord } from "./accounts.ts";
 import { aheadSecret, inputSecret } from "./input-names.ts";
+import { say } from "./said.ts";
+import type { Said } from "./said.ts";
 
 /** One input asked for ahead, or given for somebody, until a time. */
 export type Ahead = NonNullable<AccountRecord["inputs_ahead"]>[number];
@@ -20,6 +22,48 @@ export const untilFrom = (at: string) =>
 /** Whether a time that was noted has come. */
 export const isPast = (until: string, at: string) =>
   Date.parse(until) <= Date.parse(at);
+
+/** The longest id and name taken of whom an input is for. */
+const MOST_ID = 512;
+const MOST_NAME = 320;
+
+const CONTROL = /\p{Cc}/u;
+/**
+ * What makes a line read otherwise than it is written: a control or line break, and whatever shows
+ * nothing or turns the direction. Joiners and variation selectors are part of how names are written.
+ */
+const HIDDEN =
+  /[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200C\u200D\p{Variation_Selector}])\p{Default_Ignorable_Code_Point}/u;
+const VISIBLE = /[\p{L}\p{N}]/u;
+
+const isWithin = (text: string, most: number) =>
+  text.length > 0 && text.length <= most;
+
+/**
+ * Why whom an input is asked for cannot be taken, if it cannot. The id is the service's own, so
+ * whatever it may be is taken: it is only compared. The name is what the person reads.
+ */
+export const whyNotWhom = (
+  isForOne: boolean,
+  whom: Ahead["for"]
+): Said | undefined => {
+  if (isForOne !== (whom !== undefined)) {
+    return say(
+      whom === undefined ? "inputs.for-whom-unsaid" : "inputs.for-nobody"
+    );
+  }
+  if (whom === undefined) {
+    return undefined;
+  }
+  if (!isWithin(whom.id, MOST_ID) || CONTROL.test(whom.id)) {
+    return say("inputs.whom-id", { count: MOST_ID });
+  }
+  return isWithin(whom.name, MOST_NAME) &&
+    !HIDDEN.test(whom.name) &&
+    VISIBLE.test(whom.name)
+    ? undefined
+    : say("inputs.whom-name", { count: MOST_NAME });
+};
 
 /** What stands on the account for an input (service:name) now: one whose time has come does not. */
 export const aheadOf = (
@@ -67,7 +111,8 @@ export const valueFor = (id: string, kept: string): Option.Option<string> =>
 const FOR = ":";
 
 /**
- * The marker for an input given for one person, by the id connect was asked for it with. It is one
+ * The marker for an input given for one person, by the id connect was asked for it with. The request
+ * names the same id where the input's description says so (`whom`), or connect refuses it. It is one
  * text, so a connect from before this knows no input of that name and refuses the request unsent.
  */
 export const inputFor = (name: string, id: string) => ({
@@ -91,3 +136,9 @@ export const secretOf = (
   name: string,
   isForOne: boolean
 ) => (isForOne ? aheadSecret : inputSecret)(service, account, name);
+
+/** The secret a recorded input (service:name) is kept under, from its record. */
+export const keptUnder = (account: string, given: string, isForOne = false) => {
+  const at = given.indexOf(":");
+  return secretOf(given.slice(0, at), account, given.slice(at + 1), isForOne);
+};

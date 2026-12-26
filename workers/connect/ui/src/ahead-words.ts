@@ -13,14 +13,16 @@ const MOST = 80;
  * so where it is too long the name is cut and the address never is.
  */
 export const whomShown = (name: string): string => {
-  const at = name.lastIndexOf(" (");
-  if (name.length <= MOST || at === -1) {
+  if (name.length <= MOST) {
     return name;
   }
-  const address = name.slice(at);
+  const at = name.lastIndexOf(" (");
+  const address = at === -1 ? "" : name.slice(at);
   const room = Math.max(MOST - address.length - 1, 1);
   // Never half of a character that takes two places.
-  const cut = name.slice(0, Math.min(at, room)).replace(HALF, "");
+  const cut = name
+    .slice(0, at === -1 ? room : Math.min(at, room))
+    .replace(HALF, "");
   return `${cut.trimEnd()}…${address}`;
 };
 

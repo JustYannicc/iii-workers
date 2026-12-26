@@ -440,6 +440,6 @@ test("an input used once that cannot be deleted comes off the account, and conne
   assert.deepEqual(after.inputs, []);
   const said = logged.filter((line) => line.includes("could not be deleted"));
   assert.equal(said.length, 1);
-  assert.match(said[0] ?? "", /tasks, main, code/u);
+  assert.match(said[0] ?? "", /tasks:code, main/u);
   assert.doesNotMatch(said[0] ?? "", /the-first-code/u);
 });

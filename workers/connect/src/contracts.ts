@@ -655,7 +655,7 @@ export const ServiceInput = Schema.Struct({
   for_whom: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Given for one person and sent for no other, such as another user's new password: connect::inputs::ask names whom, and so does the request (inputFor). It goes with once.",
+        "Given for one person and sent for no other, such as another user's new password: connect::inputs::ask names whom, and so does the request, in its marker (inputFor) and where each of fills says (whom). It goes with once.",
     })
   ),
   fills: Schema.Array(
@@ -668,6 +668,12 @@ export const ServiceInput = Schema.Struct({
         ConnectingText(
           "What a request there does, as the words that follow tried to, such as create a user. The page says it when that request was refused for want of this input."
         )
+      ),
+      whom: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "For an input that is for one person, and needed then: where a request there names them, a parameter of the path such as user. Connect sends the value only when that is the id it was asked for and the marker names. For a path without parameters, where somebody is only being made, a JSON pointer into the body instead, such as /primaryEmail.",
+        })
       ),
       pointers: Schema.Array(Schema.String).annotate({
         description:
@@ -3468,31 +3474,25 @@ export const removeInput = defineFunction({
   }),
 });
 
-/** One line that reads as it is written: no control characters, and none that turn the direction. */
-const PLAIN = /^[^\p{Cc}\u200E\u200F\u2028-\u202E\u2066-\u2069]+$/u;
-
-/** Whom an input is for: an id that is compared, and a name that is only shown. */
+/**
+ * Whom an input is for: an id that is compared, and a name that is only shown. What each may hold is
+ * judged by the handler (whyNotWhom), so that a worker is told what is wrong with it.
+ */
 const ForWhom = Schema.Struct({
-  id: Schema.String.check(
-    Schema.isPattern(/^[A-Za-z0-9._%+@-]{1,254}$/u)
-  ).annotate({
+  id: Schema.String.annotate({
     description:
-      "The service's own id of them, or for somebody who is only being made their new address. The request names the same (inputFor).",
+      "The service's own id of them, or for somebody who is only being made their new address: 1 to 512 characters. The request names the same, in its marker (inputFor) and where the input's description says (whom).",
   }),
-  name: Schema.String.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(320),
-    Schema.isPattern(PLAIN)
-  ).annotate({
+  name: Schema.String.annotate({
     description:
-      "How the person knows them, as the service has it, with the address since names repeat: Bo Lee (bo@example.com). Only shown, so on one line and without characters that change the direction of what stands beside them.",
+      "How the person knows them, as the service has it, with the address since names repeat: Bo Lee (bo@example.com). Only shown, so 1 to 320 characters on one line, with a letter or number, and none that show nothing or change the direction of what stands beside them.",
   }),
 });
 
 export const askInput = defineFunction({
   callerBound: true,
   description:
-    "Asks the person on the Connections page for one of a service's declared inputs before a request needs it, for up to an hour, such as a new password for one user. An input that is for one person (for_whom) takes whom, and any other takes nobody. It never takes or answers a value, and answers at once: asked, or given when it is there already, or taken while it is asked for or given for somebody else, which changes nothing. What the person gives for somebody goes only into a request that names the same id, is forgotten with it, and an hour after it was given. Only the worker that registered the service may call it.",
+    "Asks the person on the Connections page for one of a service's declared inputs before a request needs it, for up to an hour, such as a new password for one user. An input that is for one person (for_whom) takes whom, and any other takes nobody. It never takes or answers a value, and answers at once: asked, or given when it is there already, or taken while it is asked for or given for somebody else, which changes nothing. What the person gives for somebody goes only into a request about the same id, is forgotten with it, and an hour after it was given. Asked again for the same, the ask before stands. Only the worker that registered the service may call it.",
   error: Schema.Union([
     UnknownService,
     AccountNotFound,

@@ -26,12 +26,14 @@ import {
   withAhead,
   withoutAhead,
 } from "./inputs-ahead.ts";
+import { deleteKept, letGo, noteKept } from "./inputs-kept.ts";
 import {
   givenKey,
   tellInput,
   whyNotFile,
   withInput,
   withoutAsked,
+  withoutGiven,
 } from "./inputs.ts";
 import { nameOf, say } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -108,8 +110,12 @@ export const setInputLive = implement(setInput, (input) =>
     // Written for connect alone (no other reader), replacing whatever was kept.
     const name = secretOf(service.id, record.account, declared.name, isForOne);
     const store = yield* TokenStore;
+    const kept = { input: key, isForOne, record };
+    if (isForOne) {
+      yield* noteKept(kept);
+    }
     // One kept for other workers only cannot be read, so it goes before the new one is written.
-    const before = yield* Effect.gen(function* kept() {
+    const before = yield* Effect.gen(function* before() {
       if ((yield* store.access(name)) !== "forbidden") {
         return yield* store.read(name);
       }
@@ -142,8 +148,8 @@ export const setInputLive = implement(setInput, (input) =>
       );
     });
     if (Option.isNone(recorded)) {
-      // Not on the account, so nothing would ever use it or delete it.
-      yield* store.remove(name).pipe(Effect.mapError(unavailable(service)));
+      // Not on the account, so nothing would ever use it.
+      yield* letGo(kept);
       return yield* serviceUnavailable(
         service.id,
         say("input-functions.not-kept")
@@ -167,9 +173,12 @@ export const removeInputLive = implement(removeInput, (input) =>
     const given = givenKey(service.id, input.input);
     const isForOne = declared?.for_whom === true;
     if (input.asked_only !== true) {
-      yield* (yield* TokenStore)
-        .remove(secretOf(service.id, record.account, input.input, isForOne))
-        .pipe(Effect.mapError(unavailable(service)));
+      // One given before the service said that it is for one person goes too.
+      for (const each of isForOne ? [true, false] : [false]) {
+        yield* deleteKept({ input: given, isForOne: each, record }).pipe(
+          Effect.mapError(unavailable(service))
+        );
+      }
     }
     yield* updateAccount(record, (current) => {
       // What was given meanwhile stays when only the asking stops.
@@ -181,12 +190,7 @@ export const removeInputLive = implement(removeInput, (input) =>
         input.asked_only === true && isGiven
           ? asked
           : withoutAhead(asked, [given]);
-      return input.asked_only === true
-        ? left
-        : {
-            ...left,
-            inputs: (left.inputs ?? []).filter((each) => each !== given),
-          };
+      return input.asked_only === true ? left : withoutGiven(left, given);
     });
     yield* tellInput(record, service.id, input.input, "not_given");
     return {

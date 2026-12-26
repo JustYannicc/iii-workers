@@ -61,6 +61,7 @@ test("a long name is cut before the address, and the address never is", () => {
   const whole = `Bo (${"a".repeat(90)}@example.com)`;
   assert.ok(whomShown(whole).endsWith(`(${"a".repeat(90)}@example.com)`));
   assert.equal(whomShown(BO.name), BO.name);
+  assert.equal(whomShown("a".repeat(300)), `${"a".repeat(79)}…`);
 });
 
 test("beside the field stands how long it is kept, as it is for this one", () => {

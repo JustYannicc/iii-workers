@@ -348,6 +348,7 @@ test("copy names never collide: with each other, with connect's own names, or wi
         other("fifteenth", "NOTES_{ACCOUNT}"),
         other("sixteenth", "TEAM_{ACCOUNT}_KEY"),
         other("seventeenth", "NOTES_KEY_0A1B2C3D"),
+        other("eighteenth", "INPUTFOR__MY_OWN"),
       ],
       true
     ).map(({ reason }) => reason ?? "taken"),
@@ -362,6 +363,7 @@ test("copy names never collide: with each other, with connect's own names, or wi
       "taken",
       "taken",
       "name_overlaps",
+      "name_reserved",
       "name_reserved",
       "name_reserved",
       "name_reserved",
