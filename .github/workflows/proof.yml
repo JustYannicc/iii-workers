@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 120
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: d4ed7a5c26d326fac1013367a660a812ba9fea00
+      COMMIT: 8a5c77763edd433754c0bb197e59f6443aef95fd
       FOLDER: ade
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"

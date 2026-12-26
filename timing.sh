@@ -12,6 +12,7 @@ git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BEFORE"
 echo "What differs beside tests and texts:"; git diff --stat "$BEFORE" "$AFTER" -- ade/src ade/Cargo.toml ade/web/src
 build() { cargo build --release --locked --manifest-path ade/Cargo.toml --bin ade; cp "$CARGO_TARGET_DIR/release/ade" "$OUT/ade-$1"; ls -l "$OUT/ade-$1"; }
 build after
+echo 'What loads with the General tab:'; ls -l ade/web/dist/assets | grep -E 'General|/de-| de-' ; for f in ade/web/dist/assets/*General*.js ade/web/dist/assets/de-*.json; do [ -f "$f" ] && echo "$(basename $f) $(wc -c < $f) bytes, $(gzip -c $f | wc -c) compressed"; done || true
 pages() { pnpm install --frozen-lockfile --ignore-scripts >/dev/null; for p in ade/ui ade/web; do pnpm --dir $p build >/dev/null; done; }
 git checkout -q "$BEFORE"; pages; find ade/src -name "*.rs" -exec touch {} +
 build before
