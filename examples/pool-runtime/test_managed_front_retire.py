@@ -144,7 +144,8 @@ class Retirement(unittest.TestCase):
                         def watch(name, seconds, deadline):
                             task.decisions.withdraw.assert_called_once()
                             task.decisions.join.assert_not_called()
-                            case.states["watch"] = "exited 0 false 0 0"
+                            if drained:
+                                case.states["watch"] = "exited 0 false 0 0"
                             return drained
                         case.driver.stop.side_effect = watch
                         clean = task.shutdown(96)

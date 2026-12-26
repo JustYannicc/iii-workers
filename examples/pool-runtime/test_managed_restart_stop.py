@@ -42,6 +42,8 @@ class Teardown(unittest.TestCase):
         self.assertTrue(0 < timeout <= 2)
         if command == "ps":
             return "\n".join(self.members).encode()
+        if command == "wait":
+            raise subprocess.TimeoutExpired(command, timeout)
         self.assertEqual(command, "inspect")
         return b"\n".join(f"{ident} {name} {self.states[name]} ".encode() + self.finished
                           for name, ident in self.driver.started.items())
