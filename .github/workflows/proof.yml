@@ -14,7 +14,7 @@ jobs:
         include:
           - { name: "main with the fix: clippy and all tests", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
           - { name: "main with the fix: still finds the fault", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "bites" }
-          - { name: "ide new repository: clippy and all tests", os: ubuntu-24.04, commit: "a884ad4413ee984979b57f9d4d55a04841dba144", folder: ide, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
+          - { name: "ide new repository: clippy and all tests", os: ubuntu-24.04, commit: "65e00dc017ef4b99702b8371faba713c2a511177", folder: ide, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
           - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "49bb82dc9c48d139c4936949ac8ed93a93690a32", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
           - { name: "console asks for the project: types, design rules, all tests", os: ubuntu-24.04, commit: "15c772511113d1afedd7c29363db4292e4cbbdec", folder: ade/web, run: "console_checks" }
           - { name: "main: the whole suite, 25 times", os: ubuntu-24.04, commit: "125d8dcd1581071ede1e8061d44d97491d8d2b0b", folder: ide, run: "whole_many" }
