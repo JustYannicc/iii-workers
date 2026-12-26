@@ -193,9 +193,9 @@ A channel is pumped after the invocation's result is sent (iii-sdk 0.27.1), so t
 
 ### Keep an incoming trace across a Node handler
 
-Status: **filed** [iii-hq/iii#2835](https://github.com/iii-hq/iii/pull/2835), open.
+Status: **filed** [iii-hq/iii#2835](https://github.com/iii-hq/iii/pull/2835), merged as `eed83c7fd`.
 
-With SDK tracing disabled, the Node SDK can lose the caller's trace ID or change its sampling decision. The proposed change carries a valid version `00` W3C `traceparent` through asynchronous handlers and outgoing SDK calls without recording a span.
+With SDK tracing disabled, the Node SDK could lose the caller's trace ID or change its sampling decision. The change carries a valid version `00` W3C `traceparent` through asynchronous handlers and outgoing SDK calls without recording a span.
 
 ### Reject duplicate function IDs in an interface file
 
@@ -205,7 +205,7 @@ Status: **filed** [iii-hq/iii#2836](https://github.com/iii-hq/iii/pull/2836), cl
 
 ### Run the Node SDK in an Electron app
 
-Status: **filed** [iii-hq/iii#2830](https://github.com/iii-hq/iii/pull/2830), open.
+Status: **filed** [iii-hq/iii#2830](https://github.com/iii-hq/iii/pull/2830), merged as `ab19eba63`.
 
 The example runs `iii-sdk` in Electron's main process. A sandboxed preload exposes five typed methods to the renderer. The main process checks the calling frame, reads the native theme, observes results and streams a grayscale ramp in bounded chunks.
 
@@ -275,7 +275,7 @@ Part of #2697. The response counts the records the store evicted or cleared (`ev
 
 ### A cursor on `engine::logs::list`
 
-Status: **filed** [iii-hq/iii#2825](https://github.com/iii-hq/iii/pull/2825), open.
+Status: **filed** [iii-hq/iii#2825](https://github.com/iii-hq/iii/pull/2825), merged as `be0095184`.
 
 Part of #2697. A reader can pass `after` to resume in arrival order from the last `sequence` it processed. The response includes `store_id` to detect a new store and `newest_evicted_sequence` to tell whether unread records might have been lost.
 
@@ -371,11 +371,11 @@ Status: **pr** to iii-hq/iii (`engine/src/cli`): a version argument on `iii upda
 
 ### `compose::update`: a dry run
 
-Status: **filed** [iii-hq/iii#2826](https://github.com/iii-hq/iii/pull/2826), open.
+Status: **filed** [iii-hq/iii#2826](https://github.com/iii-hq/iii/pull/2826), merged as `861ccc4f1`.
 
-At [`3e1e4e9`](https://github.com/iii-hq/iii/blob/3e1e4e9b839ad076488dbe52233e36aaa3b08986/crates/iii-compose/src/remote.rs#L2198), `compose::engine-check` previews an engine update. There is no equivalent for workers. A host that wants to preview a worker update has to repeat Compose's selection and version resolution. For example, a bare update selects `latest` for ordinary package roots, while a named worker without a version keeps its declared selector. The sandbox adapter follows its own version range.
+At [`3e1e4e9`](https://github.com/iii-hq/iii/blob/3e1e4e9b839ad076488dbe52233e36aaa3b08986/crates/iii-compose/src/remote.rs#L2198), `compose::engine-check` previews an engine update. There was no equivalent for workers. A host that wanted to preview a worker update had to repeat Compose's selection and version resolution. For example, a bare update selects `latest` for ordinary package roots, while a named worker without a version keeps its declared selector. The sandbox adapter follows its own version range.
 
-The proposed check takes the same `file`, `worker` and `workers` as `compose::update` and shares its resolver. It would report the locked and proposed versions, the resulting selector and why a worker would stay put, without downloading packages, writing files or restarting workers.
+`compose::update-check` takes the same `file`, `worker` and `workers` as `compose::update` and shares its resolver. It reports the locked and proposed versions, the resulting selector and why a worker would stay put, without downloading packages, writing files or restarting workers.
 
 ### Publish dates, and a minimum age on `compose::update`
 
@@ -899,7 +899,7 @@ The `peer_address` field gives the auth function the TCP peer's IP address and p
 
 ### `mesh`: a machine on the hub's tailnet joins without a code
 
-Status: **pr** to iii-hq/workers (`mesh`), on the fork's `mesh/tailnet-join`; it uses the `whois` change above.
+Status: **withdrawn**. iii deprecated the `mesh` worker in [iii-hq/workers#2541](https://github.com/iii-hq/workers/pull/2541), merged as `63bd4abf5`: it gets no new releases.
 
 Mesh admits by code or token only. With `tailnet_join`, a client set to `join: tailnet` asks the hub, which asks its own Tailscale node who is at the other end of the connection (`tailscale::whois`) and admits a machine the policy grants `iii.dev/cap/mesh` `{"join": true}` (or an untagged machine of a listed owner), handing it a single-use token.
 
@@ -999,7 +999,7 @@ An icon fetch needs public destinations even when other calls may use loopback. 
 
 ### `web`: a worker that reads pages for `web::fetch`
 
-Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2383), open.
+Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2383), merged as `401dfba36`.
 
 `web::fetch` is the one way an agent or a registry worker reads a link, and it reads HTML only: a PDF or an office file comes back as bytes, a page drawn in script as an empty shell, a video as its player page. An optional `page_reader` setting names a worker; for a plain page-reading request (`format` `markdown` or `text`, a GET with no body that follows redirects, without the DOM options or credentials) `web` checks the link against its guard and asks `<worker>::web::fetch` with the link, the format, the method, the caller's content-negotiation headers, `offset` when the caller pages, `fresh: true` on a first window (the key takes any value, as `web` always accepted it; only `true` acts), the resolved `max_bytes` and its share of `timeout_ms`, and nothing else. The reader answers with a `web::fetch` envelope (with what it read under `reader`: kind, site, author, date, length, whether complete or paywalled, warnings, passed on field by field, taking what the body leaves of `max_bytes`), a `timeout` while it is still reading, a failure with its own code, or `{ "pass": true }`; a pass, a reader that is not running, a failure, a failed or late call and a reply of another shape fall back to the plain fetch in the time left, all but a pass and a reader not running with `reader_error: { error, message }` beside its answer, and a request whose caller is the reader is never forwarded. Unset, `web` is unchanged. The same change adds an optional `offset` to page reads, so a long text is read in `max_bytes` windows with `next_offset`, counted in bytes of UTF-8 and cut on character boundaries; it goes to the reader too, whose answers are marked `page_reader: true`, since its offsets count in its own text. Past `offset` 0, a reader that fails, runs late or answers with no envelope leaves an error rather than the plain fetch, whose window would come from another text; a pass still leaves the plain fetch. Same shape as `storage`'s `provider: worker` (#2114). Our `reader` is the backend, behind a `web` built from the fork's branch.
 
@@ -1155,9 +1155,9 @@ The `chromium_provider` setting names a worker such as [`cloakbrowser`](../worke
 
 ### `browser`: the cookies of a tab's context, not only its page
 
-Status: **filed** [iii-hq/workers#2600](https://github.com/iii-hq/workers/pull/2600), open.
+Status: **filed** [iii-hq/workers#2600](https://github.com/iii-hq/workers/pull/2600), merged as `f44529462`.
 
-On Chromium, the proposed `urls` input lets `browser::cookies::list` and `browser::cookies::clear` select cookies for up to 32 HTTP or HTTPS URLs. Other engines refuse that input. A sign-in can span several hosts or set a cookie that only goes to a particular path. With `urls`, a caller can read those cookies without visiting each endpoint, including one that accepts only POST requests.
+On Chromium, the `urls` input lets `browser::cookies::list` and `browser::cookies::clear` select cookies for up to 32 HTTP or HTTPS URLs. Other engines refuse that input. A sign-in can span several hosts or set a cookie that only goes to a particular path. With `urls`, a caller can read those cookies without visiting each endpoint, including one that accepts only POST requests.
 
 ### `browser`: type a secret by reference
 
