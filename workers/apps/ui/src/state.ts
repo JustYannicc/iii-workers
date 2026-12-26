@@ -25,6 +25,7 @@ import {
   switchAutomation,
 } from "../../src/page-contracts.ts";
 import type { AppSummary } from "../../src/shapes.ts";
+import { mapRead, view } from "./map-state.ts";
 
 /** A saved automation as apps::automations::list has it. */
 export type SavedRow =
@@ -159,6 +160,9 @@ const isFromBefore = Atom.make((get_): boolean => {
 /** What the page cannot show because the automations could not be read, for the person. */
 export const notShown = Atom.make((get_): string | undefined => {
   const name = get_(opened);
+  if (name === undefined && get_(view) === "map") {
+    return undefined;
+  }
   if (name === undefined && get_(isLacking) && !get_(isFromBefore)) {
     return "any you saved are not shown";
   }
@@ -195,16 +199,19 @@ type Read = AsyncResult.AsyncResult<unknown, unknown>;
  */
 const shown = Atom.make((get_): readonly Read[] => {
   const name = get_(opened);
+  if (name === undefined && get_(view) === "map") {
+    return [get_(mapRead)];
+  }
   if (name === undefined) {
     const listed = get_(apps);
     return get_(notShown) === undefined ? [listed, get_(savedRows)] : [listed];
   }
-  const view = get_(appView(name));
+  const app = get_(appView(name));
   const isSaved =
-    Option.getOrUndefined(AsyncResult.value(view))?.on !== undefined;
+    Option.getOrUndefined(AsyncResult.value(app))?.on !== undefined;
   return isSaved && get_(notShown) === undefined
-    ? [view, get_(savedRows)]
-    : [view];
+    ? [app, get_(savedRows)]
+    : [app];
 });
 
 /** The one of them that is not from this visit, for the page to say so; none once all are. */
@@ -215,6 +222,10 @@ export const behind = Atom.make((get_) =>
 /** Reads again what is on screen. */
 export const readAgain = Atom.fnSync<undefined>()((_input, get_) => {
   const name = get_(opened);
+  if (name === undefined && get_(view) === "map") {
+    get_.refresh(mapRead);
+    return;
+  }
   get_.refresh(apps);
   get_.refresh(savedRows);
   if (name !== undefined) {

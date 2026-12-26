@@ -316,7 +316,13 @@ const withReach = (
 
 const nameAs = (name: string) => `"${cutEnd(name, NAME_SHOWN)}"`;
 
-type Kept = Pick<Definition, "name" | "steps" | "trigger">;
+type Kept = Pick<Definition, "name" | "steps" | "trigger"> & {
+  readonly removed?: boolean;
+  /** There while it is paused for starting too often. */
+  readonly stoppedBecause?: string;
+};
+
+const RETURNS = " It comes back into the list.";
 
 /** What the person is asked before an agent switches one: `undefined` when it could not be read. */
 export const describeSwitching = (
@@ -326,7 +332,7 @@ export const describeSwitching = (
 ): string => {
   const named = was === undefined ? idAs(id, NAME_SHOWN) : nameAs(was.name);
   if (to === "off") {
-    return `Switch off automation ${named}. Its runs under way end.`;
+    return `Switch off automation ${named}. Its runs under way end.${was?.removed === true ? RETURNS : ""}`;
   }
   if (to === "remove") {
     return `Take automation ${named} out of the list. Its runs under way end. It can come back.`;
@@ -334,7 +340,7 @@ export const describeSwitching = (
   return was === undefined
     ? `Switch on automation ${named}. Not shown: what starts it and what it does.`
     : withReach(
-        `Switch on automation ${named}, runs ${startsOn(was)}.`,
+        `Switch on automation ${named}, runs ${startsOn(was)}.${was.removed === true ? RETURNS : ""}${was.stoppedBecause === undefined ? "" : " It was paused for starting too often."}`,
         everyStep(was.steps).map(textsOf),
         calledBy(was.steps)
       );

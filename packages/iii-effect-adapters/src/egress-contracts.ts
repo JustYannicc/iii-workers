@@ -46,6 +46,32 @@ export const egressStatus = defineFunction({
   readOnly: true,
 });
 
+export const egressRoutes = defineFunction({
+  description:
+    "Every egress route the tailscale worker has, with its exit nodes in order of preference and its state.",
+  id: "tailscale::egress::routes::list",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    routes: Schema.Array(
+      Schema.Struct({
+        exit_nodes: Schema.Array(Schema.String),
+        /** fail-closed keeps the first exit node; fail-over goes on to the next one online. */
+        on_down: maybe(Schema.String),
+        route: Schema.String,
+        /** None until the worker has read it once. */
+        state: maybe(
+          Schema.Struct({
+            exit_node: Schema.Struct({ name: Schema.String }),
+            reason: maybe(Schema.String),
+            up: Schema.Boolean,
+          })
+        ),
+      })
+    ),
+  }),
+  readOnly: true,
+});
+
 export const egressVerify = defineFunction({
   description:
     "Fetches a check page through an egress route and says whether its exit address is proven by the route's list or tailnet.",

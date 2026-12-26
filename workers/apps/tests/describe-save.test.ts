@@ -629,6 +629,22 @@ test("switching one on says what it then does; off and out of the list say what 
   );
 });
 
+test("switching one that was paused or taken out says so", () => {
+  const paused = { ...kept, stoppedBecause: "It started 21 times." };
+  assert.match(
+    describeSwitching("a-1", "on", paused),
+    /on mail::on-new\. It was paused for starting too often\. Goes to/u
+  );
+  const out = { ...kept, removed: true };
+  for (const to of ["on", "off"] as const) {
+    assert.match(
+      describeSwitching("a-1", to, out),
+      /It comes back into the list\./u
+    );
+  }
+  assert.doesNotMatch(describeSwitching("a-1", "on", kept), /paused|list/u);
+});
+
 test("starting one says what the agent hands it, addresses in that first", () => {
   assert.equal(
     describeRunning("a-1", undefined, kept),

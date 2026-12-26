@@ -41,6 +41,7 @@ import {
 import { tellOfKept } from "../src/kept.ts";
 import { Operator } from "../src/owners.ts";
 import { paceWith } from "../src/pace.ts";
+import { listRoutesLive } from "../src/routes-list.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { canSignInLive, continueSignInLive } from "../src/sign-in-ready.ts";
@@ -241,6 +242,7 @@ export const harness = (
     downloadLive,
     registerLive,
     siteHostsLive,
+    listRoutesLive,
     listAccountsLive,
     signInLive,
     canSignInLive,

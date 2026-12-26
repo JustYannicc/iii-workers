@@ -4,45 +4,15 @@
 import * as Schema from "effect/Schema";
 
 import { RunRow } from "./automations/page-contracts.ts";
+import { DiagramSchema } from "./diagram-shapes.ts";
 
-/** What a node of a diagram stands for: what starts it, the app, a step, a choice, a call, who reacts, an end. */
-export const NodeKindSchema = Schema.Literals([
-  "trigger",
-  "app",
-  "step",
-  "choice",
-  "call",
-  "reacts",
-  "end",
-]);
-export type NodeKind = typeof NodeKindSchema.Type;
-
-export const DiagramNodeSchema = Schema.Struct({
-  id: Schema.String,
-  kind: NodeKindSchema,
-  title: Schema.String,
-  detail: Schema.optionalKey(Schema.String),
-  app: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "The app this node is about, as apps::get takes it.",
-    })
-  ),
-});
-export type DiagramNode = typeof DiagramNodeSchema.Type;
-
-export const DiagramEdgeSchema = Schema.Struct({
-  from: Schema.String,
-  to: Schema.String,
-  label: Schema.optionalKey(Schema.String),
-});
-export type DiagramEdge = typeof DiagramEdgeSchema.Type;
-
-/** Nodes and the lines between them. An edge whose end is no node is left out when it is drawn. */
-export const DiagramSchema = Schema.Struct({
-  nodes: Schema.Array(DiagramNodeSchema),
-  edges: Schema.Array(DiagramEdgeSchema),
-});
-export type Diagram = typeof DiagramSchema.Type;
+export { DiagramSchema } from "./diagram-shapes.ts";
+export type {
+  Diagram,
+  DiagramEdge,
+  DiagramNode,
+  NodeKind,
+} from "./diagram-shapes.ts";
 
 /** A diagram with what it shows, such as the app as a whole or one of its automations. */
 export const TitledDiagramSchema = Schema.Struct({
@@ -50,6 +20,14 @@ export const TitledDiagramSchema = Schema.Struct({
   diagram: DiagramSchema,
 });
 export type TitledDiagram = typeof TitledDiagramSchema.Type;
+
+/** An app on the map that takes no route, with the names of the accounts it uses. */
+export const LeavingAppSchema = Schema.Struct({
+  accounts: Schema.Array(Schema.String),
+  app: Schema.String,
+  title: Schema.String,
+});
+export type LeavingApp = typeof LeavingAppSchema.Type;
 
 /** What a function does in the person's name, as its contract says (`onBehalf`). */
 export const ActsSchema = Schema.Literals([

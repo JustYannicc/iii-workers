@@ -81,6 +81,7 @@ The site's owner can start a one-use hand-over when a bridge needs cookies from 
 - `web-sessions::discover` — for Connect and service workers: open a site for the person in iii's Browser app and record which endpoints its pages call, to write a site's description.
 - `web-sessions::discoveries::get` — for Connect and service workers: the endpoints the last discovery saw, as method, host and path pattern.
 - `web-sessions::routes::for-host` — for iii's browser filtering proxy: before dialing a host, return its site-level route or a refusal.
+- `web-sessions::routes::list` — only apps may read which route each site and account is set to.
 - `web-sessions::accounts::on-changed` — event: an account turned connected or needs its person; observe it, never call it.
 - `web-sessions::hand-over::start` — open a private sign-in tab and send the named cookies once to the operator-listed bridge.
 - `web-sessions::hand-over::status` — read the state or sanitized bridge result of a hand-over this worker started.

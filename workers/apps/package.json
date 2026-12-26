@@ -15,6 +15,7 @@
     "watch:ui": "node ui/build.mjs --watch"
   },
   "dependencies": {
+    "connect": "workspace:*",
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
@@ -23,7 +24,8 @@
     "iii-effect-workflow": "workspace:*",
     "notify": "workspace:*",
     "person-approval": "workspace:*",
-    "service-logos": "workspace:*"
+    "service-logos": "workspace:*",
+    "web-sessions": "workspace:*"
   },
   "devDependencies": {
     "@iii-dev/console-ui": "0.5.0",

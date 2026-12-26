@@ -22,7 +22,7 @@ export {
   tell,
   think,
 } from "./automations/contracts.ts";
-export { AppNotFound, changed, get, list } from "./page-contracts.ts";
+export { AppNotFound, changed, get, list, map } from "./page-contracts.ts";
 export { onRouterReady, stream } from "./automations/provider-contracts.ts";
 
 /**

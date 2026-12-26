@@ -29,6 +29,7 @@ import {
 import { keptAtStart } from "./kept.ts";
 import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
+import { listRoutesLive } from "./routes-list.ts";
 import { settings } from "./settings.ts";
 import { canSignInLive, continueSignInLive } from "./sign-in-ready.ts";
 import { signInResultsLayer } from "./sign-in-results.ts";
@@ -51,6 +52,7 @@ runMain(
       downloadLive,
       registerLive,
       siteHostsLive,
+      listRoutesLive,
       listAccountsLive,
       signInLive,
       canSignInLive,

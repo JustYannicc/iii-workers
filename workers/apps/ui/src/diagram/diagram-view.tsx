@@ -2,7 +2,18 @@
 // list in reading order, each a button that says in words where it leads, so the diagram reads and
 // works without the picture. It knows nothing of iii: any `Diagram` draws.
 import { Button } from "console-blocks/ui/button";
-import { Bell, Box, CircleDot, Flag, Plug, Split, Zap } from "lucide-react";
+import {
+  Bell,
+  Box,
+  CircleDot,
+  CircleUser,
+  Flag,
+  LogOut,
+  Plug,
+  Route,
+  Split,
+  Zap,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCallback, useId, useMemo, useState } from "react";
 
@@ -13,11 +24,14 @@ import type { PlacedLine } from "./layout.ts";
 const KINDS: Readonly<
   Record<NodeKind, { readonly icon: LucideIcon; readonly word: string }>
 > = {
+  account: { icon: CircleUser, word: "Account" },
   app: { icon: Box, word: "App" },
   call: { icon: Plug, word: "Uses" },
   choice: { icon: Split, word: "Choice" },
   end: { icon: Flag, word: "End" },
+  exit: { icon: LogOut, word: "Leaves here" },
   reacts: { icon: Bell, word: "Reacts" },
+  route: { icon: Route, word: "Route" },
   step: { icon: CircleDot, word: "Step" },
   trigger: { icon: Zap, word: "Starts it" },
 };

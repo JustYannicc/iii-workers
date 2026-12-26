@@ -31,6 +31,8 @@ rules:
   - "!web-sessions::discoveries::get"
   # The browser's filtering proxy asks before it dials a new host.
   - "!web-sessions::routes::for-host"
+  # Only apps draws where sites are set to leave.
+  - "!web-sessions::routes::list"
   # Session hand-over functions are for service workers only.
   - "!web-sessions::hand-over::start"
   - "!web-sessions::hand-over::status"

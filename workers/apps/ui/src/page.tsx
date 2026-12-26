@@ -4,9 +4,11 @@
 import { PageHeader, PageMain, PageShell } from "@iii-dev/console-ui";
 import type { PageRenderProps } from "@iii-dev/console-ui";
 import { Blocks } from "console-blocks/react";
+import { Button } from "console-blocks/ui/button";
 import {
   LastUpdate,
   PageScroll,
+  useAtom,
   useAtomMount,
   useAtomSet,
   useAtomValue,
@@ -15,6 +17,8 @@ import { LayoutGrid } from "lucide-react";
 
 import { AppList } from "./app-list.tsx";
 import { AppView } from "./app-view.tsx";
+import { view } from "./map-state.ts";
+import { MapView } from "./map-view.tsx";
 import type { OpenChat } from "./runs-part.tsx";
 import {
   apps,
@@ -46,6 +50,37 @@ const Behind = () => {
   );
 };
 
+const VIEWS = [
+  ["list", "List"],
+  ["map", "Map"],
+] as const;
+
+/** Every app as a list, or the map of where they leave. */
+const Overview = () => {
+  const [shown, setShown] = useAtom(view);
+  return (
+    <>
+      <fieldset className="flex gap-1">
+        <legend className="sr-only">How to show your apps</legend>
+        {VIEWS.map(([value, title]) => (
+          <Button
+            aria-pressed={shown === value}
+            key={value}
+            onClick={() => {
+              setShown(value);
+            }}
+            size="sm"
+            variant={shown === value ? "secondary" : "ghost"}
+          >
+            {title}
+          </Button>
+        ))}
+      </fieldset>
+      {shown === "map" ? <MapView /> : <AppList />}
+    </>
+  );
+};
+
 export const Page = ({ onRequestClose, openChat }: PageProps) => {
   const name = useAtomValue(opened);
   // Kept while an app is open, so the way back shows the list as it was.
@@ -53,6 +88,7 @@ export const Page = ({ onRequestClose, openChat }: PageProps) => {
   useAtomMount(search);
   useAtomMount(unfolded);
   useAtomMount(saved);
+  useAtomMount(view);
   return (
     <PageShell>
       <PageHeader
@@ -68,7 +104,7 @@ export const Page = ({ onRequestClose, openChat }: PageProps) => {
             <div className="@container mx-auto flex w-full max-w-5xl flex-col gap-4 p-4">
               <Unread />
               {name === undefined ? (
-                <AppList />
+                <Overview />
               ) : (
                 <AppView key={name} name={name} openChat={openChat} />
               )}

@@ -6,6 +6,7 @@ import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
 import { describeId } from "person-approval/contract";
 
+import { DiagramSchema } from "../diagram-shapes.ts";
 import { DefinitionSchema } from "./definition.ts";
 
 export class NoSuchAutomation extends Schema.TaggedError<NoSuchAutomation>()(
@@ -122,33 +123,6 @@ const Row = Schema.Struct({
   ),
 });
 
-const Diagram = Schema.Struct({
-  edges: Schema.Array(
-    Schema.Struct({
-      from: Schema.String,
-      label: Schema.optionalKey(Schema.String),
-      to: Schema.String,
-    })
-  ),
-  nodes: Schema.Array(
-    Schema.Struct({
-      app: Schema.optionalKey(Schema.String),
-      detail: Schema.optionalKey(Schema.String),
-      id: Schema.String,
-      kind: Schema.Literals([
-        "app",
-        "call",
-        "choice",
-        "end",
-        "reacts",
-        "step",
-        "trigger",
-      ]),
-      title: Schema.String,
-    })
-  ),
-});
-
 export const Id = Schema.String.annotate({
   description: "The automation's id, from apps::automations::list.",
 });
@@ -185,7 +159,7 @@ export const getAutomation = defineFunction({
   input: Schema.Struct({ id: Id }),
   output: Schema.Struct({
     automation: StoredAutomation,
-    diagram: Diagram,
+    diagram: DiagramSchema,
     runs: Schema.Array(RunRow),
   }),
   readOnly: true,
