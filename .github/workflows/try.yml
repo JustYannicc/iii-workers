@@ -13,7 +13,7 @@ jobs:
       - name: Get the commit and the script
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a4c6d8caf286506b2246482ed114ec08a091663 && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-n22.spec.ts > ade/web/e2e/zz-n22.spec.ts
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-n22.spec.ts > ade/web/e2e/zz-n22.spec.ts && git show FETCH_HEAD:zz-start.ts > ade/web/e2e/zz-start.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51968857180", github-token: "${{ github.token }}" }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
@@ -39,4 +39,4 @@ jobs:
           pnpm exec playwright test e2e/zz-n22.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: ignore }
+        with: { name: pics, path: "pics/\ntarget/console-e2e/**/logs/\ntarget/console-e2e/playwright-output/**/*.png\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: ignore }
