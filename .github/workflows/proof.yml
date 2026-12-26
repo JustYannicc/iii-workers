@@ -11,9 +11,12 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: [who ended the turn, connection]
+        what: [who ended the turn, connection, app server]
         check: [tests, clippy]
         include:
+          - what: app server
+            commit: 25847548d93e075e0e2fbeb7facecb73b3be04dc
+            base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
           - what: connection
             commit: 7a454169f22863f5583b4483c24b4fbb6522871e
             base: 5054c34891b2a96e8a134643de76df3b890b3836
