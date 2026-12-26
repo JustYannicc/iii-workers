@@ -1,5 +1,11 @@
 // What this worker offers: its own functions, and what it serves behind the `watching` layer.
-export { copyEpisode, CopyFailed, EpisodeCopy } from "./copy.contracts.ts";
+export {
+  copiedEpisode,
+  copyEpisode,
+  CopyFailed,
+  describeCopyEpisode,
+  EpisodeCopy,
+} from "./copy.contracts.ts";
 export {
   deleteFeed,
   describeDeleteFeed,
@@ -29,7 +35,7 @@ export {
   StoreUnavailable,
   unfollow,
 } from "./own.contracts.ts";
-export { NoSuchEpisode } from "./episode-errors.ts";
+export { NoSuchEpisode, NotThatEpisode } from "./episode-errors.ts";
 export { Episode } from "./episode-shapes.ts";
 export {
   getEpisode,

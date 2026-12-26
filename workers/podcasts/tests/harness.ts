@@ -16,7 +16,7 @@ import { GateStandIn } from "person-approval/testing";
 import { onTestFinished } from "vitest";
 
 import { backendLive } from "../src/backend.ts";
-import { copyEpisodeLive, dropCopies } from "../src/copies.ts";
+import { copiesLive, dropCopies } from "../src/copies.ts";
 import {
   episodeEvents,
   getEpisodeLive,
@@ -276,7 +276,7 @@ export const podcasts = (
       importFeedsLive,
       listEpisodesLive,
       getEpisodeLive,
-      copyEpisodeLive,
+      ...copiesLive,
       gate.consume,
       ...backendLive
     ),

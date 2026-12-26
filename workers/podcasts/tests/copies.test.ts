@@ -7,26 +7,31 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import { Effect, Result } from "effect";
-import { call, waitFor } from "iii-effect";
+import { call } from "iii-effect";
 import { fire } from "iii-effect-adapters/testing/schedule";
+import { unshownFields } from "person-approval/testing";
 import { afterAll, beforeAll, test } from "vitest";
 
 import {
   add,
+  copiedEpisode,
   copyEpisode,
   CopyFailed,
+  describeCopyEpisode,
   follow,
   listEpisodes,
   NoSuchEpisode,
+  NotThatEpisode,
   remove,
 } from "../src/contracts.ts";
-import { dropCopies, kindOf } from "../src/copies.ts";
+import { dropCopies } from "../src/copies.ts";
 import {
   claimExpired,
   expiredCopies,
   keepUntil,
   notDeleted,
 } from "../src/copy-store.ts";
+import { kindOf } from "../src/recording-kind.ts";
 import { day, podcastHost, podcasts, rss, storageHost } from "./harness.ts";
 
 const KEY = "k3y9f8e7d6c5b4a3f2e1";
@@ -80,13 +85,34 @@ const members = async (settled: Settled = {}) => {
       })
     )
   );
-  const copy = async () =>
-    await worker.run(call(copyEpisode, { id: added.id }));
+  const named = {
+    id: added.id,
+    private_now: true,
+    show_now: "Members Only",
+    title_now: "one",
+  };
+  const copy = async () => await worker.run(call(copyEpisode, named));
+  const look = async () =>
+    Result.getOrThrow(
+      await worker.run(call(copiedEpisode, { id: added.id, wait_seconds: 0 }))
+    );
   const rows = () =>
     worker.database
       .prepare("SELECT * FROM podcasts_copies ORDER BY expires_ms")
       .all();
-  return { ...added, copy, feed, file, host, lists, rows, storage, worker };
+  return {
+    ...added,
+    copy,
+    feed,
+    file,
+    host,
+    lists,
+    look,
+    named,
+    rows,
+    storage,
+    worker,
+  };
 };
 
 const reasonOf = (
@@ -133,9 +159,9 @@ test("a copy that is there is not made again, and one storage lost is", async ()
 });
 
 test("two calls at once make one copy", async () => {
-  const { file, host, id, worker } = await members();
+  const { file, host, named, worker } = await members();
   const both = await worker.run(
-    Effect.all([call(copyEpisode, { id }), call(copyEpisode, { id })], {
+    Effect.all([call(copyEpisode, named), call(copyEpisode, named)], {
       concurrency: "unbounded",
     })
   );
@@ -243,7 +269,12 @@ test("a public episode is copied from the address its feed gave, without reading
       Effect.gen(function* copying() {
         yield* call(follow, { address: host.at("/open"), public: true });
         const { episodes } = yield* call(listEpisodes, {});
-        return yield* call(copyEpisode, { id: episodes[0]?.id ?? "" });
+        return yield* call(copyEpisode, {
+          id: episodes[0]?.id ?? "",
+          private_now: false,
+          show_now: "Night Trains",
+          title_now: "one",
+        });
       })
     )
   );
@@ -294,32 +325,153 @@ test("an episode whose id or script another one has now is not taken for it", as
   assert.equal(storage.files.size, 0);
 });
 
-test("a copy that failed after its call answered is told to the next one, without asking again", async () => {
-  const { file, host, id, worker } = await members();
+test("one yes is enough: a copy is followed to its end, or to why it failed, without asking for it again", async () => {
+  const { file, host, look, named, storage, worker } = await members();
+  assert.deepEqual(await look(), { status: "none" });
+  assert.equal(host.asked.length, 1);
+  const asks = () => host.asked.filter(({ path }) => path === file).length;
   host.pages.set(file, { status: 404 });
-  const isOver = () =>
-    worker.events.some((event) =>
-      JSON.stringify(event).includes('"not_copied":"not_found"')
-    );
-  const [first, told, again] = Result.getOrThrow(
+  const { id } = named;
+  const [begun, failed] = Result.getOrThrow(
     await worker.run(
-      Effect.gen(function* asking() {
-        const working = yield* call(copyEpisode, { id, wait_seconds: 0 });
-        yield* waitFor("the copy has failed", isOver);
-        const failed = yield* Effect.flip(call(copyEpisode, { id }));
-        const asked = host.asked.length;
-        // Told once: the next call tries again.
-        host.pages.set(file, { body: SOUND, headers: MP3 });
-        const done = yield* call(copyEpisode, { id });
-        assert.ok(host.asked.length > asked);
-        return [working, failed, done] as const;
-      })
+      Effect.all([
+        call(copyEpisode, { ...named, wait_seconds: 0 }),
+        call(copiedEpisode, { id }),
+      ])
     )
   );
-  assert.equal(first.status, "working");
-  assert.ok(told instanceof CopyFailed && told.reason === "not_found");
-  assert.equal(again.status, "done");
-  assert.equal(host.asked.filter(({ path }) => path === file).length, 2);
+  assert.equal(begun.status, "working");
+  assert.ok(failed.status === "failed", JSON.stringify(failed));
+  assert.equal(failed.reason, "not_found");
+  assert.doesNotMatch(failed.message, new RegExp(`${KEY}|${FILE_KEY}`, "u"));
+  // Looking again says the same and starts nothing.
+  assert.deepEqual(await look(), failed);
+  assert.equal(asks(), 1);
+  // Asked for once more, it is tried again, and the old failure is no answer to that.
+  host.pages.set(file, { body: SOUND, headers: MP3 });
+  const [again, done] = Result.getOrThrow(
+    await worker.run(
+      Effect.all([
+        call(copyEpisode, { ...named, wait_seconds: 0 }),
+        call(copiedEpisode, { id }),
+      ])
+    )
+  );
+  assert.equal(again.status, "working");
+  assert.ok(done.status === "done", JSON.stringify(done));
+  assert.ok(storage.files.has(`media/${done.file.key}`));
+  assert.equal(asks(), 2);
+});
+
+test("a copy under way is told with what has come by the end of the look", async () => {
+  const { file, host, named, worker } = await members();
+  host.pages.set(file, { body: SOUND, headers: MP3, stalls: true });
+  const [begun, now, later] = Result.getOrThrow(
+    await worker.run(
+      Effect.all([
+        call(copyEpisode, { ...named, wait_seconds: 0 }),
+        call(copiedEpisode, { id: named.id, wait_seconds: 0 }),
+        call(copiedEpisode, { id: named.id, wait_seconds: 1 }),
+      ])
+    )
+  );
+  assert.equal(begun.status, "working");
+  assert.equal(now.status, "working");
+  assert.deepEqual(later, { bytes: SOUND.length, status: "working" });
+});
+
+test("a copy that is there again counts before the failure of a later one", async () => {
+  const { copy, look, storage } = await members();
+  const made = Result.getOrThrow(await copy());
+  const files = [...storage.files];
+  storage.files.clear();
+  storage.trouble.signing = true;
+  assert.equal(reasonOf(await copy()), "storage_unavailable");
+  const failed = await look();
+  assert.equal(failed.status, "failed");
+  for (const [name, file] of files) {
+    storage.files.set(name, file);
+  }
+  storage.trouble.signing = false;
+  assert.deepEqual(await look(), made);
+});
+
+test("looking for a copy keeps it no longer, and does not promise one that is over or lost", async () => {
+  const { copy, look, rows, storage, worker } = await members();
+  Result.getOrThrow(await copy());
+  const before = rows();
+  const found = await look();
+  assert.equal(found.status, "done");
+  assert.deepEqual(rows(), before);
+  storage.files.clear();
+  assert.deepEqual(await look(), { status: "none" });
+  Result.getOrThrow(await copy());
+  worker.database.exec("UPDATE podcasts_copies SET expires_ms = 1");
+  assert.deepEqual(await look(), { status: "none" });
+  const unknown = await worker.run(
+    Effect.flip(call(copiedEpisode, { id: "gone" }))
+  );
+  assert.equal(Result.getOrThrow(unknown)._tag, "NoSuchEpisode");
+});
+
+test("only the episode that was named is copied", async () => {
+  const { host, named, worker } = await members();
+  const asked = host.asked.length;
+  const refusals = Result.getOrThrow(
+    await worker.run(
+      Effect.forEach(
+        [{ title_now: "two" }, { show_now: "Open" }, { private_now: false }],
+        (other) => Effect.flip(call(copyEpisode, { ...named, ...other }))
+      )
+    )
+  );
+  assert.equal(refusals.length, 3);
+  assert.ok(refusals.every((each) => each instanceof NotThatEpisode));
+  assert.equal(host.asked.length, asked);
+});
+
+test("the person who is asked reads which episode of which show comes, and as whom", async () => {
+  const { run } = podcasts();
+  const lineOf = async (input: typeof copyEpisode.input.Type) =>
+    Result.getOrThrow(
+      await run(call(describeCopyEpisode, { arguments: input }))
+    ).summary;
+  const plain = {
+    id: "episode-1",
+    private_now: true,
+    show_now: "Members Only",
+    title_now: "The Night Train",
+  };
+  assert.equal(
+    await lineOf(plain),
+    'Download "The Night Train" of the private show "Members Only" as you, into iii\'s storage; its host counts that as a download of yours'
+  );
+  assert.equal(
+    await lineOf({ ...plain, private_now: false }),
+    'Download "The Night Train" of "Members Only" into iii\'s storage'
+  );
+  assert.deepEqual(
+    await unshownFields({
+      contract: copyEpisode,
+      crowd: {
+        show_now: "A long show ".repeat(40),
+        title_now: "A long title ".repeat(40),
+      },
+      held: {
+        id: "title_now, show_now and private_now, which have to be that episode's; an id says nothing to a person",
+        wait_seconds:
+          "nothing: how long the call waits changes nothing of what is done",
+      },
+      lineOf,
+      plain,
+      samples: [
+        { private_now: false },
+        { show_now: "Open" },
+        { title_now: "The Day Train" },
+      ],
+    }),
+    []
+  );
 });
 
 test("storage that does not answer spoils no copy there is", async () => {
@@ -327,7 +479,7 @@ test("storage that does not answer spoils no copy there is", async () => {
   Result.getOrThrow(await copy());
   const before = rows();
   storage.trouble.answering = true;
-  assert.equal(reasonOf(await copy()), "storage_unavailable");
+  assert.equal(reasonOf(await copy()), "storage_silent");
   assert.deepEqual(rows(), before);
   assert.equal(host.asked.filter(({ path }) => path === file).length, 1);
 });
@@ -414,7 +566,7 @@ test("a feed deleted while its copy goes up leaves no file behind", async () => 
 });
 
 test("another recording in an episode's place is copied anew", async () => {
-  const { copy, storage, worker } = await members();
+  const { copy, look, storage, worker } = await members();
   const first = Result.getOrThrow(await copy());
   worker.database.exec("UPDATE podcasts_episodes SET summary = 'Corrected.'");
   assert.deepEqual(
@@ -422,6 +574,7 @@ test("another recording in an episode's place is copied anew", async () => {
     1
   );
   worker.database.exec("UPDATE podcasts_episodes SET recording = 'another'");
+  assert.deepEqual(await look(), { status: "none" });
   const second = Result.getOrThrow(await copy());
   assert.ok(first.status === "done" && second.status === "done");
   assert.notEqual(second.file.key, first.file.key);
