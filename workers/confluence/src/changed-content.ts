@@ -214,17 +214,20 @@ const readTop = (at: At, { rest, seen, since }: Place) =>
     const changed = freshIn(answer, { from: since }, seen);
     const known = { ...seen, ...seenIn(changed) };
     const older = below(rest, since);
-    const to = answer.reached ?? answer.answered;
-    const gap: Rest | undefined = isWhole(answer, since)
-      ? undefined
-      : {
-          from: since,
-          ...given({ next: answer.next }),
-          resting: false,
-          strikes: 0,
-          to,
-          told: timesOf(known, (time) => time <= to),
-        };
+    const { reached: to } = answer;
+    // An answer that shows nothing readable leaves no rest: `since` stays, so each look would open the
+    // same one and read it until it is given up again.
+    const gap: Rest | undefined =
+      to === undefined || isWhole(answer, since)
+        ? undefined
+        : {
+            from: since,
+            ...given({ next: answer.next }),
+            resting: false,
+            strikes: 0,
+            to,
+            told: timesOf(known, (time) => time <= to),
+          };
     const isGivenUp = gap !== undefined && older !== undefined;
     const then = later(since, afterTop(answer) ?? since);
     return {
@@ -247,7 +250,7 @@ const afterStrike = (rest: Rest, kind: keyof typeof STRIKES) => {
   const strikes = rest.strikes + STRIKES[kind];
   if (strikes >= MOST_STRIKES) {
     return {
-      // Not at once: a list that shows nothing readable leaves the same rest again.
+      // Not at once: a top of which little can be read leaves the same rest again.
       more: false,
       rest: undefined,
       said: ["rest_given_up"],
