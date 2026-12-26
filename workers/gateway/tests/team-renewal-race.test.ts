@@ -98,6 +98,7 @@ const cases: readonly {
   readonly accounts?: readonly string[];
   readonly locks: readonly Lock[];
   readonly exhausted?: string;
+  readonly refuses?: string;
   readonly want: {
     readonly status: number;
     readonly calls: readonly string[];
@@ -144,6 +145,22 @@ const cases: readonly {
     want: refused,
   },
   {
+    // The proxy found the limit after the writer's check: no provider was
+    // asked, so the last turn has known zero usage and counts as failed.
+    name: "the proxy refuses the other account on quota",
+    locks: [{ account: "one" }],
+    refuses: "two",
+    want: {
+      ...refused,
+      calls: ["two"],
+      after: {
+        ...served,
+        cooling: 1,
+        turns: ["failed false 0", "failed true 0", "ok true 2"],
+      },
+    },
+  },
+  {
     // One more choice, never two.
     name: "the other account starts to renew as well",
     locks: [{ account: "one" }, { account: "two" }],
@@ -174,14 +191,20 @@ const cases: readonly {
   },
 ];
 
+const quota = { "x-pool-refusal": "quota", "retry-after": "60" };
+
 const serving = (
   accounts: readonly string[],
-  exhausted: (account: string) => boolean
+  exhausted: (account: string) => boolean,
+  refuses: (account: string) => boolean = () => false
 ) =>
   Effect.gen(function* open() {
     const dir = yield* directory;
     const config = ordinaryConfig(dir, accounts);
-    const { calls } = yield* sidecar(config, { exhausted });
+    const { calls } = yield* sidecar(config, {
+      exhausted,
+      refusal: (account) => (refuses(account) ? quota : undefined),
+    });
     const active = yield* owner(config, yield* vaultFixture, 1);
     const socket = `${dir}/models`;
     const failed = yield* socketDoor(socket, accepting).open(active.door);
@@ -191,13 +214,14 @@ const serving = (
 
 test.each(cases)(
   "an account locked right before the send ($name)",
-  async ({ accounts = ["one", "two"], locks, exhausted, want }) => {
+  async ({ accounts = ["one", "two"], locks, exhausted, refuses, want }) => {
     await Effect.runPromise(
       Effect.gen(function* locked() {
         let short = false;
         const { active, ask, calls } = yield* serving(
           accounts,
-          (account) => short && account === exhausted
+          (account) => short && account === exhausted,
+          (account) => short && account === refuses
         );
         assert.equal((yield* ask).status, 200);
         assert.deepEqual(yield* stored, { ...served, turns: ["ok true 2"] });

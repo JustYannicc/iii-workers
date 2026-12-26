@@ -379,7 +379,7 @@ const dispatch = (
             );
           }
           // The first settlement committed and the new admission was refused
-          // before it began: record the throttle. A stopped owner writes
+          // before it began: record the first refusal. A stopped owner writes
           // nothing more; its successor makes the delivery ready on startup.
           // It opens no transaction for it either.
           if (services.stopped()) {
@@ -416,7 +416,7 @@ const dispatch = (
             : refused;
         }
         ticket = retried.success;
-        // Keep the first throttle for the caller. Settle the new ticket
+        // Keep the first refusal for the caller. Settle the new ticket
         // according to what actually happened on this attempt.
         throttle = result.failure;
         result = keepRefusal(first, yield* attempt(ticket));
