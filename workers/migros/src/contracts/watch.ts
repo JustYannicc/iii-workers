@@ -6,6 +6,7 @@ import { Context, Effect, Schema } from "effect";
 import type { EvlogLogger } from "iii-effect";
 import { schedule } from "iii-effect-adapters/schedule";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { OrderState } from "./orders.ts";
 import {
@@ -39,22 +40,24 @@ export const watchSlots = defineFunction({
     "Watches for a delivery slot to open in a range of days, for an address or for a postcode; migros::on-slot-opened is raised for a slot the shop did not list at the last look, those it lists already included at the first. At most 5 are raised a watch at a look, each saying how many more there were. Reads the slots once before it starts, and fails without starting when it cannot. The watch ends after its last day.",
   error: Failure,
   id: "migros::slot::watch",
-  input: Schema.Struct({
-    account,
-    address: optional(
-      Id,
-      "The address id, from migros::address::list; the default unless given."
-    ),
-    days: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 14, minimum: 1 })),
-      "How many days from `from`; 3 unless given."
-    ),
-    from: optional(Day, "First day, YYYY-MM-DD; today unless given."),
-    zip: optional(
-      Zip,
-      "A postcode, in place of an address. Without `account` it is asked as any visitor."
-    ),
-  }).check(onePlace),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      address: optional(
+        Id,
+        "The address id, from migros::address::list; the default unless given."
+      ),
+      days: optional(
+        Schema.Int.check(Schema.isBetween({ maximum: 14, minimum: 1 })),
+        "How many days from `from`; 3 unless given."
+      ),
+      from: optional(Day, "First day, YYYY-MM-DD; today unless given."),
+      zip: optional(
+        Zip,
+        "A postcode, in place of an address. Without `account` it is asked as any visitor."
+      ),
+    })
+  ).check(onePlace),
   output: SlotWatch,
 });
 
@@ -64,7 +67,7 @@ export const unwatchSlots = defineFunction({
   description: "Ends a slot watch.",
   error: Failure,
   id: "migros::slot::unwatch",
-  input: Schema.Struct({ watch: Id }),
+  input: takesOnly(Schema.Struct({ watch: Id })),
   output: Schema.Struct({ ended: Schema.Boolean }),
 });
 

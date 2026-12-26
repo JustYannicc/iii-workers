@@ -8,6 +8,7 @@
 // approval (approval.ts, tests/approval.test.ts).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { choosePaymentMethod } from "./account.ts";
 import { Purchase } from "./reads.ts";
@@ -46,15 +47,17 @@ export const joinMembership = defineFunction({
     "Joins a creator on Patreon at a tier, paying with the person's saved payment method. Spends money.",
     REFUSALS.join
   ),
-  input: Schema.Struct({
-    account,
-    amount_cents: amount,
-    campaign_id: campaignId,
-    tier_id: optional(
-      PatreonId,
-      "The tier to join; the free membership unless given."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      amount_cents: amount,
+      campaign_id: campaignId,
+      tier_id: optional(
+        PatreonId,
+        "The tier to join; the free membership unless given."
+      ),
+    })
+  ),
   output: Membership,
 });
 
@@ -65,15 +68,17 @@ export const changeTier = defineFunction({
     "Moves a membership to another tier or amount. An upgrade charges the difference at once. Spends money.",
     REFUSALS.changeTier
   ),
-  input: Schema.Struct({
-    account,
-    amount_cents: amount,
-    campaign_id: campaignId,
-    tier_id: optional(
-      PatreonId,
-      "The tier to move to; the current one unless given."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      amount_cents: amount,
+      campaign_id: campaignId,
+      tier_id: optional(
+        PatreonId,
+        "The tier to move to; the current one unless given."
+      ),
+    })
+  ),
   output: Membership,
 });
 
@@ -84,7 +89,7 @@ export const cancelMembership = defineFunction({
     "Ends a membership: a paid one stops charging and keeps access until the paid period ends; a free one ends at once.",
     REFUSALS.cancel
   ),
-  input: Schema.Struct({ account, campaign_id: campaignId }),
+  input: takesOnly(Schema.Struct({ account, campaign_id: campaignId })),
   output: Schema.Struct({
     access_until: optional(
       Schema.String,
@@ -101,7 +106,7 @@ export const pay = defineFunction({
     "Pays what a membership owes now, such as a declined charge Patreon is retrying, with the person's saved payment method. Spends money.",
     REFUSALS.pay
   ),
-  input: Schema.Struct({ account, campaign_id: campaignId }),
+  input: takesOnly(Schema.Struct({ account, campaign_id: campaignId })),
   output: Schema.Struct({
     amount_cents: Schema.Int,
     campaign_id: PatreonId,
@@ -118,13 +123,15 @@ export const buy = defineFunction({
     "Buys a product from a creator's shop, paying with the person's saved payment method. Spends money.",
     REFUSALS.buy
   ),
-  input: Schema.Struct({
-    account,
-    campaign_id: campaignId,
-    product_id: PatreonId.annotate({
-      description: "The product, from the creator's shop.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      campaign_id: campaignId,
+      product_id: PatreonId.annotate({
+        description: "The product, from the creator's shop.",
+      }),
+    })
+  ),
   output: Purchase,
 });
 
@@ -135,16 +142,18 @@ export const giftMembership = defineFunction({
     "Buys a membership of a creator for someone else, for some months, and answers the link that gives it. Spends money.",
     REFUSALS.gift
   ),
-  input: Schema.Struct({
-    account,
-    campaign_id: campaignId,
-    months: Schema.Int.check(
-      Schema.isBetween({ maximum: 12, minimum: 1 })
-    ).annotate({
-      description: "How many months it covers.",
-    }),
-    tier_id: PatreonId.annotate({ description: "The tier it gives." }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      campaign_id: campaignId,
+      months: Schema.Int.check(
+        Schema.isBetween({ maximum: 12, minimum: 1 })
+      ).annotate({
+        description: "How many months it covers.",
+      }),
+      tier_id: PatreonId.annotate({ description: "The tier it gives." }),
+    })
+  ),
   output: Schema.Struct({
     amount_cents: Schema.Int,
     campaign_id: PatreonId,

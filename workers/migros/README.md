@@ -25,7 +25,7 @@ iii call migros::checkout::prepare slot=2099060214
 # { "quote": "…", "lines": [ … ], "slot": { … }, "address": { … }, "payment": "twint", "fees": 990, "total": 2530, "expires": "…" }
 ```
 
-The answers above are the stand-in's; at the real shop the search and the offers work, the cart has not been tried, and the checkout fails for now. Money is in centimes: `2530` is CHF 25.30. Once its route is confirmed, an agent calls `migros::checkout::place` with that quote, unchanged, and a person approves it; until then it refuses with `NotOffered`.
+The answers above are the stand-in's; at the real shop the search and the offers work, the cart has not been tried, and the checkout fails for now. Money is in centimes: `2530` is CHF 25.30. Once its route is confirmed, an agent calls `migros::checkout::place` with that quote, unchanged and without its `expires`, and a person approves it; until then it refuses with `NotOffered`.
 
 ## Configuration
 
@@ -41,6 +41,8 @@ Entry `default-migros` in the default Compose namespace (`migros` when started d
 | `watchAccounts` | `[]` | Which accounts the watch looks at, by name; the default account when empty. An account with a slot watch is always looked at too, its orders and cart included; a watch by postcode alone has only its slots read, as a visitor |
 
 ## What spends money
+
+A write refuses a call with a field it does not take, names the field and changes nothing.
 
 Four functions change what is charged: `migros::checkout::place`, `migros::order::edit`, `migros::order::reslot` (a slot's fee can differ) and `migros::order::cancel`, which gives up the booked slot and has the shop refund the order. Cancelling takes the order's total among its arguments, so the person approves the amount, and refuses with `Changed` when the total is no longer that; it needs no quote. All four take the account by name, never the default, and the currency (`CHF`) as their preview gave it, so the person approves which account pays and in what. The other three each take a quote that its own preview offered (`migros::checkout::prepare`, `migros::order::preview-edit`, `migros::order::preview-reslot`) as its whole input: for a placing, the lines, the slot, the address, the kind of the saved payment method, the fees and the total. So the approval a person sees in iii's `approval-gate` shows exactly what will happen. **For now all four refuse with `NotOffered`** before asking anyone: what they send has not been seen answered by the real shop ([Confirming a route](#confirming-a-route)). Each keeps its code (`<name>OnceConfirmed` in `src/checkout.ts` and `src/orders.ts`), run by the tests and the proof on an engine against the stand-in exactly as it will be served; once its route is confirmed it:
 

@@ -9,6 +9,7 @@ import {
   NeedsPersonApproval,
   QuoteRefused,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   NeedsAnotherRoute,
@@ -229,7 +230,7 @@ export const buyTicket = defineFunction({
   approvalDescribe: describeId({ id: "sbb::tickets::buy" }),
   onBehalf: "spends",
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
-  input: Schema.Struct({ account, ...TicketQuote.fields }),
+  input: takesOnly(Schema.Struct({ account, ...TicketQuote.fields })),
   output: Schema.Struct({ ticket: Ticket }),
   refuses: "This web operation is unavailable even after SBB sign-in",
 });
@@ -277,7 +278,7 @@ export const refundTicket = defineFunction({
   approvalDescribe: describeId({ id: "sbb::tickets::refund" }),
   onBehalf: "sends",
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
-  input: Schema.Struct({ account, ...RefundQuote.fields }),
+  input: takesOnly(Schema.Struct({ account, ...RefundQuote.fields })),
   output: Schema.Struct({ refund: Money, fee: Money }),
   refuses: "This web operation is unavailable even after SBB sign-in",
 });

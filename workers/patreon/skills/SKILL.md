@@ -28,6 +28,7 @@ Patreon's API gives a patron's sign-in their memberships and the creators' campa
 - `tiers` is left out of a membership when Patreon was not asked for tiers, or timed out on them; it is not the same as an empty list.
 - A membership or campaign whose creator's page Patreon no longer gives (a creator who left) is left out.
 - It cannot connect an account. A person signs in on connect's page.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 
 ## Functions
 

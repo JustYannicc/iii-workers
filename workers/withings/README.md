@@ -71,6 +71,8 @@ Every function but the pull takes `account`, the name of a connected Withings ac
 | `withings::heart::get` | One ECG's trace in microvolts |
 | `withings::goals::get` | The person's steps, sleep and weight goals |
 
+A write refuses a call with a field it does not take, names the field and changes nothing.
+
 The rest refuse: what Withings shows only in its own app (four scores, a workout's route) and being told of changes with `NotOffered`, the others with `NotPossible` (the table below says why each).
 
 ## What a person sees or does in Withings, and how it is reached here

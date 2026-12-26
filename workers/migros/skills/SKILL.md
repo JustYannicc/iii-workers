@@ -16,7 +16,7 @@ This worker turns Migros's online shop (migros.ch) into functions, so an agent c
 
 Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it; the four that spend (`migros::checkout::place`, `migros::order::edit`, `migros::order::reslot`, `migros::order::cancel`) need it named, and take `currency: "CHF"` as the preview gave it, so the person approves which account pays and how much. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 
-Whatever changes what is charged is two steps: a preview offers a quote, and the spending function takes that quote as its whole input, so the person approving the call sees exactly what will happen. `migros::checkout::prepare` then `migros::checkout::place`; `migros::order::preview-edit` then `migros::order::edit`; `migros::order::preview-reslot` then `migros::order::reslot`. Each runs only when iii's approval-gate records that a person allowed that very call, uses its quote once, and refuses with `Changed` if anything moved since the quote.
+Whatever changes what is charged is two steps: a preview offers a quote, and the spending function takes that quote as its whole input, all but what only the preview says (`expires`, `was` and an edit's `lines`), so the person approving the call sees exactly what will happen. `migros::checkout::prepare` then `migros::checkout::place`; `migros::order::preview-edit` then `migros::order::edit`; `migros::order::preview-reslot` then `migros::order::reslot`. Each runs only when iii's approval-gate records that a person allowed that very call, uses its quote once, and refuses with `Changed` if anything moved since the quote.
 
 ## When to Use
 
@@ -24,10 +24,10 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id.
 - A person asks what is in the cart, or wants it changed: `migros::cart::view`, `migros::cart::set` (0 removes), `migros::cart::substitute` for what happens if something is missing on the day.
 - A person asks when Migros can deliver: `migros::slot::list`, with their postcode as `zip`, or with their account for the fees.
-- A person wants the cart delivered: `migros::slot::list`, then `migros::checkout::prepare` with a slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged and the same account.
+- A person wants the cart delivered: `migros::slot::list`, then `migros::checkout::prepare` with a slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged, without its `expires`, and the same account.
 - `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
 - The shop lists no slot when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
-- A person asks where an order is, or wants it changed: `migros::order::list` for its `id`, then `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
+- A person asks where an order is, or wants it changed: `migros::order::list` for its `id`, then `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged, without its `expires`, `was` and, for an edit, `lines`.
 - A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
 - A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
 - A function fails with `NeedsAnotherRoute` or `RateLimited`: tell the person; do not retry sooner than `retryAfterSeconds`.
@@ -40,6 +40,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - It does not redeem Cumulus vouchers: `migros::cumulus::redeem` always refuses, and the person picks one at checkout in the shop.
 - It goes at a person's pace (one request per account at a time, at least `paceMillis` apart) and only calls what the shop's own pages call.
 - Stores' stock and opening hours, recipes and other Migros sites are not this worker.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 
 ## Functions
 

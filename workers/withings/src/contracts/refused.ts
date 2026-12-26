@@ -12,6 +12,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, optional } from "./shared.ts";
 
@@ -100,11 +101,13 @@ export const addMeasure = defineFunction({
     "Adding a weight, blood pressure or other measurement by hand, as Withings' app lets a person do. Withings' public API takes no measurement from an app, so this always fails with NotPossible.",
   error: NotPossible,
   id: "withings::measures::add",
-  input: Schema.Struct({
-    account,
-    type: Schema.Int.annotate({ description: "Withings' meastype." }),
-    value: Schema.Finite,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      type: Schema.Int.annotate({ description: "Withings' meastype." }),
+      value: Schema.Finite,
+    })
+  ),
   output: Schema.Struct({ group: Schema.Int }),
   // The person's own record; Withings' API takes no measurement from an app.
   onBehalf: "nobody_else",
@@ -116,12 +119,14 @@ export const setGoals = defineFunction({
     "Setting a steps, sleep or weight goal, as Withings' app lets a person do. Withings' public API only reads goals (withings::goals::get), so this always fails with NotPossible.",
   error: NotPossible,
   id: "withings::goals::set",
-  input: Schema.Struct({
-    account,
-    sleep_seconds: optional(Schema.Finite, "Sleep a night."),
-    steps: optional(Schema.Finite, "Steps a day."),
-    weight_kg: optional(Schema.Finite, "The target weight."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      sleep_seconds: optional(Schema.Finite, "Sleep a night."),
+      steps: optional(Schema.Finite, "Steps a day."),
+      weight_kg: optional(Schema.Finite, "The target weight."),
+    })
+  ),
   output: Schema.Struct({ changed: Schema.Boolean }),
   // The person's own goals; Withings' API only reads them.
   onBehalf: "nobody_else",
@@ -157,7 +162,7 @@ export const watchChanges = defineFunction({
     "Being told the moment Withings' data changes, as Withings' Notify calls an app back. Notify needs an address on the internet for Withings to call, which the engine does not have, so this always fails with NotOffered: changes reach other workers through the health layer, as health::changes::list and the health::on-changed event after each sync.",
   error: NotOffered,
   id: "withings::changes::watch",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Schema.Struct({ watching: Schema.Boolean }),
   // A callback to this engine; it reaches nobody else, and the engine has no address to call.
   onBehalf: "nobody_else",
@@ -176,7 +181,7 @@ export const share = defineFunction({
     "Sharing a person's Withings data with a doctor or a family member, as Withings' app lets a person do. Withings' public API shares nothing with anyone, so this always fails with NotPossible saying where a person does it.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "withings::shares::create",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   onBehalf: "sends",
   output: Schema.Struct({ shared: Schema.Boolean }),
   refuses:
@@ -191,7 +196,7 @@ export const exportData = defineFunction({
     "An archive of everything in a Withings account, as Withings' app makes one. Withings' public API makes no archive, so this always fails with NotPossible; the data an archive holds is read through this worker's reads.",
   error: NotPossible,
   id: "withings::data-export::create",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   // Making an archive of the person's own account writes it, for nobody else; it cannot yet.
   onBehalf: "nobody_else",
   output: Schema.Struct({ ready: Schema.Boolean }),
@@ -203,7 +208,7 @@ export const setReminders = defineFunction({
     "Setting the reminders Withings' app sends (to weigh in, to go to bed, to measure blood pressure). Withings' public API neither reads nor sets them, so this always fails with NotPossible.",
   error: NotPossible,
   id: "withings::reminders::set",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Schema.Struct({ changed: Schema.Boolean }),
   // Reminders to the person themselves, on their own account; Withings' API has none.
   onBehalf: "nobody_else",
