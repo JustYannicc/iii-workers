@@ -33,10 +33,6 @@ export const asShown = Effect.fnUntraced(function* asShown<A>(
   const registry = yield* AtomRegistry;
   const last = registry.get(list);
   const since = registry.get(connectedSince);
-  if (AsyncResult.isInitial(last)) {
-    // Nothing was shown, so there is nothing the person can have seen differently.
-    return;
-  }
   if (
     AsyncResult.isSuccess(last) &&
     since !== undefined &&

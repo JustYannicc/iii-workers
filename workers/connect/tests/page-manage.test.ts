@@ -8,7 +8,7 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
 import { AccountNotFound } from "../src/contracts.ts";
 import type { removeAccount } from "../src/contracts.ts";
@@ -20,6 +20,7 @@ import {
   problems,
   removeHere,
   renameHere,
+  snapshot,
 } from "../ui/src/state.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import type { SuiteRow } from "../ui/src/suites.ts";
@@ -40,14 +41,6 @@ const LISTS = new Map<string, object>([
   ["connect::services::list", { services: sample.services }],
 ]);
 
-/** Connect as the page writes to it: the lists it reads, and each answer or refusal by function. */
-const connect = (answer: (functionId: string) => object) => {
-  const console = fakeConsole(
-    (functionId) => LISTS.get(functionId) ?? answer(functionId)
-  );
-  return { asked: console.calls, console };
-};
-
 /** Waits until a write the page set has landed or failed. */
 const settled = async (
   registry: AtomRegistry.AtomRegistry,
@@ -59,13 +52,26 @@ const settled = async (
     )
   );
 
+/**
+ * Connect as the page writes to it: each answer or refusal by function. Its lists were read, as
+ * they are wherever an account can be pressed.
+ */
+const connect = async (answer: (functionId: string) => object) => {
+  const console = fakeConsole(
+    (functionId) => LISTS.get(functionId) ?? answer(functionId)
+  );
+  const registry = console.registry();
+  onTestFinished(registry.mount(snapshot));
+  await settled(registry, snapshot);
+  return { asked: console.calls, registry };
+};
+
 test("an account's actions call connect's own functions with exactly what was asked", async () => {
   assert.ok(work && main, "the sample has two google accounts");
-  const { asked, console } = connect(() => ({
+  const { asked, registry } = await connect(() => ({
     account: "work",
     service: "google",
   }));
-  const registry = console.registry();
   const suite = google();
   // What is sent is connect's name for the account; what is said is who the row shows it is.
   const who = "Account 2";
@@ -109,8 +115,10 @@ test("an account's actions call connect's own functions with exactly what was as
 });
 
 test("an account with no identity is named by its suite, never by connect's name for it", async () => {
-  const { console } = connect(() => ({ account: "main", service: "google" }));
-  const registry = console.registry();
+  const { registry } = await connect(() => ({
+    account: "main",
+    service: "google",
+  }));
   registry.set(makeDefault, { account: "main", suite: google(), who: " " });
   await settled(registry, makeDefault);
   const said = registry.get(announcement)?.text ?? "";
@@ -125,7 +133,7 @@ test("an action connect refuses keeps the page's sentence for it, never the fail
     service: "google",
     sign_in_url: "https://engine.example.com:3111/connect/start?service=gmail",
   });
-  const { console } = connect(() => {
+  const { registry } = await connect(() => {
     throw typedFailure("connect::accounts::remove", {
       _tag: "AccountNotFound",
       account: refusal.account,
@@ -134,7 +142,6 @@ test("an action connect refuses keeps the page's sentence for it, never the fail
       sign_in_url: refusal.sign_in_url,
     });
   });
-  const registry = console.registry();
   registry.set(removeHere, {
     account: "gone",
     suite: google(),
@@ -154,13 +161,12 @@ const saidOfKey = async (
   key: string,
   more: Partial<typeof removeAccount.output.Type> = {}
 ) => {
-  const { console } = connect(() => ({
+  const { registry } = await connect(() => ({
     account: "work",
     key,
     service: "google",
     ...more,
   }));
-  const registry = console.registry();
   registry.set(removeHere, { account: "work", suite: google(), who: "Ada" });
   await settled(registry, removeHere);
   return {
