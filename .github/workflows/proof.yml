@@ -12,10 +12,13 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "an address without its login, harness: clippy and format", os: ubuntu-24.04, commit: "d532ec9b5108963b2a103aa808bfa02a284a2e51", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "an address without its login, harness: all tests", os: ubuntu-24.04, commit: "d532ec9b5108963b2a103aa808bfa02a284a2e51", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "an address without its login, harness: clippy and format", os: ubuntu-24.04, commit: "11d3d282d3cfe91a25bb871b8dff1495df5e9423", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "an address without its login, harness: all tests", os: ubuntu-24.04, commit: "11d3d282d3cfe91a25bb871b8dff1495df5e9423", folder: harness, run: "cargo test --locked --no-fail-fast" }
           - { name: "one list of addresses, ide: clippy and format", os: ubuntu-24.04, commit: "ffab234d8f5febe56a30ec4ba3587f3489624695", folder: ide, run: "lint && cargo fmt --all -- --check" }
           - { name: "one list of addresses, ide: all tests", os: ubuntu-24.04, commit: "ffab234d8f5febe56a30ec4ba3587f3489624695", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "worktrees after main, harness: clippy and format", os: ubuntu-24.04, commit: "c58584b90e1d436cbee42e32fefa39ba64aef68b", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "worktrees after main, harness: all tests", os: ubuntu-24.04, commit: "c58584b90e1d436cbee42e32fefa39ba64aef68b", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "the three steps below by themselves", os: ubuntu-24.04, commit: "b506bcf8b860ed5b4b63cff2cefc2817f1e5c859", folder: harness, run: "steps be51b7a45ac22587d14acd2caf7cc6b9c1a662ce eb3ba49439f5300137b1a036e0865a331c0b3704" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -126,6 +129,15 @@ jobs:
             get "$1"; lint || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1
             get "$2"; lint || red=1; cargo test --locked confirmed_scripts || red=1
             return $red
+          }
+          # Each step by itself, then the lock taken out of the second one: its tests have to fail.
+          steps() {
+            red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1
+            get "$1"; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked projects || red=1; cargo test --locked confirmed_scripts || red=1
+            perl -0pi -e 's/self\.scripts\.lock\(\)\.await/Box::leak(Box::new(Mutex::new(()))).lock().await/' src/projects.rs; git diff --stat | grep projects.rs || red=1
+            if cargo test --locked --lib confirmed_scripts >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND"; red=1; else grep -A3 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
+            git checkout -q -- src/projects.rs
+            get "$2"; lint || red=1; cargo test --locked projects || red=1; return $red
           }
           many_times() {
             cargo test --locked --test autocompact --no-run
