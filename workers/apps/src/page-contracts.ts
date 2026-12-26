@@ -78,7 +78,8 @@ export const map = defineFunction({
   observable: false,
   output: Schema.Struct({
     direct: Schema.Array(LeavingAppSchema).annotate({
-      description: "The apps that leave from where iii runs.",
+      description:
+        "The apps no route is set for in web-sessions. One with a proxy of its own is among them.",
     }),
     nowhere: Schema.Array(LeavingAppSchema).annotate({
       description:
@@ -90,7 +91,7 @@ export const map = defineFunction({
     }),
     unknown: Schema.Array(LeavingAppSchema).annotate({
       description:
-        "The apps on a website of which nobody said whether a route is set.",
+        "The apps of which nobody said whether a route is set: a website's, or one whose worker is away.",
     }),
     unread: Schema.Array(
       Schema.Literals(["accounts", "routes", "sites"])
