@@ -3,8 +3,18 @@
 // each change waits for the person, who reads who may edit now and who may then.
 import { Schema } from "effect";
 import { Email } from "google-drive/contracts";
-import { asking, closed } from "google-suite/asking";
-import { fitted, isShown, quoted, whole } from "google-suite/words";
+import { asking } from "google-suite/asking";
+import { between, clearest } from "google-suite/words";
+import {
+  address,
+  approvalLine,
+  cut,
+  exact,
+  joined,
+  line,
+  nothing,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { cellsOf } from "../cells.ts";
 import {
@@ -32,46 +42,50 @@ const Protection = Schema.Struct({
 });
 type Protection = typeof Protection.Type;
 
-const named = ({ domain_can_edit, groups, users }: Protection) => [
-  ...users.map(whole),
-  ...groups.map((group) => `the group ${whole(group)}`),
-  ...(domain_can_edit ? ["everyone in the organisation"] : []),
-];
+/** Who is named, each once. */
+const named = ({ domain_can_edit, groups, users }: Protection) =>
+  new Map([
+    ...users.map((user) => [user, address(user)] as const),
+    ...groups.map(
+      (group) =>
+        [`the group ${group}`, line`the group ${address(group)}`] as const
+    ),
+    ...(domain_can_edit
+      ? [["everyone", line`everyone in the organisation`] as const]
+      : []),
+  ]);
 
 const whoMay = (protection: Protection) => {
   if (protection.warning_only) {
-    return "whoever can edit the file, after a warning";
+    return line`whoever can edit the file, after a warning`;
   }
   const people = named(protection);
-  return people.length === 0
-    ? "nobody Google names"
-    : `only ${people.join(", ")}`;
+  return people.size === 0
+    ? line`nobody Google names`
+    : line`only ${joined([...people.values()])}`;
 };
 
-const said = (people: readonly string[], how: string) =>
-  people.length === 0 ? [] : [`${people.join(", ")} ${how}`];
-
 /** What a change does: each person once, who is named from now on, who no longer is and who still is. */
-const changes = (now: Protection, after: Protection, dropped: string) => {
+const changes = (now: Protection, after: Protection, dropped: Said) => {
   if (now.warning_only || after.warning_only) {
-    return `${whoMay(now)} now, ${whoMay(after)} then`;
+    return line`${whoMay(now)} now, ${whoMay(after)} then`;
   }
   const had = named(now);
   const have = named(after);
-  return [
-    ...said(
-      have.filter((person) => !had.includes(person)),
-      "from now on"
-    ),
-    ...said(
-      had.filter((person) => !have.includes(person)),
-      dropped
-    ),
-    ...said(
-      have.filter((person) => had.includes(person)),
-      "still"
-    ),
-  ].join("; ");
+  const those = (people: typeof had, isInBoth: boolean, how: Said) => {
+    const words = [...people].flatMap(([who, said]) =>
+      (had.has(who) && have.has(who)) === isInBoth ? [said] : []
+    );
+    return words.length === 0 ? [] : [line`${joined(words)} ${how}`];
+  };
+  return between(
+    [
+      ...those(have, false, line`from now on`),
+      ...those(had, false, dropped),
+      ...those(have, true, line`still`),
+    ],
+    line`; `
+  );
 };
 
 /**
@@ -84,50 +98,45 @@ const changes = (now: Protection, after: Protection, dropped: string) => {
  */
 const WORDS = [
   {
-    among: "of the people who can edit the file, ",
-    cells: "of the tab",
-    dropped: "NO LONGER NAMED",
-    sheet: "in the Google Sheet",
-    kept: "; an owner of the file always may, and Google may keep this account's right",
-    which: "which of the people who can edit the file",
+    among: line`of the people who can edit the file, `,
+    cells: line`of the tab`,
+    dropped: line`NO LONGER NAMED`,
+    sheet: line`in the Google Sheet`,
+    kept: line`; an owner of the file always may, and Google may keep this account's right`,
+    which: line`which of the people who can edit the file`,
   },
   {
-    among: "of the file's editors, ",
-    cells: "of the tab",
-    dropped: "NO LONGER NAMED",
-    sheet: "in the Google Sheet",
-    kept: "; an owner always may, this account maybe",
-    which: "which of the file's editors",
+    among: line`of the file's editors, `,
+    cells: line`of the tab`,
+    dropped: line`NO LONGER NAMED`,
+    sheet: line`in the Google Sheet`,
+    kept: line`; an owner always may, this account maybe`,
+    which: line`which of the file's editors`,
   },
   {
-    among: "of its editors, ",
-    cells: "of",
-    dropped: "NOT NAMED",
-    kept: "; an owner always may, this account maybe",
-    sheet: "in the Sheet",
-    which: "which editors",
+    among: line`of its editors, `,
+    cells: line`of`,
+    dropped: line`NOT NAMED`,
+    kept: line`; an owner always may, this account maybe`,
+    sheet: line`in Sheet`,
+    which: line`which editors`,
   },
-] as const;
-
-const clearest = (says: (words: (typeof WORDS)[number]) => string) => {
-  const lines = WORDS.map(says);
-  return lines.find(isShown) ?? lines.at(-1) ?? "";
-};
+];
 
 /** What a protection is described as then, and what no longer, where that changes. */
-const recalled = (now: Protection, after: Protection, most: number) => {
+const recalled = (now: Protection, after: Protection) => {
   if (now.description === after.description) {
-    return "";
+    return nothing;
   }
-  const was = `no longer ${after.description === null ? "described as " : ""}${quoted(now.description ?? "", most)}`;
+  const was = line`no longer ${after.description === null ? line`described as ` : nothing}${cut(now.description ?? "")}`;
   if (after.description === null) {
-    return `; ${was}`;
+    return line`; ${was}`;
   }
-  return `; described as ${quoted(after.description, most)}${now.description === null ? "" : `, ${was}`}`;
+  return line`; described as ${cut(after.description)}${now.description === null ? nothing : line`, ${was}`}`;
 };
 
-const labelled = (description: string | null, most: number) =>
-  description === null ? "" : ` as ${quoted(description, most)}`;
+const labelled = (description: string | null) =>
+  description === null ? nothing : line` as ${cut(description)}`;
 
 export const {
   contract: changeProtection,
@@ -140,13 +149,13 @@ export const {
   input: Schema.Struct({
     account,
     now: Schema.optionalKey(
-      closed(Protection).annotate({
+      Protection.annotate({
         description:
           "Who may edit it now, for the person approving the call. Otherwise than Google has it, the call is refused.",
       })
     ),
     protected_range_id: Schema.optionalKey(Int32Id),
-    range: closed(GridRange),
+    range: GridRange,
     spreadsheet_id: edited_spreadsheet_id,
     spreadsheet_title,
     tab_title: Schema.NonEmptyString.annotate({
@@ -154,7 +163,7 @@ export const {
         "The title of the range's tab as google-sheets::spreadsheets::get gives it, for the person approving the call. Another one is refused.",
     }),
     after: Schema.optionalKey(
-      closed(Protection).annotate({
+      Protection.annotate({
         description:
           "Who may edit it once this is done, all of them, among those who can edit the file: it gives nobody else access. An owner of the file always may, named or not, and Google may keep this account's right.",
       })
@@ -174,27 +183,36 @@ export const {
         );
       }
       return (
-        input.after.warning_only === (named(input.after).length === 0) ||
+        input.after.warning_only === (named(input.after).size === 0) ||
         "after names who may edit, or is warning_only, and not both"
       );
     })
   ),
   line: (input) =>
-    clearest((words) =>
-      fitted((most) => {
+    clearest(
+      WORDS.map((words) => {
         const { after, now } = input;
-        const cells = `${cellsOf(input.range)} ${words.cells} ${whole(input.tab_title)} ${words.sheet} ${whole(input.spreadsheet_title)}`;
+        const cells = line`${cellsOf(input.range)} ${words.cells} ${exact(input.tab_title)} ${words.sheet} ${exact(input.spreadsheet_title)}`;
         if (after === undefined) {
-          return now === undefined
-            ? ""
-            : `Let everyone who can edit the file edit ${cells}, protected${labelled(now.description, most)}: ${whoMay(now)} may now`;
+          return approvalLine(
+            now === undefined
+              ? nothing
+              : line`Let everyone who can edit the file edit ${cells}, protected${labelled(now.description)}: ${whoMay(now)} may now`,
+            { account: input.account }
+          );
         }
-        const kept = after.warning_only ? "" : words.kept;
+        const kept = after.warning_only ? nothing : words.kept;
         if (now === undefined) {
-          return `Protect ${cells}${labelled(after.description, most)}: ${after.warning_only ? "" : words.among}${whoMay(after)} may edit it then${kept}`;
+          return approvalLine(
+            line`Protect ${cells}${labelled(after.description)}: ${after.warning_only ? nothing : words.among}${whoMay(after)} may edit it then${kept}`,
+            { account: input.account }
+          );
         }
-        return `Change ${words.which} may edit ${cells}: ${changes(now, after, words.dropped)}${kept}${recalled(now, after, most)}`;
-      }, input.account)
+        return approvalLine(
+          line`Change ${words.which} may edit ${cells}: ${changes(now, after, words.dropped)}${kept}${recalled(now, after)}`,
+          { account: input.account }
+        );
+      })
     ),
   output: Schema.Struct({
     now: Schema.NullOr(

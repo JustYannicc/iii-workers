@@ -17,7 +17,6 @@ import {
   describeStopRecording,
   describeUpdateSpace,
 } from "../src/contracts.ts";
-import { updateSpaceLine } from "../src/space-lines.ts";
 import { lineOf, linesOf } from "./approvals.ts";
 
 const meeting = {
@@ -184,9 +183,26 @@ test("only a recording is called one, whatever else the meeting keeps, in the sh
     ),
   }));
   const full = await linesOf(describeUpdateSpace, changes);
-  const short = changes.map((change) =>
-    updateSpaceLine(change).says({ isAmple: false, most: 10, people: "" })
+  // With this much beside it there is room for the short wording alone.
+  const short = await linesOf(
+    describeUpdateSpace,
+    changes.map(({ config, config_now, ...change }) => ({
+      ...change,
+      config: {
+        ...config,
+        access_type: "TRUSTED" as const,
+        attendance_report: "GENERATE_REPORT" as const,
+        entry_point_access: "CREATOR_APP_ONLY" as const,
+      },
+      config_now: {
+        ...config_now,
+        access_type: "OPEN" as const,
+        attendance_report: "DO_NOT_GENERATE" as const,
+        entry_point_access: "ALL" as const,
+      },
+    }))
   );
+  assert.ok(short.some((line) => line.startsWith("Change Meet ")));
   for (const [at, config] of captures.entries()) {
     const isOn = (field: (typeof CAPTURES)[number]) => config[field] === "ON";
     const isAnyOn = CAPTURES.some(isOn);
@@ -206,7 +222,7 @@ test("only a recording is called one, whatever else the meeting keeps, in the sh
       // Off is off by itself: somebody may still start it in the call.
       assert.doesNotMatch(line, /not RECORDED|not TRANSCRIBED/u);
     }
-    assert.match(short[at] ?? "", /^Change meeting /u);
+    assert.match(short[at] ?? "", /^Change Meet /u);
   }
 });
 

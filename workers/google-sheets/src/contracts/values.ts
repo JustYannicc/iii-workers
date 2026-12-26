@@ -2,9 +2,22 @@
 // data filter (a grid range, or where developer metadata is attached).
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking, change, closed, IN_HISTORY } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { askingWithTotals, change, IN_HISTORY } from "google-suite/asking";
+import { between } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  approvalLine,
+  cut,
+  elseTotals,
+  exact,
+  exactList,
+  joined,
+  line,
+  named,
+  nothing,
+  takesOnly,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import {
   account,
@@ -68,14 +81,16 @@ export const batchGetValuesByDataFilter = defineFunction({
     "Reads the values that data filters select: an A1 range, a grid range by numbers, or the rows, columns or tabs developer metadata is attached to. Answered in Google's order, one range per match; the cell cap is shared.",
   error: Failure,
   id: "google-sheets::values::batch-get-by-data-filter",
-  input: Schema.Struct({
-    account,
-    data_filters: DataFilters,
-    date_time_render_option,
-    major_dimension,
-    spreadsheet_id,
-    value_render_option,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      data_filters: DataFilters,
+      date_time_render_option,
+      major_dimension,
+      spreadsheet_id,
+      value_render_option,
+    })
+  ),
   output: Schema.Struct({ ranges: Schema.Array(Values) }),
 });
 
@@ -95,31 +110,42 @@ export const updateValues = change({
   output: Updated,
 });
 
-/** How many of the other cells the line names. */
-const NAMED_CELLS = 3;
-
-const typedCells = (rows: typeof WrittenRows.Type, most: number) => {
-  const reaching = reachingFormulas(rows);
-  const others = rows
+/** Every cell, or, where they do not fit, how many there are; a formula that may send cells always whole. */
+const typedLine = (input: {
+  readonly account?: string;
+  readonly major_dimension?: "COLUMNS" | "ROWS";
+  readonly range: string;
+  readonly rows: typeof WrittenRows.Type;
+  readonly spreadsheet_title: string;
+}) => {
+  const actsFor = { account: input.account };
+  const formulas = reachingFormulas(input.rows);
+  const others = input.rows
     .flat()
-    .filter(
-      (cell) => cell !== null && !reaching.some((formula) => formula === cell)
+    .flatMap((cell) =>
+      cell === null || formulas.some((formula) => formula === cell)
+        ? []
+        : [String(cell)]
     );
-  const more = others.length - NAMED_CELLS;
-  const named = others
-    .slice(0, NAMED_CELLS)
-    .map((cell) => quoted(String(cell), most))
-    .join(", ");
-  return [
-    ...(reaching.length === 0
+  const reaching =
+    formulas.length === 0
       ? []
       : [
-          `the formula${reaching.length === 1 ? "" : "s"} ${reaching.map(whole).join(", ")}, which may send cells elsewhere`,
-        ]),
-    ...(others.length === 0
-      ? []
-      : [`${named}${more > 0 ? ` and ${more} more cells` : ""}`]),
-  ].join("; ");
+          line`the formula${formulas.length === 1 ? nothing : line`s`} ${exactList(formulas)}, which may send cells out`,
+        ];
+  const where = (sheet: Said) =>
+    line`Type into ${exact(input.range)} ${sheet} ${exact(input.spreadsheet_title)}, over what is there${input.major_dimension === "COLUMNS" ? line`, column by column` : nothing}`;
+  return elseTotals(
+    approvalLine(
+      line`${where(line`of the Google Sheet`)}: ${between([...reaching, ...(others.length === 0 ? [] : [joined(others.map(cut))])], line`; `)}`,
+      actsFor
+    ),
+    {
+      actsFor,
+      always: line`${where(line`in Sheet`)}${reaching.length === 0 ? nothing : line`: ${joined(reaching)}`}`,
+      parts: [named(others, formulas.length === 0 ? "cell" : "other cell")],
+    }
+  );
 };
 
 /**
@@ -127,7 +153,7 @@ const typedCells = (rows: typeof WrittenRows.Type, most: number) => {
  * this is a send, and the person reads the formulas before one runs.
  */
 export const { contract: updateAnyFormula, describe: describeAnyFormula } =
-  asking({
+  askingWithTotals({
     description:
       "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language.",
     error: Failure,
@@ -149,12 +175,7 @@ export const { contract: updateAnyFormula, describe: describeAnyFormula } =
       spreadsheet_id: edited_spreadsheet_id,
       spreadsheet_title,
     }),
-    line: (input) =>
-      fitted(
-        (most) =>
-          `Type into ${whole(input.range)} of the Google Sheet ${whole(input.spreadsheet_title)}, over what is there${input.major_dimension === "COLUMNS" ? ", column by column" : ""}: ${typedCells(input.rows, most)}`,
-        input.account
-      ),
+    line: typedLine,
     output: Updated,
   });
 
@@ -166,9 +187,7 @@ export const batchUpdateValues = change({
   input: Schema.Struct({
     account,
     data: Schema.Array(
-      closed(
-        Schema.Struct({ major_dimension, range: Range, rows: WrittenRows })
-      )
+      Schema.Struct({ major_dimension, range: Range, rows: WrittenRows })
     ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
     spreadsheet_id: edited_spreadsheet_id,
     value_input_option,
@@ -184,13 +203,11 @@ export const batchUpdateValuesByDataFilter = change({
   input: Schema.Struct({
     account,
     data: Schema.Array(
-      closed(
-        Schema.Struct({
-          data_filter: DataFilter,
-          major_dimension,
-          rows: WrittenRows,
-        })
-      )
+      Schema.Struct({
+        data_filter: DataFilter,
+        major_dimension,
+        rows: WrittenRows,
+      })
     ).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
     spreadsheet_id: edited_spreadsheet_id,
     value_input_option,

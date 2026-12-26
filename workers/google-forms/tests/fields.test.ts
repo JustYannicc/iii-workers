@@ -4,7 +4,9 @@
 import assert from "node:assert/strict";
 
 import { Schema } from "effect";
+import { refusedWhenLong } from "google-suite/testing";
 import type { FunctionSpec } from "iii-effect/contract";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
@@ -13,103 +15,35 @@ import { PARTS } from "../src/contracts/gone.ts";
 import { ASKED as KINDS, kindAsked } from "../src/contracts/requests.ts";
 import { ANYONE_NOW, lineOf, linesOf } from "./approvals.ts";
 
-type Json = typeof Schema.Json.Type;
-const isList = Schema.is(Schema.Array(Schema.Json));
-const isObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
-const isText = Schema.is(Schema.String);
-const jsonOf = Schema.decodeUnknownSync(Schema.Json);
-
-/** Every property a JSON schema names, at any depth, by its path. */
-const propertiesOf = (
-  schema: Json,
-  definitions: Json,
-  under = ""
-): readonly string[] => {
-  if (isList(schema)) {
-    return schema.flatMap((each) => propertiesOf(each, definitions, under));
-  }
-  if (!isObject(schema)) {
-    return [];
-  }
-  const { $ref } = schema;
-  if (isText($ref) && isObject(definitions)) {
-    return propertiesOf(
-      definitions[$ref.split("/").at(-1) ?? ""] ?? null,
-      definitions,
-      under
-    );
-  }
-  return Object.entries(schema).flatMap(([key, value]) => {
-    if (key !== "properties") {
-      return propertiesOf(value, definitions, under);
-    }
-    return isObject(value)
-      ? Object.entries(value).flatMap(([name, each]) => [
-          `${under}${name}`,
-          ...propertiesOf(each, definitions, `${under}${name}.`),
-        ])
-      : [];
-  });
-};
-
-const pathsOf = (value: Json, under = ""): readonly string[] => {
-  if (isList(value)) {
-    return value.flatMap((each) => pathsOf(each, under));
-  }
-  return isObject(value)
-    ? Object.entries(value).flatMap(([key, each]) => [
-        `${under}${key}`,
-        ...pathsOf(each, `${under}${key}.`),
-      ])
-    : [];
-};
-
 type Describe<I> = FunctionSpec<
   { readonly arguments: I },
   { readonly summary: string },
   never
 >;
 
-/**
- * Tests that each sample, a change of `plain`, has a line of its own, on a call with short texts
- * and on one with long ones, and that together the samples give every field but those in `silent`.
- */
+/** Each sample, a change of `plain`, and a line of its own, beside long texts too; `held` are ids. */
 const fields = <I extends object, O, E>(
   contract: FunctionSpec<I, O, E>,
   describe: Describe<I>,
   plain: I,
   crowd: Partial<I>,
   samples: readonly Partial<I>[],
-  silent: readonly string[] = []
+  held: readonly string[] = []
 ) => {
-  const sampled = (start: I) => samples.map((each) => ({ ...start, ...each }));
-  test(`${contract.id}: every field it takes is in a sample`, () => {
-    const { definitions, schema } = Schema.toJsonSchemaDocument(contract.input);
-    const given = new Set([...silent, ...pathsOf(jsonOf(sampled(plain)))]);
-    const all = propertiesOf(jsonOf(schema), jsonOf(definitions));
-    assert.ok(all.length > 0);
-    assert.deepEqual(
-      [...new Set(all)].filter((path) => !given.has(path)),
-      []
-    );
-  });
-  for (const [kind, start] of [
-    ["short", plain],
-    ["long", { ...plain, ...crowd }],
-  ] as const) {
-    test(`${contract.id}: every field changes the line of a call with ${kind} texts`, async () => {
-      const inputs = [start, ...sampled(start)];
-      const lines = await linesOf(describe, inputs);
-      const seen = new Map<string, string>();
-      for (const [at, line] of lines.entries()) {
-        const input = JSON.stringify(inputs[at]);
-        assert.ok(line.length <= 256, `${line.length}: ${line}`);
-        assert.doesNotMatch(line, /undefined|refused/u, input);
-        assert.equal(seen.get(line), undefined, `${line}\n${input}`);
-        seen.set(line, input);
-      }
+  test(`${contract.id}: every field is in its line`, async () => {
+    const problems = await unshownFields({
+      contract,
+      crowd,
+      held: Object.fromEntries(
+        held.map((path) => [path, "held against Google"])
+      ),
+      lineOf: async (input) => await lineOf(describe, input),
+      plain,
+      samples,
     });
-  }
+    assert.deepEqual(problems, []);
+    assert.deepEqual(refusedWhenLong(contract, plain, crowd, samples), []);
+  });
 };
 
 const LONG = "Road trip ".repeat(25);
@@ -240,6 +174,7 @@ const VIDEOS = [
   { properties: { width: 90 }, youtubeUri },
 ] as const;
 const FEEDBACK = [
+  { text: "Fine" },
   { text: "Well" },
   { material: [{ link: { uri: "https://example.com" } }], text: "Well" },
   {
@@ -357,12 +292,15 @@ const updatingQuestion = (question: Question, gone: Named["gone"] = {}) =>
   );
 const GONE: readonly NonNullable<Named["gone"]>[] = [
   { choices: ["No"] },
+  { choices: ["Maybe"] },
   { choices: ["No", "Maybe"] },
   { choices: [""] },
   { leads: ["Yes"] },
+  { leads: ["No"] },
   { links: ["https://example.com"] },
   { links: ["https://example.com/a"] },
   { right_answers: ["No"] },
+  { right_answers: ["Maybe"] },
   ...PARTS.map((part) => ({ parts: [part] })),
 ];
 const moving = (
@@ -394,16 +332,7 @@ const settings = (
 const COLLECTION = "emailCollectionType";
 const row = { rowQuestion: { title: "Food" } };
 
-fields(
-  contracts.batchUpdateAny,
-  contracts.describeBatchUpdateAny,
-  {
-    id: "f1",
-    published_now: true,
-    title_now: "Party",
-    ...adding({ textItem: {}, title: "Hello" }),
-  },
-  { title_now: LONG },
+const CHANGES: readonly Partial<typeof contracts.batchUpdateAny.input.Type>[] =
   [
     account,
     id,
@@ -475,7 +404,7 @@ fields(
           options: Array.from({ length: 60 }, (_, at) => ({ value: `${at}` })),
           type: "RADIO",
         },
-      }).requests.map((request) => ({ ...request, long_list })),
+      }).requests.map((request) => ({ long_list, ...request })),
     })),
     updating({ title: "Drinks?" }, "title", "Food?", 0, null, "page_break"),
     updating({ description: "Drinks?" }, "description"),
@@ -514,6 +443,29 @@ fields(
       },
       { right_answers: ["No"] }
     ),
+    // Of a question of another kind, what it becomes.
+    ...(
+      [
+        { textQuestion: {} },
+        { textQuestion: { paragraph: true } },
+        { timeQuestion: {} },
+        { timeQuestion: { duration: true } },
+        { choiceQuestion: { options: [], type: "RADIO" } },
+        { choiceQuestion: { options: [], type: "CHECKBOX" } },
+      ] satisfies readonly Question[]
+    ).map((question) => ({
+      ...updating(
+        { questionItem: { question } },
+        Object.keys(question)
+          .map((field) => `${QUESTION}${field}`)
+          .join(","),
+        "Food?",
+        0,
+        "rating",
+        "question",
+        isWhole(question) ? {} : undefined
+      ),
+    })),
     info({ title: "Trip" }, "title"),
     info({ description: "Trip" }, "description"),
     info({}, "title"),
@@ -546,8 +498,79 @@ fields(
       sections_now: [{ id: "s1", title: "About you" }],
     })),
     { requests: [...moving(0, 1, "Food?").requests, ...option({}).requests] },
-  ]
+  ];
+const CREATED = "requests[].createItem";
+const UPDATED = "requests[].updateItem";
+const REST = ["moveItem", "updateFormInfo", "updateSettings"].map(
+  (kind) => `requests[].${kind}`
 );
+const CALLS_OWN = [
+  "account",
+  "id",
+  "published_now",
+  "title_now",
+  "sections_now",
+];
+const leadsTo = (asked: string) => `${asked}.options[].goToSectionId`;
+/** What only an update of an item says. */
+const OF_UPDATES = ["requests[].gone", "requests[].long_list"];
+const ASKS_NOW = ["asks_now", "item_kind_now", "item_title_now"].map(
+  (name) => `requests[].${name}`
+);
+/** The kind of a change's first request; none for a change of the call itself. */
+const kindOf = ({ requests: [first] = [] }: (typeof CHANGES)[number]) =>
+  first === undefined ? "none" : (Object.keys(first).at(-1) ?? "none");
+// One kind of request at a time, the others held by their own test: there are too many for one.
+for (const [kinds, held] of [
+  [
+    ["createItem"],
+    [
+      UPDATED,
+      ...REST,
+      ...CALLS_OWN,
+      ...ASKS_NOW,
+      ...OF_UPDATES,
+      // A section comes by its title, which sections_now gives.
+      leadsTo(`${CREATED}.item.questionGroupItem.grid.columns`),
+      leadsTo(`${CREATED}.item.questionItem.question.choiceQuestion`),
+    ],
+  ],
+  [
+    ["updateItem"],
+    [
+      CREATED,
+      ...REST,
+      ...CALLS_OWN,
+      leadsTo(`${UPDATED}.item.questionItem.question.choiceQuestion`),
+    ],
+  ],
+  [
+    ["moveItem", "updateFormInfo", "updateSettings", "none"],
+    // The mask names what the settings give.
+    [
+      CREATED,
+      UPDATED,
+      ...OF_UPDATES,
+      "sections_now",
+      "requests[].asks_now",
+      "requests[].updateSettings.updateMask",
+    ],
+  ],
+] as const) {
+  fields(
+    contracts.batchUpdateAny,
+    contracts.describeBatchUpdateAny,
+    {
+      id: "f1",
+      published_now: true,
+      title_now: "Party",
+      ...adding({ textItem: {}, title: "Hello" }),
+    },
+    { title_now: LONG },
+    CHANGES.filter((change) => kinds.some((kind) => kind === kindOf(change))),
+    ["requests[].item_id", ...held]
+  );
+}
 
 test("a section is named by its title, one the call adds too, and none it does not lead to", async () => {
   const base = { id: "f1", published_now: true, title_now: "Party" };
@@ -603,7 +626,7 @@ test("a form nobody was given access to is not said to be taken from its editors
   });
   assert.equal(
     line,
-    'Unpublish the Google Form "Party" (…f1): nobody but its editors could answer it, and now nobody can. As default account'
+    'Unpublish the Google Form "Party" ("…f1"): nobody but its editors could answer it, and now nobody can. As default account'
   );
 });
 
@@ -729,11 +752,11 @@ test("the lines say what a person would ask", async () => {
       published: true,
       title_now: "Summer party",
     }),
-    'Publish the Google Form "Summer party" (…f1) and take answers: ANYONE with its link can open and answer it; if its results summary is on, they see everybody\'s answers. As account "work"'
+    'Publish the Google Form "Summer party" ("…f1") and take answers: ANYONE with its link can open and answer it; if its results summary is on, they see everybody\'s answers. As account "work"'
   );
   assert.equal(
     await lineOf(contracts.describeDeleteItem, item),
-    'Delete the question no. 2 "Food?" from the Google Form "Party" (…f1) (published: whoever answers it sees this) for good, with all that is set on it; answers to it may no longer show. As default account'
+    'Delete the question no. 2 "Food?" from the Google Form "Party" ("…f1") (published: whoever answers it sees this) for good, with all that is set on it; answers to it may no longer show. As default account'
   );
   assert.equal(
     await lineOf(contracts.describeBatchUpdateAny, {
@@ -742,6 +765,6 @@ test("the lines say what a person would ask", async () => {
       title_now: "Party",
       ...choice({ options: [{ value: "Yes" }, { value: "No" }] }),
     }),
-    'Change the Google Form "Party" (…f1) (published: whoever answers it sees this): add as no. 1: untitled, one of "Yes" / "No". As default account'
+    'Change the Google Form "Party" ("…f1") (published: whoever answers it sees this): add as no. 1: untitled, one of "Yes" / "No". As default account'
   );
 });

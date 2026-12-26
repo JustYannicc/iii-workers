@@ -237,6 +237,25 @@ const fieldsApart = (
   return differ;
 };
 
+/** Changes of a call; one that is undefined leaves its field out. */
+export type Changes<I> = { readonly [K in keyof I]?: I[K] | undefined };
+
+const made = <I extends object>(
+  call: I,
+  ...changes: readonly (Changes<I> | undefined)[]
+): I => {
+  const all = { ...call };
+  for (const change of changes) {
+    Object.assign(all, change);
+  }
+  for (const [name, value] of Object.entries(all)) {
+    if (value === undefined) {
+      Reflect.deleteProperty(all, name);
+    }
+  }
+  return all;
+};
+
 export interface LineFields<I, O, E> {
   readonly contract: FunctionSpec<I, O, E>;
   /** The line of a call, as the worker's describe function answers it. */
@@ -244,12 +263,13 @@ export interface LineFields<I, O, E> {
   /** A call as it could be made. */
   readonly plain: NoInfer<I>;
   /** What makes its line a long one. */
-  readonly crowd: Partial<NoInfer<I>>;
+  readonly crowd: Changes<NoInfer<I>>;
   /**
    * Changes of `plain`, each of which has to read otherwise than it and than every other. For each
-   * field there have to be two calls, `plain` among them, that differ in it alone.
+   * field there have to be two calls, `plain` among them, that differ in it alone. One that is
+   * undefined leaves its field out.
    */
-  readonly samples: readonly Partial<NoInfer<I>>[];
+  readonly samples: readonly Changes<NoInfer<I>>[];
   /** The fields the line leaves out, by their path (`seen.selection`,
    * `labels.*.color` in a record), each with what holds it instead. */
   readonly held: Readonly<Record<string, string>>;
@@ -270,7 +290,7 @@ export const unshownFields = async <I extends object, O, E>({
 }: LineFields<I, O, E>): Promise<string[]> => {
   const { definitions, schema } = Schema.toJsonSchemaDocument(contract.input);
   const fields = fieldsOf(jsonOf(schema), jsonOf(definitions));
-  const calls = [plain, ...samples.map((sample) => ({ ...plain, ...sample }))];
+  const calls = [plain, ...samples.map((sample) => made(plain, sample))];
   // A call the contract refuses is compared all the same: its line says why it is.
   const encode = Schema.encodeSync(contract.input, { disableChecks: true });
   const sentOf = (call: I) => jsonOf(encode(call));
@@ -299,11 +319,7 @@ export const unshownFields = async <I extends object, O, E>({
   const unknown = holds.filter(
     (path) => !fields.some((field) => isWithin(field, path))
   );
-  const crowded = calls.map((call, at) => ({
-    ...call,
-    ...crowd,
-    ...samples[at - 1],
-  }));
+  const crowded = calls.map((call, at) => made(call, crowd, samples[at - 1]));
   const [long = "", ...longs] = await Promise.all(crowded.map(lineOf));
   const line = lineHeldTo(contract.input.ast);
   const isHeld =

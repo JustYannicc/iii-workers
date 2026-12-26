@@ -9,6 +9,7 @@ import {
   thatAsk,
   untyped,
 } from "google-suite/testing";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
@@ -21,7 +22,7 @@ const LONG = "Road trip ".repeat(20);
 const ADA = "ada@example.com";
 const BO = "bo@example.com";
 
-const one = casesOf(asking);
+const one = casesOf(asking, unshownFields);
 const account = [{ account: "work" }];
 const inBudget = { spreadsheet_id: ID, spreadsheet_title: "Budget" };
 const budget = {
@@ -29,8 +30,6 @@ const budget = {
   spreadsheet_id: KNOWN_BY_ITS_NAME,
   spreadsheet_title: [{ spreadsheet_title: "Costs 2026" }],
 };
-const keeps = /the Google Sheet "Budget"/u;
-
 const now = {
   description: "Totals",
   domain_can_edit: false,
@@ -69,8 +68,7 @@ const cases = [
       range: "Costs!B2",
       rows: [[FETCH, "Total", null]],
     },
-    keeps: /IMAGE\(.*A1\)/u,
-    line: `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells elsewhere; "Total". As default account`,
+    line: `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells out; "Total". As default account`,
     samples: {
       ...budget,
       major_dimension: [{ major_dimension: "COLUMNS" }],
@@ -101,7 +99,6 @@ const cases = [
       sheet_id: 0,
       tab_title: "Costs",
     },
-    keeps,
     line: 'Copy the tab "Costs" with everything on it from the Google Sheet "Budget" into the Google Sheet "Shared plan", for everyone who can open that one. As default account',
     samples: {
       ...budget,
@@ -147,21 +144,26 @@ const cases = [
       { now: { ...now, warning_only: true } },
     ],
     input: { ...protection, after },
-    keeps,
-    line: `Change which of the file's editors may edit A1:B5 of the tab "Costs" in the Google Sheet "Budget": "${BO}" from now on; "${ADA}", the group "team@example.com" still; an owner always may, this account maybe. As default account`,
+    held: {
+      "after.warning_only": "it goes with nobody named",
+      "range.sheet_id": "held against Google by the tab's title",
+    },
+    line: `Change which of the file's editors may edit "A1:B5" of the tab "Costs" in the Google Sheet "Budget": "${BO}" from now on; "${ADA}", the group "team@example.com" still; an owner always may, this account maybe. As default account`,
     nested: {
       description: [
         { after: { ...after, description: null } },
         { now: { ...now, description: "Sum" } },
       ],
       domain_can_edit: [
-        { after: { ...now, domain_can_edit: true, groups: [] } },
-        { now: { ...now, domain_can_edit: true, groups: [] } },
+        { after: { ...after, domain_can_edit: true } },
+        { now: { ...now, domain_can_edit: true } },
       ],
       end_column_index: place({ end_column_index: 3 }),
       end_row_index: place({ end_row_index: 6 }),
-      groups: [{ after: { ...after, groups: [] } }],
-      sheet_id: KNOWN_BY_ITS_NAME,
+      groups: [
+        { after: { ...after, groups: [] } },
+        { now: { ...now, groups: [] } },
+      ],
       start_column_index: place({ start_column_index: 1 }),
       start_row_index: place({ start_row_index: 1 }),
       users: [
@@ -264,7 +266,7 @@ test("a protection is made, and taken off, with one request each", async () => {
   ]);
   assert.deepEqual(lines, [
     `Protect all of the tab "Costs" in the Google Sheet "Budget": of the people who can edit the file, only "${ADA}" may edit it then; an owner of the file always may, and Google may keep this account's right. As default account`,
-    `Let everyone who can edit the file edit A1:B5 of the tab "Costs" in the Google Sheet "Budget", protected as "Totals": only "${ADA}", the group "team@example.com" may now. As default account`,
+    `Let everyone who can edit the file edit "A1:B5" of the tab "Costs" in the Google Sheet "Budget", protected as "Totals": only "${ADA}", the group "team@example.com" may now. As default account`,
   ]);
 });
 
@@ -360,4 +362,30 @@ test("a call that contradicts itself, or cannot be read whole, is refused before
     assert.ok(!(failure instanceof contracts.NeedsPersonApproval));
     assert.equal(sent.length, 0);
   }
+});
+
+test("many cells beside a formula are counted, and one runs only once the call was shown whole", async () => {
+  const few = { ...inBudget, range: "Costs!B2", rows: [[FETCH, "Total"]] };
+  const cells = Array.from({ length: 40 }, (_, at) => `Cost ${at}`);
+  const lines = await linesOf(contracts.describeAnyFormula, [
+    { ...few, rows: [[FETCH, "a", "b", "c", "d", "e"]] },
+    { ...few, rows: [[FETCH, ...cells]] },
+  ]);
+  const typed = `Type into "Costs!B2" of the Google Sheet "Budget", over what is there: the formula ${JSON.stringify(FETCH)}, which may send cells out`;
+  const short = typed.replace("of the Google Sheet", "in Sheet");
+  assert.deepEqual(lines, [
+    `${typed}; "a", "b", "c", "d", "e". As default account`,
+    `40 other cells. ${short}. More: open the whole call. Some of it: other cells "Cost 0", "Cost 1", "Cost 10". As default account`,
+  ]);
+  // An ordinary title and an ordinary formula leave room beside many cells.
+  const [titled = ""] = await linesOf(contracts.describeAnyFormula, [
+    { ...few, rows: [[FETCH, ...cells]], spreadsheet_title: "t".repeat(40) },
+  ]);
+  assert.match(titled, /^40 other cells\. /u);
+  const byItsLine = await asked(contracts.updateAnyFormula, few, {
+    allowed: "by its line",
+  });
+  assert.ok(byItsLine.failure instanceof contracts.NeedsPersonApproval);
+  assert.equal(byItsLine.failure.reason, "not_shown_in_full");
+  assert.equal(byItsLine.sent.length, 0);
 });

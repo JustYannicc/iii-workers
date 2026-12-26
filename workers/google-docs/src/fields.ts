@@ -3,6 +3,7 @@
 // answers. Indexes are Google's: UTF-16 code units from the start of the body, which starts at 1.
 import { Id } from "connect/service";
 import { Schema } from "effect";
+import { line, nothing, exact } from "person-approval/line";
 
 import { googleObject } from "./google-fields.ts";
 import { service } from "./service.ts";
@@ -299,13 +300,7 @@ export const placed = (place: {
   readonly segment_id?: string;
   readonly tab_id?: string;
 }) =>
-  [
-    place.index === undefined ? "" : `, at character ${place.index}`,
-    place.tab_id === undefined ? "" : `, tab ${JSON.stringify(place.tab_id)}`,
-    place.segment_id === undefined
-      ? ""
-      : `, header, footer or footnote ${JSON.stringify(place.segment_id)}`,
-  ].join("");
+  line`${place.index === undefined ? nothing : line`, at character ${place.index}`}${place.tab_id === undefined ? nothing : line`, tab ${exact(place.tab_id)}`}${place.segment_id === undefined ? nothing : line`, header, footer or footnote ${exact(place.segment_id)}`}`;
 
 /** An edit in the body or a segment that Google cannot make as a suggestion. */
 export const plainInSegment = { ...plain, segment_id: segmentId };

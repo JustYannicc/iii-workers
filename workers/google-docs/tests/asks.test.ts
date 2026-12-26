@@ -17,6 +17,7 @@ import {
 import type { Case } from "google-suite/testing";
 import { call } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import { unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as contracts from "../src/contracts.ts";
@@ -28,10 +29,8 @@ import { functions } from "./fixture.ts";
 const SHOWN = 256;
 const LONG = "Road trip ".repeat(20);
 
-const one = casesOf(asking);
+const one = casesOf(asking, unshownFields);
 /** What every line has whole, however crowded it is. */
-const keeps = /"Garden plans"/u;
-
 const inDocument = { document_id: "doc1", document_title: "Garden plans" };
 const document = {
   account: [{ account: "work" }],
@@ -74,7 +73,6 @@ const cases: readonly Case[] = [
       on_text: "Hello",
       start_index: 1,
     },
-    keeps,
     line: 'Comment "Check this" on "Hello" in the Google Doc "Garden plans", assigned to "ada@example.com", who gets an email. People in the document may get an email. As default account',
     there: {
       replies: [{ insertComment: { commentThread: { commentId: "c9" } } }],
@@ -113,7 +111,6 @@ const cases: readonly Case[] = [
       thread_author: "Ada",
       thread_text: "Is this right?",
     },
-    keeps,
     line: 'Reply "Done" to and resolve the comment by "Ada", "Is this right?", in the Google Doc "Garden plans". People in the document may get an email. As default account',
     there: { replies: [{ addCommentReply: { post: { postId: "p9" } } }] },
     samples: {
@@ -126,13 +123,11 @@ const cases: readonly Case[] = [
           assignee_email: ADA,
         },
       ],
-      assignee_email: [
-        {
-          action: undefined,
-          assigned_now: "bo@example.com",
-          assignee_email: ADA,
-        },
-      ],
+      assignee_email: [ADA, "cy@example.com"].map((assignee_email) => ({
+        action: undefined,
+        assigned_now: "bo@example.com",
+        assignee_email,
+      })),
       comment_id: KNOWN_BY_ITS_NAME,
       content: [{ content: "Look" }, { content: undefined }],
       suggestion_id: [
@@ -141,6 +136,7 @@ const cases: readonly Case[] = [
       thread_author: [{ thread_author: "Bo" }, { thread_author: null }],
       thread_text: [{ thread_text: "Right?" }],
     },
+    held: { suggestion_id: "held against Google, in place of comment_id" },
   }),
   one(contracts.updateComment, contracts.describeUpdateComment, {
     body: at({
@@ -159,7 +155,6 @@ const cases: readonly Case[] = [
       content_now: "Yes",
       post_id: "p2",
     },
-    keeps,
     line: 'Change the account\'s own comment "Yes" in the Google Doc "Garden plans" to say "Sure". People in the document may get an email. As default account',
     samples: {
       ...document,
@@ -185,7 +180,6 @@ const cases: readonly Case[] = [
       reply_authors: ["Bo", null],
       thread_text: "Is this right?",
     },
-    keeps,
     line: 'Delete for good, for everyone, the account\'s own comment "Is this right?" with its 2 replies by "Bo", someone anonymous in the Google Doc "Garden plans". As default account',
     samples: {
       ...document,
@@ -204,7 +198,6 @@ const cases: readonly Case[] = [
       content_now: "Yes",
       post_id: "p2",
     },
-    keeps,
     line: 'Delete for good, for everyone, the account\'s own reply "Yes" in the Google Doc "Garden plans". As default account',
     samples: {
       ...document,
@@ -240,7 +233,6 @@ const cases: readonly Case[] = [
         { suggestion_id: "s9" },
       ],
       input: { ...suggestion, suggested_by: "Ada", summary: "Add: tomatoes" },
-      keeps,
       line: `${verb} the suggestion by "Ada" in the Google Doc "Garden plans": "Add: tomatoes". They may be told${verb === "Accept" ? "; viewers then see the change, and a published copy may too" : ""}. As default account`,
       samples: {
         ...document,
@@ -259,7 +251,6 @@ const cases: readonly Case[] = [
       { summary: "Add" },
     ],
     input: { ...suggestion, reply_authors: ["Bo"], summary: "Add: tomatoes" },
-    keeps,
     line: 'Withdraw for good the account\'s own suggestion with its reply by "Bo" in the Google Doc "Garden plans": "Add: tomatoes". As default account',
     samples: {
       ...document,
@@ -282,7 +273,6 @@ const cases: readonly Case[] = [
     crowd: { name: LONG },
     elsewhere: [{ document_title: "Garden" }],
     input: { ...inDocument, email: ADA, index: 4, name: "Ada" },
-    keeps,
     line: 'Mention "ada@example.com", shown as "Ada", in the Google Doc "Garden plans", at character 4. Google may tell them. As default account',
     samples: {
       ...document,
@@ -304,7 +294,6 @@ const cases: readonly Case[] = [
       ...inDocument,
       requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
     },
-    keeps,
     line: `Suggest 1 edit in the Google Doc "Garden plans", whose owner Google may email: insertText "x" "{'location':{'index':1}}". As default account`,
     samples: {
       ...document,
@@ -349,7 +338,7 @@ test("a call whose people do not fit the line is refused, and the line says so",
     untyped(contracts.createComment),
     input
   );
-  assert.match(String(failure), /could not read all of what and whom/u);
+  assert.match(String(failure), /could not read all of what it does/u);
   assert.equal(sent.length, 0);
   const [line = ""] = await linesOf(contracts.describeCreateComment, [input]);
   assert.match(line, /^This will be refused: /u);
@@ -411,7 +400,7 @@ test("a field a function does not take is refused by name, not dropped", async (
       ...input,
       notify: true,
     });
-    assert.match(String(failure), /it takes no field notify, only /u);
+    assert.match(String(failure), /it takes no field notify/u);
     assert.equal(sent.length, 0);
   }
 });
@@ -526,17 +515,59 @@ test("a suggestion takes edits alone: nothing that comments, assigns or decides"
   }
 });
 
-test("a long suggestion says how many of its edits the line leaves out", async () => {
+test("a suggestion of many edits counts them, deletions first, and every one runs only once shown whole", async () => {
+  const few = {
+    ...inDocument,
+    requests: [{ insertText: { location: { index: 1 }, text: "x" } }],
+  };
+  const inserts = Array.from({ length: 30 }, (_, n) => ({
+    insertText: { location: { index: n + 1 }, text: LONG },
+  }));
+  const range = { endIndex: 9, startIndex: 4 };
+  const lines = await linesOf(contracts.describeSuggestion, [
+    { ...inDocument, requests: inserts },
+    {
+      ...inDocument,
+      requests: [...inserts, { deleteContentRange: { range } }],
+    },
+  ]);
+  assert.deepEqual(lines, [
+    '30 edits. Suggest them in the Google Doc "Garden plans", whose owner Google may email. More: open the whole call. Some of it: edits "insertText Road trip Road trip Road trip Road trip Road t…". As default account',
+    `1 deletion, 30 other edits. Suggest them in the Google Doc "Garden plans", whose owner Google may email. More: open the whole call. Some of it: deletion "deleteContentRange {'range':{'endIndex':9,'startIndex':4}}". As default account`,
+  ]);
+  const byItsLine = await asked(contracts.createSuggestion, few, {
+    allowed: "by its line",
+  });
+  assert.ok(byItsLine.failure instanceof contracts.NeedsPersonApproval);
+  assert.equal(byItsLine.failure.reason, "not_shown_in_full");
+  assert.equal(byItsLine.sent.length, 0);
+});
+
+test("a replacement by nothing counts as a deletion, and a deleted comment is known by its address", async () => {
+  const inserts = Array.from({ length: 30 }, () => ({
+    insertText: { text: LONG },
+  }));
+  const emptied = {
+    replaceAllText: { containsText: { text: "Total cost" }, replaceText: "" },
+  };
   const [line = ""] = await linesOf(contracts.describeSuggestion, [
     {
       ...inDocument,
-      requests: Array.from({ length: 30 }, (_, n) => ({
-        insertText: { location: { index: n + 1 }, text: LONG },
-      })),
+      requests: [...inserts, { deleteParagraphBullets: {} }, emptied],
     },
   ]);
-  assert.ok(line.length <= SHOWN, line);
-  assert.match(line, /^Suggest 30 edits .*, \d+ more in the call\. As/u);
+  assert.match(line, /^1 deletion, 31 other edits\. /u);
+  assert.match(line, /Some of it: deletion "replaceAllText Total cost/u);
+  const [deleted = ""] = await linesOf(contracts.describeDeleteComment, [
+    {
+      ...inDocument,
+      comment_id: "c1",
+      document_title: "t".repeat(135),
+      reply_authors: [],
+      thread_text: " https://example.com/plans/for/july has all of it",
+    },
+  ]);
+  assert.match(deleted, /own comment " https:\/\/example\.com…" in/u);
 });
 
 test("an edit whose comment threads Google did not save fails, saying the edit may have happened", async () => {
@@ -732,7 +763,7 @@ test("a suggestion says what it resets, of edits it does not show too", async ()
   ]);
   assert.match(
     thrice,
-    /\. RESETS to the default "updateTextStyle\.link" in 3 edits\. As/u
+    /\. RESETS to the default "updateTextStyle\.link" in 3 edits\. More: open the whole call\. As/u
   );
 });
 

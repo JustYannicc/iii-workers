@@ -4,10 +4,10 @@
 // unless renewed.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
 
-import { WriteFailure } from "../asks.ts";
 import { account, Failure, formId } from "./shared.ts";
 
 const EventType = Schema.Literals(["schema", "responses"]).annotate({
@@ -42,10 +42,9 @@ const watchId = Id.annotate({
   description: "The watch's id, from google-forms::watches::list.",
 });
 
-export const createWatch = defineFunction({
-  ...writes,
+export const createWatch = change({
   description: `Asks Google to tell a Cloud Pub/Sub topic whenever a Google Form changes or gets answers, for seven days. The topic must exist in the Google Cloud project of the OAuth app the accounts sign in with, and let ${NOTIFIER} publish. For one form and event type, each account may have one watch, the app's project 20, and the form 50 across every project.`,
-  error: WriteFailure,
+  error: Failure,
   id: "google-forms::watches::create",
   input: Schema.Struct({
     account,
@@ -64,7 +63,6 @@ export const createWatch = defineFunction({
       })
     ),
   }),
-  onBehalf: "nobody_else",
   output: Watch,
 });
 
@@ -78,26 +76,22 @@ export const listWatches = defineFunction({
   output: Schema.Struct({ watches: Schema.Array(Watch) }),
 });
 
-export const renewWatch = defineFunction({
-  ...writes,
+export const renewWatch = change({
   description:
     "Renews a watch on a Google Form for seven more days and makes it active again; a suspended one renews only once its error has cleared. An expired one is gone (404): create it again.",
-  error: WriteFailure,
+  error: Failure,
   id: "google-forms::watches::renew",
   input: Schema.Struct({ account, form_id: formId, watch_id: watchId }),
-  onBehalf: "nobody_else",
   output: Watch,
 });
 
-export const deleteWatch = defineFunction({
-  ...writes,
+export const deleteWatch = change({
   description:
     "Deletes a watch on a Google Form: Google stops telling its topic.",
-  error: WriteFailure,
+  error: Failure,
   id: "google-forms::watches::delete",
   input: Schema.Struct({ account, form_id: formId, watch_id: watchId }),
   keeps:
     "Nothing of the form goes, and google-forms::watches::create makes such a watch again.",
-  onBehalf: "nobody_else",
   output: Schema.Struct({ deleted: Schema.Boolean }),
 });

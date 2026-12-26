@@ -5,8 +5,15 @@
 // arguments: a new version is uploaded as a file of its own first, so the call stays short enough
 // to be read whole wherever it is approved.
 import { Schema } from "effect";
-import { asking, closed } from "google-suite/asking";
-import { fitted, whole } from "google-suite/words";
+import { asking } from "google-suite/asking";
+import {
+  approvalLine,
+  exact,
+  joined,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
 
 import { NamedFolder } from "./asks.ts";
 import { account, Failure, Id } from "./common.ts";
@@ -35,28 +42,28 @@ export type NamedFile = typeof Named.Type;
 
 const GOOGLE = "application/vnd.google-apps.";
 
-const UNITS = ["bytes", "KB", "MB", "GB", "TB"];
+const UNITS = ["bytes", "KB", "MB", "GB", "TB"] as const;
 const sized = (size: string | null) => {
   if (size === null) {
-    return "size unknown";
+    return line`size unknown`;
   }
   const bytes = Number(size);
   const unit = Math.min(
     Math.floor(Math.log10(Math.max(bytes, 1)) / 3),
     UNITS.length - 1
   );
-  return `${unit === 0 ? bytes : (bytes / 1000 ** unit).toFixed(1)} ${UNITS[unit]}`;
+  return line`${Number((bytes / 1000 ** unit).toFixed(1))} ${own(UNITS[unit] ?? "TB")}`;
 };
 
 const KINDS = new Map([
-  [`${GOOGLE}document`, "a Google Doc"],
-  [`${GOOGLE}form`, "a Google Form"],
-  [`${GOOGLE}presentation`, "Google Slides"],
-  [`${GOOGLE}spreadsheet`, "a Google Sheet"],
+  [`${GOOGLE}document`, line`a Google Doc`],
+  [`${GOOGLE}form`, line`a Google Form`],
+  [`${GOOGLE}presentation`, line`Google Slides`],
+  [`${GOOGLE}spreadsheet`, line`a Google Sheet`],
 ]);
 /** What a file is: Google's own by name, any other by its type and size. */
 const kind = ({ mime_type, size }: NamedFile) =>
-  KINDS.get(mime_type) ?? `${whole(mime_type)}, ${sized(size)}`;
+  KINDS.get(mime_type) ?? line`${exact(mime_type)}, ${sized(size)}`;
 
 export const { contract: replaceFile, describe: describeReplace } = asking({
   description:
@@ -65,10 +72,10 @@ export const { contract: replaceFile, describe: describeReplace } = asking({
   id: "google-drive::files::replace",
   input: Schema.Struct({
     account,
-    file: closed(Named).annotate({
+    file: Named.annotate({
       description: "The file that gets the version.",
     }),
-    from: closed(Named).annotate({
+    from: Named.annotate({
       description: "The file whose content it gets.",
     }),
   }).check(
@@ -79,18 +86,17 @@ export const { contract: replaceFile, describe: describeReplace } = asking({
     )
   ),
   line: ({ account: of, file, from }) =>
-    fitted(
-      () =>
-        `Replace the content of the Drive file ${whole(file.name)} (${kind(file)}) with that of ${whole(from.name)} (${kind(from)}), for everyone who can open it`,
-      of
+    approvalLine(
+      line`Replace the content of the Drive file ${exact(file.name)} (${kind(file)}) with that of ${exact(from.name)} (${kind(from)}), for everyone who can open it`,
+      { account: of }
     ),
   output: FileDetails,
 });
 
 const INTO = {
-  document: "a Google Doc",
-  presentation: "Google Slides",
-  spreadsheet: "a Google Sheet whose formulas may fetch addresses",
+  document: line`a Google Doc`,
+  presentation: line`Google Slides`,
+  spreadsheet: line`a Google Sheet whose formulas may fetch addresses`,
 } as const;
 
 export const { contract: copyAnyFile, describe: describeCopyAny } = asking({
@@ -105,8 +111,8 @@ export const { contract: copyAnyFile, describe: describeCopyAny } = asking({
         description: "Make the copy a Google Doc, Sheet or Slides.",
       })
     ),
-    file: closed(Named).annotate({ description: "The file to copy." }),
-    folder: closed(NamedFolder).annotate({
+    file: Named.annotate({ description: "The file to copy." }),
+    folder: NamedFolder.annotate({
       description: "The folder for the copy.",
     }),
     new_name: Schema.optionalKey(
@@ -115,20 +121,22 @@ export const { contract: copyAnyFile, describe: describeCopyAny } = asking({
       })
     ),
   }),
-  line: (input) =>
-    fitted(() => {
-      const along = [
-        ...(input.convert_to === undefined
-          ? []
-          : [`made ${INTO[input.convert_to]}`]),
-        ...(input.file.mime_type === `${GOOGLE}spreadsheet`
-          ? ["with the form that fills it, if any"]
-          : []),
-        ...(input.file.mime_type === `${GOOGLE}form`
-          ? ["which may take answers at once"]
-          : []),
-      ].join(", ");
-      return `Copy the Drive file ${whole(input.file.name)} (${kind(input.file)})${along === "" ? "" : `, ${along},`}${input.new_name === undefined ? "" : ` as ${whole(input.new_name)}`} into the folder ${whole(input.folder.name)}, for everyone there; in a shared drive, that owns it`;
-    }, input.account),
+  line: (input) => {
+    const along = [
+      ...(input.convert_to === undefined
+        ? []
+        : [line`made ${INTO[input.convert_to]}`]),
+      ...(input.file.mime_type === `${GOOGLE}spreadsheet`
+        ? [line`with the form that fills it, if any`]
+        : []),
+      ...(input.file.mime_type === `${GOOGLE}form`
+        ? [line`which may take answers at once`]
+        : []),
+    ];
+    return approvalLine(
+      line`Copy the Drive file ${exact(input.file.name)} (${kind(input.file)})${along.length === 0 ? nothing : line`, ${joined(along)},`}${input.new_name === undefined ? nothing : line` as ${exact(input.new_name)}`} into the folder ${exact(input.folder.name)}, for everyone there; in a shared drive, that owns it`,
+      { account: input.account }
+    );
+  },
   output: FileDetails,
 });

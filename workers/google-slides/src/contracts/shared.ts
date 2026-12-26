@@ -3,7 +3,6 @@
 // worker describes it.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { closed } from "google-suite/asking";
 
 import { KINDS } from "../google.ts";
 import { service } from "../service.ts";
@@ -91,12 +90,10 @@ export const Created = Schema.Struct({
 
 /** A cell of a table, for text inside it. */
 export const Cell = Schema.optionalKey(
-  closed(
-    Schema.Struct({
-      column: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-      row: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    })
-  ).annotate({
+  Schema.Struct({
+    column: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    row: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }).annotate({
     description:
       "For a table: the cell, counted from 0. Leave out for a shape or text box.",
   })

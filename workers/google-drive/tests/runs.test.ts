@@ -683,7 +683,7 @@ test("a field a function does not take is refused by name, not dropped", async (
       ...input,
       visibility: "public",
     });
-    assert.match(String(failure), /it takes no field visibility, only /u);
+    assert.match(String(failure), /it takes no field visibility/u);
     assert.equal(sent.length, 0);
   }
 });

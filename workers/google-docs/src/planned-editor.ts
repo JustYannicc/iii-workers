@@ -4,7 +4,7 @@ import { Id } from "connect/service";
 // NotOffered. Checked against the Docs API's request list:
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { fitted, quoted, whole } from "google-suite/words";
+import { approvalLine, cut, exact, line, nothing } from "person-approval/line";
 
 import {
   account,
@@ -237,10 +237,9 @@ export const {
     ),
   }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Insert ${quoted(input.kind, most)}${input.value === undefined ? "" : `, ${quoted(input.value, most)},`} in the Google Doc ${whole(input.document_title)}${placed(input)}. What it does, and whom it tells, depends on its kind`,
-      input.account
+    approvalLine(
+      line`Insert ${cut(input.kind)}${input.value === undefined ? nothing : line`, ${cut(input.value)},`} in the Google Doc ${exact(input.document_title)}${placed(input)}. What it does, and whom it tells, depends on its kind`,
+      { account: input.account }
     ),
   onBehalf: "sends",
   output: Edited,

@@ -2,11 +2,11 @@
 // nothing; every change gives or takes a right, so it asks the person. Google lets an app manage
 // members only in spaces it made itself.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { lined } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
 
-import { ASKS, SendFailure, showsWhole } from "./asks.ts";
+import { ASKS, SendFailure } from "./asks.ts";
 import {
   account,
   Failure,
@@ -27,7 +27,6 @@ import {
   updateMemberLine,
   updateMembersLine,
 } from "./space-lines.ts";
-import type { MemberChange } from "./space-lines.ts";
 
 const MemberId = IdOf(
   "A member's id, as google-meet::members::list answers it."
@@ -62,19 +61,20 @@ export const getMember = defineFunction({
 
 const Address = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+$/u));
 
-const ADD = { id: "google-meet::members::create" };
 const AddInput = Schema.Struct({
   ...onMeeting,
   email: Address.annotate({ description: "The person's email address." }),
   role: Schema.optionalKey(Role),
 });
+const adding = lined({
+  id: "google-meet::members::create",
+  input: AddInput,
+  line: createMemberLine,
+});
 export const createMember = defineFunction({
-  ...writes,
-  ...ADD,
-  approvalDescribe: describeId(ADD),
+  ...adding.parts,
   description: `Adds a person to a Meet space this app made, by email, as co-host or as a plain member: they join without knocking. A co-host may record, mute and remove people, turn host controls off and end the call. ${ASKS}`,
   error: SendFailure,
-  input: AddInput.check(showsWhole(createMemberLine)),
   onBehalf: "sends",
   output: Member,
 });
@@ -91,28 +91,27 @@ const memberNow = {
   }),
 };
 
-const changesRole = Schema.makeFilter((member: MemberChange) =>
-  isUnchanged(member) ? "leave out a member whose role stays as it is" : true
-);
+const STAYS = "leave out a member whose role stays as it is";
 
-const UPDATE_MEMBER = { id: "google-meet::members::update" };
 const UpdateMemberInput = Schema.Struct({
   ...onMeeting,
   ...memberNow,
   role: Role,
 });
+const updating = lined({
+  id: "google-meet::members::update",
+  input: UpdateMemberInput,
+  line: updateMemberLine,
+  wrong: (member) => (isUnchanged(member) ? STAYS : undefined),
+});
 export const updateMember = defineFunction({
-  ...writes,
-  ...UPDATE_MEMBER,
-  approvalDescribe: describeId(UPDATE_MEMBER),
+  ...updating.parts,
   description: `Changes the role of one member of a Meet space this app made. ${ASKS}`,
   error: SendFailure,
-  input: UpdateMemberInput.check(showsWhole(updateMemberLine), changesRole),
   onBehalf: "sends",
   output: Member,
 });
 
-const UPDATE_MEMBERS = { id: "google-meet::members::batch-update" };
 const UpdateMembersInput = Schema.Struct({
   ...onMeeting,
   members: Schema.Array(Schema.Struct({ ...memberNow, role: Role })).check(
@@ -120,56 +119,45 @@ const UpdateMembersInput = Schema.Struct({
     Schema.isMaxLength(500)
   ),
 });
+const updatingAll = lined({
+  id: "google-meet::members::batch-update",
+  input: UpdateMembersInput,
+  line: updateMembersLine,
+  wrong: ({ members }) => {
+    if (members.some(isUnchanged)) {
+      return STAYS;
+    }
+    return new Set(members.map(({ member_id }) => member_id)).size ===
+      members.length
+      ? undefined
+      : "name each member once";
+  },
+});
 export const batchUpdateMembers = defineFunction({
-  ...writes,
-  ...UPDATE_MEMBERS,
-  approvalDescribe: describeId(UPDATE_MEMBERS),
+  ...updatingAll.parts,
   description: `Changes the roles of several members of one Meet space this app made, all at once: as many as the person can read by name in one line. ${ASKS}`,
   error: SendFailure,
-  input: UpdateMembersInput.check(
-    showsWhole(updateMembersLine),
-    Schema.makeFilter(({ members }) =>
-      members.some(isUnchanged)
-        ? "leave out a member whose role stays as it is"
-        : true
-    ),
-    Schema.makeFilter(({ members }) =>
-      new Set(members.map(({ member_id }) => member_id)).size === members.length
-        ? true
-        : "name each member once"
-    )
-  ),
   onBehalf: "sends",
   output: Schema.Struct({ members: Schema.Array(Member) }),
 });
 
-const REMOVE = { id: "google-meet::members::delete" };
 const RemoveInput = Schema.Struct({ ...onMeeting, ...memberNow });
+const removing = lined({
+  id: "google-meet::members::delete",
+  input: RemoveInput,
+  line: deleteMemberLine,
+});
 export const deleteMember = defineFunction({
-  ...writes,
-  ...REMOVE,
-  approvalDescribe: describeId(REMOVE),
+  ...removing.parts,
   description: `Removes a member from a Meet space this app made, taking away the role they had in it. A co-host may still get the files of a call going on. ${ASKS}`,
   error: SendFailure,
-  input: RemoveInput.check(showsWhole(deleteMemberLine)),
   onBehalf: "sends",
   output: Schema.Struct({ member_id: Schema.String }),
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateMember = describeContract({
-  ...createMember,
-  input: AddInput,
-});
-export const describeUpdateMember = describeContract({
-  ...updateMember,
-  input: UpdateMemberInput,
-});
-export const describeBatchUpdateMembers = describeContract({
-  ...batchUpdateMembers,
-  input: UpdateMembersInput,
-});
-export const describeDeleteMember = describeContract({
-  ...deleteMember,
-  input: RemoveInput,
-});
+export const describeCreateMember = adding.describing(createMember);
+export const describeUpdateMember = updating.describing(updateMember);
+export const describeBatchUpdateMembers =
+  updatingAll.describing(batchUpdateMembers);
+export const describeDeleteMember = removing.describing(deleteMember);

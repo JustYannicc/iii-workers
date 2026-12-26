@@ -42,7 +42,7 @@ It needs `connect` on the same engine and a Google account with Drive turned on.
 - `google-drive::files::search`, `google-drive::files::list`, `google-drive::files::get`, `google-drive::files::read` — find files, and read one's details or text.
 - `google-drive::files::readers` — whether strangers can read a file, whose it is, and whether the account edited it before.
 - `google-drive::files::create`, `google-drive::files::update`, `google-drive::files::copy` — make and change files and folders of the person's own, without their bytes.
-- `google-drive::files::create-any`, `google-drive::files::update-any`, `google-drive::files::copy-any`, `google-drive::files::delete`, `google-drive::files::empty-trash` — ask first: the same where others have the folder or the file, and deleting for good.
+- `google-drive::files::create-any`, `google-drive::files::update-any`, `google-drive::files::copy-any`, `google-drive::files::delete`, `google-drive::files::empty-trash` — ask first: the same where others have the folder or the file, and deleting for good; emptying the bin needs an approval of the whole call, not only its line.
 - `google-drive::files::empty-trash::preview` — what emptying the bin would delete.
 - `google-drive::files::generate-ids`, `google-drive::files::cse-key-service` — ids for later creates; which key service holds a file's client-side encryption keys (never its token).
 - `google-drive::labels::list`, `google-drive::labels::modify` — Workspace labels on a file; changing them asks first, and names in `goes` each value that a field or a label taken off no longer says.

@@ -4,7 +4,7 @@
 import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { refusing } from "person-approval";
+import { refusing, implementDescription } from "person-approval";
 
 import {
   admitParticipant,
@@ -33,21 +33,8 @@ import {
   startRecording,
   stopRecording,
 } from "./planned-contracts.ts";
-import {
-  admitLine,
-  chatLine,
-  joinLine,
-  muteLine,
-  pollLine,
-  removeLine,
-  roomsLine,
-  startLine,
-  stopLine,
-  streamLine,
-} from "./planned-lines.ts";
 import { note } from "./request.ts";
 import type { Failure } from "./shared.ts";
-import { describing } from "./takes.ts";
 
 // In a call as the account: the stock browser worker on meet.google.com. (Google's Meet Media
 // API, which received a call's audio and video, was a Developer Preview Google discontinued; its
@@ -154,14 +141,17 @@ export const plannedLive = [
     "Drive's files::download with the recording's drive_file_id, into iii's storage worker; connect carries files, but answers at most most_answer_megabytes (10 by default), and most recordings are larger",
     "needs_connect"
   ),
-  describing(describeJoinConference, joinLine),
-  describing(describeAdmitParticipant, admitLine),
-  describing(describeRemoveParticipant, removeLine),
-  describing(describeMuteParticipant, muteLine),
-  describing(describeSendChat, chatLine),
-  describing(describeStartRecording, startLine),
-  describing(describeStopRecording, stopLine),
-  describing(describeCreatePoll, pollLine),
-  describing(describeSetBreakoutRooms, roomsLine),
-  describing(describeStartLiveStream, streamLine),
+  implementDescription(describeJoinConference, describeJoinConference.line),
+  implementDescription(describeAdmitParticipant, describeAdmitParticipant.line),
+  implementDescription(
+    describeRemoveParticipant,
+    describeRemoveParticipant.line
+  ),
+  implementDescription(describeMuteParticipant, describeMuteParticipant.line),
+  implementDescription(describeSendChat, describeSendChat.line),
+  implementDescription(describeStartRecording, describeStartRecording.line),
+  implementDescription(describeStopRecording, describeStopRecording.line),
+  implementDescription(describeCreatePoll, describeCreatePoll.line),
+  implementDescription(describeSetBreakoutRooms, describeSetBreakoutRooms.line),
+  implementDescription(describeStartLiveStream, describeStartLiveStream.line),
 ] as const;

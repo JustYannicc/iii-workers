@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import type { Sent } from "connect/testing";
 import { Effect } from "effect";
-import { eventText, waitFor } from "iii-effect";
+import { CallFailed, eventText, waitFor } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { test } from "vitest";
 
@@ -24,7 +24,6 @@ import {
   describeUpdateMember,
   describeUpdateSpace,
   endConference,
-  FieldNotTaken,
   getMember,
   getSpace,
   leaveConference,
@@ -166,7 +165,7 @@ const cases: readonly Case[] = [
         artifactConfig: { recordingConfig: { autoRecordingGeneration: "ON" } },
       },
     },
-    'Change meeting abc-mnop-xyz: ANYONE joins (now only invited), RECORDED. Records ALL; guests may get files. As account "work"'
+    'Change Meet "abc-mnop-xyz": ANYONE joins (now only invited), RECORDED. Records ALL; guests may get files. As account "work"'
   ),
   asking(
     endConference,
@@ -174,7 +173,7 @@ const cases: readonly Case[] = [
     { ...meeting, conference_id: "c1", started_now: "2026-12-07T10:00:00Z" },
     "POST /v2/spaces/s1:endActiveConference",
     {},
-    'END the call in the meeting abc-mnop-xyz, going on since 2026-12-07T10:00:00Z, for everyone in it. As account "work"'
+    'END the call in the meeting "abc-mnop-xyz", going on since 2026-12-07 10:00 UTC, for everyone in it. As account "work"'
   ),
   asking(
     createMember,
@@ -182,7 +181,7 @@ const cases: readonly Case[] = [
     { ...meeting, email: "di@example.com", role: "COHOST" },
     "POST /v2/spaces/s1/members",
     { email: "di@example.com", role: "COHOST" },
-    'Make "di@example.com" CO-HOST of the meeting abc-mnop-xyz: they join without knocking, may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes. As account "work"'
+    'Make "di@example.com" CO-HOST of the meeting "abc-mnop-xyz": they join without knocking, may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes. As account "work"'
   ),
   asking(
     updateMember,
@@ -190,7 +189,7 @@ const cases: readonly Case[] = [
     { ...meeting, ...cy, role: "ROLE_UNSPECIFIED" },
     "PATCH /v2/spaces/s1/members/m2",
     { role: "ROLE_UNSPECIFIED" },
-    'In the meeting abc-mnop-xyz: take co-host from "cy@example.com". Whoever loses it may still get the files of a call going on now. As account "work"'
+    'In the meeting "abc-mnop-xyz": take co-host from "cy@example.com". Whoever loses it may still get the files of a call going on now. As account "work"'
   ),
   asking(
     batchUpdateMembers,
@@ -210,7 +209,7 @@ const cases: readonly Case[] = [
       ],
       updateMask: "role",
     },
-    'Meeting abc-mnop-xyz: make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role for some now. A co-host may record/mute/remove/end the call/turn controls off/get its files. Former ones may still get files. As account "work"'
+    'Meeting "abc-mnop-xyz": make "bo@example.com" CO-HOST, take co-host from "cy@example.com". Google names no role for some now. A co-host may record/mute/remove/end the call/turn controls off/get its files. Former ones may still get files. As account "work"'
   ),
   asking(
     deleteMember,
@@ -218,7 +217,7 @@ const cases: readonly Case[] = [
     { ...meeting, ...cy },
     "DELETE /v2/spaces/s1/members/m2",
     undefined,
-    'Take "cy@example.com", CO-HOST, off the meeting abc-mnop-xyz: they have to knock from then on, unless its settings let them in. They may still get the files of a call going on now. As account "work"'
+    'Take "cy@example.com", CO-HOST, off the meeting "abc-mnop-xyz": they have to knock from then on, unless its settings let them in. They may still get the files of a call going on now. As account "work"'
   ),
 ];
 
@@ -564,11 +563,11 @@ test("a member Google names no role for can be made co-host and removed, until i
   }
   assert.equal(
     await lineOf(describeUpdateMember, change),
-    'In the meeting abc-mnop-xyz: make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes. As account "work"'
+    'In the meeting "abc-mnop-xyz": make "bo@example.com" CO-HOST. Google names no role for them now. A co-host may record, mute and remove people, turn host controls off and end the call, and may get its recordings, transcripts and notes. As account "work"'
   );
   assert.equal(
     await lineOf(describeDeleteMember, gone),
-    'Take "bo@example.com" off the meeting abc-mnop-xyz: they have to knock from then on, unless its settings let them in. Google names no role for them now. As account "work"'
+    'Take "bo@example.com" off the meeting "abc-mnop-xyz": they have to knock from then on, unless its settings let them in. Google names no role for them now. As account "work"'
   );
   const same = await runs(
     updateMember,
@@ -593,7 +592,7 @@ test("turning host controls off says and checks the limits that resets", async (
   } as const;
   assert.equal(
     await lineOf(describeUpdateSpace, input),
-    'Change meeting abc-mnop-xyz: host controls OFF (organisation may record/mute/remove). That resets only hosts chat/present, all react, join as contributors. As account "work"'
+    'Change Meet "abc-mnop-xyz": host controls OFF (organisation may record/mute/remove). That resets only hosts chat/present, all react, join as contributors. As account "work"'
   );
   const { changes } = await allowed(updateSpace, input, there());
   assert.equal(changes.length, 1);
@@ -658,7 +657,7 @@ test("turning host controls on names the limits that then hold, those Google doe
   } as const;
   assert.equal(
     await lineOf(describeUpdateSpace, input),
-    'Change the meeting abc-mnop-xyz for everyone who has its link: host controls on, only hosts show their screen. Then also: only hosts chat, people join as contributors, limits on reactions Google does not say. As account "work"'
+    'Change the meeting "abc-mnop-xyz" for everyone who has its link: host controls on, only hosts show their screen. Then also: only hosts chat, people join as contributors, limits on reactions Google does not say. As account "work"'
   );
   const said = off({
     chatRestriction: "HOSTS_ONLY",
@@ -740,7 +739,7 @@ test("the ordinary calls with many settings fit, with ordinary and long account 
       ...update,
       account: "ada-example-com",
     }),
-    'Change meeting abc-mnop-xyz: organisation/invited/phones join (now only invited), RECORDED, host controls on. Then: only hosts chat/present, all react, join as contributors. Records ALL; guests may get files. As account "ada-example-com"'
+    'Change Meet "abc-mnop-xyz": organisation/invited/phones join (now only invited), RECORDED, host controls on. Then: only hosts chat/present, all react, join as contributors. Records ALL; guests may get files. As account "ada-example-com"'
   );
   const account = "a".repeat(32);
   const made = await Promise.all(
@@ -814,11 +813,13 @@ test("a field a write does not take is refused by its name, inside its settings 
     there()
   );
   for (const [{ changes, failure }, field] of [
-    [made, "recording"],
+    [made, "config.recording"],
     [added, "notify"],
   ] as const) {
-    assert.ok(failure instanceof FieldNotTaken, JSON.stringify(failure));
-    assert.deepEqual(failure.fields, [field]);
+    // As it comes back over the wire: the caller reads which field it was.
+    assert.ok(failure instanceof CallFailed);
+    assert.equal(failure.code, "invalid_input");
+    assert.ok(failure.message.endsWith(`it takes no field ${field}`));
     assert.deepEqual(changes, []);
   }
 });
@@ -832,7 +833,7 @@ test("more members than a line can name are refused, and the line says so", asyn
   }));
   assert.match(
     await lineOf(describeBatchUpdateMembers, { ...meeting, members }),
-    /and \d+ MORE who do not fit: this will be REFUSED/u
+    /^This will be refused: /u
   );
   const { failure, sent } = await runs(
     batchUpdateMembers,

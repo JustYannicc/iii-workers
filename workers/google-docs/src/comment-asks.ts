@@ -6,8 +6,18 @@
 import { Schema } from "effect";
 import { asking } from "google-suite/asking";
 import { allNamed } from "google-suite/mentions";
-import { ENOUGH, fitted, isShown, quoted, whole } from "google-suite/words";
-import type { SayAddress } from "google-suite/words";
+import { ENOUGH, clearest, knownBy } from "google-suite/words";
+import {
+  address,
+  approvalLine,
+  cut,
+  exact,
+  joined,
+  line,
+  nothing,
+  own,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import { handedTo, mentioned, TOLD } from "./comment-people.ts";
 import {
@@ -74,19 +84,19 @@ const replyAuthors = Schema.Array(Schema.NullOr(Schema.String)).annotate({
 });
 
 const docOf = (input: { readonly document_title: string }) =>
-  `the Google Doc ${whole(input.document_title)}`;
+  line`the Google Doc ${exact(input.document_title)}`;
 
 const by = (name: string | null) =>
-  name === null ? "by someone anonymous" : `by ${whole(name)}`;
+  name === null ? line`by someone anonymous` : line`by ${exact(name)}`;
 
 const withReplies = (authors: readonly (string | null)[]) => {
   if (authors.length === 0) {
-    return "";
+    return nothing;
   }
   const who = [...new Set(authors)].map((each) =>
-    each === null ? "someone anonymous" : whole(each)
+    each === null ? line`someone anonymous` : exact(each)
   );
-  return ` with ${authors.length === 1 ? "its reply" : `its ${authors.length} replies`} by ${who.join(", ")}`;
+  return line` with ${authors.length === 1 ? line`its reply` : line`its ${authors.length} replies`} by ${joined(who)}`;
 };
 
 export const { contract: createComment, describe: describeCreateComment } =
@@ -105,17 +115,15 @@ export const { contract: createComment, describe: describeCreateComment } =
       tab_id: tabId,
     }).check(rangeChecked),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `Comment ${quoted(input.content, most)}${mentioned(input.content, address, input.assignee_email)} on ${quoted(input.on_text, most)} in ${docOf(input)}${handedTo(input.assignee_email, address)}. ${TOLD}`,
-        input.account
+      approvalLine(
+        line`Comment ${cut(input.content)}${mentioned(input.content, input.assignee_email)} on ${cut(input.on_text)} in ${docOf(input)}${handedTo(input.assignee_email)}. ${TOLD}`,
+        { account: input.account }
       ),
     output: Schema.Struct({ ...editedFields, comment_id: Schema.String }),
   });
 
 const ACTIONS = { REOPEN: "reopen", RESOLVE: "resolve" } as const;
-const upper = (words: string) =>
-  `${words.slice(0, 1).toUpperCase()}${words.slice(1)}`;
+const BEGIN = { REOPEN: "Reopen", RESOLVE: "Resolve" } as const;
 
 export const { contract: replyComment, describe: describeReplyComment } =
   asking({
@@ -172,36 +180,28 @@ export const { contract: replyComment, describe: describeReplyComment } =
       )
     ),
     line: (input) => {
-      const says =
-        (reassigned: (address: SayAddress) => string) =>
-        (most: number, address: SayAddress) => {
-          const words =
-            input.content === undefined
-              ? []
-              : [
-                  `reply ${quoted(input.content, most)}${mentioned(input.content, address, input.assignee_email)} to`,
-                ];
-          const acts =
-            input.action === undefined ? [] : [ACTIONS[input.action]];
-          const kind =
-            input.comment_id === undefined ? "suggestion" : "comment";
-          return `${upper([...words, ...acts].join(" and "))} the ${kind} ${by(input.thread_author)}, ${quoted(input.thread_text, most)}, in ${docOf(input)}${handedTo(input.assignee_email, address, reassigned(address))}. ${TOLD}`;
-        };
-      const full = fitted(
-        says((address) =>
-          input.assigned_now === undefined
-            ? "reassigned"
-            : `reassigned from ${address(input.assigned_now)}`
-        ),
-        input.account
+      const { action, content: words } = input;
+      const kind = input.comment_id === undefined ? "suggestion" : "comment";
+      const does =
+        words === undefined
+          ? own(BEGIN[action ?? "RESOLVE"])
+          : line`Reply ${cut(words)}${mentioned(words, input.assignee_email)} to${action === undefined ? nothing : line` and ${own(ACTIONS[action])}`}`;
+      // From whom it is taken is always said, and without room for it the call is refused; the end is
+      // said shorter where even cut texts leave none.
+      const how =
+        input.assigned_now === undefined
+          ? undefined
+          : line`reassigned from ${address(input.assigned_now)}`;
+      const ends =
+        how === undefined ? [TOLD] : [TOLD, line`Others in it may too`];
+      return clearest(
+        ends.map((told) =>
+          approvalLine(
+            line`${does} the ${own(kind)} ${by(input.thread_author)}, ${cut(input.thread_text)}, in ${docOf(input)}${handedTo(input.assignee_email, how)}. ${told}`,
+            { account: input.account }
+          )
+        )
       );
-      // Who has it now goes first where room is short: the call is held to it either way.
-      return isShown(full)
-        ? full
-        : fitted(
-            says(() => "reassigned"),
-            input.account
-          );
     },
     output: Schema.Struct({ ...editedFields, post_id: Schema.String }),
   });
@@ -220,10 +220,9 @@ export const { contract: updateComment, describe: describeUpdateComment } =
       post_id: Schema.String,
     }).check(oneThread),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `Change the account's own comment ${quoted(input.content_now, most)} in ${docOf(input)} to say ${quoted(input.content, most)}${mentioned(input.content, address)}. ${TOLD}`,
-        input.account
+      approvalLine(
+        line`Change the account's own comment ${cut(input.content_now)} in ${docOf(input)} to say ${cut(input.content)}${mentioned(input.content)}. ${TOLD}`,
+        { account: input.account }
       ),
     output: Edited,
   });
@@ -241,10 +240,11 @@ export const { contract: deleteComment, describe: describeDeleteComment } =
       thread_text: start("The comment's own words"),
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Delete for good, for everyone, the account's own comment ${quoted(input.thread_text, most)}${withReplies(input.reply_authors)} in ${docOf(input)}`,
-        input.account
+      knownBy(input.thread_text, (text) =>
+        approvalLine(
+          line`Delete for good, for everyone, the account's own comment ${text}${withReplies(input.reply_authors)} in ${docOf(input)}`,
+          { account: input.account }
+        )
       ),
     output: Edited,
   });
@@ -261,10 +261,11 @@ export const { contract: deleteReply, describe: describeDeleteReply } = asking({
     post_id: Schema.String,
   }).check(oneThread),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Delete for good, for everyone, the account's own reply ${quoted(input.content_now, most)} in ${docOf(input)}`,
-      input.account
+    knownBy(input.content_now, (text) =>
+      approvalLine(
+        line`Delete for good, for everyone, the account's own reply ${text} in ${docOf(input)}`,
+        { account: input.account }
+      )
     ),
   output: Edited,
 });
@@ -280,10 +281,8 @@ const suggestion = {
 };
 
 /** What a suggestion changes, or that Google does not say. */
-const changing = (summary: string, most: number) =>
-  summary === ""
-    ? "(Google does not say what it changes)"
-    : quoted(summary, most);
+const changing = (summary: string) =>
+  summary === "" ? line`(Google does not say what it changes)` : cut(summary);
 
 const decided = {
   ...suggestion,
@@ -294,8 +293,8 @@ interface Decided {
   readonly suggested_by: string | null;
   readonly summary: string;
 }
-const decide = (verb: string, input: Decided, most: number) =>
-  `${verb} the suggestion ${by(input.suggested_by)} in ${docOf(input)}: ${changing(input.summary, most)}. They may be told`;
+const decide = (verb: Said, input: Decided) =>
+  line`${verb} the suggestion ${by(input.suggested_by)} in ${docOf(input)}: ${changing(input.summary)}. They may be told`;
 
 /**
  * A published document can "Automatically republish when changes are made":
@@ -304,8 +303,7 @@ const decide = (verb: string, input: Decided, most: number) =>
  * them its words for the first time (SuggestionsViewMode, DEFAULT_FOR_CURRENT_ACCESS):
  * https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get
  */
-const SHOWN_THEN =
-  "; viewers then see the change, and a published copy may too";
+const SHOWN_THEN = line`; viewers then see the change, and a published copy may too`;
 
 export const {
   contract: acceptSuggestion,
@@ -317,10 +315,9 @@ export const {
   id: "google-docs::suggestions::accept",
   input: Schema.Struct(decided),
   line: (input) =>
-    fitted(
-      (most) => `${decide("Accept", input, most)}${SHOWN_THEN}`,
-      input.account
-    ),
+    approvalLine(line`${decide(line`Accept`, input)}${SHOWN_THEN}`, {
+      account: input.account,
+    }),
   output: Edited,
 });
 
@@ -334,7 +331,7 @@ export const {
   id: "google-docs::suggestions::reject",
   input: Schema.Struct(decided),
   line: (input) =>
-    fitted((most) => decide("Reject", input, most), input.account),
+    approvalLine(decide(line`Reject`, input), { account: input.account }),
   output: Edited,
 });
 
@@ -348,10 +345,9 @@ export const {
   id: "google-docs::suggestions::delete",
   input: Schema.Struct({ ...suggestion, reply_authors: replyAuthors }),
   line: (input) =>
-    fitted(
-      (most) =>
-        `Withdraw for good the account's own suggestion${withReplies(input.reply_authors)} in ${docOf(input)}: ${changing(input.summary, most)}`,
-      input.account
+    approvalLine(
+      line`Withdraw for good the account's own suggestion${withReplies(input.reply_authors)} in ${docOf(input)}: ${changing(input.summary)}`,
+      { account: input.account }
     ),
   output: Edited,
 });

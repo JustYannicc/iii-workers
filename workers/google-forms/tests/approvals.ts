@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { ServiceUnavailable, SignInRequired } from "connect/service";
+import type { ServiceRefused } from "connect/service";
 import { withConnect } from "connect/testing";
 import type { Answer, ConnectFailure, Sent } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
@@ -88,6 +89,8 @@ export interface There {
   /** Pages of who may do what with the form, in order; none when Drive is not turned on. */
   readonly permissions?: readonly (readonly Listed["permissions"][number][])[];
   readonly file?: File;
+  /** What google-drive fails with instead of changing the file. */
+  readonly refuses?: ServiceRefused;
 }
 
 export const OWNER = [permission("user", { role: "owner", view: null })];
@@ -135,6 +138,11 @@ const drive = (there: There, asked: { id: string; input: Asked }[]) => {
       if (there.takes?.(input) === false) {
         return did(updateFile.id, input, null).pipe(
           Effect.andThen(Effect.fail(SILENT))
+        );
+      }
+      if (there.refuses !== undefined) {
+        return did(updateFile.id, input, null).pipe(
+          Effect.andThen(Effect.fail(there.refuses))
         );
       }
       if (input.name !== undefined) {

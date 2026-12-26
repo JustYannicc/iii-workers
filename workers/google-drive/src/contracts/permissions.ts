@@ -2,12 +2,20 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { asking } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
-import type { SayAddress } from "google-suite/words";
+import { between, clearest } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import {
+  address,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+  moment,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 import {
-  clearestOf,
   fileOf,
   is_drive,
   isFolder,
@@ -100,15 +108,15 @@ export const getPermission = defineFunction({
  * What each role may do, as the person approving reads it. An editor may share it on by default.
  * https://support.google.com/drive/answer/2494822
  */
-const MAY: ReadonlyMap<string, string> = new Map([
-  ["commenter", "read and comment"],
-  ["fileOrganizer", "edit, share, move and delete (content manager)"],
-  ["organizer", "do everything, sharing included (manager)"],
-  ["owner", "do everything, as its owner"],
-  ["reader", "read"],
-  ["writer", "edit (and share unless forbidden)"],
+const MAY: ReadonlyMap<string, Said> = new Map([
+  ["commenter", line`read and comment`],
+  ["fileOrganizer", line`edit, share, move and delete (content manager)`],
+  ["organizer", line`do everything, sharing included (manager)`],
+  ["owner", line`do everything, as its owner`],
+  ["reader", line`read`],
+  ["writer", line`edit (and share unless forbidden)`],
 ]);
-const may = (role: string) => MAY.get(role) ?? whole(role);
+const may = (role: string) => MAY.get(role) ?? exact(role);
 
 /** The file of a private Google account, whose owner Google lets give nothing away in one step. */
 const PRIVATE = /@(?:gmail|googlemail)\.com$/iu;
@@ -138,27 +146,27 @@ const handedOver = (
     readonly mime_type: string;
     readonly owner_now?: string;
   },
-  whom: string,
-  address: SayAddress,
-  now = ""
+  whom: Said,
+  now = nothing
 ) =>
-  `GIVE AWAY ${fileOf(input)} of ${address(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? ", not the files in it, but can edit them" : ""}: only they can give it back`;
+  line`GIVE AWAY ${fileOf(input)} of ${address(input.owner_now ?? "")} to ${whom}${now}, who then owns it${isFolder(input.mime_type) ? line`, not the files in it, but can edit them` : nothing}: only they can give it back`;
 
 const until = (time: string | undefined) =>
-  time === undefined ? "" : `, until ${time}`;
+  time === undefined ? nothing : line`, until ${moment(time)}`;
 
 /** What is left where the line of a call has no room for all it names. */
-const IN_DRIVE = "the person does it in Drive, under Share";
+const IN_DRIVE =
+  "it names too much to show whole here: the person does it in Drive, under Share";
 
 /** Who a permission is for. */
 const WHOM = {
-  anyone: () => "ANYONE who has the link",
-  domain: ({ domain = "" }, address) => `everyone at ${address(domain)}`,
-  group: ({ email = "" }, address) => `the group ${address(email)}`,
-  user: ({ email = "" }, address) => address(email),
+  anyone: () => line`ANYONE who has the link`,
+  domain: ({ domain = "" }) => line`everyone at ${address(domain)}`,
+  group: ({ email = "" }) => line`the group ${address(email)}`,
+  user: ({ email = "" }) => address(email),
 } satisfies Record<
   string,
-  (input: { domain?: string; email?: string }, address: SayAddress) => string
+  (input: { domain?: string; email?: string }) => Said
 >;
 
 export const {
@@ -238,23 +246,28 @@ export const {
         : "only a person, type user, can be made owner, and Drive always emails them";
     })
   ),
-  instead: () => IN_DRIVE,
-  line: (input) =>
-    fitted((most, address) => {
-      const whom = WHOM[input.type](input, address);
-      if (input.role === "owner") {
-        return `${handedOver(input, whom, address)}${until(input.expires_at)}. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
-      }
-      const found =
-        input.allow_discovery === undefined
-          ? ""
-          : `, ${input.allow_discovery ? "and find it by search" : "by its link only"}`;
-      const told =
-        input.notify === false
-          ? ". They are not emailed"
-          : `. They get an email${input.message === undefined ? "" : ` saying ${quoted(input.message, most)}`}`;
-      return `Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${sharedAs(input)}${input.is_drive === true ? "" : withAll(input.mime_type)}${input.email === undefined ? "" : told}`;
-    }, input.account),
+  tooMuch: IN_DRIVE,
+  line: (input) => {
+    const whom = WHOM[input.type](input);
+    if (input.role === "owner") {
+      return approvalLine(
+        line`${handedOver(input, whom)}${until(input.expires_at)}. They get an email${input.message === undefined ? nothing : line` saying ${cut(input.message)}`}`,
+        { account: input.account }
+      );
+    }
+    const found =
+      input.allow_discovery === undefined
+        ? nothing
+        : line`, ${input.allow_discovery ? line`and find it by search` : line`by its link only`}`;
+    const told =
+      input.notify === false
+        ? line`. They are not emailed`
+        : line`. They get an email${input.message === undefined ? nothing : line` saying ${cut(input.message)}`}`;
+    return approvalLine(
+      line`Let ${whom} ${may(input.role)}${until(input.expires_at)}${found}: ${sharedAs(input)}${input.is_drive === true ? nothing : withAll(input.mime_type)}${input.email === undefined ? nothing : told}`,
+      { account: input.account }
+    );
+  },
   output: Permission,
 });
 
@@ -272,8 +285,8 @@ const onPermission = {
       "Whose it is, for the person approving the call: the email, the domain, or anyone, as google-drive::permissions::list gives it. Another one is refused.",
   }),
 };
-const holder = (whom: string, address: SayAddress) =>
-  whom === "anyone" ? "anyone who has the link" : address(whom);
+const holder = (whom: string) =>
+  whom === "anyone" ? line`anyone who has the link` : address(whom);
 
 /**
  * What a change of a folder or a shared drive leaves as it is, whether somebody may do more or less
@@ -281,8 +294,8 @@ const holder = (whom: string, address: SayAddress) =>
  * https://developers.google.com/workspace/drive/api/guides/manage-sharing
  */
 const KEPT = [
-  ". What they were given in it directly stays",
-  ", direct access stays",
+  line`. What they were given in it directly stays`,
+  line`, direct access stays`,
 ] as const;
 
 export const {
@@ -325,33 +338,36 @@ export const {
       return givesAway(input) ?? true;
     })
   ),
-  instead: () => IN_DRIVE,
+  tooMuch: IN_DRIVE,
   line: (input) => {
-    const now = `${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
-    const ends = `${until(input.expires_at)}${input.remove_expiration === true ? ", with no end" : ""}`;
+    const now = line`${may(input.role_now)} now${until(input.expires_now ?? undefined)}`;
+    const isSet = input.expires_at !== undefined;
+    const ends =
+      input.remove_expiration === true
+        ? line`, with no end`
+        : until(input.expires_at);
     if (input.role === "owner") {
-      return fitted(
-        (_, address) =>
-          `${handedOver(input, holder(input.whom, address), address, `, who may ${now}`)}${ends}`,
-        input.account
+      return approvalLine(
+        line`${handedOver(input, holder(input.whom), line`, who may ${now}`)}${ends}`,
+        { account: input.account }
       );
     }
-    const stays =
-      ends === "" && input.expires_now !== null
-        ? `, still until ${input.expires_now}`
-        : ends;
-    const all = input.is_drive === true ? "" : withAll(input.mime_type);
+    const isStill =
+      !isSet && input.remove_expiration !== true && input.expires_now !== null;
+    const stays = isStill
+      ? line`, still until ${moment(input.expires_now)}`
+      : ends;
+    const all = input.is_drive === true ? nothing : withAll(input.mime_type);
     // Out of a shared drive somebody loses that too, and Google does not say what an end does there.
     const isKept =
-      input.is_drive === true
-        ? !stays.includes("until")
-        : isFolder(input.mime_type);
-    const kept = isKept ? KEPT : [""];
-    return clearestOf(kept, (direct, address) =>
-      fitted(
-        () =>
-          `Change what ${holder(input.whom, address)} may do with ${sharedAs(input)}${all}: ${now}; ${input.role === undefined ? "the same" : may(input.role)} then${stays}${direct}`,
-        input.account
+      input.is_drive === true ? !isSet && !isStill : isFolder(input.mime_type);
+    const kept = isKept ? KEPT : [nothing];
+    return clearest(
+      kept.map((direct) =>
+        approvalLine(
+          line`Change what ${holder(input.whom)} may do with ${sharedAs(input)}${all}: ${now}; ${input.role === undefined ? line`the same` : may(input.role)} then${stays}${direct}`,
+          { account: input.account }
+        )
       )
     );
   },
@@ -369,11 +385,11 @@ const leaving = (on: {
   readonly mime_type: string;
 }) => {
   if (on.is_drive === true) {
-    return " and also loses what was shared with them in it";
+    return line` and also loses what was shared with them in it`;
   }
   return isFolder(on.mime_type)
-    ? ". What is in it goes too, except what they were given there directly"
-    : "";
+    ? line`. What is in it goes too, except what they were given there directly`
+    : nothing;
 };
 
 export const {
@@ -385,12 +401,11 @@ export const {
   error: Failure,
   id: "google-drive::permissions::delete",
   input: Schema.Struct(onPermission),
-  instead: () => IN_DRIVE,
+  tooMuch: IN_DRIVE,
   line: (input) =>
-    fitted(
-      (_, address) =>
-        `Stop sharing ${sharedAs(input)} with ${holder(input.whom, address)}, who may ${may(input.role_now)} now${leaving(input)}`,
-      input.account
+    approvalLine(
+      line`Stop sharing ${sharedAs(input)} with ${holder(input.whom)}, who may ${may(input.role_now)} now${leaving(input)}`,
+      { account: input.account }
     ),
   output: Deleted,
 });
@@ -469,20 +484,22 @@ export const {
         "roles are what accepting gives: name at least one, and none to deny"
     )
   ),
-  line: (input) =>
-    fitted((_, address) => {
-      const asks =
-        input.requester === input.recipient
-          ? who(input.recipient, address)
-          : `${who(input.recipient, address)}, for whom ${who(input.requester, address)} asks,`;
-      const file = `${input.view === undefined ? "" : "the published view of "}${fileOf(input)}${withAll(input.mime_type)}`;
-      const told = input.notify
-        ? `${who(input.requester, address)} gets an email`
-        : "They are not emailed";
-      return input.action === "accept"
-        ? `Let ${asks} ${(input.roles ?? []).map(may).join(" and ")}: ${file}. ${told}`
-        : `Refuse ${asks} access to ${file}. ${told}`;
-    }, input.account),
+  line: (input) => {
+    const asks =
+      input.requester === input.recipient
+        ? who(input.recipient)
+        : line`${who(input.recipient)}, for whom ${who(input.requester)} asks,`;
+    const file = line`${input.view === undefined ? nothing : line`the published view of `}${fileOf(input)}${withAll(input.mime_type)}`;
+    const told = input.notify
+      ? line`${who(input.requester)} gets an email`
+      : line`They are not emailed`;
+    return approvalLine(
+      input.action === "accept"
+        ? line`Let ${asks} ${between((input.roles ?? []).map(may), line` and `)}: ${file}. ${told}`
+        : line`Refuse ${asks} access to ${file}. ${told}`,
+      { account: input.account }
+    );
+  },
   output: Schema.Struct({
     action: Schema.Literals(["accept", "deny"]),
     id: Schema.String,

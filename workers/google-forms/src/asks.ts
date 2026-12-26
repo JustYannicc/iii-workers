@@ -6,8 +6,6 @@ import { Effect, Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
 
 import { service } from "./service.ts";
-import { isWhole } from "./words.ts";
-import type { Line } from "./words.ts";
 
 /** The functions that ask, as those that run name them. */
 export const ASKING = {
@@ -144,16 +142,6 @@ export class NotWhatWasApproved extends Schema.TaggedError<NotWhatWasApproved>()
 export const heldTo = (reason: NotWhatWasApproved["reason"], holds: boolean) =>
   holds ? Effect.void : Effect.fail(new NotWhatWasApproved({ reason }));
 
-/** The call names a field the function does not take. Nothing was changed. */
-export class FieldNotTaken extends Schema.TaggedError<FieldNotTaken>()(
-  "FieldNotTaken",
-  { fields: Schema.Array(Schema.String), function_id: Schema.String }
-) {
-  override get message() {
-    return `Nothing was changed: ${this.function_id} does not take ${this.fields.join(", ")}. Leave it out, or use the function that takes it.`;
-  }
-}
-
 const CANNOT = {
   file_upload:
     "the item takes files, and Google's API could not make such a question again",
@@ -263,18 +251,15 @@ export class NotCreated extends Schema.TaggedError<NotCreated>()("NotCreated", {
   }
 }
 
-/** What a change can fail with. */
-export const WriteFailure = Schema.Union([service.Failure, FieldNotTaken]);
-
 /** What a change that runs, and leaves some of it to one that asks, can fail with. */
-export const RunFailure = Schema.Union([WriteFailure, AsksFirst]);
+export const RunFailure = Schema.Union([service.Failure, AsksFirst]);
 
 /** The same for one that changes what is on a form. */
 export const ChangeFailure = Schema.Union([RunFailure, CannotChange]);
 
 /** What a function that asks the person can fail with. */
 export const SendFailure = Schema.Union([
-  WriteFailure,
+  service.Failure,
   NeedsPersonApproval,
   NotWhatWasApproved,
 ]);
@@ -291,17 +276,6 @@ export const ON_A_DRAFT = `Only on a form that is not published: on a published 
 
 /** What of a text or a question Google's API does not show, so that nobody could put it back. */
 export const UNSEEN = `Google's API does not show the formatting and links of a title or description, nor the rule a question's answers must meet, so nobody could put them back: a title or description that has text now, and a short answer, a paragraph or checkboxes given anew, fail with AsksFirst too, and ${ASKING.change} changes them.`;
-
-/** Refuses a call whose line would not show whole whom or what it must. */
-export const showsWhole = <I>(
-  line: (input: I) => Line,
-  instead = "everything this names: change less in one call, say it shorter, or let them do it in Google Forms"
-) =>
-  Schema.makeFilter((input: I) =>
-    isWhole(line(input))
-      ? true
-      : `the person could not read whole, in the 256 characters they are shown, ${instead}`
-  );
 
 const READ =
   "The person reads it when approving, and nothing changes when it is otherwise.";

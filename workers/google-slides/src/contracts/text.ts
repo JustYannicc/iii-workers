@@ -1,7 +1,7 @@
 // The functions that change text: in a shape or a table cell, across the deck, its paragraphs,
 // and a slide's speaker notes.
 import { Schema } from "effect";
-import { change, closed, IN_HISTORY } from "google-suite/asking";
+import { change, IN_HISTORY } from "google-suite/asking";
 
 import {
   account,
@@ -85,26 +85,24 @@ export const styleText = change({
     cell: Cell,
     object_id: objectId,
     presentation_id: editedPresentationId,
-    style: closed(
-      Schema.Struct({
-        bold: Schema.optionalKey(Schema.Boolean),
-        color: Schema.optionalKey(
-          Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
-            description: "The text colour, as #RRGGBB.",
-          })
-        ),
-        font_family: Schema.optionalKey(
-          Schema.String.annotate({ description: "Such as Arial or Roboto." })
-        ),
-        font_size_pt: Schema.optionalKey(Points.check(Schema.isGreaterThan(0))),
-        italic: Schema.optionalKey(Schema.Boolean),
-        link_url: Schema.optionalKey(
-          Schema.String.annotate({ description: "Makes the text a link." })
-        ),
-        strikethrough: Schema.optionalKey(Schema.Boolean),
-        underline: Schema.optionalKey(Schema.Boolean),
-      })
-    )
+    style: Schema.Struct({
+      bold: Schema.optionalKey(Schema.Boolean),
+      color: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^#[0-9A-Fa-f]{6}$/u)).annotate({
+          description: "The text colour, as #RRGGBB.",
+        })
+      ),
+      font_family: Schema.optionalKey(
+        Schema.String.annotate({ description: "Such as Arial or Roboto." })
+      ),
+      font_size_pt: Schema.optionalKey(Points.check(Schema.isGreaterThan(0))),
+      italic: Schema.optionalKey(Schema.Boolean),
+      link_url: Schema.optionalKey(
+        Schema.String.annotate({ description: "Makes the text a link." })
+      ),
+      strikethrough: Schema.optionalKey(Schema.Boolean),
+      underline: Schema.optionalKey(Schema.Boolean),
+    })
       .check(
         Schema.makeFilter((style: Readonly<Record<string, unknown>>) =>
           Object.values(style).some((value) => value !== undefined)

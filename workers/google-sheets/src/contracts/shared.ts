@@ -3,7 +3,6 @@
 // Google takes, and the shapes of a tab, a range's values, a write and a data filter.
 import { Id } from "connect/service";
 import { Schema } from "effect";
-import { closed } from "google-suite/asking";
 import { staysInside } from "google-suite/formulas";
 
 import { service } from "../service.ts";
@@ -275,9 +274,9 @@ export const MetadataLookup = Schema.Struct({
 
 /** What part of a spreadsheet to act on: an A1 range, a grid range or developer metadata. */
 export const DataFilter = Schema.Union([
-  closed(Schema.Struct({ a1_range: Range })),
-  closed(Schema.Struct({ grid_range: GridRange })),
-  closed(Schema.Struct({ developer_metadata_lookup: MetadataLookup })),
+  Schema.Struct({ a1_range: Range }),
+  Schema.Struct({ grid_range: GridRange }),
+  Schema.Struct({ developer_metadata_lookup: MetadataLookup }),
 ]).annotate({
   description:
     "One of a1_range, grid_range, or developer_metadata_lookup (the cells the matching developer metadata is attached to).",

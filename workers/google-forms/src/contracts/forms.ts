@@ -1,9 +1,9 @@
 /* oxlint-disable no-redeclare, max-classes-per-file -- a schema and its type share a name; the one failure of a pre-filled link, beside it. */
 // The functions on a form itself: read it, make one, change it, publish it, link to it.
 import { Schema } from "effect";
-import { reads, writes } from "google-suite";
+import { reads } from "google-suite";
+import { change, lined } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
 
 import {
   ASKING,
@@ -17,7 +17,6 @@ import {
   publishedNow,
   RunFailure,
   SendFailure,
-  showsWhole,
   UNSEEN,
 } from "../asks.ts";
 import { publishLine } from "../form-lines.ts";
@@ -69,13 +68,8 @@ export const getForm = defineFunction({
   output: Form,
 });
 
-const PUBLISH = { id: ASKING.publish };
-export const setPublishSettings = defineFunction({
-  ...writes,
-  ...PUBLISH,
-  approvalDescribe: describeId(PUBLISH),
-  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever it is shared with can then open and answer it, or can no longer answer it; on a closed one they are told that it takes no answers. When the form's results summary is on, which Google's API does not show, everybody who can answer sees everybody's answers. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
-  error: SendFailure,
+const publishing = lined({
+  id: ASKING.publish,
   input: Schema.Struct({
     accepting_responses: Schema.optionalKey(
       Schema.Boolean.annotate({
@@ -92,23 +86,26 @@ export const setPublishSettings = defineFunction({
     }),
     title_now: formTitle,
   }).check(
-    showsWhole(
-      publishLine,
-      "everybody this opens the form to or closes it for: publish it while it is shared with fewer domains, after which they share it with the others in Google Forms, or let them do all of it there"
-    ),
     Schema.makeFilter(({ accepting_responses, published }) =>
       accepting_responses === true && !published
         ? "a form that is not published takes no answers"
         : true
     )
   ),
+  line: publishLine,
+  tooMuch:
+    "publish it while it is shared with fewer domains, after which they share it with the others in Google Forms, or let them do all of it there",
+});
+export const setPublishSettings = defineFunction({
+  ...publishing.parts,
+  description: `Publishes or unpublishes a Google Form, and opens or closes it for answers. Whoever it is shared with can then open and answer it, or can no longer answer it; on a closed one they are told that it takes no answers. When the form's results summary is on, which Google's API does not show, everybody who can answer sees everybody's answers. An unpublished form takes no answers. Legacy forms are refused. ${ASKS}`,
+  error: SendFailure,
   onBehalf: "sends",
   output: Schema.Struct({ id: Schema.String, ...Published.fields }),
 });
-export const describePublish = describeContract(setPublishSettings);
+export const describePublish = publishing.describing(setPublishSettings);
 
-export const createForm = defineFunction({
-  ...writes,
+export const createForm = change({
   description: `Creates a Google Form with a title and nothing else, in the account's Drive, that nobody else can open; add questions with google-forms::questions::create or google-forms::forms::batch-update. It is a draft: ${ASKING.publish} publishes it once the person approved that. Where an organisation opens new files to others, it is a private copy of an empty form, which goes to the bin. Without a form it fails with NotCreated, which names each one it made and what became of it. It needs the google-drive worker and Google Drive turned on for the account.`,
   error: Schema.Union([RunFailure, NotCreated]),
   id: "google-forms::forms::create",
@@ -128,7 +125,6 @@ export const createForm = defineFunction({
       description: "The title people answering the form see.",
     }),
   }),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Form.fields,
     empty_form_left: Schema.NullOr(Schema.String).annotate({
@@ -150,8 +146,7 @@ const BeforeEach = Schema.Array(Before).annotate({
     "What each request replaced, in order, in the shape the same kind of request takes: item or info or settings with its updateMask, or the index a moved item had; null for one that added something. A field updateMask names and that is not there had no value. To undo a batch, give them back from the last to the first, each item at the place it has then; through google-forms::forms::batch-update-any with a gone of its own, since what the change brought goes again. Through google-forms::forms::batch-update-any old words are without formatting or links, a question's answer rule is missing, and what this worker does not know in a question cannot be given back.",
 });
 
-export const batchUpdate = defineFunction({
-  ...writes,
+export const batchUpdate = change({
   description: `Changes a Google Form with Google's own batchUpdate requests: each one object named after its kind, such as {"createItem": {"item": {…}, "location": {"index": 0}}}, {"updateFormInfo": …}, {"updateSettings": …}, {"updateItem": …} or {"moveItem": …}. All are applied, or none. ${ON_A_DRAFT} So do an image, whose address Google fetches; turning a quiz off, also to undo turning it on; a question that would be of another kind, checkboxes instead of multiple choice or a long text instead of a short one included; moving a section that choices lead to; and whatever could not be put back. ${UNSEEN} deleteItem fails too, and ${ASKING.delete} deletes an item. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::batch-update",
@@ -172,7 +167,6 @@ export const batchUpdate = defineFunction({
     ),
     requests: Schema.Array(Request).check(Schema.isMinLength(1)),
   }),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     before: BeforeEach,
     form: Schema.NullOr(Form).annotate({
@@ -183,13 +177,8 @@ export const batchUpdate = defineFunction({
   }),
 });
 
-const CHANGE = { id: ASKING.change };
-export const batchUpdateAny = defineFunction({
-  ...writes,
-  ...CHANGE,
-  approvalDescribe: describeId(CHANGE),
-  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good, and takes grades given by hand off the form; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to; a title or description that has text, which may lose its formatting and links; a short answer, paragraph or checkboxes question given anew, which may lose its answer rule. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. Google replaces choices, a grading, a scale, a date or a video whole, so an update of one says in gone what it leaves out of it. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call; one that does not fit is refused, and nothing changes. They may still be shown such a call, without its line, and their yes then changes nothing.`,
-  error: Schema.Union([SendFailure, CannotChange]),
+const changing = lined({
+  id: ASKING.change,
   input: Schema.Struct({
     account,
     id: formId,
@@ -197,17 +186,19 @@ export const batchUpdateAny = defineFunction({
     requests: Schema.Array(NamedRequest).check(Schema.isMinLength(1)),
     sections_now: Schema.optionalKey(SectionsNow),
     title_now: formTitle,
-  }).check(
-    namesItsSections,
-    showsWhole(
-      changeLine,
-      "everything this names: change less in one call, say it shorter, say in long_list what is new in a long list of choices, or let them do it in Google Forms"
-    )
-  ),
+  }).check(namesItsSections),
+  line: changeLine,
+  tooMuch:
+    "change less in one call, say it shorter, say in long_list what is new in a long list of choices, or let them do it in Google Forms",
+});
+export const batchUpdateAny = defineFunction({
+  ...changing.parts,
+  description: `Changes a Google Form where the functions that run refuse: a published one, whose changes whoever answers it sees; an image, whose address Google fetches; turning a quiz off, which deletes all points, right answers and feedback for good, and takes grades given by hand off the form; a question of another kind, which may lose its points, right answers, feedback and answer rule; a section that choices lead to; a title or description that has text, which may lose its formatting and links; a short answer, paragraph or checkboxes question given anew, which may lose its answer rule. It takes Google's batchUpdate requests as google-forms::forms::batch-update does, and one that names an item says its id, kind and title too. Google replaces choices, a grading, a scale, a date or a video whole, so an update of one says in gone what it leaves out of it. ${ASKING.delete} deletes an item. All are applied, or none. ${ASKS} The person reads every field, so only as much as fits in one line goes in one call; one that does not fit is refused, and nothing changes. They may still be shown such a call; its line then says that it will be refused, and their yes changes nothing.`,
+  error: Schema.Union([SendFailure, CannotChange]),
   onBehalf: "sends",
   output: Schema.Struct({ before: BeforeEach, id: Schema.String, ...Replies }),
 });
-export const describeBatchUpdateAny = describeContract(batchUpdateAny);
+export const describeBatchUpdateAny = changing.describing(batchUpdateAny);
 
 /** A pre-filled link named a question the form does not have. */
 export class QuestionNotFound extends Schema.TaggedError<QuestionNotFound>()(

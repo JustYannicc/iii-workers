@@ -154,14 +154,14 @@ test("sharing can end where the same address in its letters has room", async () 
   );
   assert.match(
     await lineOf(contracts.describeDeletePermission, ending(140)),
-    /^This will be refused: .* they are shown: the person does it in Drive, under Share/u
+    /^This will be refused: it names too much to show whole here: the person does it in Drive, under Share$/u
   );
 });
 
 test("a share or a change that has no room says what to do instead", async () => {
   assert.match(
     await lineOf(contracts.describeCreatePermission, sharing(XN)),
-    /^This will be refused: .* they are shown: the person does it in Drive, under Share/u
+    /^This will be refused: it names too much to show whole here: the person does it in Drive, under Share$/u
   );
   assert.match(
     await lineOf(contracts.describeUpdatePermission, {
@@ -169,7 +169,7 @@ test("a share or a change that has no room says what to do instead", async () =>
       expires_now: null,
       role: "writer",
     }),
-    /^This will be refused: .* they are shown: the person does it in Drive, under Share/u
+    /^This will be refused: it names too much to show whole here: the person does it in Drive, under Share$/u
   );
 });
 
@@ -230,4 +230,44 @@ test("who asked is an address only where Drive gives one: a name has any letters
     /"bo@ex\u00E4mple\.com" \(with \u00E4\)/u
   );
   assert.match(await askedBy("Bo M\u00FCller"), /"Bo M\u00FCller" for/u);
+});
+
+test("a person in a label's field is said with what is odd about their address, put in or gone", async () => {
+  const labelled = {
+    ...file,
+    changes: [
+      {
+        fields: [{ field_id: "f1", goes: [CY], users: [BO] }],
+        label_id: "l1",
+      },
+      { goes: [CY], label_id: "l2", remove: true },
+    ],
+  };
+  const { problems } = marks(
+    contracts.modifyLabels,
+    contracts.describeModifyLabels,
+    [labelled]
+  );
+  assert.deepEqual(await problems(), []);
+  // What a field says is no address for a sign in it.
+  assert.match(
+    await lineOf(contracts.describeModifyLabels, {
+      ...file,
+      changes: [{ goes: ["Late @ home"], label_id: "l2", remove: true }],
+    }),
+    /and with it "Late @ home"\. /u
+  );
+  // Nor is a text put in, whatever it looks like.
+  assert.match(
+    await lineOf(contracts.describeModifyLabels, {
+      ...file,
+      changes: [
+        {
+          fields: [{ field_id: "f1", goes: [], texts: ["Q1@2027"] }],
+          label_id: "l1",
+        },
+      ],
+    }),
+    /becomes the text "Q1@2027"\. /u
+  );
 });

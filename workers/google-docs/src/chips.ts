@@ -2,8 +2,15 @@
 // and pages, and dropdowns with their lists of options.
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { asking, change, closed } from "google-suite/asking";
-import { fitted, quoted, whole } from "google-suite/words";
+import { asking, change } from "google-suite/asking";
+import {
+  address,
+  approvalLine,
+  cut,
+  exact,
+  line,
+  nothing,
+} from "person-approval/line";
 
 import {
   account,
@@ -44,10 +51,9 @@ export const { contract: insertPerson, describe: describeInsertPerson } =
       tab_id: tabId,
     }),
     line: (input) =>
-      fitted(
-        (most) =>
-          `Mention ${whole(input.email)}${input.name === undefined ? "" : `, shown as ${quoted(input.name, most)},`} in the Google Doc ${whole(input.document_title)}${placed(input)}. Google may tell them`,
-        input.account
+      approvalLine(
+        line`Mention ${address(input.email)}${input.name === undefined ? nothing : line`, shown as ${cut(input.name)},`} in the Google Doc ${exact(input.document_title)}${placed(input)}. Google may tell them`,
+        { account: input.account }
       ),
     output: Edited,
   });
@@ -140,7 +146,7 @@ const DefinitionBefore = Schema.Struct({
   title: Schema.NullOr(Schema.String),
 });
 
-const options = Schema.Array(closed(DropdownOption)).check(
+const options = Schema.Array(DropdownOption).check(
   Schema.isMinLength(2),
   Schema.isMaxLength(50)
 );

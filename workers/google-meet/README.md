@@ -97,7 +97,7 @@ A change that reaches someone, shows others what they could not see, or gives or
 - **A co-host** may record, mute and remove people and end the call, and may turn host controls off and get the call's files. Losing the role during a call may not take that call's files away. The lines say "may" because Google's pages contradict each other: help says that co-hosts can [turn host controls off](https://support.google.com/meet/answer/10885841), the API's guide that they [cannot alter moderation settings](https://developers.google.com/workspace/meet/api/guides/meeting-space-members); and that they get the files [automatically](https://support.google.com/meet/answer/9308681), or only [with a box ticked in Calendar](https://support.google.com/meet/answer/10885841).
 - **A member without a role** comes back as `role: null`: Google's pages do not say whether it answers a plain member's role (`ROLE_UNSPECIFIED`) or leaves it out, and no real account has shown which it is, so both read the same. They can be made co-host and removed with `role_now: null`, the person reads that Google names no role for them, and nothing is changed if Google names one by then.
 - **Members changed at once** are as many as the line can name whole, 256 characters; a call with more is refused.
-- **A field a write does not take is refused** by its name (`FieldNotTaken`), never left out in silence.
+- **A field a write does not take is refused** by its path, and nothing changes; it is never left out in silence.
 
 ## Not built yet
 
@@ -134,7 +134,7 @@ Scheduling a meeting with a Meet link is `google-calendar::events::create` with 
 | `RecordsByItself` | The meeting was made, but Google keeps recording, transcribing or notes on, although they were sent as off. `space_id` and `settings` say which | Give nobody its link before the person turned them off |
 | `NeedsPersonApproval` | A function that asks was called without the person's approval of exactly that call; nothing was sent | Ask again in a way the person can approve |
 | `NotWhatWasApproved` | The meeting, its settings, its call or a member is not as the call says, or Google does not say; nothing was changed. `reason` says which | Read it again and ask with what it says now; with `not_told` the person does it in Google Meet |
-| `FieldNotTaken` | The call names a field the function does not take; nothing was changed. `fields` says which | Leave it out, or use the function that takes it |
+| A call refused as invalid input: `it takes no field …` | It names a field the function does not take, by its path; nothing was changed | Leave it out, or use the function that takes it |
 | `NotOffered` | No route for it is built yet; nothing was sent | Its `route` says what is planned |
 | `PageNeedsAccount` | `google-meet::conferences::list` got a `page_token` without its account | Pass the account from `next_pages` with it |
 
@@ -160,8 +160,7 @@ Reading conferences, recordings, participant sessions and spaces changes nothing
 | `src/contracts.ts` | The contracts, from `src/conference-contracts.ts`, `src/artifact-contracts.ts`, `src/space-contracts.ts`, `src/member-contracts.ts`, with the shapes in `src/shared.ts` |
 | `src/conferences.ts`, `src/artifacts.ts`, `src/spaces.ts`, `src/members.ts` | The handlers |
 | `src/asks.ts` | How a write that runs refuses what belongs to one that asks, and how one that asks is held to what the person read |
-| `src/space-lines.ts`, `src/planned-lines.ts`, `src/words.ts` | The lines the person approving reads, and how they fit |
-| `src/takes.ts` | Refusing a field a write does not take |
+| `src/space-lines.ts`, `src/planned-lines.ts` | The lines the person approving reads |
 | `src/planned-contracts.ts`, `src/planned.ts` | What is not built yet: contracts with their final input and output, and handlers that refuse with the route |
 | `src/google.ts`, `src/request.ts` | Meet's answers and how they become outputs; paths, pages and the wide event |
 | `tests/` | The handlers against stand-ins for connect and approval-gate |

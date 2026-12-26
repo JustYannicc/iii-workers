@@ -3,9 +3,8 @@ import { Id } from "connect/service";
 // items. Each is one forms.batchUpdate; google-forms::forms::batch-update takes Google's own
 // requests for anything else.
 import { Schema } from "effect";
-import { writes } from "google-suite";
+import { change, lined } from "google-suite/asking";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
 
 import {
   ASKING,
@@ -17,7 +16,6 @@ import {
   ON_A_DRAFT,
   publishedNow,
   SendFailure,
-  showsWhole,
 } from "../asks.ts";
 import { deleteItemLine } from "../request-lines.ts";
 import { account, Changed, formId, Item, ItemNotFound } from "./shared.ts";
@@ -28,8 +26,7 @@ const itemId = Id.annotate({
 
 const Index = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
-export const updateForm = defineFunction({
-  ...writes,
+export const updateForm = change({
   description: `Changes the title or the description people see on a Google Form. The name in Drive stays. ${ON_A_DRAFT} So does one that has text now, whose formatting and links Google's API does not show, so that nobody could put them back; one that is empty is filled. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::update",
@@ -45,7 +42,6 @@ export const updateForm = defineFunction({
         : true
     )
   ),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     before: Schema.Struct({
       description: Schema.optionalKey(Schema.String),
@@ -61,8 +57,7 @@ const EmailCollection = Schema.Literals([
   "responder_input",
 ]);
 
-export const setSettings = defineFunction({
-  ...writes,
+export const setSettings = change({
   description: `Makes a Google Form a quiz, and sets whether it collects responders' addresses. People who answer a quiz see their grade at once unless a person set that otherwise in Google Forms. ${ON_A_DRAFT} So does is_quiz false, on any form, also to undo is_quiz true: it deletes every question's grading for good. ${HANDS_BACK}`,
   error: ChangeFailure,
   id: "google-forms::forms::set-settings",
@@ -87,7 +82,6 @@ export const setSettings = defineFunction({
         : true
     )
   ),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     before: Schema.Struct({
       email_collection: Schema.optionalKey(EmailCollection),
@@ -109,8 +103,7 @@ export const QuestionType = Schema.Literals([
   "time",
 ]);
 
-export const createQuestion = defineFunction({
-  ...writes,
+export const createQuestion = change({
   description: `Adds a question to a Google Form: short answer, paragraph, multiple choice, checkboxes, dropdown, linear scale, rating, date or time, at the end unless index says where. ${ON_A_DRAFT} File upload questions cannot be added through Google's API (google-forms::questions::create-file-upload says so); grids and branching go through google-forms::forms::batch-update.`,
   error: ChangeFailure,
   id: "google-forms::questions::create",
@@ -174,7 +167,6 @@ export const createQuestion = defineFunction({
         : "rating goes only with the rating type";
     })
   ),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Changed.fields,
     item_id: Schema.String,
@@ -184,13 +176,11 @@ export const createQuestion = defineFunction({
   }),
 });
 
-export const moveItem = defineFunction({
-  ...writes,
+export const moveItem = change({
   description: `Moves a question or other item of a Google Form so that it ends up at index, counted from 0 in the list as it is after the move: 0 makes it first, the number of items less one makes it last. ${ON_A_DRAFT} So does a section that choices lead to. Where it was comes back as before.`,
   error: Schema.Union([ChangeFailure, ItemNotFound]),
   id: "google-forms::items::move",
   input: Schema.Struct({ account, id: formId, index: Index, item_id: itemId }),
-  onBehalf: "nobody_else",
   output: Schema.Struct({
     before: Schema.Struct({ index: Index }),
     ...Changed.fields,
@@ -200,13 +190,8 @@ export const moveItem = defineFunction({
 const READ =
   "The person reads it when approving, and nothing changes when it is otherwise.";
 
-const DELETE = { id: ASKING.delete };
-export const deleteItem = defineFunction({
-  ...writes,
-  ...DELETE,
-  approvalDescribe: describeId(DELETE),
-  description: `Deletes a question or other item of a Google Form for good, with its choices, points and right answers: Google Forms keeps no older version. Google does not say whether answers already given to it can still be read, or what becomes of choices that lead to a deleted section. ${ASKS}`,
-  error: Schema.Union([SendFailure, ItemNotFound]),
+const deleting = lined({
+  id: ASKING.delete,
   input: Schema.Struct({
     account,
     id: formId,
@@ -220,8 +205,14 @@ export const deleteItem = defineFunction({
     item_title_now: itemTitle,
     published_now: publishedNow,
     title_now: formTitle,
-  }).check(showsWhole(deleteItemLine)),
+  }),
+  line: deleteItemLine,
+});
+export const deleteItem = defineFunction({
+  ...deleting.parts,
+  description: `Deletes a question or other item of a Google Form for good, with its choices, points and right answers: Google Forms keeps no older version. Google does not say whether answers already given to it can still be read, or what becomes of choices that lead to a deleted section. ${ASKS}`,
+  error: Schema.Union([SendFailure, ItemNotFound]),
   onBehalf: "sends",
   output: Changed,
 });
-export const describeDeleteItem = describeContract(deleteItem);
+export const describeDeleteItem = deleting.describing(deleteItem);

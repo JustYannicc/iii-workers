@@ -1,7 +1,7 @@
 // The people a comment names by address, whom Google tells, for the line the person approving it reads.
 import { Schema } from "effect";
-
-import type { SayAddress } from "./words.ts";
+import { addressList, line, nothing } from "person-approval/line";
+import type { Said } from "person-approval/line";
 
 /**
  * Each sign that may be an address's, in another width too, with what stands right before it and
@@ -45,10 +45,15 @@ const addressesIn = (text: string): readonly string[] | undefined => {
   return found;
 };
 
-/** The addresses in a text, each whole and once, with what is odd about it: `address` is `fitted`'s. */
-export const naming = (text: string, address: SayAddress) => {
-  const named = [...new Set(addressesIn(text))].map(address);
-  return named.length === 0 ? "" : `, naming ${named.join(", ")}`;
+/** The addresses a text names, each once. */
+export const namedIn = (text: string): readonly string[] => [
+  ...new Set(addressesIn(text)),
+];
+
+/** The same for the line, each whole. */
+export const naming = (text: string): Said => {
+  const named = namedIn(text);
+  return named.length === 0 ? nothing : line`, naming ${addressList(named)}`;
 };
 
 /** Refuses a text with an address the line could not name, or would name otherwise than it stands. */

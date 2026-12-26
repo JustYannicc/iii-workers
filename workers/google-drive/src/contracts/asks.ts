@@ -2,9 +2,8 @@
 // it is, never by an id. The worker reads those again once they approved, and changes nothing when
 // Drive has them otherwise.
 import { Schema } from "effect";
-import { ENOUGH, isShown, whole } from "google-suite/words";
-import type { SayAddress } from "google-suite/words";
-import { ADDRESSED } from "person-approval/line";
+import { ENOUGH } from "google-suite/words";
+import { address, exact, line, nothing } from "person-approval/line";
 
 import { account, FileId, Id } from "./common.ts";
 
@@ -50,22 +49,22 @@ export const start = (of: string) =>
 export const Who = Schema.NullOr(Schema.String).annotate({
   description: `Their email, or their name where there is none, as this worker's reads answer it; null when neither is there, ${asked}`,
 });
-export const who = (person: string | null, address: SayAddress) => {
+export const who = (person: string | null) => {
   if (person === null) {
-    return "someone Drive does not name";
+    return line`someone Drive does not name`;
   }
   // A name may have any letters, and says nothing of where something goes.
-  return person.includes("@") ? address(person) : whole(person);
+  return person.includes("@") ? address(person) : exact(person);
 };
 
 const KINDS = new Map([
-  [FOLDER, "the folder"],
-  ["application/vnd.google-apps.document", "the Google Doc"],
-  ["application/vnd.google-apps.drawing", "the Google Drawing"],
-  ["application/vnd.google-apps.form", "the Google Form"],
-  ["application/vnd.google-apps.presentation", "the Google Slides"],
-  ["application/vnd.google-apps.shortcut", "the shortcut"],
-  ["application/vnd.google-apps.spreadsheet", "the Google Sheet"],
+  [FOLDER, line`the folder`],
+  ["application/vnd.google-apps.document", line`the Google Doc`],
+  ["application/vnd.google-apps.drawing", line`the Google Drawing`],
+  ["application/vnd.google-apps.form", line`the Google Form`],
+  ["application/vnd.google-apps.presentation", line`the Google Slides`],
+  ["application/vnd.google-apps.shortcut", line`the shortcut`],
+  ["application/vnd.google-apps.spreadsheet", line`the Google Sheet`],
 ]);
 
 export const isFolder = (type: string) => type === FOLDER;
@@ -75,7 +74,7 @@ export const fileOf = (file: {
   readonly file_name: string;
   readonly mime_type: string;
 }) =>
-  `${KINDS.get(file.mime_type) ?? "the Drive file"} ${whole(file.file_name)}`;
+  line`${KINDS.get(file.mime_type) ?? line`the Drive file`} ${exact(file.file_name)}`;
 
 /**
  * A moment, strictly as RFC 3339 writes it: a looser reading would let words stand in the line that
@@ -95,21 +94,7 @@ export const Moment = Schema.String.check(
 
 /** What a change of a folder or a shared drive takes along. */
 export const withAll = (type: string) =>
-  isFolder(type) ? " with everything in it" : "";
-
-/** Of ways to say a call, the clearest first, the first that the person is shown whole. */
-export const clearest = (lines: readonly string[]) =>
-  lines.find(isShown) ?? lines.at(-1) ?? "";
-/** The same of a line in several wordings: all of them before the words behind an address get fewer. */
-export const clearestOf = <Words>(
-  wordings: readonly Words[],
-  says: (words: Words, address: SayAddress) => string
-) =>
-  clearest(
-    ADDRESSED.flatMap((address) =>
-      wordings.map((words) => says(words, address))
-    )
-  );
+  isFolder(type) ? line` with everything in it` : nothing;
 
 /** What a permission is on, as a line names it. */
 export const sharedAs = (on: {
@@ -117,4 +102,6 @@ export const sharedAs = (on: {
   readonly is_drive?: true;
   readonly mime_type: string;
 }) =>
-  on.is_drive === true ? `the shared drive ${whole(on.file_name)}` : fileOf(on);
+  on.is_drive === true
+    ? line`the shared drive ${exact(on.file_name)}`
+    : fileOf(on);

@@ -1,9 +1,10 @@
 // Shared drives.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { asking, change, closed } from "google-suite/asking";
-import { fitted, whole } from "google-suite/words";
+import { asking, change } from "google-suite/asking";
+import { between } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import { approvalLine, exact, line, nothing, own } from "person-approval/line";
 
 import {
   account,
@@ -140,7 +141,9 @@ const named = {
   }),
 };
 const asAdmin = (input: { readonly as_admin?: boolean }) =>
-  input.as_admin === true ? ", as an administrator of the organisation" : "";
+  input.as_admin === true
+    ? line`, as an administrator of the organisation`
+    : nothing;
 
 /** What each restriction means for the people in the drive, set and lifted. */
 const RULES = [
@@ -181,7 +184,7 @@ export const { contract: updateAnyDrive, describe: describeUpdateAnyDrive } =
       ...named,
       color,
       name,
-      restrictions: Schema.optionalKey(closed(Restrictions)),
+      restrictions: Schema.optionalKey(Restrictions),
       theme_id: Schema.optionalKey(Schema.String),
     }).check(
       Schema.makeFilter((input) => {
@@ -197,35 +200,41 @@ export const { contract: updateAnyDrive, describe: describeUpdateAnyDrive } =
           : "give restrictions, theme_id, name or color";
       })
     ),
-    line: (input) =>
-      fitted(() => {
-        const does = [
-          ...(input.name === undefined ? [] : [`call it ${whole(input.name)}`]),
-          ...(input.color === undefined ? [] : [`make it ${input.color}`]),
-          ...(input.theme_id === undefined
-            ? []
-            : [
-                `give it the theme ${whole(input.theme_id)}; its old look is lost`,
-              ]),
-          ...RULES.flatMap(([rule, on, off]) => {
-            const set = input.restrictions?.[rule];
-            return set === undefined ? [] : [set ? on : off];
-          }),
-        ];
-        return `Shared drive ${whole(input.name_now)}${asAdmin(input)}: ${does.join("; ")}`;
-      }, input.account),
+    line: (input) => {
+      const does = [
+        ...(input.name === undefined
+          ? []
+          : [line`call it ${exact(input.name)}`]),
+        ...(input.color === undefined
+          ? []
+          : [line`make it ${exact(input.color)}`]),
+        ...(input.theme_id === undefined
+          ? []
+          : [
+              line`give it the theme ${exact(input.theme_id)}; its old look is lost`,
+            ]),
+        ...RULES.flatMap(([rule, on, off]) => {
+          const set = input.restrictions?.[rule];
+          return set === undefined ? [] : [own(set ? on : off)];
+        }),
+      ];
+      return approvalLine(
+        line`Shared drive ${exact(input.name_now)}${asAdmin(input)}: ${between(does, line`; `)}`,
+        { account: input.account }
+      );
+    },
     output: SharedDrive,
   });
 
 /** Drive wants it empty but for the bin, and says nothing of what is there. */
 const withItsBin = (files: number | undefined) => {
   if (files === undefined) {
-    return " and EVERY FILE in its bin";
+    return line` and EVERY FILE in its bin`;
   }
   if (files === 0) {
-    return ", which is empty";
+    return line`, which is empty`;
   }
-  return ` and the ${files === 1 ? "one file" : `${files} files`} in its bin`;
+  return line` and the ${files === 1 ? line`one file` : line`${files} files`} in its bin`;
 };
 
 export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
@@ -264,10 +273,9 @@ export const { contract: deleteDrive, describe: describeDeleteDrive } = asking({
     )
   ),
   line: (input) =>
-    fitted(
-      () =>
-        `DELETE FOR GOOD the shared drive ${whole(input.name_now)}${input.with_items === true ? " with EVERY FILE in it, its bin included" : withItsBin(input.files_in_bin)}, for everyone in it${asAdmin(input)}`,
-      input.account
+    approvalLine(
+      line`DELETE FOR GOOD the shared drive ${exact(input.name_now)}${input.with_items === true ? line` with EVERY FILE in it, its bin included` : withItsBin(input.files_in_bin)}, for everyone in it${asAdmin(input)}`,
+      { account: input.account }
     ),
   output: Deleted,
 });

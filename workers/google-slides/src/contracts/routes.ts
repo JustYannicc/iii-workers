@@ -4,10 +4,10 @@
 // NeedsAnotherRoute, naming the route planned for it.
 import { Schema } from "effect";
 import { reads } from "google-suite";
-import { change, closed, refused } from "google-suite/asking";
+import { change, refused } from "google-suite/asking";
 import { allNamed, naming } from "google-suite/mentions";
-import { fitted, quoted, whole } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
+import { approvalLine, cut, exact, line, nothing } from "person-approval/line";
 
 import {
   account,
@@ -156,10 +156,9 @@ export const {
     published: Schema.Boolean,
   }),
   line: (input) =>
-    fitted(
-      () =>
-        `${input.published ? "PUBLISH to the web, for anyone," : "Stop publishing"} the Google Slides with the id ${whole(input.presentation_id)}${input.advance_seconds === undefined ? "" : `, ${input.advance_seconds} seconds a slide`}${input.loop === undefined ? "" : `, ${input.loop ? "again and again" : "once"}`}${input.start_on_load === undefined ? "" : `, playing ${input.start_on_load ? "by itself" : "once started"}`}`,
-      input.account
+    approvalLine(
+      line`${input.published ? line`PUBLISH to the web, for anyone,` : line`Stop publishing`} the Google Slides with the id ${exact(input.presentation_id)}${input.advance_seconds === undefined ? nothing : line`, ${input.advance_seconds} seconds a slide`}${input.loop === undefined ? nothing : line`, ${input.loop ? line`again and again` : line`once`}`}${input.start_on_load === undefined ? nothing : line`, playing ${input.start_on_load ? line`by itself` : line`once started`}`}`,
+      { account: input.account }
     ),
   onBehalf: "sends",
 });
@@ -191,10 +190,9 @@ export const { contract: createComment, describe: describeCreateComment } =
     }),
     output: Schema.Struct({ id: Schema.String }),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `Comment ${quoted(input.text, most)}${naming(input.text, address)}${input.reply_to === undefined ? "" : `, answering the comment ${whole(input.reply_to)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
-        input.account
+      approvalLine(
+        line`Comment ${cut(input.text)}${naming(input.text)}${input.reply_to === undefined ? nothing : line`, answering the comment ${exact(input.reply_to)},`} on the Google Slides with the id ${exact(input.presentation_id)}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
   });
@@ -214,10 +212,9 @@ export const { contract: resolveComment, describe: describeResolveComment } =
     }),
     output: Schema.Struct({ id: Schema.String, resolved: Schema.Boolean }),
     line: (input) =>
-      fitted(
-        (most, address) =>
-          `${input.resolved ? "Resolve" : "Reopen"} the comment ${whole(input.comment_id)}${input.reply === undefined ? "" : `, saying ${quoted(input.reply, most)}${naming(input.reply, address)},`} on the Google Slides with the id ${whole(input.presentation_id)}`,
-        input.account
+      approvalLine(
+        line`${input.resolved ? line`Resolve` : line`Reopen`} the comment ${exact(input.comment_id)}${input.reply === undefined ? nothing : line`, saying ${cut(input.reply)}${naming(input.reply)},`} on the Google Slides with the id ${exact(input.presentation_id)}`,
+        { account: input.account }
       ),
     onBehalf: "sends",
   });
@@ -405,17 +402,11 @@ export const uploadImage = change({
     object_id: newObjectId,
     page_id: pageId,
     source: Schema.Union([
-      closed(Schema.Struct({ drive_file_id: DriveFile })),
-      closed(
-        Schema.Struct({
-          base64: Schema.String,
-          content_type: Schema.Literals([
-            "image/png",
-            "image/jpeg",
-            "image/gif",
-          ]),
-        })
-      ),
+      Schema.Struct({ drive_file_id: DriveFile }),
+      Schema.Struct({
+        base64: Schema.String,
+        content_type: Schema.Literals(["image/png", "image/jpeg", "image/gif"]),
+      }),
     ]),
     ...placement,
   }).check(wholeSize),

@@ -186,13 +186,23 @@ const askedFor = <I extends object, const W extends string>(
  * ```
  *
  * `wrong` answers with words of the worker's own, never the caller's: the failure repeats them, and
- * a failure is kept in traces.
+ * a failure is kept in traces. `tooMuch` says, in such words too, what to do about a call that has no
+ * room: `"name fewer people"`.
  */
-export const asked = <I extends object, const W extends string = never>(
+export const asked = <
+  I extends object,
+  const W extends string = never,
+  const T extends string = never,
+>(
   struct: Schema.Codec<I, unknown>,
   lineOf: LineOf<I>,
-  wrong?: Wrong<I, W>
-) => askedFor(struct, lineOf, wrong, { canLeave: false });
+  wrong?: Wrong<I, W>,
+  tooMuch?: T & Reason<T>
+) =>
+  askedFor(struct, lineOf, wrong, {
+    canLeave: false,
+    ...(tooMuch !== undefined && { tooMuch }),
+  });
 
 /**
  * The same for a function whose calls can name more than fits: `lineOf` answers with `elseTotals`, and
