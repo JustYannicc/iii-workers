@@ -270,7 +270,7 @@
   "anti-slop/no-known-value-widening": {
     "packages/atlassian/scripts/openapi.ts": 19,
     "packages/atlassian/src/adf.ts": 2,
-    "packages/atlassian/tests/api.test.ts": 9,
+    "packages/atlassian/tests/api.test.ts": 8,
     "packages/iii-effect-adapters/live/map-pubsub.ts": 1,
     "packages/iii-effect-adapters/live/metrics.ts": 1,
     "packages/iii-effect-adapters/src/database.ts": 1,

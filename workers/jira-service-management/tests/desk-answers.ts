@@ -319,6 +319,8 @@ export interface Asked {
   readonly input: Given;
   readonly allowed: boolean;
   readonly there: There;
+  /** What Atlassian answers the change with, when not `MADE`. */
+  readonly made?: Schema.Json;
 }
 
 const FROM_AGENT = { metadata: { __harness_session: "s_1" } };
@@ -379,13 +381,14 @@ export const make = async (
   let there: There = {};
   let sent: string[] = [];
   let bodies: unknown[] = [];
+  let made: Asked["made"];
   const answer = (one: Sent) => {
     const path = shortly(one.path);
     const reads = isRead(one);
     sent.push(`${reads ? "GET" : one.method} ${path}`);
     if (!reads || path.endsWith(PING)) {
       bodies.push(one.body);
-      return { body: MADE, status: 200 };
+      return { body: made ?? MADE, status: 200 };
     }
     const asked = Object.entries(one.query ?? {}).map(
       ([name, value]) => `${path}?${name}=${value}`
@@ -403,13 +406,14 @@ export const make = async (
     {
       account: { scopes: [...GRANTED[granted]] },
       caller: { worker: "harness" },
+      service: service.service,
     }
   );
   const all = await run(
     Effect.all(
       calls.map((each) =>
         Effect.gen(function* makes() {
-          ({ there } = each);
+          ({ made, there } = each);
           sent = [];
           bodies = [];
           gate.clear();
