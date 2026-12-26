@@ -191,7 +191,7 @@ export const writerSignals = (
         readonly told: number;
       }
     | undefined;
-  let renewals: readonly RenewalTrouble[] | undefined;
+  let renewals: readonly RenewalTrouble[] | null | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -226,7 +226,8 @@ export const writerSignals = (
     const check = usage.snapshot();
     return {
       ...(check && { usageCheck: JSON.stringify({ ...binding, ...check }) }),
-      ...(renewals && {
+      // Null says that this writer knows of the list and can't fill it now.
+      ...(renewals !== undefined && {
         renewals: JSON.stringify({ ...binding, accounts: renewals }),
       }),
     };
@@ -374,7 +375,7 @@ export const writerSignals = (
       changed();
     },
     // Told right before the inventory is recorded, which publishes it.
-    renewals(accounts: readonly RenewalTrouble[] | undefined) {
+    renewals(accounts: readonly RenewalTrouble[] | null | undefined) {
       renewals = accounts;
     },
     outside(what: OutsideWord | undefined) {

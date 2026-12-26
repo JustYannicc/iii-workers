@@ -246,6 +246,14 @@ def writer_snapshot(task, release, token):
     return snapshot
 
 
+def inventories(task, release, token):
+    """The minute of the last scheduled inventory this writer finished. One starts at each second 35."""
+    # The row's own count only rises when the state changes, not with each inventory.
+    rows = writer_snapshot(task, release, token)["rows"]
+    return max((row["observedAt"] - 35_000) // 60_000 for row in rows
+               if row["code"] == "scheduled_inventory_available")
+
+
 def check_capture(snapshot, earliest, healthy):
     current = {row["code"]: row["observedAt"] for row in snapshot["rows"] if row["current"]}
     assert "sampling_expected" in current and "quota_policy_authorized" in current

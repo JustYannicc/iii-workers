@@ -14,14 +14,35 @@ def counts(cluster):
           coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
             AND query LIKE '%pg_catalog.pg_locks%objsubid%AS shared%'), 0),
           coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
-            AND query LIKE '%SELECT account,id::text AS id%FROM %pool_account_audit%reconciled_at IS NULL%'), 0)
+            AND query LIKE '%SELECT account,id::text AS id%FROM %pool_account_audit%reconciled_at IS NULL%'), 0),
+          coalesce(sum(calls) FILTER (WHERE userid='pool_writer'::regrole
+            AND query LIKE '%SELECT account,floor(%AS since%FROM %pool_account_audit%reconciled_at IS NULL%'), 0)
         FROM pg_stat_statements WHERE dbid=(SELECT oid FROM pg_database WHERE datname='managed');
     """)
-    challenge, answer, checks = map(int, row.strip().split(b"|"))
-    return challenge, answer, checks
+    challenge, answer, checks, reports = map(int, row.strip().split(b"|"))
+    return challenge, answer, checks, reports
 
 
-def begin_pair(cluster, startup):
+def reports_lost(release, revision):
+    """Whether this release's writer also asks the journal for its report. Only the earlier build may not."""
+    found = "UNLISTED_MS" in (release / "managed/reader_rules.py").read_text(encoding="utf-8")
+    assert found or revision == 1, "The candidate must report lost accounts from the journal"
+    return found
+
+
+def settled(cluster, inventories):
+    """The counts, and the minute of the last scheduled inventory the writer had finished by then."""
+    for _ in range(5):
+        # The writer says that an inventory ended right after it has asked for its
+        # report. One that ends meanwhile would be in only one of the two.
+        finished = inventories()
+        found = counts(cluster)
+        if inventories() == finished:
+            return (*found, finished)
+    raise TimeoutError("Scheduled inventories kept ending during the count")
+
+
+def begin_pair(cluster, startup, inventories):
     # Pools starts before the supervisor publishes readiness. Keep the
     # startup challenge but count lookups only across two future ticks.
     # The previous tick can start through second 6 and run for 30 seconds.
@@ -29,16 +50,22 @@ def begin_pair(cluster, startup):
     if phase < 40 or phase >= 55:
         time.sleep((40 - phase) % 60)
     start = time.time_ns() // 1_000_000
-    checks = counts(cluster)[2]
+    lookups = settled(cluster, inventories)[2:]
     now = time.time_ns() // 1_000_000
     assert 40_000 <= start % 60_000 < 55_000 and start // 60_000 == now // 60_000
-    return (*startup[:2], checks), now
+    return (*startup[:2], *lookups), now
 
 
-def confirm(cluster, before, ticks):
-    challenge, answer, checks = (end - start for start, end in zip(before, counts(cluster)))
-    print("Sampler challenges", challenge, "writer confirmations", answer, "renewal queries", checks)
+def confirm(cluster, before, ticks, inventories, reporting):
+    challenge, answer, checks, reports, finished = (
+        end - start for start, end in zip(before, settled(cluster, inventories), strict=True))
+    print("Sampler challenges", challenge, "writer confirmations", answer, "renewal queries", checks,
+          "report queries", reports, "scheduled inventories", finished)
     assert (challenge, answer, checks) == (1, 1, ticks)
+    # One inventory runs between two ticks. A slow one from before the count, or
+    # the next one already, can end inside it too. Each asks for the report once.
+    assert ticks - 1 <= finished <= ticks + 1
+    assert reports == (finished if reporting else 0)
 
 
 def hold(cluster, token):
@@ -56,7 +83,7 @@ def hold(cluster, token):
     assert result.splitlines() == [str(token).encode(), b"a2|claimed"]
 
 
-def verify_override(cluster, token, release, task, project, container, previous, before):
+def verify_override(cluster, token, release, task, project, container, previous, before, inventories, reporting):
     # A hold can block the next active vault read. Let the scheduled
     # probe at second 35 finish before changing the journal.
     sweep = previous - previous % 60_000 + 35_000
@@ -82,7 +109,7 @@ def verify_override(cluster, token, release, task, project, container, previous,
         sampling.observations(container, "complete", since=sweep, until=boundary, once=True)
         assert time.time_ns() // 1_000_000 < sweep + 60_000
         database.check_routes(task, at, held=True)
-        confirm(cluster, before, 3)
+        confirm(cluster, before, 3, inventories, reporting)
         print("Verified needs_reconciliation at", at, "age ms", age,
               "with no windows. Healthy accounts fell from two to one.")
         return

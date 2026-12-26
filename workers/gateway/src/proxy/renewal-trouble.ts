@@ -27,6 +27,10 @@ export interface RenewalTrouble {
   readonly until: number;
 }
 
+/** It is out, not merely late. */
+export const isGone = ({ reason }: RenewalTrouble) =>
+  reason === "lost" || reason === "unconfirmed";
+
 const entry =
   /^(?<account>[a-z][a-z0-9-]{0,47})=(?<reason>[a-z_]+),(?<until>\d{1,15})$/u;
 

@@ -66,9 +66,9 @@ Start it before the pool and leave it running across planned stops, replacements
 | The supervisor could not write its record | `publicationFailed` is true. |
 | The health folders of this run cannot be found | The running release does not announce them, for example after a rollback to one without this reader. |
 | The pool replaced itself after a fault | A verified automatic replacement is serving. |
-| The pool is serving and the reported problems have cleared | Three minutes of service without any problem after a report. After a start also one Watch reading that is at least two minutes younger than the start. |
+| The pool is serving and the reported problems have cleared | Three minutes of service without any problem after a report. After a start also one Watch reading that is at least two minutes younger than the start. Once an account's sign-in was reported, an account that is out counts as a problem, also after a restart, until it is signed out or in again. A release from before this rule forgets the account when it restarts. While such a release runs, check with `pools admin status` before you trust this message. |
 
-Each message is sent once per problem, except the reminders above. One that comes back within three minutes belongs to the same report. After three minutes without it, or once the pool has replaced itself, the next one is reported again, whatever else is still open. A clean planned stop is silent. A pool that is down gives one message about that, not one for each reading that stops with it.
+Each message is sent once per problem, except the reminders above. One that comes back within three minutes belongs to the same report. After three minutes without it, or once the pool has replaced itself, the next one is reported again, whatever else is still open. A clean planned stop is silent. If an account that was reported is still out in the next run, its all-clear comes there. A pool that is down gives one message about that, not one for each reading that stops with it.
 
 ## What it cannot do
 

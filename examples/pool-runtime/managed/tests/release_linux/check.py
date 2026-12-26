@@ -10,6 +10,7 @@ import tempfile
 import time
 import traceback
 from contextlib import contextmanager, nullcontext
+from functools import partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -118,6 +119,7 @@ def generation(host, installed, task, revision, previous, check, cluster, *,
     replace_writer = restart and phase == "upgrade"
     held_on_start = restart and phase == "rollback"
     before = renewals.counts(cluster)
+    reporting = renewals.reports_lost(release, revision)
     mode = "--snapshot-only" if previous == 0 else "--sampling-inputs"
     host_reader = host_observer.HostObserver(release)
     started = time.time_ns()
@@ -128,22 +130,24 @@ def generation(host, installed, task, revision, previous, check, cluster, *,
         print("Build", revision, phase, "start to ready ms", ready_ms)
         container = observe.verify(project, images, task, revision, host / "engine", previous != 0)
         first = observe.writer_snapshot(task, release, token)
+        inventories = partial(observe.inventories, task, release, token)
         run_sequence = host_reader.active(token, previous_run_sequence, observe.processes(project))
         print("Private host heartbeat advanced for generation", token)
         if previous == 0:
             sampling.bootstrap(host, release, project, task, container)
             after = 0
         else:
-            before, since = renewals.begin_pair(cluster, before)
+            before, since = renewals.begin_pair(cluster, before, inventories)
             after = sampling.verify_history(
                 host, release, task, lambda at: database.check_routes(task, at, held=held_on_start), since=since)
-            renewals.confirm(cluster, before, 2)
+            renewals.confirm(cluster, before, 2, inventories, reporting)
         with observe.observe(project, task, images["watch"], after) as readers:
             observe.verify_writer(readers, task, release, token, first, after)
             if phase == "enabled":
                 observe.verify_gap(readers, task, release, token, cluster)
             if replace_writer or (phase == "rollback" and not restart):
-                renewals.verify_override(cluster, token, release, task, project, container, after, before)
+                renewals.verify_override(cluster, token, release, task, project, container, after, before,
+                                         inventories, reporting)
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
             trace_checks.verify(project, cluster, host, host_reader, declared=declared, baseline=baseline,

@@ -8,6 +8,8 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { requireReadCommitted } from "../proxy/account-audit.ts";
 import { journalTable } from "../proxy/account-drain.ts";
 import type { Capability } from "../proxy/client.ts";
+import { isGone } from "../proxy/renewal-trouble.ts";
+import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { QuotaInput } from "./scheduled-quota.ts";
 
 const position = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
@@ -122,6 +124,84 @@ export const readRenewalHolds = (writer: Writer, fresh: () => boolean) =>
     Effect.map((rows) => (fresh() ? rows : null)),
     Effect.orElseSucceed(() => null)
   );
+
+type Slots = Pick<QuotaInput, "token" | "slots">;
+
+// Which accounts are out, and since when each takes nobody. One an
+// administrator signed out is not among them.
+const lostRenewals = ({ token, slots }: Slots) =>
+  fenced(
+    token,
+    Effect.gen(function* inspectLost() {
+      yield* requireReadCommitted;
+      const sql = yield* SqlClient.SqlClient;
+      const { table, regclass } = yield* journalTable("lease");
+      const [guard] = yield* sql<{ visible: boolean }>`SELECT
+      NOT pg_catalog.row_security_active(${regclass}) AS visible`;
+      if (guard?.visible !== true) {
+        return null;
+      }
+      const rows = yield* sql<{
+        account: string;
+        since: number;
+      }>`SELECT account,floor(extract(epoch FROM started_at)*1000)::float8 AS since
+      FROM ${table} lost WHERE pool=${token.pool} AND operation='refresh'
+      AND phase IN ('claimed','pending') AND outcome='uncertain' AND reconciled_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM ${table} held
+        WHERE held.pool=lost.pool AND held.account=lost.account
+        AND held.operation='account.retire' AND held.phase IN ('disconnecting','disconnected'))`;
+      const since = new Map(rows.map((row) => [row.account, row.since]));
+      return slots.flatMap((slot, index): RenewalTrouble[] => {
+        const until = since.get(slot.account);
+        return until === undefined ||
+          slot.service ||
+          slot.inactive ||
+          !subscription(slot.provider)
+          ? []
+          : [
+              {
+                position: index + 1,
+                provider: slot.provider,
+                reason: "unconfirmed",
+                until,
+              },
+            ];
+      });
+    })
+  );
+
+/** What the operator's report says of the accounts that could not be renewed.
+ * The proxy knows why, but forgets it when it restarts. The journal still
+ * knows which of them are out. Undefined if the proxy didn't say, null while the
+ * journal doesn't. Asked once with each scheduled inventory, never by a request. */
+export const reportedRenewals = (
+  writer: Slots,
+  fresh: () => boolean,
+  troubles: readonly RenewalTrouble[] | undefined
+) =>
+  troubles === undefined
+    ? Effect.undefined
+    : Effect.suspend(() =>
+        fresh() ? lostRenewals(writer) : Effect.succeed(null)
+      ).pipe(
+        privateSql,
+        Effect.timeout(700),
+        Effect.map((lost) => {
+          if (lost === null || !fresh()) {
+            return null;
+          }
+          const told = new Set(
+            troubles.filter(isGone).map((row) => row.position)
+          );
+          const out = lost.filter((row) => !told.has(row.position));
+          const added = new Set(out.map((row) => row.position));
+          return [
+            ...troubles.filter((row) => !added.has(row.position)),
+            ...out,
+          ];
+        }),
+        Effect.orElseSucceed(() => null)
+      );
 
 type Timed = Capability & { readonly observedAt: number };
 type Hold =

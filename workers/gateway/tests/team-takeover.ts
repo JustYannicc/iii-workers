@@ -30,7 +30,11 @@ import {
 
 const prefix =
   'data: {"type":"response.output_text.delta","delta":"first"}\n\n';
-export const proxySocket = (config: TeamConfig) =>
+export const proxySocket = (
+  config: TeamConfig,
+  /** What its inventory says beside the accounts. */
+  told?: { provider: string; renewals: string }
+) =>
   Effect.gen(function* serve() {
     const aborted = Promise.withResolvers<undefined>();
     const attempts: unknown[] = [];
@@ -100,10 +104,14 @@ export const proxySocket = (config: TeamConfig) =>
       }
       if (req.url === "/inventory") {
         const observedAt = Date.now() - 100;
+        if (told) {
+          res.setHeader("X-Pool-Renewals", told.renewals);
+        }
         res.end(
           JSON.stringify([
             {
               ...route,
+              provider: told?.provider ?? route.provider,
               observedAt,
               windows: route.windows.map((w) => ({
                 ...w,

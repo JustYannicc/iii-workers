@@ -204,8 +204,10 @@ class Reader:
         if rules.losing(snapshot, time.time_ns() // 1_000_000):
             found.add("losing")
         since = max(view.ready, self.rules.awake)
+        # A reported account stays reported while nobody can say how it is.
+        reported = {"renewal"} & set(self.rules.state["open"])
         if (task or {}).get("runSequence") != view.run:
-            return found | {"unfound"}, True
+            return found | reported | {"unfound"}, True
         folder = Path(task["task"])
         self.last = {key: value for key, value in self.last.items() if key[0] == folder}
         watch = self.reading(folder, "watch", "watch", ("healthy", "deliveryFailed"))
@@ -236,11 +238,19 @@ class Reader:
             found.add("usage")
         report, _ = signals.check_writer(folder / "pools-health", expected_uid=UID["pools"], now_ms=now)
         late = report.get("renewals")
-        if late is None or any(row["reason"] in rules.GONE for row in late):
+        out = any(row["reason"] in rules.GONE for row in late or ())
+        soon = any(row["reason"] not in rules.GONE and row["until"] - now <= rules.RENEWAL_MS for row in late or ())
+        if reported and (out or soon):
+            self.rules.still_reported()
+        if (late is None and reported and now - since > rules.UNLISTED_MS
+                and (report.get("inventoryEvidence") or {}).get("state") == "available"
+                and not (folder / "pools-health/operator.json.renewals").exists()):
+            # A writer from before the list. Nothing would ever end that report.
+            self.rules.state["open"].remove("renewal")
+        elif late is None or out:
             # Nobody can say, or it is out, which Watch reports. Neither is good news.
-            if "renewal" in self.rules.state["open"]:
-                found.add("renewal")
-        if any(row["reason"] not in rules.GONE and row["until"] - now <= rules.RENEWAL_MS for row in late or ()):
+            found |= reported
+        if soon:
             found.add("renewal")
         if task["gateway"] and rules.gateway_down(front, snapshot, now, since):
             found.add("gateway")
