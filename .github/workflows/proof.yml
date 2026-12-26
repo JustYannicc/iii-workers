@@ -1,0 +1,71 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { what: "both, harness clippy", folder: harness, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "both, harness tests", folder: harness, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "gate tests", folder: approval-gate, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "gate clippy", folder: approval-gate, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "crash alone, harness tests", folder: harness, commit: 5722ed3b57f860be47100831a29866216abdb0d8, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "crash alone, harness clippy", folder: harness, commit: 5722ed3b57f860be47100831a29866216abdb0d8, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "iii main, how much stack", folder: harness, commit: 9eb457d092ea2bdb41f125afa096f910a04b34f6, run: "cargo test --locked --all-features --lib --no-run; for k in 2048 1792 1536 1280 1024 896 768; do RUST_MIN_STACK=$((k*1024)) timeout 240 cargo test --locked --all-features --lib turn_loop::stack_tests > /tmp/o 2>&1 || true; echo STACK $k KiB, $(grep -aE 'has overflowed its stack|^test result' /tmp/o | tail -1); done" }
+          - { what: "both, how much stack", folder: harness, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo test --locked --all-features --lib --no-run; for k in 2048 1792 1536 1280 1024 896 768; do RUST_MIN_STACK=$((k*1024)) timeout 240 cargo test --locked --all-features --lib turn_loop::stack_tests > /tmp/o 2>&1 || true; echo STACK $k KiB, $(grep -aE 'has overflowed its stack|^test result' /tmp/o | tail -1); done" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      WHAT: ${{ matrix.what }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages the worker embeds, and those of the workers the gate's tests start
+        run: |
+          folders="$FOLDER"
+          [ "$WHAT" != "gate tests" ] || folders="approval-gate state queue session-manager harness"
+          pages=$(for f in $folders; do for p in "$f/ui" "$f/native-ui" "$f/web"; do [ ! -f "$p/package.json" ] || echo "$p"; done; done)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Install the iii engine the harness tests need
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          iii --version
+      - name: Build the four workers the gate's tests start
+        if: matrix.what == 'gate tests'
+        run: |
+          for w in state queue session-manager harness; do
+            (cd "$w" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$w")
+            [ -x "$w/target/debug/$w" ]
+            name=$(echo "$w" | tr 'a-z-' 'A-Z_')
+            echo "III_${name}_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find "$w/target/debug" -mindepth 1 -maxdepth 1 ! -name "$w" -exec rm -rf {} +
+          done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
