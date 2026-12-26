@@ -101,7 +101,8 @@ export const sayOnChange = (
 
 /**
  * `effect`, its failure said once per change and its recovery once, under `what`. The failure is
- * kept: for a call whose caller still decides what a failure means.
+ * kept: for a call whose caller still decides what a failure means. Put it around the call alone,
+ * before an `Effect.never` that follows it: only what ends is said to work again.
  */
 export const sayingChanges =
   (what: string, saying: Saying = {}) =>
