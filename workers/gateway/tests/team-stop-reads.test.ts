@@ -34,26 +34,21 @@ const dispatch = async (stop?: Stop, refused?: Refused) => {
   return calls;
 };
 
-const admission = ["authorize", "admission"];
-const ready = [
-  ...admission,
-  "readiness",
-  "initial inventory",
-  "begin",
-  "relay readiness",
-];
+// The accounts are checked before the turn, and again before the send.
+const checked = ["authorize", "readiness"];
+const admission = [...checked, "admission"];
+const ready = [...admission, "initial inventory", "begin", "relay readiness"];
 const relay = [...ready, "lease", "relay"];
 const permit = [...relay, "checkDispatch", "inventory"];
 const sent = [...permit, "proxy", "completed", "ok", "success"];
 const unavailable = { code: "unavailable", status: 503 };
 const unsent = ["never_dispatched", "failed", unavailable];
 
-test("a stop during admission verification prevents the readiness check", async () => {
+test("a stop during the readiness check or admission verification prevents an inventory read", async () => {
   assert.deepEqual(await dispatch(), sent);
   // Once readiness starts it can finish, but its result cannot admit a turn.
   assert.deepEqual(await dispatch("readiness"), [
-    ...admission,
-    "readiness",
+    ...checked,
     "stop",
     unavailable,
   ]);
@@ -103,10 +98,8 @@ const refusal = async (kind: Refused["kind"], stop?: Stop) => {
 
 const denial = [
   ...admission,
-  "readiness",
   "initial inventory",
   "denial verification",
-  "readiness",
   "initial inventory",
   "transaction",
 ];
@@ -149,8 +142,8 @@ test("a stop while opening the terminal throttle transaction prevents its lease 
     ...permit,
     "proxy",
     "reselecting",
-    "readmission",
     "relay readiness",
+    "readmission",
     "inventory",
     "transaction",
   ];
@@ -240,7 +233,6 @@ test("a metered-only model is unavailable without holds or denial writes", async
   const result = await refusal("paid");
   assert.deepEqual(result.calls, [
     ...admission,
-    "readiness",
     "initial inventory",
     { code: "model_unavailable", status: 404 },
   ]);

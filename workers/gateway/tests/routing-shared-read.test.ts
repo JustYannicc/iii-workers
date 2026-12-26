@@ -223,3 +223,32 @@ test("the first caller to leave takes nobody along, the last one ends the check"
     })
   );
 });
+
+test("a caller who gives up leaves at once, even while a cancelled check cleans up", async () => {
+  await run(
+    Effect.gen(function* slowCleanUp() {
+      let started = 0;
+      const shared = shareRead(
+        Effect.suspend(() => {
+          started += 1;
+          return Effect.never.pipe(
+            Effect.onInterrupt(() => Effect.sleep(9000))
+          );
+        }),
+        { keepMs: 500, changes: changeCount(), joins: false }
+      );
+      const ask = Effect.forkChild(
+        shared.read.pipe(Effect.timeoutOption(5000)),
+        { startImmediately: true }
+      );
+      const first = yield* ask;
+      yield* TestClock.adjust(5000);
+      assert.notEqual(first.pollUnsafe(), undefined);
+      const second = yield* ask;
+      yield* TestClock.adjust(5000);
+      assert.notEqual(second.pollUnsafe(), undefined);
+      // Never two at once: the next one waits until the first is gone.
+      assert.equal(started, 1);
+    })
+  );
+});

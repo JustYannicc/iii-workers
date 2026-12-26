@@ -146,7 +146,8 @@ export const usageMaintenance = (
 // from the start of its read. A request still checks for itself the lease, the
 // key, its own account's record and everything the pool's database holds.
 const sharedMs = 500;
-// No request waits longer for the check, even if it needs the next one.
+// Nobody waits longer for one answer, even if it takes the next check. A request
+// asks before its turn and again before it is sent.
 const checkMs = 5000;
 
 // A window that has reset since would show its account as used up.
@@ -173,15 +174,19 @@ const countedAudit = (
 };
 
 /** An account that refused has less left than the inventory said, so a second
- * try is chosen from a new one. */
+ * try is chosen from a new one. That says nothing about the records. A 503
+ * without the proxy's own word can mean that a record is no longer the same. */
 const countedDispatch =
   (
     client: Pick<ReturnType<typeof proxyClient>, "dispatch">,
-    changes: ChangeCount
+    changes: ChangeCount,
+    readings: ChangeCount
   ): typeof client.dispatch =>
   async (...args) => {
     const response = await client.dispatch(...args);
     if (response.status === 429 || response.headers.has(refusalHeader)) {
+      readings.add();
+    } else if (response.status === 503) {
       changes.add();
     }
     return response;
@@ -265,20 +270,17 @@ export const recover = (
     const count = {
       now: () => changes.now() + (completedPauses(token) ?? 0),
     };
+    const readings = changeCount();
     const client = proxyClient(config.proxySocket, key, config.slots, fresh);
     const proxy = {
       ...client,
-      dispatch: countedDispatch(client, changes),
+      dispatch: countedDispatch(client, changes, readings),
       completedPauses: () => completedPauses(token),
       active: activeDispatches(),
     };
-    const inventory = managedInventory(
-      proxy,
-      config.slots,
-      local,
-      fresh,
-      count
-    );
+    const inventory = managedInventory(proxy, config.slots, local, fresh, {
+      now: () => count.now() + readings.now(),
+    });
     const routerOptions = { pool: config.pool, generation: token.generation };
     // Before routing initializes: it reads the grant store's feed then.
     const grants = yield* wireGrants(token, {
