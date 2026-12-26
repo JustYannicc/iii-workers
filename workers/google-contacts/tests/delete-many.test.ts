@@ -411,6 +411,7 @@ test("a field it does not take is refused by its place, and the person reads so"
   );
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, {
+    refused: "it takes no field contacts[0].email",
     summary: `This will be refused: it takes no field "contacts[0].email"`,
   });
   const { failure, sent } = await runs(untyped(deletePeople), given, both);

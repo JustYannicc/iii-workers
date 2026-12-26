@@ -50,11 +50,16 @@ export const canLeaveOut = memoize((input: SchemaAST.AST): boolean => {
   return !isAll || [...parts].some(isMarked);
 });
 
+/** A call as its schema decoded it, whichever function it is for. */
+export type AnyCall = Extract<WeakKey, object>;
+
 /** What a schema that `asked` made says of itself. */
 export interface Made {
   readonly as: "described" | "input";
   /** The same object for all that one `asked` made. */
   readonly by: object;
+  /** Why the input refuses a call that was read, whatever the person says; undefined when it does not. */
+  readonly whyNot?: (input: AnyCall) => string | undefined;
 }
 
 /** Where such a schema holds the key to that. */
@@ -75,6 +80,9 @@ const madeOf = ({ checks }: SchemaAST.AST) =>
     .filter(Predicate.isObject)
     .map((key) => made.get(key))
     .findLast((what) => what !== undefined);
+
+/** What `asked` made of a call to describe tells why it is refused; undefined for any other schema. */
+export const whyNotOf = (ast: SchemaAST.AST) => madeOf(ast)?.whyNot;
 
 /** Every schema that `asked` made in this one, itself among them. */
 export const madeIn = (ast: SchemaAST.AST): readonly Made[] =>

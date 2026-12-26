@@ -516,6 +516,7 @@ test("an approved call with a field it does not take is refused, and its line sa
     there()
   );
   assert.deepEqual(line.result._tag === "Success" && line.result.success, {
+    refused: "it takes no field …, comment",
     summary: 'This will be refused: it takes no field "bo@example.com"',
   });
   const { changes, failure } = await allowed(

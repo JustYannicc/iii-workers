@@ -167,7 +167,7 @@ export const describeOrderLive = implementDescription(
 );
 ```
 
-approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
+approval-gate calls the function `approvalDescribe` names with `{ arguments }` when it holds the call, and shows the line with it. It answers `{ summary, refused? }` and changes nothing. Say what, which account, and how much: keep the amount among the arguments, so the person approves it too.
 
 The gate shows 256 characters of a line. `person-approval/line` writes one that fits, and makes its author say of every value what may happen to it: `cut` for words that may be shortened where it can be seen (a title), `cutSized` for a text whose length matters too (`"See you at lu…" (1,204 characters)`, the length only when it was cut), `exact` for what two of may differ only in what would be left out (a file's name, a person, a tag), and `address` for a mail or web address the person judges by ([below](#addresses)). A text that is cut never ends inside the host of an `http` or `https` link in it, since the start of a host can read as another one; a bare address (`docs.example.com`) can still be cut inside, so an address the person decides by is `address`, which is never shortened. `asked` holds the function to that line: its `input` refuses a field the function does not take, inside its lists and objects too, what a third argument says no approval helps, and a call whose `exact` values do not fit ([unless its line has totals](#a-call-that-names-more-than-fits)). The person can be asked about such a call before it is refused, so the describe function takes `described` and answers `line`, which then says that the call will be refused, and why:
 
@@ -292,6 +292,17 @@ const commit = askedWithTotals(
 
 Hold both lines to the contract with `unshownFields`: once with a `plain` call that fits, and once with one that does not, where `held` names the lists.
 
+### A call that is refused whatever the person says
+
+Some calls fail also after a yes: one with a field the function does not take, one whose line has no room, one of a function that always refuses. The person reads that in the line ("This will be refused: …"). Beside `summary` the describe function also answers `refused`: why, and what to do differently where the worker says so, on one line of at most 256 characters. It is there so that a gate can tell the agent that made the call, without asking the person. A gate that does not read it asks as before.
+
+`implementDescription` answers it by itself, from what refuses the call, so what is said and what happens are the same:
+
+- for a contract that says `refuses` and is described with `describeContract`, with that reason, of every call;
+- for an input `asked` or `askedWithTotals` made, of exactly the calls that input refuses, also where a worker puts words of its own around the line.
+
+Of any other call it says nothing: where only the handler knows, or where it may be otherwise once the person has answered (a name that no longer holds, no receipt), the field is left out. The name of a field that could be somebody's words is not repeated, as in the function's own failure. A line a worker writes without `asked` tells the person alone. A call the describe function cannot read at all fails there, as it does in the function.
+
 ### The input goes with its line
 
 The contract takes `input` and its describe contract `described`, both of the same `asked` or `askedWithTotals`. `pnpm check:worker` names a contract where it is not so, and `implementDescription` throws for the line of one that did not make its contract's input. A worker that runs without that check is not stopped: with a plain struct for its input, nothing refuses a call that the line cannot say, and none has to be shown whole.
@@ -409,7 +420,7 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `takesOnly(struct)` (`person-approval/line`) | The input of a function that refuses a field it does not take, at any depth, by its path |
 | `unmarkedAddresses({ calls, contract, held, hosts, lineOf })` (`person-approval/testing`) | Which addresses of a call have a letter swapped without its line saying so; a test asserts there is nothing |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
-| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation |
+| `describeId(spec)`, `describeContract(spec)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. It answers `summary`, the line, and `refused` for a call that is [refused whatever the person says](#a-call-that-is-refused-whatever-the-person-says) |
 
 ## Deployment
 
