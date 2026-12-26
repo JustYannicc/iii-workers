@@ -1,9 +1,9 @@
 // A whole space, its templates, and who gets onto the site. One line can name the space, whom it
 // opens to and what goes with it.
 import {
+  addressList,
   either,
   exact,
-  exactList,
   listAt,
   quoted,
   textAt,
@@ -364,7 +364,7 @@ export const spaces: ConfluenceMarks = {
   },
   "api::invite-by-email": {
     asks: asks({
-      also: { "body.emails": exactList("to") },
+      also: { "body.emails": addressList("to") },
       said: [],
       says: () =>
         "INVITE people to the whole Confluence site, by mail. It may cost a licence for each",

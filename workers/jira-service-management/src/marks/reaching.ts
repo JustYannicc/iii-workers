@@ -24,14 +24,20 @@ import {
   noLonger,
   withId,
 } from "../shows/named.ts";
-import { again, criteria, ownSteps, reachedAt } from "../shows/ops.ts";
+import {
+  again,
+  criteria,
+  ownSteps,
+  reachedAt,
+  whereTold,
+} from "../shows/ops.ts";
 import { onlyIn } from "../shows/when.ts";
 import { OPS } from "../site.ts";
 import type { DeskMarks } from "./refusing.ts";
 
 const contact = { contact: contactNow };
-const theContact = ({ name }: Pick<LineOf<"contact">, "name">) =>
-  `this account's own contact ${whole(name("contact"))}`;
+const theContact = ({ most, name }: Pick<LineOf<"contact">, "most" | "name">) =>
+  `this account's own contact ${whereTold(name("contact"), most)}`;
 
 const contactKept = (...fields: readonly string[]) =>
   kept(
@@ -102,8 +108,8 @@ export const reaching: DeskMarks = {
   "ops::contacts-create": {
     asks: asks({
       said: ["body.method", "body.to"],
-      says: ({ text }) =>
-        `Have this account also reached by ${whole(text("body.method"))} at ${whole(text("body.to"))}. A code may be sent there, and whoever has it gets the alarms`,
+      says: ({ most, text }) =>
+        `Have this account also reached by ${whole(text("body.method"))} at ${whereTold(text("body.to"), most)}. A code may be sent there, and whoever has it gets the alarms`,
     }),
     mark: "sends",
     refusedFor: lacks("body.to", "has to be the address or number"),
@@ -146,7 +152,7 @@ export const reaching: DeskMarks = {
       names: contact,
       said: ["body.to", "id"],
       says: (call) =>
-        `Change ${theContact(call)} to ${whole(call.text("body.to"))}. Whoever has that gets the alarms`,
+        `Change ${theContact(call)} to ${whereTold(call.text("body.to"), call.most)}. Whoever has that gets the alarms`,
     }),
     before: contactKept("method", "to"),
     mark: "sends",

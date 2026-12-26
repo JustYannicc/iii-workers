@@ -2,6 +2,7 @@
 // decides what one may see. Reporter, participants and approvers are mailed of public changes:
 // https://support.atlassian.com/jira-service-management-cloud/docs/what-notifications-do-my-customers-and-service-desk-team-receive/
 import {
+  addressSaid,
   either,
   exact,
   quoted,
@@ -96,8 +97,8 @@ export const statusNow = (field: string) =>
 /** Atlassian's reference does not say whether either is mailed. */
 const MAYBE_MAILED = "They may be mailed";
 /** What an account made for an address lets its owner do, by the desks' own settings. */
-export const newCustomer = (email: string, called: string) =>
-  `Make ${whole(email)} a customer of the WHOLE SITE, called ${whole(called)}. They get an account, and can use every desk that is open to anyone with one. ${MAYBE_MAILED}`;
+export const newCustomer = (email: string, called: string, most: number) =>
+  `Make ${addressSaid(email, most)} a customer of the WHOLE SITE, called ${whole(called)}. They get an account, and can use every desk that is open to anyone with one. ${MAYBE_MAILED}`;
 /** People let into a desk, by their names and the ends of their ids. */
 export const intoDesk = (who: string, desk: string) =>
   `Make ${who} a customer of the desk ${whole(desk)}. They can see it and raise requests there. ${MAYBE_MAILED}`;
@@ -130,8 +131,8 @@ export const requests: DeskMarks = {
   "api::create-customer": {
     asks: asks({
       said: ["body.displayName", "body.email"],
-      says: ({ text }) =>
-        newCustomer(text("body.email"), text("body.displayName")),
+      says: ({ most, text }) =>
+        newCustomer(text("body.email"), text("body.displayName"), most),
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -239,8 +240,8 @@ export const requests: DeskMarks = {
       also: { "body.displayName": exact("called") },
       names: { desk: deskName() },
       said: ["body.email", "serviceDeskId"],
-      says: ({ name, text }) =>
-        `Invite ${whole(text("body.email"))} as a customer of the desk ${whole(name("desk"))}. They get a mail and an account`,
+      says: ({ most, name, text }) =>
+        `Invite ${addressSaid(text("body.email"), most)} as a customer of the desk ${whole(name("desk"))}. They get a mail and an account`,
     }),
     mark: "sends",
     refusedFor: anAddress,

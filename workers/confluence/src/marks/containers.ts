@@ -1,6 +1,6 @@
 // Whiteboards, databases, folders and smart links in a space's page tree: whoever sees their place
 // sees them, and creating one can start automation at once.
-import { exact, quoted, textAt, valueAt, whole } from "atlassian";
+import { address, exact, quoted, textAt, valueAt, whole } from "atlassian";
 import type { LineOf } from "atlassian";
 
 import { lacks } from "../lacks.ts";
@@ -59,7 +59,7 @@ export const containers: ConfluenceMarks = {
   },
   "api::create-smart-link": {
     asks: asks({
-      also: { "body.embedUrl": exact("to") },
+      also: { "body.embedUrl": address("to") },
       names: place,
       said: SAID,
       says: creating("link"),
