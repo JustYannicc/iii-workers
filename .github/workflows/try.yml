@@ -25,7 +25,7 @@ jobs:
       WRAPPED_E2E_LOGS: ${{ github.workspace }}/wrapped-e2e-logs
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e3b5eeb02966391c15df9a70da6c31d7dc742105 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a6cd3f1bbda32b5fd859d6ad1538d0dc62cd6379 && git checkout -q FETCH_HEAD
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
