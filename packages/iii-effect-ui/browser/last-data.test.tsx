@@ -24,6 +24,7 @@ import * as inboxBody from "../../../workers/inbox/ui/page-body.tsx";
 import inbox from "../../../workers/inbox/ui/page.tsx";
 import * as packageUpdatesBody from "../../../workers/package-updates/ui/page-body.tsx";
 import packageUpdates from "../../../workers/package-updates/ui/page.tsx";
+import * as podcastsBody from "../../../workers/podcasts/ui/page-body.tsx";
 import podcasts from "../../../workers/podcasts/ui/page.tsx";
 import * as sampleServiceBody from "../../../workers/sample-service/ui/page-body.tsx";
 import sampleService from "../../../workers/sample-service/ui/page.tsx";
@@ -261,6 +262,7 @@ const bodies = new Map<string, object>([
   ["greeter/page-body.js", greeterBody],
   ["inbox/page-body.js", inboxBody],
   ["package-updates/page-body.js", packageUpdatesBody],
+  ["podcasts/page-body.js", podcastsBody],
   ["sample-service/page-body.js", sampleServiceBody],
 ]);
 

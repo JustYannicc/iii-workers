@@ -44,7 +44,9 @@ const functions = Layer.mergeAll(
 ).pipe(Layer.provide(fetcherLive), Layer.provide(database));
 
 // Its page in iii's console: ui/build.mjs writes ui/dist, which pnpm pack-worker ships beside the code.
-const page = consolePage(new URL("../ui/dist/", import.meta.url));
+const page = consolePage(new URL("../ui/dist/", import.meta.url), {
+  modules: ["page-body.js"],
+});
 
 runMain(
   Layer.mergeAll(functions, page).pipe(
