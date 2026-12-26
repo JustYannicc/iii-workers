@@ -170,14 +170,15 @@ export interface ServiceCall {
    */
   readonly media?: { readonly origin: string } | undefined;
   /**
-   * Left out, a redirect within the service is followed, and for a GET one out of it too, as a file at
-   * another host needs; a write follows none out of the service, and a PUT, a PATCH or a DELETE no 301
-   * or 302 at all. `none`: none is followed at all.
+   * Left out, a redirect within the service is followed, but for a 301 or 302 to a PUT, a PATCH or a
+   * DELETE. One out of it is followed only by a `download`: an answer that is read comes from the
+   * service it was asked of, a file may lie elsewhere. `none`: none is followed at all.
    * `result`: for a service that keeps the result of a write at another host, a 303, and for a POST a
    * 301 or 302, that leaves the service is read there, without the credential or anything the
-   * write carried. One that is not followed is a `ServiceRefused` with its status, naming another host
-   * it leads to when that has a name on the internet; for a write it says that nobody can tell whether
-   * the change was made, as does any refusal of the read that a redirect made of it.
+   * write carried. One that is not followed is a `ServiceRefused` with its status, for a write or with
+   * `none` naming another host it leads to when that has a name on the internet; for a write it says
+   * that nobody can tell whether the change was made, as does any refusal of the read that a redirect
+   * made of it.
    */
   readonly redirects?: "none" | "result" | undefined;
   /** Only on a POST that reads: see ReadingPost. */
@@ -453,9 +454,8 @@ export const defineService = (service: Service) => {
   });
 
   /**
-   * Fails with a redirect that was not followed: any that comes back for a request that is no GET, or
-   * for a call with `redirects: "none"`. A write answered with any other 3xx says as little of whether
-   * it was done, and fails so too.
+   * Fails with a redirect that was not followed: any that comes back. A write answered with any other
+   * 3xx says as little of whether it was done, and fails so too.
    */
   const stopped = Effect.fnUntraced(function* stopped(
     { account, method, reads, redirects }: AccountCall | ReadingPost,
@@ -464,10 +464,9 @@ export const defineService = (service: Service) => {
       "body" | "redirect" | "redirect_host" | "status"
     >
   ) {
-    const isHeld = redirects === "none";
     // An exact account's request follows none, and says nothing of one.
     if (
-      isHeld &&
+      redirects === "none" &&
       response.redirect === undefined &&
       !Predicate.isObject(account)
     ) {
@@ -475,8 +474,7 @@ export const defineService = (service: Service) => {
     }
     const { status } = response;
     const isWrite = method !== "GET" && reads !== true;
-    const isStopped = REDIRECTS.has(status) && (isHeld || method !== "GET");
-    if (!(isStopped || (isWrite && isUndecided(status)))) {
+    if (!(REDIRECTS.has(status) || (isWrite && isUndecided(status)))) {
       return;
     }
     return yield* serviceRefused(
@@ -509,7 +507,7 @@ export const defineService = (service: Service) => {
    * worker's own rule for reading a path: a redirect within the service goes through it too, and
    * is followed only where it answers how to send that one; otherwise the redirect is the answer.
    * What follows is always a read: no write goes to an address the caller did not name. One that
-   * leaves the service is not followed for a write, nor for a read with `redirects: "none"`.
+   * leaves the service is not followed.
    */
   const sendHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
     input: Pick<

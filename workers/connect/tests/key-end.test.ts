@@ -29,6 +29,8 @@ const HANGS = "hangs";
 interface Said {
   status: number;
   body: unknown;
+  /** Where the answer about the key redirects to. */
+  location?: string;
 }
 
 /** A service that knows one person, and says of any key what `said` holds. */
@@ -43,6 +45,9 @@ const forge = async (said: Said) => {
       request.url === "/api/me"
         ? [200, { id: 7, login: "ada" }]
         : [said.status, said.body];
+    if (request.url !== "/api/me" && said.location !== undefined) {
+      response.setHeader("location", said.location);
+    }
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
   });
@@ -192,6 +197,25 @@ test("a service that cannot say now leaves what it said, and one that says none 
   said.body = { expires_at: null };
   await check();
   assert.equal(await ends(), undefined);
+});
+
+test("when a key ends is the service's own word: what another address says of it is not read", async () => {
+  const day = dayIn(200);
+  const elsewhere = await forge({
+    body: { expires_at: dayIn(900) },
+    status: 200,
+  });
+  const said: Said = { body: { expires_at: day }, status: 200 };
+  const { asked, check, ends, paste } = await forge(said);
+  await paste("k-one");
+  said.location = `${elsewhere.service.api.base_url}/api/keys/self`;
+  said.status = 302;
+  const before = asked.length;
+  await check();
+  assert.ok(asked.slice(before).includes("/api/keys/self Bearer k-one"));
+  assert.deepEqual(elsewhere.asked, []);
+  const shown = await ends();
+  assert.equal(shown?.at, `${day}T00:00:00.000Z`);
 });
 
 test("a service that begins to say when keys end keeps its accounts connected", async () => {
