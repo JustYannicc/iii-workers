@@ -35,6 +35,7 @@ Read without asking. Before changing anything at home, get one approval for the 
 - After any failure of a change, read its `reason`: where it ran or may have happened, look at the state before trying again.
 - Never pass a lock's or an alarm's code: `home::actions::ask` refuses any call carrying one (`Refused`). The backend keeps the default code; ask without it.
 - Media URIs depend on what drives the player: Music Assistant takes names and its own URIs, Sonos takes `spotify:` URIs and http(s) addresses.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

@@ -270,6 +270,8 @@ The result gives the requested player ids and the link lifetime in minutes. It m
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 | Function | Does |
 | --- | --- |
 | `home::backends::list` | The backends, whether each is connected and on this layer's contract |
@@ -321,7 +323,7 @@ A backend serves every operation of the contract with its own ids:
 - `act`, `history`, `media::search`, `media::browse`;
 - `image`, which takes calls from the layer alone: start its handler with `yield* fromLayer()`, as `act` and `reach` do. The layer gives it a signed address; it PUTs the picture there and answers its type and size. The picture never crosses the engine.
 
-Every list takes `cursor` and `limit` and answers `next_cursor` (null on the last page). A backend reports each state change to `home::changes::report`; the layer takes the backend's name from the calling worker, as the engine names it, never from the payload, and refuses a report from a worker that serves no backend. `home::backends::list` shows it at once. The layer uses only a backend whose `info` answers the `CONTRACT` it speaks, and lists the others with the reason.
+Every list takes `cursor` and `limit` and answers `next_cursor` (null on the last page). `act` and `image` refuse a call with a field they do not take, and say which, so install home and its backends together: an older backend refuses a field only a newer home knows. A backend reports each state change to `home::changes::report`; the layer takes the backend's name from the calling worker, as the engine names it, never from the payload, and refuses a report from a worker that serves no backend. `home::backends::list` shows it at once. The layer uses only a backend whose `info` answers the `CONTRACT` it speaks, and lists the others with the reason.
 
 A backend's name is its worker's name, and an engine runs one worker per name, so an engine has one backend of each kind: one `home-assistant`, for instance.
 

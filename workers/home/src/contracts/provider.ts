@@ -24,6 +24,7 @@
 // - Every id it takes and gives is plain parts (`LocalId`).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { BackendFailed, NotFound, Refused, Unavailable } from "./errors.ts";
 import {
@@ -163,15 +164,17 @@ const make = (backend: string) => {
       ...shared,
       description: `Runs an action on ${backend}. The home layer calls it after judging the call.`,
       id: id("act"),
-      input: Schema.Struct({
-        action: ActionId,
-        data: optional(
-          Schema.Record(Schema.String, Schema.Json),
-          "What the action takes."
-        ),
-        response: optional(Schema.Boolean, "Ask for the action's answer."),
-        target: backendTarget,
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          action: ActionId,
+          data: optional(
+            Schema.Record(Schema.String, Schema.Json),
+            "What the action takes."
+          ),
+          response: optional(Schema.Boolean, "Ask for the action's answer."),
+          target: backendTarget,
+        })
+      ),
       // It acts only for the worker home (`fromLayer()` in home/backend refuses every other
       // caller first), after home judged the call everyday or a person approved it through
       // home::actions::call-sensitive, which asks for the same mark.
@@ -274,18 +277,20 @@ const make = (backend: string) => {
       ...shared,
       description: `Takes calls from the home layer alone (start with fromLayer(), as act and reach do) and puts the current picture of a ${backend} camera or image entity at the signed address the layer gives for its type, with an HTTP PUT: the picture never crosses the engine.`,
       id: id("image"),
-      input: Schema.Struct({
-        entity: LocalId,
-        upload: Schema.Struct({
-          gif: Schema.String,
-          jpeg: Schema.String,
-          png: Schema.String,
-          webp: Schema.String,
-        }).annotate({
-          description:
-            "Where to PUT the picture: one signed address of iii's storage worker per image type, each signed for that Content-Type. Put it at the one for its type (image/jpg is image/jpeg), with that Content-Type; refuse a picture of any other type.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          entity: LocalId,
+          upload: Schema.Struct({
+            gif: Schema.String,
+            jpeg: Schema.String,
+            png: Schema.String,
+            webp: Schema.String,
+          }).annotate({
+            description:
+              "Where to PUT the picture: one signed address of iii's storage worker per image type, each signed for that Content-Type. Put it at the one for its type (image/jpg is image/jpeg), with that Content-Type; refuse a picture of any other type.",
+          }),
+        })
+      ),
       output: Schema.Struct({
         mimeType: Schema.String,
         size: Schema.Int.annotate({ description: "Bytes put." }),
