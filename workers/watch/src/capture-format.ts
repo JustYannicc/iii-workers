@@ -291,13 +291,9 @@ export const relaid = (
         routes: row.routes.filter((r) => !others.has(accountKey(r))),
       };
     }
-    if (!known.has(source.pattern)) {
-      known.set(source.pattern, replaceAccounts(source.pattern, others));
-    }
-    const pattern = known.get(source.pattern);
-    if (!pattern) {
-      return row;
-    }
+    const pattern =
+      known.get(source.pattern) ?? replaceAccounts(source.pattern, others);
+    known.set(source.pattern, pattern);
     return remember(row, {
       pattern,
       values: added ? [...source.values, ...added(row.at)] : source.values,

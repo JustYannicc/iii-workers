@@ -28,6 +28,8 @@ export interface Pool {
   readonly out?: (account: number) => readonly [from: number, to: number][];
   /** It stays signed in for that time, but nobody uses it. */
   readonly idle?: boolean;
+  /** Nobody ever uses this account. */
+  readonly unused?: number;
   /** The first account opens a session here. */
   readonly opens?: number;
   /** This account's plan has no five-hour limit. */
@@ -145,7 +147,7 @@ export const readPool = (pool: Pool) => {
   const accounts = Array.from({ length: pool.accounts }, (_, i) => ({
     at: 0,
     index: i,
-    list: sessionsOf(pool, i, first + count * minute),
+    list: i === pool.unused ? [] : sessionsOf(pool, i, first + count * minute),
     session: i !== pool.weeklyOnly,
     spent: 0,
     weekly: 0,
@@ -164,7 +166,7 @@ export const readPool = (pool: Pool) => {
     number: number,
     seen: number
   ) =>
-    weekly === 0 && outAt(index, shownIn(seen))
+    weekly === 0 && (index === pool.unused || outAt(index, shownIn(seen)))
       ? Infinity
       : start + (number + 1) * week;
 

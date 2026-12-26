@@ -482,10 +482,13 @@ export const prepareCapacity = (
   // Routing places work differently once an account has a running limit. When
   // nobody can know whether one had just begun, a count has to be enough for
   // both. Several such accounts all had, or none had: no mixture is planned.
+  // Every pool with a lost account does the same work and has the same time, or
+  // running out of it would show that somebody had started.
   const planTwice = (current: Omit<ProjectionProvider, "periods">): Planned => {
     const first = planWeeks(current, training, cutoff, false, everything);
     const { replay } = first;
-    if (!replay || followed?.idle(current.provider, cutoff) !== true) {
+    const claude = current.provider === "claude";
+    if (!replay || !claude || followed?.follows("claude", cutoff) !== true) {
       return first;
     }
     const rows = restoreLost(punctual, { begun: false }).history;
@@ -549,6 +552,14 @@ export const prepareCapacity = (
       ? { ...current, periods: [], unknownLimit: true }
       : ranged();
   });
+  // An account whose models have changed meanwhile is not among the healthy.
+  const filledIn = (name: string) =>
+    [...(followed?.out(name, "lost") ?? [])].filter(
+      (account) =>
+        inventoryNow?.routes.some(
+          (r) => r.account === account && r.windows.length > 0
+        ) === true
+    ).length;
   const request: ProjectionInput = {
     asOf: inventoryNow?.at ?? null,
     enrolled: aggregate.currentEnrolled,
@@ -557,7 +568,7 @@ export const prepareCapacity = (
     teamSizes,
     providers: providers.map((row) => ({
       ...row,
-      lost: followed?.out(row.provider, "lost").size ?? 0,
+      lost: filledIn(row.provider),
       waiting: followed?.out(row.provider, "waiting").size ?? 0,
     })),
   };

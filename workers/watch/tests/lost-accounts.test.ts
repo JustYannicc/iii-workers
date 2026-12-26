@@ -1,6 +1,7 @@
 // An account that is signed out or held does no work until it is back. The
 // forecast has to say what it says for a pool where it stayed, unused.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 import { Effect, Schema } from "effect";
 import { forGaugeReader } from "health-contract/gauges";
@@ -162,16 +163,20 @@ const changed = (
   history: readonly Reading[],
   [from, to]: readonly [from: number, to: number],
   change: (route: RouteReading) => RouteReading
-) =>
-  history.map((row, i) =>
-    from <= i && i < to
-      ? recapture(
-          row,
-          row.routes.map((r) => (r.account === "account-0" ? change(r) : r)),
-          new Map()
-        )
-      : row
-  );
+) => {
+  const cache: LayoutCache = new Map();
+  return history.map((row, i) => {
+    if (i < from || i >= to) {
+      return row;
+    }
+    const routes = row.routes.map((r) =>
+      r.account === "account-0" && r.windows.length > 0 ? change(r) : r
+    );
+    return routes.some((r, at) => r !== row.routes[at])
+      ? recapture(row, routes, cache)
+      : row;
+  });
+};
 const undated = (route: RouteReading): RouteReading => ({
   ...route,
   windows: route.windows.map((w, i) => (i === 0 ? { ...w, resetAt: null } : w)),
@@ -355,8 +360,116 @@ test("a start in the last three minutes gives every plan the same readings", () 
   for (const begun of [true, false]) {
     assert.deepEqual(planned(started, begun), planned(history, begun));
   }
-  assert.ok(restoreLost(history).idle("claude", never));
-  assert.ok(restoreLost(started).idle("claude", never));
+});
+
+// The first account was never used, but for a start just before it was lost.
+const lostAt = 10_245;
+const neverUsed = (away: number, accounts = 1): Pool => ({
+  accounts: 4,
+  extra: 60,
+  out: (account) => (account < accounts ? [[lostAt, lostAt + away]] : []),
+  people: 5,
+  rate: (_week, account) => 1 + (account % 2),
+  sessionCost: 2,
+  unused: 0,
+  weeks: 2,
+});
+const startedIn = (
+  history: readonly Reading[],
+  { before = Infinity, dateLate = 0, used = 2 }
+) => {
+  const opened = (history[lostAt]?.at ?? 0) - before;
+  return changed(history, [lostAt - 65, history.length], (route) =>
+    route.windows.some((w) => w.observedAt >= opened)
+      ? {
+          ...route,
+          windows: route.windows.map((w, i) => {
+            const end = opened + (i === 0 ? session : week);
+            const spent = used * (i === 0 ? 8 : 1);
+            // An answer is half a minute old in its reading.
+            return w.observedAt < end - Math.max(0, minute / 2 - dateLate)
+              ? { ...w, remaining: 10_000 - spent, resetAt: end + dateLate }
+              : w;
+          }),
+        }
+      : route
+  );
+};
+const forecastFor = (history: readonly Reading[], late = false) =>
+  needAt10(history, { late }).map((row) => [
+    row?.quality,
+    row?.required,
+    row?.reason,
+  ]);
+const started = { before: 95_000 };
+
+test.each([
+  // The date of a session can lie up to a minute late.
+  { away: 90, before: 5000, dateLate: 40_000 },
+  { away: 90, before: 20_000, dateLate: 59_000 },
+  // It is back just when the assumed session would have ended.
+  { away: 297, before: 95_000, dateLate: 0 },
+  { away: 299, before: 170_000, dateLate: 0 },
+  // The weekly limit had never been used either.
+  { away: 2880, before: 5000, dateLate: 40_000 },
+])(
+  "back after $away minutes, a start $before ms before the loss costs no count and shows nothing new",
+  ({ away, before, dateLate }) => {
+    const { history } = readPool(neverUsed(away));
+    const quiet = startedIn(history, {});
+    const beginning = startedIn(history, { before, dateLate });
+    assert.equal(quiet[lostAt - 1]?.routes[0]?.windows[0]?.resetAt, null);
+    const counts = forecastFor(beginning);
+    assert.ok(counts.every(([quality]) => quality === "ready"));
+    // Once it is back, everybody sees its session. The planner then counts as
+    // it does for an account that was never lost.
+    const stayed = readPool({ ...neverUsed(away), out: () => [] }).history;
+    const usual = [quiet, startedIn(stayed, { before, dateLate })];
+    assert.ok(
+      usual.some((rows) => isDeepStrictEqual(forecastFor(rows), counts)),
+      JSON.stringify(counts)
+    );
+    const evidence = evidenceFor(beginning, 5, "claude", "account-1");
+    const [dial] = gaugeView(prepareCapacity(evidence, [], true)).providers;
+    assert.ok(dial && "sparePercent" in dial, JSON.stringify(dial));
+  }
+);
+
+test("running out of time does not tell whether somebody had started", () => {
+  const { history } = readPool(neverUsed(never));
+  const quiet = forecastFor(startedIn(history, {}), true);
+  assert.match(`${quiet[0]?.[2]}`, /Not enough time/u);
+  for (const before of [95_000, 170_000, 230_000, 3_600_000]) {
+    assert.deepEqual(forecastFor(startedIn(history, { before }), true), quiet);
+  }
+});
+
+test("no minimum shows the use of the last minutes", () => {
+  const { history } = readPool(neverUsed(never));
+  const [quiet, used] = [{}, { ...started, used: 100 }].map(
+    (beginning) =>
+      restoreLost(startedIn(history, beginning), { estimated: false }).history
+  );
+  assert.deepEqual(
+    used?.slice(lostAt - 10).map((row) => row.routes),
+    quiet?.slice(lostAt - 10).map((row) => row.routes)
+  );
+});
+
+test("a later loss does not show the last minutes of an earlier one", () => {
+  const { history } = readPool({
+    ...neverUsed(never),
+    out: (account) => {
+      const from = [lostAt, lostAt + 60][account];
+      return from === undefined ? [] : [[from, never]];
+    },
+  });
+  const [quiet, used] = [{}, { ...started, used: 40 }].map((beginning) =>
+    restoreLost(startedIn(history, beginning)).doubts.map((doubt) => doubt.used)
+  );
+  assert.equal(quiet?.length, 2);
+  // Only the account's own use can count for it, never for the other one.
+  assert.equal(used?.[1], quiet?.[1]);
 });
 
 test("a refusal in its last minute costs no count and does not show", () => {
@@ -379,7 +492,7 @@ test("a refusal in its last minute costs no count and does not show", () => {
 test("a model that leaves while an account is out breaks nothing else", () => {
   const { history } = readPool({
     ...base,
-    out: (account) => (account === 0 ? [[2 * minutes, never]] : []),
+    out: (account) => (account < 2 ? [[2 * minutes, never]] : []),
   });
   const cache: LayoutCache = new Map();
   const rows = history.slice(-60).map((row, i) => {
@@ -397,8 +510,16 @@ test("a model that leaves while an account is out breaks nothing else", () => {
   });
   const restored = restoreLost(rows).history;
   assert.equal(restored[50]?.routes[0]?.windows.length, 3);
-  // Its limits no longer fit. The provider waits for it, and nothing throws.
-  assert.deepEqual(restored[51], rows[51]);
+  // Its limits no longer fit, so it stays as it is. The other one is filled in.
+  const [first, , second] = [0, 1, 2].map((at) => restored[51]?.routes[at]);
+  const ofFirst = restored[51]?.routes.filter((r) => r.account === "account-0");
+  assert.deepEqual(
+    ofFirst?.map((r) => [r.connected, r.windows.length]),
+    [[false, 0]]
+  );
+  assert.equal(first?.account, "account-0");
+  assert.equal(second?.account, "account-1");
+  assert.equal(second?.windows.length, 3);
 });
 
 test("a minimum rests on measured use alone", () => {

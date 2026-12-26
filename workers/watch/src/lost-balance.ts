@@ -1,6 +1,7 @@
 import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 
 import { compactCapture } from "./capture-format.ts";
+import { accountKey } from "./capture-layout.ts";
 import { minute } from "./page-quarters.ts";
 import type { Reading, WindowReading } from "./readings.ts";
 
@@ -9,8 +10,10 @@ export const week = 10_080 * minute;
 /** An account of a provider is lost from one reading on. */
 export interface Loss {
   readonly provider: string;
+  readonly key: string;
   /** The first minute that counts as unseen, and when it was found lost. */
   readonly start: number;
+  readonly from: number;
   readonly lostAt: number;
   /** Its very last reading, and the first one after its return. */
   readonly final: Reading | undefined;
@@ -26,7 +29,7 @@ export interface Balance {
   resetAt: number | null;
   /** Use that nobody saw, and the time over which it is spread. */
   unseen: number;
-  readonly begins: number;
+  readonly opened: number;
   readonly ends: number;
 }
 
@@ -50,49 +53,62 @@ const passTime = (w: Balance, at: number) => {
  * minute in which another account refills. */
 export const valuesAt = (w: Balance, at: number, observed: number) => {
   passTime(w, at);
-  const { begins, ends, limit, periodMs, remaining, resetAt, unseen } = w;
+  const { ends, limit, opened, periodMs, remaining, resetAt, unseen } = w;
   const observedAt = Math.max(observed, w.observedAt);
+  if (remaining === limit && observedAt + RESET_LEAD_MS < opened) {
+    return [observedAt, limit, 0, -1];
+  }
+  const begins = Math.min(opened, ends - 1);
   const time = periodMs === undefined ? ends - begins : 1;
   const part = Math.min(1, Math.max(0, (at - begins) / time));
-  const early = remaining === limit && observedAt + RESET_LEAD_MS < begins;
-  const date = early ? -1 : (resetAt ?? -1);
-  return [observedAt, remaining - Math.ceil(unseen * part), 0, date];
+  const left = remaining - Math.ceil(unseen * part);
+  return [observedAt, left, 0, resetAt ?? -1];
 };
 
-const kindOf = (w: Pick<WindowReading, "claudeWindow" | "periodMs">) =>
-  `${w.claudeWindow} ${w.periodMs}`;
+type Term = Pick<WindowReading, "bucket" | "claudeWindow" | "periodMs">;
+const kindOf = (w: Term) => `${w.claudeWindow} ${w.periodMs}`;
 
 // For each kind of limit, the heaviest draw of any account of the provider in
 // the week before. An average would miss a loss in the busiest hour, and the
-// account's own draws would miss work that had just come to it.
+// account's own draws would miss work that had just come to it. The minutes
+// that count as unseen stay so, those of the other lost accounts too.
 export const heaviestDraws = (
   history: readonly Reading[],
-  { start, provider }: Loss
+  { start, provider }: Loss,
+  losses: readonly Loss[]
 ) => {
   const since = (history[start]?.at ?? 0) - week;
-  const later = new Map<string, readonly number[]>();
+  const later = new Map<string, readonly [seen: number, left: number]>();
   const heaviest = new Map<string, number>();
+  const add = (w: Term, seen: number, left: number) => {
+    const [nextSeen, nextLeft] = later.get(w.bucket) ?? [seen, left];
+    if (nextSeen > seen) {
+      const draw = (left - nextLeft) / (nextSeen - seen);
+      const kind = kindOf(w);
+      heaviest.set(kind, Math.max(heaviest.get(kind) ?? 0, draw));
+    }
+    later.set(w.bucket, [seen, left]);
+  };
   for (let i = start - 1; i >= 0; i -= 1) {
     const row = history[i];
     const source = row && row.at > since ? compactCapture(row) : undefined;
+    const hidden = losses.filter((loss) => loss.start <= i && i < loss.from);
     for (const { s, offset } of source?.pattern.entries ?? []) {
-      for (const [j, w] of s.provider === provider ? s.windows.entries() : []) {
-        const own = source?.values.slice(
-          offset + 2 + 4 * j,
-          offset + 4 + 4 * j
-        );
-        const [seen = 0, left = 0] = own ?? [];
-        const [nextSeen = seen, nextLeft = left] = later.get(w.bucket) ?? [];
-        if (nextSeen > seen) {
-          const draw = (left - nextLeft) / (nextSeen - seen);
-          const kind = kindOf(w);
-          heaviest.set(kind, Math.max(heaviest.get(kind) ?? 0, draw));
+      if (s.provider !== provider) {
+        continue;
+      }
+      const unseen = hidden.some((loss) => loss.key === accountKey(s));
+      for (const [j, w] of s.windows.entries()) {
+        const at = offset + 2 + 4 * j;
+        if (unseen) {
+          later.delete(w.bucket);
+        } else {
+          add(w, source?.values[at] ?? 0, source?.values[at + 1] ?? 0);
         }
-        later.set(w.bucket, [seen, left]);
       }
     }
   }
-  return (w: WindowReading) => heaviest.get(kindOf(w)) ?? 0;
+  return (w: Term) => heaviest.get(kindOf(w)) ?? 0;
 };
 
 const read = (row: Reading | undefined, bucket: string) =>
@@ -112,7 +128,12 @@ const cycleOf = (
   begun: boolean
 ) => {
   if (resetAt !== null) {
-    return { idle: false, opened: observedAt, resetAt };
+    return { opened: observedAt, resetAt };
+  }
+  // The return shows which cycle ran at the loss, if one did.
+  const end = read(after, bucket)?.resetAt ?? null;
+  if (end !== null && end - periodMs <= lostAt + RESET_LEAD_MS) {
+    return { opened: end - periodMs, resetAt: end };
   }
   let first = observedAt;
   for (let i = start - 1; i >= 0; i -= 1) {
@@ -122,15 +143,10 @@ const cycleOf = (
     }
     first = w?.observedAt ?? first;
   }
-  const ends = first + periodMs;
-  const shown = after && after.at < ends ? read(after, bucket) : undefined;
-  const idle = !shown && remaining === limit;
-  const end = shown ? shown.resetAt : ends;
-  return end === null ||
-    end > lostAt + periodMs + RESET_LEAD_MS ||
-    (idle && !begun)
-    ? { idle, opened: observedAt, resetAt: null }
-    : { idle, opened: end - periodMs, resetAt: end };
+  const none = after ? after.at < first + periodMs : false;
+  return none || (remaining === limit && !begun)
+    ? { opened: observedAt, resetAt: null }
+    : { opened: first, resetAt: first + periodMs };
 };
 
 // Whether unused time leads from a balance to what the return shows.
@@ -144,8 +160,11 @@ const leadsTo = (balance: Balance, next: WindowReading, at: number) => {
 };
 
 // The use before the loss: at the pool's heaviest rate, or what the hidden
-// minutes show if that is more. A refill starts it anew.
-const unseenUse = (last: Fixed, { final, lostAt }: Loss, draw: number) => {
+// minutes show if that is more. A refill starts it anew. Without a rate, none.
+const unseenUse = (last: Fixed, { final, lostAt }: Loss, draw?: number) => {
+  if (draw === undefined) {
+    return 0;
+  }
   const shown = read(final, last.bucket);
   const same = last.resetAt === null || last.resetAt === shown?.resetAt;
   const from = same ? last.remaining : last.limit;
@@ -160,7 +179,7 @@ export const balanceOf = (
   history: readonly Reading[],
   loss: Loss,
   last: WindowReading,
-  draw: number,
+  draw: number | undefined,
   begun: boolean
 ) => {
   const { after, lostAt } = loss;
@@ -169,12 +188,12 @@ export const balanceOf = (
     return;
   }
   const { limit, observedAt, periodMs, remaining } = last;
-  const { idle, opened, resetAt } = cycleOf(history, loss, last, begun);
+  const { opened, resetAt } = cycleOf(history, loss, last, begun);
   const balance = {
-    begins: Math.min(opened, lostAt - 1),
     ends: lostAt,
     limit,
     observedAt,
+    opened,
     periodMs: claude ? undefined : periodMs,
     remaining,
     resetAt,
@@ -193,5 +212,5 @@ export const balanceOf = (
   if (resetAt !== null) {
     balance.unseen = Math.min(most, unseenUse(last, loss, draw));
   }
-  return { balance, certain, idle, used: certain ? most : balance.unseen };
+  return { balance, certain, used: certain ? most : balance.unseen };
 };

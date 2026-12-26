@@ -152,6 +152,7 @@ export interface Doubt {
 const balancesOf = (
   history: readonly Reading[],
   spell: LostSpell,
+  spells: readonly LostSpell[],
   { begun = true, estimated = true }: Assumed
 ) => {
   const { account, after, before, donor, key, longest, provider } = spell;
@@ -163,21 +164,19 @@ const balancesOf = (
       r.account === account ? r.windows.map((w) => [w.bucket, w] as const) : []
     )
   );
-  const drawOf = estimated ? heaviestDraws(history, spell) : () => 0;
+  const drawOf = estimated ? heaviestDraws(history, spell, spells) : undefined;
   const doubts: Doubt[] = [];
-  let idle = false;
   const slots: Balance[][] = [];
   for (const { s } of slotsOf(donor, key)) {
     const slot: Balance[] = [];
     for (const { bucket, claudeWindow = "seven_day", periodMs } of s.windows) {
       const w = last.get(bucket);
-      const own = w && balanceOf(history, spell, w, drawOf(w), begun);
+      const own = w && balanceOf(history, spell, w, drawOf?.(w), begun);
       if (!own) {
         return;
       }
       slot.push(own.balance);
       const { certain, used } = own;
-      idle ||= own.idle;
       if (used > 0 && claudeWindow === "seven_day" && periodMs === week) {
         const to = certain && after ? after.at : spell.lostAt;
         doubts.push({ certain, from: before.at, provider, to, used });
@@ -185,7 +184,7 @@ const balancesOf = (
     }
     slots.push(slot);
   }
-  return { doubts, idle, slots };
+  return { doubts, slots };
 };
 
 const unreadable = (row: Reading | undefined): Pattern | undefined => {
@@ -207,10 +206,11 @@ type Kind = "lost" | "unread" | "waiting";
 const standIn = (
   history: readonly Reading[],
   spell: LostSpell,
+  spells: readonly LostSpell[],
   assumed: Assumed
 ) => {
   const { before, donor, from, key, start } = spell;
-  const known = balancesOf(history, spell, assumed);
+  const known = balancesOf(history, spell, spells, assumed);
   const slots = known?.slots ?? slotsOf(history[from], key).map(() => []);
   // As old as the last answer was, or a cycle would end with a smaller
   // estimate than for an idle account. A bridged answer is older still.
@@ -221,7 +221,6 @@ const standIn = (
     ...spell,
     doubts: known?.doubts ?? [],
     from: known ? start : from,
-    idle: known?.idle === true,
     /** Whether the plan counts it, or leaves it out until it signs in. */
     kind: before ? found : ("waiting" as const),
     pattern:
@@ -247,7 +246,9 @@ export const restoreLost = (
   history: readonly Reading[],
   assumed: Assumed = {}
 ) => {
-  const spells = spellsIn(history).map((s) => standIn(history, s, assumed));
+  const spells = spellsIn(history).map((spell, _i, all) =>
+    standIn(history, spell, all, assumed)
+  );
   /** The accounts of a provider that somebody has to sign in now. */
   const out = (provider: string, kind?: Kind) =>
     new Set(
@@ -275,9 +276,11 @@ export const restoreLost = (
   return {
     doubts: spells.flatMap((s) => s.doubts),
     history: restored,
-    /** Whether `begun` changes what the plan sees of a provider until then. */
-    idle: (provider: string, until: number) =>
-      spells.some((s) => s.idle && s.provider === provider && s.lostAt < until),
+    /** Whether the plan follows a lost account of a provider until then. */
+    follows: (provider: string, until: number) =>
+      spells.some(
+        (s) => s.kind === "lost" && s.provider === provider && s.lostAt < until
+      ),
     out,
   };
 };

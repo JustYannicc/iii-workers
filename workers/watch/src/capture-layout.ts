@@ -323,18 +323,19 @@ type Pattern = ReturnType<typeof compile>;
 export const replaceAccounts = (
   pattern: Pattern,
   others: ReadonlyMap<string, Pattern | undefined>
-): (Pattern & { readonly kept: readonly number[] }) | undefined => {
+): Pattern & { readonly kept: readonly number[] } => {
   const modelsIn = (source: Pattern, key: string) =>
     source.links
       .flatMap((link) => (accountKey(link) === key ? [link.model] : []))
       .toSorted()
       .join(" ");
-  for (const [key, source] of others) {
-    // A model joined or left the account meanwhile. Its limits do not fit.
-    if (source && modelsIn(source, key) !== modelsIn(pattern, key)) {
-      return;
-    }
-  }
+  // An account that gained or lost a model meanwhile stays as it is, since its
+  // earlier limits do not fit.
+  const replaced = new Set(
+    [...others].flatMap(([key, source]) =>
+      !source || modelsIn(source, key) === modelsIn(pattern, key) ? [key] : []
+    )
+  );
   // The values come in the order of `others`, wherever its accounts stand.
   let { length } = pattern;
   const left = new Map(
@@ -354,7 +355,7 @@ export const replaceAccounts = (
   const places = new Map<Entry | undefined, number>();
   for (const entry of pattern.entries) {
     const key = accountKey(entry.s);
-    const moved = others.has(key) ? left.get(key) : [[entry, entry] as const];
+    const moved = replaced.has(key) ? left.get(key) : [[entry, entry] as const];
     for (const [from, to] of moved ?? []) {
       places.set(from, entries.push(to) - 1);
     }
@@ -363,7 +364,7 @@ export const replaceAccounts = (
   const kept: number[] = [];
   const links = pattern.links.flatMap((link, i) => {
     const key = accountKey(link);
-    const source = others.has(key) ? others.get(key) : pattern;
+    const source = replaced.has(key) ? others.get(key) : pattern;
     const own =
       source === pattern
         ? link
