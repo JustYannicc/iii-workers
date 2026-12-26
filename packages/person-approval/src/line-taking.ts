@@ -263,3 +263,5 @@ export const taking = <I>(struct: Schema.Codec<I, unknown>) => {
         : untakenBy(codec.ast, call),
   };
 };
+
+export type Taking<I> = ReturnType<typeof taking<I>>;

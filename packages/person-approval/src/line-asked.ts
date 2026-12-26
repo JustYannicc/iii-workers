@@ -2,19 +2,24 @@
 // a field it does not know in silence, and something else happens than the caller, and the person,
 // were told: here such a call is refused, by the field's path.
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type * as SchemaAST from "effect/SchemaAST";
 import * as SchemaGetter from "effect/SchemaGetter";
+import type { WireSchema } from "iii-effect/contract";
 
 import { CAN_LEAVE_OUT, lineBy, madeAs } from "./line-made.ts";
+import type { AnyCall } from "./line-made.ts";
 import { DESCRIBES, REFUSES_UNTAKEN, written } from "./line-schema.ts";
 import type { Path } from "./line-schema.ts";
 import { taking } from "./line-taking.ts";
-import type { Json } from "./line-taking.ts";
+import type { Json, Taking } from "./line-taking.ts";
 import { hasTotals, readOf } from "./line-totals.ts";
 import type { ElseTotals } from "./line-totals.ts";
 import { SHOWN, started } from "./line-words.ts";
 import type { Literal, Said } from "./line-words.ts";
+import { hasStray, opensBy, strayIn } from "./stray-said.ts";
+import type { Stray } from "./stray-said.ts";
 
 /** The line of a call, from its input. */
 export type LineOf<I> = (input: I) => Said;
@@ -38,17 +43,66 @@ const untakenSaid = (paths: readonly Path[]) =>
   `it takes no field ${paths.slice(0, MOST_NAMED).map(withoutWords).join(", ")}`;
 
 /**
+ * What a describe function reads a call with: as `input` does, but for the fields it does not take. Those
+ * refuse the call whatever the person says, which is remembered of the call as it was read.
+ */
+const describing = <I>(
+  input: WireSchema<I>,
+  { codec, sent, untaken }: Taking<unknown>,
+  { isInLine }: Pick<Stray, "isInLine">
+) => {
+  const type = Schema.toType(input);
+  const describes = SchemaGetter.transformEffect((call: Json) =>
+    Schema.decodeUnknownEffect(codec)(call).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(type)),
+      Effect.tap((read) =>
+        Effect.sync(() => {
+          const paths = untaken(call);
+          const [path] = paths;
+          if (path !== undefined && Predicate.isObject(read)) {
+            hasStray(read, {
+              isInLine,
+              read: `it takes no field ${started(written(path), 60)}`,
+              told: untakenSaid(paths),
+            });
+          }
+        })
+      ),
+      Effect.mapError(({ issue }) => issue)
+    )
+  );
+  DESCRIBES.add(describes);
+  return sent(() => true).pipe(
+    Schema.decodeTo(Schema.declare(Schema.is(type)), {
+      decode: describes,
+      encode: SchemaGetter.transformEffect((read: I) =>
+        Schema.encodeEffect(input)(read).pipe(
+          Effect.map(jsonSent),
+          Effect.mapError(({ issue }) => issue)
+        )
+      ),
+    })
+  );
+};
+
+/** What reads a call and refuses one with a field too many. */
+const closed = <I>({ codec, sent, untaken }: Taking<I>) =>
+  sent((call) => {
+    const paths = untaken(call);
+    return paths.length === 0 || untakenSaid(paths);
+  }).pipe(Schema.decodeTo(codec, REFUSES_UNTAKEN));
+
+/**
  * The input of a function that refuses a field it does not take, at any depth, by its path
  * (`guests[1].role`). A struct alone drops it in silence, and the call would do something else than
  * its caller was told; a struct without fields takes none. A part whose fields are the service's own
  * is open: `Schema.Json`, or a record. Throws where a schema leaves open which fields a call may have.
  */
 export const takesOnly = <I>(struct: Schema.Codec<I, unknown>) => {
-  const { codec, sent, untaken } = taking(struct);
-  return sent((call) => {
-    const paths = untaken(call);
-    return paths.length === 0 || untakenSaid(paths);
-  }).pipe(Schema.decodeTo(codec, REFUSES_UNTAKEN));
+  const takes = taking(struct);
+  const input = closed(takes);
+  opensBy(input, (one) => describing(one, takes, { isInLine: false }));
+  return input;
 };
 
 /** Where the input of `asked` holds the line that its calls are held to. */
@@ -66,21 +120,20 @@ export const lineHeldTo = (ast: SchemaAST.AST) =>
     .map(({ annotations }) => annotations?.[LINE])
     .findLast(isLine);
 
-/**
- * Why a call to describe will be refused for its fields, beside its input as it was read: for the person,
- * with the name as it was sent, and for who made the call, as the function's own failure has it.
- */
-const refusedFor = new WeakMap<
-  object,
-  { readonly read: string; readonly told: string }
->();
-
 /** A reason in the worker's own words, which says something. */
 type Reason<W extends string> = W extends "" ? never : Literal<W>;
 
 /** The worker's own words, cut to what the gate shows. */
 const clipped = (words: string) =>
   words.length <= SHOWN ? words : `${words.slice(0, SHOWN - 1)}…`;
+
+/** What the person reads of a call with a field too many, where the line of its function does not say it. */
+export const strayLine = (input: AnyCall) => {
+  const stray = strayIn(input);
+  return stray === undefined || stray.isInLine
+    ? undefined
+    : clipped(`${REFUSED}${stray.read}`);
+};
 
 /** What refuses a call that no approval helps, in the worker's own words. */
 type Wrong<I, W extends string> = (input: I) => (W & Reason<W>) | undefined;
@@ -94,7 +147,6 @@ const askedFor = <I extends object, const W extends string>(
   wrong: Wrong<I, W> | undefined,
   { canLeave, tooMuch = TOO_MUCH }: { canLeave: boolean; tooMuch?: string }
 ) => {
-  const { codec, sent, untaken } = taking(struct);
   const textOf = (input: I) => {
     const says = lineOf(input);
     if (hasTotals(says) && !canLeave) {
@@ -104,63 +156,35 @@ const askedFor = <I extends object, const W extends string>(
     }
     return readOf(says);
   };
-  /** What refuses a call whatever the person says; its fields are read before. */
+  /** What refuses a call whatever the person says, once it has no field too many. */
   const whyNot = (input: I): string | undefined =>
     wrong?.(input) ??
     (textOf(input) === undefined
       ? `the person could not read all of what it does in the ${SHOWN} characters they are shown: ${tooMuch === TOO_MUCH ? "do less in one call, or let them do it themselves" : tooMuch}`
       : undefined);
+  const takes = taking(struct);
   const isCall = Schema.is(Schema.toType(struct));
   const by = {};
   const read = lineBy(by, (input: I): string => {
-    const why = refusedFor.get(input)?.read ?? wrong?.(input);
+    const why = strayIn(input)?.read ?? wrong?.(input);
     return why === undefined
       ? (textOf(input) ?? clipped(`${REFUSED}${tooMuch}`))
       : clipped(`${REFUSED}${why}`);
   });
-  const describes = SchemaGetter.transformEffect((call: Json) =>
-    Schema.decodeUnknownEffect(codec)(call).pipe(
-      Effect.tap((input) =>
-        Effect.sync(() => {
-          const paths = untaken(call);
-          const [path] = paths;
-          if (path !== undefined) {
-            refusedFor.set(input, {
-              read: `it takes no field ${started(written(path), 60)}`,
-              told: untakenSaid(paths),
-            });
-          }
-        })
-      ),
-      Effect.mapError(({ issue }) => issue)
-    )
-  );
-  DESCRIBES.add(describes);
   return {
-    described: sent(() => true).pipe(
-      Schema.decodeTo(Schema.declare(Schema.is(Schema.toType(struct))), {
-        decode: describes,
-        encode: SchemaGetter.transformEffect((input: I) =>
-          Schema.encodeEffect(codec)(input).pipe(
-            Effect.map(jsonSent),
-            Effect.mapError(({ issue }) => issue)
-          )
-        ),
-      }),
+    described: describing(struct, takes, { isInLine: true }).pipe(
       Schema.check(
         Schema.makeFilter(() => true, {
           ...madeAs({
             as: "described",
             by,
-            whyNot: (input) =>
-              refusedFor.get(input)?.told ??
-              (isCall(input) ? whyNot(input) : undefined),
+            whyNot: (input) => (isCall(input) ? whyNot(input) : undefined),
           }),
           [CAN_LEAVE_OUT]: canLeave,
         })
       )
     ),
-    input: takesOnly(struct).check(
+    input: closed(takes).check(
       Schema.makeFilter((input: I) => whyNot(input) ?? true, {
         ...madeAs({ as: "input", by }),
         [CAN_LEAVE_OUT]: canLeave,
