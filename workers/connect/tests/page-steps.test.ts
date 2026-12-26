@@ -69,7 +69,20 @@ const steps = (...answers: (StepShown | Error)[]) => {
       return { removed: false, why: "Chat did not answer." };
     }
     if (functionId === "connect::steps::list") {
-      return { services: [] };
+      return {
+        services: [
+          {
+            accounts: [
+              { account: "main", name: "+1 202 555 0100", status: "connected" },
+            ],
+            accounts_kept: "one",
+            id: SERVICE,
+            name: "Chat",
+            reach: "running",
+            worker: "chat-bridge",
+          },
+        ],
+      };
     }
     if (functionId === "connect::steps::rename") {
       const { account } = Schema.decodeUnknownSync(stepsRename.input)(payload);
@@ -244,6 +257,8 @@ test("Remove that its worker could not do keeps the account and says why; Try ag
   const console = steps();
   const registry = console.registry();
   registry.mount(forgetProblems);
+  registry.mount(stepRows);
+  await Effect.runPromise(AtomRegistry.getResult(registry, stepRows));
   const remove = async () => {
     registry.set(forgetStepAccount, { account: "main", service: SERVICE });
     await Effect.runPromise(
