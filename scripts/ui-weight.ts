@@ -2,7 +2,7 @@
 // loads every worker's page when it opens, whichever page a person is going to, so each kB counts for
 // every visit. One that does not know the asset kind `form` loads each worker's settings form then too.
 // scripts/ui-weight.json holds a limit for each page and one for the shared settings form. A page
-// that is not listed gets NEW_PAGE. One that loads files of its own once it is open (consolePage's
+// that is not listed gets NEW_PAGE, or NEW_SPLIT_PAGE once it is split. One that loads files of its own once it is open (consolePage's
 // modules) has a second limit, under `opened`, for all of it together. `pnpm check:worker` builds
 // each page and holds it to its limits, and holds the limits to going down only: none rises above
 // what the merge base had or leaves the list while its page is there, and one that is far above its
@@ -34,6 +34,9 @@ export const WEIGHT_FILE = "scripts/ui-weight.json";
 
 /** The limit of a page that has none of its own: what the templates need, and a little room. */
 export const NEW_PAGE = 450;
+
+/** The same for every visit, once the page itself is a file of its own (consolePage's modules). */
+const NEW_SPLIT_PAGE = 100;
 
 /** Below this share of its limit a page has got lighter, and the limit follows it down. */
 const TIGHT = 0.8;
@@ -348,7 +351,7 @@ export const pageWeightProblems = async (
     ...weightProblems(
       "its page",
       weigh((file) => later.has(file) && !atOnce.has(file)),
-      weights.pages[worker] ?? NEW_PAGE,
+      weights.pages[worker] ?? (later.size === 0 ? NEW_PAGE : NEW_SPLIT_PAGE),
       weights.pages[worker] !== undefined
     ),
     ...(later.size === 0
