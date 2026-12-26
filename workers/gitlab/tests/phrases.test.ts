@@ -52,6 +52,14 @@ const FACTS = {
     /cloud/iu,
     /logins/iu,
   ],
+  BREAKS_LINKS: [
+    /breaks/iu,
+    /others/iu,
+    /CI/u,
+    /images/iu,
+    /maybe/iu,
+    /website/iu,
+  ],
   LED_ON: [
     /links/iu,
     /clones/iu,

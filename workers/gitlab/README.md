@@ -391,12 +391,12 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `NOW READ-ONLY`, `NO SCHEDULES`, `NEW PATH BREAKS OTHERS' CI+IMAGES` | What marking it does at once: CI files other projects include from it, and images they pull from it, are not found at the old address |
 | `OLD ADDRESS`, `OR LONGER IF TAKEN` | A project brought back has its old address, or that with five more characters where another project has it |
 | `ALL CAN CHANGE IT`, `SCHEDULES+MIRRORS RUN`, `WEBSITE+DOMAINS STAY GONE` | What bringing a project back does |
-| `BREAKS OTHERS' CI+IMAGES`, `MAYBE WEBSITE LINKS+CLOUD LOGINS` | What a new address breaks at once, since it goes by the project's path |
+| `BREAKS OTHERS' CI+IMAGES`, `MAYBE WEBSITE LINKS+CLOUD LOGINS`, `MAYBE WEBSITE LINKS` | What a new address breaks at once, since it goes by the project's path |
 | `OLD LINKS+CLONES WORK TILL IT IS TAKEN` | GitLab leads links, clones and pushes on from the old address until another project takes that |
-| `ENDS OLD LINKS TO team/motor FOR GOOD` | That project was moved from the new address, and GitLab led the links to it on until now |
+| `ENDS OLD LINKS TO team/motor FOR GOOD`, `CLOUD LOGINS FROM HERE STOP OR COUNT AS ITS` | That project was moved from the new address, and GitLab led the links to it on until now. GitLab gives jobs no ID token by a path another project had, or, before 19.1, one that a cloud may take for that project's |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
 | `MAKES TOPIC "x" FOR ANYBODY TO READ`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. Its name can be read without signing in too, and only an administrator deletes one |
-| `OLD ADDRESS OF team/engine ENDS FOR GOOD` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
+| `OLD ADDRESS OF team/engine ENDS FOR GOOD`, `CLOUD LOGINS FROM HERE FAIL OR COUNT AS ITS` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
@@ -455,13 +455,15 @@ A commit can hold more files than a line has room for. The person then reads how
 
 `gitlab::project::change-address` changes the last part of a project's address: `team/engine` becomes `team/engine-2027`. It stays in its group or namespace; a person moves it to another one in GitLab. It always asks.
 
-- **Links, clones and pushes are led on** from the old address until another project takes it. The answer's `address_before` has it, and giving it back works until then.
-- **What goes by the path breaks at once:** CI files other projects include from it, whose pipelines then fail; images pulled from it; API calls and `CODEOWNERS` files that name it; and its website, where it has no address of its own.
+- **Links, clones and pushes are led on** from the old address until another project, group or user takes it. The answer's `address_before` has it, and giving it back works until then; that mails everybody again, and breaks what goes by the new path by then.
+- **What goes by the path breaks at once:** CI files other projects include from it, whose pipelines then fail; images pulled from it; API calls and `CODEOWNERS` files that name it; the agents for Kubernetes of other projects that let it in by its path (`ci_access`); and its website, where it has no address of its own.
 - **A cloud or a vault that trusts the project's jobs by its path** no longer does: the `sub` of [GitLab's ID tokens](https://docs.gitlab.com/ci/secrets/id_token_authentication/) has the path in it, unless the project is set up otherwise. The worker cannot see such a trust, so the line says "maybe".
-- **An address another project was moved from** leads there until this one takes it, and then never again. `leads_to_now` names that project, and the person reads that it ends. Where a project is at the address, it refuses with status 409.
+- **An address another project was moved from** leads there until this one takes it, and then never again. `leads_to_now` names that project, and the person reads that it ends. Where a project or a group is at the address, it refuses with status 409.
+- **Cloud logins at an address another project had.** [From 19.1 on](https://docs.gitlab.com/ci/secrets/id_token_authentication/#jwt-restriction-for-reclaimed-project-paths) GitLab gives a project no ID token that names it by a path another one had before, so every login of its jobs to a cloud or a vault stops, whatever is trusted there. A person sets `ci_id_token_sub_claim_components` of the project to begin with `project_id`. Before 19.1 its jobs are let in wherever the other project's old path is still trusted. An address of a project that was deleted does the same, and nobody can see that beforehand. All of this holds for a new project at such an address too.
+- **When GitLab does not say that it finished,** the project is looked at by its number. When it has the new address, the answer says so, with `look_at`; a second try then sends nothing.
 - **GitLab mails the project's owners and maintainers** that it moved.
 - **Container images** go along where GitLab can rename them. Where it cannot, it refuses the change, and nothing happens.
-- **Too long for the line** is a project with a path from about 60 characters on, or from about 40 where the new address ends old links to another one. A person changes it in GitLab, under Settings, General, Advanced.
+- **Too long for the line** is a project with a path from about 60 characters on, or from about 30 where the new address ends old links to another one. A person changes it in GitLab, under Settings, General, Advanced.
 
 ### Deleting a project
 
