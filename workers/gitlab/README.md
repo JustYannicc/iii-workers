@@ -421,7 +421,7 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `ENDS OLD LINKS TO team/motor FOR GOOD`, `CLOUD LOGINS FROM HERE STOP OR COUNT AS ITS` | That project was moved from the new address, and GitLab led the links to it on until now. GitLab gives jobs no ID token by a path another project had, or, before 19.1, one that a cloud may take for that project's |
 | `LOOSENS MERGING`, `MRS BEHIND MERGE TOO` | A merge no longer needs a passed pipeline, or resolved threads, or a skipped pipeline counts as passed, or a merge request behind its target merges without a rebase |
 | `A SET MERGE MAY FOLLOW` | A merge request set to merge by itself may go through with the next thing that happens to it |
-| `MERGES START NO CI`, `MERGES START CI AGAIN` | A template has `[skip ci]` in it, or no longer: GitLab starts no pipeline for a commit that says so |
+| `MERGES MAY START NO CI`, `MERGES MAY START CI AGAIN` | A template has `[skip ci]` in it, or no longer: GitLab starts no pipeline when the last commit of a merge says so, unless a policy overrules it |
 | `EACH MERGE NAMES @ada` | A template names somebody |
 | `NO PIPELINE, NO MERGE` | With a passed pipeline needed, nothing can be merged where none runs |
 | `MRS BEHIND NEED A REBASE` | With this method a merge request behind its target has to be rebased before it merges, by hand, with `gitlab::mr::rebase`, or by GitLab as it merges where the project lets it |
@@ -507,7 +507,7 @@ iii call gitlab::project::change-merging account=work project=team/engine merge_
 
 - **Only what changes is given.** A true or false is the opposite of what it is now. A method, a squash option and a template need what they are now beside them (`merge_method_now`). All of it is read again after the approval, and nothing changes when any of it is otherwise. `gitlab::api::get` of the project answers them.
 - **With `only_allow_merge_if_pipeline_succeeds` nothing merges where no pipeline runs,** so a project without CI/CD can then merge nothing.
-- **A template is in every merge from then on.** The line says which issues it may close, whom it names, and when it has `[skip ci]` in it, with which merges start no pipeline.
+- **A template is in every merge from then on.** The line says which issues it may close, whom it names, and that merges may start no pipeline when it has `[skip ci]` in it, or may start them again when it no longer has. GitLab reads the last commit of a merge alone: the merge commit, or with fast-forward the squash commit. So a change of the method alone also changes which template counts, and the line cannot say what is in one the call leaves out.
 - **It LOOSENS** when a merge can go through that could not before: also with merge commits in place of the other two methods, which want a branch that is not behind its target. Nothing merges the same minute, but one set to merge by itself may go through with the next thing that happens to it.
 - **A group's rule stays in force.** GitLab takes and answers the project's own value here, and what a group above asks for comes on top when merging. So `changed` can be true and nothing merge without a pipeline.
 - **It is done when `changed` is true.** Otherwise `why_not` names what is not as asked. `before` has what it was. When GitLab does not say that it finished, the project is looked at again: `settings` is what it has, and `look_at` says so.

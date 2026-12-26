@@ -322,7 +322,7 @@ test.each(["[skip ci]", "[ci skip]", "[Skip-CI]", "[CI_SKIP]"])(
     const template = `%{title}\n\n%{description}\n\n${"x".repeat(300)} ${mark}`;
     assert.match(
       line({ merge_commit_template: template, merge_commit_template_now: "" }),
-      /Merges then start no pipeline|MERGES START NO CI/u
+      /Merges may then start no pipeline|MERGES MAY START NO CI/u
     );
     assert.match(
       line({
@@ -341,4 +341,88 @@ test("a template without it says nothing of pipelines", () => {
     }),
     /pipeline/u
   );
+});
+
+const NO_CI = /start no (?:pipeline|CI)/iu;
+const CI_AGAIN = /start (?:pipelines|CI) again/iu;
+const toSquash = {
+  merge_commit_template: "a",
+  merge_commit_template_now: "[skip ci]",
+  squash_commit_template: "[skip ci]",
+  squash_commit_template_now: "a",
+};
+const toMerge = {
+  merge_commit_template: "[skip ci]",
+  merge_commit_template_now: "a",
+  squash_commit_template: "a",
+  squash_commit_template_now: "[skip ci]",
+};
+const from = (merge_method_now: "ff" | "merge" | "rebase_merge") => ({
+  merge_method_now,
+});
+/** What a call says of merges after it: that they start no pipeline, and that they start them again. */
+const MOVED: readonly (readonly [string, Input, boolean, boolean])[] = [
+  ["to the squash template", toSquash, true, true],
+  ["to the merge template", toMerge, true, true],
+  [
+    "to the squash template, with merge commits from now on",
+    { ...toSquash, ...from("merge"), merge_method: "rebase_merge" },
+    false,
+    true,
+  ],
+  [
+    "to the squash template, with fast-forward from now on",
+    { ...toSquash, ...from("merge"), merge_method: "ff" },
+    true,
+    false,
+  ],
+  [
+    "to the merge template, with merge commits from now on",
+    { ...toMerge, ...from("ff"), merge_method: "merge" },
+    true,
+    false,
+  ],
+  [
+    "to the merge template, with fast-forward from now on",
+    { ...toMerge, ...from("merge"), merge_method: "ff" },
+    false,
+    false,
+  ],
+];
+test.each(MOVED)(
+  "[skip ci] moved %s is said by the commit that counts",
+  (_, asked, isNone, isAgain) => {
+    const said = line(asked);
+    assert.doesNotMatch(said, /^This will be refused/u);
+    assert.equal(NO_CI.test(said), isNone, said);
+    assert.equal(CI_AGAIN.test(said), isAgain, said);
+    assert.equal(/MAY DEPLOY|May deploy/u.test(said), isAgain, said);
+  }
+);
+test.each(["squash_commit_template", "merge_commit_template"] as const)(
+  "%s alone counts only with the method that ends in its commit",
+  (template) => {
+    const isSquash = template === "squash_commit_template";
+    for (const merge_method of ["ff", "merge"] as const) {
+      const said = line({
+        ...from("rebase_merge"),
+        [`${template}_now`]: "",
+        [template]: "[skip ci]",
+        merge_method,
+      });
+      assert.equal(
+        NO_CI.test(said),
+        isSquash === (merge_method === "ff"),
+        said
+      );
+    }
+  }
+);
+test("a variable inside the brackets hides nothing, since it can be empty", () => {
+  for (const mark of ["[skip%{issues} ci]", "[%{issues}ci_skip]"]) {
+    assert.match(
+      line({ merge_commit_template: mark, merge_commit_template_now: "" }),
+      NO_CI
+    );
+  }
 });

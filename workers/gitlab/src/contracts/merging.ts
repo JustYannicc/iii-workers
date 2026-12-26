@@ -67,16 +67,17 @@ const templateNow = (which: string) =>
 /** What the words of a template are; GitLab has its own where there is none. */
 const wordsOf = (template: string, most: number) =>
   template === "" ? "GitLab's own words" : quoted(template, most);
-/** What a pair says, where the call has both; one alone is refused. */
+/** What a pair says, `what` before it, where the call has both; one alone is refused. */
 const instead = <T>(
   to: T | undefined,
   was: T | undefined,
   says: (one: T) => string,
-  say: Say
+  say: Say,
+  what = ""
 ) =>
   to === undefined || was === undefined
     ? undefined
-    : `${says(to)}${say({ brief: ` (WAS ${says(was)})`, full: ` instead of ${says(was)}` })}`;
+    : `${what}${says(to)}${say({ brief: ` (WAS ${says(was)})`, full: ` instead of ${says(was)}` })}`;
 /** What a yes or no says; the other is what it is now. */
 const either = (is: boolean | undefined, yes: string, no: string) => {
   if (is === undefined) {
@@ -125,6 +126,45 @@ const loosens = {
     threads === false ||
     pipeline === false ||
     (pipeline === undefined && skipped === true),
+};
+
+type Which = "merge_commit_template" | "squash_commit_template";
+/**
+ * Whether merges with this method end in the commit this template writes: GitLab looks for `[skip ci]` in
+ * the last commit of a merge alone. That is the merge commit, or with fast-forward the squash commit.
+ * Where the call leaves the method out it may be either.
+ */
+const isLast = (template: Which, method: string | undefined) =>
+  method === undefined ||
+  (template === "squash_commit_template") === (method === "ff");
+/** What the templates of a call make of pipelines after a merge, each by itself. */
+const pipelinesOf = (
+  call: Readonly<
+    Partial<
+      Record<
+        Which | `${Which}_now` | "merge_method" | "merge_method_now",
+        string
+      >
+    >
+  >
+) => {
+  const each = (
+    ["merge_commit_template", "squash_commit_template"] as const
+  ).map((template) => ({
+    skips: isLast(template, call.merge_method) && skipsCi(call[template]),
+    skipped:
+      isLast(template, call.merge_method_now) &&
+      skipsCi(call[`${template}_now`]),
+  }));
+  return {
+    skips: each.some(({ skips }) => skips),
+    // With the method said, one template counts before and one after, and they need not be the same.
+    startsAgain:
+      call.merge_method === undefined
+        ? each.some(({ skipped, skips }) => skipped && !skips)
+        : each.some(({ skipped }) => skipped) &&
+          !each.some(({ skips }) => skips),
+  };
 };
 
 const PAIRS = [
@@ -189,13 +229,7 @@ export const { contract: changeMerging, describe: describeChangeMerging } =
           call.merge_commit_template,
           call.squash_commit_template,
         ];
-        const skips = templates.some(skipsCi);
-        const startsAgain =
-          !skips &&
-          [
-            call.merge_commit_template_now,
-            call.squash_commit_template_now,
-          ].some(skipsCi);
+        const { skips, startsAgain } = pipelinesOf(call);
         const isLooser = loosens.checks(call) || loosens.behind(call);
         const says = after(
           instead(
@@ -207,8 +241,9 @@ export const { contract: changeMerging, describe: describeChangeMerging } =
           instead(
             call.squash_option,
             call.squash_option_now,
-            (one) => `squash ${SQUASHES[one]}`,
-            say
+            (one) => SQUASHES[one],
+            say,
+            "squash "
           ),
           either(
             needsPipeline,
@@ -248,14 +283,16 @@ export const { contract: changeMerging, describe: describeChangeMerging } =
           instead(
             call.merge_commit_template,
             call.merge_commit_template_now,
-            (one) => `merge commits say ${wordsOf(one, most)}`,
-            say
+            (one) => wordsOf(one, most),
+            say,
+            "merge commits say "
           ),
           instead(
             call.squash_commit_template,
             call.squash_commit_template_now,
-            (one) => `squash commits say ${wordsOf(one, most)}`,
-            say
+            (one) => wordsOf(one, most),
+            say,
+            "squash commits say "
           )
         );
         return `Change how ${say(GITLAB)}${call.project} merges${says.replace(/^,/u, ":")}${ending(

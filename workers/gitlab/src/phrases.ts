@@ -436,12 +436,12 @@ export const SET_MERGES: Phrase = {
   spare: "One set to merge by itself may then go through",
 };
 export const SKIPS_CI: Phrase = {
-  brief: "MERGES START NO CI",
-  full: "Merges then start no pipeline",
+  brief: "MERGES MAY START NO CI",
+  full: "Merges may then start no pipeline",
 };
 export const CI_AGAIN: Phrase = {
-  brief: "MERGES START CI AGAIN",
-  full: "Merges then start pipelines again",
+  brief: "MERGES MAY START CI AGAIN",
+  full: "Merges may then start pipelines again",
 };
 /** https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge */
 export const NO_PIPELINE_NO_MERGE: Phrase = {
