@@ -9,8 +9,8 @@ import { runningLowVerdict } from "../verdict.ts";
 import { dateText } from "../when.ts";
 import { notEnoughUseText, refusalText, waitingFor } from "./enough-history.ts";
 import type { DisplayFormat } from "./moments.ts";
-import { outlookVerdict } from "./outlook-words.ts";
-import type { Outlook } from "./outlook-words.ts";
+import { outlookVerdict, whyNoOutlook } from "./outlook-words.ts";
+import type { Ahead } from "./outlook-words.ts";
 import type { Result, PoolUsageSummaryResult } from "./pool-types.ts";
 import { plural } from "./summary-format.ts";
 import { forecastFor } from "./summary-insights.ts";
@@ -104,8 +104,8 @@ export const labVerdict = function labVerdict(input: {
   capacity: Result<PoolCapacityHistory | null> | undefined;
   summary: PoolUsageSummaryResult | undefined;
   display: DisplayFormat;
-  /** The gateway's own outlook, read in this visit. */
-  outlook?: Outlook | undefined;
+  /** The gateway's own outlook, read in this visit, or why it has none. */
+  ahead?: Ahead | undefined;
   /** The usage read failed, so no capacity read will follow it. */
   failed: boolean;
   /** The page's clock: a run-out already past is the last reading's expectation, not a fact. */
@@ -118,7 +118,7 @@ export const labVerdict = function labVerdict(input: {
   /** Serving accounts with no weekly reading, failed reads among them, when `weekly` is null. */
   unread?: number;
 }): LabVerdict | null {
-  const { lab, weekly, capacity, summary } = input;
+  const { ahead = {}, lab, weekly, capacity, summary } = input;
   const whenText = (at: string | number) =>
     dateText(at, input.display.timeZone);
   const unreadable = input.unreadable ?? 0;
@@ -172,9 +172,9 @@ export const labVerdict = function labVerdict(input: {
     };
   }
   const said =
-    input.outlook === undefined || unreadable > 0
+    ahead.outlook === undefined || unreadable > 0
       ? undefined
-      : outlookVerdict(input.outlook, input.now, whenText);
+      : outlookVerdict(ahead.outlook, input.now, whenText);
   const outlook: LabVerdict | undefined = said && {
     ...said,
     reason: said.text,
@@ -246,7 +246,14 @@ export const labVerdict = function labVerdict(input: {
         weekly === null || unreadable > 0
           ? null
           : `${leftText(weekly.share * 100)} of the weekly limit left.`,
-      text: withHistory(weekly === null ? "No weekly reading yet." : ""),
+      text: withHistory(
+        [
+          weekly === null ? "No weekly reading yet." : "",
+          whyNoOutlook(ahead, input.now),
+        ]
+          .filter(Boolean)
+          .join(" ")
+      ),
     };
   }
   if (capacity.value === null) {

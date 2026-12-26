@@ -4,7 +4,7 @@ import type {
   UsageSeries,
 } from "../../../src/history-contract.ts";
 import type { Account, AccountList } from "../types.ts";
-import type { Outlook } from "./outlook-words.ts";
+import type { Outlooks } from "./outlook-words.ts";
 import type { Breakdown, Metric } from "./summary-model.ts";
 import type { RangeChoice } from "./summary-range.ts";
 
@@ -31,7 +31,7 @@ export interface PoolView {
   readonly accountRead?: "current" | "refreshing" | "failed";
   readonly accounts: readonly Account[];
   /** By lab: when its accounts run out, as read in this visit. */
-  readonly outlooks?: ReadonlyMap<string, Outlook>;
+  readonly outlooks?: Outlooks | undefined;
   readonly providers: readonly Provider[];
   readonly speeds?: AccountList["speeds"];
   readonly learningSpeed?: AccountList["learningSpeed"];

@@ -5,14 +5,14 @@ import { test } from "vitest";
 
 import { fixtureAccounts, fixtureNow } from "../ui/fixtures/usage-rows.ts";
 import { enoughRows } from "../ui/src/pool/enough-accounts.ts";
-import type { Outlook } from "../ui/src/pool/outlook-words.ts";
+import type { Ahead, Outlook } from "../ui/src/pool/outlook-words.ts";
 
 const HOUR = 3_600_000;
 const at = (hours: number) => new Date(fixtureNow + hours * HOUR).toISOString();
 
 /** The verdict of three accounts with this much left of their weeks, healthy unless `held`. */
-const verdict = (
-  outlook: Outlook | undefined,
+const rowOf = (
+  ahead: Ahead,
   leftPercent = 60,
   held?: Partial<(typeof fixtureAccounts)[number]>
 ) => {
@@ -36,7 +36,7 @@ const verdict = (
     {
       accounts,
       providers: [{ id: "claude", name: "Claude" }],
-      ...(outlook && { outlooks: new Map([["claude", outlook]]) }),
+      outlooks: new Map([["claude", ahead]]),
     },
     { ok: true, value: null },
     undefined,
@@ -48,6 +48,11 @@ const verdict = (
   assert.ok(row?.verdict);
   return row.verdict;
 };
+
+const verdict = (
+  outlook: Outlook | undefined,
+  ...rest: [number?, Parameters<typeof rowOf>[2]?]
+) => rowOf(outlook === undefined ? {} : { outlook }, ...rest);
 
 const base = { paces: [3, 24, 168], unread: 0, validUntil: at(0.3) };
 
@@ -102,7 +107,7 @@ test("a time that is over is no forecast, and without one the row is as before",
   } as const;
   assert.deepEqual(verdict(over), verdict(undefined));
   const old = { ...base, status: "lasts", validUntil: at(-0.1) } as const;
-  assert.deepEqual(verdict(old), verdict(undefined));
+  assert.deepEqual(verdict(old), rowOf({ noOutlook: "not-read-lately" }));
   assert.equal(verdict(undefined).chip, "No forecast");
 });
 
@@ -145,4 +150,22 @@ test("a single pace says which hours it is from, and that there is no other", ()
     /^At the pace of the last 3 hours it runs out around .*Too little was read for more\.$/u
   );
   assert.doesNotMatch(said.text, /calmer|busiest/u);
+});
+
+test.each([
+  [
+    "too-little-read",
+    "There are too few readings yet. A new gateway needs about 12 hours of them.",
+  ],
+  ["accounts-unread", "Not every account has been read yet."],
+  ["not-read-lately", "The accounts were not read lately."],
+  ["account-changed", "An account changed since the last reading."],
+] as const)("without a forecast the row says why: %s", (reason, sentence) => {
+  const said = rowOf({ noOutlook: reason });
+  assert.equal(said.chip, "No forecast");
+  assert.equal(said.title, "60% of the weekly limit left.");
+  assert.equal(said.text, sentence);
+  // What needs a person now is said all the same.
+  assert.equal(rowOf({ noOutlook: reason }, 5).chip, "Running low");
+  assert.equal(rowOf({ noOutlook: reason }, 0).chip, "Tight");
 });
