@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: ce40411dbfb0ffb36d7f32d16d6eef3ea63350ce
+      COMMIT: 32a2ae61cd8f065fc5831622a6335795c9a4e758
     steps:
       - name: Get the commit
         run: |
