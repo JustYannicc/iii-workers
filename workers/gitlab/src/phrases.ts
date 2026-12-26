@@ -389,6 +389,27 @@ export const TELLS_MAINTAINERS: Phrase = {
   full: "GitLab mails its owners and maintainers",
   spare: "Tells its owners, maintainers",
 };
+/**
+ * What a new address breaks at once: GitLab leads nothing on that names the project by its path. A website
+ * may have an address of its own, and a cloud's trust in the project's jobs may go by its number.
+ * https://docs.gitlab.com/user/project/repository/#repository-path-changes and
+ * https://docs.gitlab.com/ci/secrets/id_token_authentication/#token-payload
+ */
+export const BREAKS_BY_PATH: Phrase = {
+  brief: "BREAKS OTHERS' CI+IMAGES, MAYBE WEBSITE LINKS+CLOUD LOGINS",
+  full: "At once it breaks CI files that others include from it, images they pull from it, and maybe links to its website and its jobs' logins to a cloud",
+  small: "Now breaks others' CI and images, maybe website links, cloud logins",
+  spare:
+    "Breaks others' CI includes and images at once, maybe links to its website and its jobs' cloud logins",
+};
+/** What the old address still does. */
+export const LED_ON: Phrase = {
+  brief: "OLD LINKS+CLONES WORK TILL IT IS TAKEN",
+  full: "Links, clones and pushes are led on from the old address until another project takes it",
+  small: "Old links and clones work till another project takes it",
+  spare:
+    "Old links, clones and pushes work until another project takes the old one",
+};
 /** A new name leaves the address. */
 export const SAME_ADDRESS: Phrase = {
   brief: "SAME ADDRESS",

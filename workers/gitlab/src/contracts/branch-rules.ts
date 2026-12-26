@@ -287,7 +287,7 @@ export const {
   own: protectBranch,
 } = split({
   description:
-    "Protects a branch of a GitLab project, or every branch of a pattern: says who may push to it and who may merge into it. It fails when the project has a rule of that name: change that. It is done only when the answer's protected is true. The rule stays for what comes later: a schedule, trigger, runner or protected variable that is set up afterwards finds the branch protected. With push nobody it stops the person's own pushes too, and those of deploy keys and jobs, on every branch it matches, and taking it off asks.",
+    "Protects a branch of a GitLab project, or every branch of a pattern: says who may push to it and who may merge into it. It fails when the project has a rule of that name: change that. It is done only when the answer's protected is true. The rule stays for what comes later: a schedule, trigger, runner or protected variable that is set up or turned on afterwards, CI/CD itself too, finds the branch protected. With push nobody it stops the person's own pushes too, and those of deploy keys and jobs, on every branch it matches, and taking it off asks.",
   fails: NotOffered,
   id: "gitlab::branch::protect",
   input: Schema.Struct({ ...which, ...rights }),

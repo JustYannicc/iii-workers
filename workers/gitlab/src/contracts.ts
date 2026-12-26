@@ -75,6 +75,7 @@ export {
   describeRestoreProject,
   restoreProject,
 } from "./contracts/deleting.ts";
+export { changeAddress, describeChangeAddress } from "./contracts/moving.ts";
 export {
   archiveProject,
   archiveProjectAny,

@@ -19,7 +19,7 @@ import { Project } from "./repos.ts";
 import { account, Failure, NamedProject, nameNow, optional } from "./shapes.ts";
 
 /** One part of a project's address. GitLab keeps some names for itself, and says so. */
-const Part = Schema.String.check(
+export const Part = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$/u),
   Schema.makeFilter(
     (value: string) =>
