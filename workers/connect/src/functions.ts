@@ -160,7 +160,8 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         input.needs_person !== true || record.status === "needs_sign_in"
     );
     log.set({ connect: { accounts: wanted.length, service: input.service } });
-    const rows = yield* withDelivery(wanted);
+    const rows =
+      input.delivery === false ? wanted : yield* withDelivery(wanted);
     if (!(yield* callerIs(appCaller(WORKER)))) {
       return { accounts: rows };
     }

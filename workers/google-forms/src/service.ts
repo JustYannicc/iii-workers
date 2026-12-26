@@ -12,6 +12,8 @@ export const service = defineService(
     about: "Make forms and read their answers",
     base_url: "https://forms.googleapis.com",
     id: "google-forms",
+    vendor_reads: ["google-forms::forms::get", "google-forms::responses::list"],
+    vendor_sites: ["docs.google.com/forms"],
     name: "Google Forms",
     // forms.body: read, create and change forms and set how they are published (forms.body.readonly
     // would only read). forms.responses.readonly: read the answers. Watches need the read scope of

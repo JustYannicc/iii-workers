@@ -1,5 +1,7 @@
 import type { FunctionRow as Registered } from "agent-guard/contracts";
 
+import type { Mapping } from "./settings.ts";
+
 type FunctionRow = typeof Registered.Type;
 
 export interface Service {
@@ -7,6 +9,8 @@ export interface Service {
   readonly owner?: string | undefined;
   readonly accounts: readonly string[];
   readonly vendor_host?: string | undefined;
+  readonly vendor_sites?: readonly string[] | undefined;
+  readonly vendor_reads?: readonly string[] | undefined;
 }
 export interface Site {
   readonly id: string;
@@ -45,18 +49,42 @@ export const buildCatalog = (
   services: readonly Service[],
   sites: readonly Site[],
   namespace: string,
-  mode: "list" | "default_deny"
+  mode: "list" | "default_deny",
+  extra: readonly Mapping[] = []
 ): Catalog => {
-  const groups = groupFunctions(rows, namespace, mode);
+  const configured = new Set(extra.map(({ worker }) => worker));
+  const groups = groupFunctions(rows, namespace, mode, configured);
   const index = new Map<string, Match>();
   const ambiguous = new Set<string>();
-  const add = (host: string, worker: string, connected: boolean) => {
+  const scoped = new Set<string>();
+  const add = (
+    site: string,
+    worker: string,
+    connected: boolean,
+    reads?: readonly string[]
+  ) => {
+    const [host, prefix, remainder] = site.split("/");
+    if (
+      host === undefined ||
+      remainder !== undefined ||
+      (prefix !== undefined && !/^[a-z][a-z0-9-]{0,63}$/u.test(prefix))
+    ) {
+      return;
+    }
     const functions = groups.get(worker);
-    const key = canonical(host);
+    const domain = canonical(host);
+    const key = prefix === undefined ? domain : `${domain}/${prefix}`;
+    // A scoped declaration rules out whole-host hints, even when that
+    // service has no usable functions or account on this turn.
+    if (prefix !== undefined) {
+      scoped.add(domain);
+      index.delete(domain);
+    }
     if (
       !functions ||
-      key.length > 253 ||
-      !dns.test(key) ||
+      scoped.has(key) ||
+      domain.length > 253 ||
+      !dns.test(domain) ||
       ambiguous.has(key)
     ) {
       return;
@@ -67,10 +95,23 @@ export const buildCatalog = (
       ambiguous.add(key);
       return;
     }
+    // Grants can be independent even when a worker and its host are shared.
+    const eligible =
+      reads === undefined
+        ? functions
+        : functions.filter((fn) => reads.includes(fn.function_id));
+    const enabled = new Set(
+      previous?.connected === true ? previous.functions : []
+    );
+    if (connected) {
+      for (const fn of eligible) {
+        enabled.add(fn);
+      }
+    }
     index.set(key, {
       worker,
-      connected: connected || previous?.connected === true,
-      functions,
+      connected: enabled.size > 0,
+      functions: enabled.size > 0 ? [...enabled] : eligible,
     });
   };
   for (const site of sites) {
@@ -82,12 +123,36 @@ export const buildCatalog = (
     }
   }
   for (const service of services) {
-    const host = service.vendor_host;
-    if (host !== undefined && service.owner !== undefined) {
-      add(host, service.owner, service.accounts.length > 0);
+    if (service.owner === undefined) {
+      continue;
+    }
+    const single =
+      service.vendor_host === undefined ? [] : [service.vendor_host];
+    for (const site of service.vendor_sites ?? single) {
+      add(
+        site,
+        service.owner,
+        service.accounts.length > 0,
+        service.vendor_reads
+      );
     }
   }
+  for (const { host, worker } of extra) {
+    add(host, worker, true);
+  }
   for (const [worker, group] of groups) {
+    // Explicit product sites supersede incidental URLs in descriptions.
+    if (
+      configured.has(worker) ||
+      services.some(
+        (service) =>
+          service.owner === worker &&
+          (service.vendor_sites !== undefined ||
+            service.vendor_host !== undefined)
+      )
+    ) {
+      continue;
+    }
     for (const fn of group) {
       for (const host of describedHosts(fn)) {
         if (!index.has(host)) {
@@ -112,12 +177,21 @@ const terms = /[a-z]{3,}/gu;
 const common = /::(?:list|search|get)$/u;
 const signIn = /(?:^|\/)(?:log[-_]?in|sign[-_]?in|sessions\/new)(?:\/|$)/iu;
 
+// Some vendors put app registration and keys on the product host itself.
+const setupPage =
+  /^(?:\/(?:setup|developers?|apps\/admin|account\/tokens|portal\/registration)|.*\/(?:api[-_]keys?|settings|credentials))(?:\/|$)/iu;
 export const destination = (url: string) => {
   const page = URL.parse(url);
-  if (!page || !["http:", "https:"].includes(page.protocol)) {
+  if (
+    !page ||
+    !["http:", "https:"].includes(page.protocol) ||
+    setupPage.test(page.pathname)
+  ) {
     return;
   }
-  return { host: canonical(page.hostname), pathname: page.pathname };
+  const host = canonical(page.hostname);
+  const [, segment] = page.pathname.split("/", 2);
+  return { host, pathname: page.pathname, scoped: `${host}/${segment}` };
 };
 export const lookup = (catalog: Catalog, url: string) => {
   const page = destination(url);
@@ -125,12 +199,12 @@ export const lookup = (catalog: Catalog, url: string) => {
     return;
   }
   const { host } = page;
-  const match = catalog.get(host);
+  const site = catalog.has(page.scoped) ? page.scoped : host;
+  const match = catalog.get(site);
   if (match?.connected !== true) {
     return;
   }
-  // Path words only rank existing function IDs. No text from the page or a
-  // description goes into a hint, a log, or the per-turn state.
+  // Only the registered site key survives. Other path words rank functions.
   const words = new Set(page.pathname.slice(0, 512).toLowerCase().match(terms));
   const score = (fn: FunctionRow) => {
     const tokens = new Set(
@@ -154,6 +228,7 @@ export const lookup = (catalog: Catalog, url: string) => {
   const { worker } = match;
   return {
     host,
+    site,
     worker,
     login: signIn.test(page.pathname),
     hint: `${worker} is already connected. Try ${picks.join(" or ")}. You can keep using this website. If needed, label the next call “Function missing” or “Worker failed”.`,
@@ -163,7 +238,8 @@ export const lookup = (catalog: Catalog, url: string) => {
 const groupFunctions = (
   rows: readonly FunctionRow[],
   namespace: string,
-  mode: "list" | "default_deny"
+  mode: "list" | "default_deny",
+  configured: ReadonlySet<string>
 ) => {
   const groups = new Map<string, FunctionRow[]>();
   for (const fn of rows) {
@@ -173,7 +249,15 @@ const groupFunctions = (
       !fn.function_id.startsWith(`${fn.worker}::`) ||
       !id.test(fn.function_id) ||
       fn.function_id.length > 100 ||
-      !fn.says_it_reads
+      // Some stock workers omit read marks. Only the guard can supply one.
+      !(
+        fn.says_it_reads ||
+        (configured.has(fn.worker) &&
+          fn.standing === "reads" &&
+          // The guard refuses such a call until the worker marks it itself.
+          fn.needs_read_only_mark !== true &&
+          (fn.decided_by === "person" || fn.decided_by === "definition"))
+      )
     ) {
       continue;
     }

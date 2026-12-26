@@ -91,7 +91,6 @@ import {
 } from "./service-owners.ts";
 import { whyNotSigned } from "./signed.ts";
 import { fetchRegisteredIcon } from "./site-icon-store.ts";
-import { vendorPage } from "./site-icons.ts";
 import { atSite, sampleRegion, whyNotSite } from "./sites.ts";
 import { registerSteps, whyStepsHold } from "./steps-register.ts";
 import {
@@ -104,6 +103,7 @@ import {
   signsInAlike,
 } from "./suite-replaced.ts";
 import { keyName, TokenStore } from "./token-store.ts";
+import { productHost, whyNotVendor } from "./vendor-sites.ts";
 import { isWebSession } from "./web-accounts.ts";
 import { withingsProfile } from "./withings-oauth.ts";
 
@@ -736,11 +736,6 @@ const whyNotSecretAnswers = ({ api }: Service): Said | undefined =>
     ? undefined
     : say("services.secret-answers");
 
-const whyNotVendor = (service: Service) =>
-  service.vendor_site !== undefined && !vendorPage(service)
-    ? say("services.unsafe-address")
-    : undefined;
-
 /** Why one of a description's parts cannot be taken: headers, signing, devices, inputs, keys, errors. */
 const whyNotParts = (service: Service): Said | undefined =>
   whyNotVendor(service) ??
@@ -1080,26 +1075,6 @@ const savedKeyOf = (
     return {};
   }
   return usable ? { saved_key: true } : { saved_key_unusable: true };
-};
-
-// An icon can come from a developer portal. Only an explicit vendor page
-// identifies the product. Never expand an address with an account's site.
-const productHost = (service: Service) => {
-  if (
-    service.vendor_site === undefined ||
-    service.site !== undefined ||
-    service.api.discovered !== undefined ||
-    service.auth.type === "amazon_device" ||
-    // Only web-sessions knows how many page origins its site serves.
-    service.auth.type === "web_session" ||
-    service.api.base_url.includes("{")
-  ) {
-    return {};
-  }
-  const page = vendorPage(service);
-  return page === undefined
-    ? {}
-    : { vendor_host: page.hostname.replace(/\.+$/u, "") };
 };
 
 /** The worker that registered a service, when connect knows it. */

@@ -40,5 +40,7 @@ export const service = defineService({
     },
   },
   id: "firecrawl",
+  vendor_reads: ["firecrawl::search", "firecrawl::map"],
+  vendor_sites: ["www.firecrawl.dev/playground"],
   name: "Firecrawl",
 });

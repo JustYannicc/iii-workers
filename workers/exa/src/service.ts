@@ -38,6 +38,8 @@ export const exa = defineService({
     },
   },
   id: "exa",
+  vendor_reads: ["exa::web::search", "exa::web::answer"],
+  vendor_sites: ["exa.ai/search"],
   // No identity. Exa's only "whose is this key" request, the team under its Websets API, refuses
   // an ordinary key with the same 401 INVALID_API_KEY as a made-up one. Two keys are told apart by
   // the names the person gives them; api.check above is what shows that one works.

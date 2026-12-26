@@ -802,6 +802,18 @@ const googleScopes = ({
   return more_scopes === undefined ? { scopes } : { more_scopes, scopes };
 };
 
+const productSites = ({
+  vendor_sites,
+  vendor_reads,
+}: Pick<Service, "vendor_sites" | "vendor_reads">) => {
+  if (vendor_sites === undefined) {
+    return {};
+  }
+  return vendor_reads === undefined
+    ? { vendor_sites }
+    : { vendor_sites, vendor_reads };
+};
+
 /**
  * Sign-in suites: services that share one sign-in. Each gives the service everything about signing
  * in; the service adds what is its own.
@@ -817,6 +829,8 @@ export const suites = {
     readonly id: string;
     readonly name: string;
     readonly base_url: string;
+    readonly vendor_sites?: readonly string[];
+    readonly vendor_reads?: readonly string[];
     readonly scopes: readonly string[];
     /** Asked for too, and done without where the person leaves them unticked on Google's page. */
     readonly more_scopes?: readonly string[];
@@ -869,6 +883,7 @@ export const suites = {
     },
     name: service.name,
     ...wordsOf(service),
+    ...productSites(service),
     ...(service.opt_in === true ? { opt_in: true } : {}),
     not_for: service.workspace_only === true ? PRIVATE_GMAIL : [],
     suite: GOOGLE_SUITES[service.apart ?? "google"],

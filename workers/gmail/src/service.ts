@@ -11,6 +11,12 @@ const google = suites.google({
   about: "Read, sort, draft and send mail",
   base_url: "https://gmail.googleapis.com",
   id: "gmail",
+  vendor_reads: [
+    "gmail::messages::search",
+    "gmail::threads::list",
+    "gmail::messages::get",
+  ],
+  vendor_sites: ["mail.google.com"],
   name: "Gmail",
   // Everything Gmail offers a person's own sign-in, so an account signs in once and not again for
   // each function added later. mail.google.com: reading, labels, trash, drafts, sending, deleting

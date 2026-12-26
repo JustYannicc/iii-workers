@@ -16,6 +16,7 @@ If you continue on the site, use the next `agent_call` description to say “Fun
 
 ## Functions
 
+- `browser-hints::on-config-change` — reloads settings on a configuration event. Only the configuration worker should call it.
 - `browser-hints::tools` — internal hook for the functions available in this step.
 - `browser-hints::reason` — internal pre-call hook. The harness calls it.
 - `browser-hints::visit` — internal post-call hook. The harness calls it.

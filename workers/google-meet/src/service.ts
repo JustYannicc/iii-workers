@@ -14,6 +14,12 @@ export const service = defineService(
     about: "Make meetings and read recordings and transcripts",
     base_url: "https://meet.googleapis.com",
     id: "google-meet",
+    vendor_reads: [
+      "google-meet::conferences::list",
+      "google-meet::spaces::get",
+      "google-meet::transcripts::list",
+    ],
+    vendor_sites: ["meet.google.com"],
     name: "Google Meet",
     scopes: [
       // Reads every conference the person took part in: records, participants, recordings,

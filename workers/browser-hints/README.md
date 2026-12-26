@@ -22,12 +22,17 @@ In a chat already allowed to use the browser, open a site with a registered work
 
 ## Configuration
 
-No settings. Every 30 seconds the worker checks installed public functions against `agent-guard::functions`. It considers read functions with the worker's own prefix in the default namespace. Only functions allowed in the current harness step for a connected worker are suggested. Missing account or tool information suppresses the hint. It matches exact page hosts from `web-sessions::sites::hosts`, declared product hosts (optional `vendor_host`) from `connect::services::list` and HTTPS links naming the worker in function descriptions. Conflicting owners are skipped. A site with no matching description gets no suggestion. A service counts as connected only if at least one enabled account does not need another sign-in according to Connect. Function names and descriptions rank matches against words in the path. Only function IDs appear.
+`extra_sites` defaults to `[]`. To associate an exact public product host with a declared worker, set it to a list such as `[{"host":"shop.example.org","worker":"shop"}]`. The worker must own the declared service with that same ID. Connect does not disclose its name, so verify the association before adding it. Each host appears once. Leave out private addresses, customer sites and unrelated subdomains.
+
+A configured site needs a running owner and a connected default account whose delivery Connect has confirmed. A pending approval or a failed check gives no suggestion. For workers without read marks, only functions explicitly classified as reads by the guard qualify. A mapping grants no permissions. Connect must also have seen the account work, so the declared service needs an `identity` request or an `api.check`. Each refresh makes one more `connect::accounts::list` call per eligible configured service. Connect may read the secret store to confirm delivery, so check its request budget before enabling this setting.
+
+Every 30 seconds the worker checks installed public functions against `agent-guard::functions`. It considers read functions with the worker's own prefix in the default namespace. Only functions allowed in the current harness step for a connected worker are suggested. Missing account or tool information suppresses the hint. It matches exact page hosts from `web-sessions::sites::hosts`, declared product sites (optional `vendor_host` or `vendor_sites`) from `connect::services::list` and HTTPS links naming the worker in function descriptions. When a service specifies `vendor_reads`, only those functions qualify through its account. A scoped site matches its exact first path segment and prevents a hint for the whole host. Conflicting owners are skipped. A site with no matching description gets no suggestion. A service counts as connected only if Connect says one of its accounts works: a call went through, no later refusal stands, and the service's API is on. An account whose last check got no answer still counts if it worked before and Connect names no trouble with it. One that Connect cannot check counts once a request has shown it works. Function names and descriptions rank matches against words in the path. Only function IDs appear.
 
 ## Functions
 
 | Function | Purpose |
 | --- | --- |
+| `browser-hints::on-config-change` | Reload settings after a configuration change. |
 | `browser-hints::tools` | Before generation, intersect the tools exposed to this step with the local catalog. |
 | `browser-hints::reason` | Before a browser call, keep only an exact reason label from the call description. |
 | `browser-hints::visit` | After the call, append a hint or record the first successful continuation. |

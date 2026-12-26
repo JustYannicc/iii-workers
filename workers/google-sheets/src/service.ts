@@ -12,6 +12,12 @@ export const service = defineService(
     about: "Read and write spreadsheets",
     base_url: "https://sheets.googleapis.com",
     id: "google-sheets",
+    vendor_reads: [
+      "google-sheets::spreadsheets::read",
+      "google-sheets::spreadsheets::get",
+      "google-sheets::values::get",
+    ],
+    vendor_sites: ["docs.google.com/spreadsheets"],
     name: "Google Sheets",
     // Read and write every spreadsheet the account can open. Google calls it sensitive, not
     // restricted; spreadsheets.readonly would not cover the writes, and adding a scope later

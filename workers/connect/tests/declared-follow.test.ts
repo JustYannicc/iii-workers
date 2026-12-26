@@ -310,6 +310,37 @@ test("a copy someone else wrote over is not Active", async () => {
   );
 });
 
+test("a list asked without delivery says nothing of the copies and reads no secret", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* withoutDelivery() {
+        yield* setup;
+        yield* syncDeclared();
+        const before = made.reads;
+        const { accounts } = yield* listAccountsLive.handler({
+          delivery: false,
+        });
+        assert.equal(made.reads, before);
+        assert.deepEqual(
+          accounts.map((row) => [
+            row.account,
+            row.delivers,
+            row.delivery_pending,
+          ]),
+          [
+            ["home", undefined, undefined],
+            ["work", undefined, undefined],
+          ]
+        );
+        const { active, pending } = yield* status;
+        assert.deepEqual([...active, ...pending], ["work"]);
+        assert.ok(made.reads > before);
+      }).pipe(under(team))
+    )
+  );
+});
+
 test("a value never read back goes with its entry", async () => {
   const { made, run } = world();
   await passes(

@@ -43,6 +43,8 @@ const mapsService = (
   id,
   name,
   suite,
+  // Each service adds the reads it answers itself: an account can have the others off.
+  vendor_sites: ["maps.google.com", "www.google.com/maps"],
 });
 
 // Google returns these messages with and without a machine-readable reason.
@@ -54,8 +56,8 @@ const invalidKeyMessages = [
 ];
 
 /** Geocoding, on Google Maps' web service host. */
-export const geocoding = defineService(
-  mapsService(
+export const geocoding = defineService({
+  ...mapsService(
     "google-maps-geocoding",
     "Google Maps Geocoding",
     "https://maps.googleapis.com",
@@ -76,12 +78,13 @@ export const geocoding = defineService(
         ],
       },
     }
-  )
-);
+  ),
+  vendor_reads: ["google-maps::addresses::geocode"],
+});
 
 /** Places API (New). */
-export const places = defineService(
-  mapsService(
+export const places = defineService({
+  ...mapsService(
     "google-maps-places",
     "Google Maps Places",
     "https://places.googleapis.com",
@@ -110,12 +113,13 @@ export const places = defineService(
         ],
       },
     }
-  )
-);
+  ),
+  vendor_reads: ["google-maps::places::search", "google-maps::places::nearby"],
+});
 
 /** Routes API. */
-export const routes = defineService(
-  mapsService(
+export const routes = defineService({
+  ...mapsService(
     "google-maps-routes",
     "Google Maps Routes",
     "https://routes.googleapis.com",
@@ -127,25 +131,28 @@ export const routes = defineService(
         ],
       },
     }
-  )
-);
+  ),
+  vendor_reads: ["google-maps::routes::compute"],
+});
 
 /** Weather API. */
-export const weather = defineService(
-  mapsService(
+export const weather = defineService({
+  ...mapsService(
     "google-maps-weather",
     "Google Maps Weather",
     "https://weather.googleapis.com",
     { key_check: { paths: ["/v1/currentConditions:lookup"] } }
-  )
-);
+  ),
+  vendor_reads: ["google-maps::weather::current"],
+});
 
 /** Air Quality API. */
-export const airQuality = defineService(
-  mapsService(
+export const airQuality = defineService({
+  ...mapsService(
     "google-maps-air-quality",
     "Google Maps Air Quality",
     "https://airquality.googleapis.com",
     { key_check: { paths: ["/v1/currentConditions:lookup"] } }
-  )
-);
+  ),
+  vendor_reads: ["google-maps::air-quality::current"],
+});

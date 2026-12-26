@@ -47,5 +47,11 @@ export const service = defineService({
   },
   identity: { from: "withings", id: "body.userid" },
   id: "withings",
+  vendor_reads: [
+    "withings::measures::list",
+    "withings::activity::list",
+    "withings::sleep::list",
+  ],
+  vendor_sites: ["app.withings.com", "healthmate.withings.com"],
   name: "Withings",
 });

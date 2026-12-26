@@ -23,6 +23,8 @@ export const service = defineService(
     base_url: "https://youtube.googleapis.com",
     about: "See subscriptions, playlists and likes",
     id: "youtube",
+    vendor_reads: ["youtube::videos::search", "youtube::videos::get"],
+    vendor_sites: ["www.youtube.com", "m.youtube.com", "studio.youtube.com"],
     name: "YouTube",
     // See the account's subscriptions, playlists, likes and channel; search.
     scopes: ["https://www.googleapis.com/auth/youtube.readonly"],
@@ -39,6 +41,8 @@ export const manage = defineService(
     base_url: "https://youtube.googleapis.com",
     about: "Change playlists, likes and subscriptions",
     id: "youtube-manage",
+    vendor_reads: [],
+    vendor_sites: ["www.youtube.com", "m.youtube.com", "studio.youtube.com"],
     name: "YouTube (changes)",
     // Add to and remove from playlists, make, rename and delete them, like and dislike,
     // subscribe and unsubscribe. The narrower `youtube` would do for these; force-ssl adds

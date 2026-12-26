@@ -12,6 +12,8 @@ export const service = defineService(
     about: "Read and write documents",
     base_url: "https://docs.googleapis.com",
     id: "google-docs",
+    vendor_reads: ["google-docs::documents::get", "google-docs::text::find"],
+    vendor_sites: ["docs.google.com/document"],
     name: "Google Docs",
     // Reading, creating and editing documents. documents.get, documents.create and
     // documents.batchUpdate each accept this scope alone; an image is fetched by Google from its

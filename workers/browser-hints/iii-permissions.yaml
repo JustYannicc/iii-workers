@@ -2,6 +2,7 @@
 version: 1
 
 rules:
+  - "!browser-hints::on-config-change"
   - "!browser-hints::tools"
   - "!browser-hints::reason"
   - "!browser-hints::visit"

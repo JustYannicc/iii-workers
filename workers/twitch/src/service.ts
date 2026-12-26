@@ -66,6 +66,8 @@ export const twitch = {
     },
   },
   id: "twitch",
+  vendor_reads: ["twitch::channels::search", "twitch::videos::list"],
+  vendor_sites: ["www.twitch.tv", "dashboard.twitch.tv"],
   // Twitch's token check needs no Client-Id, names the person, and is the check Twitch asks
   // every app to make; user_id is the id every Helix call about the person takes.
   identity: {

@@ -49,6 +49,12 @@ export const service = defineService({
     },
   },
   id: "miro",
+  vendor_reads: [
+    "miro::boards::list",
+    "miro::boards::get",
+    "miro::items::list",
+  ],
+  vendor_sites: ["miro.com/app"],
   // Says whose a token is; it needs no scope of its own.
   identity: { id: "user.id", name: "user.name", path: "/v1/oauth-token" },
   name: "Miro",

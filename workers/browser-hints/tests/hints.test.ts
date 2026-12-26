@@ -76,6 +76,10 @@ test("matches declared hosts exactly, ranks the page's functions and quotes only
   for (const address of [
     "file://shop.example.org/",
     "https://shop.example.org.other.example.net",
+    "https://shop.example.org/setup",
+    "https://shop.example.org/developers/apps",
+    "https://shop.example.org/apps/admin",
+    "https://shop.example.org/account/tokens",
     "https://elsewhere.example.org/?host=shop.example.org",
     "invalid",
   ]) {
@@ -389,4 +393,97 @@ test("a move with no eligible tools clears the tab even during an outage", () =>
     {}
   );
   assert.deepEqual(after({ ...use, step: 2 }, catalog), {});
+});
+
+test("shared hosts match a whole product segment and count only that product", () => {
+  const host = "suite.example.org";
+  const shop = {
+    ...service,
+    vendor_sites: [`${host}/shop`, "store.example.org"],
+  };
+  const list = { ...row, worker: "lists", function_id: "lists::list" };
+  const lists = {
+    id: "lists",
+    owner: "lists",
+    accounts: ["sample"],
+    vendor_sites: [`${host}/lists`],
+  };
+  const index = buildCatalog(
+    [row, list],
+    [shop, lists],
+    [{ ...pages, hosts: [host] }],
+    "default",
+    "default_deny"
+  );
+  const page = (path: string) => `https://${host}${path}`;
+  assert.equal(lookup(index, "https://store.example.org")?.worker, "shop");
+  assert.equal(lookup(index, page("/shop"))?.worker, "shop");
+  for (const path of [
+    "/",
+    "/shopping",
+    "/Shop",
+    "/lists-old",
+    "/other?next=/shop",
+    "/shop/../other",
+  ]) {
+    assert.equal(lookup(index, page(path)), undefined);
+  }
+  const task = history();
+  assert.match(
+    task.after(nav(page("/shop/cart")), index).hint ?? "",
+    /shop::orders/u
+  );
+  assert.deepEqual(task.after({ ...nav(page("/else")), step: 1 }, index), {});
+  assert.match(
+    task.after({ ...nav(page("/lists/private")), step: 2 }, index).hint ?? "",
+    /lists::list/u
+  );
+  assert.deepEqual(task.after({ ...use, step: 3 }, index), {
+    gap: { host, worker: "lists", reason: "unspecified" },
+  });
+  const off = buildCatalog(
+    [row],
+    [shop, { ...lists, accounts: [] }],
+    [],
+    "default",
+    "default_deny"
+  );
+  assert.equal(lookup(off, page("/lists")), undefined);
+});
+
+test("a linked grant offers only its own reads on a shared site", () => {
+  const catalogRead = { ...row, function_id: "shop::catalog::get" };
+  const grant = {
+    id: "shop-catalog",
+    owner: "shop",
+    accounts: ["sample"],
+    vendor_sites: ["shop.example.org"],
+    vendor_reads: [catalogRead.function_id],
+  };
+  const orders = {
+    ...grant,
+    id: "shop-orders",
+    vendor_reads: [row.function_id],
+  };
+  const writes = { ...grant, id: "shop-write", vendor_reads: [] };
+  const index = (grants: (typeof grant)[]) =>
+    buildCatalog([row, catalogRead], grants, [], "default", "default_deny");
+  for (const grants of [
+    [grant, { ...orders, accounts: [] }],
+    [{ ...orders, accounts: [] }, grant],
+  ]) {
+    const hit = lookup(index(grants), url);
+    assert.ok(hit);
+    assert.match(hit.hint, /shop::catalog::get/u);
+    assert.doesNotMatch(hit.hint, /orders/u);
+  }
+  assert.equal(lookup(index([writes]), url), undefined);
+  assert.match(
+    lookup(index([orders, grant]), url)?.hint ?? "",
+    /shop::orders::list/u
+  );
+  assert.equal(
+    lookup(index([grant]), "https://shop.example.org/package/setup")?.worker,
+    "shop"
+  );
 });

@@ -60,6 +60,12 @@ export const spotify = {
   // Spotify ends every sign-in 180 days after the person allowed it, renewed or not:
   // https://developer.spotify.com/documentation/web-api/tutorials/refreshing-tokens
   lasts: { days: 180 },
+  vendor_reads: [
+    "spotify::catalog::search",
+    "spotify::playlists::list",
+    "spotify::playback::get",
+  ],
+  vendor_sites: ["open.spotify.com"],
   // Spotify's user id names the person; display_name may be null, and connect then shows the id.
   // Spotify's API description marks the email address deprecated, so it is not asked for.
   identity: { id: "id", name: "display_name", path: "/v1/me" },

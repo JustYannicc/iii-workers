@@ -74,6 +74,12 @@ export const planetscale = defineService({
     },
   },
   id: "planetscale",
+  vendor_reads: [
+    "planetscale::organizations::list",
+    "planetscale::databases::list",
+    "planetscale::branches::list",
+  ],
+  vendor_sites: ["app.planetscale.com"],
   identity: { id: "id", name: "email", path: "/v1/user" },
   name: "PlanetScale",
 });

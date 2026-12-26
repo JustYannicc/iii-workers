@@ -334,6 +334,8 @@ test("the description connect keeps sends the key in x-api-key to Exa's API only
     },
     id: "exa",
     name: "Exa",
+    vendor_reads: ["exa::web::search", "exa::web::answer"],
+    vendor_sites: ["exa.ai/search"],
   });
 });
 

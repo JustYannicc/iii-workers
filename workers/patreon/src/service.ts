@@ -44,6 +44,8 @@ export const patreon = {
     },
   },
   id: "patreon",
+  vendor_reads: ["patreon::memberships::list"],
+  vendor_sites: ["www.patreon.com"],
   // API v2 sends no attribute unless asked, so the name is asked for. It may be empty for a
   // person who hides it; connect then shows the id.
   identity: {

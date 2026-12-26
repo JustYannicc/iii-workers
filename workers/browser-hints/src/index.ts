@@ -5,6 +5,7 @@ import { layer, runMain } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
 import { advice } from "./hooks.ts";
+import { settings } from "./settings.ts";
 
 const worker = layer({
   connections: manifest.connections,
@@ -14,4 +15,4 @@ const worker = layer({
   version: manifest.version,
 });
 
-runMain(advice.pipe(Layer.provide(worker)));
+runMain(advice.pipe(Layer.provide(settings.layer), Layer.provide(worker)));

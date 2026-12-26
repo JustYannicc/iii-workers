@@ -49,6 +49,12 @@ const kit = defineService({
     },
   },
   id: "simplelogin",
+  vendor_reads: [
+    "simplelogin::aliases::list",
+    "simplelogin::aliases::get",
+    "simplelogin::mailboxes::list",
+  ],
+  vendor_sites: ["app.simplelogin.io"],
   // SimpleLogin's who-am-I has no id; the account's email address is unique there.
   identity: { id: "email", name: "email", path: "/api/user_info" },
   name: "SimpleLogin",
