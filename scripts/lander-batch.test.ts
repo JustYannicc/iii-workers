@@ -8,7 +8,12 @@ import { text } from "node:stream/consumers";
 
 import { afterAll, beforeAll, test } from "vitest";
 
-import { UNPROVED_MAIN_TITLE, SPLIT_TRAIN } from "./lander-decision.ts";
+import type { Suspect } from "./lander-decision.ts";
+import {
+  parseSplitNote,
+  SPLIT_TRAIN,
+  UNPROVED_MAIN_TITLE,
+} from "./lander-decision.ts";
 
 const sha = (digit: string): string => digit.repeat(40);
 const BASE = sha("0");
@@ -25,7 +30,9 @@ const before = fs.readFileSync("calls", "utf8").split("\n");
 fs.appendFileSync("calls", call + "\n");
 const sha = (digit) => String(digit).repeat(40);
 const merged = before.filter((line) => line.startsWith("MERGED "));
-const main = merged.length === 0 ? sha(0) : merged.at(-1).slice(7);
+// MOVED: somebody else's commit lands on main after that many of the train's merges.
+const main = process.env.MOVED === String(merged.length) ? sha(9)
+  : merged.length === 0 ? sha(0) : merged.at(-1).slice(7);
 const send = (value) => console.log(typeof value === "string" ? value : JSON.stringify(value));
 const refuse = (status) => {
   console.error("gh: Refused (HTTP " + status + ")");
@@ -61,6 +68,13 @@ if (process.env.LIMITED && merged.length > 0 && !spent && call.includes(process.
   limit();
 } else if (spent && !(call.includes("ci.yml/dispatches") && process.env.DISPATCH === "taken")) {
   limit();
+} else if (call.includes("/jobs?") && process.env.PREFIXES) {
+  // CI ran on each prefix: PREFIXES holds their conclusions, in order.
+  process.env.PREFIXES.split(" ").forEach((conclusion, index) => {
+    const prefix = "prefix-" + (index + 1) + " / ";
+    send({ name: prefix + "by-hand", status: "completed", conclusion: "success" });
+    send({ name: prefix + "all-green", status: "completed", conclusion });
+  });
 } else if (call.includes("/jobs?")) {
   for (const name of ["by-hand", "all-green"]) {
     send({ name: "prefix-3 / " + name, status: "completed",
@@ -104,6 +118,33 @@ afterAll(() => {
   rmSync(root, { force: true, recursive: true });
 });
 
+const suspect = (number: number): Suspect => ({
+  head: sha(String(number)),
+  number,
+});
+const trainOf = (rest: {
+  readonly split: boolean;
+  readonly suspects?: readonly Suspect[];
+}): string =>
+  JSON.stringify({
+    base: BASE,
+    pulls: NUMBERS.map((number) => ({
+      ...suspect(number),
+      rebased: sha(String(number + 3)),
+      tree: sha(String(number + 6)),
+    })),
+    ...rest,
+  });
+/** A split train of the first three of a red batch of five, with these conclusions. */
+const splitOf = (PREFIXES: string) => ({
+  LAND_TRAIN: trainOf({
+    split: true,
+    suspects: [1, 2, 3, 4, 5].map((number) => suspect(number)),
+  }),
+  PREFIXES,
+  PROVED: PREFIXES.includes("failure") ? "failure" : "success",
+});
+
 const finish = async (
   options: Readonly<Record<string, string>>
 ): Promise<Finished> => {
@@ -121,16 +162,7 @@ const finish = async (
         LAND_FINISH_STARTED: String(Math.floor(Date.now() / 1000)),
         LAND_PROVED: options.PROVED ?? "success",
         LAND_RUN_URL: RUN_URL,
-        LAND_TRAIN: JSON.stringify({
-          base: BASE,
-          pulls: NUMBERS.map((number) => ({
-            head: sha(String(number)),
-            number,
-            rebased: sha(String(number + 3)),
-            tree: sha(String(number + 6)),
-          })),
-          split: false,
-        }),
+        LAND_TRAIN: trainOf({ split: false }),
         NOW: new Date().toISOString(),
         PATH: [
           directory,
@@ -160,6 +192,12 @@ const finish = async (
 };
 
 let green: Finished;
+let splitGreen: Finished;
+let splitRed: Finished;
+let splitLimited: Finished;
+let movedRed: Finished;
+let movedGreen: Finished;
+let movedLater: Finished;
 let red: Finished;
 let pushed: Finished;
 let refused: Finished;
@@ -193,6 +231,30 @@ beforeAll(async () => {
   ]);
 });
 
+beforeAll(async () => {
+  [splitGreen, splitRed, splitLimited] = await Promise.all([
+    finish(splitOf("success success success")),
+    finish(splitOf("success failure failure")),
+    finish({ ...splitOf("success failure failure"), LIMITED: "git/commits/4" }),
+  ]);
+});
+
+beforeAll(async () => {
+  [movedRed, movedGreen, movedLater] = await Promise.all([
+    finish({ ...splitOf("success failure failure"), MOVED: "0" }),
+    finish({ ...splitOf("success success success"), MOVED: "0" }),
+    finish({ ...splitOf("success success success"), MOVED: "1" }),
+  ]);
+});
+
+/** The suspects a finish leaves to the next train, as the next pick reads them. */
+const suspectsLeft = (run: Finished): readonly number[] | undefined => {
+  const start = `::error title=${SPLIT_TRAIN}::`;
+  const note = run.output.split("\n").find((line) => line.startsWith(start));
+  return parseSplitNote(note?.slice(start.length) ?? "")?.map(
+    (each) => each.number
+  );
+};
 const verdicts = (run: Finished): readonly string[] =>
   run.calls.filter((call) => call.includes("body=Not landed at"));
 
@@ -212,6 +274,33 @@ test("a red batch lands nothing, blames nobody, and has the next run split it", 
       `::error title=${SPLIT_TRAIN}::CI was red on #1, #2, #3`
     )
   );
+});
+
+test("a red batch names its pull requests to the next train, and a green one none", () => {
+  assert.deepEqual(suspectsLeft(red), NUMBERS, red.output);
+  assert.ok(!green.output.includes(SPLIT_TRAIN));
+});
+
+test("a split train hands on the suspects it did not settle", () => {
+  assert.deepEqual(splitGreen.merged, NUMBERS, splitGreen.output);
+  assert.deepEqual(suspectsLeft(splitGreen), [4, 5]);
+  // 1 lands and 2 gets its verdict; 3, untested without 2, stays one, as do those not in the train.
+  assert.deepEqual(splitRed.merged, [1], splitRed.output);
+  assert.equal(verdicts(splitRed).length, 1);
+  assert.deepEqual(suspectsLeft(splitRed), [3, 4, 5]);
+  // A rate limit before the verdict on 2: it has none, so it stays one.
+  assert.deepEqual(verdicts(splitLimited), []);
+  assert.deepEqual(suspectsLeft(splitLimited), [2, 3, 4, 5]);
+});
+
+test("a suspect that passed but did not land, since main moved, stays one", () => {
+  for (const run of [movedRed, movedGreen]) {
+    assert.deepEqual(run.merged, [], run.output);
+    assert.deepEqual(verdicts(run), []);
+    assert.deepEqual(suspectsLeft(run), [1, 2, 3, 4, 5]);
+  }
+  assert.deepEqual(movedLater.merged, [1], movedLater.output);
+  assert.deepEqual(suspectsLeft(movedLater), [2, 3, 4, 5]);
 });
 
 test("one pushed to while the batch was proved keeps the others back too", () => {

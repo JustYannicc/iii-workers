@@ -6,7 +6,15 @@ import { test } from "vitest";
 import { parse } from "yaml";
 
 import { BY_HAND_CHECK } from "./land-decision.ts";
-import type { Job, Proof } from "./lander-decision.ts";
+import type {
+  Job,
+  PrefixOutcome,
+  PreviousTrain,
+  Proof,
+  Suspect,
+  TrainSource,
+  TrainVerdict,
+} from "./lander-decision.ts";
 import {
   afterConflict,
   BATCH_SIZE,
@@ -29,6 +37,7 @@ import {
   mayMergeAnother,
   mergeRefusal,
   nextTrainSize,
+  parseSplitNote,
   prefixLabel,
   prefixOutcomes,
   previousTrain,
@@ -39,10 +48,14 @@ import {
   SETUP_MINUTES,
   SMALL_TRAIN,
   SPARE_MINUTES,
+  splitNote,
+  stillSuspects,
+  suspectsAfter,
   TRAIN_WHEN_UNREADABLE,
   takeTrain,
   trainBranch,
   trainSize,
+  trainSources,
   trainVerdict,
   wantsSmallTrain,
 } from "./lander-decision.ts";
@@ -555,6 +568,177 @@ test("CI runs once on a batch, and on each prefix only to split a red one", () =
   assert.equal(nextTrainSize("5", "split"), SPLIT_SIZE);
   assert.equal(nextTrainSize("2", "split"), 2);
   assert.doesNotMatch(SPLIT_TRAIN, /[:,]/u);
+});
+
+const pull = (number: number, digit = "a"): Suspect => ({
+  head: digit.repeat(40),
+  number,
+});
+const numbersOf = (pulls: readonly { readonly number: number }[]) =>
+  pulls.map((each) => each.number);
+
+test("the suspects of a red batch travel in its annotation, and one cut off names none", () => {
+  const suspects = [pull(4), pull(5, "b")];
+  const note = splitNote("CI was red on #4, #5 together", suspects);
+  assert.deepEqual(parseSplitNote(note), suspects);
+  for (const broken of [
+    "",
+    "CI was red on #4, #5 together",
+    note.slice(0, -1),
+    note.slice(0, -30),
+    `${note} and more`,
+    splitNote("none", []),
+    note.replace('"number":4', '"number":"4"'),
+    note.replace('"number":4', '"number":0'),
+    note.replace("aaaa", "main"),
+  ]) {
+    assert.equal(parseSplitNote(broken), undefined, broken);
+  }
+});
+
+test("a suspect stays one while queued at that head, or while GitHub does not say", () => {
+  const before = [pull(1), pull(2), pull(3), pull(4)];
+  // 2 has a new head, 3 is no longer queued (landed, closed, taken out, a verdict), 4 was not read.
+  const still = stillSuspects(
+    before,
+    [pull(1), pull(2, "b"), pull(6)],
+    new Set([4])
+  );
+  assert.deepEqual(numbersOf(still), [1, 4]);
+});
+
+test("a train leaves the suspects that neither landed nor got a verdict, and a red batch adds its own", () => {
+  const three = [1, 2, 3].map((number) => pull(number));
+  const left = (
+    redBatch: readonly Suspect[],
+    settled: readonly number[]
+  ): readonly number[] =>
+    numbersOf(suspectsAfter(three, redBatch, new Set(settled)));
+  assert.deepEqual(left([], []), [1, 2, 3]);
+  assert.deepEqual(left([], [1, 2]), [3]);
+  assert.deepEqual(left([pull(8), pull(9)], [2]), [1, 3, 8, 9]);
+  assert.deepEqual(left([], [1, 2, 3]), []);
+});
+
+test("while suspects are queued a train holds only them, and the rest goes on when none is ready", () => {
+  const queued = [1, 2, 3, 4, 5, 6].map((number) => pull(number));
+  const sources = (
+    previous: PreviousTrain,
+    suspects: readonly Suspect[] | undefined
+  ) =>
+    trainSources(previous, queued, suspects).map(
+      ({ asks, from }) => `${asks}: ${numbersOf(from).join(" ")}`
+    );
+  assert.deepEqual(sources("split", [pull(5), pull(2), pull(9)]), [
+    "split: 2 5",
+    "default: 1 3 4 6",
+  ]);
+  assert.deepEqual(sources("small", [pull(5)]), [
+    "small: 5",
+    "small: 1 2 3 4 6",
+  ]);
+  assert.deepEqual(sources("split", queued), ["split: 1 2 3 4 5 6"]);
+  // None left in the queue: an ordinary batch.
+  assert.deepEqual(sources("split", []), ["default: 1 2 3 4 5 6"]);
+  assert.deepEqual(sources("split", [pull(9)]), ["default: 1 2 3 4 5 6"]);
+  // Not known which: the front three, never a full batch.
+  assert.deepEqual(sources("split", undefined), ["split: 1 2 3 4 5 6"]);
+  assert.deepEqual(sources("default", undefined), ["default: 1 2 3 4 5 6"]);
+});
+
+/**
+ * The trains it takes to empty a queue of eight in which CI fails on what holds a culprit. Main moves
+ * while the `overtaken` ones (0-based) are proved, so nothing of them lands.
+ */
+const trainsUntilEmpty = (
+  culprits: ReadonlySet<number>,
+  overtaken: ReadonlySet<number> = new Set()
+): string[] => {
+  let queued = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => pull(number));
+  let previous: PreviousTrain = "default";
+  let suspects: readonly Suspect[] = [];
+  const trains: string[] = [];
+  while (queued.length > 0 && trains.length < 20) {
+    const [source]: readonly TrainSource<Suspect>[] = trainSources(
+      previous,
+      queued,
+      stillSuspects(suspects, queued, new Set())
+    );
+    assert.ok(source);
+    const split: boolean = source.asks === "split";
+    const train: readonly Suspect[] = source.from.slice(
+      0,
+      nextTrainSize(undefined, source.asks)
+    );
+    const moved = overtaken.has(trains.length);
+    trains.push(`${split ? "split" : "batch"} ${numbersOf(train).join(" ")}`);
+    const says = (count: number): PrefixOutcome =>
+      train.slice(0, count).some((each) => culprits.has(each.number))
+        ? "failed"
+        : "passed";
+    const alone: boolean = split || train.length === 1;
+    const read: TrainVerdict = alone
+      ? trainVerdict(train.map((_, index) => says(index + 1)))
+      : batchVerdict(says(train.length), train.length);
+    const landed = moved ? 0 : read.merge;
+    const broke = breaker(read, landed);
+    const settled = new Set(
+      numbersOf(train.filter((_, index) => index < landed || index === broke))
+    );
+    queued = queued.filter((one) => !settled.has(one.number));
+    suspects = suspectsAfter(
+      suspects,
+      !alone && read.merge === 0 ? train : [],
+      settled
+    );
+    previous = suspects.length === 0 ? "default" : "split";
+  }
+  return trains;
+};
+
+test("what broke a batch is found by splitting that batch, and turns no second one red", () => {
+  assert.deepEqual(trainsUntilEmpty(new Set([4])), [
+    "batch 1 2 3 4 5",
+    "split 1 2 3",
+    "split 4 5",
+    "split 5",
+    "batch 6 7 8",
+  ]);
+  assert.deepEqual(trainsUntilEmpty(new Set([5])), [
+    "batch 1 2 3 4 5",
+    "split 1 2 3",
+    "split 4 5",
+    "batch 6 7 8",
+  ]);
+  // The worst of it, all five broken: each split still settles the one it starts with.
+  assert.deepEqual(trainsUntilEmpty(new Set([1, 2, 3, 4, 5])), [
+    "batch 1 2 3 4 5",
+    "split 1 2 3",
+    "split 2 3 4",
+    "split 3 4 5",
+    "split 4 5",
+    "split 5",
+    "batch 6 7 8",
+  ]);
+});
+
+test("suspects that passed while main moved are proved again first, so none behind overtakes them", () => {
+  assert.deepEqual(trainsUntilEmpty(new Set([2]), new Set([1])), [
+    "batch 1 2 3 4 5",
+    "split 1 2 3",
+    "split 1 2 3",
+    "split 3 4 5",
+    "batch 6 7 8",
+  ]);
+  assert.deepEqual(trainsUntilEmpty(new Set([4]), new Set([1, 3])), [
+    "batch 1 2 3 4 5",
+    "split 1 2 3",
+    "split 1 2 3",
+    // The culprit alone broke its prefix with nothing ahead of it: main moving changes nothing.
+    "split 4 5",
+    "split 5",
+    "batch 6 7 8",
+  ]);
 });
 
 test("a batch lands whole when its one run passed, and names nobody when it did not", () => {

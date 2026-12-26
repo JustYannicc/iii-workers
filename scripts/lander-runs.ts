@@ -1,11 +1,17 @@
 // What the lander (scripts/lander.ts) reads from its own earlier runs: the verdicts a run could
-// only leave as annotations, and whether the last train asks the next to be of one. Only runs of
-// land.yml on main count (isLandRun), and only what their pick and finish jobs, main's own code,
-// annotated. Every list is read to its last page.
+// only leave as annotations, and what the last train asks of the next: to be of one, or to split a
+// red batch, and which pull requests of it. Only runs of land.yml on main count (isLandRun), and
+// only what their pick and finish jobs, main's own code, annotated. Every list is read to its last
+// page.
 import { Schema } from "effect";
 
-import type { PreviousTrain } from "./lander-decision.ts";
-import { finishSettled, previousTrain } from "./lander-decision.ts";
+import type { PreviousTrain, Suspect } from "./lander-decision.ts";
+import {
+  finishSettled,
+  parseSplitNote,
+  previousTrain,
+  SPLIT_TRAIN,
+} from "./lander-decision.ts";
 import {
   api,
   apiBatch,
@@ -187,14 +193,20 @@ const decodeAnnotations = (
 ): (typeof AnnotationSchema.Type)[] =>
   lines(response).map((line) => decodeAnnotation(line));
 
-export interface EarlierRuns {
+/** What the last settled finish asks of the next train. */
+interface LastTrain {
+  readonly previous: PreviousTrain;
+  /** The suspects of a red batch it named; undefined when it named none, or none that can be read. */
+  readonly suspects?: readonly Suspect[] | undefined;
+}
+
+export interface EarlierRuns extends LastTrain {
   /** The verdicts left as annotations, by pull request. */
   readonly verdicts: ReadonlyMap<number, readonly NotedVerdict[]>;
   /** Confirmed merges whose landing comment still needs to be posted. */
   readonly landings: readonly LandingNote[];
   /** Landing comments outside the retry window, found while reading verdict annotations. */
   readonly notRetriedLandings: readonly LandingNote[];
-  readonly previous: PreviousTrain;
 }
 
 export interface EarlierRunsOptions {
@@ -370,23 +382,23 @@ const notesFromRuns = (
   };
 };
 
-/** The size the last settled finish asks of the next train, from the newest runs. */
+/** What the last settled finish asks of the next train, from the newest runs. */
 const previousOf = async (
   runs: readonly (typeof RunSchema.Type)[],
   checkRunsOf: (id: number) => Promise<RunCheck[]>,
   annotationsOf: (
     checkRun: RunCheck
   ) => Promise<(typeof AnnotationSchema.Type)[]>
-): Promise<PreviousTrain> => {
+): Promise<LastTrain> => {
   const inspect = async (
     index: number,
     readBack: number
-  ): Promise<PreviousTrain> => {
+  ): Promise<LastTrain> => {
     const each = runs[index];
     if (readBack >= RUNS_READ_BACK || each === undefined) {
       // No finish settled in the runs read back: whether the last train had an unknown prefix is
       // not known, so the next train is of one.
-      return previousTrain(undefined);
+      return { previous: previousTrain(undefined) };
     }
     if (each.runStartedAt === null || each.checkSuiteId === null) {
       return await inspect(index + 1, readBack);
@@ -409,16 +421,20 @@ const previousOf = async (
     }
     const annotations =
       finish.annotationsCount > 0 ? await annotationsOf(finish) : [];
-    return previousTrain(annotations.map((note) => note.title));
+    const split = annotations.find((note) => note.title === SPLIT_TRAIN);
+    return {
+      previous: previousTrain(annotations.map((note) => note.title)),
+      suspects: split === undefined ? undefined : parseSplitNote(split.message),
+    };
   };
   return await inspect(0, 0);
 };
 
 /**
- * The verdicts and the next train's size, read once per pick. A verdict is left as an annotation
- * only by a run that then fails (land.yml's `unsaid` job), so only runs that did not succeed are
- * read for them. When GitHub does not answer, nothing can be trusted to be unqueued: `undefined`,
- * and pick lands nothing this run.
+ * The verdicts and what the last train asks of the next, read once per pick. A verdict is left as an
+ * annotation only by a run that then fails (land.yml's `unsaid` job), so only runs that did not
+ * succeed are read for them. When GitHub does not answer, nothing can be trusted to be unqueued:
+ * `undefined`, and pick lands nothing this run.
  */
 export const earlierRuns = async (
   runId: string,
@@ -477,10 +493,10 @@ export const earlierRuns = async (
     return {
       landings: [...landings.values()],
       notRetriedLandings,
-      previous: includeTrainHistory
-        ? await previousOf(runs, checkRunsOf, annotationsOf)
-        : "default",
       verdicts,
+      ...(includeTrainHistory
+        ? await previousOf(runs, checkRunsOf, annotationsOf)
+        : { previous: "default" }),
     };
   } catch (error) {
     throwIfRateLimited();

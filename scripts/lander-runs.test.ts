@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { SMALL_TRAIN, SPLIT_TRAIN, splitNote } from "./lander-decision.ts";
 import { earlierRuns } from "./lander-runs.ts";
 import type { EarlierRunsIo } from "./lander-runs.ts";
 
@@ -189,6 +190,40 @@ test("runs cancelled while they waited don't hide the last train that settled", 
   );
   assert.ok(earlier);
   assert.equal(earlier.previous, "default");
+});
+
+const readAfter = async (message: string, titles: readonly string[]) =>
+  await withRepository(
+    async () =>
+      await earlierRuns(
+        "77",
+        ioWithBatch((args) => {
+          const path = args.find((argument) => argument.includes("/")) ?? "";
+          if (path.includes("land.yml/runs?")) {
+            return run(10, 110, "success");
+          }
+          return path.includes("check-suites/110/")
+            ? checkRun(202, "finish", "success", titles.length)
+            : titles
+                .map((title) => JSON.stringify({ message, title }))
+                .join("\n");
+        }),
+        runWindow
+      )
+  );
+
+test("the suspects are read from the last finish that settled, beside a train of one too", async () => {
+  const suspects = [{ head: HEAD, number: 4 }];
+  const note = splitNote("CI was red", suspects);
+  const split = await readAfter(note, [SPLIT_TRAIN]);
+  assert.equal(split?.previous, "split");
+  assert.deepEqual(split?.suspects, suspects);
+  const small = await readAfter(note, [SMALL_TRAIN, SPLIT_TRAIN]);
+  assert.equal(small?.previous, "small");
+  assert.deepEqual(small?.suspects, suspects);
+  const cut = await readAfter(note.slice(0, -5), [SPLIT_TRAIN]);
+  assert.equal(cut?.previous, "split");
+  assert.equal(cut?.suspects, undefined);
 });
 
 test("verdict annotations are read only from runs created after the oldest live queue comment", async () => {

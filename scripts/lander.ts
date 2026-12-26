@@ -6,19 +6,21 @@
 // reads only open pull requests active inside that window, at most MOST_READ (toRead).
 //   node scripts/lander.ts pick     up to BATCH_SIZE of the oldest ready pull requests (one after a
 //                                   train CI gave no complete answer on, or when that is not known;
-//                                   at most SPLIT_SIZE after a red one), stacked onto main's tip in
-//                                   queue order, each rebased onto the one before and pushed to
-//                                   land-queue/train-<run>-<n> as it joins, for CI to prove: once,
-//                                   all together, or after a red batch each prefix in parallel; the
-//                                   train goes to $GITHUB_OUTPUT
+//                                   after a red one at most SPLIT_SIZE, and only of its own, until
+//                                   each landed, got a verdict or left the queue), stacked onto main's
+//                                   tip in queue order, each rebased onto the one before and pushed
+//                                   to land-queue/train-<run>-<n> as it joins, for CI to prove:
+//                                   once, all together, or, to split a red batch, each prefix in
+//                                   parallel; the train goes to $GITHUB_OUTPUT
 //   node scripts/lander.ts finish   after CI: reads all-green from this run and merges, in order,
 //                                   while the time left covers one more, each with GitHub's rebase
 //                                   pinned to its proved head and only while main is the commit the
 //                                   one before left it on. A green batch lands whole, once every one
 //                                   of it is read again as still queued; a red one lands nothing,
-//                                   gives no verdict, and has the next run split. Of prefixes, those
-//                                   of the longest that passed with every shorter one land, and the
-//                                   one whose prefix failed after them gets its verdict
+//                                   gives no verdict, and has the next runs split it, its pull
+//                                   requests named in an annotation. Of prefixes, those of the
+//                                   longest that passed with every shorter one land, and the one
+//                                   whose prefix failed after them gets its verdict
 // A pull request in a GitHub stack is taken out of it (lander-stack.ts): by pick before CI, and by
 // finish, before its last look at main, when it was put in one since. Once one landed, finish gives `main` to
 // the pull requests opened on its branch and comments the rebase each needs.
@@ -36,8 +38,10 @@ import { PINS, short } from "./land-decision.ts";
 import type {
   Job,
   MergeAnswer,
+  TrainSource,
   TrainVerdict,
   PreviousTrain,
+  Suspect,
 } from "./lander-decision.ts";
 import {
   afterConflict,
@@ -58,12 +62,17 @@ import {
   QUEUE_BRANCHES,
   refusalPasses,
   SMALL_TRAIN,
+  splitNote,
   SPLIT_SIZE,
   SPLIT_TRAIN,
+  stillSuspects,
+  suspectsAfter,
+  SuspectSchema,
   UNPROVED_MAIN_TITLE,
   takeTrain,
   toProve,
   trainBranch,
+  trainSources,
   trainVerdict,
   wantsSmallTrain,
 } from "./lander-decision.ts";
@@ -315,7 +324,11 @@ interface PickQueue {
   }[];
 }
 
+/** Queued or not, this pick could not tell: a suspect among them stays one. */
+const unreadPulls = new Set<number>();
+
 const reportUnreadableQueue = (number: number, reason: string): void => {
+  unreadPulls.add(number);
   reportDiagnosticLine(
     `lander passed over #${number} (queue state unreadable: ${reason}); the next pick reads it again`
   );
@@ -366,6 +379,11 @@ const listedPulls = (): readonly PullRead[] => {
     console.log(
       `${unread} more listed pull requests are read by a later run: one reads at most ${read.length}`
     );
+    for (const { number } of pulls) {
+      if (!read.includes(number)) {
+        unreadPulls.add(number);
+      }
+    }
   }
   const pullsByNumber = new Map<number, PullRead>(
     pulls.map((pull): [number, PullRead] => [pull.number, pull])
@@ -581,6 +599,7 @@ const prepareCandidate = (
     approval.by !== queued.by ||
     readiness(fresh.candidate).kind !== "ready"
   ) {
+    unreadPulls.add(number);
     console.log(`#${number} waits: its approval or readiness changed`);
     return undefined;
   }
@@ -614,6 +633,13 @@ const unsaidNote = (title: string, message: string): void => {
   unsaid = true;
   unsaidNotes.push({ message, title });
 };
+
+/** The suspects of red batches this run knows of: pick hands them to finish with the train. */
+let suspects: readonly Suspect[] = [];
+/** What landed or got a verdict in this run, and so is no suspect any more. */
+const settled = new Set<number>();
+/** Why finish leaves those it still has to the next train; pick leaves none. */
+let splitWhy: string | undefined;
 
 /**
  * Gives a pull request its verdict on `head`, once it is read again (verdictStep): as a comment,
@@ -650,6 +676,7 @@ const verdict = (
   if (record === "annotation") {
     unsaidNote(VERDICT_TITLE, verdictNote(number, head, step.reason));
   }
+  settled.add(number);
   console.log(
     `#${number} is not landed at ${short(head)} (said as ${record === "comment" ? "a comment" : "an annotation of this run"}): ${step.reason}`
   );
@@ -670,6 +697,8 @@ const Train = Schema.Struct({
   pulls: Schema.Array(TrainPullSchema),
   /** Whether CI ran on each prefix, to split a red batch, and not once on all of them. */
   split: Schema.optional(Schema.Boolean),
+  /** The suspects of red batches, in this train or not; finish leaves those not settled to the next. */
+  suspects: Schema.optional(Schema.Array(SuspectSchema)),
 });
 const decodeTrain = Schema.decodeUnknownSync(Schema.fromJsonString(Train));
 
@@ -1234,7 +1263,7 @@ const SIZED_BY: Readonly<Record<Exclude<PreviousTrain, "default">, string>> = {
   small:
     "This train takes one pull request: the last train's prefixes could not all be read",
   split:
-    "The last batch was red: this train proves each prefix, to tell which pull request broke it",
+    "A batch was red: this train proves each prefix, to tell which pull request broke it",
   unread:
     "This train takes one pull request: whether the last train's could be read is not known",
 };
@@ -1243,6 +1272,47 @@ const sayTrainSize = (previous: PreviousTrain): void => {
   if (previous !== "default") {
     console.log(SIZED_BY[previous]);
   }
+};
+
+/** Keeps those of the suspects the last train left that still are; undefined when it left none. */
+const recallSuspects = (
+  left: readonly Suspect[] | undefined,
+  currentByNumber: ReadonlyMap<number, Reread>
+): readonly Suspect[] | undefined => {
+  if (left === undefined) {
+    return undefined;
+  }
+  const queued = [...currentByNumber].map(([number, { candidate }]) => ({
+    head: candidate.head,
+    number,
+  }));
+  suspects = stillSuspects(left, queued, unreadPulls);
+  return suspects;
+};
+
+/** A pick's train, and whether CI runs on each prefix of it. */
+interface PickedTrain {
+  readonly split: boolean;
+  readonly train: readonly TrainPull[];
+}
+
+/** The train of the first source that gives one. */
+const firstTrain = <T>(
+  sources: readonly TrainSource<T>[],
+  join: (each: T, ahead: readonly TrainPull[]) => TrainPull | undefined
+): PickedTrain => {
+  for (const { asks, from, says } of sources) {
+    sayTrainSize(asks);
+    if (says !== undefined) {
+      console.log(says);
+    }
+    const size = nextTrainSize(process.env.LAND_TRAIN_SIZE, asks);
+    const train = takeTrain(from, join, size);
+    if (train.length > 0) {
+      return { split: asks === "split", train };
+    }
+  }
+  return { split: false, train: [] };
 };
 
 /** Main's workflows are no longer this run's: a new run, which has them, takes the queue. */
@@ -1398,36 +1468,40 @@ const pick = async (): Promise<void> => {
     leaveToNextRun();
     return;
   }
-  const size = nextTrainSize(process.env.LAND_TRAIN_SIZE, earlier.previous);
-  const split = earlier.previous === "split";
-  sayTrainSize(earlier.previous);
   const stacks = new Map(
     pulls.flatMap((pull): [number, number][] =>
       pull.stack === undefined ? [] : [[pull.number, pull.stack]]
     )
   );
-  const train = takeTrain(
-    queued,
-    ({ number }, ahead: readonly TrainPull[]) => {
-      let joined: TrainPull | undefined;
-      // One pull request that fails in a way nobody foresaw must not hold up the rest of the queue.
-      // Each prefix is pushed as it joins, so one GitHub declines leaves the train alone.
-      try {
-        const current = currentByNumber.get(number);
-        if (current !== undefined) {
-          joined = measurePhase("pick", "stack-pull", () =>
-            tryOne(number, current, { ahead, base, runId, stacks })
-          );
-        }
-      } catch (error) {
-        throwIfRateLimited();
-        console.log(
-          `#${number} is passed over this time: ${firstLine(String(error))}`
+  const join = (
+    { number }: { readonly number: number },
+    ahead: readonly TrainPull[]
+  ): TrainPull | undefined => {
+    let joined: TrainPull | undefined;
+    // One pull request that fails in a way nobody foresaw must not hold up the rest of the queue.
+    // Each prefix is pushed as it joins, so one GitHub declines leaves the train alone.
+    try {
+      const current = currentByNumber.get(number);
+      if (current !== undefined) {
+        joined = measurePhase("pick", "stack-pull", () =>
+          tryOne(number, current, { ahead, base, runId, stacks })
         );
       }
-      return joined;
-    },
-    size
+    } catch (error) {
+      throwIfRateLimited();
+      console.log(
+        `#${number} is passed over this time: ${firstLine(String(error))}`
+      );
+    }
+    return joined;
+  };
+  const { split, train } = firstTrain(
+    trainSources(
+      earlier.previous,
+      queued,
+      recallSuspects(earlier.suspects, currentByNumber)
+    ),
+    join
   );
   if (train.length === 0) {
     console.log("No queued pull request is ready yet.");
@@ -1444,7 +1518,12 @@ const pick = async (): Promise<void> => {
         split
       )
     ),
-    train: JSON.stringify({ base, pulls: train, split }),
+    train: JSON.stringify({
+      base,
+      pulls: train,
+      split,
+      suspects: suspectsAfter(suspects, [], settled),
+    }),
   });
 };
 
@@ -1867,6 +1946,9 @@ const landOne = (
     return undefined;
   }
   const answer = merge(number, head);
+  if (answer.kind === "merged") {
+    settled.add(number);
+  }
   if (answer.kind === "uncertain") {
     uncertainMerge(one);
     return undefined;
@@ -2043,11 +2125,9 @@ const readTrain = (
       title: SMALL_TRAIN,
     });
   } else if (whole && verdictOfTrain.merge === 0) {
-    // Red together says nothing about any one of them: no verdict, and the next run splits.
-    runErrors.push({
-      message: `CI was red on ${numbers.map((number) => `#${number}`).join(", ")} together (${runUrl}); none lands or gets a verdict, and the next train proves each prefix of at most ${SPLIT_SIZE}`,
-      title: SPLIT_TRAIN,
-    });
+    // Red together says nothing about any one of them: no verdict, and the next runs split it.
+    suspects = suspectsAfter(suspects, train.pulls, settled);
+    splitWhy = `CI was red on ${numbers.map((number) => `#${number}`).join(", ")} together (${runUrl}); none lands or gets a verdict, and the next trains prove each prefix of at most ${SPLIT_SIZE} of the suspects, and nothing else while one of them can be proved`;
   }
   console.log(
     whole
@@ -2164,6 +2244,9 @@ const finish = (): boolean => {
     Number(given("LAND_FINISH_STARTED", /^\d+$/u)) * 1000
   );
   const train = givenTrain();
+  suspects = train.suspects ?? [];
+  splitWhy =
+    "Suspects of a red batch neither landed nor got a verdict yet: the next train takes only those still queued";
   const runId = given("GITHUB_RUN_ID", /^\d+$/u);
   const runUrl = given("LAND_RUN_URL", /^https:\/\/github\.com\/[\w./-]+$/u);
   const proved = given("LAND_PROVED", /^[a-z_]+$/u);
@@ -2242,6 +2325,15 @@ const sayUnproved = (): void => {
 
 const flushRunAnnotations = (): void => {
   sayUnproved();
+  const left = suspectsAfter(suspects, [], settled);
+  if (splitWhy !== undefined && left.length > 0) {
+    // Last of all, so it names those left whatever stopped this script, a rate limit included. A job
+    // that failed before it started leaves none: the next train is then an ordinary batch.
+    runErrors.push({
+      message: splitNote(splitWhy, left),
+      title: SPLIT_TRAIN,
+    });
+  }
   if (unsaid) {
     output({ unsaid: "true" });
   }
