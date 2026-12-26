@@ -87,6 +87,7 @@ import {
 } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
 import { GitHubTokens } from "./github-tokens.ts";
+import { isPast } from "./inputs-ahead.ts";
 import { forgetInputs } from "./inputs.ts";
 import { endKey, markLeaving, sweepLeaving } from "./kept-keys.ts";
 import { renewKeys, settleRenewals } from "./key-renewal.ts";
@@ -169,6 +170,16 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     const open = yield* openSignIns();
     const kept = yield* keptSignIns();
     const apps = yield* appAccounts();
+    const at_now = yield* now;
+    // Whom an input is for is the person's to read, on the page alone, so no public row has it.
+    const aheads = new Map(
+      (yield* accountsOf()).map((record) => [
+        `${record.service}/${record.account}`,
+        (record.inputs_ahead ?? []).filter(
+          ({ until }) => !isPast(until, at_now)
+        ),
+      ])
+    );
     return {
       accounts: rows.map((row) => {
         if (!isServiceAccount(row)) {
@@ -179,10 +190,11 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         const keptSignIn = kept.get(at);
         const app = apps.get(at);
         const linked = app === undefined ? row : { ...row, app_account: app };
+        const ahead = aheads.get(at) ?? [];
+        const asked =
+          ahead.length === 0 ? linked : { ...linked, inputs_ahead: ahead };
         const waits =
-          signingIn === undefined
-            ? linked
-            : { ...linked, signing_in: signingIn };
+          signingIn === undefined ? asked : { ...asked, signing_in: signingIn };
         return keptSignIn === undefined
           ? waits
           : { ...waits, kept_sign_in: keptSignIn };

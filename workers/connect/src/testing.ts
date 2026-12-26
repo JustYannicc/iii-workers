@@ -31,6 +31,7 @@ import {
   withoutWayOut,
 } from "./api.ts";
 import {
+  askInput,
   ExactAccountRefused,
   getAccount,
   getAccountById,
@@ -46,7 +47,7 @@ import type {
   Service,
 } from "./contracts.ts";
 import { holds } from "./exact-account.ts";
-import { notOwner, requestRefused } from "./failures.ts";
+import { inputRefused, notOwner, requestRefused } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { atMediaOrigin, whyNotMedia } from "./media.ts";
@@ -131,7 +132,21 @@ export interface StandInOptions extends Pick<
    * the functions under test (`test-worker`) unless given.
    */
   readonly owner?: string;
+  /**
+   * What connect::inputs::ask answers: asked, unless given. A function of what was asked says it for
+   * each ask, such as given for one person and taken for another.
+   */
+  readonly asks?: (asked: AskedInput) => AskAnswer;
 }
+
+/** What a worker asked the person for ahead. */
+export type AskedInput = typeof askInput.input.Type;
+type AskAnswer = Omit<typeof askInput.output.Type, "account">;
+
+const ASKED: AskAnswer = {
+  status: "asked",
+  until: "2026-01-01T01:00:00.000Z",
+};
 
 /** The request with its path filled in as connect fills it, or why connect would refuse it. */
 const filledIn = (
@@ -256,6 +271,7 @@ export const withConnect = (
 ) => {
   const {
     account = {},
+    asks = () => ASKED,
     labels = [],
     owner = "test-worker",
     service,
@@ -413,7 +429,37 @@ export const withConnect = (
       const { account: _name, labels: _labels, ...answered } = reply;
       return answered;
     });
+  const asked: AskedInput[] = [];
+  // As connect holds it: only the service's own worker, a declared input, and whom it is for exactly
+  // when it is for one person. What was asked is recorded once it is taken.
+  const askedFor = (input: AskedInput) =>
+    Effect.gen(function* asksFor() {
+      if ((yield* callerName) !== owner) {
+        return yield* notOwner(input.service);
+      }
+      const declared = service?.api.inputs?.find(
+        ({ name }) => name === input.input
+      );
+      if (
+        service !== undefined &&
+        (declared === undefined ||
+          (declared.for_whom === true) !== (input.for !== undefined))
+      ) {
+        return yield* inputRefused(
+          declared === undefined
+            ? say("input-functions.not-declared", { service: nameOf(service) })
+            : say(
+                input.for === undefined
+                  ? "inputs.for-whom-unsaid"
+                  : "inputs.for-nobody"
+              )
+        );
+      }
+      asked.push(input);
+      return { account: input.account ?? "work", ...asks(input) };
+    });
   const connect = serve(
+    implement(askInput, askedFor),
     implement(request, plain),
     implement(requestExact, exactly),
     implement(getAccountById, (input) =>
@@ -443,6 +489,8 @@ export const withConnect = (
       await Effect.runPromise(
         Effect.result(effect).pipe(Effect.provide(layer))
       ),
+    /** What was asked of the person ahead (connect::inputs::ask), in order. */
+    asked,
     sent,
   };
 };

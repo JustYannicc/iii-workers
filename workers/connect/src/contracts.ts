@@ -619,6 +619,16 @@ export const ServiceInput = Schema.Struct({
       "What it is for and who needs it, for the person, such as Only for signing mail with your company's certificate."
     )
   ),
+  called: Schema.optionalKey(
+    Schema.Struct({
+      last: ConnectingText(
+        "What it is, as the words that follow the last, such as password: the page says so when the service refused the last one."
+      ),
+      needed: ConnectingText(
+        "What it is, as the words that follow iii needs, such as a new password: the page says so when a worker asks for it ahead (connect::inputs::ask)."
+      ),
+    })
+  ),
   needed: Schema.optionalKey(
     Schema.Literals(["on_demand", "always"]).annotate({
       description:
@@ -640,6 +650,12 @@ export const ServiceInput = Schema.Struct({
     Schema.Boolean.annotate({
       description:
         "Forgotten after the request that carried it, whatever the answer, such as a new user's password.",
+    })
+  ),
+  for_whom: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Given for one person and sent for no other, such as another user's new password: connect::inputs::ask names whom, and so does the request (inputFor). It goes with once.",
     })
   ),
   fills: Schema.Array(
@@ -1924,6 +1940,22 @@ export const Account = Schema.Struct({
         "The inputs a request was refused for want of and the person has not given since, each as service:name, with what that request does when the service's description says (doing, such as create a user).",
     })
   ),
+  inputs_ahead: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        for: Schema.optionalKey(
+          Schema.Struct({ id: Schema.String, name: Schema.String })
+        ),
+        given: Schema.optionalKey(Schema.Literal(true)),
+        input: Schema.String,
+        refused: Schema.optionalKey(Schema.Literal(true)),
+        until: Schema.String,
+      })
+    ).annotate({
+      description:
+        "Told to the Connections page alone. The inputs a worker asked the person for before a request needs them, and those given for one person, each as service:name with whom it is for and until when. given: it is there and not used yet; refused: the service refused the last one.",
+    })
+  ),
   fields: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.String).annotate({
       description:
@@ -2713,6 +2745,8 @@ export const listServices = defineFunction({
                     "What the requests that carry it do, where the description says, such as create a user.",
                 })
               ),
+              called: ServiceInput.fields.called,
+              for_whom: Schema.optionalKey(Schema.Boolean),
               kind: ServiceInput.fields.kind,
               label: Schema.String,
               name: Schema.String,
@@ -3391,6 +3425,12 @@ export const setInput = defineFunction({
   input: Schema.Struct({
     ...AccountRef.fields,
     file_base64: Schema.optionalKey(Schema.String),
+    for_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "For an input that is for one person: whom the page showed it is for. Refused when it is asked for somebody else by then.",
+      })
+    ),
     input: Schema.String,
     text: Schema.optionalKey(
       Schema.String.check(
@@ -3428,13 +3468,75 @@ export const removeInput = defineFunction({
   }),
 });
 
+/** One line that reads as it is written: no control characters, and none that turn the direction. */
+const PLAIN = /^[^\p{Cc}\u200E\u200F\u2028-\u202E\u2066-\u2069]+$/u;
+
+/** Whom an input is for: an id that is compared, and a name that is only shown. */
+const ForWhom = Schema.Struct({
+  id: Schema.String.check(
+    Schema.isPattern(/^[A-Za-z0-9._%+@-]{1,254}$/u)
+  ).annotate({
+    description:
+      "The service's own id of them, or for somebody who is only being made their new address. The request names the same (inputFor).",
+  }),
+  name: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(320),
+    Schema.isPattern(PLAIN)
+  ).annotate({
+    description:
+      "How the person knows them, as the service has it, with the address since names repeat: Bo Lee (bo@example.com). Only shown, so on one line and without characters that change the direction of what stands beside them.",
+  }),
+});
+
+export const askInput = defineFunction({
+  callerBound: true,
+  description:
+    "Asks the person on the Connections page for one of a service's declared inputs before a request needs it, for up to an hour, such as a new password for one user. An input that is for one person (for_whom) takes whom, and any other takes nobody. It never takes or answers a value, and answers at once: asked, or given when it is there already, or taken while it is asked for or given for somebody else, which changes nothing. What the person gives for somebody goes only into a request that names the same id, is forgotten with it, and an hour after it was given. Only the worker that registered the service may call it.",
+  error: Schema.Union([
+    UnknownService,
+    AccountNotFound,
+    InputRefused,
+    NotOwner,
+    ServiceUnavailable,
+  ]),
+  id: "connect::inputs::ask",
+  input: Schema.Struct({
+    ...AccountRef.fields,
+    for: Schema.optionalKey(ForWhom),
+    input: Schema.String,
+    refused: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "The service refused the last one, and another can help: the page says so.",
+      })
+    ),
+  }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    account: AccountLabel,
+    for_id: Schema.optionalKey(
+      Schema.String.annotate({
+        description: "With taken: the id of whom it is asked for or given for.",
+      })
+    ),
+    status: Schema.Literals(["asked", "given", "taken"]),
+    until: Schema.optionalKey(
+      Schema.String.annotate({
+        description:
+          "Until when it is asked for, or kept (ISO 8601). None for one that is kept until it is used.",
+      })
+    ),
+  }),
+});
+
 /**
  * `connect::inputs::on-changed`: an input of an account was asked for, given or let go. It names the
  * input as its service declares it, and never holds its value or what the request was.
  */
 export const inputChanged = defineFunction({
   description:
-    "Called by connect when a request was refused because an input it carries is not given (asked), when the person gave one or an answer brought it (given), and when it is no longer there or no longer asked for (not_given). Only connect calls it.",
+    "Called by connect when a worker asked for an input, or a request was refused because an input it carries is not given (asked), when the person gave one or an answer brought it (given), and when it is no longer there or no longer asked for (not_given). Only connect calls it.",
   id: "connect::inputs::on-changed",
   input: Schema.Struct({
     account: AccountLabel,

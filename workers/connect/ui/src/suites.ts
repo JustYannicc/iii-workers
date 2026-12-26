@@ -347,6 +347,18 @@ export interface InputRow {
    * request does ("create a user"), when its service says.
    */
   readonly asked?: { readonly doing?: string };
+  /** What it is, in words that go into a sentence: "a new password", "password". */
+  readonly called?: { readonly last: string; readonly needed: string };
+  /**
+   * Its worker asked for it before a request needs it, and the person may have given it for whom it
+   * is for; `until` is when that is over. The account works all the while.
+   */
+  readonly ahead?: {
+    readonly for?: { readonly id: string; readonly name: string };
+    readonly given?: true;
+    readonly refused?: true;
+    readonly until: string;
+  };
 }
 
 /** An input its service cannot work without, not given yet. */
@@ -360,6 +372,10 @@ export const lacksInput = (row: AccountRow): boolean =>
 /** An input the row asks for now: one a refused request wants, or one its service cannot do without. */
 export const wantedNow = (input: InputRow): boolean =>
   input.asked !== undefined || lacking(input);
+
+/** An input a worker asked for ahead and the person has not given yet: a line of its own, no fault. */
+export const askedAhead = (input: InputRow): boolean =>
+  input.ahead !== undefined && input.ahead.given !== true;
 
 /** Where a person gets something a sign-in asks for: an https page, what to do there, or both. */
 export interface GetItRow {
@@ -675,7 +691,9 @@ const inputRow = (
 ): InputRow => {
   const key = `${member.id}:${input.name}`;
   const row: Mutable<InputRow> = {
-    given: (account.inputs ?? []).includes(key),
+    given:
+      (account.inputs ?? []).includes(key) ||
+      account.inputs_ahead?.find((each) => each.input === key)?.given === true,
     kind: input.kind,
     label: input.label,
     name: input.name,
@@ -695,6 +713,14 @@ const inputRow = (
   const asked = account.inputs_asked?.find((each) => each.input === key);
   if (asked !== undefined) {
     row.asked = asked.doing === undefined ? {} : { doing: asked.doing };
+  }
+  if (input.called !== undefined) {
+    row.called = input.called;
+  }
+  const ahead = account.inputs_ahead?.find((each) => each.input === key);
+  if (ahead !== undefined) {
+    const { input: _key, ...rest } = ahead;
+    row.ahead = rest;
   }
   return row;
 };

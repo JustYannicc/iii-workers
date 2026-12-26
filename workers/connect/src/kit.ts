@@ -22,6 +22,7 @@ import { payloadsOffTraces } from "iii-effect/payloads-off";
 import { saysApiOff } from "./api-off.ts";
 import { GOOGLE_APP_FROM } from "./callback-words.ts";
 import {
+  askInput,
   getAccount,
   isServiceAccount,
   listAccounts,
@@ -43,6 +44,7 @@ import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
+export { inputFor } from "./inputs-ahead.ts";
 
 /** What a write leaves open, said after `first`: whether it was done. */
 const leftOpen = (first: Said) =>
@@ -687,6 +689,29 @@ export const defineService = (service: Service) => {
       sayingChanges(`Listing the ${service.name} accounts`, { say: "kind" }),
       Effect.orElseSucceed((): readonly string[] => [])
     ),
+    /**
+     * Asks the person on the Connections page for one of the service's inputs before a request needs
+     * it, and for whom when it is for one person; the request then names them with `inputFor`. It
+     * answers at once: `asked`, `given` when it is there already, or `taken` while it is for somebody
+     * else. Not before the person approved what it is for, unless a function does nothing but ask.
+     */
+    askInput: (input: Omit<typeof askInput.input.Type, "service">) =>
+      call(askInput, { ...input, service: service.id }).pipe(
+        Effect.catchTags({
+          AccountNotFound: (failure) =>
+            Effect.fail(
+              "sign_in_url" in failure
+                ? failure
+                : unavailable(service.id, say("kit.not-expected"))
+            ),
+          CallFailed: () =>
+            Effect.fail(unavailable(service.id, say("kit.connect-silent"))),
+          // The worker's own description and its own service: a mistake in the worker.
+          InputRefused: Effect.die,
+          NotOwner: Effect.die,
+          UnknownService: Effect.die,
+        })
+      ),
     download,
     send,
     sendHeld,

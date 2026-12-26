@@ -1,23 +1,33 @@
 // Giving, replacing and removing one of an account's inputs: the person's acts on the Connections
 // page, which only connect and its page may call. Connect keeps the text or the file's bytes itself,
 // under a name it derives and the page never shows.
-import { Effect, Option, Redacted } from "effect";
+import { Effect, Option, Redacted, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
   findAccount,
   findService,
   modifyAccount,
+  now,
   sameAccount,
   suiteOf,
   updateAccount,
 } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { inputChanged, removeInput, setInput } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { inputRefused, unavailable as serviceUnavailable } from "./failures.ts";
+import { dropLater } from "./input-over.ts";
+import {
+  aheadOf,
+  keptFor,
+  secretOf,
+  untilFrom,
+  withAhead,
+  withoutAhead,
+} from "./inputs-ahead.ts";
 import {
   givenKey,
-  inputSecret,
   tellInput,
   whyNotFile,
   withInput,
@@ -32,7 +42,7 @@ const unavailable = (service: Service) => () =>
   serviceUnavailable(service.id, say("input-functions.store-silent"));
 
 /** The service, the account and the declared input a call names. */
-const resolveInput = Effect.fnUntraced(function* resolveInput(input: {
+export const resolveInput = Effect.fnUntraced(function* resolveInput(input: {
   readonly service: string;
   readonly account?: string;
   readonly input: string;
@@ -80,8 +90,23 @@ export const setInputLive = implement(setInput, (input) =>
     if (bad !== undefined) {
       return yield* inputRefused(bad);
     }
+    const key = givenKey(service.id, declared.name);
+    const at = yield* now;
+    // For one person: only while the page still asks for the very one it showed.
+    const isForOne = declared.for_whom === true;
+    const isAskedFor = (current: AccountRecord) =>
+      !isForOne ||
+      (input.for_id !== undefined &&
+        aheadOf(current, key, at)?.for?.id === input.for_id);
+    if (!isAskedFor(record)) {
+      return yield* inputRefused(say("input-functions.for-whom-changed"));
+    }
+    const secret =
+      input.for_id !== undefined && isForOne
+        ? keptFor(input.for_id, value)
+        : value;
     // Written for connect alone (no other reader), replacing whatever was kept.
-    const name = inputSecret(service.id, record.account, declared.name);
+    const name = secretOf(service.id, record.account, declared.name, isForOne);
     const store = yield* TokenStore;
     // One kept for other workers only cannot be read, so it goes before the new one is written.
     const before = yield* Effect.gen(function* kept() {
@@ -92,7 +117,7 @@ export const setInputLive = implement(setInput, (input) =>
       return Option.none<Redacted.Redacted>();
     }).pipe(Effect.mapError(unavailable(service)));
     const written = yield* store
-      .write(name, Redacted.make(value), before)
+      .write(name, Redacted.make(secret), before)
       .pipe(Effect.mapError(unavailable(service)));
     if (!written) {
       return yield* serviceUnavailable(
@@ -100,11 +125,22 @@ export const setInputLive = implement(setInput, (input) =>
         say("input-functions.not-kept")
       );
     }
-    const recorded = yield* modifyAccount(record, (current) =>
-      sameAccount(current, record)
-        ? Option.some(withInput(current, givenKey(service.id, declared.name)))
-        : Option.none()
-    );
+    const until = untilFrom(at);
+    const recorded = yield* modifyAccount(record, (current) => {
+      if (!(sameAccount(current, record) && isAskedFor(current))) {
+        return Option.none();
+      }
+      const standing = isForOne ? aheadOf(current, key, at) : undefined;
+      return Option.some(
+        standing === undefined
+          ? withInput(current, key)
+          : withAhead(current, {
+              ...Struct.omit(standing, ["refused"]),
+              given: true,
+              until,
+            })
+      );
+    });
     if (Option.isNone(recorded)) {
       // Not on the account, so nothing would ever use it or delete it.
       yield* store.remove(name).pipe(Effect.mapError(unavailable(service)));
@@ -114,6 +150,9 @@ export const setInputLive = implement(setInput, (input) =>
       );
     }
     yield* tellInput(record, service.id, declared.name, "given");
+    if (isForOne) {
+      yield* dropLater(record, until);
+    }
     return {
       account: record.account,
       input: declared.name,
@@ -124,15 +163,24 @@ export const setInputLive = implement(setInput, (input) =>
 
 export const removeInputLive = implement(removeInput, (input) =>
   Effect.gen(function* removeInputHandler() {
-    const { record, service } = yield* resolveInput(input);
+    const { declared, record, service } = yield* resolveInput(input);
     const given = givenKey(service.id, input.input);
+    const isForOne = declared?.for_whom === true;
     if (input.asked_only !== true) {
       yield* (yield* TokenStore)
-        .remove(inputSecret(service.id, record.account, input.input))
+        .remove(secretOf(service.id, record.account, input.input, isForOne))
         .pipe(Effect.mapError(unavailable(service)));
     }
     yield* updateAccount(record, (current) => {
-      const left = withoutAsked(current, given);
+      // What was given meanwhile stays when only the asking stops.
+      const isGiven =
+        (current.inputs_ahead ?? []).find((each) => each.input === given)
+          ?.given === true;
+      const asked = withoutAsked(current, given);
+      const left =
+        input.asked_only === true && isGiven
+          ? asked
+          : withoutAhead(asked, [given]);
       return input.asked_only === true
         ? left
         : {
