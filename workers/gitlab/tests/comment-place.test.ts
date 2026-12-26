@@ -349,6 +349,26 @@ test("after GitLab failed, no such comment, an older one or no answer are told a
   );
 });
 
+test.each([301, 302, 303, 307, 308])(
+  "after a %i the worker looks once too, and sends nothing again",
+  async (status) => {
+    const moved = {
+      body: null,
+      headers: { location: "https://login.example.com/sign-in" },
+      status,
+    };
+    const { failure, paths } = await failing(moved, ok([alike(7, 18)]));
+    assert.ok(failure instanceof ServiceRefused);
+    assert.equal(failure.status, status);
+    assert.match(
+      failure.reason,
+      /^A comment with this text.*note 7.*do not send it again/u
+    );
+    assert.equal(paths.filter((path) => path.startsWith("POST")).length, 1);
+    assert.equal(paths.filter((path) => path.includes("/notes")).length, 1);
+  }
+);
+
 test("after no answer came the worker looks once too, and sends nothing again", async () => {
   const timeout = new ServiceUnavailable({
     reason: "GitLab did not answer: timeout",
