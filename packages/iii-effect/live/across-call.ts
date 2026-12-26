@@ -16,7 +16,6 @@ import {
   Schema,
 } from "effect";
 
-import { jsonFormat } from "../src/contract.ts";
 import {
   CallFailed,
   call,
@@ -24,6 +23,7 @@ import {
   layer,
   observe,
 } from "../src/index.ts";
+import { jsonFormat } from "../src/json-format.ts";
 import {
   canonical,
   check,

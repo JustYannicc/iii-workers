@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { jsonFormat } from "../src/contract.ts";
 import { memoryState } from "../src/index.ts";
+import { jsonFormat } from "../src/json-format.ts";
 import {
   stateGet,
   stateKeys,

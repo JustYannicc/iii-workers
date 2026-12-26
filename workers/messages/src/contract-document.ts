@@ -4,7 +4,7 @@
 // `pnpm --filter messages contract` writes it to backend-contract.json; a test keeps the two equal.
 import { Schema } from "effect";
 
-import { jsonFormat } from "../../../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../../../packages/iii-effect/src/json-format.ts";
 import { backendContracts } from "./backend.ts";
 import { deliver } from "./contracts.ts";
 import { BackendFailure, NotRaised, Refused } from "./model.ts";

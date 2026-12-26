@@ -15,7 +15,7 @@ import { Cause } from "effect";
 import type * as Schema from "effect/Schema";
 import { afterAll, beforeAll, test, vi } from "vitest";
 
-import { jsonFormat } from "../packages/iii-effect/src/contract.ts";
+import { jsonFormat } from "../packages/iii-effect/src/json-format.ts";
 import { wireError } from "../packages/iii-effect/src/wire.ts";
 import { BlankName } from "../workers/greeter/src/contracts.ts";
 import {
