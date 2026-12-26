@@ -1,7 +1,7 @@
 // Where a call goes: the account's site, by name or the default, as a path prefix under
 // api.atlassian.com. Every handler starts here; it puts the site and the call's keys on the wide
 // event, and hands back requests already bound to the account and the site.
-import { SiteLookup } from "atlassian";
+import { begins, SiteLookup } from "atlassian";
 import type { ReadingPost, ServiceCall } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
@@ -72,6 +72,13 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
       params: { key },
       path: `${API}/issue/{key}`,
     }),
+    /** A write Atlassian may only begin: its redirect says as which task, and is not followed. */
+    begin: (request: Omit<ServiceCall, "account">) => {
+      const { body, method, params, path, query } = onSite(request, chosen.id);
+      return begins(chosen.url, (held) =>
+        service.sendHeld({ account, body, method, params, path, query }, held)
+      );
+    },
     root: ROOT,
     download: (request: Omit<ServiceCall, "account">) =>
       service.download({ ...onSite(request, chosen.id), account }),

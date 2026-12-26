@@ -112,7 +112,13 @@ export const productTestWorker = (options: {
           options.service.service.api.withhold,
           input.path
         );
-        return { account, ...answer, body: withheld(answer.body, fields) };
+        return {
+          account,
+          ...answer,
+          body: withheld(answer.body, fields),
+          // No fake redirects, and connect says so to a caller that asked.
+          ...(input.redirects !== undefined && { redirect: null }),
+        };
       })
     ),
     // Connect keeps accounts under the suite and lists them by it.
