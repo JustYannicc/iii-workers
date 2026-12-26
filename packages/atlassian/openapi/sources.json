@@ -493,6 +493,15 @@
         "PUT /wiki/api/v2/pages/{id}/restriction-state": {
           "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
         },
+        "DELETE /wiki/api/v2/slides/{id}/permissions": {
+          "says": "Without a filter every permission given on it directly goes.",
+          "insteadOf": [
+            "See `DELETE /pages/{id}/permissions` for filter semantics."
+          ]
+        },
+        "PUT /wiki/api/v2/slides/{id}/restriction-state": {
+          "says": "`OPEN` takes away every restriction set on it directly: whoever may see or edit what it stands in can then see or edit it. Atlassian does not say what becomes of who was allowed."
+        },
         "DELETE /wiki/api/v2/whiteboards/{id}/permissions": {
           "says": "Without a filter every permission given on it directly goes.",
           "insteadOf": [
