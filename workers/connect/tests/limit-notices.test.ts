@@ -5,7 +5,10 @@ import { createServer } from "node:http";
 import { Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CurrentInvocation } from "iii-effect";
-import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
+import {
+  deviceQueue,
+  stoppableState,
+} from "iii-effect-adapters/testing/device-notice";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -16,6 +19,7 @@ import {
 import { linkNewKeyLive } from "../src/keys.ts";
 import { lasts, lowWords, tellLowLimits } from "../src/limit-notices.ts";
 import { registerServiceLive } from "../src/services.ts";
+import { settings } from "../src/settings.ts";
 import { makeWorld, open } from "./harness.ts";
 
 const START = Date.parse("2026-12-01T12:00:00.000Z");
@@ -50,7 +54,8 @@ const setup = async (counts?: "all_accounts" | "one_kind") => {
     Schema.Struct({ port: Schema.Int })
   )(server.address());
   const { layer: notify, queue } = deviceQueue();
-  const world = makeWorld();
+  const { starts, state, stops } = stoppableState();
+  const world = makeWorld({}, undefined, state);
   const { close, run } = open(world);
   onTestFinished(close);
   const begin = Effect.gen(function* registerAndLink() {
@@ -101,6 +106,8 @@ const setup = async (counts?: "all_accounts" | "one_kind") => {
     queue,
     run,
     said: queue.handed,
+    starts,
+    stops,
     vendor,
     world,
   };
@@ -174,6 +181,148 @@ test("the next period is told of anew, and one that ends within the hour not at 
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
+test("a notice is taken back once the limit recovered, renewed, or its account is gone", async () => {
+  const { after, begin, notify, queue, run, said, vendor } = await setup();
+  const exit = await run(
+    Effect.gen(function* story() {
+      yield* begin;
+      yield* after(100);
+      yield* after(400);
+      // Above the mark, but not recovered: it still stands.
+      assert.deepEqual(queue.takenBack, []);
+      yield* after(3000);
+      assert.deepEqual(queue.takenBack, [said[0]?.deliveryId]);
+      yield* after(2900);
+      assert.equal(queue.takenBack.length, 1);
+      yield* after(100);
+      yield* TestClock.setTime(START + 21 * DAY);
+      vendor.end = START + 50 * DAY;
+      // The next period runs low at once: the old notice goes, and a new one comes.
+      assert.equal(yield* after(100), 1);
+      assert.deepEqual(
+        queue.takenBack,
+        said.slice(0, 2).map(({ deliveryId }) => deliveryId)
+      );
+      yield* removeAccountLive.handler({
+        account: "search",
+        service: "search",
+      });
+      yield* tellLowLimits(() => "Search").pipe(
+        Effect.provide(Layer.fresh(notify))
+      );
+      assert.deepEqual(
+        queue.takenBack,
+        said.map(({ deliveryId }) => deliveryId)
+      );
+      assert.equal(said.length, 3);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a take-back that failed is asked for again, and holds up no new notice", async () => {
+  const { after, begin, queue, run, said } = await setup();
+  const exit = await run(
+    Effect.gen(function* story() {
+      yield* begin;
+      yield* after(100);
+      queue.takesBack = false;
+      yield* after(3000);
+      yield* after(3000);
+      const first = said[0]?.deliveryId;
+      assert.deepEqual(queue.takenBack, [first, first]);
+      assert.equal(yield* after(100), 1);
+      const second = said[1]?.deliveryId;
+      assert.notEqual(second, first);
+      queue.takesBack = true;
+      queue.takenBack.length = 0;
+      yield* after(3000);
+      assert.deepEqual(new Set(queue.takenBack), new Set([first, second]));
+      assert.equal(queue.takenBack.length, 2);
+      yield* after(3000);
+      assert.equal(queue.takenBack.length, 2);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** The whole round, which looks at the sign-ins' notices first, as it runs after a restart. */
+const round = checkAccountsLive.handler({});
+
+test("a stop while a notice is taken back loses no later warning, whatever looks first", async () => {
+  const { after, begin, notify, queue, run, said, starts, stops } =
+    await setup();
+  const exit = await run(
+    Effect.gen(function* story() {
+      yield* begin;
+      yield* after(100);
+      queue.whenAskedBack = () => {
+        stops();
+      };
+      yield* after(3000);
+      queue.whenAskedBack = undefined;
+      starts();
+      yield* after(90, Effect.succeed(0));
+      yield* round.pipe(Effect.provide(Layer.fresh(notify)));
+      const [first, second] = said.map(({ deliveryId }) => deliveryId);
+      assert.equal(said.length, 2);
+      assert.notEqual(first, second);
+      // The first was asked for again, the second stands.
+      assert.deepEqual(queue.takenBack, [first, first]);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a stop before the record of a notice that is over is gone loses no later warning either", async () => {
+  const { after, begin, notify, queue, run, said, starts, stops, world } =
+    await setup();
+  const exit = await run(
+    Effect.gen(function* story() {
+      yield* begin;
+      yield* after(100);
+      yield* after(3000, Effect.succeed(0));
+      // Only that it is to be taken back is written down, and the queue is not asked any more.
+      queue.takesBack = false;
+      stops(1);
+      yield* tellLowLimits(() => "Search").pipe(
+        Effect.provide(Layer.fresh(notify))
+      );
+      starts();
+      queue.takesBack = true;
+      assert.equal(world.records("connect.limits-low").length, 1);
+      assert.equal(world.records("connect.limits-over").length, 1);
+      yield* after(90, Effect.succeed(0));
+      yield* round.pipe(Effect.provide(Layer.fresh(notify)));
+      assert.equal(said.length, 2);
+      assert.notEqual(said[1]?.deliveryId, said[0]?.deliveryId);
+      assert.equal(queue.takenBack.at(-1), said[0]?.deliveryId);
+      assert.deepEqual(world.records("connect.limits-over"), []);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("turned off, connect takes back what stands, and turned on tells of what is still low", async () => {
+  const { after, begin, notify, queue, run, said } = await setup();
+  const exit = await run(
+    Effect.gen(function* story() {
+      yield* begin;
+      yield* after(100);
+      const look = tellLowLimits(() => "Search").pipe(
+        Effect.provide(Layer.fresh(notify))
+      );
+      const now = yield* settings.get;
+      const off = settings.of({ ...now, tell_person: false });
+      assert.equal(yield* look.pipe(Effect.provide(off)), 0);
+      assert.deepEqual(queue.takenBack, [said[0]?.deliveryId]);
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 2);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("two looks at once tell once, and so does the round the schedule runs", async () => {
   const { after, begin, notify, run, said } = await setup();
   const exit = await run(
@@ -195,7 +344,7 @@ test("two looks at once tell once, and so does the round the schedule runs", asy
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("of two accounts the notice says which, by the name the page shows", async () => {
+test("of two accounts iii alone is told which, by the name the page shows", async () => {
   const { after, begin, run, said } = await setup();
   const exit = await run(
     Effect.gen(function* story() {
@@ -205,15 +354,16 @@ test("of two accounts the notice says which, by the name the page shows", async 
         service: "search",
       });
       assert.equal(yield* after(100), 1);
-      assert.doesNotMatch(said[0]?.body ?? "", /main/u);
-      assert.match(said[0]?.body ?? "", /left on Search/u);
+      assert.match(said[0]?.body ?? "", /left on one of its accounts\./u);
+      assert.equal(said[0]?.details, "Account: Search");
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
 test("a limit all accounts share is told of once, whichever of them is removed or read last", async () => {
-  const { after, begin, queue, run, said } = await setup("all_accounts");
+  const { after, begin, notify, queue, run, said } =
+    await setup("all_accounts");
   const exit = await run(
     Effect.gen(function* story() {
       yield* begin;
@@ -237,6 +387,13 @@ test("a limit all accounts share is told of once, whichever of them is removed o
       });
       assert.equal(yield* after(70, undefined, second), 0);
       assert.equal(said.length, 2);
+      assert.deepEqual(queue.takenBack, []);
+      // With its last account the app is gone, and what it shared.
+      yield* removeAccountLive.handler({ account: second, service: "search" });
+      yield* tellLowLimits(() => "Search").pipe(
+        Effect.provide(Layer.fresh(notify))
+      );
+      assert.deepEqual(queue.takenBack, [said[1]?.deliveryId]);
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -264,7 +421,7 @@ test.each(["client_ref", "client_id"] as const)(
           }));
         });
         // One app is nearly out, the other is not, whichever was read last.
-        for (let round = 0; round < 3; round += 1) {
+        for (let turn = 0; turn < 3; turn += 1) {
           yield* after(100);
           yield* after(2900, undefined, "search-2");
         }
@@ -293,23 +450,30 @@ test("where a service does not name which limit it says, a fuller one makes noth
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
-test("an account named like an address is told of without that name", async () => {
-  const { after, begin, run, said, world } = await setup();
+test("an account's name never reaches the device, and one that has the service alone is not named", async () => {
+  const { after, begin, run, said, vendor, world } = await setup();
   const exit = await run(
     Effect.gen(function* story() {
       yield* begin;
+      yield* Effect.sync(() => {
+        world.changeAccount("search", "search", (stored) => ({
+          ...stored,
+          identity: { id: "one", name: "someone@example.com" },
+        }));
+      });
+      assert.equal(yield* after(100), 1);
+      assert.equal(said[0]?.details, undefined);
       yield* linkNewKeyLive.handler({
         key: "synthetic-two",
         service: "search",
       });
-      yield* Effect.sync(() => {
-        world.changeAccount("search", "search", (stored) => ({
-          ...stored,
-          identity: { id: "one", name: "www.example.com" },
-        }));
-      });
+      yield* TestClock.setTime(START + 21 * DAY);
+      vendor.end = START + 50 * DAY;
       assert.equal(yield* after(100), 1);
-      assert.match(said[0]?.body ?? "", /left on one of its accounts\./u);
+      assert.equal(said[1]?.details, "Account: someone@example.com");
+      for (const { body, title } of said) {
+        assert.doesNotMatch(`${title} ${body}`, /someone/u);
+      }
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
@@ -337,7 +501,8 @@ test("the words say what is left, whose, and when it renews", () => {
     unit: "bytes",
   } as const;
   assert.deepEqual(lowWords(storage, "Google Drive", "work"), {
-    body: "1.2 of 15 GB left on work. In iii: Connections, Limits.",
+    body: "1.2 of 15 GB left on one of its accounts. In iii: Connections, Limits.",
+    details: "Account: work",
     title: "Google Drive is nearly out of storage",
   });
   assert.deepEqual(

@@ -957,10 +957,11 @@ export const warn = Effect.gen(function* () {
 
 - `deviceTakesNotices` is true only when `notify::status` answers `device: true`. A queue that is missing, silent or hands on to a chat is none.
 - `noticeToDevice` answers whether the queue has the notice from here on: it was accepted, waits for a retry of the queue's own, or may have been delivered. `false` means the same notice may be handed over again **under the same `deliveryId`**, which the queue sends once at most. Keep the id before the first try.
-- Text only: no link, no address, a title on one line.
+- Text only: no link, no address, a title on one line. The device shows it on a locked screen too, so whose account it is goes into `details`, which stay in iii.
+- `takingBack()` gives one look its way to take notices back, `yield* takeBack(deliveryId)`, once what they said is over: iii stops showing the notice and the queue asks the device to drop it. `false` means it was not taken back: ask again at the next look. After one that failed the rest of that look answers `false` unasked. Write down that the notice is over before you ask: after a restart in between, a record that still says it was told would keep the next one back.
 - A test takes the queue's stand-in from `iii-effect-adapters/testing/device-notice`.
 
-_Proven only in tests._ **iii functions:** `notify::status`, `notify::send`.
+_Proven only in tests._ **iii functions:** `notify::status`, `notify::send`, `notify::withdraw`.
 
 ### Tools
 
@@ -1129,7 +1130,7 @@ What they create is named `signalbox-live-…` (`signalbox_live_…` for tables 
 
 | File | For |
 | --- | --- |
-| `src/device-notice.ts` | `deviceTakesNotices`, `noticeToDevice`: a warning to the person's device through notify's queue |
+| `src/device-notice.ts` | `deviceTakesNotices`, `noticeToDevice`, `takingBack`: a warning to the person's device through notify's queue, and taking it back |
 | `src/key-value-store.ts` | `KeyValueStore` on one state scope |
 | `src/rate-limiter-store.ts` | `RateLimiterStore` on state: fixed window and token bucket |
 | `src/lock.ts` | `withLock` and `LockTimeout`: a lease claim in state |

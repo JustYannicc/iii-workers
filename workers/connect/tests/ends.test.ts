@@ -6,6 +6,7 @@ import type { Duration } from "effect";
 import { Effect, Exit, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CallFailed, implement, serve } from "iii-effect";
+import { queueStatus } from "iii-effect-adapters/device-notice";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -24,6 +25,7 @@ import {
   requestLive,
 } from "../src/functions.ts";
 import { DISCARDED, Grant } from "../src/grant.ts";
+import { tellLowLimits } from "../src/limit-notices.ts";
 import {
   endNow,
   lineFor,
@@ -875,8 +877,13 @@ test("a notice wanted again before notify took the last one back is another one,
   assert.ok(Exit.isSuccess(exit), String(exit));
 });
 
+/** The notify worker hands on to a device, without which nobody looks at the limits. */
+const withDevice = Effect.provide(
+  serve(implement(queueStatus, () => Effect.succeed({ device: true })))
+);
+
 test("a stop between taking back and noting it keeps no broken account quiet", async () => {
-  const { look, reach, run, said, takenBack } = told();
+  const { look, reach, run, said, takenBack, withNotify } = told();
   const exit = await run(
     Effect.gen(function* stopped() {
       yield* signedOut;
@@ -888,6 +895,9 @@ test("a stop between taking back and noting it keeps no broken account quiet", a
       reach.notesFail = "writes";
       yield* Effect.exit(look);
       reach.notesFail = false;
+      // The round goes on with the limits: their look leaves what the notes still name alone.
+      yield* tellLowLimits(() => "Desk").pipe(withDevice, withNotify);
+      assert.deepEqual(takenBack, []);
       yield* needsSignIn(
         yield* findAccount(desk.id, "work"),
         "Desk",
