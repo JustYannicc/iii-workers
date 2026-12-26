@@ -63,8 +63,11 @@ test("a quote runs the entities judged when it was asked, not what the area hold
     })
   );
   assert.ok(asked._tag === "Success");
-  // The words say it as asked; the person allows that.
-  assert.match(asked.success.words, /everything in fake:hallway/u);
+  // The words say it as asked, and what is there; the person allows that.
+  assert.match(
+    asked.success.words,
+    /everything in fake:hallway.*fake:lock\.front_door/u
+  );
   // A second lock appears in the hallway before the person allows the quote.
   const front = flat.states.find((each) => each.entity === "lock.front_door");
   assert.ok(front !== undefined);

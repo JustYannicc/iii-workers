@@ -80,7 +80,7 @@ export const callAction = defineFunction({
 
 export const askAction = defineFunction({
   description:
-    "Prepares one question for the whole action, including every target and any requested temperature change. Pass the quote and words unchanged to home::actions::call-sensitive for approval. Nothing runs here.",
+    "Prepares one question for the whole action: everything it reaches in a room, a scene or a group, and any requested temperature change. Refused when too much has to be named: ask for fewer. Pass the quote and words unchanged to home::actions::call-sensitive for approval. Nothing runs here.",
   error: Schema.Union([Unavailable, NotFound, Refused, BackendFailed]),
   guard: { facts: () => ({ effect: "read" as const }) },
   id: "home::actions::ask",
@@ -114,7 +114,7 @@ const CALL_SENSITIVE = "home::actions::call-sensitive";
 export const callSensitive = defineFunction({
   approvalDescribe: describeId({ id: CALL_SENSITIVE }),
   description:
-    "Runs what home::actions::ask quoted, once, and only after a person allowed exactly this call (this quote and these words) in approval-gate. Anything else is refused with NeedsPersonApproval (a hold still waiting, a rule, full mode, another caller) or QuoteRefused (a quote unknown, used, expired or showing other words).",
+    "Runs what home::actions::ask quoted, once, and only after a person allowed exactly this call (this quote and these words) in approval-gate. Anything else is refused with NeedsPersonApproval (a hold still waiting, a rule, full mode, another caller) or QuoteRefused (a quote unknown, used, expired, showing other words, or whose scene or group holds something else now: ask again).",
   error: Schema.Union([
     Unavailable,
     NotFound,

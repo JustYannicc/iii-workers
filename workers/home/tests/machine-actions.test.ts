@@ -53,7 +53,7 @@ test("a restore quoted earlier does not run, even on a person's allow", async ()
   });
   const words = "hassio.restore_full";
   const offered = await run(
-    offerCall(callSensitive, { action: "hassio.restore_full" }, words).pipe(
+    offerCall(callSensitive, { action: "hassio.restore_full" }, words, []).pipe(
       Effect.provide(settings.of(Schema.decodeUnknownSync(settings.schema)({})))
     )
   );

@@ -133,7 +133,8 @@ const OPAQUE_KINDS = new Set(["script", "automation"]);
 // script.unlock_front_door runs the script unlock_front_door, whatever the target says.
 const OPAQUE_VERBS = new Set(["turn_on", "turn_off", "toggle", "trigger"]);
 
-const opaque = (entity: Reached) =>
+/** Whether using it does what its author wrote, which no backend can say. */
+export const isOpaque = (entity: Reached) =>
   entity.opaque || OPAQUE_KINDS.has(entity.kind);
 
 const RELAYS = new Set(["switch", "button", "select", "number", "text"]);
@@ -189,6 +190,12 @@ const relay = (rules: Rules, entity: Reached) =>
 const OPENERS = ["*garage*", "*gate*", "*garagentor*"];
 const WRAPPERS = new Set(["light", "fan"]);
 
+/** Whether a light or a fan is on a device named for a gate or a garage door. */
+const onOpener = (entity: Judged) =>
+  WRAPPERS.has(entity.kind) &&
+  entity.deviceName !== null &&
+  matchesAny(OPENERS, normalised(entity.deviceName));
+
 /**
  * Whether a light or a fan stands in front of a relay: a switch on its device ("Switch as X"
  * hides the switch behind a light or a fan), untrusted, or a device named for a gate or a garage.
@@ -198,8 +205,7 @@ const wrapsRelay = (rules: Rules, entity: Judged) =>
   ((entity.siblings.some((sibling) => sibling.kind === "switch") &&
     !names(rules.trusted, entity.id) &&
     (entity.area === null || !names(rules.trusted, entity.area))) ||
-    (entity.deviceName !== null &&
-      matchesAny(OPENERS, normalised(entity.deviceName))));
+    onOpener(entity));
 
 /** Whether a backend reported an entity as another kind than its id says: a lock as a light. */
 const misreported = (entity: Judged) =>
@@ -210,6 +216,42 @@ const actsOnOtherKind = (action: string, kind: string) =>
   action !== "homeassistant.update_entity" &&
   kind !== kindOf(action) &&
   !READ_ONLY.has(kind);
+
+/** Whether an action does anything to a kind it reaches: homeassistant.turn_off passes a sensor by. */
+export const actsOn = (action: string, kind: string) =>
+  kind === kindOf(action) || !READ_ONLY.has(kind);
+
+/** The kinds a question may count instead of naming each, as a person says one and several. */
+export const COUNTED: ReadonlyMap<string, readonly [string, string]> = new Map([
+  ["light", ["light", "lights"]],
+  ["media_player", ["player", "players"]],
+  ["switch", ["switch", "switches"]],
+  ["fan", ["fan", "fans"]],
+  ["humidifier", ["humidifier", "humidifiers"]],
+  ["remote", ["remote", "remotes"]],
+  ["input_boolean", ["helper", "helpers"]],
+  ["button", ["button", "buttons"]],
+  ["select", ["choice", "choices"]],
+  ["number", ["number", "numbers"]],
+  ["text", ["text field", "text fields"]],
+]);
+
+/**
+ * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
+ * alarm, a cover, a valve, a siren, a camera, a heater), what does what its author wrote, and
+ * whatever the floor or the person's own always-ask rules guard.
+ */
+export const alwaysNamed = (setting: Rules, entity: Judged) => {
+  const rules = withFloor(setting);
+  return (
+    !COUNTED.has(entity.kind) ||
+    isOpaque(entity) ||
+    inherently(rules, entity, setting) ||
+    relay(rules, entity) ||
+    onOpener(entity) ||
+    misreported(entity)
+  );
+};
 
 /**
  * What in this call is sensitive, if anything: the action itself, or an entity it reaches. Each
@@ -231,7 +273,7 @@ export const whatIsSensitive = (
   // Stopping a script needs trust too: it can stop a safety sequence half way.
   matched.push(
     ...reached.flatMap((entity) =>
-      opaque(entity) && !names(rules.trusted, entity.id) ? [entity.id] : []
+      isOpaque(entity) && !names(rules.trusted, entity.id) ? [entity.id] : []
     )
   );
   // A script or an automation run by action alone, or on a target its backend reported
