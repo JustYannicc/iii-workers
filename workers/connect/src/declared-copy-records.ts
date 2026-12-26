@@ -169,6 +169,13 @@ export const leftOf = (copy: Copy): readonly Leftover[] => [
   ...(copy.leaving ?? []),
 ];
 
+/** Every value of connect's a copy's record names, wherever each was written. */
+export const valuesOf = (copy: Copy): readonly Leftover[] => [
+  copy,
+  ...(copy.writing === undefined ? [] : [copy.writing]),
+  ...leftOf(copy),
+];
+
 /**
  * Whether two secret names are the same one: a name differing only in case is not a move, so its
  * copy is never deleted as one left behind.

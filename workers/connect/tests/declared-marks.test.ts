@@ -36,6 +36,8 @@ import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { deliverPageLive } from "../src/deliver-page.ts";
 import { confirmDelivery, deliverAll, deliveryStates } from "../src/deliver.ts";
 import { deliveries } from "../src/delivery-records.ts";
+import type { AllowedDelivery } from "../src/delivery-records.ts";
+import { fingerprintOf } from "../src/delivery-secrets.ts";
 import {
   checkAccountsLive,
   listAccountsLive,
@@ -798,23 +800,23 @@ test("a delivery handed over keeps no allow for an account made under its name s
       yield* operatorApp;
       yield* connect(provider, "work", slack);
       // As if the account were made again between the delivery's check and its hand-over.
+      const delivery: AllowedDelivery = {
+        account: "work",
+        account_id: "not-this-account",
+        bindings: [],
+        confirmed_at: "2026-12-19T12:00:00.000Z",
+        key: "slack:work",
+        secret: "SLACK_WORK_USER_TOKEN",
+        service: "slack",
+        suite: "slack",
+        worker: "slack",
+        written: "0",
+      };
+      yield* deliveries.set(delivery.key, delivery);
       yield* takeOverDeliveries(
         "slack",
         { readers: ["slack"], secret: "SLACK_{ACCOUNT}_USER_TOKEN" },
-        [
-          {
-            account: "work",
-            account_id: "not-this-account",
-            bindings: [],
-            confirmed_at: "2026-12-19T12:00:00.000Z",
-            key: "slack:work",
-            secret: "SLACK_WORK_USER_TOKEN",
-            service: "slack",
-            suite: "slack",
-            worker: "slack",
-            written: "0",
-          },
-        ]
+        [delivery]
       );
     }).pipe(under(nothing()))
   );
@@ -1645,6 +1647,39 @@ test("an Allow already in place for a declared id makes nothing again: intact it
   assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
 });
 
+test("a delivery is handed over as it is kept then: with what a check wrote since, and not at all once it was taken back", async () => {
+  const { made, run } = world();
+  const listed: AllowedDelivery = {
+    account: "work",
+    bindings: [],
+    confirmed_at: "2026-12-19T12:00:00.000Z",
+    key: "slack:work",
+    secret: "SLACK_WORK_SECOND",
+    service: "slack",
+    suite: "slack",
+    worker: "slack",
+    written: "before",
+  };
+  const handover = { readers: ["slack"], secret: "SLACK_{ACCOUNT}_SECOND" };
+  const exit = await run(
+    Effect.gen(function* since() {
+      yield* takeOverDeliveries("slack", handover, [listed]);
+      const none = yield* copies.list;
+      const written = yield* fingerprintOf(Redacted.make("newer"));
+      made.secrets.set("SLACK_WORK_SECOND", "newer");
+      yield* deliveries.set(listed.key, { ...listed, written });
+      yield* takeOverDeliveries("slack", handover, [listed]);
+      const [copy] = yield* copies.list;
+      return { copy, left: yield* deliveries.list, none, written };
+    }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_SECOND")))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { copy, left, none, written } = exit.value;
+  assert.deepEqual(none, []);
+  assert.equal(copy?.written, written);
+  assert.deepEqual(left, []);
+});
+
 test("a hand-over onto a copy record under another name keeps that name as one left behind, and it is deleted", async () => {
   provider.person = { email: "eli@example.com", id: "u-eli" };
   const { made, run } = world();
@@ -1661,22 +1696,22 @@ test("a hand-over onto a copy record under another name keeps that name as one l
   const second = declaredAs("slack", "SLACK_{ACCOUNT}_SECOND");
   const exit = await run(
     Effect.gen(function* handedOver() {
+      const delivery: AllowedDelivery = {
+        account: "work",
+        bindings: [],
+        confirmed_at: "2026-12-19T12:00:00.000Z",
+        key: "slack:work",
+        secret: "SLACK_WORK_SECOND",
+        service: "slack",
+        suite: "slack",
+        worker: "slack",
+        written: "0",
+      };
+      yield* deliveries.set(delivery.key, delivery);
       yield* takeOverDeliveries(
         "slack",
         { readers: ["slack"], secret: "SLACK_{ACCOUNT}_SECOND" },
-        [
-          {
-            account: "work",
-            bindings: [],
-            confirmed_at: "2026-12-19T12:00:00.000Z",
-            key: "slack:work",
-            secret: "SLACK_WORK_SECOND",
-            service: "slack",
-            suite: "slack",
-            worker: "slack",
-            written: "0",
-          },
-        ]
+        [delivery]
       );
       const kept = yield* copies.list;
       yield* syncDeclared();

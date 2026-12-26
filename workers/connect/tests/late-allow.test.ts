@@ -8,17 +8,19 @@ import { call, CurrentInvocation, implement, serve } from "iii-effect";
 import { stateGet, stateSet } from "iii-effect/state";
 import { onTestFinished, test } from "vitest";
 
+import { findAccount, services, updateAccount } from "../src/accounts.ts";
 import { authGetTokenLive } from "../src/auth-token.ts";
 import { configurationGet, configurationList } from "../src/callees.ts";
 import type { OAuthService } from "../src/contracts.ts";
 import { deliverAllowPageLive, deliverPageLive } from "../src/deliver-page.ts";
-import { deliverAll } from "../src/deliver.ts";
+import { deliverAll, takeBackService } from "../src/deliver.ts";
 import { deliveries } from "../src/delivery-records.ts";
 import {
   removeAccountLive,
   renameAccountLive,
   setDefaultAccountLive,
 } from "../src/functions.ts";
+import { TokenStoreFailed } from "../src/token-store-failed.ts";
 import { TokenStore } from "../src/token-store.ts";
 import { connect, makeWorld, open, PUBLIC_URL } from "./harness.ts";
 import type { Intercept } from "./harness.ts";
@@ -51,7 +53,10 @@ const noSettings = serve(
 /** A world whose delivery to slack the operator may allow. */
 const worldOf = (intercept?: Intercept) => {
   const world = makeWorld(
-    { allow_logins: [OPERATOR], deliver_to: { chat: ["slack"] } },
+    {
+      allow_logins: [OPERATOR],
+      deliver_to: { chat: ["slack", "github"], other: ["slack", "github"] },
+    },
     intercept
   );
   const { close, run } = open(world);
@@ -73,35 +78,37 @@ const signIn = (person: typeof ADA, account = "main") =>
     })
   );
 
-/** The page's question, as its one-time token. */
-const ask = deliverPageLive
-  .handler({ headers: HEADERS, query_params: { service: "chat" } })
-  .pipe(
-    Effect.map(({ body }) => {
-      const token = /offer=(?<token>[A-Za-z0-9_-]{32})/u.exec(body)?.groups
-        ?.token;
-      assert.ok(token !== undefined, body);
-      return token;
-    })
-  );
+/** The one-time token of the question a page asks. */
+const offerOf = (body: string) => {
+  const token = /offer=(?<token>[A-Za-z0-9_-]{32})/u.exec(body)?.groups?.token;
+  assert.ok(token !== undefined, body);
+  return token;
+};
+const askFor = (service: string) =>
+  deliverPageLive
+    .handler({ headers: HEADERS, query_params: { service } })
+    .pipe(Effect.map(({ body }) => offerOf(body)));
+const ask = askFor("chat");
 const answer = (offer: string) =>
   deliverAllowPageLive.handler({ headers: HEADERS, query_params: { offer } });
 
 /** What auth::get_token answers slack. */
-const slackGets = authGetTokenLive.handler({ provider: "chat" }).pipe(
-  Effect.provideService(CurrentInvocation, {
-    caller: { function: undefined, invocation: undefined, worker: "slack" },
-    functionId: "auth::get_token",
-    invocationId: "test",
-    recognised: Effect.succeed("recognised" as const),
-    within: undefined,
-  }),
-  Effect.map((issued) =>
-    issued !== null && "access_token" in issued
-      ? { token: issued.access_token, username: issued.username }
-      : undefined
-  )
-);
+const slackGetsAs = (asked: string) =>
+  authGetTokenLive.handler({ provider: asked }).pipe(
+    Effect.provideService(CurrentInvocation, {
+      caller: { function: undefined, invocation: undefined, worker: "slack" },
+      functionId: "auth::get_token",
+      invocationId: "test",
+      recognised: Effect.succeed("recognised" as const),
+      within: undefined,
+    }),
+    Effect.map((issued) =>
+      issued !== null && "access_token" in issued
+        ? { token: issued.access_token, username: issued.username }
+        : undefined
+    )
+  );
+const slackGets = slackGetsAs("chat");
 
 /** The account removed, and another person's stored under its name: that one's token. */
 const replaced = removeAccountLive
@@ -472,6 +479,560 @@ test("a worker gets its token while the secret store keeps a check waiting", asy
       yield* Deferred.succeed(answers, "answers");
       yield* Fiber.join(check);
       assert.equal(Option.getOrUndefined(got)?.token, ada);
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** The state worker answers nothing any more from its call number `step` on, until it is back. */
+const goneFrom = (step: number) => {
+  let left: number | undefined;
+  const intercept: Intercept = ({ functionId }, proceed) =>
+    Effect.suspend(() => {
+      if (left === undefined || !functionId.startsWith("state::")) {
+        return proceed;
+      }
+      left -= 1;
+      return left < 0 ? Effect.die(new Error("state is away")) : proceed;
+    });
+  /** `doing` meanwhile: whether it came to a call that got no answer. */
+  const during = <A, E, R>(doing: Effect.Effect<A, E, R>) =>
+    Effect.gen(function* withoutState() {
+      left = step;
+      yield* Effect.exit(doing);
+      const first = left < 0 ? ("held" as const) : ("done" as const);
+      left = undefined;
+      return first;
+    });
+  return { during, intercept };
+};
+
+test.each(["an Allow", "a check"] as const)(
+  "%s that loses its records at any step leaves nothing behind, and nobody's Allow in the way",
+  async (what) => {
+    const steps = await atEveryStep(async (step) => {
+      const { during, intercept } = goneFrom(step);
+      const { run, secret } = worldOf(intercept);
+      const exit = await run(
+        Effect.gen(function* halfDone() {
+          yield* signIn(ADA);
+          const early = yield* ask;
+          if (what === "a check") {
+            yield* answer(yield* ask);
+          }
+          const ada = what === "a check" ? yield* signIn(ADA) : undefined;
+          const first = yield* during(
+            what === "a check" ? deliverAll() : answer(early)
+          );
+          yield* deliverAll();
+          if (ada !== undefined) {
+            assert.equal(secret(), ada, `step ${step}`);
+          }
+          const others = yield* replaced;
+          assert.equal(secret(), undefined, `step ${step}`);
+          assert.deepEqual(yield* deliveries.list, [], `step ${step}`);
+          assert.equal(yield* allow, 200, `step ${step}`);
+          assert.equal(secret(), others, `step ${step}`);
+          return first;
+        }).pipe(Effect.provide(noSettings))
+      );
+      assert.ok(Exit.isSuccess(exit), `step ${step}: ${String(exit)}`);
+      return exit.value;
+    });
+    assert.ok(steps > 3, String(steps));
+  }
+);
+
+test("a secret store that hangs over one delivery keeps no other waiting", async () => {
+  const other: OAuthService = {
+    ...chat,
+    deliver: { secret: "OTHER_TOKEN", worker: "slack" },
+    id: "other",
+    name: "Other",
+  };
+  const { run, secret, world } = worldOf();
+  const exit = await run(
+    Effect.gen(function* oneHangs() {
+      const ada = yield* signIn(ADA);
+      yield* connect(provider, "main", other);
+      assert.equal(yield* allow, 200);
+      yield* signIn(ADA);
+      const asked = yield* Deferred.make<"asked">();
+      const answers = yield* Deferred.make<"answers">();
+      const store = yield* TokenStore;
+      const hanging = yield* Effect.forkChild(
+        deliverAll().pipe(
+          Effect.provideService(TokenStore, {
+            ...store,
+            read: (name) =>
+              name === "CHAT_TOKEN"
+                ? Deferred.succeed(asked, "asked").pipe(
+                    Effect.andThen(Deferred.await(answers)),
+                    Effect.andThen(store.read(name))
+                  )
+                : store.read(name),
+          })
+        )
+      );
+      yield* Deferred.await(asked);
+      assert.equal(secret(), ada);
+      const page = yield* deliverPageLive.handler({
+        headers: HEADERS,
+        query_params: { service: "other" },
+      });
+      const allowed = yield* answer(offerOf(page.body)).pipe(
+        Effect.timeoutOption("2 seconds")
+      );
+      yield* Deferred.succeed(answers, "answers");
+      yield* Fiber.join(hanging);
+      assert.equal(Option.getOrUndefined(allowed)?.status_code, 200);
+      assert.ok(world.secrets.has("OTHER_TOKEN"));
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+/** The service asks for its sign-in under another name, or for another worker, from now on. */
+const asksFor = (secret: string, worker = "slack") =>
+  services.set(chat.id, { ...chat, deliver: { secret, worker } });
+
+test("an Allow under another name that loses its records at any step leaves neither secret behind", async () => {
+  const steps = await atEveryStep(async (step) => {
+    const { during, intercept } = goneFrom(step);
+    const { run, world } = worldOf(intercept);
+    const exit = await run(
+      Effect.gen(function* moving() {
+        yield* signIn(ADA);
+        assert.equal(yield* allow, 200);
+        yield* asksFor("CHAT_TOKEN_2");
+        const moved = yield* ask;
+        const first = yield* during(answer(moved));
+        yield* removeAccountLive.handler(MAIN);
+        const left = ["CHAT_TOKEN", "CHAT_TOKEN_2"].filter((name) =>
+          world.secrets.has(name)
+        );
+        assert.deepEqual(left, [], `step ${step}`);
+        assert.deepEqual(yield* deliveries.list, [], `step ${step}`);
+        return first;
+      }).pipe(Effect.provide(noSettings))
+    );
+    assert.ok(Exit.isSuccess(exit), `step ${step}: ${String(exit)}`);
+    return exit.value;
+  });
+  assert.ok(steps > 3, String(steps));
+});
+
+test("a secret left under an earlier name is deleted once it can be, and never written for another worker", async () => {
+  const { run, secret, world } = worldOf();
+  const exit = await run(
+    Effect.gen(function* leftBehind() {
+      const ada = yield* signIn(ADA);
+      yield* allow;
+      yield* asksFor("CHAT_TOKEN_2", "github");
+      world.refuseRemoves.add("CHAT_TOKEN");
+      // The old one stays for now, which takes nothing from the Allow.
+      assert.equal(yield* allow, 200);
+      assert.equal(secret(), ada);
+      yield* asksFor("CHAT_TOKEN", "github");
+      assert.notEqual(yield* allow, 200);
+      assert.equal(secret(), ada);
+      world.refuseRemoves.clear();
+      assert.equal(yield* allow, 200);
+      assert.deepEqual(world.readersOf.get("CHAT_TOKEN"), ["github"]);
+      assert.equal(world.secrets.has("CHAT_TOKEN_2"), false);
+      // Left behind once more, and swept by the check.
+      yield* asksFor("CHAT_TOKEN_2", "github");
+      world.refuseRemoves.add("CHAT_TOKEN");
+      assert.equal(yield* allow, 200);
+      world.refuseRemoves.clear();
+      // Whoever else was let read it changes nothing about whose it is.
+      world.readersOf.set("CHAT_TOKEN", ["github", "somebody"]);
+      yield* deliverAll();
+      assert.equal(secret(), undefined);
+      assert.equal(world.secrets.has("CHAT_TOKEN_2"), true);
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an account removed while its Allow moves to another name leaves neither secret, also when the old one cannot be deleted at first", async () => {
+  const steps = await atEveryStep(async (step) => {
+    const { during, intercept } = heldAt(step);
+    const { run, world } = worldOf(intercept);
+    const exit = await run(
+      Effect.gen(function* movingAway() {
+        yield* signIn(ADA);
+        yield* allow;
+        yield* asksFor("CHAT_TOKEN_2", "github");
+        const moved = yield* ask;
+        world.refuseRemoves.add("CHAT_TOKEN");
+        const { first } = yield* during(
+          answer(moved),
+          removeAccountLive.handler(MAIN)
+        );
+        world.refuseRemoves.clear();
+        yield* deliverAll();
+        const left = ["CHAT_TOKEN", "CHAT_TOKEN_2"].filter((name) =>
+          world.secrets.has(name)
+        );
+        assert.deepEqual(left, [], `step ${step}`);
+        assert.deepEqual(yield* deliveries.list, [], `step ${step}`);
+        return first;
+      }).pipe(Effect.provide(noSettings))
+    );
+    assert.ok(Exit.isSuccess(exit), `step ${step}: ${String(exit)}`);
+    return exit.value;
+  });
+  assert.ok(steps > 3, String(steps));
+});
+
+test.each(["another delivery", "by hand"] as const)(
+  "an Allow whose secret could not be written takes nobody else's away (%s)",
+  async (whose) => {
+    const other: OAuthService = {
+      ...chat,
+      deliver: { secret: "CHAT_TOKEN", worker: "slack" },
+      id: "other",
+      name: "Other",
+    };
+    const { run, secret, world } = worldOf();
+    const exit = await run(
+      Effect.gen(function* notItsOwn() {
+        const ada = yield* signIn(ADA);
+        world.refuseWrites.add("CHAT_TOKEN");
+        assert.notEqual(yield* allow, 200, whose);
+        world.refuseWrites.clear();
+        if (whose === "by hand") {
+          world.secrets.set("CHAT_TOKEN", ada);
+          world.readersOf.set("CHAT_TOKEN", ["old-worker"]);
+        } else {
+          yield* services.set(other.id, other);
+          yield* updateAccount(
+            yield* findAccount("chat", "main"),
+            (record) => ({ ...record, on: { ...record.on, other: "" } })
+          );
+          const [unfinished] = yield* deliveries.list;
+          assert.ok(unfinished !== undefined);
+          const { unfinished: _so, ...done } = unfinished;
+          world.secrets.set("CHAT_TOKEN", ada);
+          world.readersOf.set("CHAT_TOKEN", ["slack"]);
+          yield* deliveries.set("other", {
+            ...done,
+            key: "other",
+            service: "other",
+          });
+        }
+        yield* takeBackService("chat");
+        assert.equal(secret(), ada, whose);
+      }).pipe(Effect.provide(noSettings))
+    );
+    assert.ok(Exit.isSuccess(exit), `${whose}: ${String(exit)}`);
+  }
+);
+
+/** Which of two services with one secret name is taken back first, and whom `other` was for. */
+const TWO_OF_A_NAME = [
+  { first: "chat", worker: "slack" },
+  { first: "other", worker: "slack" },
+  { first: "chat", worker: "github" },
+  { first: "other", worker: "github" },
+] as const;
+
+test.each(
+  (["its own account", "the same account"] as const).flatMap((whose) =>
+    (["was refused", "is deleted from outside"] as const).flatMap((others) =>
+      TWO_OF_A_NAME.map((order) => ({ ...order, others, whose }))
+    )
+  )
+)(
+  "an Allow whose answer is lost leaves nothing behind beside another one's record of that name ($whose of $worker, whose secret $others, $first first)",
+  async ({ first, others, whose, worker }) => {
+    const isShared = whose === "the same account";
+    const suite = { id: "family", name: "Family" };
+    const mine: OAuthService = isShared ? { ...chat, suite } : chat;
+    const other: OAuthService = {
+      ...mine,
+      deliver: { secret: "CHAT_TOKEN", worker },
+      id: "other",
+      name: "Other",
+    };
+    const { run, secret, world } = worldOf();
+    const exit = await run(
+      Effect.gen(function* twoOfAName() {
+        yield* services.set(other.id, other);
+        yield* connect(
+          provider,
+          "main",
+          mine,
+          isShared ? ["chat", "other"] : []
+        );
+        const ada = provider.accessToken;
+        if (!isShared) {
+          yield* connect(provider, "main", other);
+        }
+        const early = yield* askFor("other");
+        if (others === "was refused") {
+          world.refuseWrites.add("CHAT_TOKEN");
+        }
+        assert.equal(
+          (yield* answer(early)).status_code === 200,
+          others !== "was refused"
+        );
+        world.refuseWrites.clear();
+        world.secrets.delete("CHAT_TOKEN");
+        const offer = yield* ask;
+        world.loseNextAnswer = true;
+        assert.notEqual((yield* answer(offer)).status_code, 200);
+        assert.equal(secret(), ada);
+        yield* takeBackService(first);
+        yield* takeBackService(first === "chat" ? "other" : "chat");
+        assert.equal(secret(), undefined);
+        assert.deepEqual(yield* deliveries.list, []);
+      }).pipe(Effect.provide(noSettings))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
+
+test.each(
+  (["another service's", "somebody's own"] as const).flatMap((whose) =>
+    (["the answer is lost", "connect stops"] as const).map((what) => ({
+      what,
+      whose,
+    }))
+  )
+)(
+  "a name connect deleted its secret under is $whose once it is in use again, also when $what at the delete",
+  async ({ what, whose }) => {
+    const suite = { id: "family", name: "Family" };
+    const mine: OAuthService = { ...chat, suite };
+    const other: OAuthService = { ...mine, id: "other", name: "Other" };
+    const isAnother = whose === "another service's";
+    const { run, secret, world } = worldOf();
+    const exit = await run(
+      Effect.gen(function* usedAgain() {
+        yield* services.set(other.id, other);
+        yield* connect(provider, "main", mine, ["chat", "other"]);
+        const ada = provider.accessToken;
+        assert.ok(ada !== undefined);
+        assert.equal(yield* allow, 200);
+        yield* services.set(mine.id, {
+          ...mine,
+          deliver: { secret: "CHAT_TOKEN_2", worker: "slack" },
+        });
+        const moved = yield* ask;
+        const store = yield* TokenStore;
+        yield* Effect.exit(
+          answer(moved).pipe(
+            Effect.provideService(TokenStore, {
+              ...store,
+              remove: (name) =>
+                store.remove(name).pipe(
+                  Effect.andThen(
+                    what === "connect stops"
+                      ? Effect.die(new Error("stopped"))
+                      : Effect.fail(
+                          new TokenStoreFailed({
+                            operation: "delete a sign-in",
+                            reason: "down",
+                          })
+                        )
+                  )
+                ),
+            })
+          )
+        );
+        assert.equal(secret(), undefined);
+        if (isAnother) {
+          assert.equal(
+            (yield* answer(yield* askFor("other"))).status_code,
+            200
+          );
+        } else {
+          world.secrets.set("CHAT_TOKEN", ada);
+          world.readersOf.set("CHAT_TOKEN", ["old-worker"]);
+        }
+        assert.equal(secret(), ada);
+        yield* deliverAll();
+        assert.equal(secret(), ada);
+        assert.ok(world.secrets.has("CHAT_TOKEN_2"));
+        // And with its account goes only what is connect's.
+        yield* removeAccountLive.handler(MAIN);
+        assert.equal(secret(), isAnother ? undefined : ada);
+        assert.equal(world.secrets.has("CHAT_TOKEN_2"), false);
+        assert.deepEqual(yield* deliveries.list, []);
+      }).pipe(Effect.provide(noSettings))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
+
+test("an Allow written over connect's own secret is known as connect's whoever was let read that one", async () => {
+  const { run, secret, world } = worldOf();
+  const exit = await run(
+    Effect.gen(function* readByMore() {
+      yield* signIn(ADA);
+      yield* allow;
+      world.readersOf.set("CHAT_TOKEN", ["slack", "somebody"]);
+      world.refuseRemoves.add("CHAT_TOKEN");
+      yield* removeAccountLive.handler(MAIN);
+      const others = yield* signIn(BO);
+      const offer = yield* ask;
+      world.loseNextAnswer = true;
+      assert.notEqual((yield* answer(offer)).status_code, 200);
+      assert.equal(secret(), others);
+      world.refuseRemoves.clear();
+      yield* deliverAll();
+      assert.equal(secret(), undefined);
+      assert.deepEqual(yield* deliveries.list, []);
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a secret made by hand where connect deleted its own is somebody's, whatever connect was about to write there", async () => {
+  const { run, secret, world } = worldOf();
+  const exit = await run(
+    Effect.gen(function* backToTheName() {
+      yield* signIn(ADA);
+      yield* allow;
+      // Moved away and back: what was left under the first name is deleted, then nothing written.
+      yield* asksFor("CHAT_TOKEN_2");
+      world.refuseRemoves.add("CHAT_TOKEN");
+      assert.equal(yield* allow, 200);
+      world.refuseRemoves.clear();
+      yield* asksFor("CHAT_TOKEN");
+      const ada = yield* signIn(ADA);
+      const offer = yield* ask;
+      world.refuseWrites.add("CHAT_TOKEN");
+      assert.notEqual((yield* answer(offer)).status_code, 200);
+      world.refuseWrites.clear();
+      assert.equal(secret(), undefined);
+      world.secrets.set("CHAT_TOKEN", ada);
+      world.readersOf.set("CHAT_TOKEN", ["old-worker"]);
+      yield* deliverAll();
+      yield* removeAccountLive.handler(MAIN);
+      assert.equal(secret(), ada);
+      assert.equal(world.secrets.has("CHAT_TOKEN_2"), false);
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a secret somebody keeps by hand under that name stays, even with the very same value and whatever fails", async () => {
+  const steps = await atEveryStep(async (step) => {
+    const { during, intercept } = goneFrom(step);
+    const { run, secret, world } = worldOf(intercept);
+    const exit = await run(
+      Effect.gen(function* byHand() {
+        const ada = yield* signIn(ADA);
+        const offer = yield* ask;
+        world.secrets.set("CHAT_TOKEN", ada);
+        const first = yield* during(
+          Effect.map(answer(offer), (page) => {
+            assert.equal(page.status_code, 400);
+          })
+        );
+        yield* deliverAll();
+        yield* removeAccountLive.handler(MAIN);
+        assert.equal(secret(), ada, `step ${step}`);
+        return first;
+      }).pipe(Effect.provide(noSettings))
+    );
+    assert.ok(Exit.isSuccess(exit), `step ${step}: ${String(exit)}`);
+    return exit.value;
+  });
+  assert.ok(steps > 3, String(steps));
+});
+
+test("an Allow that never came to its end takes nothing from a worker that has another", async () => {
+  const { run } = worldOf();
+  const exit = await run(
+    Effect.gen(function* besides() {
+      const ada = yield* signIn(ADA);
+      yield* allow;
+      const [stored] = yield* deliveries.list;
+      assert.ok(stored !== undefined);
+      yield* deliveries.set("other", {
+        ...stored,
+        key: "other",
+        secret: "OTHER_TOKEN",
+        service: "other",
+        unfinished: true,
+      });
+      assert.equal((yield* slackGets)?.token, ada);
+      assert.equal((yield* slackGetsAs("mail::main"))?.token, ada);
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("an Allow whose answer from the secret store is lost counts as none, and can be given again at once", async () => {
+  const { run, secret, world } = worldOf();
+  const exit = await run(
+    Effect.gen(function* answerLost() {
+      const ada = yield* signIn(ADA);
+      // Allowed once, then deleted from outside: what is lost next is the answer about the token.
+      yield* allow;
+      world.secrets.delete("CHAT_TOKEN");
+      const early = yield* ask;
+      world.loseNextAnswer = true;
+      assert.notEqual((yield* answer(early)).status_code, 200);
+      // It is there, but nobody was told yes.
+      assert.equal(secret(), ada);
+      assert.equal(yield* slackGets, undefined);
+      assert.equal(yield* allow, 200);
+      assert.equal((yield* slackGets)?.token, ada);
+      const again = yield* signIn(ADA);
+      world.loseNextAnswer = true;
+      yield* deliverAll();
+      yield* deliverAll();
+      assert.equal(secret(), again);
+      yield* removeAccountLive.handler(MAIN);
+      assert.equal(secret(), undefined);
+    }).pipe(Effect.provide(noSettings))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test("a delivery says since when its secret holds what connect wrote, never the time of a value before", async () => {
+  const { run, world } = worldOf();
+  const LONG_AGO = "2026-01-01T00:00:00.000Z";
+  const since = Effect.gen(function* since() {
+    const [kept] = yield* deliveries.list;
+    assert.ok(kept !== undefined);
+    return kept.written_at;
+  });
+  const longAgo = Effect.gen(function* longAgo() {
+    const [kept] = yield* deliveries.list;
+    assert.ok(kept !== undefined);
+    yield* deliveries.set(kept.key, { ...kept, written_at: LONG_AGO });
+  });
+  const isNow = (at: string | undefined) => at !== undefined && at > LONG_AGO;
+  const exit = await run(
+    Effect.gen(function* dated() {
+      yield* signIn(ADA);
+      yield* allow;
+      assert.ok(isNow(yield* since), "allowed");
+      yield* longAgo;
+      yield* deliverAll();
+      assert.equal(yield* since, LONG_AGO, "nothing written");
+      yield* signIn(ADA);
+      yield* deliverAll();
+      assert.ok(isNow(yield* since), "written anew");
+
+      // One landed and its answer was lost, and the next is refused: nobody knows since when.
+      yield* longAgo;
+      yield* signIn(ADA);
+      world.loseNextAnswer = true;
+      yield* deliverAll();
+      yield* signIn(ADA);
+      world.refuseWrites.add("CHAT_TOKEN");
+      yield* deliverAll();
+      assert.equal(yield* since, undefined);
+      world.refuseWrites.clear();
+      yield* deliverAll();
+      assert.ok(isNow(yield* since), "written at last");
     }).pipe(Effect.provide(noSettings))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));

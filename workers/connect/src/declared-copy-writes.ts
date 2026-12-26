@@ -18,6 +18,7 @@ import {
   sameHolder,
   sameName,
   sameReaders,
+  valuesOf,
 } from "./declared-copy-records.ts";
 import type {
   Copy,
@@ -38,13 +39,6 @@ import { readBy, TokenStore } from "./token-store.ts";
  * A credential is fetched before it, never inside, since renewing one asks the service.
  */
 export const oneChange = Semaphore.withPermits(Semaphore.makeUnsafe(1), 1);
-
-/** Every value of connect's a copy's record names, wherever each was written. */
-const valuesOf = (copy: Copy) => [
-  copy,
-  ...(copy.writing === undefined ? [] : [copy.writing]),
-  ...leftOf(copy),
-];
 
 /** The value of connect's the store has under `name`, when one of these is it. */
 const oursAt = Effect.fnUntraced(function* oursAt(
