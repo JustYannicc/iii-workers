@@ -122,6 +122,9 @@ export class RoutingError extends Schema.TaggedError<RoutingError>()(
     retryAfterSeconds: Schema.Int,
     // Only a provider limit or full account slots establish blocked demand.
     accountLimit: Schema.optionalKey(Schema.Literal(true)),
+    // On a second choice: when another account is known to be back. The hint
+    // above can be just a moment to look again.
+    backInSeconds: Schema.optionalKey(Schema.Int),
     inventory: Schema.optionalKey(
       Schema.Literals(["unreadable", "timeout", "renewing"])
     ),
