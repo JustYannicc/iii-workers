@@ -18,7 +18,9 @@ import {
 import { test } from "vitest";
 
 import {
+  describeRun,
   describeSave,
+  describeSwitch,
   getAutomation,
   listAutomations,
   onTrigger,
@@ -1466,6 +1468,31 @@ test("the question for a change says what is different, or that it could not be 
         );
       }
       assert.doesNotMatch(yield* asked(invoices), /[Cc]hanges/u);
+    })
+  );
+});
+
+test("switching and starting are asked with the automation's name, or its id where it is not known", async () => {
+  await onWorld(
+    makeWorld(),
+    Effect.gen(function* askingForBoth() {
+      const { id } = yield* call(saveAutomation, invoices);
+      const turned = yield* call(describeSwitch, {
+        arguments: { id, to: "on" },
+      });
+      assert.match(
+        turned.summary,
+        /^Switch on automation "Invoices, please!"/u
+      );
+      const started = yield* call(describeRun, { arguments: { id } });
+      assert.match(
+        started.summary,
+        /^Start automation "Invoices, please!" now/u
+      );
+      const unknown = yield* call(describeSwitch, {
+        arguments: { id: "nothing-000000", to: "on" },
+      });
+      assert.match(unknown.summary, /nothing-000000\. Not shown/u);
     })
   );
 });

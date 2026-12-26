@@ -4,6 +4,7 @@
 // or what the harness is asked names many.
 import * as Schema from "effect/Schema";
 import { CallFailed, defineFunction } from "iii-effect/contract";
+import { describeId } from "person-approval/contract";
 
 import { DefinitionSchema } from "./definition.ts";
 
@@ -199,6 +200,7 @@ export const switchAutomation = defineFunction({
     NotAllowedHere,
     CallFailed,
   ]),
+  approvalDescribe: describeId({ id: "apps::automations::switch" }),
   id: "apps::automations::switch",
   input: Schema.Struct({
     id: Id,
@@ -217,6 +219,7 @@ export const runAutomation = defineFunction({
     NotStarted,
     CallFailed,
   ]),
+  approvalDescribe: describeId({ id: "apps::automations::run" }),
   id: "apps::automations::run",
   input: Schema.Struct({
     event: Schema.optionalKey(

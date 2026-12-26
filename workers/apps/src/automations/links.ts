@@ -144,8 +144,11 @@ const goesOn = (parts: readonly Piece[]): boolean => {
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
-/** U+FEFF is a blank to JavaScript, and nothing at all to what reads a link. */
-const BLANKS = /(?<blank>[^\S\uFEFF]+)/u;
+/**
+ * U+FEFF is a blank to JavaScript, and nothing at all to what reads a link. A thousand at most in one
+ * go: a run of millions is more than the regex engine's stack holds.
+ */
+const BLANKS = /(?<blank>[^\S\uFEFF]{1,1000})/u;
 const BLANK_FIRST = /^[^\S\uFEFF]/u;
 const WORD = /[\S\uFEFF]+/gu;
 

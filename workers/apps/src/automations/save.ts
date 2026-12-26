@@ -20,7 +20,9 @@ import {
 } from "./check.ts";
 import {
   ChangedMeanwhile,
+  describeRun,
   describeSave,
+  describeSwitch,
   NotSaved,
   saveAutomation,
 } from "./contracts.ts";
@@ -28,7 +30,11 @@ import type { Automation } from "./contracts.ts";
 import { cronOf } from "./cron.ts";
 import { everyStep } from "./definition.ts";
 import type { Definition } from "./definition.ts";
-import { describeSaving } from "./describe-save.ts";
+import {
+  describeRunning,
+  describeSaving,
+  describeSwitching,
+} from "./describe-save.ts";
 import { differences } from "./differences.ts";
 import { readFacts } from "./facts.ts";
 import { thinkingModel } from "./model.ts";
@@ -285,6 +291,30 @@ export const saveLive = implement(
 /** The gate waits half a second for the line, for what it asks before it too. */
 const LOOK = "150 millis";
 
+/** The automation a question is about, when it can be read in time; what kept it from that is said. */
+const lookedUp = (id: string, why: string) =>
+  existing(id).pipe(
+    Effect.timeout(LOOK),
+    saidOnce(why),
+    Effect.map(Option.getOrUndefined)
+  );
+
+export const describeSwitchLive = implement(
+  describeSwitch,
+  ({ arguments: { id, to } }) =>
+    lookedUp(id, "reading what is switched").pipe(
+      Effect.map((was) => ({ summary: describeSwitching(id, to, was) }))
+    )
+);
+
+export const describeRunLive = implement(
+  describeRun,
+  ({ arguments: { event, id } }) =>
+    lookedUp(id, "reading what is started").pipe(
+      Effect.map((was) => ({ summary: describeRunning(id, event, was) }))
+    )
+);
+
 /** What the person is asked: for a change, also what it makes different of the one that is there. */
 export const describeSaveLive = implement(
   describeSave,
@@ -294,11 +324,7 @@ export const describeSaveLive = implement(
       if (id === undefined || lengthProblems(input).length > 0) {
         return { summary: describeSaving(input) };
       }
-      const was = yield* existing(id).pipe(
-        Effect.timeout(LOOK),
-        saidOnce("reading what a change is made to"),
-        Effect.map(Option.getOrUndefined)
-      );
+      const was = yield* lookedUp(id, "reading what a change is made to");
       // Compared with another one than it was made from, the line would not be about this change.
       const changes =
         was === undefined || was.revision !== revision

@@ -1,13 +1,13 @@
 // apps::tell sends for a run at its message and for nobody else, and sends only what that step says.
 import assert from "node:assert/strict";
 
-import { Effect, Fiber } from "effect";
-import type { Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import { call, CallFailed, waitFor } from "iii-effect";
 import {
   DeliveryExpired,
   DeliveryPending,
   DeliveryUnknown,
+  Failure,
   NowhereToTell,
 } from "notify/contracts";
 import { test } from "vitest";
@@ -323,6 +323,43 @@ test("what notify may have sent is over; what it could not send fails the step a
       assert.match(failed.message, /NowhereToTell.*no chat/u);
     })
   );
+});
+
+/** Messages' own refusal of a chat written to too often, as notify hands it on. */
+const tooFast = () =>
+  Schema.decodeUnknownSync(Failure)({
+    _tag: "TooFast",
+    account: "main",
+    network: "chat",
+    retry_after_seconds: 60,
+  });
+
+test("what surely was not sent is tried again under the same id, but not when it was too often", async () => {
+  const world = fromHarness();
+  await onWorld(
+    world,
+    Effect.gen(function* telling() {
+      const { chat } = yield* started([READ, TELL]);
+      world.messages.set(chat, [...read, asked("say")]);
+      world.untold.push(
+        new NowhereToTell({ passing: true, reason: "nobody said who called" }),
+        new CallFailed({
+          code: "function_not_found",
+          functionId: "messages::notes::send",
+          message: "not there",
+        })
+      );
+      assert.deepEqual(yield* tellIn(chat), { told: true });
+      const second = yield* started([READ, TELL]);
+      world.messages.set(second.chat, [...read, asked("say")]);
+      world.untold.push(tooFast());
+      const failed = yield* Effect.flip(tellIn(second.chat));
+      assert.match(failed.message, /^TooFast/u);
+    })
+  );
+  const ids = world.notices.map(({ deliveryId }) => deliveryId);
+  assert.equal(ids.length, 4);
+  assert.equal(new Set(ids.slice(0, 3)).size, 1);
 });
 
 test("one switched off while its message is worked out sends nothing", async () => {

@@ -21,6 +21,7 @@ import { callersChat } from "./session.ts";
 import { MOST_TOLD, Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
+import { isToSayAgain } from "./triggers.ts";
 
 const nobody = () =>
   new NotTold({
@@ -169,18 +170,21 @@ const stillOn = (run: Run) =>
     Effect.flatMap((isOff) => (isOff ? Effect.fail(nobody()) : Effect.void))
   );
 
-/** While notify starts again nothing was sent, so this alone is tried once more. */
-const untilThere = <A, E, R>(sent: Effect.Effect<A, E, R>) =>
+/**
+ * Tried again for some seconds while surely nothing was sent, as when notify starts again. Not when the
+ * chat was written to too often: that takes longer than a run should stand still.
+ */
+const untilThere = <A, R>(
+  sent: Effect.Effect<A, NotTold | typeof Failure.Type, R>
+) =>
   sent.pipe(
     Effect.retry({
       schedule: Schedule.spaced("1 second"),
       times: 10,
       while: (failed) =>
-        Predicate.isTagged(failed, "CallFailed") &&
-        Predicate.hasProperty(failed, "code") &&
-        failed.code === "function_not_found" &&
-        Predicate.hasProperty(failed, "functionId") &&
-        failed.functionId === notify.id,
+        failed._tag !== "NotTold" &&
+        failed._tag !== "TooFast" &&
+        isToSayAgain(failed),
     })
   );
 

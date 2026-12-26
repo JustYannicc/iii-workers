@@ -5,7 +5,9 @@ import { defineFunction } from "iii-effect/contract";
 
 export {
   ChangedMeanwhile,
+  describeRun,
   describeSave,
+  describeSwitch,
   getAutomation,
   listAutomations,
   NoAnswer,

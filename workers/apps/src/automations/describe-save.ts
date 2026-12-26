@@ -1,5 +1,5 @@
-// The one line a person reads before an agent's automation is saved: what starts it, where it can
-// reach, and what it calls. approval-gate shows 256 characters and cuts the rest without a word, so
+// The one line a person reads before an agent saves an automation, switches one or starts one: what
+// starts it, where it can reach, and what it calls. approval-gate shows 256 characters and cuts the rest without a word, so
 // the line keeps to that itself and says how much it left out.
 import { randomUUID } from "node:crypto";
 
@@ -22,7 +22,12 @@ const TRIGGER_SHOWN = 48;
 const PART_SHOWN = 60;
 
 /** On one line, with nothing in it that could pass for the line's own words. */
-const plain = (text: string) => text.replaceAll(/[\s"\p{C}]+/gu, " ").trim();
+const plain = (text: string) =>
+  text
+    // A thousand at most in one go: a run of millions is more than the regex engine's stack holds.
+    .replaceAll(/[\s"\p{C}]{1,1000}/gu, " ")
+    .replaceAll(/ {2,}/gu, " ")
+    .trim();
 
 /** Half of a character, such as an emoji, that a cut went through. */
 const HALF_AT_END = /[\uD800-\uDBFF]$/u;
@@ -260,40 +265,17 @@ const counted = (count: number, one: string, more: string) =>
 
 const CHANGES_SHOWN = 90;
 
-export const describeSaving = (
-  {
-    id,
-    name,
-    on,
-    steps,
-    trigger,
-  }: Pick<Definition, "name" | "steps" | "trigger"> & {
-    readonly id?: string;
-    readonly on?: boolean;
-  },
-  /** What a change makes different, or that the one that is there could not be compared with. */
-  changes: readonly string[] | "unread" = [],
-  /** The functions it called before: what it calls anew is named first. */
-  calledBefore: ReadonlySet<string> = new Set()
+/** `start`, then where the steps reach, what they call and what changes, as far as there is room. */
+const withReach = (
+  start: string,
+  /** Every text and value that may say where something goes. */
+  texts: readonly Schema.Json[],
+  calls: readonly string[],
+  changes: readonly string[] | "unread" = []
 ): string => {
-  const all = everyStep(steps);
-  if (all.length > MOST_STEPS) {
-    // Reading them all would take longer than the gate waits, and save refuses it anyway.
-    return `${id === undefined ? "Save" : "Change"} automation "${cutEnd(name, NAME_SHOWN)}" with ${all.length} steps: more than the ${MOST_STEPS} one may have, so it is refused even with your yes.`;
-  }
   const addresses = [
-    ...new Set(all.flatMap((step) => addressesIn(textsOf(step), false))),
+    ...new Set(texts.flatMap((text) => addressesIn(text, false))),
   ];
-  const functions = calledBy(steps);
-  const calledNew = functions.filter((one) => !calledBefore.has(one));
-  const calledAgain = functions.filter((one) => calledBefore.has(one));
-  const named = `"${cutEnd(name, NAME_SHOWN)}"`;
-  const what =
-    id === undefined
-      ? `Save automation ${named}`
-      : `Change automation ${idAs(id, ID_SHOWN)} to ${named}`;
-  const turned = on === true ? " and switch it on" : " and switch it off";
-  const start = `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`;
   // Where it reaches comes first: that is what a person cannot guess from its name.
   const room =
     SHOWN -
@@ -316,18 +298,101 @@ export const describeSaving = (
     room - changed.line.length,
     addressAs
   );
-  const calls = listed(
+  const called = listed(
     "Calls",
-    [...calledNew, ...calledAgain],
+    calls,
     room - changed.line.length - to.line.length,
     idAs
   );
   const left = [
     ...counted(to.left, "address", "addresses"),
-    ...counted(calls.left, "function", "functions"),
+    ...counted(called.left, "function", "functions"),
     ...counted(changed.left, "change", "changes"),
     ...(changes === "unread" ? [UNREAD] : []),
   ];
   const rest = left.length === 0 ? "" : ` Not shown: ${left.join(", ")}.`;
-  return `${start}${to.line}${calls.line}${changed.line}${rest}`;
+  return `${start}${to.line}${called.line}${changed.line}${rest}`;
+};
+
+const nameAs = (name: string) => `"${cutEnd(name, NAME_SHOWN)}"`;
+
+type Kept = Pick<Definition, "name" | "steps" | "trigger">;
+
+/** What the person is asked before an agent switches one: `undefined` when it could not be read. */
+export const describeSwitching = (
+  id: string,
+  to: "off" | "on" | "remove",
+  was: Kept | undefined
+): string => {
+  const named = was === undefined ? idAs(id, NAME_SHOWN) : nameAs(was.name);
+  if (to === "off") {
+    return `Switch off automation ${named}. Its runs under way end.`;
+  }
+  if (to === "remove") {
+    return `Take automation ${named} out of the list. Its runs under way end. It can come back.`;
+  }
+  return was === undefined
+    ? `Switch on automation ${named}. Not shown: what starts it and what it does.`
+    : withReach(
+        `Switch on automation ${named}, runs ${startsOn(was)}.`,
+        everyStep(was.steps).map(textsOf),
+        calledBy(was.steps)
+      );
+};
+
+/** The same before an agent starts one; `event` is what the agent hands its steps to read. */
+export const describeRunning = (
+  id: string,
+  event: Schema.Json | undefined,
+  was: Kept | undefined
+): string => {
+  const given = event === undefined ? "" : " with what the agent gives it";
+  return was === undefined
+    ? `Start automation ${idAs(id, NAME_SHOWN)} now${given}. Not shown: what it does.`
+    : withReach(
+        `Start automation ${nameAs(was.name)} now${given}.`,
+        [
+          ...(event === undefined ? [] : [event]),
+          ...everyStep(was.steps).map(textsOf),
+        ],
+        calledBy(was.steps)
+      );
+};
+
+export const describeSaving = (
+  {
+    id,
+    name,
+    on,
+    steps,
+    trigger,
+  }: Pick<Definition, "name" | "steps" | "trigger"> & {
+    readonly id?: string;
+    readonly on?: boolean;
+  },
+  /** What a change makes different, or that the one that is there could not be compared with. */
+  changes: readonly string[] | "unread" = [],
+  /** The functions it called before: what it calls anew is named first. */
+  calledBefore: ReadonlySet<string> = new Set()
+): string => {
+  const all = everyStep(steps);
+  if (all.length > MOST_STEPS) {
+    // Reading them all would take longer than the gate waits, and save refuses it anyway.
+    return `${id === undefined ? "Save" : "Change"} automation ${nameAs(name)} with ${all.length} steps: more than the ${MOST_STEPS} one may have, so it is refused even with your yes.`;
+  }
+  const functions = calledBy(steps);
+  const what =
+    id === undefined
+      ? `Save automation ${nameAs(name)}`
+      : `Change automation ${idAs(id, ID_SHOWN)} to ${nameAs(name)}`;
+  const turned = on === true ? " and switch it on" : " and switch it off";
+  return withReach(
+    `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`,
+    all.map(textsOf),
+    [
+      ...functions.filter((one) => !calledBefore.has(one)),
+      ...functions.filter((one) => calledBefore.has(one)),
+    ],
+    changes
+  );
 };
