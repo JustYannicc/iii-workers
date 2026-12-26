@@ -148,7 +148,7 @@ test.each(NO_ANSWER)(
     assert.ok(unknown.result._tag === "Failure");
     assert.match(
       JSON.stringify(unknown.result.failure),
-      /may have been changed.*project 42/u
+      /project 42 may have been changed/u
     );
   }
 );

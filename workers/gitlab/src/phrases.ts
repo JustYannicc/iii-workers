@@ -420,8 +420,28 @@ export const LED_ON: Phrase = {
 };
 /** A merge needs less than before. */
 export const LOOSENS_MERGES: Phrase = {
-  brief: "LOOSENS WHAT A MERGE NEEDS",
+  brief: "LOOSENS MERGING",
   full: "This LOOSENS what a merge needs",
+};
+/** The same of the method: only a merge commit takes a branch that is behind, untested on what is new. */
+export const MERGES_BEHIND: Phrase = {
+  brief: "MRS BEHIND MERGE TOO",
+  full: "Merge requests behind their target can then merge too",
+};
+/** A setting merges nothing by itself, but what is set to merge is looked at again with the next event. */
+export const SET_MERGES: Phrase = {
+  brief: "A SET MERGE MAY FOLLOW",
+  full: "One set to merge by itself may then go through with the next thing that happens to it",
+  small: "A set merge may follow",
+  spare: "One set to merge by itself may then go through",
+};
+export const SKIPS_CI: Phrase = {
+  brief: "MERGES START NO CI",
+  full: "Merges then start no pipeline",
+};
+export const CI_AGAIN: Phrase = {
+  brief: "MERGES START CI AGAIN",
+  full: "Merges then start pipelines again",
 };
 /** https://docs.gitlab.com/user/project/merge_requests/auto_merge/#require-a-successful-pipeline-for-merge */
 export const NO_PIPELINE_NO_MERGE: Phrase = {
@@ -431,11 +451,11 @@ export const NO_PIPELINE_NO_MERGE: Phrase = {
 /** https://docs.gitlab.com/user/project/merge_requests/methods/ */
 export const NEEDS_REBASE: Phrase = {
   brief: "MRS BEHIND NEED A REBASE",
-  full: "A merge request behind its target has to be rebased first",
+  full: "A merge request behind its target then needs a rebase first, by hand or by GitLab",
   spare: "Merge requests behind their target need a rebase first",
 };
 export const ALL_MERGES: Phrase = {
-  brief: "FOR ALL WHO WORK IN IT",
+  brief: "FOR ALL IN IT",
   full: "It holds for everybody who works in it",
 };
 /** A new name leaves the address. */

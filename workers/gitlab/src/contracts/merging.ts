@@ -3,12 +3,18 @@ import { Schema } from "effect";
 
 import {
   ALL_MERGES,
+  CI_AGAIN,
   LOOSENS_MERGES,
+  MERGES_BEHIND,
   NEEDS_REBASE,
   NO_PIPELINE_NO_MERGE,
+  SET_MERGES,
+  SKIPS_CI,
 } from "../phrases.ts";
-import { after, closes, ending, GITLAB, tells } from "../said.ts";
+import { after, closes, ending, GITLAB, MAY_RUN, tells } from "../said.ts";
+import { skipsCi } from "../texts.ts";
 import { fitted, quoted } from "../words.ts";
+import type { Phrase, Say } from "../words.ts";
 import { asking, AskFailure, changesNothing } from "./asking.ts";
 import { account, maybe, NamedProject, optional } from "./shapes.ts";
 
@@ -35,9 +41,12 @@ export const MergeSettings = Schema.Struct({
 });
 
 const METHODS = {
-  ff: "fast-forward",
-  merge: "merge commit",
-  rebase_merge: "merge commit on a rebased branch",
+  ff: { brief: "fast-forward", full: "fast-forward" },
+  merge: { brief: "merge commit", full: "merge commit" },
+  rebase_merge: {
+    brief: "rebased merge commit",
+    full: "merge commit on a rebased branch",
+  },
 } as const;
 const SQUASHES = {
   always: "always",
@@ -62,17 +71,60 @@ const wordsOf = (template: string, most: number) =>
 const instead = <T>(
   to: T | undefined,
   was: T | undefined,
-  says: (one: T) => string
+  says: (one: T) => string,
+  say: Say
 ) =>
   to === undefined || was === undefined
     ? undefined
-    : `${says(to)} instead of ${says(was)}`;
+    : `${says(to)}${say({ brief: ` (WAS ${says(was)})`, full: ` instead of ${says(was)}` })}`;
 /** What a yes or no says; the other is what it is now. */
 const either = (is: boolean | undefined, yes: string, no: string) => {
   if (is === undefined) {
     return;
   }
   return is ? yes : no;
+};
+
+/** Whom the words of a template name: with each merge, not now. */
+const namesEach = (
+  templates: readonly (string | undefined)[]
+): Phrase | undefined => {
+  const now = tells(...templates);
+  return now === undefined
+    ? undefined
+    : {
+        brief: now.brief.replace(/^TELLS/u, "EACH MERGE NAMES"),
+        full: now.full.replace(/^Tells/u, "Each merge names"),
+      };
+};
+/**
+ * Whether a merge can go through that could not before, by what the call says of before and after. With a
+ * passed pipeline needed anew, a skipped one that counts is no less than before. Where the call leaves
+ * out whether one is needed, it may be.
+ */
+const loosens = {
+  behind: ({
+    merge_method,
+    merge_method_now,
+  }: {
+    readonly merge_method?: string;
+    readonly merge_method_now?: string;
+  }) =>
+    merge_method === "merge" &&
+    merge_method_now !== undefined &&
+    merge_method_now !== "merge",
+  checks: ({
+    allow_merge_on_skipped_pipeline: skipped,
+    only_allow_merge_if_all_discussions_are_resolved: threads,
+    only_allow_merge_if_pipeline_succeeds: pipeline,
+  }: {
+    readonly allow_merge_on_skipped_pipeline?: boolean;
+    readonly only_allow_merge_if_all_discussions_are_resolved?: boolean;
+    readonly only_allow_merge_if_pipeline_succeeds?: boolean;
+  }) =>
+    threads === false ||
+    pipeline === false ||
+    (pipeline === undefined && skipped === true),
 };
 
 const PAIRS = [
@@ -85,7 +137,7 @@ const PAIRS = [
 export const { contract: changeMerging, describe: describeChangeMerging } =
   asking({
     description:
-      "Changes how a project merges: its method, squashing, what a merge needs, whether branches go after it, and what its commits say. Give only what changes: a true or false is the opposite of what it is now, and each of the others needs its _now. gitlab::api::get of the project answers them all. It is done only when the answer's changed is true.",
+      "Changes how a project merges: its method, squashing, what a merge needs, whether branches go after it, and what its commits say. Give only what changes: a true or false is the opposite of what it is now, and each of the others needs its _now. gitlab::api::get of the project answers them all. What a group above the project asks for when merging stays in force beside it, and GitLab does not tell here. It is done only when the answer's changed is true.",
     error: AskFailure,
     id: "gitlab::project::change-merging",
     input: Schema.Struct({
@@ -137,31 +189,56 @@ export const { contract: changeMerging, describe: describeChangeMerging } =
           call.merge_commit_template,
           call.squash_commit_template,
         ];
+        const skips = templates.some(skipsCi);
+        const startsAgain =
+          !skips &&
+          [
+            call.merge_commit_template_now,
+            call.squash_commit_template_now,
+          ].some(skipsCi);
+        const isLooser = loosens.checks(call) || loosens.behind(call);
         const says = after(
           instead(
             call.merge_method,
             call.merge_method_now,
-            (one) => METHODS[one]
+            (one) => say(METHODS[one]),
+            say
           ),
           instead(
             call.squash_option,
             call.squash_option_now,
-            (one) => `squash ${SQUASHES[one]}`
+            (one) => `squash ${SQUASHES[one]}`,
+            say
           ),
           either(
             needsPipeline,
-            "only with a passed pipeline",
-            "without a passed pipeline too"
+            say({
+              brief: "passed pipeline needed",
+              full: "only with a passed pipeline",
+            }),
+            say({
+              brief: "passed pipeline not needed",
+              full: "without a passed pipeline too",
+            })
           ),
           either(
             skipped,
-            "a skipped pipeline counts as passed",
-            "a skipped pipeline no longer counts as passed"
+            say({
+              brief: "skipped counts as passed",
+              full: "a skipped pipeline counts as passed",
+            }),
+            say({
+              brief: "skipped no longer passes",
+              full: "a skipped pipeline no longer counts as passed",
+            })
           ),
           either(
             needsThreads,
-            "only with all threads resolved",
-            "with open threads too"
+            say({
+              brief: "threads resolved",
+              full: "only with all threads resolved",
+            }),
+            say({ brief: "threads may be open", full: "with open threads too" })
           ),
           either(
             call.remove_source_branch_after_merge,
@@ -171,34 +248,43 @@ export const { contract: changeMerging, describe: describeChangeMerging } =
           instead(
             call.merge_commit_template,
             call.merge_commit_template_now,
-            (one) => `merge commits say ${wordsOf(one, most)}`
+            (one) => `merge commits say ${wordsOf(one, most)}`,
+            say
           ),
           instead(
             call.squash_commit_template,
             call.squash_commit_template_now,
-            (one) => `squash commits say ${wordsOf(one, most)}`
+            (one) => `squash commits say ${wordsOf(one, most)}`,
+            say
           )
         );
         return `Change how ${say(GITLAB)}${call.project} merges${says.replace(/^,/u, ":")}${ending(
           say,
-          (needsPipeline === false ||
-            needsThreads === false ||
-            skipped === true) &&
-            LOOSENS_MERGES,
+          skips && SKIPS_CI,
+          startsAgain && CI_AGAIN,
+          startsAgain && MAY_RUN,
+          isLooser && LOOSENS_MERGES,
+          loosens.behind(call) && MERGES_BEHIND,
+          isLooser && SET_MERGES,
           needsPipeline === true && NO_PIPELINE_NO_MERGE,
           (call.merge_method === "ff" ||
             call.merge_method === "rebase_merge") &&
             NEEDS_REBASE,
           closes("Each merge", ...templates),
-          tells(...templates),
+          namesEach(templates),
           ALL_MERGES
         )}`;
       }, call.account),
     output: Schema.Struct({
       before: MergeSettings.annotate({ description: "What it was." }),
       changed: Schema.Boolean.annotate({
-        description: "Whether GitLab has all of it as asked.",
+        description:
+          "Whether GitLab has all of it as asked for the project. A group's own rules come on top when merging, whatever this says.",
       }),
+      look_at: optional(
+        Schema.String,
+        "What to know, in words, when GitLab did not say that it finished."
+      ),
       settings: MergeSettings.annotate({ description: "What GitLab has now." }),
       why_not: optional(
         Schema.String,
