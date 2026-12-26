@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import path from 'node:path'
 import { expect, openSession, test } from './harness-stack'
 
-test.use({ scenario: 'console-streamed-text', viewport: { width: 1440, height: 900 } })
+test.use({ scenario: 'console-streamed-text', viewport: { width: 1440, height: 900 }, actionTimeout: 30_000 })
 test.setTimeout(900_000)
 
 const REPO = process.env.TRY_REPO as string
