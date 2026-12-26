@@ -139,17 +139,32 @@ type Attempted = Effect.Success<ReturnType<typeof send>>;
 
 // A turn that never left cost nothing, and its delivery says so.
 const unused = ({ outcome }: Attempted) =>
-  outcome.kind === "never_dispatched" ? "never_dispatched" : undefined;
+  outcome.kind === "never_dispatched" || "unsent" in outcome
+    ? "never_dispatched"
+    : undefined;
+
+// The first account only renews its sign-in and is back in a moment. What the
+// other one lacks is then no answer to the caller, and nobody ran out.
+const outweighs = (first: Attempted, second?: Refusal) =>
+  "renewing" in first.outcome &&
+  (second?.code === "capacity" ||
+    second?.code === "unavailable" ||
+    second?.code === "inventory_unavailable");
 
 // The other account can run out before its own send. No provider refused
 // anything then, so the caller keeps the first answer and its wait.
-const keepRefusal = (first: Attempted, second: Attempted): Attempted =>
-  ("unsent" in first.outcome || "renewing" in first.outcome) &&
-  first.failure !== undefined &&
-  second.outcome.kind === "never_dispatched" &&
-  second.failure?.code === "capacity"
+const keepRefusal = (first: Attempted, second: Attempted): Attempted => {
+  if (first.failure && outweighs(first, second.failure)) {
+    const status = second.status === "denied" ? first.status : second.status;
+    return { ...second, status, failure: first.failure };
+  }
+  return "unsent" in first.outcome &&
+    first.failure !== undefined &&
+    second.outcome.kind === "never_dispatched" &&
+    second.failure?.code === "capacity"
     ? { ...second, failure: first.failure }
     : second;
+};
 
 const dispatch = (
   services: Services,
@@ -300,7 +315,7 @@ const dispatch = (
         const readmission = phase();
         yield* arm(fault, retry, "retry_deadline");
         // Hold the first delivery until the new admission commits. A crash
-        // before that leaves a terminal throttle, never a missing client call.
+        // before that leaves the first refusal recorded, never a missing call.
         const retried = yield* Effect.result(
           router
             .retry(
@@ -393,11 +408,12 @@ const dispatch = (
               })
             )
           ).pipe(Effect.mapError(unavailable));
+          const refused = routingFailure(retried.failure);
           return retried.failure.reason === "capacity" ||
-            (usage && retried.failure.reason === "queue_full") ||
-            retried.failure.inventory
+            retried.failure.inventory ||
+            outweighs(first, refused)
             ? result.failure
-            : routingFailure(retried.failure);
+            : refused;
         }
         ticket = retried.success;
         // Keep the first throttle for the caller. Settle the new ticket

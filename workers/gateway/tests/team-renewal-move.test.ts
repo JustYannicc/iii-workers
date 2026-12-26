@@ -225,3 +225,104 @@ test.each([
     );
   }
 );
+
+const throttled = (headers: Record<string, string>, status: number) =>
+  new Response(null, { status, headers });
+const kept = {
+  status: 503,
+  code: "inventory_unavailable",
+  retryAfterSeconds: 5,
+};
+const both = [account("one", 1), account("two", 1, 5)];
+const spent = [account("one", 1), account("two", 1, 0)];
+const unusable = [account("one", 1), account("one", 1)];
+const gone = both.map((row) => ({ ...row, model: "another" }));
+
+// The list is read for the first choice, its check, the second choice and
+// that one's check.
+test.each([
+  {
+    name: "its provider throttles",
+    response: () => throttled({ "retry-after": "3600" }, 429),
+    entries: ["reselecting", "retried", "throttled"],
+  },
+  {
+    name: "the proxy refuses it on quota",
+    response: () =>
+      throttled({ "x-pool-refusal": "quota", "retry-after": "60" }, 503),
+    entries: ["reselecting", "retried", "failed"],
+  },
+  {
+    name: "it runs out before the second choice",
+    changed: { read: 3, rows: spent },
+    entries: ["reselecting", "failed"],
+  },
+  {
+    name: "it runs out before its check",
+    changed: { read: 4, rows: spent },
+    entries: ["reselecting", "retried", "failed"],
+  },
+  {
+    name: "the second choice has no usable list",
+    changed: { read: 3, rows: unusable },
+    entries: ["reselecting", "failed"],
+  },
+  {
+    name: "its check has no usable list",
+    changed: { read: 4, rows: unusable },
+    entries: ["reselecting", "retried", "failed"],
+  },
+  {
+    // This has nothing to do with the renewal, so the caller learns it.
+    name: "nobody offers the model any more",
+    changed: { read: 3, rows: gone },
+    entries: ["reselecting", "failed"],
+    answer: { status: 404, code: "model_unavailable" },
+  },
+])(
+  "the caller keeps the first answer when the other account cannot serve either ($name)",
+  async ({ response, changed, entries, answer = kept }) => {
+    const database = databaseInMemory();
+    onTestFinished(() => {
+      database.main.close();
+    });
+    database.main.exec("CREATE TABLE deliveries (entry TEXT)");
+    let reads = 0;
+    let locked = false;
+    const f = fixture(
+      undefined,
+      { kind: "inventory", database },
+      {
+        fresh: () => true,
+        inventory: () => {
+          reads += 1;
+          return changed && reads >= changed.read ? changed.rows : both;
+        },
+        blocked: () => (locked ? [renewing] : []),
+        beforeCheck: async () => {
+          locked = true;
+          await Promise.resolve();
+        },
+        ...(response && { response }),
+      }
+    );
+    const signal = AbortSignal.timeout(5000);
+    const session = await f.authorize(randomUUID(), signal);
+    const refusal = await session.dispatch(input(), {
+      signal,
+      write: async () => {
+        await Promise.resolve();
+      },
+    });
+    assert.deepEqual(refusal, answer);
+    const rows = database.main
+      .prepare("SELECT entry FROM deliveries ORDER BY rowid")
+      .all();
+    assert.deepEqual(
+      rows.map((row) => row.entry),
+      entries
+    );
+    const { active, settled } = await f.state();
+    assert.deepEqual([active, settled], [[], []]);
+  }
+);
