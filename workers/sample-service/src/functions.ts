@@ -4,7 +4,13 @@ import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
-import { describeOrder, Item, listItems, placeOrder } from "./contracts.ts";
+import {
+  describeOrder,
+  Item,
+  listItems,
+  ordering,
+  placeOrder,
+} from "./contracts.ts";
 import { service } from "./service.ts";
 
 export const listItemsLive = implement(listItems, ({ account, limit }) =>
@@ -24,7 +30,7 @@ export const listItemsLive = implement(listItems, ({ account, limit }) =>
 export const placeOrderLive = implement(
   placeOrder,
   ({ account, item, quantity, total }) =>
-    Effect.gen(function* ordering() {
+    Effect.gen(function* placing() {
       yield* requirePersonApproval(placeOrder);
       const log = yield* EvlogLogger;
       // The total the person approved goes with the order, so the service refuses a price that
@@ -42,9 +48,8 @@ export const placeOrderLive = implement(
     })
 );
 
-/** What the person approving an order reads: what, how many, from which account, for how much. */
+/** What the person approving an order reads: the line the contract's input is held to. */
 export const describeOrderLive = implementDescription(
   describeOrder,
-  ({ account, item, quantity, total }: typeof placeOrder.input.Type) =>
-    `Order ${quantity} of item ${item} from Sample Service, ${account === undefined ? "the default account" : `account ${account}`}, for ${(total / 100).toFixed(2)}`
+  ordering.line
 );
