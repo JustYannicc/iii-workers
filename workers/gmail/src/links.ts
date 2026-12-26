@@ -14,7 +14,8 @@ export const APP = "OPENS AN APP: ";
 /** The longest target without a host that a person could read whole. */
 const ENOUGH = 60;
 
-const parsed = (address: string) => {
+/** A target as a browser reads it, one without a host against a host that is nowhere; null for none. */
+export const parsed = (address: string) => {
   if (URL.canParse(address)) {
     return new URL(address);
   }

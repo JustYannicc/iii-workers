@@ -27,7 +27,7 @@ export const childrenOf = (node: HtmlNode): readonly HtmlNode[] =>
 /** Tags whose text is not the mail's: plain only without any. */
 const ASIDE = new Set(["script", "style", "template", "title"]);
 
-const isAside = (node: HtmlNode) =>
+export const isAside = (node: HtmlNode) =>
   isElementNode(node) && ASIDE.has(node.tagName);
 
 /** More than there is in any link that shows its own address. */
