@@ -28,6 +28,8 @@ export const GUEST = "ada@example.com";
 
 /** What the scripted pages show; a test changes it between calls. */
 export interface Page {
+  /** What the check-in page says once the guest's button was pressed. */
+  checkedIn: string;
   /** The paid ticket's price on its card. */
   price: string;
   /** Checkout's total, and a second total element when a test adds one. */
@@ -96,6 +98,7 @@ const eventPage = (page: Page) => `<h1>${page.title}</h1>
 export const lumaSite = () => {
   const page: Page = {
     button: "Get Ticket",
+    checkedIn: "Checked in",
     confirming: false,
     flow: "checkout",
     host: "Meetup Hosts",
@@ -128,7 +131,7 @@ export const lumaSite = () => {
     },
     [`POST /check-in/${EVENT}/done`]: () => {
       writes.push("check-in");
-      return `<h1>Winter meetup</h1><div role="dialog">Checked in</div>`;
+      return `<h1>Winter meetup</h1><div role="dialog">${page.checkedIn}</div>`;
     },
     [`POST /event/${EVENT}/cancel`]: () => {
       page.confirming = true;

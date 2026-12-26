@@ -504,6 +504,11 @@ const calendarChanged =
     text === to &&
     button === to;
 
+/** "Checked in", without a word that says otherwise ("Not checked in"). */
+const isCheckedIn = (text: string) =>
+  /\bchecked[ -]in\b/iu.test(text) &&
+  !/\b(?:not|never|failed|error|unable|cannot|could|\w+n['’]t)\b/iu.test(text);
+
 export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   buy: {
     refuses: ({ price, total }) => {
@@ -528,7 +533,8 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
         ? undefined
         : `the guest ${plan.guest ?? ""} opened on the check-in page`,
     sentence: (shows) => `Check ${shows.guest ?? ""} in at ${named(shows)}`,
-    took: () => true,
+    // INFERRED: the guest's own panel says it afterwards. Any other words leave it unknown.
+    took: (_shows, { text }) => isCheckedIn(text ?? ""),
   },
   follow: {
     refuses: ({ button }) =>
