@@ -10,6 +10,7 @@ import {
   exactList,
   line,
   nothing,
+  takesOnly,
 } from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
@@ -54,7 +55,7 @@ export const decksCreate = defineFunction({
     "Creates a deck, and the parents its name implies (Spanish::Verbs makes Spanish too). An existing deck is returned with created false.",
   error: AnkiFailure,
   id: "anki::decks::create",
-  input: Schema.Struct({ name: DeckName }),
+  input: takesOnly(Schema.Struct({ name: DeckName })),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     created: Schema.Boolean,
@@ -68,28 +69,30 @@ export const decksCreateFiltered = defineFunction({
     "Creates a filtered deck (Anki's custom study) from a search and fills it. Deleting it with anki::decks::delete returns its cards to their decks.",
   error: AnkiFailure,
   id: "anki::decks::create-filtered",
-  input: Schema.Struct({
-    limit: Schema.optionalKey(
-      Schema.Int.check(
-        Schema.isBetween({ maximum: 99_999, minimum: 1 })
-      ).annotate({
-        description: "At most this many cards; 100 when absent",
-      })
-    ),
-    name: DeckName,
-    order: Schema.optionalKey(
-      Schema.Int.annotate({
-        description:
-          "Anki's order: 0 oldest seen first, 1 random, 2 increasing intervals, 3 decreasing intervals, 4 most lapses, 5 order added, 6 order due, 7 latest added first, 8 relative overdueness",
-      })
-    ),
-    reschedule: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Answers change the cards' schedules; true when absent",
-      })
-    ),
-    search: Query,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      limit: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 99_999, minimum: 1 })
+        ).annotate({
+          description: "At most this many cards; 100 when absent",
+        })
+      ),
+      name: DeckName,
+      order: Schema.optionalKey(
+        Schema.Int.annotate({
+          description:
+            "Anki's order: 0 oldest seen first, 1 random, 2 increasing intervals, 3 decreasing intervals, 4 most lapses, 5 order added, 6 order due, 7 latest added first, 8 relative overdueness",
+        })
+      ),
+      reschedule: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Answers change the cards' schedules; true when absent",
+        })
+      ),
+      search: Query,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     cards: Schema.Int,
@@ -103,7 +106,7 @@ export const decksStudy = defineFunction({
     "Chooses the deck to study, as clicking it in Anki does: anki::review::next then shows its cards. It is saved in the collection, so it follows the write rules (NotSyncedYet, FullSyncRequired) and reaches the devices at their next sync.",
   error: AnkiFailure,
   id: "anki::decks::study",
-  input: Schema.Struct({ deck: DeckName }),
+  input: takesOnly(Schema.Struct({ deck: DeckName })),
   onBehalf: "nobody_else",
   output: Schema.Struct({ deck: Schema.String, id: Schema.Int }),
 });
@@ -112,7 +115,7 @@ export const decksRename = defineFunction({
   description: "Renames a deck, or moves it under another with a :: name.",
   error: AnkiFailure,
   id: "anki::decks::rename",
-  input: Schema.Struct({ deck: DeckName, name: DeckName }),
+  input: takesOnly(Schema.Struct({ deck: DeckName, name: DeckName })),
   onBehalf: "nobody_else",
   output: Schema.Struct({ id: Schema.Int, name: Schema.String }),
 });
@@ -250,12 +253,14 @@ export const optionsSet = defineFunction({
     "Changes options of the preset a deck uses; every deck sharing the preset gets the change (anki::decks::options::get lists them). What it replaces comes back as before.",
   error: AnkiFailure,
   id: "anki::decks::options::set",
-  input: Schema.Struct({
-    deck: DeckName,
-    options: SomeOptions.annotate({
-      description: "Only the options to change",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      deck: DeckName,
+      options: SomeOptions.annotate({
+        description: "Only the options to change",
+      }),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Options.fields,
@@ -330,26 +335,28 @@ export const noteTypesCreate = defineFunction({
     "Creates a note type from one of Anki's own kinds or as a copy of another, optionally with its own fields, templates and styling. A new note type syncs normally.",
   error: AnkiFailure,
   id: "anki::note-types::create",
-  input: Schema.Struct({
-    copy_of: Schema.optionalKey(NoteTypeName),
-    css: Schema.optionalKey(Schema.String),
-    fields: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-    kind: Schema.optionalKey(
-      Schema.Literals([
-        "basic",
-        "basic-reversed",
-        "basic-optional-reversed",
-        "basic-typing",
-        "cloze",
-        "image-occlusion",
-      ]).annotate({
-        description:
-          "Which of Anki's note types to start from; basic when absent",
-      })
-    ),
-    name: NoteTypeName,
-    templates: Schema.optionalKey(Schema.Array(Template)),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      copy_of: Schema.optionalKey(NoteTypeName),
+      css: Schema.optionalKey(Schema.String),
+      fields: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      kind: Schema.optionalKey(
+        Schema.Literals([
+          "basic",
+          "basic-reversed",
+          "basic-optional-reversed",
+          "basic-typing",
+          "cloze",
+          "image-occlusion",
+        ]).annotate({
+          description:
+            "Which of Anki's note types to start from; basic when absent",
+        })
+      ),
+      name: NoteTypeName,
+      templates: Schema.optionalKey(Schema.Array(Template)),
+    })
+  ),
   onBehalf: "nobody_else",
   output: NoteTypeDetail,
 });
@@ -359,34 +366,36 @@ export const noteTypesEdit = defineFunction({
     "Changes a note type: its name, styling, the text of its card templates, field names. Adding a field or a card template forces a full sync in Anki, so it is undone and refused (WouldForceFullSync) while the collection syncs: do that in Anki on a computer.",
   error: AnkiFailure,
   id: "anki::note-types::edit",
-  input: Schema.Struct({
-    add_fields: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
-    add_templates: Schema.optionalKey(Schema.Array(Template)),
-    css: Schema.optionalKey(Schema.String),
-    name: Schema.optionalKey(
-      NoteTypeName.annotate({ description: "A new name" })
-    ),
-    note_type: NoteTypeName,
-    rename_fields: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          from: Schema.NonEmptyString,
-          to: Schema.NonEmptyString,
-        })
-      )
-    ),
-    templates: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          back: Schema.optionalKey(Schema.String),
-          front: Schema.optionalKey(Schema.String),
-          name: Schema.NonEmptyString.annotate({
-            description: "The template to change",
-          }),
-        })
-      )
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      add_fields: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+      add_templates: Schema.optionalKey(Schema.Array(Template)),
+      css: Schema.optionalKey(Schema.String),
+      name: Schema.optionalKey(
+        NoteTypeName.annotate({ description: "A new name" })
+      ),
+      note_type: NoteTypeName,
+      rename_fields: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            from: Schema.NonEmptyString,
+            to: Schema.NonEmptyString,
+          })
+        )
+      ),
+      templates: Schema.optionalKey(
+        Schema.Array(
+          Schema.Struct({
+            back: Schema.optionalKey(Schema.String),
+            front: Schema.optionalKey(Schema.String),
+            name: Schema.NonEmptyString.annotate({
+              description: "The template to change",
+            }),
+          })
+        )
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: NoteTypeDetail,
 });

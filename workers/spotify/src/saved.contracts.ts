@@ -18,6 +18,7 @@ import {
   cutList,
   joined,
   line,
+  takesOnly,
 } from "person-approval/line";
 
 import { NotWhatWasApproved } from "./approved.contracts.ts";
@@ -57,10 +58,12 @@ export const saveToLibrary = defineFunction({
     "Saves tracks, albums, shows or episodes to a Spotify account's library: Liked Songs for a track. Saving what is already there changes nothing.",
   error: Failure,
   id: "spotify::library::save",
-  input: Schema.Struct({
-    account,
-    uris: uris("What to save: up to 40 tracks, albums, shows or episodes."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      uris: uris("What to save: up to 40 tracks, albums, shows or episodes."),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Changed,
 });
@@ -159,7 +162,7 @@ export const followArtist = defineFunction({
     "Follows an artist from a Spotify account; the person's profile shows it.",
   error: Failure,
   id: "spotify::artists::follow",
-  input: OneArtist,
+  input: takesOnly(OneArtist),
   onBehalf: "nobody_else",
   output: Schema.Struct({ id: SpotifyId }),
 });
@@ -168,7 +171,7 @@ export const unfollowArtist = defineFunction({
   description: "Stops following an artist from a Spotify account.",
   error: Failure,
   id: "spotify::artists::unfollow",
-  input: OneArtist,
+  input: takesOnly(OneArtist),
   onBehalf: "nobody_else",
   output: Schema.Struct({ id: SpotifyId }),
 });

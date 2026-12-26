@@ -9,6 +9,7 @@ import {
   line,
   nothing,
   own,
+  takesOnly,
 } from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
@@ -70,13 +71,15 @@ export const cardsGet = defineFunction({
 const bulkCards = (
   id: string,
   description: string,
-  extra: Schema.Struct.Fields = {}
+  extra: Readonly<Record<string, Schema.Codec<unknown, unknown>>> = {}
 ) =>
   defineFunction({
     description: `${description} The dry run, the default, says how many cards.`,
     error: AnkiFailure,
     id,
-    input: Schema.Struct({ ...selection("cards"), dry_run: DryRun, ...extra }),
+    input: takesOnly(
+      Schema.Struct({ ...selection("cards"), dry_run: DryRun, ...extra })
+    ),
     onBehalf: "nobody_else",
     output: Bulk,
   });
@@ -235,18 +238,20 @@ export const reviewAnswer = defineFunction({
     "Answers a card as a person would in Anki (again, hard, good or easy), which schedules it and records the review. It reaches the phone and computer at their next sync.",
   error: AnkiFailure,
   id: "anki::review::answer",
-  input: Schema.Struct({
-    card_id: Schema.Int,
-    rating: Rating,
-    seconds: Schema.optionalKey(
-      Schema.Finite.check(
-        Schema.isBetween({ maximum: 3600, minimum: 0 })
-      ).annotate({
-        description:
-          "How long the person took to answer, for Anki's statistics; 0 when absent",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      card_id: Schema.Int,
+      rating: Rating,
+      seconds: Schema.optionalKey(
+        Schema.Finite.check(
+          Schema.isBetween({ maximum: 3600, minimum: 0 })
+        ).annotate({
+          description:
+            "How long the person took to answer, for Anki's statistics; 0 when absent",
+        })
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ card: Card, rating: Rating }),
 });
@@ -256,9 +261,13 @@ export const reviewUndo = defineFunction({
     "Takes back the last answer given here (anki::review::answer), as Anki's Undo does, until another change to the collection or the next sync (within a minute, with syncAfterWrites); otherwise refused (NotOffered).",
   error: AnkiFailure,
   id: "anki::review::undo",
-  input: Schema.Struct({
-    card_id: Schema.Int.annotate({ description: "The card that was answered" }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      card_id: Schema.Int.annotate({
+        description: "The card that was answered",
+      }),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ card: Card }),
 });

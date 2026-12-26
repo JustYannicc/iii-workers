@@ -9,6 +9,7 @@ import {
   exactList,
   line,
   own,
+  takesOnly,
 } from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
@@ -35,7 +36,7 @@ export const mediaAdd = defineFunction({
     'Adds a media file (image, sound) to the collection; a field refers to it as <img src="name"> or [sound:name]. A different file under a taken name is stored under a new name, which the answer gives.',
   error: AnkiFailure,
   id: "anki::media::add",
-  input: Schema.Struct({ data: Base64, filename: Filename }),
+  input: takesOnly(Schema.Struct({ data: Base64, filename: Filename })),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     bytes: Schema.Int,
@@ -152,7 +153,7 @@ export const mediaCheck = defineFunction({
     "Anki's Check Media: files no note uses, and notes that refer to missing files. Like the menu item it renames files whose names other devices could not store; it deletes nothing.",
   error: AnkiFailure,
   id: "anki::media::check",
-  input: Schema.Struct({}),
+  input: takesOnly(Schema.Struct({})),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     missing: Schema.Array(Schema.String),
@@ -198,26 +199,28 @@ export const importDeck = defineFunction({
     "Imports an .apkg deck package or a CSV of notes. The dry run, the default, imports into a copy of the collection and reports what Anki would add, update or skip. A .colpkg (a whole collection) is refused: it would overwrite every device.",
   error: AnkiFailure,
   id: "anki::import",
-  input: Schema.Struct({
-    data: Base64,
-    deck: Schema.optionalKey(
-      DeckName.annotate({ description: "CSV only: the deck its notes go to" })
-    ),
-    dry_run: DryRun,
-    format: Schema.Literals(["apkg", "csv", "colpkg"]),
-    note_type: Schema.optionalKey(
-      NoteTypeName.annotate({
-        description:
-          "CSV only: the note type, its columns the note type's fields in order",
-      })
-    ),
-    with_scheduling: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "apkg only: bring the package's review history; false when absent",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      data: Base64,
+      deck: Schema.optionalKey(
+        DeckName.annotate({ description: "CSV only: the deck its notes go to" })
+      ),
+      dry_run: DryRun,
+      format: Schema.Literals(["apkg", "csv", "colpkg"]),
+      note_type: Schema.optionalKey(
+        NoteTypeName.annotate({
+          description:
+            "CSV only: the note type, its columns the note type's fields in order",
+        })
+      ),
+      with_scheduling: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "apkg only: bring the package's review history; false when absent",
+        })
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     conflicting: Schema.Int,

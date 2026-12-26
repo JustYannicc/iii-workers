@@ -9,6 +9,7 @@ import {
   exact,
   joined,
   line,
+  takesOnly,
 } from "person-approval/line";
 
 import { AnkiFailure, Pending } from "./failures.ts";
@@ -34,13 +35,15 @@ export const sync = defineFunction({
     "Syncs the collection with the Anki sync server now, the way Anki's apps do: changes go both ways and nothing is overwritten. Fails with FullSyncRequired when only a full sync could continue, SyncFailed when the server cannot be reached or refuses the account.",
   error: AnkiFailure,
   id: "anki::sync",
-  input: Schema.Struct({
-    media: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Sync media files too; true when absent",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      media: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Sync media files too; true when absent",
+        })
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Synced,
 });
@@ -134,7 +137,7 @@ export const fullUpload = defineFunction({
     "Sends the worker's collection to a sync server that holds none, after a backup. Refused (NotOffered) when the server already holds a collection: that would overwrite every device's history. The dry run, the default, changes nothing and answers from what the last sync found; the real run checks again.",
   error: AnkiFailure,
   id: "anki::sync::full-upload",
-  input: Schema.Struct({ dry_run: DryRun }),
+  input: takesOnly(Schema.Struct({ dry_run: DryRun })),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     cards: Schema.Int,
@@ -179,7 +182,7 @@ export const backupsCreate = defineFunction({
     "Makes a backup of the collection now, in Anki's own .colpkg format, and copies it to the storage bucket.",
   error: AnkiFailure,
   id: "anki::backups::create",
-  input: Schema.Struct({}),
+  input: takesOnly(Schema.Struct({})),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Backups,

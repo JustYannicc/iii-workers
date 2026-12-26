@@ -38,6 +38,8 @@ The sign-in asks for everything Spotify gives a personal app over its Web API: `
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Every function takes `account`, the name of a connected Spotify account, and uses the default account without it. Wherever a function asks for a URI, the `open.spotify.com` link of the same thing works too.
 
 | Function | Does | Changes something |
