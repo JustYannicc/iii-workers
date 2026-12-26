@@ -1865,6 +1865,9 @@ export const describeApiSetDefaultShareScope = lineOf(
 export const describeApiSubmitBulkDelete = lineOf(
   "jira::api::submit-bulk-delete::describe"
 );
+export const describeApiSubmitBulkEdit = lineOf(
+  "jira::api::submit-bulk-edit::describe"
+);
 export const describeApiSubmitBulkMove = lineOf(
   "jira::api::submit-bulk-move::describe"
 );

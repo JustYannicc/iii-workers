@@ -44,12 +44,8 @@ export const generatedHandlers = [
       Effect.flatMap(act)
     )
   ),
-  implement(
-    contracts.apiSubmitBulkEdit,
-    refusing(
-      contracts.apiSubmitBulkEdit,
-      refusalOf(contracts.apiSubmitBulkEdit)
-    )
+  implement(contracts.apiSubmitBulkEdit, () =>
+    requirePersonApproval(contracts.apiSubmitBulkEdit).pipe(Effect.flatMap(act))
   ),
   implement(contracts.apiSubmitBulkMove, () =>
     requirePersonApproval(contracts.apiSubmitBulkMove).pipe(Effect.flatMap(act))
