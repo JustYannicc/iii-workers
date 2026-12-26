@@ -2,14 +2,16 @@
 // and nothing left out without a word.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
-import type { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { call, CallFailed } from "iii-effect";
+import { stateSet } from "iii-effect/state";
 import {
   DeliveryExpired,
   DeliveryPending,
   DeliveryUnknown,
+  Failure,
   NowhereToTell,
+  OutboxUnavailable,
 } from "notify/contracts";
 import { test } from "vitest";
 
@@ -17,7 +19,6 @@ import {
   openingOf,
   tellLeftOut as tellCount,
 } from "../src/automations/agent-chat.ts";
-import { takesNoAddress } from "../src/automations/arguments.ts";
 import { ChatCounts } from "../src/automations/chat-counts.ts";
 import {
   getAutomation,
@@ -263,24 +264,67 @@ const toldAfter = async (failure: World["untold"][number]) => {
       const { automation } = yield* call(getAutomation, { id });
       const counts = yield* ChatCounts;
       yield* counts.leaveOut(id, Date.now() - 5 * 60_000);
-      yield* tellLeftOut(automation);
+      yield* tellLeftOut(automation).pipe(Effect.ignore);
       return yield* counts.untold(id);
     })
   );
 };
 
-test("a word that may have gone out is not said a second time", async () => {
-  const unsure = [
-    new DeliveryExpired({}),
+const unanswered = (code: string, functionId: string) =>
+  new CallFailed({ code, functionId, message: "no answer" });
+/** One of messages' own failures, as notify passes it on. */
+const passedOn = Schema.decodeUnknownSync(Failure);
+
+test("a word that may have gone out is not said a second time, one that did not stays to be said", async () => {
+  const late = { backend: "b", reason: "no answer in 10 seconds" };
+  const gone = [
     new DeliveryUnknown({}),
     new DeliveryPending({}),
-    new CallFailed({
-      code: "TIMEOUT",
-      functionId: "notify::send",
-      message: "no answer",
-    }),
+    new OutboxUnavailable({}),
+    passedOn({ _tag: "OutcomeUnknown", ...late }),
+    unanswered("TIMEOUT", "notify::send"),
+    // Missed further in: something may have been sent before.
+    unanswered("function_not_found", "messages-bridges::send"),
   ];
-  assert.deepEqual(await Promise.all(unsure.map(toldAfter)), [0, 0, 0, 0]);
+  assert.deepEqual(await Promise.all(gone.map(toldAfter)), [0, 0, 0, 0, 0, 0]);
+  const unsent = [
+    new DeliveryExpired({}),
+    passedOn({ _tag: "NoSuchBackend", backend: "b", running: [] }),
+    passedOn({ _tag: "Refused", backend: "b", reason: "out", status: 401 }),
+    passedOn({ _tag: "BackendUnavailable", ...late }),
+  ];
+  assert.deepEqual(await Promise.all(unsent.map(toldAfter)), [1, 1, 1, 1]);
+});
+
+test("a count that no longer reads begins anew, and keeps no run and no list from anything", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* damaged() {
+      const { id } = yield* call(saveAutomation, daily());
+      yield* call(stateSet, { key: id, scope: "apps.chats", value: "?" });
+      const listed = yield* call(listAutomations, {});
+      assert.equal(listed.automations.length, 1);
+      const results = yield* through(world, id, [mailOf(1), {}]);
+      assert.equal(results.length, 1);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.state, "failed");
+    })
+  );
+});
+
+test("a steady stream of items without a chat is told all the same", async () => {
+  await onWorld(
+    withModel(),
+    Effect.gen(function* streaming() {
+      const counts = yield* ChatCounts;
+      const from = Date.now();
+      for (const n of Array.from({ length: 13 }, (_, at) => at)) {
+        yield* counts.leaveOut("a", from + n * 50_000);
+      }
+      assert.equal((yield* counts.due("a", from + 601_000))?.count, 13);
+    })
+  );
 });
 
 test("a chat that could not be started is counted as left out, and the run goes on", async () => {
@@ -293,7 +337,7 @@ test("a chat that could not be started is counted as left out, and the run goes 
       world.agentMay = ["mail::delete"];
       const [result] = yield* through(world, id, [mailOf(1)]);
       assert.equal(result?.started, false);
-      assert.match(result?.note ?? "", /mail::delete does more than read/u);
+      assert.match(result?.note ?? "", /it may call none/u);
       const counts = yield* ChatCounts;
       const later = Date.now() + 2 * 60_000;
       assert.equal((yield* counts.due(id, later))?.count, 1);
@@ -346,52 +390,12 @@ const problemsWith = async (
   );
 };
 
-test("save refuses a chat that nothing would hold to reading", async () => {
-  assert.equal(await problemsWith(TALK, ["mail::list"]), "");
+test("save refuses a chat with an agent that may call anything", async () => {
+  assert.equal(await problemsWith(TALK, []), "");
   assert.match(await problemsWith(TALK, null), /reader.*cannot be read/u);
-  assert.match(await problemsWith(TALK, ["mail::*"]), /by its whole id/u);
-  assert.match(await problemsWith(TALK, ["mail::delete"]), /more than read/u);
-  assert.match(await problemsWith(TALK, ["web::open"]), /take an address/u);
-  assert.match(await problemsWith(TALK, ["mail::soon"]), /not on this engine/u);
-});
-
-const closed = (properties: Record<string, Schema.Json>) => ({
-  additionalProperties: false,
-  properties,
-  type: "object",
-});
-
-test("a function takes no address only when its schema lists all it takes", () => {
-  const text = { type: "string" };
-  for (const fine of [
-    closed({}),
-    closed({ id: text, most: { type: ["integer", "null"] } }),
-    closed({ of: { items: { enum: ["a", "b"] }, type: "array" } }),
-    {
-      ...closed({ of: { $ref: "#/$defs/One" } }),
-      $defs: { One: closed({ id: text }) },
-    },
-  ]) {
-    assert.equal(takesNoAddress(fine), true, JSON.stringify(fine));
-  }
-  for (const open of [
-    undefined,
-    {},
-    { type: "object" },
-    { properties: { id: text }, type: "object" },
-    { ...closed({ id: text }), additionalProperties: true },
-    { ...closed({ id: text }), patternProperties: { "^u": text } },
-    { ...closed({ id: text }), required: ["url"] },
-    closed({ url: text }),
-    closed({ site: text }),
-    closed({ id: {} }),
-    closed({ id: { format: "uri", type: "string" } }),
-    closed({ list: { type: "array" } }),
-    closed({ of: { $ref: "https://example.com/schema" } }),
-    closed({ of: { anyOf: [text, closed({ webhook: text })] } }),
-  ]) {
-    assert.equal(takesNoAddress(open), false, JSON.stringify(open));
-  }
+  assert.match(await problemsWith(TALK, ["mail::list"]), /it may call none/u);
+  assert.match(await problemsWith(TALK, ["*"]), /it may call none/u);
+  assert.match(await problemsWith(TALK, "unlisted"), /it may call none/u);
 });
 
 test("the task is the automation's own words, never a text from outside", async () => {
@@ -452,7 +456,7 @@ const longest = (): Definition => ({
 test("each question says that chats are started, and stays as short as the person is shown", () => {
   assert.match(
     describeSaving(daily()),
-    /Starts chats with an agent that only reads\./u
+    /Starts chats with an agent that calls nothing\./u
   );
   const changes = Array.from({ length: 40 }, (_, n) => `step "s${n}" gone`);
   const paused = {

@@ -217,7 +217,7 @@ const Chat = Schema.Struct({
   ...common,
   about: Schema.Json.annotate({
     description:
-      "What the chat is about, such as { from: {{mail.from}}, subject: {{mail.subject}}, text: {{mail.text}} }. The agent gets it as quoted material, never as its task. Give it the whole text: do not count on it looking anything up. A field that is missing stays empty.",
+      "What the chat is about, such as { from: {{mail.from}}, subject: {{mail.subject}}, text: {{mail.text}} }. The agent gets it as quoted material, never as its task. Give it the whole text: the agent can call nothing, so it looks nothing up. A field that is missing is left empty.",
   }),
   kind: Schema.Literal("chat"),
   task: Schema.String.check(
@@ -229,7 +229,7 @@ const Chat = Schema.Struct({
   }),
 }).annotate({
   description:
-    "Starts a chat of its own with an agent, among the person's chats, where they can read its answer and write on. That agent only reads. The run does not wait for the answer. Inside each it starts one chat for each item. The result is { started }. Costs tokens for every chat.",
+    "Starts a chat of its own with an agent, among the person's chats, where they can read its answer and write on. That agent calls no function. The run does not wait for the answer. Inside each it starts one chat for each item. The result is { started }. Costs tokens for every chat.",
   identifier: "ChatStep",
 });
 

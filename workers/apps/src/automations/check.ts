@@ -38,8 +38,6 @@ export interface FunctionFacts {
   readonly tellsPerson?: boolean;
   /** It says itself that it changes only the person's own things and reaches nobody. */
   readonly staysWithPerson?: boolean;
-  /** Whether its schema lists every argument it takes, however deep, and none of them is an address. */
-  readonly takesNoAddress?: boolean;
   /** What it must be told to be watched at all, such as which table. */
   readonly watchedWith?: readonly string[];
   /** What it answers; for an event, what it carries. */
