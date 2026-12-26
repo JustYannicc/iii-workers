@@ -1,6 +1,6 @@
 // Accounts that are API keys. The person picks a key the secret store already holds; connect
 // keeps only its name, reads the key at each use, and is the only one that sends it anywhere.
-import { Cause, Effect, Option, Redacted } from "effect";
+import { Cause, Effect, Option, Redacted, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
@@ -13,6 +13,7 @@ import {
   membersOf,
   keepingGiven,
   modifyAccount,
+  movedSince,
   namedBy,
   namesTaken,
   now,
@@ -32,7 +33,7 @@ import {
   withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { identityBinding, tryProof, whoIs } from "./api.ts";
+import { identityBinding, identityOrigin, tryProof, whoIs } from "./api.ts";
 import type { CallingWorker } from "./calling-worker.ts";
 import { paidMiss } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
@@ -43,6 +44,7 @@ import {
   copyPasted,
   giveOnce,
   keptAccess,
+  moveSiblings,
   reconcileReviews,
 } from "./declared-copies.ts";
 import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
@@ -64,14 +66,15 @@ import {
   savedKeyName,
   takenTogether,
 } from "./key-bindings.ts";
-import { noteKeyEnd } from "./key-end.ts";
+import { asksKeyEnd, noteKeyEnd } from "./key-end.ts";
 import { clientSecrets } from "./oauth-clients.ts";
 import { mayUseKeyOf } from "./owner-only.ts";
 import { ownPlace } from "./place.ts";
-import { bestToProve, costsToProve } from "./proof.ts";
+import { bestToProve, costsToProve, mayBeAsked } from "./proof.ts";
 import { nameOf, say, sayingOf, suiteNameOf } from "./said.ts";
 import type { Said } from "./said.ts";
 import { keptKeyName } from "./secret-names.ts";
+import { stillLeftOut } from "./service-choice.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { findForStart } from "./start-service.ts";
 import { keyName, sharedBeyondConnect, TokenStore } from "./token-store.ts";
@@ -93,13 +96,13 @@ type Tried = Pick<
 /**
  * Whose a key is, tried before anything is written: a key that cannot be read, or that the
  * service refuses, links nothing. A service that cannot say whose a key is is asked the small read
- * its description names (api.check), at the best of the services the key turns on; one that did not
+ * its description names (api.check), at the best of the services that take the key; one that did not
  * answer that is saved, and checked again soon. One with nothing to ask is saved unproved.
  */
 const whoseKey = Effect.fnUntraced(function* whoseKey(
   service: Service,
   trial: AccountRecord,
-  together: readonly Service[]
+  takers: readonly Service[]
 ) {
   // Both failures are connect's own (credentials.ts), said again from the phrase they carry; the
   // key's reference is never said, since a failure names no secret's name.
@@ -147,7 +150,7 @@ const whoseKey = Effect.fnUntraced(function* whoseKey(
     } satisfies Tried;
   }
   const { identity } = trial;
-  const [asked = service] = bestToProve([service, ...together]);
+  const [asked = service] = bestToProve([service, ...takers]);
   const shown = yield* tryProof(atSite(asked, trial.site), key);
   if (shown === "refused") {
     return yield* refused(say("keys.refused", { service: serviceName }));
@@ -332,6 +335,11 @@ interface LinkOptions {
   /** A key that replaces the named account's: refused if that account is gone by now. */
   readonly replacing?: boolean;
   /**
+   * The key is for the account, whichever of its services it names: it is checked at that one, and
+   * leaves it off where the person left it out (askedWithout).
+   */
+  readonly keepsOut?: boolean;
+  /**
    * Whether the person chose the name (`named` on a new account): by default, when the caller
    * gave one. Connect's own form passes whether the person changed the name it suggested.
    */
@@ -354,6 +362,10 @@ export const labelFrom = (who: string, taken: readonly string[]): string => {
   }
   return label;
 };
+
+/** Whether the person left the service out of the account. */
+const isLeftOut = (record: AccountRecord | undefined, service: string) =>
+  record?.left_out?.includes(service) === true;
 
 const judged = (service: Service, { allowed }: LinkOptions) =>
   allowed === undefined ? Effect.void : allowed(service);
@@ -378,6 +390,92 @@ const turnedOnTogether = Effect.fnUntraced(function* turnedOnTogether(
     }
   }
   return together;
+});
+
+/**
+ * Whether a service that says who is signed in names the account's person as the one its key was
+ * checked at does, or cannot say it at all: a check that finds another name takes the key for
+ * somebody else's.
+ */
+const namesAlike = (
+  { identity }: Service,
+  checkedAt: Service,
+  record: AccountRecord
+) =>
+  identity === undefined ||
+  (checkedAt.identity === undefined
+    ? !unnamedIdentity(record)
+    : identity.id === checkedAt.identity.id);
+
+/**
+ * A service an account's next check asks when a key for it leaves the service it names off, or none
+ * when that one is turned on. It stays off where the person left it out, others that take the same
+ * key (`together`) are on, and that check goes through whichever service it asks: each is one the
+ * key was given for, or has not moved since the account turned it on, and all say at one address
+ * who is signed in, by the name the account has. One that is on and not registered at the moment
+ * cannot be judged.
+ */
+const askedWithout = Effect.fnUntraced(function* askedWithout(
+  record: AccountRecord | undefined,
+  service: Service,
+  together: readonly Service[]
+) {
+  if (
+    record === undefined ||
+    !isLeftOut(record, service.id) ||
+    together.length === 0
+  ) {
+    return;
+  }
+  const given = new Set(together.map(({ id }) => id));
+  const members = yield* membersOf(suiteOf(service));
+  const known = new Set(members.map(({ id }) => id));
+  if (!Object.keys(onOf(record)).every((id) => known.has(id))) {
+    return;
+  }
+  const asked = mayBeAsked(
+    members.filter(
+      ({ id }) =>
+        id !== service.id && (given.has(id) || Object.hasOwn(onOf(record), id))
+    )
+  );
+  const [first] = asked;
+  const goesThrough = asked.every(
+    (each) =>
+      (given.has(each.id) || movedSince(each, record).length === 0) &&
+      identityOrigin(each) === identityOrigin(first ?? each) &&
+      namesAlike(each, service, record)
+  );
+  return goesThrough ? first : undefined;
+});
+
+/**
+ * An account as its checked key leaves it: with the service the key was checked at on, unless the
+ * key is for the account and leaves that one off. Then the account is bound to the identity address
+ * of the services its next check may ask.
+ */
+const keyed = Effect.fnUntraced(function* keyed(
+  existing: AccountRecord | undefined,
+  trial: AccountRecord,
+  given: Service,
+  together: readonly Service[],
+  { keepsOut }: LinkOptions
+) {
+  const all = onOf(trial);
+  const asked =
+    keepsOut === true
+      ? yield* askedWithout(existing, given, together)
+      : undefined;
+  if (asked === undefined) {
+    return { ...trial, ...stillLeftOut(existing, Object.keys(all)) };
+  }
+  const on = Struct.omit(all, [given.id]);
+  return {
+    ...Struct.omit(trial, ["identity_origin"]),
+    ...identityBinding(asked),
+    on,
+    ...stillLeftOut(existing, Object.keys(on)),
+  };
 });
 
 /**
@@ -584,12 +682,14 @@ export const link = (
             known: yield* services.list,
             site,
           });
-    // The suite's services the key turns on with it, only at origins it was approved for.
-    const together = (yield* turnedOnTogether(given, options)).filter(
+    // The suite's services that take the key too, only at origins it was approved for: any may show
+    // that it works, and it turns on those the person did not leave out of the account.
+    const takers = (yield* turnedOnTogether(given, options)).filter(
       (member) =>
         approved === undefined ||
         destinationsOf(member).every((origin) => approved.includes(origin))
     );
+    const together = takers.filter(({ id }) => !isLeftOut(existing, id));
     const user = yield* userOf(service, input.user ?? existing?.user);
     const kept = yield* fieldsOf(service, input.fields, existing);
     const at = yield* now;
@@ -626,9 +726,13 @@ export const link = (
       ...(user === undefined ? {} : { user }),
       ...kept,
     };
-    const tried = yield* whoseKey(service, trial, together);
+    const tried = yield* whoseKey(service, trial, takers);
     const placed = yield* placeAccount(
-      { ...trial, checked_at: at, ...tried },
+      {
+        ...(yield* keyed(existing, trial, given, together, options)),
+        checked_at: at,
+        ...tried,
+      },
       {
         byIdentity,
         existing,
@@ -639,8 +743,9 @@ export const link = (
         suite,
       }
     );
-    // From now on the key goes only to these services, at this site and these origins. A key this
-    // call kept from a paste, or one connect kept before, keeps the mark that it is connect's.
+    // From now on the key goes only to the services that take it, at this site and these origins.
+    // A key this call kept from a paste, or one connect kept before, keeps the mark that it is
+    // connect's.
     const keptByConnect =
       options.fresh === keptAs ||
       Option.exists(
@@ -651,7 +756,7 @@ export const link = (
       keptAs,
       given.id,
       site,
-      [service, ...together].flatMap(destinationsOf),
+      [service, ...takers].flatMap(destinationsOf),
       keptByConnect
     );
     if (placed.first) {
@@ -870,6 +975,7 @@ export const pasteNew = (
             placing = true;
           }),
           replacing,
+          keepsOut: replacing,
         }
       )
     ).pipe(
@@ -934,6 +1040,79 @@ const givenOnce = Effect.fnUntraced(function* givenOnce(
   return { given_at: given.at.value, service: service.id };
 });
 
+/** Whether a pasted key leaves the service it names off (askedWithout), as the account stands now. */
+const pasteLeavesOff = Effect.fnUntraced(function* pasteLeavesOff(
+  service: Service,
+  { account, key }: typeof linkNewKey.input.Type
+) {
+  if (account === undefined || key === undefined) {
+    return false;
+  }
+  const record = (yield* accountsOf(suiteOf(service))).find(
+    (each) => each.account === account
+  );
+  const takers = yield* turnedOnTogether(service, {});
+  const asked = yield* askedWithout(
+    record,
+    service,
+    takers.filter(({ id }) => !isLeftOut(record, id))
+  );
+  return asked !== undefined;
+});
+
+/** After a key left the service it names off: its end and copies are those of what the account has on. */
+const settleOthers = Effect.fnUntraced(function* settleOthers(
+  service: Service,
+  { account, services: on }: { account: string; services: readonly string[] }
+) {
+  const says = (yield* membersOf(suiteOf(service))).find(
+    (member) => on.includes(member.id) && asksKeyEnd(member)
+  );
+  if (says !== undefined) {
+    yield* endOf(says.id, account);
+  }
+  yield* moveSiblings(suiteOf(service)).pipe(Effect.mapError(notKept));
+});
+
+/**
+ * A secret connect may not read under the copy's one name: no paste replaces it, and nothing is
+ * written or deleted. Whoever runs the server removes it first.
+ */
+const readableCopy = Effect.fnUntraced(function* readableCopy(
+  handover: Handover | undefined
+) {
+  if (
+    handover !== undefined &&
+    !perAccountCopy(handover) &&
+    (yield* keptAccess(handover.secret)) === "forbidden"
+  ) {
+    return yield* signInFailed(
+      "kept_elsewhere",
+      say("declared.kept-unreadable")
+    );
+  }
+});
+
+/** The account's key is kept as for any key; then its copy where the declaration says. */
+const copyPaste = Effect.fnUntraced(function* copyPaste(
+  service: Service,
+  account: string,
+  consent: string | undefined
+) {
+  const put = yield* accountAt(suiteOf(service), account).pipe(
+    Effect.flatMap((record) =>
+      consented(service, record.account, consent).pipe(
+        Effect.flatMap((replace) => copyPasted(service, record, replace))
+      )
+    ),
+    Effect.mapError(notKept)
+  );
+  // A copy kept only on the person's allow waits for the Allow page: the key is kept all the same.
+  if (put !== "written" && put !== "same" && put !== "awaits_allow") {
+    return yield* copyRefused(put);
+  }
+});
+
 export const linkNewKeyLive = implement(linkNewKey, (given) =>
   Effect.gen(function* linkNewKeyHandler() {
     const service = yield* findForStart(given.service);
@@ -946,6 +1125,12 @@ export const linkNewKeyLive = implement(linkNewKey, (given) =>
             account: yield* accountFor(suiteOf(service), given.account),
           };
     const declared = yield* acceptedFor(service.id);
+    // A one_time key is no account's, so nothing of an account decides about it.
+    const isOff =
+      declared?.entry.kind !== "one_time" &&
+      (yield* pasteLeavesOff(service, input));
+    // A service that stays off keeps no copy of the key.
+    const handover = isOff ? undefined : declared?.handover;
     // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
     const consent = input.replace;
     // A key whose shape the declaration states is refused, before anything is kept, when it has
@@ -960,54 +1145,34 @@ export const linkNewKeyLive = implement(linkNewKey, (given) =>
         say("declared.not-shaped", { service: nameOf(service) })
       );
     }
-    // A secret connect may not read under the copy's one name: no paste replaces it, and nothing
-    // is written or deleted. Whoever runs the server removes it first.
-    if (
-      declared?.handover !== undefined &&
-      !perAccountCopy(declared.handover) &&
-      (yield* keptAccess(declared.handover.secret)) === "forbidden"
-    ) {
-      return yield* signInFailed(
-        "kept_elsewhere",
-        say("declared.kept-unreadable")
-      );
-    }
-    if (
-      declared?.entry.kind === "one_time" &&
-      declared.handover !== undefined
-    ) {
+    yield* readableCopy(handover);
+    if (declared?.entry.kind === "one_time" && handover !== undefined) {
       return yield* givenOnce(
         service,
-        declared.handover,
+        handover,
         input.key,
         yield* consented(service, "", consent).pipe(Effect.mapError(notKept))
       );
     }
     // A copy whose one name holds a key connect did not write: nothing is kept until the person
     // says to replace it.
-    const may = yield* mayPaste(service, input.account, consent).pipe(
-      Effect.mapError(notKept)
-    );
+    const may =
+      handover === undefined ||
+      (yield* mayPaste(service, input.account, consent).pipe(
+        Effect.mapError(notKept)
+      ));
     if (!may) {
       return yield* keptElsewhere();
     }
     const account = yield* pasteNew(service, input);
-    yield* endOf(service.id, account.account);
-    if (declared?.handover === undefined) {
+    // Left out, or taken back meanwhile: then nobody was asked about its copy, which follows later.
+    if (isOff || !account.services.includes(service.id)) {
+      yield* settleOthers(service, account);
       return account;
     }
-    // The account's key is kept as for any key; then its copy where the declaration says.
-    const put = yield* accountAt(suiteOf(service), account.account).pipe(
-      Effect.flatMap((record) =>
-        consented(service, record.account, consent).pipe(
-          Effect.flatMap((replace) => copyPasted(service, record, replace))
-        )
-      ),
-      Effect.mapError(notKept)
-    );
-    // A copy kept only on the person's allow waits for the Allow page: the key is kept all the same.
-    if (put !== "written" && put !== "same" && put !== "awaits_allow") {
-      return yield* copyRefused(put);
+    yield* endOf(service.id, account.account);
+    if (handover !== undefined) {
+      yield* copyPaste(service, account.account, consent);
     }
     return account;
   }).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))

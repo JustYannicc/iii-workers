@@ -44,6 +44,7 @@ import {
 } from "../src/functions.ts";
 import { bindings } from "../src/key-bindings-store.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
+import { leaveOutServicesLive } from "../src/leave-out.ts";
 import { operatorClients } from "../src/oauth-clients.ts";
 import { startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
@@ -1337,6 +1338,97 @@ test("a secret connect did not write under the copy's name is kept elsewhere: a 
   assert.equal(why.reason, "A key for this is already kept on this server.");
   assert.equal(accountsAfterRefusal, 0, "nothing is kept before the confirm");
   assert.equal(made.secrets.get("NOTES_SHARED_KEY"), "k-cy");
+});
+
+test("a new key for an account whose first service the person left out goes to the copy of the one that is on, never over a key someone else keeps", async () => {
+  const who = { email: "cy@example.com", id: "u-cy" };
+  provider.keys.set("k-cy", who);
+  provider.keys.set("k-cy-new", who);
+  const suite = { id: "notes-suite", name: "Notes suite" };
+  const [first, second] = ["notes-a", "notes-b"].map((id) => ({
+    description: { ...notes, id, name: id, suite },
+    owner: "notes-worker",
+    store_as: {
+      readers: ["notes-worker"],
+      secret: `${id.toUpperCase().replace("-", "_")}_COPY`,
+    },
+  }));
+  const { made, run, within } = world(declarationsOf(first, second));
+  const exit = await run(
+    Effect.gen(function* secondCopy() {
+      yield* registerDeclared;
+      const { account } = yield* linkNewKeyLive
+        .handler({ key: "k-cy", service: "notes-a" })
+        .pipe(Effect.flatMap(asAccount));
+      yield* leaveOutServicesLive.handler({
+        account,
+        left_out: ["notes-a"],
+        service: "notes-suite",
+      });
+      const paste = { account, key: "k-cy-new", service: "notes-a" };
+      const replaced = yield* linkNewKeyLive
+        .handler(paste)
+        .pipe(Effect.flatMap(asAccount));
+      const copied = made.secrets.get("NOTES_B_COPY");
+      made.secrets.set("NOTES_A_COPY", "someone-elses");
+      made.secrets.set("NOTES_B_COPY", "someone-elses");
+      const again = yield* Effect.exit(
+        linkNewKeyLive.handler({ ...paste, key: "k-cy" })
+      );
+      return { again, copied, replaced };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { again, copied, replaced } = exit.value;
+  assert.deepEqual(replaced.services, ["notes-b"]);
+  assert.equal(copied, "k-cy-new");
+  assert.ok(Exit.isSuccess(again), String(again));
+  assert.equal(made.secrets.get("NOTES_A_COPY"), "someone-elses");
+  assert.equal(made.secrets.get("NOTES_B_COPY"), "someone-elses");
+});
+
+test("a key used once is kept only as its copy, also for an account that leaves its service out", async () => {
+  const who = { email: "cy@example.com", id: "u-cy" };
+  provider.keys.set("k-cy", who);
+  provider.keys.set("tskey-once", who);
+  const suite = { id: "notes-suite", name: "Notes suite" };
+  const { made, run, within } = world(
+    declarationsOf(
+      { ...NOTES_ENTRY, description: { ...notes, suite } },
+      // The same worker's, so the account's key would be taken for it too.
+      {
+        ...EXIT_ENTRY,
+        description: { ...exitNode, suite },
+        owner: "notes-worker",
+        store_as: { readers: ["notes-worker"], secret: "TS_AUTH_KEY" },
+      }
+    )
+  );
+  const exit = await run(
+    Effect.gen(function* once() {
+      yield* registerDeclared;
+      const { account } = yield* linkNewKeyLive
+        .handler({ key: "k-cy", service: "notes" })
+        .pipe(Effect.flatMap(asAccount));
+      yield* leaveOutServicesLive.handler({
+        account,
+        left_out: ["network-join"],
+        service: "notes-suite",
+      });
+      const before = yield* accountsOf("notes-suite");
+      const given = yield* linkNewKeyLive.handler({
+        account,
+        key: "tskey-once",
+        service: "network-join",
+      });
+      return { after: yield* accountsOf("notes-suite"), before, given };
+    }).pipe(within)
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  const { after, before, given } = exit.value;
+  assert.ok("given_at" in given, JSON.stringify(given));
+  assert.equal(made.secrets.get("TS_AUTH_KEY"), "tskey-once");
+  assert.deepEqual(after, before);
 });
 
 /** The two kinds of copy of one name: a key given once read by its owner, and a token nothing in iii reads. */
