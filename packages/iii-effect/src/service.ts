@@ -8,6 +8,7 @@ import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
 import type { Caller, Recognition } from "./caller-directory.ts";
+import type { ObservedCall } from "./contract.ts";
 import type { CallFailed, ObserveFailed, WorkerStopped } from "./failures.ts";
 
 /** The invocation being handled, as the engine reported it. */
@@ -82,6 +83,10 @@ export interface Registration {
   readonly private?: boolean;
   /** `false`: nobody may observe the function. Sent only when `false`. */
   readonly observable?: boolean;
+  /** What an observer of the function may ask for. Without it an observer gives no args. */
+  readonly args_format?: Registration["request_format"];
+  /** Whether an observer that asked for this wants this call. Stays in the worker. */
+  readonly wants?: (observed: ObservedCall) => boolean;
   /** Free-form metadata the engine stores and lists with the function (`ui`, `internal`, …). */
   readonly metadata?: Record<string, unknown>;
 }
@@ -117,6 +122,9 @@ export interface ObserveSource {
     | "metadata"
   )[];
 }
+
+/** What an observer asked for, as it gave it. */
+export type ObserverAsked = NonNullable<ObserveSource["args"]>;
 
 /** An observer's filters, as the engine normalized them: paths and `$` operators. */
 export type ObserverFilter = NonNullable<ObserveSource["filters"]>;
@@ -182,6 +190,11 @@ export class IIIWorker extends Context.Service<
      * tell which of several things under one event somebody listens for.
      */
     readonly observerFilters: (functionId: string) => readonly ObserverFilter[];
+    /**
+     * The args of each observer of a function this worker hosts, as `isObserved` knows them. Missing
+     * where nobody can observe the worker, as in a page.
+     */
+    readonly observerArgs?: (functionId: string) => readonly unknown[];
     /** Emits each time the connection to the engine is back after it was lost. */
     readonly reconnects: Stream.Stream<void>;
     /** How long `serve` lets running invocations finish at shutdown before interrupting them. */

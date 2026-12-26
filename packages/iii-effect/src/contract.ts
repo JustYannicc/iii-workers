@@ -55,6 +55,43 @@ export type GuardDeclaration<I> =
       readonly unguarded: string;
     };
 
+/** A call of an event and what one of its observers asked for, both as they came, not decoded. */
+export interface ObservedCall {
+  readonly args: unknown;
+  readonly input: unknown;
+}
+
+/** What an observer of an event may ask for; made with `observerAsks`. */
+export interface ObserverArgs {
+  readonly schema: Schema.Top;
+  readonly wants: (observed: ObservedCall) => boolean;
+}
+
+/**
+ * The `args` of an event: their schema, and whether an observer that gave them wants a call with this
+ * input. What does not decode, an event's own input included, is told rather than kept back.
+ */
+export const observerAsks = <A, I>(
+  schema: Schema.Codec<A, unknown>,
+  input: Schema.Codec<I, unknown>,
+  wants: (args: A, input: I) => boolean
+): ObserverArgs => {
+  const argsIn = Schema.decodeUnknownOption(schema);
+  const inputIn = Schema.decodeUnknownOption(input);
+  return {
+    schema,
+    wants: (observed) => {
+      const asked = argsIn(observed.args);
+      const told = inputIn(observed.input);
+      return (
+        asked._tag === "None" ||
+        told._tag === "None" ||
+        wants(asked.value, told.value)
+      );
+    },
+  };
+};
+
 export interface FunctionSpec<I, O, E> {
   readonly id: string;
   readonly description: string;
@@ -68,6 +105,8 @@ export interface FunctionSpec<I, O, E> {
    * `mcp-apps` never offers it to), an agent's session and `iii call`.
    */
   readonly private: boolean;
+  /** What an observer may ask for, and which calls it then gets. */
+  readonly args?: ObserverArgs | undefined;
   /** `false`: nobody may observe it, for a function whose input or output carries a credential. */
   readonly observable?: false | undefined;
   /**
@@ -441,6 +480,11 @@ export const defineFunction = <I, O, E = never>(spec: {
    */
   readonly private?: boolean;
   /**
+   * For an event: what an observer may ask for, such as some places only, and whether one that did
+   * wants a call. The engine refuses args that do not fit, and any where an event declares none.
+   */
+  readonly args?: ObserverArgs | undefined;
+  /**
    * `false`: the engine refuses every observer of the function (`NOT_OBSERVABLE`), so no observer
    * receives its input or output. For a function whose payload carries a credential or a secret's
    * value. Needs an engine with `observe.v2`. Absent: observable.
@@ -582,6 +626,7 @@ export const defineFunction = <I, O, E = never>(spec: {
     output: spec.output,
     private: spec.private ?? false,
     observable: spec.observable === false ? false : undefined,
+    args: spec.args,
     ...(spec.view === undefined
       ? {}
       : { view: declaredView(spec.id, spec.view) }),
@@ -635,8 +680,17 @@ export const registration = (
     ...(spec.private ? { private: true } : {}),
     ...(metadata === undefined ? {} : { metadata }),
   };
+  // Only an event whose observers may ask for some of its calls has args.
+  const asking =
+    spec.args === undefined
+      ? shown
+      : {
+          ...shown,
+          args_format: jsonFormat(spec.args.schema),
+          wants: spec.args.wants,
+        };
   // `observable` only when false: the engine reads its absence as observable.
   return spec.observable === false
-    ? { ...shown, observable: false as const }
-    : shown;
+    ? { ...asking, observable: false as const }
+    : asking;
 };

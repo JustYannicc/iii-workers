@@ -84,6 +84,8 @@ export interface TestLayerOptions {
    * where `observed` says there is an observer, unless this names them.
    */
   readonly observers?: (functionId: string) => readonly ObserverFilter[];
+  /** What a function's observers asked for, as `observerArgs` answers it. Nothing unless this says so. */
+  readonly observerArgs?: (functionId: string) => readonly unknown[];
   /** How long running invocations may finish when the layer closes. Default 0. */
   readonly shutdownGrace?: Duration.Input;
   /**
@@ -259,6 +261,7 @@ const inMemory = (options: TestLayerOptions) =>
       observerFilters:
         options.observers ??
         ((functionId) => (options.observed?.(functionId) === true ? [{}] : [])),
+      observerArgs: options.observerArgs ?? (() => []),
       observe: (source, target, observeOptions) =>
         Effect.suspend(() => {
           const refused = options.refuseObserver?.(source);
