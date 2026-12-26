@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'no
 import path from 'node:path'
 import { expect, test } from './harness-stack'
 
-test.use({ scenario: 'console-streamed-text', viewport: { width: 1280, height: 820 } })
+test.use({ scenario: 'console-streamed-text', viewport: { width: 1280, height: 820 }, actionTimeout: 20_000 })
 test.setTimeout(900_000)
 
 const REPO = process.env.TRY_REPO as string
@@ -59,7 +59,8 @@ test('a project from an address, a name and a folder, in a running console', asy
   const projects = async () => ((await call('harness::projects::list')).projects ?? []) as Project[]
   const named = async (name: string) => (await projects()).find((p) => p.name === name)
 
-  const palette = page.getByRole('dialog')
+  // The messages in the corner are dialogs too.
+  const palette = page.getByRole('dialog', { name: 'Add project' })
   const field = palette.getByRole('combobox')
   const row = (name: string | RegExp) => palette.getByRole('option').filter({ hasText: name }).first()
   const composer = page.getByLabel('message composer')

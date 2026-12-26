@@ -20,8 +20,16 @@ jobs:
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
-      - name: Build the page, which a debug console reads from the disk
-        run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html
+      - name: The page, which a debug console reads from the disk, and a test stack that lives longer than 25 seconds
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/stack" }
+        run: |
+          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs && git diff --stat | grep compiled.rs
+          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration > "$RUNNER_TEMP/stack.log" 2>&1 & stack=$!
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html)
+          wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
+          cp target/stack/debug/harness-integration bin/harness-integration
       - name: A made-up host with a made-up repository
         run: |
           sudo mkdir -p /home/ada/projects /srv/git/acme && sudo chown -R "$USER" /home/ada /srv/git
