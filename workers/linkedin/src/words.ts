@@ -8,7 +8,7 @@ import type {
   YearMaybeMonth,
 } from "./shapes.ts";
 
-const MONTHS = [
+export const MONTHS = [
   "January",
   "February",
   "March",
@@ -21,10 +21,10 @@ const MONTHS = [
   "October",
   "November",
   "December",
-];
+] as const;
 
 /** The words LinkedIn's English forms use for each kind, which the select is chosen by. */
-export const EMPLOYMENT: Record<EmploymentType, string> = {
+export const EMPLOYMENT = {
   apprenticeship: "Apprenticeship",
   contract: "Contract",
   freelance: "Freelance",
@@ -33,19 +33,19 @@ export const EMPLOYMENT: Record<EmploymentType, string> = {
   part_time: "Part-time",
   seasonal: "Seasonal",
   self_employed: "Self-employed",
-};
+} as const satisfies Record<EmploymentType, string>;
 
-export const LOCATION: Record<LocationType, string> = {
+export const LOCATION = {
   hybrid: "Hybrid",
   on_site: "On-site",
   remote: "Remote",
-};
+} as const satisfies Record<LocationType, string>;
 
 /** Who sees Open to work, in words. */
-export const SEEN: Record<Visibility, string> = {
+export const SEEN = {
   all_members: "all LinkedIn members",
   recruiters_only: "recruiters only",
-};
+} as const satisfies Record<Visibility, string>;
 
 export const quoted = (text: string) => JSON.stringify(text);
 

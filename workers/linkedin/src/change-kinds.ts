@@ -2,15 +2,18 @@
 // LinkedIn's form, reads it right before Save and saves nothing, and a save, published in the
 // person's name (`onBehalf: "sends"`), which asks for the person's approval first and takes the
 // same input. contracts.ts and adds.ts build on these.
-import { Schema, Struct } from "effect";
+import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeId, NeedsPersonApproval } from "person-approval/contract";
-import { takesOnly } from "person-approval/line";
-import { AccountName } from "web-sessions/contracts";
+import {
+  describeContract,
+  describeId,
+  NeedsPersonApproval,
+} from "person-approval/contract";
+import type { asked } from "person-approval/line";
 import { Failure, UnexpectedPage } from "web-sessions/site";
 
 import { guardOf } from "./guard.ts";
-import { Changed, EntryId, ProfileAudience } from "./shapes.ts";
+import { Changed } from "./shapes.ts";
 
 export const failures = [Failure, UnexpectedPage] as const;
 export const Errors = Schema.Union(failures);
@@ -19,22 +22,6 @@ export const Errors = Schema.Union(failures);
  * once Save was pressed is web-sessions' MaybeDone (among Failure): read the profile back.
  */
 export const SaveErrors = Schema.Union([...failures, NeedsPersonApproval]);
-
-export const account = Schema.optionalKey(AccountName);
-
-/** Who sees a change LinkedIn's form does not say: one of the arguments the person approves. */
-export const audience = ProfileAudience;
-
-/** Fields of an input: schemas that need no service to decode or encode, as the wire wants. */
-export type Plain = Readonly<
-  Record<
-    string,
-    Schema.Top & {
-      readonly DecodingServices: never;
-      readonly EncodingServices: never;
-    }
-  >
->;
 
 export const profileId = (id: string) => `linkedin::profile::${id}`;
 
@@ -62,60 +49,26 @@ export const saving = (id: string) => ({
   output: Changed,
 });
 
-/** A change: its preview, and its save, which takes the same input and no other field. */
-export const change = <Fields extends Plain>(
-  id: string,
-  description: string,
-  fields: Fields
-) => {
-  const input = takesOnly(Schema.Struct({ account, audience, ...fields }));
-  return {
-    preview: defineFunction({
-      ...previewing(profileId(id), description),
-      input,
-    }),
-    save: defineFunction({ ...saving(profileId(id)), description, input }),
-  };
-};
-
-/** The same fields, each optional. */
-export const optional = Struct.map(Schema.optionalKey);
-
-/** An edit's fields, every one optional, in what the edit's input holds. */
-type Edit<Fields extends Plain> = {
-  readonly [Name in keyof Fields]?: Fields[Name]["Type"];
-};
+/** The input a person's line holds, and what the describe function takes and answers (asks.ts). */
+type Ask<I extends object> = ReturnType<typeof asked<I>>;
 
 /**
- * An edit names a field the form reads back as given, so the save has something of the person's
- * to hold the form to right before Save: `shownBack` says whether the input does.
+ * A change: its preview and its save, which take the same input and no other field, and what the
+ * person approving the save reads. The preview refuses what the save would, so the person is never
+ * asked for a call whose line could not show them all of it.
  */
-const shownChange = <Fields extends Plain>(
-  shownBack: (input: Edit<Fields>) => boolean,
-  says: string
-) =>
-  Schema.makeFilter((input: Edit<Fields>) => (shownBack(input) ? true : says));
-
-export const editOf = <Fields extends Plain>(
+export const change = <I extends object>(
   id: string,
   description: string,
-  fields: Fields,
-  shownBack: (input: Edit<Fields>) => boolean,
-  says: string
+  { described, input }: Ask<I>
 ) => {
-  const input = takesOnly(
-    Schema.Struct({
-      account,
-      audience,
-      id: EntryId,
-      ...optional(fields),
-    })
-  ).check(shownChange(shownBack, says));
+  const save = defineFunction({ ...saving(profileId(id)), description, input });
   return {
+    describe: describeContract({ ...save, input: described }),
     preview: defineFunction({
       ...previewing(profileId(id), description),
       input,
     }),
-    save: defineFunction({ ...saving(profileId(id)), description, input }),
+    save,
   };
 };

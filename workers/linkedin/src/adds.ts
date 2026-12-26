@@ -2,65 +2,28 @@
 // network of the new entry: the call says whether it is on (`share_with_network`), the steps set
 // it, and the preview right before Save reads it live, as who is told, so the save goes on only
 // if it stands as the person approved. Each save asks for the person's approval first.
-import { Schema } from "effect";
-import { defineFunction } from "iii-effect/contract";
-import { takesOnly } from "person-approval/line";
+import { addRoleAsk, addSchoolAsk } from "./asks.ts";
+import { change } from "./change-kinds.ts";
 
-import {
-  account,
-  optional,
-  previewing,
-  profileId,
-  saving,
-} from "./change-kinds.ts";
-import type { Plain } from "./change-kinds.ts";
-import {
-  educationFields,
-  experienceFields,
-  ShareWithNetwork,
-} from "./shapes.ts";
+const SHARES =
+  "The form's share switch is set as share_with_network says and read right before Save: who is told is what the person approves.";
 
-const roleAdded = {
-  ...optional(experienceFields),
-  company: experienceFields.company,
-  end: experienceFields.end,
-  share_with_network: ShareWithNetwork,
-  start: experienceFields.start,
-  title: experienceFields.title,
-};
-
-const schoolAdded = {
-  ...optional(educationFields),
-  school: educationFields.school,
-  share_with_network: ShareWithNetwork,
-};
-
-/** An add: its preview, and its save with the same input, the share switch among it. */
-const add = <Fields extends Plain>(
-  id: string,
-  description: string,
-  fields: Fields
-) => {
-  const input = takesOnly(Schema.Struct({ account, ...fields }));
-  const says = `${description} The form's share switch is set as share_with_network says and read right before Save: who is told is what the person approves.`;
-  return {
-    preview: defineFunction({ ...previewing(profileId(id), says), input }),
-    save: defineFunction({
-      ...saving(profileId(id)),
-      description: says,
-      input,
-    }),
-  };
-};
-
-export const { preview: previewAddExperience, save: addExperience } = add(
+export const {
+  describe: describeAddExperience,
+  preview: previewAddExperience,
+  save: addExperience,
+} = change(
   "experience::add",
-  "Adds a role to the experience on the person's LinkedIn profile.",
-  roleAdded
+  `Adds a role to the experience on the person's LinkedIn profile. ${SHARES}`,
+  addRoleAsk
 );
 
-export const { preview: previewAddEducation, save: addEducation } = add(
+export const {
+  describe: describeAddEducation,
+  preview: previewAddEducation,
+  save: addEducation,
+} = change(
   "education::add",
-  "Adds a school to the education on the person's LinkedIn profile.",
-  schoolAdded
+  `Adds a school to the education on the person's LinkedIn profile. ${SHARES}`,
+  addSchoolAsk
 );

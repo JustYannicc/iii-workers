@@ -13,10 +13,11 @@ import { createHash } from "node:crypto";
 
 import { Effect, Schema } from "effect";
 import type { Types } from "effect";
-import { EvlogLogger } from "iii-effect";
+import { CallFailed, EvlogLogger, neverLanded } from "iii-effect";
 import type { ApprovalSpec, PersonApproved } from "person-approval";
-import { NotAsAgreed, UnexpectedPage } from "web-sessions/site";
-import type { MaybeDone, Step } from "web-sessions/site";
+import { run } from "web-sessions/contracts";
+import { MaybeDone, NotAsAgreed, UnexpectedPage } from "web-sessions/site";
+import type { Step } from "web-sessions/site";
 
 import type { Change } from "./edits.ts";
 import { asAccount } from "./profile.ts";
@@ -155,6 +156,24 @@ const previewOf = (
     };
   });
 
+/** Time for a save's whole worst case: the account's turn, the form filled in, and LinkedIn taking it. */
+const SAVE_TIMEOUT = "3 minutes";
+
+/** A save that got no answer, unless web-sessions surely never ran it. */
+const isUnanswered = (failure: { readonly _tag: string }) =>
+  failure instanceof CallFailed && !neverLanded(failure, run);
+
+/** What such a save is told as: it may have been saved, at the step that saves. */
+const unanswered = (steps: readonly Step[]) => {
+  const save = steps.findIndex((step) => "commits" in step && step.commits) + 1;
+  return new MaybeDone({
+    cause: "SiteUnavailable",
+    committed: save,
+    site: linkedin.site.id,
+    step: save,
+  });
+};
+
 /**
  * Runs one change: its preview without `proof`; with the proof of the person's approval of exactly
  * this call, the save, built with approvedWrite from it and from the change's own arguments. When
@@ -168,7 +187,7 @@ export const send = <E, R, R2 = never>(
   proof?: PersonApproved<ApprovalSpec>,
   settle?: (maybe: MaybeDone) => Effect.Effect<unknown, MaybeDone, R2>
 ) =>
-  Effect.gen(function* run() {
+  Effect.gen(function* sending() {
     const log = yield* EvlogLogger;
     const change = yield* made;
     const as = previewName(change);
@@ -194,13 +213,18 @@ export const send = <E, R, R2 = never>(
       write: change.change,
     });
     const account = yield* linkedin
-      .run({
-        ...asAccount(at.asked.account),
-        intent,
-        steps,
-      })
+      .run(
+        {
+          ...asAccount(at.asked.account),
+          intent,
+          steps,
+        },
+        { timeout: SAVE_TIMEOUT }
+      )
       .pipe(
         Effect.map((done) => done.account),
+        // Sent, and no answer: Save may have been pressed. Never told as a call that did nothing.
+        Effect.catchIf(isUnanswered, () => Effect.fail(unanswered(steps))),
         Effect.catchTag("MaybeDone", (maybe) => {
           log.set({
             linkedin: { maybe_done: { cause: maybe.cause, step: maybe.step } },

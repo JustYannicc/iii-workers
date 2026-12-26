@@ -439,15 +439,8 @@ const openToWork = (input: typeof setOpenToWork.input.Type, proof?: Proof) =>
     input,
     (name, ms) =>
       Effect.succeed(
-        edits.openToWork(
-          name,
-          {
-            titles: input.titles,
-            // The input's check makes a visibility required to turn it on.
-            visibility: input.visibility ?? "recruiters_only",
-          },
-          ms
-        )
+        // The input makes a visibility required to turn it on.
+        edits.openToWork(name, input.visibility ?? "recruiters_only", ms)
       ),
     proof
   );
