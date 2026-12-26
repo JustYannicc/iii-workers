@@ -24,7 +24,7 @@
   "devDependencies": {
     "@types/node": "^24.10.0",
     "@types/npmcli__package-json": "4.0.4",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "connections": {
     "needs": [

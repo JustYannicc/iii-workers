@@ -27,7 +27,7 @@
   "devDependencies": {
     "@types/node": "^24.10.0",
     "oxfmt": "^0.80.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "connections": {
     "needs": [
