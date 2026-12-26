@@ -412,7 +412,10 @@ export const prepareCapacity = (
       : inventoryNow;
     const base = isUnsure(name) ? measuredView() : everything;
     const whole = missing.size ? { ...base, latest: known } : base;
-    const runs = unbrokenRuns({ ...options, readings: base.closed });
+    const runs =
+      base === everything
+        ? runsOf
+        : unbrokenRuns({ ...options, readings: base.closed });
     const bounds = known ? boundsFor(name, whole, runs(name)) : [];
     const absent = new Set([...missing, ...left]);
     // Only Claude's counters are alike enough to count an account unseen.

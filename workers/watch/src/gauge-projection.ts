@@ -1,7 +1,7 @@
 import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { compactCapture } from "./capture-format.ts";
-import { currentCapacity } from "./projection.ts";
+import { accountsOf, currentCapacity } from "./projection.ts";
 import type {
   BoundRun,
   ProjectionInput,
@@ -332,10 +332,13 @@ export const gaugeView = (snapshot: Snapshot): Gauges => ({
   providers: snapshot.request.providers.map((source) => {
     const { provider } = source;
     const out = snapshot.out?.(provider).size ?? 0;
+    if (out === 0) {
+      return gauge(snapshot, source);
+    }
     // The dial does not know yet what the other accounts can carry.
-    return out > 0
-      ? { provider, state: "unavailable", observedAt: null }
-      : gauge(snapshot, source);
+    const observedAt = snapshot.inventoryNow?.at ?? null;
+    const signedOut = { of: accountsOf(source).paid, out };
+    return { observedAt, provider, signedOut, state: "unavailable" };
   }),
 });
 
@@ -345,7 +348,7 @@ export const freshGauges = (view: Gauges, now: number): Gauges => ({
   providers: view.providers.map((row) =>
     ("expiresAt" in row && now >= row.expiresAt) ||
     (row.state === "unavailable" &&
-      (row.accounts !== undefined || row.reason !== undefined) &&
+      (row.accounts ?? row.reason ?? row.signedOut) !== undefined &&
       row.observedAt !== null &&
       now - row.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
       ? { provider: row.provider, state: "stale", observedAt: row.observedAt }

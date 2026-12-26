@@ -43,6 +43,7 @@ export const gauges = freshRead(
     accounts: true,
     bounds: true,
     live: true,
+    signedOut: true,
     speed: true,
     subscriptions: true,
   },

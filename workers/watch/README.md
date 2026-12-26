@@ -362,6 +362,8 @@ The page does not show whether somebody had just started when the account was lo
 
 The estimate can date a few minutes of use into the week before. Compared with generated pools where the account stayed signed in, a single week was at most 0.1% lower for it. The running total was never lower.
 
+The gauge has no figures while an account is out. For a caller that sends `{ "signedOut": true }`, its `unavailable` row says how many accounts are out and how many are paid for (`signedOut.out` and `signedOut.of`). Without the option the row stays as it was.
+
 The monitor still gives no verdict on capacity while an account is out, and leaves open alarms as they are.
 
 ### Weekly minimum

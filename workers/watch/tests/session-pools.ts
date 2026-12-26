@@ -131,6 +131,8 @@ const layoutFor = (
 };
 
 const answerAge = 26_000;
+// A capture keeps -1 where there is no date.
+const dateOf = (end: number) => (Number.isFinite(end) ? end : -1);
 
 /** The proxy asks at second 35, and the capture follows at the next second 1.
  * An account whose session ends in between has no reading in that capture. */
@@ -155,6 +157,16 @@ export const readPool = (pool: Pool) => {
     pool.out?.(account).some(([from, to]) => from <= index && index < to) ===
     true;
   const burn: number[] = [];
+
+  // Claude dates no limit that nobody has used, so neither does an idle twin.
+  const weekEnd = (
+    { index, weekly }: (typeof accounts)[number],
+    number: number,
+    seen: number
+  ) =>
+    weekly === 0 && outAt(index, shownIn(seen))
+      ? Infinity
+      : start + (number + 1) * week;
 
   // One account's answer, and until when it holds.
   const answer = (
@@ -184,8 +196,8 @@ export const readPool = (pool: Pool) => {
       account.weekly += used;
       burn[number] = (burn[number] ?? 0) + used;
     }
-    const reset = start + (number + 1) * week;
-    const weekly = [limit - account.weekly, 0, reset];
+    const reset = weekEnd(account, number, seen);
+    const weekly = [limit - account.weekly, 0, dateOf(reset)];
     return {
       until: Math.min(reset, open?.date ?? Infinity),
       values: [

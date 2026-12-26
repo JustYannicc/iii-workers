@@ -187,6 +187,11 @@ export const reuseGauges = (
       : gaugeSpeed([...comparisons, ...live], roster, policy.zone);
   const providers: Gauge[] = [];
   for (const row of view.providers) {
+    if (row.state === "unavailable" && row.signedOut) {
+      // The stamp holds every account to the state it had then.
+      providers.push({ ...row, observedAt: latest.at });
+      continue;
+    }
     if (!("sparePercent" in row)) {
       const reading = observation({ inventoryNow: latest, now }, row.provider);
       // Never promote an unverified provider on a narrow read. In particular,

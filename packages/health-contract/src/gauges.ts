@@ -12,6 +12,7 @@ const options = Schema.Struct({
   accounts: Schema.optionalKey(Schema.Literal(true)),
   bounds: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
+  signedOut: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
   subscriptions: Schema.optionalKey(Schema.Literal(true)),
 });
@@ -66,6 +67,13 @@ export const GaugeRow = Schema.Union([
     state: Schema.Literal("unavailable"),
     observedAt: Schema.NullOr(count),
     reason: Schema.optionalKey(GaugeReason),
+    /** Accounts that somebody has to sign in, of all that are paid for. */
+    signedOut: Schema.optionalKey(
+      Schema.Struct({
+        of: count,
+        out: Schema.Int.check(Schema.isGreaterThan(0)),
+      })
+    ),
     accounts: Schema.optionalKey(
       Schema.Struct({
         measured: count,
@@ -115,6 +123,10 @@ export const forGaugeReader = (
     input.speed === true &&
     view.speedUnavailable === true && { speedUnavailable: true as const }),
   providers: view.providers.map((row) => {
+    // An older page refuses a field it does not know.
+    if ("signedOut" in row && input.signedOut !== true) {
+      return { provider: row.provider, state: row.state, observedAt: null };
+    }
     if (!("sparePercent" in row)) {
       return row;
     }

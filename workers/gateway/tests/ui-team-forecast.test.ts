@@ -93,13 +93,16 @@ test("a Fable shortage names the limiting week without showing the measured gap"
 });
 
 test("each provider's verdict for current enrolment uses the Enough section's chips", () => {
-  assert.deepEqual(forecastVerdict(provider("codex", "ready", 3, 0)), {
+  const signedIn = { healthy: 3 };
+  const covered = { ...provider("codex", "ready", 3, 0), ...signedIn };
+  assert.deepEqual(forecastVerdict(covered), {
     chip: "Covered",
     text: "3 accounts cover current enrolment.",
     title: null,
     tone: "ok",
   });
-  assert.deepEqual(forecastVerdict(provider("claude", "ready", 5, 2)), {
+  const tight = { ...provider("claude", "ready", 5, 2), ...signedIn };
+  assert.deepEqual(forecastVerdict(tight), {
     chip: "Tight",
     text: "Current enrolment needs 5 accounts; the pool pays for 3.",
     title: "Needs 2 more accounts",

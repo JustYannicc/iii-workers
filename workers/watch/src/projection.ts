@@ -577,7 +577,7 @@ export const exceedsBudget = (
 };
 
 // The page shows what works now and all that is paid for.
-const accountsOf = ({
+export const accountsOf = ({
   healthy,
   lost = 0,
   paid,

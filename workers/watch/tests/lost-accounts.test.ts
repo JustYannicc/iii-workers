@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
+import { forGaugeReader } from "health-contract/gauges";
 import { test } from "vitest";
 
 import { published } from "../src/capacity-forecast.ts";
@@ -11,7 +12,8 @@ import { packCapture } from "../src/capture-layout.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { week } from "../src/claude-inventory.ts";
 import { RecordedMinute } from "../src/contracts.ts";
-import { gaugeView } from "../src/gauge-projection.ts";
+import { freshGauges, gaugeView } from "../src/gauge-projection.ts";
+import { gaugePlan, reuseGauges } from "../src/gauge-reuse.ts";
 import { restoreLost } from "../src/lost-accounts.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
@@ -113,33 +115,46 @@ test("the time nobody saw before a loss counts at the pool's heaviest rate", () 
   assert.deepEqual(measured.doubts, []);
 });
 
-test("an estimate that lifts one week over the next does not hide growth", () => {
-  const use = [
-    [1, 3, 1, 1],
-    [1, 0, 1, 2],
-    [2, 0, 2, 2],
-    [2, 0, 3, 3],
-  ];
-  const pool: Pool = {
+// Week one ends just below week two, so an estimate can lift it above.
+const rising = [
+  [1, 3, 1, 1],
+  [1, 0, 1, 2],
+  [2, 0, 2, 2],
+  [2, 0, 3, 3],
+];
+const needAt20 = (seed: number, from: number, idle: boolean) => {
+  const evidence = evidenceOf({
     accounts: 4,
-    // The last minute at which week one still ends below week two.
-    out: (account) => (account === 1 ? [[3513, never]] : []),
+    idle,
+    out: (account) => (account === 1 ? [[from, never]] : []),
     people: 5,
-    rate: (week_, account) =>
-      use[Math.max(0, Math.min(3, week_))]?.[account] ?? 0,
-  };
-  const need = (idle: boolean) => {
-    const { request, verify } = prepareCapacity(
-      evidenceOf({ ...pool, idle }),
-      [15],
-      false,
-      true
-    );
-    const { stages } = projectCapacity(request, verify, "exhausted");
-    return stages.map((stage) => stage.providers[0]?.required);
-  };
-  assert.deepEqual(need(false), need(true));
+    rate: (number, account) =>
+      rising[Math.max(0, Math.min(3, number))]?.[account] ?? 0,
+    seed,
+  });
+  const { request, verify } = prepareCapacity(evidence, [15], false, true);
+  const { stages } = projectCapacity(request, verify, "exhausted");
+  return stages.map((stage) => stage.providers[0]?.required);
+};
+
+test("an estimate that lifts one week over the next does not hide growth", () => {
+  assert.deepEqual(needAt20(1, 3513, false), [4, 15]);
+  assert.deepEqual(needAt20(1, 3513, true), [4, 15]);
 });
+
+// Both need 12 accounts for 20 people. A twin whose unused week still has a
+// reset time needs 13: routing prefers an account that refills soon, and that
+// places the work differently. Claude gives no such time, so 12 is right.
+test.each([
+  [2, 3834],
+  [3, 3831],
+])(
+  "12 accounts are enough in pool %i, as an unused week has no reset time",
+  (seed, from) => {
+    assert.deepEqual(needAt20(seed, from, false), [4, 12]);
+    assert.deepEqual(needAt20(seed, from, true), [4, 12]);
+  }
+);
 
 // The last readings of the first account before a minute, changed.
 const changed = (
@@ -301,6 +316,136 @@ test("an account that never served leaves the count alone", () => {
   assert.deepEqual([added.healthy, added.paid], [3, 4]);
   // It is paid for already.
   assert.equal(added.additional, Math.max(0, (full.additional ?? 0) - 1));
+});
+
+const stagesOf = (accounts: number, waiting: number) => {
+  const evidence = evidenceOf({
+    ...base,
+    accounts: accounts + waiting,
+    out: (account) => (account < accounts ? [] : [[0, never]]),
+    rate: () => 2,
+  });
+  const { request, verify } = prepareCapacity(evidence, [2, 9], false, true);
+  return projectCapacity(request, verify, "exhausted").stages;
+};
+
+test("accounts that never signed in are paid for, and used before buying", () => {
+  const plain = stagesOf(3, 0);
+  const some = stagesOf(3, 2);
+  let paid = 5;
+  for (const [i, stage] of some.entries()) {
+    const [row] = stage.providers;
+    const required = plain[i]?.providers[0]?.required ?? 0;
+    assert.equal(row?.required, required);
+    // Only what goes beyond all five is new.
+    assert.equal(row?.additional, Math.max(0, required - paid));
+    paid = Math.max(paid, required);
+    assert.equal(stage.monthEndUsd, 25 * paid);
+  }
+  assert.ok((some[0]?.providers[0]?.required ?? 0) < 5);
+  assert.ok((some[2]?.providers[0]?.required ?? 0) > 5);
+});
+
+test("the dial says that an account is signed out, and an older page stays as it was", () => {
+  const { history } = readPool({
+    ...base,
+    out: (account) => (account === 1 ? [[2 * minutes + 5, never]] : []),
+  });
+  const evidence = evidenceFor(history, base.people);
+  const { providers } = gaugeView(prepareCapacity(evidence, [], true));
+  const latest = history.at(-1)?.at ?? 0;
+  assert.deepEqual(providers, [
+    {
+      observedAt: latest,
+      provider: "claude",
+      signedOut: { of: 4, out: 1 },
+      state: "unavailable",
+    },
+  ]);
+  const view = { providers };
+  assert.deepEqual(forGaugeReader(view, { signedOut: true }), view);
+  // A page that does not know the field gets what it got before.
+  assert.deepEqual(forGaugeReader(view, {}).providers, [
+    { observedAt: null, provider: "claude", state: "unavailable" },
+  ]);
+  const [row] = freshGauges(view, latest + 120_000).providers;
+  assert.equal(row?.state, "stale");
+});
+
+test("a live refresh of another provider keeps saying who is signed out", () => {
+  const { history } = readPool({
+    ...base,
+    out: (account) => (account === 1 ? [[2 * minutes + 5, never]] : []),
+  });
+  const cache: LayoutCache = new Map();
+  // Beside it a Codex account, whose dial is fine.
+  const resetAt = (history.at(-1)?.at ?? 0) + 60 * minute;
+  const rows = history.slice(-3).map((row) => {
+    const codex = row.routes.slice(3).map((r) => ({
+      ...r,
+      provider: "codex",
+      windows: r.windows
+        .slice(0, 2)
+        .map(({ bucket, claudeWindow: _name, ...w }) => ({
+          ...w,
+          bucket: `codex-${bucket}`,
+          resetAt,
+        })),
+    }));
+    const routes = [...row.routes, ...codex];
+    const sample = { at: row.at, regular: true, routes };
+    return openCapture(
+      packCapture(Schema.decodeUnknownSync(RecordedMinute)(sample)),
+      routes.map((route, i) => (route.provider === "codex" ? 0 : i)),
+      cache
+    );
+  });
+  const evidence = evidenceFor(history, base.people);
+  const context = (now: number) => ({
+    now,
+    policy: evidence.policy,
+    roster: { ...evidence.roster, cutoff: null },
+  });
+  const [before, , latest] = rows;
+  assert.ok(before && latest);
+  const signedOut = { of: 4, out: 1 };
+  const plan = gaugePlan(
+    {
+      providers: [
+        {
+          observedAt: before.at,
+          provider: "claude",
+          signedOut,
+          state: "unavailable",
+        },
+        {
+          additional: 0,
+          additionalAtZero: 0,
+          bindingAt: null,
+          bound: null,
+          distancePoints: 20,
+          expiresAt: before.at + minute,
+          observedAt: before.at,
+          provider: "codex",
+          relation: "above",
+          reservePercent: 20,
+          sparePercent: 40,
+          state: "ready",
+          weeks: 4,
+          window: null,
+        },
+      ],
+    },
+    context(before.at),
+    before
+  );
+  const again = reuseGauges(plan, context(latest.at), rows);
+  assert.deepEqual(again?.providers[0], {
+    observedAt: latest.at,
+    provider: "claude",
+    signedOut,
+    state: "unavailable",
+  });
 });
 
 test("the monitor keeps its evidence: no verdict while an account is out", () => {
