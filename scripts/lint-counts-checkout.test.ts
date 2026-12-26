@@ -26,6 +26,11 @@ export default {
 const counts = (count: number) =>
   `${JSON.stringify({ "anti-slop/no-runtime-typeof": { "a.ts": count } })}\n`;
 
+const manifest = (scripts: Readonly<Record<string, string>> = {}) =>
+  JSON.stringify({
+    scripts: { "lint:counts": "node scripts/lint-counts.ts", ...scripts },
+  });
+
 const made: Repo[] = [];
 afterAll(() => {
   for (const each of made) {
@@ -41,6 +46,7 @@ const judged = (change: Record<string, Change>, folder = ".") => {
     "a.ts": "export const a = 1;\n",
     "lint-counts.json": counts(1),
     "oxlint.config.ts": config(2),
+    "package.json": manifest(),
     "packages/one/b.ts": "export const b = 1;\n",
   });
   at.git("switch", "--quiet", "-c", "branch");
@@ -80,6 +86,11 @@ const changedConfig = judged({
     `import { writeFileSync } from "node:fs";\nwriteFileSync("${LOADED}", "");`
   ),
 });
+const changedCheck = judged({
+  "package.json": manifest({ "lint:counts": "node scripts/counts.ts" }),
+  "scripts/check-public.ts": "export {};\n",
+});
+const otherCommand = judged({ "package.json": manifest({ other: "true" }) });
 const misused = [
   ["--checkout", "."],
   ["--since", "main", "--checkout"],
@@ -139,12 +150,24 @@ test("a config with any other change is reported and not loaded, and the counts 
   }
 });
 
+test("a change to the checks' own code is reported by --by-hand alone, another command of package.json by neither", () => {
+  assert.equal(changedCheck.byHand.status, 1);
+  assert.match(
+    changedCheck.byHand.output,
+    /^package\.json \(lint:counts\), scripts\/check-public\.ts: the code of check:public and lint:counts, .*this pull request changes the checks' own code: send its number and head for an independent read; it is merged by hand \(AGENTS\.md\)\.\n\n1 finding needs an independent read\.$/mu
+  );
+  assert.equal(changedCheck.ordinary.status, 0, changedCheck.ordinary.output);
+  assert.equal(otherCommand.byHand.status, 0, otherCommand.byHand.output);
+  assert.equal(otherCommand.ordinary.status, 0, otherCommand.ordinary.output);
+});
+
 test("the other checkout gets no file of the check's own", () => {
   assert.deepEqual(readdirSync(ordinaryChange.root).toSorted(), [
     ".git",
     "a.ts",
     "lint-counts.json",
     "oxlint.config.ts",
+    "package.json",
     "packages",
   ]);
 });

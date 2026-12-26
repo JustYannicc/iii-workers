@@ -7,7 +7,12 @@ import path from "node:path";
 import { afterAll, beforeAll, test } from "vitest";
 
 import { PINS } from "./land-decision.ts";
-import { isRefused, rebase, refusedReason } from "./lander-rebase.ts";
+import {
+  checksReason,
+  isRefused,
+  rebase,
+  refusedReason,
+} from "./lander-rebase.ts";
 import type { Rebased } from "./lander-rebase.ts";
 
 interface Commit {
@@ -80,6 +85,24 @@ const COMMITS = {
   // More than git's answer may hold: no reading of it, and no silence about it either.
   pinsHuge: { files: { [PINS]: " ".repeat(1_100_000) }, from: "pins" },
   firstPin: { files: pins({ "a.ts": "aa" }), from: "main" },
+  // Main with a check that imports a rule, and what a branch may do to them.
+  checks: {
+    files: {
+      "scripts/check-public.ts": 'import "./rule.ts";\n',
+      "scripts/rule.ts": "export const rule = 1;\n",
+    },
+    from: "main",
+  },
+  ruleChanged: {
+    files: { "scripts/rule.ts": "export const rule = 2;\n" },
+    from: "checks",
+  },
+  besideRule: { files: TWO, from: "checks" },
+  checksBroken: {
+    files: { "scripts/rule.ts": "export const = ;\n" },
+    from: "checks",
+  },
+  onBroken: { files: TWO, from: "checksBroken" },
 } as const satisfies Readonly<Record<string, Commit>>;
 type Name = keyof typeof COMMITS;
 
@@ -128,6 +151,12 @@ interface PinCases {
   readonly moved: Rebased;
   readonly removed: Rebased;
 }
+interface CheckCases {
+  readonly behind: Rebased;
+  readonly beside: Rebased;
+  readonly changed: Rebased;
+  readonly onBroken: Rebased;
+}
 /** Each case: what the lander made of it, and what the assertions compare it with. */
 let plain: Plain;
 let ownChange: Rebased;
@@ -138,6 +167,7 @@ let carriesLanded: CarriesLanded;
 let conflict: Rebased;
 let nothingNew: Rebased;
 let pinCases: PinCases;
+let checkCases: CheckCases;
 let worktrees = 0;
 
 let shas: readonly string[] = [];
@@ -191,6 +221,15 @@ beforeAll(() => {
     huge: on("pinsHuge", "pins"),
     moved: on("pinsMoved", "pins"),
     removed: on("pinRemoved", "pins"),
+  };
+});
+
+beforeAll(() => {
+  checkCases = {
+    behind: on("besideRule", "ruleChanged"),
+    beside: on("besideRule", "checks"),
+    changed: on("ruleChanged", "checks"),
+    onBroken: on("onBroken", "checksBroken"),
   };
 });
 
@@ -265,4 +304,36 @@ test("a pin added or changed is refused with the files it names, one taken off i
   assert.deepEqual(pinCases.huge, { files: [], kind: "pins" });
   assert.deepEqual(pinCases.moved, { files: [], kind: "pins" });
   assert.equal(pinCases.removed.kind, "rebased");
+});
+
+test("a change to what a check imports is refused with the file, and one that touches none of it goes on, also behind one that does", () => {
+  const { behind, beside, changed, onBroken } = checkCases;
+  assert.deepEqual(changed, {
+    files: ["scripts/rule.ts"],
+    kind: "checks",
+    unread: undefined,
+  });
+  assert.equal(beside.kind, "rebased");
+  assert.equal(behind.kind, "rebased");
+  assert.deepEqual(onBroken, {
+    files: [],
+    kind: "checks",
+    unread: "scripts/rule.ts:1 does not parse",
+  });
+});
+
+test("the reason names what of the checks' own code changes, or that it cannot be told", () => {
+  assert.equal(
+    checksReason({ files: ["scripts/rule.ts"], unread: undefined }),
+    "it changes the checks' own code (`scripts/rule.ts`), which the lander does not land"
+  );
+  assert.equal(
+    checksReason({ files: [], unread: "scripts/rule.ts:1 does not parse" }),
+    "whether it changes the checks' own code cannot be told (`scripts/rule.ts:1 does not parse`), so the lander does not land it"
+  );
+  assert.equal(
+    checksReason({ files: ["a.ts"], unread: "b.ts cannot be read" }),
+    "it changes the checks' own code (`a.ts`), and what else of it cannot be told (`b.ts cannot be read`), which the lander does not land"
+  );
+  assert.equal(checksReason({ files: [], unread: undefined }), undefined);
 });

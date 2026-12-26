@@ -16,6 +16,9 @@ import { execFileSync } from "node:child_process";
 
 import { Schema } from "effect";
 
+import { checksCodeChanged } from "./checks-code.ts";
+import type { ChecksCode } from "./checks-code.ts";
+import { git } from "./git-objects.ts";
 import {
   byHandState,
   changedFiles,
@@ -34,15 +37,72 @@ import {
   queueComment,
   verdictComment,
 } from "./lander-queue.ts";
+import { checksReason } from "./lander-rebase.ts";
 
 /** What the command reaches outside itself: git and gh, and the terminal. */
 export interface LandIo {
   readonly run: (command: string, args: readonly string[]) => string;
   readonly log: (line: string) => void;
   readonly error: (line: string) => void;
+  /** What the pull request, at `head`, does to the checks' own code, as `base` has it now. */
+  readonly checksCode: (
+    number: string,
+    base: string,
+    head: string
+  ) => ChecksCode;
 }
 
+/** Why the commits to compare could not be had from origin, and what to do about it. */
+const notFetched = (
+  root: string,
+  number: string,
+  branch: string,
+  head: string
+): string => {
+  const elsewhere =
+    "run it in a checkout whose origin is the pull request's repository (git remote get-url origin)";
+  let found: string;
+  try {
+    found = git(root, ["ls-remote", "origin", branch]).toString();
+  } catch {
+    return `origin does not answer: see that git fetch origin works here, then run pnpm land ${number} again`;
+  }
+  return found === ""
+    ? `origin has no ${branch}: ${elsewhere}`
+    : `origin does not give out its head ${short(head)}: right after a push, run pnpm land ${number} again in a moment; otherwise ${elsewhere}`;
+};
+
+/**
+ * `checksCodeChanged` for a pull request of `root`'s origin: one fetch brings its base branch and
+ * exactly its head into git's objects, whatever its pull ref says by now, and moves no branch here.
+ * Throws with what to do when git cannot answer.
+ */
+export const checksCodeOf = (
+  root: string,
+  number: string,
+  base: string,
+  head: string
+): ChecksCode => {
+  const shallow = git(root, ["rev-parse", "--is-shallow-repository"]);
+  if (shallow.toString().trim() === "true") {
+    throw new Error(
+      `this checkout has only part of the history: run git fetch --unshallow origin, then pnpm land ${number} again`
+    );
+  }
+  const branch = `refs/heads/${base}`;
+  const how = ["--quiet", "--no-tags", "--refmap="];
+  try {
+    git(root, ["fetch", ...how, "origin", branch, head]);
+  } catch {
+    throw new Error(notFetched(root, number, branch, head));
+  }
+  // The first of what was fetched.
+  return checksCodeChanged(root, "FETCH_HEAD", head);
+};
+
 const system: LandIo = {
+  checksCode: (number, base, head) =>
+    checksCodeOf(process.cwd(), number, base, head),
   error: (line) => {
     console.error(line);
   },
@@ -204,6 +264,10 @@ interface RefusalInput {
   readonly pinErrors: readonly string[];
 }
 
+/** How a pull request the lander does not land is read and merged. */
+const howToMerge = (number: string, head: string): string =>
+  `send its number and head ${short(head)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green except by-hand, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`;
+
 const refusalReasons = ({
   number,
   pull,
@@ -213,6 +277,7 @@ const refusalReasons = ({
   pinErrors,
 }: RefusalInput): string[] => {
   const reasons = [...pinErrors];
+  const readFirst = howToMerge(number, pull.headRefOid);
   if (local !== undefined && local !== pull.headRefOid) {
     reasons.push(
       `GitHub shows its head at ${short(pull.headRefOid)}, but this branch is at ${short(local)}: push it, or give the push a moment to show, then run pnpm land ${number} again`
@@ -226,15 +291,33 @@ const refusalReasons = ({
   }
   if (workflows.length > 0) {
     reasons.push(
-      `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green except by-hand, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
+      `it changes GitHub workflows (${workflows.join(", ")}), which the lander does not land: ${readFirst}`
     );
   }
   if (pins.length > 0) {
     reasons.push(
-      `it adds or changes a pin in ${PINS} (${pins.join(", ")}), which the lander does not land: send its number and head ${short(pull.headRefOid)} for an independent read; on a clean read, merge it at exactly that head, rebased on main and green except by-hand, with gh pr merge ${number} --squash --match-head-commit <the head that was read>`
+      `it adds or changes a pin in ${PINS} (${pins.join(", ")}), which the lander does not land: ${readFirst}`
     );
   }
   return reasons;
+};
+
+/** Why the checks' own code keeps it from the queue, if it does. */
+const checksRefusals = (
+  io: LandIo,
+  number: string,
+  { baseRefName = "main", headRefOid }: RefusalInput["pull"]
+): string[] => {
+  try {
+    const why = checksReason(io.checksCode(number, baseRefName, headRefOid));
+    return why === undefined
+      ? []
+      : [`${why}: ${howToMerge(number, headRefOid)}`];
+  } catch (error) {
+    return [
+      `whether it changes the checks' own code is not known yet: ${error instanceof Error ? error.message : String(error)}`,
+    ];
+  }
 };
 
 export const main = (argv: readonly string[], io: LandIo = system): number => {
@@ -320,6 +403,7 @@ export const main = (argv: readonly string[], io: LandIo = system): number => {
     pins: pinState.pins,
     pinErrors: pinState.errors,
   });
+  refusals.push(...checksRefusals(io, number, pull));
   if (pull.baseRefName !== undefined && pull.baseRefName !== "main") {
     refusals.push(notOnMain(run, number, pull.baseRefName));
   }

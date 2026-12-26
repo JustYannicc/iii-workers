@@ -22,7 +22,9 @@
 //                              names, never the working tree, but for the .gitignore check;
 //                              lint-since.ts says what passes
 //   pnpm lint:counts --since <ref> --by-hand
-//                              report only lint configuration changes that need an independent read
+//                              report only what needs an independent read: lint configuration
+//                              changes, and changes to the code of this check and check:public
+//                              (checks-code.ts)
 //   pnpm lint:counts --since <ref> [--by-hand] --checkout <folder>
 //                              the same for the commit checked out in <folder>, judged by this
 //                              checkout's scripts and dependencies (CI's by-hand job). <folder> is
@@ -39,6 +41,8 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
+import { CHECKS_BY_HAND } from "./by-hand-messages.ts";
+import { checksCodeChanged } from "./checks-code.ts";
 import { git } from "./git-objects.ts";
 import {
   adopt,
@@ -167,6 +171,23 @@ const rootOf = (folder: string): string =>
     git(folder, ["rev-parse", "--show-cdup"]).toString("utf-8").trim()
   );
 
+/** What the change does to the code of check:public and lint:counts since it left `ref`. */
+const checksCodeFindings = (judged: string, ref: string): string[] => {
+  const { files, unread } = checksCodeChanged(judged, ref, "HEAD");
+  return [
+    ...(files.length === 0
+      ? []
+      : [
+          `${files.join(", ")}: the code of check:public and lint:counts, what decides what they load, or the code that lands a change is touched. Fix: ${CHECKS_BY_HAND}.`,
+        ]),
+    ...(unread === undefined
+      ? []
+      : [
+          `${unread}: not every file check:public and lint:counts run is known. Fix: ${CHECKS_BY_HAND}.`,
+        ]),
+  ];
+};
+
 if (args[0] === "--since") {
   const folder = checkoutAt === -1 ? undefined : args[checkoutAt + 1];
   const parameters = (checkoutAt === -1 ? args : args.toSpliced(checkoutAt, 2))
@@ -208,21 +229,23 @@ if (args[0] === "--since") {
         "oxlint.config.ts changed, so it was not loaded and what it turns off is not listed here: --by-hand reports the change."
       );
     }
-    const problems = lintSinceFindings(
-      allProblems,
-      byHand ? "by-hand" : "static"
-    );
+    const problems = byHand
+      ? [
+          ...lintSinceFindings(allProblems, "by-hand"),
+          ...checksCodeFindings(judged, ref),
+        ]
+      : lintSinceFindings(allProblems, "static");
     if (problems.length > 0) {
       fail(
         problems,
         byHand
-          ? `\n${problems.length} lint configuration change${problems.length === 1 ? "" : "s"} need an independent read.`
+          ? `\n${problems.length} finding${problems.length === 1 ? " needs" : "s need"} an independent read.`
           : `\n${problems.length} finding${problems.length === 1 ? "" : "s"} blessed since ${base.slice(0, 8)}. Fix the findings; counts are raised only by the integrator.`
       );
     }
     let summary = `No lint count raised since ${base.slice(0, 8)}.`;
     if (byHand) {
-      summary = `No lint configuration changes need an independent read since ${base.slice(0, 8)}.`;
+      summary = `No change to lint configuration or to the checks' own code needs an independent read since ${base.slice(0, 8)}.`;
     } else if (adopting) {
       summary = `${base.slice(0, 8)} counts nothing yet, so there is nothing to compare.`;
     }
