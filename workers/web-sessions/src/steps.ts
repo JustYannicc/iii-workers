@@ -1,5 +1,6 @@
 // Running a service worker's steps in a signed-in tab, at a person's pace, inside the site.
 import { Effect, Option, Schedule, Schema } from "effect";
+import { constUndefined } from "effect/Function";
 
 import { GUEST } from "./account-of.ts";
 import { atTheClick } from "./at-the-click.ts";
@@ -24,9 +25,10 @@ import { json } from "./json-step.ts";
 import { Pace } from "./pace.ts";
 import { atPreview } from "./preview.ts";
 import { pageUrl } from "./rules.ts";
-import { inspect } from "./session.ts";
+import { capture, inspect } from "./session.ts";
 import { acts, commitsAt, termFields } from "./step-shape.ts";
 import type { Saved } from "./store.ts";
+import type { Undo } from "./tokens.ts";
 import { withhold } from "./withhold.ts";
 
 export interface Turn {
@@ -96,6 +98,10 @@ export interface Run {
   readonly visitor: boolean;
   /** The tokens this run's json steps sent, to withhold from what it returns. */
   readonly used: string[];
+  /** The tab's session as it is now; undefined when it cannot be read. */
+  readonly snapshot: Effect.Effect<Saved | undefined>;
+  /** The session to go back to when a json step gets no token. */
+  readonly undo: Undo;
   /** PageChanged for the step at `index` (numbered from 1 for the caller). */
   readonly changed: (index: number, expected: string) => PageChanged;
 }
@@ -501,7 +507,8 @@ export const runSteps = (
   used: string[] = [],
   intent: Intent = "read",
   /** Spends the approval's nonce right before the commit acts; false when it was spent before. */
-  spendOnce?: Effect.Effect<boolean, SiteUnavailable>
+  spendOnce?: Effect.Effect<boolean, SiteUnavailable>,
+  undo?: Undo
 ) =>
   Effect.gen(function* run() {
     const pace = yield* Pace;
@@ -513,6 +520,11 @@ export const runSteps = (
       committing: false,
       gapMs: turn.gapMs,
       saved,
+      snapshot: capture(tab, saved, site).pipe(
+        Effect.orElseSucceed(constUndefined),
+        Effect.provideService(Pace, pace)
+      ),
+      undo: undo ?? { failed: false },
       used,
       visitor: account === GUEST,
       site,

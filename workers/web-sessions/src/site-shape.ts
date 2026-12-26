@@ -44,6 +44,30 @@ const HeaderName = Schema.String.check(
   Schema.isPattern(/^(?!cookie$)[a-z][a-z0-9-]{0,63}$/u)
 ).annotate({ description: "A header name in lower case; never cookie" });
 
+/** Where the one-use code comes from that a token endpoint takes. */
+const CodeFrom = Schema.Struct({
+  back: Glob.annotate({
+    description:
+      "The page of the token's origin the sign-in host sends the frame back to, with `code` and `state` in its query",
+  }),
+  field: Schema.NonEmptyString.annotate({
+    description:
+      "Where the address on the sign-in host is in the answer's JSON, dotted",
+  }),
+  path: Schema.String.check(Schema.isPattern(/^\/[^\s#]*$/u)).annotate({
+    description:
+      "What the pages GET on the token's origin for that address; it must be one of the site's endpoints",
+  }),
+  provider: Origin.annotate({
+    description:
+      "The sign-in host the address must be on; one of the site's origins or apis",
+  }),
+}).annotate({
+  description:
+    "For a token traded for a one-use code, as a site does that signs its app in silently (OpenID Connect with prompt=none): the page asks for an address, opens it in a hidden frame, and adds the code and state it comes back with to the token endpoint's query. Needs transport page and a token fetched with GET",
+});
+export type CodeFrom = typeof CodeFrom.Type;
+
 /**
  * A credential the site's own pages derive from the session and send to its API. web-sessions
  * derives it at each call and adds it; nobody who calls sees it.
@@ -83,9 +107,16 @@ export const Auth = Schema.Union([
   }),
   Schema.Struct({
     header: HeaderName,
+    only: Schema.optionalKey(
+      Schema.Literals(["account", "visitor"]).annotate({
+        description:
+          "Whose calls carry it, for a site whose pages send one token for a customer and another for a visitor; everybody's when left out",
+      })
+    ),
     prefix: Schema.optionalKey(Schema.String),
     token: Schema.Struct({
       body: Schema.optionalKey(Schema.Json),
+      code_from: Schema.optionalKey(CodeFrom),
       field: Schema.optionalKey(
         Schema.NonEmptyString.annotate({
           description:
@@ -156,15 +187,26 @@ export type Api = typeof Api.Type;
  * worker must follow; web-sessions refuses a description written for another one. 2 added
  * `require_egress`, which is now accepted and ignored: where traffic leaves is the person's setting.
  * 3 added `sign_in_at`, and `origin` on a run, so a web-sessions that would ignore both refuses
- * the description instead of running on the wrong origin. 4 adds cookie_path and signed_out.
+ * the description instead of running on the wrong origin. 4 adds cookie_path and signed_out. 5 adds
+ * `code_from` and `only` on a token: one that ignored them would send the wrong token, or none.
  */
-export const CONTRACT = 4;
+export const CONTRACT = 5;
 
 /** Older descriptions are accepted without the fields added after their version. */
-export const CONTRACTS: readonly number[] = [1, 2, 3, CONTRACT];
+export const CONTRACTS: readonly number[] = [1, 2, 3, 4, CONTRACT];
 
 /** The oldest worker that understands every field the site relies on. */
 export const leastContract = (site: Site) => {
+  const tokens = (site.apis ?? [])
+    .flatMap((api) => api.auth ?? [])
+    .filter((auth) => "token" in auth);
+  if (
+    tokens.some(
+      ({ only, token }) => only !== undefined || token.code_from !== undefined
+    )
+  ) {
+    return 5;
+  }
   if (
     (site.apis ?? []).some((api) => api.cookie_path !== undefined) ||
     ("endpoint" in site.signed_in && site.signed_in.signed_out !== undefined)

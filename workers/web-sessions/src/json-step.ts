@@ -5,10 +5,10 @@ import { Clock, Effect } from "effect";
 import { headersFor } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import { NotAllowed } from "./contracts.ts";
-import { endpointUrl, hostsOf, limited, onlyJson, signedOut } from "./rules.ts";
+import { endpointUrl, limited, onlyJson, signedOut } from "./rules.ts";
 import { needsPerson } from "./session.ts";
 import type { Run, StepOf } from "./steps.ts";
-import { forgetTokens, tokenHeaders } from "./tokens.ts";
+import { forgetTokens, tokensFromPage } from "./tokens.ts";
 
 export const json = (r: Run, step: StepOf<"json">) =>
   Effect.gen(function* jsonStep() {
@@ -33,23 +33,7 @@ export const json = (r: Run, step: StepOf<"json">) =>
     yield* r.take;
     const nowMs = yield* Clock.currentTimeMillis;
     // The tokens the page would fetch for this host, fetched from the page itself.
-    const tokens = yield* tokenHeaders(
-      r.site,
-      r.account,
-      url,
-      (method, at, body, want) =>
-        r.take.pipe(
-          Effect.andThen(
-            r.tab.fetch(method, at.href, body, {
-              allowed: hostsOf(r.site),
-              headers: headersFor(r.site, r.saved, at, nowMs),
-              want,
-            })
-          )
-        ),
-      nowMs,
-      r.visitor
-    );
+    const tokens = yield* tokensFromPage({ ...r, nowMs, url });
     r.used.push(...Object.values(tokens));
     const answer = yield* r.tab.fetch(step.method, url.href, step.body, {
       headers: { ...headersFor(r.site, r.saved, url, nowMs), ...tokens },

@@ -12,6 +12,7 @@ import { Browser, BrowserFailed } from "../browser.ts";
 import type { Cookie, FetchOptions, Requested, Tab } from "../browser.ts";
 import type { Field, Target } from "../contracts.ts";
 import { afterSetCookies, cookieHeader, jsonOf } from "../http.ts";
+import { NO_CODE } from "../page-scripts.ts";
 
 interface El {
   tagName: string;
@@ -219,6 +220,8 @@ export const fakeBrowser = (
     ) => Promise<string | undefined>;
     /** Navigation can interrupt the page script before its fetch returns to the worker. */
     readonly afterFetch?: (tab: Tab) => Promise<void>;
+    /** Where an origin a page's answer names is served, for a site played on this machine. */
+    readonly servedAt?: (origin: string) => string;
     readonly beforeStorage?: (area: string, url: URL) => string | undefined;
     /** A browser can take time to open the next tab after sign-in has started. */
     readonly beforeOpen?: (
@@ -598,6 +601,55 @@ export const fakeBrowser = (
             status: out.res.status,
             ...(contentType === undefined ? {} : { contentType }),
           };
+        }),
+      // As the page's own script: the address, the hidden frame, then the call with its code.
+      trade: (code, target, options = {}) =>
+        Effect.gen(function* trade() {
+          const asked = yield* tab.fetch(
+            "GET",
+            new URL(code.path, target).href,
+            undefined,
+            { ...options, want: [] }
+          );
+          const named = fieldOf(JSON.stringify(asked.body), code.field);
+          const given =
+            named !== undefined && URL.canParse(named)
+              ? new URL(named)
+              : undefined;
+          const at =
+            given && (through.servedAt?.(given.origin) ?? given.origin);
+          if (
+            asked.status !== 200 ||
+            given === undefined ||
+            at !== code.provider
+          ) {
+            return { ...asked, body: null, endedAt: "address" as const };
+          }
+          const frame = yield* run(
+            "frame",
+            async () =>
+              await request("GET", `${at}${given.pathname}${given.search}`)
+          );
+          const back = new URL(frame.url);
+          const came =
+            back.origin === origin() && back.pathname === code.back
+              ? back.searchParams
+              : undefined;
+          const key = came?.get("code") ?? undefined;
+          if (key === undefined) {
+            const said = came?.get("error");
+            const [, endedAt = "code"] =
+              NO_CODE.find(([error]) => error === said) ?? [];
+            return { body: null, endedAt, status: 0 };
+          }
+          const to = new URL(target);
+          to.searchParams.set("code", key);
+          const echoed = came?.get("state") ?? undefined;
+          if (echoed !== undefined) {
+            to.searchParams.set("state", echoed);
+          }
+          const traded = yield* tab.fetch("GET", to.href, undefined, options);
+          return { ...traded, endedAt: "token" as const };
         }),
       go: (target) => run("go", async () => await load("GET", target)),
       handoff: (instructions, timeoutMs) =>

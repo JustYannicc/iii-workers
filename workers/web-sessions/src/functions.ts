@@ -41,6 +41,7 @@ import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import type { Saved } from "./store.ts";
+import type { Undo } from "./tokens.ts";
 import { withhold } from "./withhold.ts";
 
 export const runLive = implement(run, (input) =>
@@ -115,8 +116,9 @@ export const runLive = implement(run, (input) =>
         rec,
         saved,
         turn,
-        (current) =>
-          asAccount(site, rec, current, { answers, held }, (tab) =>
+        (current) => {
+          const undo: Undo = { failed: false };
+          return asAccount(site, rec, current, { answers, held, undo }, (tab) =>
             runSteps(
               tab,
               site,
@@ -126,7 +128,8 @@ export const runLive = implement(run, (input) =>
               current,
               used,
               input.intent,
-              spendOnce
+              spendOnce,
+              undo
             ).pipe(
               Effect.tap((done) =>
                 Effect.sync(() => {
@@ -134,7 +137,8 @@ export const runLive = implement(run, (input) =>
                 })
               )
             )
-          )
+          );
+        }
       ).pipe(
         Effect.catchTag("NeedsPerson", markNeeds(site, rec)),
         Effect.tapErrorTag("MaybeDone", (maybe) =>
@@ -243,6 +247,36 @@ const checkCookiePaths = (site: typeof register.input.Type) =>
     }
   });
 
+/** A code comes from a hidden frame, which only a page has, and back to that page's own origin. */
+const checkCodes = (site: typeof register.input.Type) => {
+  const wrong = (site.apis ?? []).some((api) =>
+    (api.auth ?? []).some((auth) => {
+      if (!("token" in auth) || auth.token.code_from === undefined) {
+        return false;
+      }
+      const { body, code_from: code, method, origin = api.origin } = auth.token;
+      return (
+        site.transport !== "page" ||
+        method !== "GET" ||
+        body !== undefined ||
+        origin !== api.origin ||
+        !site.origins.includes(origin) ||
+        code.back.includes("*") ||
+        URL.parse(code.back, origin)?.pathname !== code.back
+      );
+    })
+  );
+  return wrong
+    ? Effect.fail(
+        new NotAllowed({
+          reason:
+            "code_from needs transport page, a token fetched with GET and no body from its API's own origin, one of the site's, and one exact page to come back to, written as the browser writes it",
+          site: site.id,
+        })
+      )
+    : Effect.void;
+};
+
 export const registerLive = implement(register, (site) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
@@ -258,6 +292,7 @@ export const registerLive = implement(register, (site) =>
       return yield* new NotAllowed({ reason: signInAt, site: site.id });
     }
     yield* checkCookiePaths(site);
+    yield* checkCodes(site);
     // Every path the description names, its own sign-in and probe pages included, is a plain
     // path on the site: nothing it names may resolve to another host.
     const named = [
@@ -268,7 +303,14 @@ export const registerLive = implement(register, (site) =>
       "css" in site.signed_in ? site.signed_in.path : site.signed_in.endpoint,
       ...(site.apis ?? []).flatMap((api) =>
         (api.auth ?? []).flatMap((auth) =>
-          "token" in auth ? [auth.token.path] : []
+          "token" in auth
+            ? [
+                auth.token.path,
+                ...(auth.token.code_from === undefined
+                  ? []
+                  : [auth.token.code_from.path, auth.token.code_from.back]),
+              ]
+            : []
         )
       ),
     ];
@@ -339,17 +381,30 @@ export const registerLive = implement(register, (site) =>
           // A token endpoint is one the pages call: it must be declared like any other.
           const from = auth.token;
           const host = from.origin ?? api.origin;
-          const declared = site.endpoints.some(
-            (e) =>
-              e.method === from.method &&
-              (e.origin ?? site.origins[0]) === host &&
-              pathMatches(e.path, from.path)
+          const code = from.code_from;
+          const undeclared = [
+            { method: from.method, path: from.path },
+            ...(code === undefined
+              ? []
+              : [{ method: "GET" as const, path: code.path }]),
+          ].filter(
+            ({ method, path }) =>
+              !site.endpoints.some(
+                (e) =>
+                  e.method === method &&
+                  (e.origin ?? site.origins[0]) === host &&
+                  pathMatches(e.path, path)
+              )
           );
-          return declared
-            ? []
-            : [
-                `token endpoint ${from.method} ${host}${from.path}, not declared in endpoints,`,
-              ];
+          return [
+            ...undeclared.map(
+              ({ method, path }) =>
+                `token endpoint ${method} ${host}${path}, not declared in endpoints,`
+            ),
+            ...(code === undefined || hosts.includes(code.provider)
+              ? []
+              : [`sign-in host ${code.provider}`]),
+          ];
         })
       ),
     ];

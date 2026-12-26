@@ -109,10 +109,18 @@ const served = (site: Site, at: (origin: string) => string): Site => {
     if ("origin" in a) {
       return { ...a, origin: at(a.origin) };
     }
-    if ("token" in a && a.token.origin !== undefined) {
-      return { ...a, token: { ...a.token, origin: at(a.token.origin) } };
+    if (!("token" in a)) {
+      return a;
     }
-    return a;
+    const token: Types.Mutable<typeof a.token> = { ...a.token };
+    if (token.origin !== undefined) {
+      token.origin = at(token.origin);
+    }
+    if (token.code_from !== undefined) {
+      const { provider } = token.code_from;
+      token.code_from = { ...token.code_from, provider: at(provider) };
+    }
+    return { ...a, token };
   };
   const api = (one: Api): Api => {
     const moved: Types.Mutable<Api> = { ...one, origin: at(one.origin) };
@@ -173,6 +181,7 @@ export const withWebSessions = async (
   const browser = fakeBrowser({
     beforeProbe: async (url, _tab, mode) => await beforeProbe?.(url, mode),
     onRead: options.pageChanges,
+    servedAt: (origin) => scripted.addressOf.get(origin) ?? origin,
     send: async (url, init) => {
       const origin = scripted.originAt.get(url.origin);
       if (origin === undefined) {

@@ -50,7 +50,8 @@ import { settings } from "./settings.ts";
 import { spend } from "./spent.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
-import { forgetTokens, tokenHeaders } from "./tokens.ts";
+import { forgetTokens, tokenHeaders, tokensFromPage } from "./tokens.ts";
+import type { Undo } from "./tokens.ts";
 import { turnsAway } from "./turned-away.ts";
 import { withhold } from "./withhold.ts";
 
@@ -260,31 +261,36 @@ const callSite = (input: Request, kind: Kind) =>
         if (site.transport === "page") {
           // What the page and its tokens turned over before the call, for when the site refuses it.
           let sent: Saved | undefined;
-          const kept = { answers: true, before: () => sent, held, turnedAway };
+          const undo: Undo = { failed: false };
+          const kept = {
+            answers: true,
+            before: () => sent,
+            held,
+            turnedAway,
+            undo,
+          };
           return yield* asAccount(site, rec, current, kept, (tab) =>
             Effect.gen(function* page() {
               yield* turnTaken;
               yield* tab.go(`${url.origin}/`);
               // Where the page landed: a signed-out tab ends on the sign-in page or provider.
               yield* inspect(tab, site, rec.account, guest);
-              // The tokens the page would fetch, fetched from the page, with its cookies.
-              const tokens = yield* tokenHeaders(
-                site,
-                rec.account,
-                url,
-                (method, at, body, want) =>
-                  turnTaken.pipe(
-                    Effect.andThen(
-                      tab.fetch(method, at.href, body, {
-                        allowed: hosts,
-                        headers: headersFor(site, current, at, nowMs),
-                        want,
-                      })
-                    )
-                  ),
-                nowMs,
-                guest
+              const now = capture(tab, current, site).pipe(
+                Effect.orElseSucceed(constUndefined)
               );
+              // The tokens the page would fetch, fetched from the page, with its cookies.
+              const tokens = yield* tokensFromPage({
+                account: rec.account,
+                nowMs,
+                saved: current,
+                site,
+                snapshot: now,
+                tab,
+                take: turnTaken,
+                undo,
+                url,
+                visitor: guest,
+              });
               used.push(...Object.values(tokens));
               const derived = {
                 ...headersFor(site, current, url, nowMs),
@@ -295,11 +301,7 @@ const callSite = (input: Request, kind: Kind) =>
                 return yield* refuseClash(clash);
               }
               yield* turnTaken;
-              sent = guest
-                ? undefined
-                : yield* capture(tab, current, site).pipe(
-                    Effect.orElseSucceed(constUndefined)
-                  );
+              sent = guest ? undefined : yield* now;
               const answer = yield* tab.fetch(
                 input.method,
                 url.href,
