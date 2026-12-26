@@ -14,8 +14,9 @@ import type { RequestLogger } from "evlog";
 import { EvlogLogger, set } from "evlog/effect";
 
 import { keysGuarded } from "./backslash-keys.ts";
-import { CallsAgain } from "./call.ts";
+import { CallAgain } from "./call.ts";
 import { appOnlyGuard, callerFirst } from "./caller.ts";
+import { untilStarted } from "./calls-again.ts";
 import { registration } from "./contract.ts";
 import type { AnySpec, FunctionSpec } from "./contract.ts";
 import { engineName } from "./engine-name.ts";
@@ -159,7 +160,10 @@ export const implement = <I, O, E, R>(
         Effect.flatMap((input) =>
           Effect.flatMap(guard(input), (verdict) =>
             Effect.provideService(handler(input), GuardVerdict, verdict).pipe(
-              Effect.provideService(CallsAgain, actsForAPerson(spec))
+              Effect.provideService(
+                CallAgain,
+                actsForAPerson(spec) ? untilStarted : undefined
+              )
             )
           )
         ),
