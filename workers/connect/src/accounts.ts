@@ -220,6 +220,15 @@ const RecordFields = {
   web_pending: Schema.optionalKey(
     Schema.Union([Schema.Literal(true), Schema.String])
   ),
+  // For a web account: the sign-in web-sessions keeps because the site could not confirm it
+  // (web-kept.ts). An older connect ignores it, and drops it when it writes the record back: the
+  // next list says it.
+  web_kept: Schema.optionalKey(
+    Schema.Struct({
+      checking_until: Schema.optionalKey(Schema.String),
+      since: Schema.String,
+    })
+  ),
   // For a web account: the sign-in open in a tab of iii's browser (web-open.ts).
   web_open: Schema.optionalKey(
     Schema.Struct({
@@ -2551,6 +2560,7 @@ const shown = (
       "refresh_rolls",
       "renewal_refused_at",
       "web_app",
+      "web_kept",
       "web_looks_again",
       "web_missed_since",
       "web_open",

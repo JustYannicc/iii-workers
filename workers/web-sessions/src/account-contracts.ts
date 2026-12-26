@@ -67,6 +67,28 @@ const Looks = {
   ),
 };
 
+/** A sign-in kept beside the account's session, since the site's check could not confirm it. */
+export const KeptSignIn = Schema.Struct({
+  checking: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description: "It is being checked now",
+    })
+  ),
+  since: Schema.String.annotate({
+    description: "When the person signed in, as ISO 8601",
+  }),
+});
+export type KeptSignIn = typeof KeptSignIn.Type;
+
+const Keeps = {
+  kept_sign_in: Schema.optionalKey(
+    KeptSignIn.annotate({
+      description:
+        "A sign-in the person finished and the site's check could not confirm, whether or not the account works without it. accounts::check with kept: true checks it, accounts::discard drops it, and it ends by itself after seven days. Absent when none is kept, and from a web-sessions older than this field",
+    })
+  ),
+};
+
 export const listAccounts = defineFunction({
   callerBound: true,
   description:
@@ -88,6 +110,7 @@ export const listAccounts = defineFunction({
         ...AccountState.fields,
         ...Misses,
         ...Looks,
+        ...Keeps,
         active_sign_in: Schema.optionalKey(Schema.NullOr(Schema.String)),
         active_tab: Schema.optionalKey(
           Schema.String.annotate({
@@ -231,10 +254,25 @@ export const check = defineFunction({
   error: Failure,
   guard: { facts: ({ account }) => ({ account, effect: "read" }) },
   id: "web-sessions::accounts::check",
-  input: Schema.Struct({ account: AccountName, site: SiteId }),
+  input: Schema.Struct({
+    account: AccountName,
+    kept: Schema.optionalKey(
+      Schema.Literal(true).annotate({
+        description:
+          "Check the sign-in kept as not confirmed, on a connected account too: its own session stays as it is unless the site says yes to the kept one. Without one kept, the account is checked as usual",
+      })
+    ),
+    site: SiteId,
+  }),
   output: Schema.Struct({
     ...AccountState.fields,
     ...Misses,
+    kept_check: Schema.optionalKey(
+      Schema.Literals(["confirmed", "dropped", "running", "unclear"]).annotate({
+        description:
+          "What became of the kept sign-in, when that was checked: confirmed, the account now uses it; dropped, it is no good; unclear, it is still kept; running, another check of it has not ended and this call started none",
+      })
+    ),
     fresh_until: Schema.optionalKey(
       Schema.String.annotate({
         description:
@@ -376,7 +414,7 @@ export const signOut = defineFunction({
 
 export const changed = defineFunction({
   description:
-    "Event: a web account turned connected or needs_person, its reason changed, its checks began or stopped being missed, or the last look at one called signed out left it so. Only web-sessions calls it, and a call from any other worker is refused: observe its successful calls, from the worker web-sessions.",
+    "Event: a web account turned connected or needs_person, its reason changed, its checks began or stopped being missed, the last look at one called signed out left it so, or a sign-in kept as not confirmed came, went, or began or ended being checked (the list says which). Only web-sessions calls it, and a call from any other worker is refused: observe its successful calls, from the worker web-sessions.",
   error: NotAllowed,
   id: "web-sessions::accounts::on-changed",
   input: Schema.Struct({ ...AccountState.fields, ...Misses, ...Looks }),

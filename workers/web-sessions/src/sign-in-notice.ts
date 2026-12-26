@@ -99,6 +99,10 @@ export const noticing = (tab: Tab, site: Site) => {
         held = undefined;
         heldAt = "";
       }
+      if (app.found === "unread" && held !== undefined && says === "in") {
+        // What it held a moment ago is of somebody the page now shows to be in.
+        held = { ...held, seemsIn: true };
+      }
       if (app.found === "page") {
         const at = new Date(yield* Clock.currentTimeMillis).toISOString();
         held = {

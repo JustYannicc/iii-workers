@@ -6,6 +6,7 @@ import { Effect, Option, Schedule } from "effect";
 import { now } from "./account-of.ts";
 import { storageKeys } from "./auth.ts";
 import type { Site } from "./contracts.ts";
+import { noteKept } from "./kept.ts";
 import { needs } from "./marking.ts";
 import { stillCurrent } from "./records.ts";
 import type { Account, SignInFinished } from "./records.ts";
@@ -39,23 +40,21 @@ export const keepSignIn = (
     const sessions = yield* Sessions;
     const stored = yield* sessions.read(site.id, rec.account);
     const at = yield* now;
-    yield* sessions.writeUnconfirmed(
-      site.id,
-      rec.account,
-      {
-        checked_at: at,
-        checked_by: checkedBy(site),
-        id: randomUUID(),
-        kept_at: at,
-        origin: site.origins[0] ?? "",
-        session,
-      },
-      {
-        fresh: Option.isNone(stored),
-        keys: storageKeys(site),
-        // A Reconnect of an account that works keeps its state until the new sign-in connects.
-        ownWorks: rec.state === "connected",
-      }
-    );
+    const kept = {
+      checked_at: at,
+      checked_by: checkedBy(site),
+      id: randomUUID(),
+      kept_at: at,
+      origin: site.origins[0] ?? "",
+      session,
+    };
+    yield* sessions.writeUnconfirmed(site.id, rec.account, kept, {
+      fresh: Option.isNone(stored),
+      keys: storageKeys(site),
+      // A Reconnect of an account that works keeps its state until the new sign-in connects.
+      ownWorks: rec.state === "connected",
+    });
+    // The account's own state is announced next, whatever it was before.
+    yield* noteKept(rec, Option.some(kept), true);
     yield* needs(rec, "not_confirmed", undefined, undefined, finished);
   }).pipe(withSessionLock(site.id, rec.account));

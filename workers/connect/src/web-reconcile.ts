@@ -20,6 +20,7 @@ import { webAccountsList } from "./callees.ts";
 import { webAccountChanged } from "./contracts.ts";
 import { applyWebState, webMembers, webSites } from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
+import { keepKept } from "./web-kept.ts";
 import { keepOpen, openBeforeRead } from "./web-open.ts";
 import { keepWebReaders } from "./web-session-custody.ts";
 import { pendingBeforeRead } from "./web-waits.ts";
@@ -85,20 +86,21 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
           const unlisted = (yield* accountsOf(suiteOf(first))).filter(
             (record) => !listed.has(`${read}\u0000${record.account}`)
           );
-          // Nor does it have a sign-in open there.
+          // Nor does it have a sign-in open there, or one kept.
           yield* Effect.forEach(
             unlisted,
-            (record) =>
-              keepOpen(
-                record,
-                {
-                  account: record.account,
-                  active_sign_in: null,
-                  site: read,
-                  state: "needs_person",
-                },
-                open
-              ),
+            (record) => {
+              const nothing = {
+                account: record.account,
+                active_sign_in: null,
+                site: read,
+                state: "needs_person" as const,
+              };
+              return Effect.andThen(
+                keepOpen(record, nothing, open),
+                keepKept(record, nothing)
+              );
+            },
             { discard: true }
           );
           const gone = unlisted.filter(

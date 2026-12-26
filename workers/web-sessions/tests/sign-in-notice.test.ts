@@ -423,3 +423,52 @@ test("a tab closed while iii reads its page still connects what the page held be
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success?.state, "connected");
 });
+
+test("a page that showed them signed in as its tab closed is one to check again, though it was never read", async () => {
+  const w = world();
+  let closing = false;
+  const shows = new Map([
+    ["/account", SHOWS.unsure],
+    ["/login", FORM],
+    ["/profiles", SHOWS.member],
+  ]);
+  const browser = fakeBrowser({
+    beforeStorage: () => {
+      if (closing) {
+        closing = false;
+        browser.close();
+      }
+    },
+    send: async (url) =>
+      await Promise.resolve(
+        new Response(shows.get(url.pathname) ?? "Help", {
+          headers: { "set-cookie": "sid=first; Path=/" },
+        })
+      ),
+  });
+  browser.person = async () => await Promise.withResolvers<boolean>().promise;
+  const h = harness({ browser, settings: { pace_ms: 0 }, testClock: true });
+  const result = await h.run(
+    Effect.gen(function* closes() {
+      yield* call(register, { ...plain, ends_by_hand: true });
+      yield* w.passing("the tab", call(signIn, who));
+      const [tab] = [...browser.tabs.values()];
+      assert.ok(tab !== undefined);
+      yield* tab.go(`${app}/help`);
+      const pass = Effect.repeat(TestClock.adjust(250), { times: 23 });
+      yield* pass;
+      closing = true;
+      yield* tab.go(`${app}/profiles`);
+      yield* pass;
+      assert.equal(closing, false);
+      return yield* w.wait(
+        "the sign-in to end",
+        w.row,
+        (found) => found?.active_sign_in === null
+      );
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success?.why, "not_confirmed");
+  assert.equal(h.unconfirmed.size, 1);
+});

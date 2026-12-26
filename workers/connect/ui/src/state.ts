@@ -2735,8 +2735,14 @@ const checkedWords = ({
     case "connected": {
       return "It is connected.";
     }
+    case "dropped": {
+      return "The new sign-in can't be used. The one from before still works.";
+    }
     case "not_confirmed": {
       return "We still couldn't confirm the sign-in. Check again later, or sign in again.";
+    }
+    case "still_checking": {
+      return "This is taking longer than usual. The row updates when it's done.";
     }
     case "signing_in": {
       return "A sign-in is open. Finish it there first.";

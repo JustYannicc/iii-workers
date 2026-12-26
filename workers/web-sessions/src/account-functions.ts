@@ -32,6 +32,7 @@ import {
 } from "./contracts.ts";
 import type { AccountState, RouteUnavailable, Site } from "./contracts.ts";
 import { expiryOf, noteExpiry } from "./expiry.ts";
+import { allKept, noteKept, shownKept } from "./kept.ts";
 import { releaseLogin } from "./logins.ts";
 import { shownLooks } from "./looks-again.ts";
 import { attemptFailed, causeOf, needs } from "./marking.ts";
@@ -121,6 +122,7 @@ export const listAccountsLive = implement(
         : undefined;
       // Read whole or not at all: a list without them would say their checks are fine again.
       const missed = yield* allMissed.pipe(Effect.orDie);
+      const kept = yield* allKept.pipe(Effect.orDie);
       const s = yield* settings.get;
       return {
         accounts: accounts
@@ -132,6 +134,7 @@ export const listAccountsLive = implement(
               ...publicState(a),
               ...shownMissed(a, missed.get(key)),
               ...shownLooks(a, described.get(a.site), missed.get(key), s),
+              ...shownKept(a, kept.get(key)),
             };
             const listed =
               results === undefined ? state : { ...state, sign_ins: results };
@@ -163,30 +166,37 @@ const originsOf = (site: Site): SiteOrigins =>
     ? { origins: site.origins, site: site.id }
     : { origins: site.origins, sign_in_at: site.sign_in_at, site: site.id };
 
+/** What the site said of an account's kept sign-in, or that nothing was asked. */
+type KeptAnswer = Effect.Success<ReturnType<typeof checkByHand>>;
+
+/** An account that waits on its kept sign-in, once that was checked and is not `none`. */
+const afterKept = (registered: Site, rec: Account, again: KeptAnswer) =>
+  Effect.gen(function* after() {
+    if (again.answer === "yes") {
+      return { until: expiryOf(again.site, again.saved) };
+    }
+    if (again.answer === "running") {
+      // The check that runs says what becomes of the account.
+      return "needs_person" as const;
+    }
+    // An older session can still work: one check that met a captcha is no sign-out.
+    const own = yield* ownSession(registered, rec);
+    if (own.works) {
+      return { until: expiryOf(own.site, own.saved) };
+    }
+    if (again.answer === "unknown") {
+      yield* needs(rec, "not_confirmed");
+    } else if (own.why === "never_signed_in") {
+      yield* needs(rec, "signed_out");
+    } else {
+      yield* needs(rec, own.why, own.fix, own.status);
+    }
+    return "needs_person" as const;
+  });
+
 /** Opens the account and asks the site whether it is signed in; renews from the vault if not. */
 const checkOne = (registered: Site, rec: Account) =>
   Effect.gen(function* one() {
-    if (rec.why === "not_confirmed") {
-      const again = yield* checkByHand(registered, rec);
-      if (again.answer === "yes") {
-        return { until: expiryOf(again.site, again.saved) };
-      }
-      if (again.answer !== "none") {
-        // An older session can still work: one check that met a captcha is no sign-out.
-        const own = yield* ownSession(registered, rec);
-        if (own.works) {
-          return { until: expiryOf(own.site, own.saved) };
-        }
-        if (again.answer === "unknown") {
-          yield* needs(rec, "not_confirmed");
-        } else if (own.why === "never_signed_in") {
-          yield* needs(rec, "signed_out");
-        } else {
-          yield* needs(rec, own.why, own.fix, own.status);
-        }
-        return "needs_person" as const;
-      }
-    }
     const own = yield* checkOwn(registered, rec);
     if (own.works) {
       return { until: expiryOf(own.site, own.saved) };
@@ -215,7 +225,35 @@ const checkOne = (registered: Site, rec: Account) =>
     )
   );
 
-export const checkLive = implement(check, ({ account, site: id }) =>
+/** What the answer of a check calls it. */
+const KEPT_CHECK = {
+  no: "dropped",
+  running: "running",
+  unknown: "unclear",
+  yes: "confirmed",
+} as const;
+
+/** A check somebody asked for: of the kept sign-in where that is what they mean, else the account's. */
+const checkAsked = (site: Site, rec: Account, keptToo: boolean) =>
+  Effect.gen(function* asked() {
+    if (rec.why !== "not_confirmed" && !keptToo) {
+      return { checked: yield* checkOne(site, rec) };
+    }
+    const again = yield* checkByHand(site, rec);
+    if (again.answer === "none") {
+      return { checked: yield* checkOne(site, rec) };
+    }
+    const kept_check = KEPT_CHECK[again.answer];
+    if (rec.why === "not_confirmed") {
+      return { checked: yield* afterKept(site, rec, again), kept_check };
+    }
+    // The account goes on with its own session, whatever became of this one but a yes.
+    return again.answer === "yes"
+      ? { checked: { until: expiryOf(again.site, again.saved) }, kept_check }
+      : { checked: "needs_person" as const, kept_check };
+  });
+
+export const checkLive = implement(check, ({ account, kept, site: id }) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
     log.set({ web: { account, site: id } });
@@ -236,9 +274,13 @@ export const checkLive = implement(check, ({ account, site: id }) =>
     if (activeSignIn(base)) {
       return yield* publicWithMissed(base);
     }
-    const checked = yield* checkOne(site, base).pipe(
-      countingMisses(base, "hand")
-    );
+    const asked = checkAsked(site, base, kept === true);
+    // A check of the kept one says nothing of the session a connected account works with.
+    const { checked, ...said } = yield* kept === true &&
+    base.state === "connected"
+      ? asked
+      : asked.pipe(countingMisses(base, "hand"));
+    log.set({ web: said });
     if (checked !== "needs_person" && checked.until !== undefined) {
       log.set({ web: { fresh_until: checked.until } });
     }
@@ -261,8 +303,8 @@ export const checkLive = implement(check, ({ account, site: id }) =>
       onSome: publicWithMissed,
     });
     return Option.match(until, {
-      onNone: () => state,
-      onSome: (fresh_until) => ({ ...state, fresh_until }),
+      onNone: () => ({ ...state, ...said }),
+      onSome: (fresh_until) => ({ ...state, ...said, fresh_until }),
     });
   }).pipe(
     Effect.catchTags({
@@ -402,6 +444,7 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
       Effect.orElseSucceed(() => false)
     );
     yield* dropMissed(site, account).pipe(Effect.ignore);
+    yield* noteKept({ account, site }, Option.none(), true);
     yield* (yield* SignInResults).forget(accountKey(site, account));
     return { forgotten: had || rec };
   }).pipe(withSessionLock(site, account))

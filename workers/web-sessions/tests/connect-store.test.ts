@@ -656,6 +656,33 @@ test("a new cache goes before the old session's token does", () => {
   assert.doesNotMatch(unpacked(text), /"cache"/u);
 });
 
+test("a page's large cache goes first though it is named after the user, and a small one stays with the tokens", () => {
+  const at = "https://shop.example.com";
+  const { leftOut, text } = fitted(
+    {
+      session: {
+        ...session,
+        storage: {
+          [at]: {
+            access_token_app: noise(2),
+            prefs: noise(30),
+            user_cache: noise(60),
+            user_cache_key: "k",
+          },
+        },
+      },
+    },
+    JSON.stringify
+  );
+  assert.ok(text !== undefined);
+  const kept = unpacked(text);
+  assert.equal(leftOut, 1);
+  assert.doesNotMatch(kept, /"user_cache":/u);
+  for (const stays of [/access_token_app/u, /prefs/u, /user_cache_key/u]) {
+    assert.match(kept, stays);
+  }
+});
+
 test("cookies too large for a secret fail the save and leave the account's place as it was", async () => {
   const { bytes, result } = await roundTrip({
     ...session,

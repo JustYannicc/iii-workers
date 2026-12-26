@@ -8,6 +8,7 @@ import { asUnavailable, routeOf, siteFor, siteOf } from "./account-of.ts";
 import { checkByItself } from "./check-unconfirmed.ts";
 import { NotAllowed } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
+import { noteKept } from "./kept.ts";
 import { needs } from "./marking.ts";
 import { ownSession } from "./own-session.ts";
 import { isManager } from "./owners.ts";
@@ -46,6 +47,8 @@ const sweepOne = (rec: Account) =>
     const kept = yield* sessions.readUnconfirmed(rec.site, rec.account);
     const nowMs = yield* Clock.currentTimeMillis;
     if (Option.isNone(kept)) {
+      // Dropped by another version of this worker, or by a run that could not note it.
+      yield* noteKept(rec, kept);
       // Dropped by a run that ended before it could say so.
       if (rec.why === "not_confirmed") {
         yield* withoutKept(yield* siteOf(rec.site), rec);
@@ -59,9 +62,11 @@ const sweepOne = (rec: Account) =>
     }
     const site = yield* siteOf(rec.site);
     if (!stillFits(site, kept.value)) {
+      yield* noteKept(rec, Option.none());
       yield* withoutKept(site, rec);
       return "none" as const;
     }
+    yield* noteKept(rec, kept);
     if (!dueByItself(site, kept.value, nowMs)) {
       return "none" as const;
     }
@@ -109,9 +114,10 @@ export const discardLive = implement(discard, ({ account, site: id }) =>
       });
     }
     const sessions = yield* Sessions;
-    const discarded = yield* sessions
-      .dropUnconfirmed(id, account)
-      .pipe(withSessionLock(id, account));
+    const discarded = yield* sessions.dropUnconfirmed(id, account).pipe(
+      Effect.tap(() => noteKept({ account, site: id }, Option.none())),
+      withSessionLock(id, account)
+    );
     const rec = yield* findAccount(id, account);
     if (Option.isSome(rec)) {
       yield* withoutKept(site, rec.value);

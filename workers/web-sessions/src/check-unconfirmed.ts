@@ -10,6 +10,7 @@ import { storageKeys } from "./auth.ts";
 import { check, TooFast } from "./contracts.ts";
 import type { Site, Why } from "./contracts.ts";
 import { openTab } from "./gate.ts";
+import { beginCheck, endCheck, isBeingChecked, told } from "./kept.ts";
 import { familyOf, signedInHere, signInBase } from "./origin.ts";
 import { Pace } from "./pace.ts";
 import type { Account } from "./records.ts";
@@ -19,6 +20,7 @@ import { capture, restore } from "./session.ts";
 import { settings } from "./settings.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, Unconfirmed } from "./store.ts";
+import { showsSignIn } from "./turned-away.ts";
 import {
   BY_HAND_MS,
   checkedBy,
@@ -36,15 +38,19 @@ type Asked = "hand" | "lapse" | "itself";
 
 /**
  * Takes the kept sign-in for one check, noting the time and the description before anything opens,
- * so two checks never overlap and a failed one is not repeated at once.
+ * so a failed one is not repeated at once. One that runs is never joined by another.
  */
-const take = (site: Site, { account, state }: Account, asked: Asked) =>
+const take = (site: Site, rec: Account, asked: Asked) =>
   Effect.gen(function* taking() {
+    const { account, state } = rec;
     const found = yield* usableSignIn(site, account);
     if (Option.isNone(found)) {
       return { state: "none" as const };
     }
     const kept = found.value;
+    if (isBeingChecked(rec)) {
+      return { state: "running" as const };
+    }
     const nowMs = yield* Clock.currentTimeMillis;
     const left = waitLeft(kept, nowMs, BY_HAND_MS);
     const early =
@@ -62,8 +68,9 @@ const take = (site: Site, { account, state }: Account, asked: Asked) =>
       keys: storageKeys(site),
       ownWorks: state === "connected",
     });
+    yield* beginCheck(rec);
     return { before: kept, kept: taken, state: "taken" as const };
-  }).pipe(withSessionLock(site.id, account));
+  }).pipe(withSessionLock(site.id, rec.account));
 
 /** Writes the kept sign-in again, unless it was discarded or a newer one took its place. */
 const rewrite = (site: Site, { account, state }: Account, kept: Unconfirmed) =>
@@ -136,6 +143,12 @@ export const testInTab = (
     if (verdict.answer === "no" && verdict.reason.why !== "consent") {
       return { answer: "no" as const };
     }
+    // The check could not tell, and the page looks like a visitor's or cannot be looked at: what the
+    // tab holds now may be one's, and never goes over what was kept.
+    // Swallowed on purpose: a page that cannot be looked at counts as a visitor's.
+    if (yield* showsSignIn(tab, site).pipe(Effect.orElseSucceed(() => true))) {
+      return { answer: "unknown" as const };
+    }
     const session = yield* wholeSession(
       tab,
       site,
@@ -185,21 +198,35 @@ export const connectWith = (
     );
   });
 
-const checkKept = (registered: Site, rec: Account, asked: Asked) =>
-  Effect.gen(function* checking() {
-    const taken = yield* take(registered, rec, asked);
+/** What a check that was not made answers. */
+const notTaken = (
+  site: Site,
+  taken: Exclude<Effect.Success<ReturnType<typeof take>>, { state: "taken" }>,
+  asked: Asked
+) =>
+  Effect.gen(function* answered() {
     if (taken.state === "none") {
       return { answer: "none" as const };
     }
-    if (taken.state === "early") {
-      return asked === "hand"
-        ? yield* new TooFast({
-            retry_after_ms: Math.ceil(taken.left),
-            site: registered.id,
-          })
-        : { answer: "unknown" as const };
+    if (asked !== "hand") {
+      return { answer: "unknown" as const };
     }
-    const { before, kept } = taken;
+    return taken.state === "running"
+      ? { answer: "running" as const }
+      : yield* new TooFast({
+          retry_after_ms: Math.ceil(taken.left),
+          site: site.id,
+        });
+  });
+
+/** The check itself, of the sign-in as `take` gave it. */
+const checkTaken = (
+  registered: Site,
+  rec: Account,
+  { before, kept }: Readonly<Record<"before" | "kept", Unconfirmed>>
+) =>
+  Effect.gen(function* checking() {
+    yield* told(rec);
     const site = siteAsKept(registered, kept);
     // Nothing reached the site: the check did not happen, and may be made again at once.
     const notMade = rewrite(site, rec, before);
@@ -230,7 +257,22 @@ const checkKept = (registered: Site, rec: Account, asked: Asked) =>
     return { answer: "unknown" as const };
   });
 
-/** The check a person asks for: TooFast within a minute of the last. */
+const checkKept = (site: Site, rec: Account, asked: Asked) =>
+  Effect.acquireUseRelease(
+    take(site, rec, asked),
+    (taken) =>
+      Effect.gen(function* checking() {
+        return taken.state === "taken"
+          ? yield* checkTaken(site, rec, taken)
+          : yield* notTaken(site, taken, asked);
+      }),
+    (taken) => (taken.state === "taken" ? endCheck(rec) : Effect.void)
+  );
+
+/**
+ * The check a person asks for: TooFast within a minute of the last, and `running`, with nothing
+ * started, while one is being made.
+ */
 export const checkByHand = (site: Site, rec: Account) =>
   checkKept(site, rec, "hand");
 

@@ -1,0 +1,355 @@
+// A sign-in the site could not confirm, as an account manager sees it: listed while it is kept,
+// whether or not the account works without it, marked while it is checked, and checked on a
+// connected account without a risk to the session that works.
+import assert from "node:assert/strict";
+
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { call } from "iii-effect";
+import { stateGet, stateSet } from "iii-effect/state";
+import { test } from "vitest";
+
+import { check, discard, signOut } from "../src/contracts.ts";
+import { startNow } from "./harness.ts";
+import { ok, told } from "./hours-pass.ts";
+import type { World } from "./hours-pass.ts";
+import { key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
+
+const SCOPE = "web-sessions.kept";
+
+/** An account whose only sign-in is the kept one. */
+const waiting = (w: World) =>
+  Effect.gen(function* setUp() {
+    yield* w.registered;
+    yield* w.signedInOnce();
+    assert.equal(w.h.unconfirmed.size, 1);
+  });
+
+/** An account connected on its own session, `first`, with a later sign-in, `second`, kept. */
+const both = (w: World) =>
+  Effect.gen(function* setUp() {
+    w.site.shows = SHOWS.member;
+    yield* w.registered;
+    yield* w.signedInOnce();
+    w.site.shows = SHOWS.unsure;
+    w.site.sid = "second";
+    yield* w.signedInOnce(true);
+    assert.equal(w.h.unconfirmed.size, 1);
+  });
+
+const checkKept = (w: World) =>
+  w.passing("the check", call(check, { ...who, kept: true }));
+const tabsOf = (w: World) => w.h.browser.opened.count;
+const own = (w: World) => w.h.kept.get(key)?.cookies[0]?.value;
+
+/** Holds the site's answer to a check until it is let go. */
+const held = (w: World) => {
+  const gate = Promise.withResolvers<boolean>();
+  let reached = false;
+  w.hooks.onAccount = async () => {
+    reached = true;
+    await gate.promise;
+  };
+  return {
+    go: () => {
+      w.hooks.onAccount = async () => {};
+      gate.resolve(true);
+    },
+    reached: w.wait(
+      "the check to reach the site",
+      Effect.sync(() => reached),
+      (yes) => yes
+    ),
+  };
+};
+
+test("a kept sign-in is listed with when it was made, connected account or not, until it is gone", async () => {
+  for (const setUp of [waiting, both]) {
+    const w = world();
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const result = await w.h.run(
+      Effect.gen(function* listed() {
+        yield* setUp(w);
+        const row = yield* w.row;
+        const before = told(w);
+        yield* w.passing("the discard", call(discard, who));
+        return { before, gone: yield* w.row, row };
+      })
+    );
+    const { before, gone, row } = ok(result);
+    assert.equal(row?.state, setUp === both ? "connected" : "needs_person");
+    assert.match(row.kept_sign_in?.since ?? "", /^\d{4}-\d\d-\d\dT/u);
+    assert.equal(row.kept_sign_in?.checking, undefined);
+    assert.equal(gone?.kept_sign_in, undefined);
+    assert.ok(told(w) > before, "observers hear that it is gone");
+  }
+});
+
+test("a check on a connected account that says no drops the new sign-in and leaves the old one", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* no() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.form;
+        return { checked: yield* checkKept(w), row: yield* w.row };
+      })
+    )
+  );
+  assert.equal(result.checked.state, "connected");
+  assert.equal(result.checked.kept_check, "dropped");
+  assert.equal(result.row?.state, "connected");
+  assert.equal(result.row.kept_sign_in, undefined);
+  assert.equal(own(w), "first");
+});
+
+test("a check on a connected account that cannot tell keeps both", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* unclear() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        return { checked: yield* checkKept(w), row: yield* w.row };
+      })
+    )
+  );
+  assert.equal(result.checked.state, "connected");
+  assert.equal(result.checked.kept_check, "unclear");
+  assert.notEqual(result.row?.kept_sign_in, undefined);
+  assert.equal(
+    result.row?.check_missed,
+    undefined,
+    "the account was not asked"
+  );
+  assert.equal(own(w), "first");
+});
+
+test("a check on a connected account that says yes puts the new sign-in in the old one's place", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* yes() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.member;
+        return { checked: yield* checkKept(w), row: yield* w.row };
+      })
+    )
+  );
+  assert.equal(result.checked.kept_check, "confirmed");
+  assert.equal(result.row?.state, "connected");
+  assert.equal(result.row.kept_sign_in, undefined);
+  assert.equal(own(w), "second");
+});
+
+test("without a kept sign-in the account itself is checked", async () => {
+  const w = world();
+  const checked = ok(
+    await w.h.run(
+      Effect.gen(function* plain() {
+        w.site.shows = SHOWS.member;
+        yield* w.registered;
+        yield* w.signedInOnce();
+        w.sent.length = 0;
+        return yield* checkKept(w);
+      })
+    )
+  );
+  assert.equal(checked.state, "connected");
+  assert.equal(checked.kept_check, undefined);
+  assert.ok(w.sent.some(({ path }) => path === "/account"));
+});
+
+test("while one check runs the list says so, a second one starts nothing, and its end is told though nothing changed", async () => {
+  for (const setUp of [waiting, both]) {
+    const w = world();
+    // oxlint-disable-next-line no-await-in-loop -- one world after the other
+    const result = await w.h.run(
+      Effect.gen(function* running() {
+        yield* setUp(w);
+        yield* TestClock.adjust("1 minute");
+        const gate = held(w);
+        const before = told(w);
+        const first = yield* Effect.forkChild(
+          call(check, { ...who, kept: true })
+        );
+        yield* gate.reached;
+        const began = told(w) - before;
+        // Over a minute after it began, when another could be asked for again.
+        yield* TestClock.adjust("5 seconds");
+        const during = yield* w.row;
+        const tabs = tabsOf(w);
+        const second = yield* checkKept(w);
+        const opened = tabsOf(w) - tabs;
+        const toldBefore = told(w);
+        gate.go();
+        const checked = yield* w.passing("the first check", Fiber.join(first));
+        return {
+          began,
+          checked,
+          during,
+          ended: told(w) - toldBefore,
+          opened,
+          row: yield* w.row,
+          second,
+        };
+      })
+    );
+    const r = ok(result);
+    assert.equal(r.during?.kept_sign_in?.checking, true);
+    assert.ok(r.began >= 1, "its start is told");
+    assert.equal(r.second.kept_check, "running");
+    assert.equal(r.opened, 0);
+    assert.equal(r.checked.kept_check, "unclear");
+    assert.ok(r.ended >= 1, "its end is told");
+    assert.equal(r.row?.kept_sign_in?.checking, undefined);
+    assert.equal(
+      r.row?.kept_sign_in?.since,
+      r.during?.kept_sign_in?.since,
+      "the same sign-in"
+    );
+  }
+});
+
+test("a check that is cut off leaves none behind", async () => {
+  const w = world();
+  const row = ok(
+    await w.h.run(
+      Effect.gen(function* cut() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        const gate = held(w);
+        const running = yield* Effect.forkChild(
+          call(check, { ...who, kept: true })
+        );
+        yield* gate.reached;
+        yield* Fiber.interrupt(running);
+        gate.go();
+        return yield* w.wait(
+          "the check to end",
+          w.row,
+          (found) => found?.kept_sign_in?.checking !== true
+        );
+      })
+    )
+  );
+  assert.notEqual(row?.kept_sign_in, undefined);
+});
+
+test("after a restart observers are told to read an account with a kept sign-in again, and no other", async () => {
+  const w = world();
+  const counts = ok(
+    await w.h.run(
+      Effect.gen(function* restarted() {
+        const start = Effect.gen(function* start() {
+          // What the sign-in before it still tells is not the start's.
+          yield* TestClock.adjust("1 second");
+          const before = told(w);
+          // The test engine names every caller as the shop, whose telling is refused, and the start
+          // tries again: here it only counts whose account is told of.
+          yield* Effect.exit(call(startNow, {}));
+          yield* TestClock.adjust("1 second");
+          return told(w) - before;
+        });
+        w.site.shows = SHOWS.member;
+        yield* w.registered;
+        yield* w.signedInOnce();
+        const none = yield* start;
+        w.site.shows = SHOWS.unsure;
+        yield* w.signedInOnce(true);
+        return { none, one: yield* start };
+      })
+    )
+  );
+  assert.deepEqual(counts, { none: 0, one: 1 });
+});
+
+test("the hourly job brings the list in step with what is kept, and tells once", async () => {
+  const w = world();
+  const at = { key, scope: SCOPE };
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* drifted() {
+        yield* both(w);
+        const right = yield* call(stateGet, at);
+        // As a version of this worker from before the list said it leaves it.
+        yield* call(stateSet, { ...at, value: null });
+        const before = told(w);
+        yield* w.sweep;
+        const once = told(w) - before;
+        yield* w.sweep;
+        return {
+          again: told(w) - before - once,
+          now: yield* call(stateGet, at),
+          once,
+          right,
+        };
+      })
+    )
+  );
+  assert.deepEqual(result.now, result.right);
+  assert.deepEqual([result.once, result.again], [1, 0]);
+});
+
+test("one the description no longer fits is not offered, and comes back with the description", async () => {
+  const w = world();
+  const rows = ok(
+    await w.h.run(
+      Effect.gen(function* moved() {
+        yield* both(w);
+        yield* w.describe({
+          ...shop,
+          origins: [...shop.origins, "https://new.example.com"],
+        });
+        yield* w.sweep;
+        const away = yield* w.row;
+        yield* w.describe(shop);
+        yield* w.sweep;
+        return { away, back: yield* w.row };
+      })
+    )
+  );
+  assert.equal(rows.away?.kept_sign_in, undefined);
+  assert.notEqual(rows.back?.kept_sign_in, undefined);
+});
+
+test("a removed account leaves nothing of it", async () => {
+  const w = world();
+  const left = ok(
+    await w.h.run(
+      Effect.gen(function* removed() {
+        yield* waiting(w);
+        yield* w.passing("the removal", call(signOut, who));
+        return yield* call(stateGet, { key, scope: SCOPE });
+      })
+    )
+  );
+  assert.equal(left ?? null, null);
+});
+
+test("a check that cannot tell, on a page for visitors, never puts that page's session over the kept one", async () => {
+  const w = world();
+  const sessions = ok(
+    await w.h.run(
+      Effect.gen(function* visitor() {
+        yield* waiting(w);
+        // The site answers the check by sending it to its home, which says nothing for sure.
+        yield* w.describe({
+          ...shop,
+          signed_in: { endpoint: "/account", signed_out: "#nobody" },
+        });
+        w.site.sendsTo = "/";
+        const before = w.h.unconfirmed.get(key)?.session;
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = `<input autocomplete="username"><script>localStorage.setItem("token", "a-visitors")</script>`;
+        w.site.ready = false;
+        const checked = yield* checkKept(w);
+        return { after: w.h.unconfirmed.get(key)?.session, before, checked };
+      })
+    )
+  );
+  assert.equal(sessions.checked.kept_check, "unclear");
+  assert.deepEqual(sessions.after, sessions.before);
+});

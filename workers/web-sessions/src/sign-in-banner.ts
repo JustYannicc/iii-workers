@@ -54,32 +54,47 @@ const INSISTS_MS = 30_000;
 /**
  * Whether the button was pressed in the middle of signing in. Such a press is answered at once
  * ("first"), and the page stays as they left it. Pressed right after on the same page, the site is
- * asked, since a page may only look like that: "again" where it still asks for something typed.
+ * asked, since a page may only look like that: "again" where it still asks for something typed. A
+ * page that only waits, as for an approval on a phone, stays once more ("waits"), since asking the
+ * site leaves it, and what they approve then goes nowhere.
  */
 export const earlyPress = (tab: Tab, site: Site) => {
-  let last: { readonly at: number; readonly page: string } | undefined;
+  let last:
+    | { readonly at: number; readonly page: string; readonly times: number }
+    | undefined;
   return Effect.gen(function* pressed() {
     const seen = yield* stillSigningIn(tab, site);
     const page = seen?.page;
     const at = yield* Clock.currentTimeMillis;
     const insists = last?.page === page && at - (last?.at ?? 0) < INSISTS_MS;
-    last = page === undefined || insists ? undefined : { at, page };
+    const times = insists ? (last?.times ?? 0) + 1 : 1;
+    const stays = times < (seen?.waits === true ? 3 : 2);
+    last = page !== undefined && stays ? { at, page, times } : undefined;
     if (seen === undefined) {
       return "no";
     }
-    if (!insists) {
-      return "first";
+    if (stays) {
+      return times === 1 ? "first" : "waits";
     }
     // A page that asks for nothing may be where they ended up: then they are believed.
     return seen.asks ? "again" : "no";
   });
 };
 
-/** The answer to a first early press. */
-export const tooEarly = (site: Site) =>
+type EarlyPress = Effect.Success<ReturnType<typeof earlyPress>>;
+
+/** Whether an early press leaves the page as it is, and is only answered. */
+export const isOnlyAnswered = (press: EarlyPress): press is "first" | "waits" =>
+  press === "first" || press === "waits";
+
+/** The answer to such a press. */
+export const tooEarly = (site: Site, press: "first" | "waits") =>
   Effect.gen(function* early() {
     const log = yield* EvlogLogger;
     log.set({ web: { continued_early: "still_signing_in" } });
+    if (press === "waits") {
+      return `${site.name} may be waiting for you, such as on your phone. Approve it there and give this page a moment. If nothing moves, press the button again.`;
+    }
     return `It looks like you're still signing in to ${site.name}. If you're already in, press the button again.`;
   });
 

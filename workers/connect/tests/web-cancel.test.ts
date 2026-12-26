@@ -812,3 +812,42 @@ test("Cancel on a sign-in of an account removed meanwhile makes none again", asy
     })
   );
 });
+
+for (const [what, now] of [
+  ["that is connected", works],
+  ["that waits on it", needs("not_confirmed")],
+] as const) {
+  test(`Cancel of a newer sign-in says what is true of the kept one, on an account ${what}`, async () => {
+    const since = FIRST;
+    const keeper = new Keeper({ ...now, kept_sign_in: { since } });
+    await beside(keeper, () =>
+      Effect.gen(function* cancels() {
+        const { signIn } = yield* signsInAgain(keeper);
+        const kept = row.pipe(Effect.map((account) => account?.kept_sign_in));
+        assert.deepEqual(yield* kept, { since });
+        const isOver = yield* Deferred.make<true>();
+        const answers = yield* Deferred.make<true>();
+        keeper.beforeAnswer = Effect.gen(function* held() {
+          yield* Deferred.succeed(isOver, true);
+          yield* Deferred.await(answers);
+        });
+        const pressed = yield* Effect.forkChild(cancel(signIn));
+        yield* Deferred.await(isOver);
+        // While Cancel waits for its answer, a check of the kept one begins, and it is dropped.
+        keeper.now = { ...now, kept_sign_in: { checking: true, since } };
+        yield* read;
+        assert.deepEqual(yield* kept, { checking: true, since });
+        keeper.now = now;
+        yield* read;
+        assert.equal(yield* kept, undefined);
+        // Another one is kept by the time it is over.
+        keeper.now = { ...now, kept_sign_in: { since: SECOND } };
+        yield* Deferred.succeed(answers, true);
+        assert.deepEqual(yield* Fiber.join(pressed), { cancelled: true });
+        yield* read;
+        assert.deepEqual(yield* kept, { since: SECOND });
+        assert.equal(yield* openId, undefined);
+      })
+    );
+  });
+}

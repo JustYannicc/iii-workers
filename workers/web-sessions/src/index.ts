@@ -26,6 +26,7 @@ import {
   handOverStatusLive,
   handOversLayer,
 } from "./hand-over.ts";
+import { keptAtStart } from "./kept.ts";
 import { movedToConnect } from "./move-sessions.ts";
 import { pace } from "./pace.ts";
 import { settings } from "./settings.ts";
@@ -68,6 +69,7 @@ runMain(
       handOverOnDoneLive
     ),
     keepAlive.layer,
+    keptAtStart,
     movedToConnect
   ).pipe(
     Layer.provide(
