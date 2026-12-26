@@ -26,6 +26,7 @@ import {
   refNow,
   PlainRef,
 } from "./shapes.ts";
+import { VariableKey } from "./variable-changes.ts";
 
 const pipeline = {
   account,
@@ -59,13 +60,23 @@ const jobOf = (
 ) =>
   `${say(GITLAB)}job ${quoted(name, most)} (${job_id}) of ${project} on ${settledRef(say, ref, room)}`;
 
+// Every name is kept as it was given: a record whose keys are checked drops one that does not match.
 const variables = optional(
-  Schema.Record(
-    Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)),
-    Schema.String
-  ),
-  "CI/CD variables for this run, by name."
+  Schema.Record(Schema.String, Schema.String),
+  "CI/CD variables for this run, by name. A name is up to 255 letters, digits and _."
 );
+const isVariableKey: (name: string) => boolean = Schema.is(VariableKey);
+/** Names a variable GitLab does not take under that name. */
+const otherName = ({
+  variables: given = {},
+}: {
+  readonly variables?: Readonly<Record<string, string>>;
+}) => {
+  const other = Object.keys(given).find((name) => !isVariableKey(name));
+  return other === undefined
+    ? undefined
+    : `GitLab takes no variable named ${quoted(other, 60)}: a name is up to 255 letters, digits and _`;
+};
 
 export const { contract: runPipeline, describe: describeRunPipeline } = asking({
   description: "Starts a new GitLab pipeline on a branch or tag.",
@@ -84,6 +95,7 @@ export const { contract: runPipeline, describe: describeRunPipeline } = asking({
       as
     ),
   output: Pipeline,
+  wrong: otherName,
 });
 
 export const { contract: retryPipeline, describe: describeRetryPipeline } =
@@ -158,4 +170,5 @@ export const { contract: playJob, describe: describePlayJob } = asking({
       as
     ),
   output: Job,
+  wrong: otherName,
 });

@@ -20,7 +20,8 @@ import { Variable } from "./inbox.ts";
 import { MASKED_VALUE, NotOffered } from "./planned.ts";
 import { account, NamedProject, optional } from "./shapes.ts";
 
-const VariableKey = Schema.String.check(
+/** A CI/CD variable's name, as GitLab takes one. */
+export const VariableKey = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_]{1,255}$/u)
 );
 
