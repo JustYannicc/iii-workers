@@ -4,6 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+  actions: read
 jobs:
   test:
     strategy:
@@ -16,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 79e4d351bddd4cb42dbe0737aa5f21ed828282cd
+      COMMIT: a1e13a89a331886e852346f0ba5ce3cc957255b6
       FOLDER: session-manager
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -45,15 +46,45 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
+          # A bare engine of its own, or the scenarios on a real engine are skipped and still count as passed.
+          D=$(mktemp -d); printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 49777 }\n  - name: configuration\n    config: { adapter: { name: fs, config: { directory: %s } } }\n' $D/c > $D/engine.yaml
+          (cd $D && HOME=$D III_COMPOSE_DIR=$D nohup "$III_ENGINE_BIN" --config $D/engine.yaml --no-update-check > $D/log 2>&1 &)
+          sleep 3; export III_ENGINE_WS_URL=ws://127.0.0.1:49777
+          set -o pipefail
+          cargo test --locked --test bdd -- --tags @engine 2>&1 | tee $D/bdd | tail -80
+          if grep -F "[skip]" $D/bdd; then exit 1; fi
           ${{ matrix.run }}
-  pages:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["1/3", "2/3", "3/3"]
+  try:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 79e4d351bddd4cb42dbe0737aa5f21ed828282cd && git checkout -q FETCH_HEAD
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a1e13a89a331886e852346f0ba5ce3cc957255b6 && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: "51811849644", github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: cd ade/web && pnpm exec vitest run --shard=${{ matrix.part }}
+      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
+      # They are only fetched when the browser doesn't start without them.
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      # A debug build of the console reads its pages from this folder, they aren't in the binary.
+      - name: The console's pages
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/running-answer.spec.ts --repeat-each=3 --reporter=list --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-a1e13a89a331886e852346f0ba5ce3cc957255b6", path: "pics/\ntarget/console-e2e/**/logs/", retention-days: 3, if-no-files-found: ignore }
