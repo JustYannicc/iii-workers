@@ -48,8 +48,10 @@ for (const one of changes) {
 
 /** Functions that refuse a call for what its line would show, which their describe function takes. */
 const HELD_TO_LINE = [
+  "trello::attachments::create",
   "trello::board-members::invite",
   "trello::board-members::remove",
+  "trello::boards::archive-shared",
   "trello::cards::set-members",
   "trello::check-items::update-telling",
   "trello::comments::create",
@@ -64,11 +66,16 @@ test("a call is said to be refused whatever the person says exactly when its fun
   );
   // A comment is refused for whom it mentions, never for its length.
   const text = Array.from({ length: 30 }, (_, at) => `@person${at}`).join(" ");
+  // And a link for its host, which no longer text has.
+  const url = `https://${`${"a".repeat(60)}.`.repeat(3)}example.net/`;
+  const extra = (id: string) => {
+    if (id.includes("::comments::")) {
+      return { text };
+    }
+    return id.includes("::attachments::") ? { url } : {};
+  };
   const problems = await Promise.all(
-    held.map(
-      async (one) =>
-        await one.toldOtherwise(one.id.includes("::comments::") ? { text } : {})
-    )
+    held.map(async (one) => await one.toldOtherwise(extra(one.id)))
   );
   assert.deepEqual(problems.flat(), []);
   // Of any other nothing is said: the describe function reads only what the function takes.

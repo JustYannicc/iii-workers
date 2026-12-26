@@ -87,8 +87,8 @@ export const askedByHand = <I, O, E, S, F, R>(
   const whyRefused = (call: Given) =>
     Option.match(fits(call), {
       onNone: () => NOT_TAKEN,
-      // As the function's input has it: a part of a field that it drops refuses nothing there.
-      onSome: (read) => problemOf(mark, given(read)),
+      // Of the call as it was sent: the function's input refuses a field too many at any depth.
+      onSome: () => problemOf(mark, call),
     });
   const line = describeContract(
     defineFunction({

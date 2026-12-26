@@ -5,7 +5,11 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 
 import { ChangeFailure, RunsOrAsks, SendFailure } from "./failures.ts";
 import {
@@ -87,8 +91,8 @@ export const deleteAttachment = defineFunction({
 });
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
-export const describeCreateAttachment = describeContract({
-  ...createAttachment,
-  input: LinkInput,
-});
+export const describeCreateAttachment = describeContract(
+  { ...createAttachment, input: LinkInput },
+  refusedBy(createAttachment)
+);
 export const describeDeleteAttachment = describeContract(deleteAttachment);

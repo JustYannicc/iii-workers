@@ -327,10 +327,10 @@ export const listWorkspaces = defineFunction({
 
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeSetBoardVisibility = describeContract(setBoardVisibility);
-export const describeArchiveSharedBoard = describeContract({
-  ...archiveSharedBoard,
-  input: ArchiveInput,
-});
+export const describeArchiveSharedBoard = describeContract(
+  { ...archiveSharedBoard, input: ArchiveInput },
+  refusedBy(archiveSharedBoard)
+);
 export const describeReopenBoard = describeContract(reopenBoard);
 export const describeMoveBoard = describeContract(moveBoard);
 export const describeDeleteBoard = describeContract(deleteBoard);
