@@ -42,7 +42,6 @@ Layers and tools beside iii's own workers.
 | [agent-guard](workers/agent-guard) | Keeps every agent session away from the functions on its list, through the agent harness's pre-call hook. |
 | [anki](workers/anki) | Anki flashcards kept by the engine, with decks, notes, cards, reviews, media, stats and sync with your own Anki sync server. |
 | [apple-health](workers/apple-health) | Imports an Apple Health export into the health worker and reads what it has no kind for from the export. |
-| [apps](workers/apps) | Shows every app on the engine in one place, with what each does, what starts it, what reacts to it and a diagram. |
 | [browser-hints](workers/browser-hints) | Points agents to installed functions when they open a website, while leaving the browser available. |
 | [capture](workers/capture) | Keep original text and voice captures for later processing. |
 | [chat-history](workers/chat-history) | Searches and reads your past conversations with AI assistants, starting with ChatGPT. |
@@ -113,6 +112,7 @@ One outside product each, reached as the accounts a person connected through `co
 
 | Worker | What it does |
 | --- | --- |
+| [apps](workers/apps) | Shows every app on the engine in one place, with what each does, what starts it, what reacts to it and a diagram. |
 | [asvz](workers/asvz) | ASVZ, the university sports association, as functions - the timetable, a member's enrolments, enrolling and withdrawing at a person's pace, and events for followed lessons. |
 | [audible](workers/audible) | A person's Audible library, listening progress, catalogue, wishlist, membership and purchases, playable copies of their books in storage, and events for new books and wishlist sales. |
 | [audiobook-feed](workers/audiobook-feed) | Your audiobooks as private podcast feeds, one per book and one for the whole library, served from the engine and kept up to date. |
