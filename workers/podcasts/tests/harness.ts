@@ -15,6 +15,7 @@ import { CallFailed } from "iii-effect/contract";
 import { onTestFinished } from "vitest";
 
 import { backendLive } from "../src/backend.ts";
+import { copyEpisodeLive, dropCopies } from "../src/copies.ts";
 import {
   episodeEvents,
   getEpisodeLive,
@@ -62,6 +63,8 @@ export interface Answer {
   readonly body?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly status?: number;
+  /** Sends the body and then nothing more, without ending. */
+  readonly stalls?: boolean;
 }
 
 const Listening = Schema.Struct({ port: Schema.Int });
@@ -77,6 +80,7 @@ export const podcastHost = async () => {
       before,
       body = "",
       headers = {},
+      stalls = false,
       status = 200,
     }: Answer = pages.get(path) ?? { status: 404 };
     before?.();
@@ -84,6 +88,10 @@ export const podcastHost = async () => {
     const same =
       etag !== undefined && request.headers["if-none-match"] === etag;
     response.writeHead(same ? 304 : status, headers);
+    if (stalls) {
+      response.write(body);
+      return;
+    }
     response.end(same ? undefined : body);
   });
   server.listen(0, "127.0.0.1");
@@ -135,10 +143,120 @@ const secretsOf =
     return Effect.succeed({ swapped });
   };
 
+const StorageCall = Schema.Struct({
+  bucket: Schema.String,
+  content_type: Schema.optionalKey(Schema.String),
+  key: Schema.String,
+});
+
+interface Meanwhile {
+  taking?: () => Promise<void>;
+}
+
+/** iii's storage worker with a bucket on this machine, which takes files at signed addresses. */
+export const storageHost = async () => {
+  const files = new Map<string, { bytes: string; type: string | undefined }>();
+  const trouble = {
+    answering: false,
+    deleting: false,
+    signing: false,
+    taking: false,
+  };
+  /** What happens while a file is on its way up. */
+  const meanwhile: Meanwhile = {};
+  const server = createServer((request, response) => {
+    const parts: Buffer[] = [];
+    request.on("data", (part: Buffer) => {
+      parts.push(part);
+    });
+    const take = async () => {
+      await meanwhile.taking?.();
+      if (!trouble.taking) {
+        const key = decodeURIComponent((request.url ?? "").split("?")[0] ?? "");
+        files.set(key.slice(1), {
+          bytes: Buffer.concat(parts).toString("latin1"),
+          type: request.headers["content-type"],
+        });
+      }
+      response.writeHead(trouble.taking ? 500 : 200).end();
+    };
+    request.on("end", () => {
+      Effect.runFork(Effect.promise(take));
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const { port } = Schema.decodeUnknownSync(Listening)(server.address());
+  const intercept: NonNullable<TestLayerOptions["intercept"]> = (
+    { functionId, payload },
+    proceed
+  ) => {
+    if (!functionId.startsWith("storage::")) {
+      return proceed;
+    }
+    const {
+      bucket,
+      content_type: type,
+      key,
+    } = Schema.decodeUnknownSync(StorageCall)(payload);
+    const name = `${bucket}/${key}`;
+    const refuse = (code: string) =>
+      Effect.fail(new CallFailed({ code, functionId, message: code }));
+    if (functionId === "storage::presignUrl") {
+      if (trouble.signing) {
+        return refuse("UNKNOWN_BUCKET");
+      }
+      if (type === undefined) {
+        // As the real one: it signs no file without its type.
+        return refuse("INVALID_PRESIGN_PARAMS");
+      }
+      return Effect.succeed({
+        expires_at: "2099-01-01T00:00:00Z",
+        url: `http://127.0.0.1:${port}/${encodeURIComponent(name)}?signed=1`,
+      });
+    }
+    if (functionId === "storage::headObject") {
+      if (trouble.answering) {
+        return refuse("TIMEOUT");
+      }
+      const file = files.get(name);
+      return file === undefined
+        ? Effect.fail(
+            new CallFailed({
+              code: "invocation_failed",
+              functionId,
+              message: 'handler error: {"code":"OBJECT_NOT_FOUND"}',
+            })
+          )
+        : Effect.succeed({ size: file.bytes.length });
+    }
+    if (trouble.deleting) {
+      return refuse("STORAGE_ERROR");
+    }
+    files.delete(name);
+    return Effect.succeed({});
+  };
+  return { files, intercept, meanwhile, trouble };
+};
+
 /** The worker, kept across the runs of one test: its database, its secrets and its events. */
 export const podcasts = (
   settled: Partial<typeof settings.schema.Type> = {},
-  { allowPrivate = true, secrets = true, slowDatabase = false } = {}
+  {
+    allowPrivate = true,
+    secrets = true,
+    slowDatabase = false,
+    storage = (_asked, proceed) => proceed,
+  }: {
+    readonly allowPrivate?: boolean;
+    readonly secrets?: boolean;
+    readonly slowDatabase?: boolean;
+    readonly storage?: NonNullable<TestLayerOptions["intercept"]>;
+  } = {}
 ) => {
   const events: WideEvent[] = [];
   const vault = new Map<string, string>();
@@ -150,9 +268,11 @@ export const podcasts = (
       importFeedsLive,
       listEpisodesLive,
       getEpisodeLive,
+      copyEpisodeLive,
       ...backendLive
     ),
     readDue.layer,
+    dropCopies.layer,
     episodeEvents.layer
   ).pipe(
     Layer.provide(fetcherLive),
@@ -162,11 +282,15 @@ export const podcasts = (
     ),
     Layer.provide(
       settings.of({
+        bucket: "media",
         due_limit: 1000,
         event_attempts: 5,
+        keep_copies_days: 14,
         largest_feed_megabytes: 1,
+        largest_recording_megabytes: 1,
         new_within_days: 3650,
         poll_seconds: 30,
+        prefix: "podcasts/",
         refresh_minutes: 60,
         timeout_seconds: 5,
         ...settled,
@@ -179,7 +303,8 @@ export const podcasts = (
         caller: { worker: "browser:console" },
         // Without it, a call of it finds no such function.
         intercept: (asked, proceed) => {
-          const answer = secrets ? secretsOf(vault)(asked, proceed) : proceed;
+          const stored = storage(asked, proceed);
+          const answer = secrets ? secretsOf(vault)(asked, stored) : stored;
           return slowDatabase && asked.functionId.startsWith("database::")
             ? Effect.delay(answer, "4 millis")
             : answer;
