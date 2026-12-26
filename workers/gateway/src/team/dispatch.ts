@@ -5,7 +5,7 @@ import { AccessVerificationError } from "access/client";
 import { Effect, Result as Attempt } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { RoutingError } from "../routing/router.ts";
+import { reselectable, RoutingError } from "../routing/router.ts";
 import type { Outcome, Principal, Request, Ticket } from "../routing/router.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
 import {
@@ -137,11 +137,14 @@ const recordDenial = (
 
 type Attempted = Effect.Success<ReturnType<typeof send>>;
 
+// A turn that never left cost nothing, and its delivery says so.
+const unused = ({ outcome }: Attempted) =>
+  outcome.kind === "never_dispatched" ? "never_dispatched" : undefined;
+
 // The other account can run out before its own send. No provider refused
-// anything then, so the caller keeps the sidecar's answer and its wait.
+// anything then, so the caller keeps the first answer and its wait.
 const keepRefusal = (first: Attempted, second: Attempted): Attempted =>
-  first.outcome.kind === "rejected" &&
-  first.outcome.unsent === true &&
+  ("unsent" in first.outcome || "renewing" in first.outcome) &&
   first.failure !== undefined &&
   second.outcome.kind === "never_dispatched" &&
   second.failure?.code === "capacity"
@@ -281,13 +284,14 @@ const dispatch = (
       let result = yield* attempt(ticket);
       let throttle: Refusal | undefined;
       if (
-        result.outcome.kind === "rejected" &&
+        reselectable(result.outcome) &&
         !output.signal.aborted &&
         (yield* confirm(services, output.signal)) &&
         services.fresh()
       ) {
         const previous = ticket;
         const first = result;
+        const usage = unused(first);
         // A retry's outcome is unknown from its start until its first
         // settlement has committed: a failure before then, a refusal
         // included, stops this owner.
@@ -320,22 +324,12 @@ const dispatch = (
                 // deadline starts before it.
                 return arm(fault, readmission, "admission_deadline").pipe(
                   Effect.andThen(
-                    outbox.finish(
-                      previous.id,
-                      first.status,
-                      undefined,
-                      "retried"
-                    )
+                    outbox.finish(previous.id, first.status, usage, "retried")
                   ),
                   Effect.andThen(begin(readmission)(next, verified))
                 );
               },
-              outbox.finish(
-                previous.id,
-                first.status,
-                undefined,
-                "reselecting"
-              ),
+              outbox.finish(previous.id, first.status, usage, "reselecting"),
               // The first settlement has committed: its deadline ends here,
               // and the new admission runs on its own. A stopped owner does
               // not queue that admission.
@@ -391,7 +385,7 @@ const dispatch = (
                 if (services.stopped()) {
                   return yield* Effect.fail(unavailable());
                 }
-                yield* outbox.finish(previous.id, first.status);
+                yield* outbox.finish(previous.id, first.status, usage);
                 // A fault while the throttle was written rolls it back.
                 if (services.stopped()) {
                   return yield* Effect.fail(unavailable());
@@ -400,6 +394,7 @@ const dispatch = (
             )
           ).pipe(Effect.mapError(unavailable));
           return retried.failure.reason === "capacity" ||
+            (usage && retried.failure.reason === "queue_full") ||
             retried.failure.inventory
             ? result.failure
             : routingFailure(retried.failure);
@@ -411,10 +406,6 @@ const dispatch = (
         result = keepRefusal(first, yield* attempt(ticket));
       }
       const inventoryFailure = result.failure?.code === "inventory_unavailable";
-      const withoutUsage = () =>
-        result.outcome.kind === "never_dispatched"
-          ? outbox.finish(ticket.id, result.status, "never_dispatched")
-          : outbox.finish(ticket.id, result.status);
       yield* settle(
         ticket,
         result.outcome,
@@ -426,7 +417,7 @@ const dispatch = (
               "terminal",
               owners.get(ticket.id)
             )
-          : withoutUsage()
+          : outbox.finish(ticket.id, result.status, unused(result))
       ).pipe(Effect.mapError(unavailable));
       if (inventoryFailure) {
         return services.stopped()

@@ -11,6 +11,7 @@ import type { Route } from "pool-routing";
 
 import type { proxyClient } from "../src/proxy/client.ts";
 import { routerWithStore, RoutingError } from "../src/routing/router.ts";
+import type { Exclusion } from "../src/routing/types.ts";
 import { authorization } from "../src/team/dispatch.ts";
 import type { Refusal } from "../src/team/transport.ts";
 import { meter } from "./routing-meter.ts";
@@ -82,7 +83,10 @@ export const fixture = (
     completedPauses?: () => number;
     response?: () => Response;
     inventory?: () => readonly Route[];
-    blocked?: () => readonly Route[];
+    blocked?: () => readonly Exclusion[];
+    /** How many requests of the one caller may wait or run at once. */
+    concurrent?: number;
+    beforeCheck?: () => Promise<void>;
     dispatch?: ReturnType<typeof proxyClient>["dispatch"];
     admissionCaller?: string;
     onVerify?: () => void;
@@ -136,7 +140,7 @@ export const fixture = (
     generation: 1,
     check: Effect.void,
     key: Redacted.make(randomUUID()),
-    maxQueue: 1,
+    maxQueue: controls?.concurrent ?? 1,
     maxWaitMs: 5000,
     pinMs: 300_000,
     maxAgeMs: 60_000,
@@ -163,7 +167,7 @@ export const fixture = (
           caller: "one",
           credential: "credential",
           team: "team",
-          maxConcurrent: 1,
+          maxConcurrent: controls?.concurrent ?? 1,
           admin: false,
           expiresAt: now + 60_000,
           entitlements: [],
@@ -220,7 +224,9 @@ export const fixture = (
       },
       checkDispatch: (...args) => {
         calls.push("checkDispatch");
-        return router.checkDispatch(...args);
+        return Effect.promise(async () => {
+          await controls?.beforeCheck?.();
+        }).pipe(Effect.andThen(router.checkDispatch(...args)));
       },
       finish: (ticket, outcome, onFinish) => {
         calls.push(outcome.kind);
@@ -278,6 +284,7 @@ export const fixture = (
   });
   return {
     authorize,
+    state: async () => await Effect.runPromise(store.current),
     calls,
     record,
     holds: async () => {

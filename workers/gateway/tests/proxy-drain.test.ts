@@ -191,7 +191,9 @@ test("only a matching refresh commit can skip a second drain and a crash preserv
           digest,
         });
         assert.deepEqual(yield* rows, [{ phase: "claimed", outcome: null }]);
-        assert.deepEqual(yield* exclusions, [{ account, provider: "*" }]);
+        assert.deepEqual(yield* exclusions, [
+          { account, provider: "*", renewing: true },
+        ]);
         assert.equal((yield* Effect.flip(admit)).reason, "capacity");
         const before = calls();
         const commit = audit.perform(account, "refresh", swap, {

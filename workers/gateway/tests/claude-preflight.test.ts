@@ -10,6 +10,7 @@ import { test } from "vitest";
 
 import { snapshot } from "../src/routing/reservations.ts";
 import { routerWithStore } from "../src/routing/router.ts";
+import type { Exclusion } from "../src/routing/types.ts";
 import {
   now,
   options,
@@ -25,7 +26,7 @@ const environment = Layer.merge(
   sqlLayer().pipe(Layer.provide(testLayer()))
 );
 const open = () => Effect.void;
-const fixture = (routes: Route[], excluded: Route[] = []) => {
+const fixture = (routes: Route[], excluded: Exclusion[] = []) => {
   let available = routes;
   const db = replayStore(options);
   const router = routerWithStore(
@@ -117,7 +118,7 @@ test("only the final checked reading supplies the fingerprint for an alias", asy
 
 test("a hold and a missing optional fallback window preserve the spelling and cooldown checks", async () => {
   const r = route();
-  const excluded: Route[] = [];
+  const excluded: Exclusion[] = [];
   const { db, router, update } = fixture([r], excluded);
   await Effect.runPromise(
     Effect.gen(function* heldFallback() {
@@ -341,6 +342,53 @@ test("a rejected fallback preserves a live pin and can retry away from a warm ac
       const fallback = yield* retryWithOverlappingPins(true);
       assert.equal(ordinary, "c");
       assert.equal(fallback, "b");
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+test("a renewal moves an ordinary turn only, and never past the account that comes back", async () => {
+  const locks: Exclusion[] = [];
+  const ordinary = route(sonnet, "a", []);
+  const { db, router, update } = fixture([ordinary, route(sonnet, "b")], locks);
+  const lock: Exclusion = { provider: "*", account: "a", renewing: true };
+  await Effect.runPromise(
+    Effect.gen(function* move() {
+      yield* TestClock.setTime(now);
+      const first = yield* router.admit(request, open);
+      assert.equal(first.account, "a");
+      locks.push(lock);
+      const check = (ticket: typeof first) =>
+        router.checkDispatch(ticket, principal, request.model);
+      assert.equal((yield* Effect.flip(check(first))).inventory, "renewing");
+      const second = yield* router.retry(
+        first,
+        { kind: "never_dispatched", renewing: true },
+        request,
+        open,
+        Effect.void
+      );
+      // Only a last resort is left. It serves while account a is out.
+      assert.equal(second.account, "b");
+      assert.ok(yield* check(second));
+      locks.pop();
+      assert.equal((yield* Effect.flip(check(second))).reason, "capacity");
+      yield* router.finish(second, { kind: "never_dispatched" });
+      const { active, cooldowns, pins, settled } = yield* db.current;
+      assert.deepEqual([active, cooldowns, pins, settled], [[], [], [], []]);
+      // A turn on a last resort is refused as before.
+      update([route(sonnet, "a")]);
+      const resort = yield* router.admit(request, open);
+      assert.ok(yield* check(resort));
+      locks.push(lock);
+      assert.equal((yield* Effect.flip(check(resort))).inventory, "unreadable");
+      // A second hold on the account that is not a renewal keeps the turn.
+      locks.push({ provider: "claude", account: "a" });
+      update([ordinary]);
+      yield* router.finish(resort, { kind: "never_dispatched" });
+      locks.length = 0;
+      const last = yield* router.admit(request, open);
+      locks.push(lock, { provider: "claude", account: "a" });
+      assert.equal((yield* Effect.flip(check(last))).inventory, "unreadable");
     }).pipe(Effect.provide(environment))
   );
 });

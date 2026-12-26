@@ -2,7 +2,7 @@
 // coordinator, anything else that must keep an account out for a while.
 import { Effect } from "effect";
 
-import type { RouterOptions, Slot } from "./types.ts";
+import type { Exclusion, RouterOptions } from "./types.ts";
 
 /** What `RouterOptions.grantExclusions` takes. */
 type Feed = NonNullable<RouterOptions["grantExclusions"]>;
@@ -16,15 +16,22 @@ type Feed = NonNullable<RouterOptions["grantExclusions"]>;
  * transaction, after the pool row lock. An any-provider entry
  * (`anyProvider`) and an exact slot on the same account are different
  * entries and both stay: only identical provider-and-account pairs
- * collapse, so nothing a source excludes is lost. It takes at least one
+ * collapse, so nothing a source excludes is lost. A collapsed pair counts as
+ * `renewing` only if every source says so. It takes at least one
  * source, since configuring a feed marks the pool one way.
  */
 export const anyExclusion = (first: Feed, ...rest: readonly Feed[]): Feed =>
   Effect.all([first, ...rest]).pipe(
     Effect.map((feeds) => {
-      const union = new Map<string, Slot>();
-      for (const { provider, account } of feeds.flat()) {
-        union.set(JSON.stringify([provider, account]), { provider, account });
+      const union = new Map<string, Exclusion>();
+      for (const { provider, account, renewing } of feeds.flat()) {
+        const key = JSON.stringify([provider, account]);
+        const known = union.get(key);
+        union.set(key, {
+          provider,
+          account,
+          ...(renewing && (!known || known.renewing) && { renewing }),
+        });
       }
       return [...union.values()];
     })

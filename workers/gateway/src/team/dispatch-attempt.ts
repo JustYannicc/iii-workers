@@ -443,6 +443,9 @@ export const send = (
           }
           return {
             ...unsent,
+            ...(permit.failure.inventory === "renewing" && {
+              outcome: { kind: "never_dispatched", renewing: true } as const,
+            }),
             status: permit.failure.accountLimit
               ? ("denied" as const)
               : unsent.status,
