@@ -1,0 +1,71 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rust sdk
+            run: |
+              cargo fmt -p iii-sdk -- --check
+              cargo clippy --locked -p iii-sdk --all-targets --all-features -- -D warnings
+              cargo test --locked -p iii-sdk --all-features --no-fail-fast 2>&1 | tee log
+              grep -E "^test result|FAILED|panicked" log | sort | uniq -c
+          - name: node, browser, python and go sdks
+            run: |
+              failed=""
+              pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build
+              pnpm --filter iii-sdk build
+              pnpm --filter iii-sdk exec tsc --noEmit || failed="$failed node-types"
+              pnpm --filter iii-sdk test || failed="$failed node"
+              pnpm --filter iii-browser-sdk exec tsc --noEmit || failed="$failed browser-types"
+              pnpm --filter iii-browser-sdk build
+              pnpm --filter iii-browser-sdk test || failed="$failed browser"
+              pnpm --filter iii-browser-sdk test:integration || failed="$failed browser-integration"
+              (cd sdk/packages/python/iii && pipx install -q uv && uv sync -q --extra dev && uv run pytest -q --no-cov) || failed="$failed python"
+              (cd sdk/packages/go/iii && go vet ./... && go test -race ./... && go test -tags integration ./tests/...) || failed="$failed go"
+              echo "failed:$failed"; [ -z "$failed" ]
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      COMMIT: 47444fa2ba5e511704c2cfe4c7614a48490a7380
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      III_URL: ws://localhost:49199
+      III_HTTP_URL: http://localhost:3199
+    steps:
+      - name: Get the commit
+        run: |
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/microsoft
+          sudo apt-get install -y lld || { sudo apt-get update && sudo apt-get install -y lld; }
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/iii.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -2
+          rustup toolchain install stable --profile minimal -c clippy -c rustfmt && rustup default stable
+          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile
+          pnpm --dir engine/src/workers/observability/ui build
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache: false
+      - name: Compile the Rust SDK and its tests
+        if: matrix.name == 'rust sdk'
+        run: cargo check --locked -p iii-sdk --all-targets --all-features --keep-going
+      - name: Start the engine
+        run: |
+          cargo build --locked -p iii --all-features && cp target/debug/iii ./iii
+          bash scripts/start-iii.sh --config sdk/fixtures/config-test.yaml --port 49199
+          bash scripts/start-iii.sh --config sdk/fixtures/config-bridge-backend.yaml --port 49198 --pid-file /tmp/iii-backend.pid --log-file /tmp/iii-backend.log
+          bash scripts/start-iii.sh --config sdk/fixtures/config-bridge.yaml --port 49197 --pid-file /tmp/iii-bridge.pid --log-file /tmp/iii-bridge.log
+      - name: Run it
+        shell: bash
+        run: |
+          set -eo pipefail
+          ${{ matrix.run }}
