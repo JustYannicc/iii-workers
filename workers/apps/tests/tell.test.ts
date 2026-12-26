@@ -46,8 +46,15 @@ const letters = (steps: readonly Step[]): Definition => ({
 });
 const arrived = { event_id: "e1", message_id: "m1" };
 
-const asked = (id: string): Message => ({
-  content: [{ id, type: "function_call" }],
+/** A call as the harness keeps it: its one tool, which names the function beside its payload. */
+const asked = (id: string, named = "apps::tell"): Message => ({
+  content: [
+    {
+      arguments: { function: named, payload: {} },
+      id,
+      type: "function_call",
+    },
+  ],
   role: "assistant",
 });
 const answered = (id: string, details: Schema.Json): Message => ({
@@ -128,6 +135,38 @@ test("nobody but a run at its message gets one sent", async () => {
     })
   );
   assert.deepEqual(world.notices, []);
+});
+
+test("a run's conversation has to be iii's own harness's, and to hold this very call", async () => {
+  const world = fromHarness();
+  await onWorld(
+    world,
+    Effect.gen(function* refusing() {
+      const { chat } = yield* started([READ, TELL]);
+      const isRefused = Effect.gen(function* one() {
+        const failed = yield* Effect.flip(tellIn(chat));
+        assert.equal(failed._tag, "NotTold");
+      });
+      world.messages.set(chat, [...read, asked("say")]);
+      for (const runBy of ["another-harness", "III", "", undefined, null]) {
+        world.runBy = runBy;
+        yield* isRefused;
+      }
+      world.runBy = "iii";
+      // The id alone is not enough: the call kept under it is another function's, or names none.
+      world.messages.set(chat, [...read, asked("say", "notify::send")]);
+      yield* isRefused;
+      world.messages.set(chat, [
+        ...read,
+        { content: [{ id: "say", type: "function_call" }], role: "assistant" },
+      ]);
+      yield* isRefused;
+      assert.deepEqual(world.notices, []);
+      world.messages.set(chat, [...read, asked("say")]);
+      assert.deepEqual(yield* tellIn(chat), { told: true });
+    })
+  );
+  assert.equal(world.notices.length, 1);
 });
 
 test("a caller that is not the harness is refused, whatever chat it names", async () => {

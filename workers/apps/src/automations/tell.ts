@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 
 import { Clock, Effect, Option, Predicate, Schedule, Schema } from "effect";
-import { CurrentInvocation, call, EvlogLogger, implement } from "iii-effect";
+import { call, EvlogLogger, implement } from "iii-effect";
 import { notify } from "notify/contracts";
 import type { Failure } from "notify/contracts";
 
@@ -14,61 +14,30 @@ import { NotTold, tell } from "./contracts.ts";
 import { everyStep } from "./definition.ts";
 import type { Step } from "./definition.ts";
 import { readable, seen } from "./names.ts";
-import { nextOf, NOTIFY } from "./next.ts";
+import { NOTIFY } from "./next.ts";
 import type { NextCall } from "./next.ts";
-import { chatOf, messagesOf, runOfChat, wasStopped } from "./runs.ts";
-import { sessionOf } from "./session.ts";
+import { wasStopped } from "./runs.ts";
 import { MOST_TOLD, Store } from "./store.ts";
 import type { Run } from "./store.ts";
-import { readRun } from "./transcript.ts";
+import { stepUnderWay } from "./under-way.ts";
+import type { UnderWay } from "./under-way.ts";
 
 const nobody = () =>
   new NotTold({
     reason: "Only a step of a running automation can send this.",
   });
 
-/** The run whose step asks: one under way here, in the chat the harness says the call is from. */
-const askingRun = Effect.gen(function* findRun() {
-  const chat = sessionOf(yield* CurrentInvocation);
-  const key = chat === undefined ? undefined : runOfChat(chat);
-  const run =
-    key === undefined ? Option.none<Run>() : yield* (yield* Store).run(key);
-  // One switched off meanwhile says nothing more.
-  return Option.isSome(run) && !(yield* wasStopped(run.value))
-    ? run.value
-    : yield* nobody();
-});
-
-interface Asked {
-  /** How many messages the run asked for before this one. */
-  readonly before: number;
-  readonly next: NextCall;
-}
-
-/** The step it is at, when that is a message and the call for it is the one under way. */
-const messageOf = (run: Run) =>
-  Effect.gen(function* findMessage() {
-    const { open, results } = readRun(yield* messagesOf(chatOf(run)));
-    // An earlier call whose answer was lost stays failed, as it was when the run went on past it.
-    const done = new Map([...results].filter(([callId]) => !open.has(callId)));
-    const next = nextOf(run.steps, run.event, done);
-    if (
-      next.kind !== "call" ||
-      next.function !== NOTIFY ||
-      !open.has(next.callId)
-    ) {
-      return yield* nobody();
-    }
-    const messages = new Set(
-      everyStep(run.steps).flatMap((step) =>
-        step.kind === "call" && step.function === NOTIFY ? [step.id] : []
-      )
-    );
-    const before = [...done.keys()].filter((callId) =>
-      messages.has(callId.split(".")[0] ?? "")
-    ).length;
-    return { before, next } satisfies Asked;
-  });
+/** How many messages the run asked for before this one. */
+const askedBefore = ({ done, run }: UnderWay): number => {
+  const messages = new Set(
+    everyStep(run.steps).flatMap((step) =>
+      step.kind === "call" && step.function === NOTIFY ? [step.id] : []
+    )
+  );
+  return [...done.keys()].filter((callId) =>
+    messages.has(callId.split(".")[0] ?? "")
+  ).length;
+};
 
 const Message = Schema.Struct({
   body: Schema.String,
@@ -187,9 +156,12 @@ const untilThere = <A, E, R>(sent: Effect.Effect<A, E, R>) =>
 export const tellLive = implement(tell, () =>
   Effect.gen(function* tellOnce() {
     const log = yield* EvlogLogger;
-    const run = yield* askingRun;
+    const step = yield* stepUnderWay(NOTIFY);
+    if (Option.isNone(step)) {
+      return yield* nobody();
+    }
+    const { next, run } = step.value;
     log.set({ automation: { id: run.automation, run: run.id } });
-    const { before, next } = yield* messageOf(run);
     const message = Option.getOrUndefined(readMessage(next.shown));
     if (message === undefined) {
       return yield* new NotTold({
@@ -202,7 +174,11 @@ export const tellLive = implement(tell, () =>
       return yield* new NotTold({ reason: "There is nothing in its body." });
     }
     const turn = yield* (yield* Store).countTold(
-      { automation: run.automation, before, id: `${run.id}/${next.callId}` },
+      {
+        automation: run.automation,
+        before: askedBefore(step.value),
+        id: `${run.id}/${next.callId}`,
+      },
       yield* Clock.currentTimeMillis
     );
     log.set({ automation: { told: turn } });

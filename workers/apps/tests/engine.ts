@@ -26,6 +26,7 @@ import {
   harnessSend,
   harnessStatus,
   harnessStop,
+  getSession,
   sessionMessages,
 } from "../src/automations/harness.ts";
 import type { Message } from "../src/automations/message.ts";
@@ -85,6 +86,10 @@ export interface World {
   caller: string;
   /** How often the harness is away before it takes a conversation. */
   away: number;
+  /** What a model was asked, as text. */
+  readonly prompts: string[];
+  /** Which harness session-manager says runs a chat: none said, or null for no such chat. */
+  runBy: string | null | undefined;
   readonly state: MemoryState;
   /** What the engine's guard answers for every call; undefined where there is none. */
   guardSays: Schema.Json | undefined;
@@ -102,6 +107,8 @@ export interface World {
 
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
+  runBy: "iii",
+  prompts: [],
   caller: "llm-router",
   guardSays: undefined,
   gone: [],
@@ -184,27 +191,32 @@ const standIns = (world: World) =>
       defineFunction({
         description: "One whole answer of a model.",
         id: "router::complete",
-        input: Schema.Struct({ model: Schema.String }),
+        input: Schema.Struct({ messages: Schema.Json, model: Schema.String }),
         output: Schema.Struct({
           message: Schema.Json,
           model: Schema.String,
           provider: Schema.String,
         }),
       }),
-      ({ model }) =>
-        Effect.sync(() => ({
-          message: {
-            content: [{ text: JSON.stringify(world.modelSays), type: "text" }],
+      ({ messages, model }) =>
+        Effect.sync(() => {
+          world.prompts.push(JSON.stringify(messages));
+          return {
+            message: {
+              content: [
+                { text: JSON.stringify(world.modelSays), type: "text" },
+              ],
+              model,
+              provider: "p",
+              role: "assistant",
+              stop_reason: "end",
+              timestamp: 0,
+              usage: { input: 1, output: 1 },
+            },
             model,
             provider: "p",
-            role: "assistant",
-            stop_reason: "end",
-            timestamp: 0,
-            usage: { input: 1, output: 1 },
-          },
-          model,
-          provider: "p",
-        }))
+          };
+        })
     ),
     implement(harnessStop, ({ session_id }) =>
       Effect.sync(() => {
@@ -265,6 +277,16 @@ const standIns = (world: World) =>
         world.sent.push(input);
         return { accepted: true };
       })
+    ),
+    implement(getSession, ({ session_id }) =>
+      Effect.succeed(
+        world.runBy === null
+          ? null
+          : {
+              meta: world.runBy === undefined ? {} : { harness: world.runBy },
+              session_id,
+            }
+      )
     ),
     implement(sessionMessages, ({ session_id }) =>
       Effect.gen(function* reading() {

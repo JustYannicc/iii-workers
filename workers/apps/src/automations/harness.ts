@@ -96,6 +96,19 @@ export const harnessRetry = defineFunction({
   output: Schema.Struct({ turn_id: Schema.String }),
 });
 
+/** Null for a conversation that does not exist. */
+export const getSession = defineFunction({
+  description: "One conversation's record.",
+  id: "session::get",
+  input: Schema.Struct({ session_id: Schema.String }),
+  output: Schema.NullOr(
+    Schema.Struct({
+      // Which harness runs it. Absent on one that was made without saying so.
+      meta: Schema.Struct({ harness: Schema.optionalKey(Schema.String) }),
+    })
+  ),
+});
+
 export const sessionMessages = defineFunction({
   description: "A conversation's messages, oldest first.",
   id: "session::messages",

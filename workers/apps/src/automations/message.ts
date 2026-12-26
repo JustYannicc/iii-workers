@@ -2,6 +2,8 @@
 import * as Schema from "effect/Schema";
 
 const Block = Schema.Struct({
+  /** Of a call: the function it names, with its payload. */
+  arguments: Schema.optionalKey(Schema.Json),
   id: Schema.optionalKey(Schema.String),
   text: Schema.optionalKey(Schema.String),
   type: Schema.String,
