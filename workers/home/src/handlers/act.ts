@@ -18,7 +18,14 @@ import { NotFound, Refused } from "../contracts/errors.ts";
 import type { State } from "../contracts/shapes.ts";
 import { refuseRestore } from "../machine-actions.ts";
 import { countsOf, kindOfId, setWhenPresent, text } from "../model.ts";
-import { keptCall, offerCall, store, TOTAL } from "../quotes.ts";
+import { firstLine } from "../question.ts";
+import {
+  keptCall,
+  offerCall,
+  refuseOtherReach,
+  store,
+  TOTAL,
+} from "../quotes.ts";
 import { pageOf } from "../router.ts";
 import { refuseWithheld } from "../withheld.ts";
 import { approvalWords } from "./approval-words.ts";
@@ -129,13 +136,21 @@ export const askActionLive = implement(askAction, (input) =>
       input.data
     );
     // The quote keeps the call as asked, with an area or a device as the entities judged in it
-    // now: what the person allows is what runs. The words say it as the caller asked.
+    // now: what the person allows is what runs. The words say it as the caller asked, and what is there.
     const kept = { ...input };
-    setWhenPresent(kept, "target", judgedTargetOf(input.target, reached));
+    const target = judgedTargetOf(input.target, reached);
+    // Only a room or a device is looked up: an empty target of the caller's own names nothing.
+    if (target !== input.target && target?.entities?.length === 0) {
+      return yield* new Refused({
+        reason: "nothing there takes this action, so there is nothing to ask",
+      });
+    }
+    setWhenPresent(kept, "target", target);
     const { expires, quote, words } = yield* offerCall(
       callSensitive,
       kept,
-      yield* approvalWords(input, reached)
+      yield* approvalWords(input, reached),
+      reached
     );
     return { expires, matched, quote, words };
   })
@@ -167,6 +182,7 @@ export const callSensitiveLive = implement(callSensitive, ({ quote, words }) =>
       quoted.backend
     );
     const reached = answers.flatMap(({ entities }) => entities);
+    yield* refuseOtherReach(spent, reached);
     const response = yield* runAction(quoted, reached);
     return { changed: yield* readBack(quoted.action, reached), response };
   })
@@ -323,8 +339,8 @@ export const enableAutomationLive = implement(
     })
 );
 
-/** The line approval-gate shows the person deciding a held call-sensitive: what would run. */
+/** The line approval-gate shows the person deciding a held call-sensitive; the whole call has it all. */
 export const describeSensitiveLive = implementDescription(
   describeSensitive,
-  ({ words }) => words
+  ({ words }) => firstLine(words)
 );
