@@ -67,8 +67,14 @@ export const keepingOnly = <A extends object, E>(
 
 /** The account as it is kept, with no state where `isUnsaid` or where something with it is under way. */
 const accountForNextVisit = (account: Account, isUnsaid: boolean): Account => {
-  // A website sign-in kept beside a session that works says nothing against the account's state.
-  const { kept_sign_in: _kept, sign_in_url: _address, ...kept } = account;
+  // A website sign-in kept beside a session that works says nothing against the account's state. What
+  // a worker asked for ahead stands for an hour and says for whom it is.
+  const {
+    inputs_ahead: _ahead,
+    kept_sign_in: _kept,
+    sign_in_url: _address,
+    ...kept
+  } = account;
   if (
     !isUnsaid &&
     account.signing_in === undefined &&

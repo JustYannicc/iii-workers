@@ -446,6 +446,28 @@ test("an account that waits for the person's Allow comes back with its name and 
   });
 });
 
+test("what a worker asked for ahead, and for whom, is not kept for the next visit", () => {
+  const ahead = {
+    for: { id: "1002", name: "Bo Lee (bo@example.com)" },
+    input: "music:next-password",
+    until: "2026-12-26T14:40:00.000Z",
+  };
+  const kept = forNextVisit({
+    accounts: [
+      { ...account("music", "songs"), inputs_ahead: [ahead] },
+      {
+        ...account("music", "tunes"),
+        inputs_ahead: [{ ...ahead, given: true }],
+        removing: true,
+      },
+    ],
+    clients: [],
+    services: [service("music", "Music", "sign_in")],
+  });
+  assert.doesNotMatch(JSON.stringify(kept), /Bo Lee|1002|inputs_ahead|14:40/u);
+  assert.equal(kept.accounts.length, 2);
+});
+
 test("an Allow that could not be checked is not taken from the last visit", () => {
   const kept = forNextVisit({
     accounts: [account("music", "songs"), account("music", "tunes")],
