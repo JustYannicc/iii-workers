@@ -50,5 +50,5 @@ jobs:
             echo "It passed, so the step proves nothing"; exit 1
           fi
           grep -vE ' INFO | ERROR .*opentelemetry' "$RUNNER_TEMP/broken.log" | tail -30
-          # For the right reason: what the merges answered, not a stack that didn't start.
-          grep -q "probe output" "$RUNNER_TEMP/broken.log"
+          # For the right reason: the fourth merge brought more than its one message.
+          grep -q "expected 1 at /3/messages, got" "$RUNNER_TEMP/broken.log"
