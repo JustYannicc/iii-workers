@@ -24,10 +24,83 @@ export const whole = (words: string) =>
 export const wholeList = (words: readonly string[]) =>
   words.map(whole).join(", ");
 
-/** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
-export const quoted = (words: string, most: number) => {
+/** What ends a link in a text, and what ends any other address too. */
+const AFTER_A_LINK = /[\s"<>]/u;
+const AFTER_A_WORD = /[\s"'<>()[\]|,;]/u;
+const IN_A_SCHEME = /[\w+.-]/u;
+const SCHEME_END = "://";
+/** A link up to its path: the start of its host can read as another one. */
+const TO_THE_PATH = /^[^/]*:\/\/[^\s/?#]*[/?#]/u;
+/** The dots that part a host, and the last part of one: `example`, not the 5 of `3.5`. */
+const LIKE_A_HOST =
+  /[^.\u3002\uFF0E\uFF61][.\u3002\uFF0E\uFF61][\p{L}\p{N}-]*\p{L}[\p{L}\p{N}-]*$/u;
+/** How far behind a cut a word is read: a host is no longer. */
+const READ_ON = 300;
+
+/** Where a link starts in `word`; undefined where there is none. Read once, however long the word is. */
+const linkIn = (word: string) => {
+  const end = word.indexOf(SCHEME_END);
+  let from = end;
+  while (from > 0 && IN_A_SCHEME.test(word[from - 1] ?? "")) {
+    from -= 1;
+  }
+  return end === -1 || from === end ? undefined : from;
+};
+
+/** The word of `words` around `at`, between two of `ends`, and where it starts. */
+const wordAround = (words: string, at: number, ends: RegExp) => {
+  let from = at;
+  while (from > 0 && !ends.test(words[from - 1] ?? "")) {
+    from -= 1;
+  }
+  let to = at;
+  while (
+    to < Math.min(words.length, at + READ_ON) &&
+    !ends.test(words[to] ?? "")
+  ) {
+    to += 1;
+  }
+  return { from, word: words.slice(from, to) };
+};
+
+/**
+ * How much of `words` stands before a cut at `at` that falls inside no address: before a link or a
+ * mail address, whose start can read as another one, or before a host. Where nothing stood before a
+ * link it is cut behind its host. A name that only may be a host (`report.final.pdf`) is cut as any
+ * other word where it stands first: without it nobody could tell what is meant.
+ */
+const beforeAnAddress = (words: string, at: number, isName: boolean) => {
+  const { from, word } = wordAround(words, at, AFTER_A_LINK);
+  const link = linkIn(word);
+  if (link !== undefined && at > from + link) {
+    const start = from + link;
+    const [host = ""] = TO_THE_PATH.exec(word.slice(link)) ?? [];
+    const isAlone = words.slice(0, start).trim() === "";
+    return isAlone && host !== "" && at >= start + host.length
+      ? start + host.length
+      : start;
+  }
+  const plain = wordAround(words, at, AFTER_A_WORD);
+  const [upToPath = ""] = /^[^/?#]*/u.exec(plain.word) ?? [];
+  const isInside = plain.from < at;
+  if (isInside && plain.word.includes("@")) {
+    return plain.from;
+  }
+  return isInside &&
+    !(isName && plain.from === 0) &&
+    at - plain.from <= upToPath.length &&
+    LIKE_A_HOST.test(upToPath.replace(/[.:!?]+$/u, ""))
+    ? plain.from
+    : at;
+};
+
+/**
+ * The start of a text that takes more than `most` characters as shown, cut between characters and
+ * never inside an address; undefined for one that has room whole.
+ */
+const startOf = (words: string, most: number, isName: boolean) => {
   if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
+    return;
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
@@ -37,7 +110,28 @@ export const quoted = (words: string, most: number) => {
     }
     start += segment;
   }
-  return whole(`${start}…`);
+  const at = beforeAnAddress(words, start.length, isName);
+  // What leads up to the address, such as a bracket, says nothing without it.
+  return at === start.length
+    ? start
+    : words.slice(0, at).replace(/[\s([{|]+$/u, "");
+};
+
+/** The start of a name in quotes, at most `most` characters as shown, never cut inside an address. */
+export const quoted = (words: string, most: number) => {
+  const start = startOf(words, most, true);
+  return whole(start === undefined ? words : `${start}…`);
+};
+
+/** How many links stand in a part of a text nobody is shown. */
+const linksIn = (rest: string) => {
+  const links = rest
+    .split(/[\s"<>]+/u)
+    .filter((word) => linkIn(word) !== undefined).length;
+  if (links === 0) {
+    return "";
+  }
+  return links === 1 ? ", a link follows" : `, ${links} links follow`;
 };
 
 /** How much of a long id tells two things of one name apart. */
@@ -48,12 +142,15 @@ const NUMBER = /^\d+$/u;
 export const shownId = (id: string) =>
   id.length <= END || NUMBER.test(id) ? id : `…${id.slice(-END)}`;
 
-/** A long text, cut where it can be seen, with how long it is; a short one whole. */
+/**
+ * A long text, cut where it can be seen, with how long it is and whether links follow; a short one
+ * whole.
+ */
 export const cut = (words: string, most: number) => {
-  const shown = quoted(words, most);
-  return shown === whole(words)
-    ? shown
-    : `${shown} (${words.length} characters)`;
+  const start = startOf(words, most, false);
+  return start === undefined
+    ? whole(words)
+    : `${whole(`${start}…`)} (${words.length} characters${linksIn(words.slice(start.length))})`;
 };
 
 /** What a call changes, only what was given: `name to "Home", due "2027-01-05"`. */
