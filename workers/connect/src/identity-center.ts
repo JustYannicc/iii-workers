@@ -65,9 +65,11 @@ const readRefusal = reading(
     // The exception's name: a limit and a timeout are said here alone, with a 400 and a 408.
     __type: Schema.optionalKey(Schema.String),
     error: Schema.optionalKey(Schema.String),
-    error_description: Schema.optionalKey(Schema.String),
-    message: Schema.optionalKey(Schema.String),
   })
+);
+/** A refusal over the organization's own encryption key, such as `KMS_DisabledException`. */
+const readKeyFault = reading(
+  Schema.Struct({ reason: Schema.TemplateLiteral(["KMS_", Schema.String]) })
 );
 const readRole = reading(
   Schema.Struct({
@@ -181,13 +183,24 @@ const nameIn = (text: string): string | undefined => {
   return refusal?.error ?? refusal?.__type;
 };
 
+/**
+ * The error AWS's refusal of a renewal names, none where it gives a KMS reason: that is about the
+ * organization's own encryption key, which can be put right, and not about the session.
+ * https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/service/ssooidc/types#InvalidRequestExceptionReason
+ */
+const nameOfRenewal = (text: string): string | undefined =>
+  Option.isSome(readKeyFault(text)) ? undefined : nameIn(text);
+
+const codeNamed = (name: string | undefined) =>
+  codeOf(name === undefined ? undefined : errorName(name));
+
 /** What AWS's refusal says, by its code alone: its description and message are AWS's words. */
 const refusalOf = (text: string) => {
-  const name = nameIn(text);
-  const code = codeOf(name === undefined ? undefined : errorName(name));
+  const code = codeNamed(nameIn(text));
   return { code, reason: codeSaid(code) };
 };
 
+const BAD_REQUEST = 400;
 const SERVER_ERROR = 500;
 const TOO_MANY = 429;
 
@@ -357,13 +370,21 @@ export const identityCenterLayer = (
             }
           );
           if (status !== 200) {
-            const { code, reason } = refusalOf(text);
+            const error = nameOfRenewal(text);
+            const code = codeNamed(error);
+            const judged = judgeRenewal({ error, limited, status });
+            // AWS has been seen to answer so for a session that was over, and connect's request is
+            // whole: https://github.com/aws/credential-daemon/issues/36
+            const isOver =
+              judged === "refused" &&
+              status === BAD_REQUEST &&
+              code === "invalid_request";
             return yield* renewalRefused(
-              judgeRenewal({ error: nameIn(text), limited, status }),
+              isOver ? "ended" : judged,
               code,
               say("identity-center.answered", {
                 answer: statusSaid(status),
-                reason,
+                reason: codeSaid(code),
               })
             );
           }
