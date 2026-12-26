@@ -92,6 +92,18 @@ export {
   pipelineFinished,
 } from "./contracts/events.ts";
 export {
+  type Allowed,
+  type BranchRule,
+  changeRule,
+  describeChangeRule,
+  describeProtectBranch,
+  describeUnprotectBranch,
+  type OwnRule,
+  protectBranch,
+  unprotectBranch,
+  viewRules,
+} from "./contracts/branch-rules.ts";
+export {
   createBranch,
   createBranchAny,
   createUpload,

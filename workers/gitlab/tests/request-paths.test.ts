@@ -48,6 +48,7 @@ import {
   viewPipeline,
   viewRelease,
   viewRepo,
+  viewRules,
 } from "../src/contracts.ts";
 import {
   gitlab,
@@ -97,6 +98,16 @@ const cases: readonly (readonly [
             namespace: { id: 3, kind: "group" },
           })
         : empty,
+  ],
+  [
+    "reading what protects a branch",
+    call(viewRules, { name: "main", project: PROJECT }),
+    [
+      `GET ${P}`,
+      `GET ${P}/protected_branches?per_page=100`,
+      `GET ${P}/repository/branches?page=1&per_page=100&search=main`,
+    ],
+    (sent: Sent) => (sent.path === P ? ok(project) : empty),
   ],
   // Repositories.
   ["viewing a project", call(viewRepo, { project: PROJECT }), [`GET ${P}`]],

@@ -104,7 +104,7 @@ export const read = (
  */
 export const change = (
   asked: Pick<ServiceCall, "account" | "body" | "bytes" | "query"> &
-    At & { readonly method: "DELETE" | "POST" | "PUT" }
+    At & { readonly method: "DELETE" | "PATCH" | "POST" | "PUT" }
 ) => service.send({ ...asked, redirects: "none" });
 
 /** One GET as the account, decoded with the schema. */

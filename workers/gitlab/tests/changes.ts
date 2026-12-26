@@ -3,6 +3,7 @@
 import type { Answer, Sent } from "connect/testing";
 
 import * as contracts from "../src/contracts.ts";
+import { ruleOf, withRules } from "./branch-rules-world.ts";
 import { change } from "./change.ts";
 import type { Change } from "./change.ts";
 import {
@@ -94,6 +95,17 @@ const noInvitation = ({ path }: Sent) =>
 /** She asked to get into the project. */
 const asked = (sent: Sent): Answer =>
   sent.path.endsWith("/access_requests") ? ok([grace]) : members()(sent);
+/** What reading the rules asks. */
+const READS_RULES = [`GET ${P}`, `GET ${P}/protected_branches?per_page=100`];
+const onMain = {
+  ...at,
+  allow_force_push_now: false,
+  covers_default: true,
+  merge_now: "maintainers",
+  name: "main",
+  other_rules: [],
+  push_now: "nobody",
+} as const;
 const missing = (sent: Sent): Answer =>
   sent.path.includes("/variables/")
     ? { body: { message: "404 Variable Not Found" }, status: 404 }
@@ -817,6 +829,73 @@ export const changes: readonly Change[] = [
     has: asked,
     input: onMember,
     other: () => ok([]),
+  }),
+  change({
+    answers: ruleOf("release/*", 0, 30),
+    contract: contracts.protectBranch,
+    describe: contracts.describeProtectBranch,
+    expected: {
+      bodies: [
+        {
+          allow_force_push: false,
+          merge_access_level: 30,
+          name: "release/*",
+          push_access_level: 0,
+        },
+      ],
+      line: 'Protect "release/*" of GitLab team/engine (new branches too). Push: nobody. Merge: Developers and up. No force push. Its pipelines get the protected CI/CD variables. As account "work"',
+      paths: [...READS_RULES, `POST ${P}/protected_branches`],
+    },
+    has: withRules(ruleOf("main", 0, 40)),
+    input: {
+      ...at,
+      allow_force_push: false,
+      covers_default: false,
+      merge: "developers",
+      name: "release/*",
+      other_rules: [],
+      push: "nobody",
+    },
+    other: withRules(ruleOf("*", 40, 40)),
+    keepsName: true,
+  }),
+  change({
+    answers: ruleOf("main", 30, 40),
+    contract: contracts.changeRule,
+    describe: contracts.describeChangeRule,
+    expected: {
+      bodies: [
+        {
+          allow_force_push: false,
+          allowed_to_push: [{ access_level: 30, id: 1 }],
+        },
+      ],
+      line: 'Change the protection of "main" of GitLab team/engine, its default branch. Push: Developers and up instead of nobody. Merge: Maintainers and up (and who may push) instead of Maintainers and up. Force push: no, as before. As account "work"',
+      paths: [...READS_RULES, `PATCH ${P}/protected_branches/main`],
+    },
+    has: withRules(ruleOf("main", 0, 40)),
+    input: {
+      ...onMain,
+      allow_force_push: false,
+      merge: "maintainers",
+      push: "developers",
+    },
+    other: withRules(ruleOf("main", 40, 40)),
+    keepsName: true,
+  }),
+  change({
+    answers: null,
+    contract: contracts.unprotectBranch,
+    describe: contracts.describeUnprotectBranch,
+    expected: {
+      bodies: [undefined],
+      line: 'Unprotect "main" of team/engine, its default branch. Until now: push nobody, merge Maintainers and up. Every Developer and up can then push and force push. Its CI loses the protected variables. Any approval rules end, or spread to every branch. As "work"',
+      paths: [...READS_RULES, `DELETE ${P}/protected_branches/main`],
+    },
+    has: withRules(ruleOf("main", 0, 40)),
+    input: onMain,
+    other: withRules(ruleOf("main", 0, 40, { allow_force_push: true })),
+    keepsName: true,
   }),
   change({
     answers: { slug: "home" },
