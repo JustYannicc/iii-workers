@@ -383,10 +383,26 @@ test.each([
     "connected",
   ],
   [
-    { code: "invalid_request", status: 400, type: "InvalidRequestException" },
+    { code: "invalid_request", reason: null, status: 400 },
+    "SignInRequired",
+    "needs_sign_in",
+  ],
+  // The organization's own encryption key is off: the session may be fine once it is on again.
+  [
+    { code: "invalid_request", reason: "KMS_DisabledException", status: 400 },
     "ServiceUnavailable",
     "connected",
   ],
+  [
+    { code: "access_denied", reason: "KMS_AccessDeniedException", status: 400 },
+    "ServiceUnavailable",
+    "connected",
+  ],
+  [{ code: "invalid_request", status: 403 }, "ServiceUnavailable", "connected"],
+  [{ code: "invalid_request", status: 404 }, "ServiceUnavailable", "connected"],
+  [{ code: "invalid_request", status: 408 }, "ServiceUnavailable", "connected"],
+  [{ code: "invalid_request", status: 429 }, "ServiceUnavailable", "connected"],
+  [{ code: "invalid_request", status: 500 }, "ServiceUnavailable", "connected"],
   [{ status: 401 }, "SignInRequired", "needs_sign_in"],
   [
     { code: "invalid_grant", status: 400, type: "InvalidGrantException" },
@@ -404,7 +420,7 @@ test.each([
     "needs_sign_in",
   ],
 ] as const)(
-  "AWS refusing a renewal with %j ends in %s: only one that names its error ends the sign-in",
+  "AWS refusing a renewal with %j ends in %s: only one that says the session is over ends the sign-in",
   async (refusal, tag, status) => {
     const { aws, run, stand } = await setUp();
     const exit = await run(

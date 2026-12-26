@@ -1,7 +1,8 @@
 // What a token endpoint's refusal of a renewal says, the same for an OAuth server, AWS Identity
 // Center and Amazon. Only one that names an error that ends a sign-in, or a 401, ends it. A 403 that
 // names none may be a firewall's, any other refusal may be a mistake that passes, and a limit or an
-// outage says nothing at all: credentials.ts says what each of them counts for.
+// outage says nothing at all: credentials.ts says what each of them counts for. AWS and Amazon each say
+// it in one more way, which identity-center.ts and amazon.ts read.
 
 /** The errors after which asking again cannot help: the grant, the client or the consent is gone. */
 export const FINAL = new Set([

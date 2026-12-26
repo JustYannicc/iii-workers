@@ -12,7 +12,8 @@
 //   whatever the status: access_denied, expired_token, invalid_client, invalid_grant,
 //   unauthorized_client, bad_refresh_token, bad_verification_code, invalid_code or
 //   invalid_refresh_token (renewal-answer.ts's FINAL), or what a description says means the same
-//   (auth.renewal_refused, as Twitch's message).
+//   (auth.renewal_refused, as Twitch's message). AWS's invalid_request with a 400 ends one too, and
+//   nothing AWS gives a KMS reason for does (identity-center.ts).
 // A key whose service means it by another status (a feed's 404) ends at the second. So does one that
 // worked and whose service has no check of its own to ask about a request's 401 (UNCHECKED).
 // A 402 makes an account red at once: a service that says "pay" means it.
