@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: a9d767d4e44f626c01a6cd8a3f2d6356e0115577 # the full hash, pushed to the fork
+  COMMIT: e233c049c42d14c22a0ca4e088a9624818f4c044 # the full hash, pushed to the fork
   III_TELEMETRY_ENABLED: "false"
 jobs:
   suite:
