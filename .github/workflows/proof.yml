@@ -12,17 +12,17 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: "a new chat asks, console: types, lint, format", run: "checks" }
-          - { name: "a new chat asks, console: tests 1 of 2", run: "pnpm test --shard=1/2" }
-          - { name: "a new chat asks, console: tests 2 of 2", run: "pnpm test --shard=2/2" }
+          - { name: "the Add project screen, console: types, lint, format", run: "checks" }
+          - { name: "the Add project screen, console: tests 1 of 2", run: "pnpm test --shard=1/2" }
+          - { name: "the Add project screen, console: tests 2 of 2", run: "pnpm test --shard=2/2" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      COMMIT: 883a0837cfabc523e9ecb371e9cc8ca27cd07814
+      COMMIT: 59184cc00a7a438cfc9aab3da77e06ffef095940
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 60 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Get ready
         working-directory: ade/web
@@ -32,7 +32,7 @@ jobs:
         run: |
           checks() {
             red=0; pnpm typecheck || red=1; pnpm lint:design || red=1
-            pnpm exec biome check $(git diff --relative --name-only --diff-filter=d HEAD~1 HEAD) || red=1
+            pnpm exec biome check $(git diff --relative --name-only --diff-filter=d b5bf384060383e25b378bbab0f1f216244c845c5 HEAD) || red=1
             return $red
           }
           ${{ matrix.run }}
