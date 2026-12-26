@@ -23,6 +23,12 @@
 //                              lint-since.ts says what passes
 //   pnpm lint:counts --since <ref> --by-hand
 //                              report only lint configuration changes that need an independent read
+//   pnpm lint:counts --since <ref> [--by-hand] --checkout <folder>
+//                              the same for the commit checked out in <folder>, judged by this
+//                              checkout's scripts and dependencies (CI's by-hand job). <folder> is
+//                              only read: its oxlint.config.ts is loaded only when its text is the
+//                              merge base's but for lowered landmines allow counts, and reported
+//                              by --by-hand otherwise
 // oxlint runs with OXLINT_FLAGS (nested configs and .eslintignore off), and every mode fails on a tracked file a
 // .gitignore hides, since oxlint never lints one.
 //   pnpm lint:counts --in <path>…   check the files under these paths only, for a lint of them
@@ -33,6 +39,7 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
+import { git } from "./git-objects.ts";
 import {
   adopt,
   compare,
@@ -149,20 +156,40 @@ const fail = (lines: readonly string[], last: string): never => {
 
 const args = process.argv.slice(2);
 const byHand = args.includes("--by-hand");
+const checkoutAt = args.indexOf("--checkout");
+const SINCE_USAGE =
+  "Usage: pnpm lint:counts --since <ref> [--by-hand] [--checkout <folder>]";
+
+/** The root of the checkout `folder` is in, reached from it, so its name is never re-encoded. */
+const rootOf = (folder: string): string =>
+  path.resolve(
+    folder,
+    git(folder, ["rev-parse", "--show-cdup"]).toString("utf-8").trim()
+  );
 
 if (args[0] === "--since") {
-  const parameters = args.slice(1).filter((arg) => arg !== "--by-hand");
+  const folder = checkoutAt === -1 ? undefined : args[checkoutAt + 1];
+  const parameters = (checkoutAt === -1 ? args : args.toSpliced(checkoutAt, 2))
+    .slice(1)
+    .filter((arg) => arg !== "--by-hand");
   const [ref] = parameters;
   if (
     ref === undefined ||
     parameters.length !== 1 ||
+    (checkoutAt !== -1 && folder === undefined) ||
     args.filter((arg) => arg === "--by-hand").length > 1
   ) {
-    fail([], "Usage: pnpm lint:counts --since <ref> [--by-hand]");
+    fail([], SINCE_USAGE);
   } else {
-    // The rules of the merge base's config as well as the head's, so a change that drops a plugin
-    // from the config cannot bless its rules.
-    const baseConfig = atCommit(root, mergeBase(root, ref), "oxlint.config.ts");
+    // The checkout whose commit is judged; `root` is where the judging code is from.
+    const judged = folder === undefined ? root : rootOf(folder);
+    // The rules of the merge base's config as well as this checkout's, so a change that drops a
+    // plugin from the config cannot bless its rules.
+    const baseConfig = atCommit(
+      judged,
+      mergeBase(judged, ref),
+      "oxlint.config.ts"
+    );
     const names = await blessableRuleNames(
       root,
       baseConfig === "" ? undefined : baseConfig
@@ -170,10 +197,17 @@ if (args[0] === "--since") {
     const {
       adopting,
       base,
+      configUnread,
       problems: allProblems,
-    } = blessingsSince(root, ref, {
+    } = blessingsSince(judged, ref, {
       blessable: (rule) => names.has(rule),
+      resolveIn: folder === undefined ? undefined : root,
     });
+    if (configUnread && !byHand) {
+      console.log(
+        "oxlint.config.ts changed, so it was not loaded and what it turns off is not listed here: --by-hand reports the change."
+      );
+    }
     const problems = lintSinceFindings(
       allProblems,
       byHand ? "by-hand" : "static"
@@ -196,8 +230,8 @@ if (args[0] === "--since") {
     process.exit(0);
   }
 }
-if (byHand) {
-  fail([], "Usage: pnpm lint:counts --since <ref> [--by-hand]");
+if (byHand || checkoutAt !== -1) {
+  fail([], SINCE_USAGE);
 }
 
 // `--in` checks the files under its paths only; the other modes read the whole repository.

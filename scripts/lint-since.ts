@@ -559,21 +559,25 @@ interface Texts {
   readonly config: string;
 }
 
+/** Both commits' configs as oxlint resolves them; no head when it was only read (`resolveIn`). */
+interface Loaded {
+  readonly base: ReturnType<typeof resolveConfig>;
+  readonly head: ReturnType<typeof resolveConfig> | undefined;
+}
+
 /**
  * `blessings` with each commit's oxlint.config.ts resolved by oxlint. A config oxlint cannot
- * resolve is a finding: the counts are still compared, and the config is not guessed at.
+ * resolve is a finding: the counts are still compared, and the config is not guessed at. Nor is one
+ * that was not loaded, whose changed text is the finding.
  */
 const configBlessings = (
   { base, head }: { readonly base: Texts; readonly head: Texts },
-  loaded: {
-    readonly base: ReturnType<typeof resolveConfig>;
-    readonly head: ReturnType<typeof resolveConfig>;
-  }
+  textProblems: readonly string[],
+  loaded: Loaded
 ): string[] => {
   const before = loaded.base;
   const after = loaded.head;
-  const textProblems = configTextProblems(base.config, head.config);
-  if ("config" in before && "config" in after) {
+  if ("config" in before && after !== undefined && "config" in after) {
     return [
       ...textProblems,
       ...blessings(
@@ -593,7 +597,7 @@ const configBlessings = (
       ["the merge base", before] as const,
       ["the head", after] as const,
     ].flatMap(([where, resolved]) =>
-      "unreadable" in resolved
+      resolved !== undefined && "unreadable" in resolved
         ? [
             `${CONFIG}: oxlint could not resolve it at ${where}, so this check cannot tell what it turns off (${resolved.unreadable}). Fix: make \`oxlint --print-config\` read it.`,
           ]
@@ -632,6 +636,11 @@ const textAt = (
  * head tree. Pin changes themselves are checked by check:public. A link to code is a finding of its
  * own, since oxlint may read through it and this does not; so are a nested oxlint config and a
  * tracked file a .gitignore hides.
+ *
+ * `resolveIn` is another checkout, whose dependencies resolve the configs; everything of `root` is
+ * then only read. Its config is code, so it is loaded there only while its text is the merge base's
+ * but for lowered landmines allow counts. Any other text is reported, for an independent read, and
+ * not loaded (`configUnread`).
  */
 export const blessingsSince = (
   root: string,
@@ -639,7 +648,12 @@ export const blessingsSince = (
   {
     blessable,
     head = "HEAD",
-  }: { readonly blessable: (rule: string) => boolean; readonly head?: string }
+    resolveIn,
+  }: {
+    readonly blessable: (rule: string) => boolean;
+    readonly head?: string;
+    readonly resolveIn?: string | undefined;
+  }
 ) => {
   const tip = commitOf(root, head);
   const base = mergeBase(root, ref, tip);
@@ -684,13 +698,17 @@ export const blessingsSince = (
   }
   const baseConfigText = textAt(before, blobs, CONFIG);
   const headConfigText = textAt(after, blobs, CONFIG);
-  const loaded = {
-    base: resolveConfig(root, baseConfigText),
-    head: resolveConfig(root, headConfigText),
+  const textProblems = configTextProblems(baseConfigText, headConfigText);
+  const configUnread = resolveIn !== undefined && textProblems.length > 0;
+  const loaded: Loaded = {
+    base: resolveConfig(resolveIn ?? root, baseConfigText),
+    head: configUnread
+      ? undefined
+      : resolveConfig(resolveIn ?? root, headConfigText),
   };
   const blessableForFile = (rule: string, file: string): boolean => {
     const configs = [loaded.base, loaded.head].flatMap((item) =>
-      "config" in item ? [item.config] : []
+      item !== undefined && "config" in item ? [item.config] : []
     );
     if (configs.length === 0) {
       return blessable(rule);
@@ -732,6 +750,7 @@ export const blessingsSince = (
   return {
     adopting,
     base,
+    configUnread,
     problems: [
       ...lintDependencyProblems(
         textAt(before, blobs, LOCKFILE),
@@ -749,6 +768,7 @@ export const blessingsSince = (
             counts: textAt(after, blobs, COUNTS),
           },
         },
+        textProblems,
         loaded
       ),
       ...nestedConfigs(before, after),
