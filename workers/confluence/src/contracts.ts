@@ -63,6 +63,13 @@ export {
   watchSpace,
 } from "./contracts/own.ts";
 export {
+  BlogPostChanged,
+  blogPostChanged,
+  onAccountRemoved,
+  PageChanged,
+  pageChanged,
+} from "./event-contracts.ts";
+export {
   editWhiteboard,
   exportPage,
   exportSpace,
