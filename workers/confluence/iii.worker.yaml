@@ -15,3 +15,5 @@ tags:
 scripts:
   start: node dist/index.js
 iii_engine_version: ">=0.27.0 <0.29.0"
+dependencies:
+  state: "latest"

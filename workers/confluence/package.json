@@ -22,10 +22,13 @@
     "effect": "4.2.1",
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
-    "person-approval": "workspace:*"
+    "iii-effect-adapters": "workspace:*",
+    "person-approval": "workspace:*",
+    "removed-accounts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",
+    "iii-sdk": "0.28.0",
     "oxfmt": "^0.80.0",
     "typescript": "7.0.2"
   },
