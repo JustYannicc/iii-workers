@@ -3,7 +3,8 @@ import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 
 import { CopyFailed } from "./copy-errors.ts";
-import { FeedRefused, NoSuchEpisode, StoreUnavailable } from "./errors.ts";
+import { NoSuchEpisode } from "./episode-errors.ts";
+import { FeedRefused, StoreUnavailable } from "./errors.ts";
 import { EpisodeId, optional, Time } from "./shapes.ts";
 
 export { CopyFailed } from "./copy-errors.ts";

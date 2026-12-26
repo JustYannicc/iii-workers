@@ -64,12 +64,19 @@ export class FeedRefused extends Schema.TaggedError<FeedRefused>()(
   }
 }
 
-/** The address looks like one a person was given for themselves; an agent does not pass it on. */
+/** The address is, or may be, one a person was given for themselves; an agent does not pass it on. */
 export class PrivateAddress extends Schema.TaggedError<PrivateAddress>()(
   "PrivateAddress",
-  { host: Schema.String }
+  {
+    host: Schema.String,
+    /** Given when the address holds no key anybody can see, and nobody said it is public. */
+    reason: Schema.optionalKey(Schema.Literal("not_said_public")),
+  }
 ) {
   override get message() {
+    if (this.reason === "not_said_public") {
+      return `Nobody said that the address on ${this.host} is public, so it was not followed. If anybody can have it, as one podcasts::search found, repeat with public: true. If not, the person adds it on the Podcasts page of iii's console.`;
+    }
     return `This address on ${this.host} looks private: it carries a key. The person adds it on the Podcasts page of iii's console, or keeps it in iii's secrets for the podcasts worker and it is followed by that name (secret).`;
   }
 }
@@ -94,10 +101,10 @@ export class AlreadyFollowed extends Schema.TaggedError<AlreadyFollowed>()(
 /** The id and the title given are not of one feed, so what a person approved is not what would go. */
 export class NotThatFeed extends Schema.TaggedError<NotThatFeed>()(
   "NotThatFeed",
-  { id: Schema.String, title: Schema.String }
+  { id: Schema.String, private: Schema.Boolean, title: Schema.String }
 ) {
   override get message() {
-    return `The feed ${this.id} is called ${JSON.stringify(this.title)}, not what was given, so nothing was deleted. Ask the person about that one.`;
+    return `The feed ${this.id} is ${this.private ? "a private" : "a public"} one called ${JSON.stringify(this.title)}, not what was given, so nothing was deleted. Ask the person about that one.`;
   }
 }
 
@@ -106,15 +113,6 @@ export class NoSuchFeed extends Schema.TaggedError<NoSuchFeed>()("NoSuchFeed", {
 }) {
   override get message() {
     return `No feed is kept under ${this.id}; podcasts::feeds::list has those there are.`;
-  }
-}
-
-export class NoSuchEpisode extends Schema.TaggedError<NoSuchEpisode>()(
-  "NoSuchEpisode",
-  { id: Schema.String }
-) {
-  override get message() {
-    return `No episode is kept under ${this.id}.`;
   }
 }
 

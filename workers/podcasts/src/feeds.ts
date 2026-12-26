@@ -1,9 +1,9 @@
 // The functions that manage the followed feeds, and the job that reads those whose turn it is.
 import { Clock, Effect, Option, Redacted, Result } from "effect";
-import { implement, raise } from "iii-effect";
+import { implement } from "iii-effect";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
-import { dropAddress, keptAddress, ownName, siteOf } from "./addresses.ts";
+import { keptAddress, siteOf } from "./addresses.ts";
 import { feedOf } from "./answers.ts";
 import { addressOf, askFirst } from "./ask-host.ts";
 import {
@@ -12,21 +12,22 @@ import {
   getFeed,
   listFeeds,
   move,
-  onFeedsChange,
   openFeed,
   refresh,
-  remove,
   resume,
   unfollow,
 } from "./contracts.ts";
-import { dropCopiesOf } from "./copy-store.ts";
-import { NotThatFeed, PrivateAddress } from "./errors.ts";
+import {
+  deleteFeedLive,
+  describeDeleteFeedLive,
+  removeLive,
+} from "./delete-feed.ts";
+import { PrivateAddress } from "./errors.ts";
 import * as store from "./feed-store.ts";
+import { onFeedsChangeLive, said } from "./feeds-change.ts";
 import { alikesOf, knownMarks } from "./marks.ts";
 import { openUp, readFrom } from "./move.ts";
-import type { FeedsChange } from "./own.contracts.ts";
 import { refreshed, refreshedOnce } from "./read.ts";
-import { together } from "./tables.ts";
 import {
   alreadyFollowed,
   answered,
@@ -40,19 +41,6 @@ import {
 /** Feeds read at one tick, a minute apart; the rest have their turn at the next. */
 const PER_TICK = 20;
 const AT_ONCE = 4;
-
-export const onFeedsChangeLive = implement(onFeedsChange, (change) =>
-  Effect.as(note(change), change)
-);
-
-/** Tells the page to read again. One that hears nothing shows the change when it is opened next. */
-export const said = (change: FeedsChange["change"]) =>
-  raise(onFeedsChange, { change }).pipe(
-    Effect.asVoid,
-    Effect.catchTag("CallFailed", ({ code }) =>
-      Effect.logWarning(`${onFeedsChange.id} was not raised (${code})`)
-    )
-  );
 
 export const followLive = implement(
   follow,
@@ -72,8 +60,19 @@ export const followLive = implement(
       if (isPrivateFeed(address, true)) {
         return yield* new PrivateAddress({ host: siteOf(address.url) });
       }
-      const isPrivate = isPrivateFeed(address, open);
-      return yield* takeUp(Redacted.make(address), { anyway, isPrivate, once });
+      // A private one would be kept as a secret, and an agent that forgets to say so, or repeats
+      // itself, would fill the person's vault.
+      if (open !== true) {
+        return yield* new PrivateAddress({
+          host: siteOf(address.url),
+          reason: "not_said_public",
+        });
+      }
+      return yield* takeUp(Redacted.make(address), {
+        anyway,
+        isPrivate: false,
+        once,
+      });
     })
 );
 
@@ -182,30 +181,6 @@ export const resumeLive = implement(resume, ({ id }) =>
   })
 );
 
-export const removeLive = implement(remove, ({ id, title }) =>
-  Effect.gen(function* removeHandler() {
-    yield* note({ feed: id });
-    const { secret, title: called } = yield* store.feedById(id);
-    if (called !== title) {
-      return yield* new NotThatFeed({ id, title: called });
-    }
-    // The address first: a feed left without one says so, a secret left without a feed says nothing.
-    yield* secret === null ? Effect.void : dropAddress(secret);
-    yield* together(Effect.andThen(dropCopiesOf(id), store.deleteFeed(id)));
-    // Once more: a read or a move under way may have kept one before the feed was gone. Later ones
-    // look for the feed themselves.
-    yield* dropAddress(ownName(id)).pipe(
-      Effect.tapError(() =>
-        secret === null
-          ? Effect.void
-          : Effect.logWarning(`the address of ${id} was not looked for again`)
-      ),
-      Effect.ignore
-    );
-    return { id };
-  })
-);
-
 /** Reads the feeds whose turn it is, some at once; one that fails holds no other back. */
 export const readDue = schedule(
   {
@@ -253,5 +228,7 @@ export const feedsLive = [
   unfollowLive,
   resumeLive,
   removeLive,
+  deleteFeedLive,
+  describeDeleteFeedLive,
   onFeedsChangeLive,
 ] as const;

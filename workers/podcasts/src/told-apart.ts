@@ -1,0 +1,41 @@
+// Whether a person who approves a deletion could tell the feed from another one, by the line they read.
+import { deletion } from "./delete.contracts.ts";
+
+/** The show's name in that line: whole, or its start where it was cut. */
+const NAME =
+  /podcast "(?<name>.*)(?:(?<cut>…" \([\d,]+ characters\))|") for good/su;
+
+/** Words as a person tells them from others: by neither case nor spacing, nor how a quote or a dash is drawn. */
+const asSeen = (words: string) =>
+  words
+    // As the line writes a quote and a line break inside a name.
+    .replaceAll(String.raw`\"`, '"')
+    .replaceAll(String.raw`\n`, " ")
+    .replaceAll(/[‘’‛`´]/gu, "'")
+    .replaceAll(/[“”„‟]/gu, '"')
+    .replaceAll(/\p{Pd}/gu, "-")
+    // After the quotes: it takes an acute accent that stands alone apart.
+    .normalize("NFKC")
+    .toLowerCase()
+    .replaceAll(/[\s\u2800]+/gu, " ")
+    .trim();
+
+const nameRead = (title: string) => {
+  const line = deletion.line({ id: "", private_now: true, title_now: title });
+  const { cut, name } = NAME.exec(line)?.groups ?? {};
+  // A line without the name shows nothing to tell it by.
+  return {
+    isCut: name === undefined || cut !== undefined,
+    seen: asSeen(name ?? ""),
+  };
+};
+
+/** Whether two titles read the same there; of two that were cut, only the starts were read. */
+export const readAlike = (one: string, other: string) => {
+  const a = nameRead(one);
+  const b = nameRead(other);
+  // Of a name that starts with a long address nothing is read, which is the start of no other.
+  return a.isCut && b.isCut && a.seen !== "" && b.seen !== ""
+    ? a.seen.startsWith(b.seen) || b.seen.startsWith(a.seen)
+    : a.isCut === b.isCut && a.seen === b.seen;
+};

@@ -1,9 +1,10 @@
 # Agent permissions for the podcasts worker. First match wins.
 #
 # Agents find, follow, read and unfollow shows as the person can: none of it costs anything or
-# reaches anybody. Deleting a feed is for good, so only the person does it, on the console page. The
-# functions that take a typed address are that page's alone too: a private feed's address is the
-# person's key.
+# reaches anybody. podcasts::feeds::delete is left out on purpose: it deletes for good, so it belongs
+# in the gate's always_ask, and the worker refuses it without the person's approval of exactly that
+# call. podcasts::feeds::remove is the console page's button for the same. The functions that take a
+# typed address are that page's alone too: a private feed's address is the person's key.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -24,6 +25,8 @@ rules:
   - podcasts::feeds::list
   - podcasts::feeds::get
   - podcasts::feeds::follow
+  # What the person reads before they approve a deletion; it changes nothing.
+  - podcasts::feeds::delete::describe
   - podcasts::feeds::refresh
   - podcasts::feeds::unfollow
   - podcasts::feeds::resume

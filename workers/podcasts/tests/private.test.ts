@@ -283,7 +283,7 @@ test("a feed read once as a free one is hidden as soon as somebody calls it priv
     await run(
       Effect.gen(function* calling() {
         const free = yield* call(follow, { address, once: true, public: true });
-        const hidden = yield* call(follow, { address, once: true });
+        const hidden = yield* call(add, { address });
         const { item } = yield* itemOf(hidden.id);
         // Kept under a name of the person's, and then under another.
         vault.set("OLD", host.at("/other.xml"));
@@ -305,7 +305,7 @@ test("a feed read once as a free one is hidden as soon as somebody calls it priv
   assert.equal(seen.free.address, address);
   assert.deepEqual(
     [seen.hidden.id, seen.hidden.private, seen.hidden.followed],
-    [seen.free.id, true, false]
+    [seen.free.id, true, true]
   );
   assert.equal(seen.hidden.address, undefined);
   assert.doesNotMatch(JSON.stringify(seen.item), /show\.xml|cdn\.example/u);
@@ -314,6 +314,58 @@ test("a feed read once as a free one is hidden as soon as somebody calls it priv
     [seen.renamed.id, seen.renamed.problem, seen.renamed.followed],
     [seen.old.id, undefined, false]
   );
+});
+
+test("a free feed read once stays unfollowed when it is read once more as a private one", async () => {
+  const host = await podcastHost();
+  const { database, run, vault } = podcasts();
+  host.pages.set("/show.xml", { body: rss([{ guid: "one" }]) });
+  const address = host.at("/show.xml");
+  vault.set("MINE", address);
+  const { free, hidden } = Result.getOrThrow(
+    await run(
+      Effect.gen(function* calling() {
+        return {
+          free: yield* call(follow, { address, once: true, public: true }),
+          hidden: yield* call(follow, { once: true, secret: "MINE" }),
+        };
+      })
+    )
+  );
+  assert.deepEqual(
+    [hidden.id, hidden.private, hidden.followed, hidden.address],
+    [free.id, true, false, undefined]
+  );
+  assert.doesNotMatch(written(database), /show\.xml/u);
+});
+
+test("a free feed read once is hidden when an address that holds a key turns out to lead to it", async () => {
+  const host = await podcastHost();
+  const { database, run } = podcasts();
+  host.pages.set("/open.xml", { body: rss([{ guid: "one" }]) });
+  for (const [from, location] of [
+    ["/start.xml", `/private/${KEY}.xml`],
+    [`/private/${KEY}.xml`, "/open.xml"],
+  ] as const) {
+    host.pages.set(from, { headers: { location }, status: 301 });
+  }
+  const once = (path: string) =>
+    call(follow, { address: host.at(path), once: true, public: true });
+  const { free, hidden } = Result.getOrThrow(
+    await run(
+      Effect.gen(function* calling() {
+        return {
+          free: yield* once("/open.xml"),
+          hidden: yield* once("/start.xml"),
+        };
+      })
+    )
+  );
+  assert.deepEqual(
+    [free.private, hidden.id, hidden.private, hidden.address],
+    [false, free.id, true, undefined]
+  );
+  assert.doesNotMatch(written(database), /open\.xml/u);
 });
 
 test("a feed called private is hidden, also when it is then refused as a show followed already", async () => {
@@ -350,7 +402,8 @@ test("a feed called private is hidden, also when it is then refused as a show fo
     await other.run(
       Effect.gen(function* editions() {
         const address = host.at("/mine.xml");
-        yield* call(follow, { address, once: true });
+        const { id } = yield* call(add, { address });
+        yield* call(unfollow, { id });
         yield* call(follow, { address: host.at("/free.xml"), public: true });
         return yield* call(follow, { address, public: true });
       })
@@ -620,7 +673,7 @@ test("a search for an address asks no other worker", async () => {
   assert.equal(asked.includes("web::fetch"), false);
 });
 
-test("only the page deletes a feed for good or takes a typed address", () => {
+test("the page's own functions take no other caller", () => {
   assert.deepEqual(
     [add, importFeeds, move, openFeed, remove].map(({ callers }) => callers),
     ["app", "app", "app", "app", "app"]
@@ -1159,7 +1212,7 @@ test("a feed is private until the person says it is free, and then shows its lin
   const opened = Result.getOrThrow(
     await run(
       Effect.gen(function* asked() {
-        const before = yield* call(follow, { address: host.at("/feed.xml") });
+        const before = yield* call(add, { address: host.at("/feed.xml") });
         const after = yield* call(openFeed, { id: before.id });
         const { episodes } = yield* call(listEpisodes, {});
         const [first] = episodes;

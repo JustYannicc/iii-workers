@@ -5,7 +5,8 @@ import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { backendContracts, Item } from "watching/backend-contracts";
 
-import { NoSuchEpisode, StoreUnavailable } from "./errors.ts";
+import { NoSuchEpisode } from "./episode-errors.ts";
+import { StoreUnavailable } from "./errors.ts";
 import { EpisodeId } from "./shapes.ts";
 
 const watching = backendContracts("podcasts");

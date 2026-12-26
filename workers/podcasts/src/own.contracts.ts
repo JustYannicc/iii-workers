@@ -14,27 +14,18 @@ import {
   PrivateAddress,
   StoreUnavailable,
 } from "./errors.ts";
-import {
-  EpisodeCard,
-  EpisodeId,
-  Feed,
-  FeedId,
-  Instant,
-  optional,
-  Time,
-} from "./shapes.ts";
+import { EpisodeCard, Feed, FeedId, Instant, optional } from "./shapes.ts";
 
 export {
   AlreadyFollowed,
   DirectoryUnavailable,
   FeedRefused,
-  NoSuchEpisode,
   NoSuchFeed,
   NotThatFeed,
   PrivateAddress,
   StoreUnavailable,
 } from "./errors.ts";
-export { Episode, EpisodeCard, Feed } from "./shapes.ts";
+export { EpisodeCard, Feed } from "./shapes.ts";
 
 /** What a feed that is kept may be missing for. */
 export const Kept = Schema.Union([NoSuchFeed, StoreUnavailable]);
@@ -47,7 +38,7 @@ const Reading = Schema.Union([
 
 export const search = defineFunction({
   description:
-    "Finds podcasts by name or maker in Apple's public directory. The words go to Apple, so an address is refused. Follow one with podcasts::feeds::follow { address }.",
+    "Finds podcasts by name or maker in Apple's public directory. The words go to Apple, so an address is refused. Follow one with podcasts::feeds::follow { address, public: true }.",
   error: DirectoryUnavailable,
   id: "podcasts::search",
   input: Schema.Struct({
@@ -80,7 +71,7 @@ const anyway = optional(
 
 export const follow = defineFunction({
   description:
-    "Follows a podcast feed: reads it now, keeps its episodes, and reads it again on a schedule. Its old episodes are not reported as new. An address that plainly holds the person's own key (a paid show's) is refused with PrivateAddress: ask the person to add it on the Podcasts page, never to paste it into a chat.",
+    "Follows a podcast feed: reads it now, keeps its episodes, and reads it again on a schedule. Its old episodes are not reported as new. An address that plainly holds the person's own key (a paid show's) is refused with PrivateAddress, and so is one nobody said is public: ask the person to add it on the Podcasts page, never to paste it into a chat.",
   error: Schema.Union([
     AlreadyFollowed,
     FeedRefused,
@@ -89,7 +80,10 @@ export const follow = defineFunction({
   ]),
   id: "podcasts::feeds::follow",
   input: Schema.Struct({
-    address: optional(Schema.NonEmptyString, "The feed's public address."),
+    address: optional(
+      Schema.NonEmptyString,
+      "The feed's public address, together with public: true."
+    ),
     anyway,
     once: optional(
       Schema.Boolean,
@@ -97,7 +91,7 @@ export const follow = defineFunction({
     ),
     public: optional(
       Schema.Boolean,
-      "True when anybody can have the address, as when it came from podcasts::search. Without it, or when the address leads to one that plainly holds a key, the feed is private: its address is kept secret, no link in it is shown, and its titles stay out of events."
+      "Needed with address: true when anybody can have it, as when it came from podcasts::search. Without it nothing is followed, and the person adds the address on the Podcasts page. When the address leads to one that plainly holds a key, the feed is private all the same: its address is kept secret, no link in it is shown, and its titles stay out of events."
     ),
     secret: optional(
       Schema.String.check(
@@ -266,10 +260,10 @@ export const resume = defineFunction({
 
 export const remove = defineFunction({
   calledBy:
-    "The person, with the button on the Podcasts page, which asks once more. An agent stops a feed with podcasts::feeds::unfollow, which keeps everything.",
+    "The person, with the button on the Podcasts page, which asks once more. An agent asks them with podcasts::feeds::delete.",
   callers: "app",
   description:
-    "Deletes a feed for good: its episodes, where the person is in them, and the private address kept for it. podcasts::feeds::unfollow only stops it.",
+    "Deletes a feed for good, for the Podcasts page alone: its episodes, where the person is in them, and the private address kept for it.",
   error: Schema.Union([FeedRefused, NoSuchFeed, NotThatFeed, StoreUnavailable]),
   id: "podcasts::feeds::remove",
   input: Schema.Struct({
@@ -312,26 +306,14 @@ export const listEpisodes = defineFunction({
   readOnly: true,
 });
 
-export const NewEpisode = Schema.Struct({
-  episode_id: EpisodeId,
-  event_id: Schema.String.annotate({
-    description: "The same each time this episode is reported.",
-  }),
-  feed_id: FeedId,
-  published_at: Schema.optionalKey(Time),
-  show: optional(Schema.String, "The show's title, for a public feed."),
-  title: optional(Schema.String, "The episode's title, for a public feed."),
-});
-export type NewEpisode = typeof NewEpisode.Type;
-
 const FeedsChange = Schema.Struct({
-  change: Schema.Literals(["added", "moved", "imported"]),
+  change: Schema.Literals(["added", "moved", "imported", "deleted"]),
 });
 export type FeedsChange = typeof FeedsChange.Type;
 
 export const onFeedsChange = defineFunction({
   description:
-    "Raised when feeds were added, moved or imported on the Podcasts page, whose functions nobody can observe since they take private addresses. It says only which. Observe it to read podcasts::feeds::list again; never call it.",
+    "Raised when feeds were added, moved or imported on the Podcasts page, whose functions nobody can observe since they take private addresses, and when podcasts::feeds::delete deleted one. It says only which. Observe it to read podcasts::feeds::list again; never call it.",
   id: "podcasts::on-feeds-change",
   input: FeedsChange,
   output: FeedsChange,
