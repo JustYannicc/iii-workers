@@ -32,7 +32,11 @@ const INSTEAD = new Map(
 
 /** What GitLab starts no pipeline for, in a commit's message: lib/gitlab/ci/pipeline/chain/skip.rb. */
 const SKIPS_CI = /\[(?:ci[ _-]skip|skip[ _-]ci)\]/iu;
-export const skipsCi = (text: string | undefined) => SKIPS_CI.test(text ?? "");
+/** A variable of a template, which GitLab leaves out where it has nothing to put there. */
+const VARIABLE = /%\{[^}]*\}/gu;
+/** Whether a template has it in it, also once its variables are empty. */
+export const skipsCi = (text = "") =>
+  SKIPS_CI.test(text) || SKIPS_CI.test(text.replaceAll(VARIABLE, ""));
 
 /** Ruby's blanks, which are not JavaScript's: GitLab takes a description of nothing else for none. */
 const BLANK = /^\p{White_Space}*$/u;
