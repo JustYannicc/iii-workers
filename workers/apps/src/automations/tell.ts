@@ -170,23 +170,33 @@ const stillOn = (run: Run) =>
     Effect.flatMap((isOff) => (isOff ? Effect.fail(nobody()) : Effect.void))
   );
 
+/** How long after its first try a message may be tried once more. */
+const TRIED_FOR = 10_000;
+
 /**
- * Tried again for some seconds while surely nothing was sent, as when notify starts again. Not when the
- * chat was written to too often: that takes longer than a run should stand still.
+ * Tried again while surely nothing was sent, as when notify starts again. Not when the chat was written
+ * to too often: that takes longer than a run should stand still. It ends by the clock and not by a
+ * count, since a try may itself wait long, and repeat, before it fails.
  */
-const untilThere = <A, R>(
+export const untilThere = <A, R>(
   sent: Effect.Effect<A, NotTold | typeof Failure.Type, R>
 ) =>
-  sent.pipe(
-    Effect.retry({
-      schedule: Schedule.spaced("1 second"),
-      times: 10,
-      while: (failed) =>
-        failed._tag !== "NotTold" &&
-        failed._tag !== "TooFast" &&
-        isToSayAgain(failed),
-    })
-  );
+  Effect.gen(function* trying() {
+    const began = yield* Clock.currentTimeMillis;
+    return yield* sent.pipe(
+      Effect.retry({
+        schedule: Schedule.spaced("1 second"),
+        while: (failed) =>
+          failed._tag !== "NotTold" &&
+          failed._tag !== "TooFast" &&
+          isToSayAgain(failed)
+            ? Clock.currentTimeMillis.pipe(
+                Effect.map((now) => now - began < TRIED_FOR)
+              )
+            : Effect.succeed(false),
+      })
+    );
+  });
 
 export const tellLive = implement(tell, () =>
   Effect.gen(function* tellOnce() {

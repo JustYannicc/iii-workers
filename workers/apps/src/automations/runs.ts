@@ -135,10 +135,24 @@ export const handOver = (run: Run) =>
   Effect.gen(function* handOverRun() {
     const store = yield* Store;
     // Looked at before every try: one stopped meanwhile is not begun any more.
-    const found = yield* store.run(run);
-    if (Option.isSome(found) && !(yield* wasStopped(found.value))) {
-      yield* send(run, `Run ${run.name}`, chatOf(run));
-      yield* store.taken(run);
+    const isDue = yield* store.run(run).pipe(
+      Effect.flatMap((found) =>
+        Option.isNone(found)
+          ? Effect.succeed(false)
+          : Effect.map(wasStopped(found.value), (isOff) => !isOff)
+      ),
+      sayingChanges("looking up a run to start")
+    );
+    if (isDue) {
+      yield* send(run, `Run ${run.name}`, chatOf(run)).pipe(
+        // Around this alone, and each run by itself: that one was taken says nothing of another.
+        sayingChanges(
+          `handing run ${run.id} of ${run.automation} to the harness`
+        )
+      );
+      yield* store
+        .taken(run)
+        .pipe(sayingChanges("noting that a run was started"));
       if (yield* isObserved(changed)) {
         // By then it did its first steps, or waits for the person, and the page can say so.
         yield* Effect.sleep("2 seconds");
@@ -146,11 +160,6 @@ export const handOver = (run: Run) =>
       }
     }
   }).pipe(
-    Effect.tapError((failed) =>
-      Effect.logWarning(
-        `The harness did not take run ${run.id} of ${run.automation} yet (${failed.code}).`
-      )
-    ),
     Effect.retry(
       Schedule.min([
         Schedule.exponential("1 second"),

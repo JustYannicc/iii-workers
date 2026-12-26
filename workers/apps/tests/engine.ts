@@ -1,7 +1,7 @@
 // The parts of iii a run goes through, standing in, shaped after harness 1.27.2 and llm-router 1.7.5
 // as they answered on a scratch engine: the harness keeps a conversation and asks the worker, as the
 // router would, for its next message, then makes the call it names.
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Logger, Schema } from "effect";
 import type { Scope } from "effect";
 import {
   call,
@@ -94,6 +94,8 @@ export interface World {
   callerIs: Recognition;
   /** How often the harness is away before it takes a conversation. */
   away: number;
+  /** What the worker logs outside any call: "Warn: …", one for each line. */
+  readonly lines: string[];
   readonly state: MemoryState;
   /** What the engine's guard answers for every call; undefined where there is none. */
   guardSays: Schema.Json | undefined;
@@ -111,6 +113,7 @@ export interface World {
 
 export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   away: 0,
+  lines: [],
   caller: "llm-router",
   callerIs: "recognised",
   guardSays: undefined,
@@ -349,6 +352,13 @@ export const onWorld = async <A, E>(
         },
         state: world.state,
       })
+    ),
+    Layer.provideMerge(
+      Logger.layer([
+        Logger.make(({ logLevel, message }) => {
+          world.lines.push(`${logLevel}: ${String(message)}`);
+        }),
+      ])
     )
   );
   return await Effect.runPromise(

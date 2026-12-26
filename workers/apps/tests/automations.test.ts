@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 
-import { Duration, Effect, Exit, Option, Predicate, Schema } from "effect";
+import {
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import {
   call,
   CallFailed,
@@ -244,6 +252,26 @@ test("a run the harness had not taken when the worker stopped starts after it is
   assert.equal(back.observed.length, 1);
 });
 
+test("a harness that is away is said once for each run, and its return once", async () => {
+  const world = makeWorld();
+  world.away = 3;
+  await onWorld(
+    world,
+    Effect.gen(function* waiting() {
+      yield* call(saveAutomation, invoices);
+      const observer = yield* watching(world);
+      yield* deliver(observer, { ...arrived, event_id: "first" });
+      yield* deliver(observer, { ...arrived, event_id: "second" });
+      yield* sentIs(world, 2);
+    })
+  );
+  const said = world.lines.filter((line) => line.includes("handing run"));
+  const failed = said.filter((line) => line.startsWith("Warn: "));
+  assert.equal(failed.length, 2);
+  assert.equal(new Set(failed).size, 2);
+  assert.equal(said.length, 4);
+});
+
 test("many at once end in a pause and one word to the person", async () => {
   const world = makeWorld();
   await onWorld(
@@ -405,6 +433,25 @@ const running = (world: World) =>
     );
     return { chat, id, run: Option.getOrThrow(found), seen, world };
   });
+
+test("a run switched off while the harness is away is never said to work again", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* stopping() {
+      const { id, run } = yield* running(world);
+      world.away = 1;
+      const handing = yield* Effect.forkChild(handOver(run));
+      yield* waitFor("the first try", () => world.away === 0);
+      yield* call(switchAutomation, { id, to: "off" });
+      // Its next try finds that the run is over, and is the last.
+      yield* Fiber.join(handing);
+    })
+  );
+  const said = world.lines.filter((line) => line.includes("handing run"));
+  assert.equal(said.length, 1);
+  assert.match(said[0] ?? "", /^Warn: /u);
+});
 
 test("a run that waits for the person says so", async () => {
   const world = makeWorld();
