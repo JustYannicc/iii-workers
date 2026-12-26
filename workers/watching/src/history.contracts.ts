@@ -14,6 +14,7 @@ import {
   cutSized,
   line,
   moment,
+  takesOnly,
 } from "person-approval/line";
 
 import {
@@ -271,18 +272,20 @@ export const importHistory = defineFunction({
     HistoryUnavailable,
   ]),
   id: "watching::history::import",
-  input: Schema.Struct({
-    account,
-    most: optional(
-      Schema.Int.check(Schema.isBetween({ maximum: 100_000, minimum: 1 })),
-      "Stop after this many plays, 1000 unless given; call again with since for more."
-    ),
-    service: ServiceId,
-    since: optional(
-      Instant,
-      "Only plays at or after this time; everything the service keeps unless given."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      most: optional(
+        Schema.Int.check(Schema.isBetween({ maximum: 100_000, minimum: 1 })),
+        "Stop after this many plays, 1000 unless given; call again with since for more."
+      ),
+      service: ServiceId,
+      since: optional(
+        Instant,
+        "Only plays at or after this time; everything the service keeps unless given."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     forgotten: Schema.Int.annotate({

@@ -7,6 +7,7 @@
 // A service worker imports `providerContracts` from here to sit behind it.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { NoProvider } from "./errors.ts";
 import { whoseItem } from "./provider-contracts.ts";
@@ -244,7 +245,7 @@ export const addToList = defineFunction({
     "Puts an item on one of the person's lists in the service itself.",
   error: One,
   id: "watching::list-items::add",
-  input: Schema.Struct(listChange),
+  input: takesOnly(Schema.Struct(listChange)),
   onBehalf: "nobody_else",
   output: Schema.Struct({}),
 });
@@ -254,7 +255,7 @@ export const removeFromList = defineFunction({
     "Takes an item off one of the person's lists in the service itself.",
   error: One,
   id: "watching::list-items::remove",
-  input: Schema.Struct(listChange),
+  input: takesOnly(Schema.Struct(listChange)),
   keeps:
     "The item can be put on the list again; a list the service fills itself fills again as the person watches.",
   onBehalf: "nobody_else",
@@ -314,12 +315,14 @@ export const setProgress = defineFunction({
     "Sets where the person stands in an item, in the service itself, and reads it back to say whether the service has it so.",
   error: One,
   id: "watching::progress::set",
-  input: Schema.Struct({
-    account,
-    item_id: ItemId,
-    position_seconds: Seconds,
-    service: ServiceId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      item_id: ItemId,
+      position_seconds: Seconds,
+      service: ServiceId,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ check: WriteCheck }),
 });
@@ -329,12 +332,14 @@ export const setWatched = defineFunction({
     "Marks an item watched or not watched in the service itself, and reads it back to say whether the service has it so. The history here is changed with watching::history::record or correct.",
   error: One,
   id: "watching::watched::set",
-  input: Schema.Struct({
-    account,
-    item_id: ItemId,
-    service: ServiceId,
-    watched: Schema.Boolean,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      item_id: ItemId,
+      service: ServiceId,
+      watched: Schema.Boolean,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ check: WriteCheck }),
 });

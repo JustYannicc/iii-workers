@@ -3,6 +3,7 @@
 // it can be told apart, brought in again without doubling, and taken out again exactly.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { HistoryUnavailable } from "./errors.ts";
 import { Instant, Item, ListKind, optional, Play } from "./shapes.ts";
@@ -161,14 +162,16 @@ export const removeArchive = defineFunction({
     "Takes an archive out again: deletes for good exactly what importing it added, and nothing a service recorded. Plays the person corrected, noted or forgot since stay unless even_changed. dry_run only counts. A person runs it; no agent can.",
   error: HistoryUnavailable,
   id: "watching::archives::remove",
-  input: Schema.Struct({
-    archive: ArchiveName,
-    dry_run: optional(Schema.Boolean, "Only count; nothing is deleted."),
-    even_changed: optional(
-      Schema.Boolean,
-      "Also delete the archive's plays the person corrected, noted or forgot."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      archive: ArchiveName,
+      dry_run: optional(Schema.Boolean, "Only count; nothing is deleted."),
+      even_changed: optional(
+        Schema.Boolean,
+        "Also delete the archive's plays the person corrected, noted or forgot."
+      ),
+    })
+  ),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({
     entries: Count,
