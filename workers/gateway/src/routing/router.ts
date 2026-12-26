@@ -405,8 +405,8 @@ export const routerWithStore = (
       let isReady: (() => boolean) | undefined;
       let checked = request.prepare === undefined;
       const { joinInventory } = options;
-      // Both reads cover every account and are shared, so whoever is next in
-      // the queue waits for the same ones.
+      // Both reads cover every account. They are shared, and the caller checks
+      // again before it sends, so neither is made inside the turn.
       const check = (request.prepare ?? Effect.void).pipe(
         Effect.tap(() =>
           Effect.sync(() => {
@@ -414,24 +414,19 @@ export const routerWithStore = (
           })
         )
       );
-      const prepare = joinInventory
-        ? {
-            read: Effect.all(
-              [
-                Effect.gen(function* readBeforeTurn() {
-                  prepared = yield* validated(
-                    joinInventory((ready) => {
-                      isReady = ready;
-                    })
-                  );
-                }),
-                check,
-              ],
-              { concurrency: 2, discard: true }
-            ),
-            ready: () => checked && isReady?.() === true,
-          }
-        : undefined;
+      const read = joinInventory
+        ? Effect.gen(function* readBeforeTurn() {
+            prepared = yield* validated(
+              joinInventory((ready) => {
+                isReady = ready;
+              })
+            );
+          })
+        : Effect.void;
+      const prepare = {
+        read: Effect.all([read, check], { concurrency: 2, discard: true }),
+        ready: () => checked && (!joinInventory || isReady?.() === true),
+      };
       const turn = Effect.gen(function* admitTurn() {
         const principal = yield* authenticate(request.verify);
         const initial = request.principal;

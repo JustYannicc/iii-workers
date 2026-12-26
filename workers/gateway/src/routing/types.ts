@@ -27,7 +27,8 @@ export interface Request {
   readonly estimate: Readonly<Record<string, number>>;
   readonly principal: Principal;
   readonly verify: Effect.Effect<Principal, unknown>;
-  /** Checks to have ready before the turn. `verify` still decides inside it. */
+  /** What takes long, before the turn. Repeat it before sending: the queue can
+   * have taken seconds since. */
   readonly prepare?: Effect.Effect<void, RoutingError>;
 }
 export interface Ticket extends Model {

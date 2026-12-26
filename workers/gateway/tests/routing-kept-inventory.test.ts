@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer, Redacted } from "effect";
+import { Clock, Effect, Fiber, Layer, Redacted } from "effect";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
@@ -11,7 +11,7 @@ import type { Route } from "pool-routing";
 import { test } from "vitest";
 
 import { routerWithStore } from "../src/routing/router.ts";
-import { changeCount } from "../src/routing/shared-read.ts";
+import { changeCount, shareRead } from "../src/routing/shared-read.ts";
 import { refusal } from "../src/routing/types.ts";
 import type { Request } from "../src/routing/types.ts";
 import { managedInventory } from "../src/team/managed-recovery.ts";
@@ -61,7 +61,10 @@ const setup = (read: () => Route) =>
       maxAgeMs: 60_000,
     };
     const router = routerWithStore(options, replayStore(options));
-    const submit = (extra: Partial<Request> = {}) => {
+    const submit = ({
+      onVerify = Effect.void,
+      ...extra
+    }: Partial<Request> & { onVerify?: Effect.Effect<void> } = {}) => {
       const caller = randomUUID();
       const principal = {
         caller,
@@ -76,7 +79,7 @@ const setup = (read: () => Route) =>
         .admit(
           {
             principal,
-            verify: Effect.succeed(principal),
+            verify: Effect.as(onVerify, principal),
             model: first.model,
             estimate: { requests: 1 },
             ...extra,
@@ -174,3 +177,57 @@ test("a request whose check failed before its turn takes no place", async () => 
     }).pipe(Effect.provide(environment))
   );
 });
+
+// A turn takes 50 ms on the smallest server we support. The time of a check
+// must not come on top of it, or a busy server takes on hardly anybody.
+test.each([400, 600])(
+  "56 requests get their turn within five seconds while each check takes %s ms",
+  async (takes) => {
+    await Effect.runPromise(
+      Effect.gen(function* slowChecks() {
+        const { submit } = yield* setup(() => ({
+          ...route,
+          maxStreams: 100,
+          windows: route.windows.map((w) => ({
+            ...w,
+            limit: 1000,
+            remaining: 1000,
+          })),
+        }));
+        let checks = 0;
+        const check = shareRead(
+          Effect.suspend(() => {
+            checks += 1;
+            return Effect.sleep(takes);
+          }),
+          { keepMs: 500, changes: changeCount(), joins: false }
+        );
+        const start = yield* Clock.currentTimeMillis;
+        const jobs = yield* Effect.forEach(Array.from({ length: 56 }), () =>
+          Effect.forkChild(
+            Effect.gen(function* request() {
+              const result = yield* submit({
+                prepare: check.read,
+                onVerify: Effect.sleep(50),
+              });
+              yield* check.read;
+              return {
+                result,
+                at: (yield* Clock.currentTimeMillis) - start,
+              };
+            }),
+            { startImmediately: true }
+          )
+        );
+        yield* TestClock.adjust(10_000);
+        const done = yield* Effect.all(jobs.map((job) => Fiber.join(job)));
+        assert.ok(done.every(({ result }) => result._tag === "Success"));
+        const last = Math.max(...done.map(({ at }) => at));
+        // 56 turns, and at most two checks before them and two after the last.
+        assert.ok(last <= 56 * 50 + 4 * takes, `${last} ms`);
+        assert.ok(last <= 5000);
+        assert.ok(checks <= Math.ceil(last / Math.max(takes, 500)) + 1);
+      }).pipe(Effect.provide(environment))
+    );
+  }
+);

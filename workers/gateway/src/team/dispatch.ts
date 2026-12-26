@@ -180,8 +180,9 @@ const dispatch = (
       services.stopped()
         ? Effect.fail(unavailable())
         : verify.pipe(
-            // Nor does it check readiness once Access has answered.
-            Effect.tap(() => prepare)
+            Effect.tap(() =>
+              services.stopped() ? Effect.fail(unavailable()) : Effect.void
+            )
           )
     ),
     model: input.model,

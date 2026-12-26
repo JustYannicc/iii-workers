@@ -291,7 +291,10 @@ export const runTeam = (
       Effect.orElseSucceed(() => false)
     );
     // A request asks Access about its key each time, over the same handshake.
+    // The accounts' answer may be shared. The lease, the ledger and the line are
+    // looked at each time, so what fails there is still known to be unsent.
     const accountsReady = restored.pipe(
+      Effect.flatMap((ok) => (ok ? runtime.ready : Effect.succeed(false))),
       Effect.provide(context),
       privateSql,
       Effect.orElseSucceed(() => false)
