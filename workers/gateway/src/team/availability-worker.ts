@@ -9,6 +9,7 @@ import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import type { Route } from "pool-routing";
 
+import type { Costs } from "../routing/costs.ts";
 import { digest } from "../routing/store.ts";
 import { readAvailability } from "./availability-read.ts";
 import type { TeamConfig } from "./config.ts";
@@ -156,7 +157,8 @@ export const assessInventory = (
   entry: URL,
   config: TeamConfig,
   token: Generation,
-  hasGrants: boolean
+  hasGrants: boolean,
+  costs?: Pick<Costs, "known">
 ) => {
   let active = false;
   return (routes: readonly Route[]) =>
@@ -208,6 +210,7 @@ export const assessInventory = (
               inactiveAccounts,
               maxAgeMs,
               hasPauseCounter: timing.pauses !== undefined,
+              ...(costs && { costs: costs.known(routes) }),
               keyId: `grants:v1:${digest({ pool, key: routing }, "key")}`,
             },
             database: Redacted.value(config.database),

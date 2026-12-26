@@ -1,6 +1,8 @@
 import type { Route } from "pool-routing";
 
 import { compatibleBudget } from "../routing/budgets.ts";
+import { copiedCosts } from "../routing/costs.ts";
+import type { KnownCost } from "../routing/costs.ts";
 import { matchesInactive, resolve, sameModel } from "../routing/policy.ts";
 import {
   chooseRoute,
@@ -41,6 +43,7 @@ type Settings = Pick<
   "reserve" | "inactiveAccounts" | "maxAgeMs"
 > & {
   readonly hasPauseCounter?: boolean;
+  readonly costs?: readonly KnownCost[];
 };
 
 // A connected blank can come from an already-running usage read.
@@ -84,6 +87,7 @@ const observeAt = (
     }
   }
   const view = snapshot(state);
+  const cost = config.costs && copiedCosts(config.costs, reserve.basisPoints);
   const estimate = {
     requests: 1,
     tokens: reserve.tokens,
@@ -122,6 +126,7 @@ const observeAt = (
       now,
       maxAgeMs,
       estimate,
+      cost,
       snapshot: view,
     });
     if (choice) {

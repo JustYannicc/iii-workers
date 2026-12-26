@@ -1,11 +1,10 @@
 // How long a refused caller waits: until the first account is usable again.
-import { spendable } from "pool-routing";
-import type { Route, Snapshot, Window } from "pool-routing";
+import { hasRoom, needed } from "pool-routing";
+import type { Route, Selection, Snapshot, Window } from "pool-routing";
 
 import { bindingWindows } from "./claude-fallback.ts";
-import type { Request } from "./types.ts";
 
-type Estimate = Request["estimate"];
+type Demand = Pick<Selection, "estimate" | "cost">;
 
 const soon = 1000;
 
@@ -20,23 +19,21 @@ interface Wait {
  * request after that reads the provider again: `reuseMs` in examples/cliproxy. */
 const readingMs = 45_000;
 
-const units = (estimate: Estimate, { unit }: Window) =>
-  Math.max(1, estimate[unit] ?? 0);
+const atLeast = (route: Route, window: Window, demand: Demand) =>
+  Math.max(1, needed(route, window, demand));
 
 // Only a reset helps a limit the provider itself reports as used up. What the
 // pool's own bookings fill comes free with the next reading, and so does a
 // limit without a reset time as soon as the provider names one.
-const limitWait = (window: Window, estimate: Estimate, now: number) =>
-  window.resetAt !== null &&
-  window.resetAt > now &&
-  window.remaining < units(estimate, window)
+const limitWait = (window: Window, units: number, now: number) =>
+  window.resetAt !== null && window.resetAt > now && window.remaining < units
     ? window.resetAt - now
     : Math.max(soon, window.observedAt + readingMs - now);
 
 const accountWait = (
   route: Route,
   view: Snapshot,
-  estimate: Estimate,
+  demand: Demand,
   now: number
 ): Wait => {
   const stream = view.streams.find(
@@ -57,8 +54,8 @@ const accountWait = (
     };
   }
   const waits = bindingWindows(route, now)
-    .filter((w) => spendable(route.provider, w, view) < units(estimate, w))
-    .map((w) => limitWait(w, estimate, now));
+    .filter((w) => w.remaining <= 0 || !hasRoom(route, w, view, demand))
+    .map((w) => limitWait(w, atLeast(route, w, demand), now));
   return {
     ms: Math.max(rest, ...waits),
     known: !full && (resting > 0 || waits.length > 0),
@@ -76,10 +73,10 @@ const seconds = (waits: readonly Wait[]) => {
 export const waitSeconds = (
   routes: readonly Route[],
   view: Snapshot,
-  estimate: Estimate,
+  demand: Demand,
   now: number
 ) => {
-  const waits = routes.map((r) => accountWait(r, view, estimate, now));
+  const waits = routes.map((r) => accountWait(r, view, demand, now));
   const known = waits.filter((wait) => wait.known);
   return {
     seconds: seconds(waits),

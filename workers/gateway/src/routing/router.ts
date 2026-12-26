@@ -71,6 +71,10 @@ export {
   type Request,
 } from "./types.ts";
 type Dispatch = (ticket: Ticket, verified: Principal) => Hook;
+interface Settled {
+  readonly hold: Hold;
+  readonly now: number;
+}
 type Change = Model & { readonly enabled: boolean; readonly revision: number };
 
 // The exclusion wildcard is never a provider of its own.
@@ -479,6 +483,9 @@ export const routerWithStore = (
             if (!validProvider(routes, model.provider, now)) {
               return yield* refusal("unavailable");
             }
+            options.costs?.read(
+              routes.filter((route) => route.provider === model.provider)
+            );
             const compatible = compatibleBudget(
               state,
               routes,
@@ -549,24 +556,34 @@ export const routerWithStore = (
     onFinish: Hook = Effect.void,
     retryAs?: Principal
   ) =>
-    db.update<undefined>((state, now) =>
-      Effect.gen(function* settleTurn() {
-        const hold = activeTicket(state, ticket);
-        if (
-          !hold ||
-          (retryAs &&
-            (hold.estimates.some((w) => w.metered) ||
-              !samePrincipal(options, hold, retryAs)))
-        ) {
-          return yield* refusal("conflict");
-        }
-        yield* onFinish;
-        return [
-          release(state, now, hold, outcome, options.pinMs),
-          undefined,
-        ] as const;
-      })
-    );
+    db
+      .update<Settled>((state, now) =>
+        Effect.gen(function* settleTurn() {
+          const hold = activeTicket(state, ticket);
+          if (
+            !hold ||
+            (retryAs &&
+              (hold.estimates.some((w) => w.metered) ||
+                !samePrincipal(options, hold, retryAs)))
+          ) {
+            return yield* refusal("conflict");
+          }
+          yield* onFinish;
+          return [
+            release(state, now, hold, outcome, options.pinMs),
+            { hold, now },
+          ] as const;
+        })
+      )
+      .pipe(
+        // Only once the settlement has committed, and only for a whole answer.
+        Effect.tap(({ hold, now }) =>
+          outcome.kind === "completed"
+            ? Effect.sync(() => options.costs?.answered(hold, now))
+            : Effect.void
+        ),
+        Effect.asVoid
+      );
 
   return {
     initialize: db.initialize,
@@ -665,7 +682,8 @@ export const routerWithStore = (
                 state,
                 now,
                 options.maxAgeMs,
-                alternatives
+                alternatives,
+                options.costs
               )
             ) {
               if (
@@ -680,7 +698,8 @@ export const routerWithStore = (
               ) {
                 return yield* unreadable(onlyRenewing(hold, holds));
               }
-              return yield* !excluded && dispatchLimit(route, state, hold, now)
+              return yield* !excluded &&
+              dispatchLimit(route, state, hold, now, options.costs)
                 ? accountLimit()
                 : refusal("capacity");
             }

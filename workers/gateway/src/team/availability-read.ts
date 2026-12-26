@@ -5,6 +5,7 @@ import type { Route } from "pool-routing";
 import { observedGrantExclusions } from "watch/grants";
 
 import { journalTable } from "../proxy/account-drain.ts";
+import type { KnownCost } from "../routing/costs.ts";
 import { decode } from "../routing/store.ts";
 import type { TeamConfig } from "./config.ts";
 import { requireNoGrantStore } from "./grant-recovery.ts";
@@ -18,7 +19,11 @@ export const readAvailability = (
   config: Pick<
     TeamConfig,
     "pool" | "reserve" | "inactiveAccounts" | "maxAgeMs"
-  > & { readonly keyId: string; readonly hasPauseCounter: boolean },
+  > & {
+    readonly keyId: string;
+    readonly hasPauseCounter: boolean;
+    readonly costs?: readonly KnownCost[];
+  },
   token: Generation,
   hasGrants: boolean,
   routes: readonly Route[],

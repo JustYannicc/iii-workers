@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { select, validWindowReadings } from "pool-routing";
+import { needed, select, validWindowReadings } from "pool-routing";
 import type { Route, Selection, Snapshot } from "pool-routing";
 
 import { accountLimit, constrained } from "./account-limit.ts";
 import { binding, validMeter } from "./budgets.ts";
 import { fallbackRoute, lastResort } from "./claude-fallback.ts";
+import type { Costs } from "./costs.ts";
 import { settle, shares } from "./settlements.ts";
 import { digest } from "./store.ts";
 import type { State, Hold } from "./store.ts";
@@ -170,11 +171,34 @@ export const unreadable = (renewing = false) =>
     retryAfterSeconds: 5,
   });
 
+/** What a ticket asks for at its last check. Its own account must have what the
+ * ticket booked. Another one has its own cost. */
+const ticketDemand = (
+  hold: Hold,
+  costs: Costs | undefined
+): Pick<Selection, "estimate" | "cost"> => ({
+  estimate: {
+    ...Object.fromEntries(hold.estimates.map((e) => [e.unit, e.amount])),
+    ...(costs && { basis_points: costs.most }),
+  },
+  cost:
+    costs &&
+    ((route, window) => {
+      const learned = costs.cost(route, window);
+      const booked =
+        learned === undefined || route.account !== hold.account
+          ? undefined
+          : hold.estimates.find((e) => e.bucket === window.bucket);
+      return booked?.amount ?? learned;
+    }),
+});
+
 export const dispatchLimit = (
   route: Route,
   state: State,
   hold: Hold,
-  now: number
+  now: number,
+  costs?: Costs
 ) =>
   constrained(
     route,
@@ -183,6 +207,7 @@ export const dispatchLimit = (
       active: state.active.filter((h) => h.id !== hold.id),
     }),
     now,
+    ticketDemand(hold, costs),
     hold
   );
 
@@ -194,7 +219,7 @@ const selectionFailure = (
   maxAgeMs: number,
   attempt: 1 | 2,
   view: Snapshot,
-  estimate: Request["estimate"]
+  demand: Pick<Selection, "estimate" | "cost">
 ) => {
   if (
     attempt === 1 &&
@@ -206,7 +231,7 @@ const selectionFailure = (
   const { seconds, back } = waitSeconds(
     routes.length ? routes : excluded,
     view,
-    estimate,
+    demand,
     now
   );
   if (attempt === 2 && back !== undefined) {
@@ -219,10 +244,15 @@ const selectionFailure = (
   // An excluded account can supply a retry delay, never demand evidence.
   return attempt === 1 &&
     routes.length > 0 &&
-    routes.every((r) => constrained(r, view, now, { estimate }))
+    routes.every((r) => constrained(r, view, now, demand))
     ? accountLimit(seconds)
     : refusal("capacity", seconds);
 };
+
+const demandOf = (
+  { costs }: RouterOptions,
+  { estimate }: Request
+): Pick<Selection, "estimate" | "cost"> => ({ estimate, cost: costs?.cost });
 
 export const reserve = (
   options: RouterOptions,
@@ -240,7 +270,8 @@ export const reserve = (
   if (!first) {
     return refusal("model_unavailable");
   }
-  const { principal, estimate, sessionId } = request;
+  const { principal, sessionId } = request;
+  const demand = demandOf(options, request);
   const caller = digest(options, "caller", principal.caller);
   const credential = digest(options, "credential", principal.credential);
   const team = digest(options, "team", principal.team);
@@ -276,7 +307,7 @@ export const reserve = (
     routes: routes.filter((candidate) => currentReadings(candidate, state)),
     now,
     maxAgeMs: options.maxAgeMs,
-    estimate,
+    ...demand,
     snapshot: view,
     pin: pinned,
   };
@@ -290,7 +321,7 @@ export const reserve = (
       options.maxAgeMs,
       attempt,
       view,
-      estimate
+      demand
     );
   }
   const { route, full, fallback } = chosen;
@@ -334,7 +365,7 @@ export const reserve = (
       // The private store requires an integer. Zero means undated here
       // only. Quota holds reconcile by observation, never by this field.
       resetAt: w.resetAt ?? 0,
-      amount: estimate[w.unit] ?? 0,
+      amount: needed(route, w, demand),
     })),
   };
   const pins =
@@ -370,12 +401,13 @@ export const reservationValid = (
   state: State,
   now: number,
   maxAgeMs: number,
-  alternatives: readonly Route[] = []
+  alternatives: readonly Route[] = [],
+  costs?: Costs
 ) => {
   const input = {
     now,
     maxAgeMs,
-    estimate: Object.fromEntries(hold.estimates.map((e) => [e.unit, e.amount])),
+    ...ticketDemand(hold, costs),
     snapshot: snapshot({
       ...state,
       active: state.active.filter((h) => h.id !== hold.id),
