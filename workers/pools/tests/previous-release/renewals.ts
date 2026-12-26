@@ -171,6 +171,7 @@ const stops: readonly Stop[] = [
   {
     at: "with the new sign-in stored and the answer lost",
     serves: true,
+    waits: false,
     leave: ({ claim, commit, store }) =>
       Effect.gen(function* loseAnswer() {
         const value = sealed();
@@ -178,6 +179,22 @@ const stops: readonly Stop[] = [
         store.trouble("loses");
         assert.equal(yield* commit(claimed, value), 403);
         assert.equal(store.record(), value);
+      }),
+  },
+  {
+    at: "while it still looks for a new sign-in whose answer was lost",
+    serves: true,
+    waits: true,
+    leave: ({ claim, commit, store }) =>
+      Effect.gen(function* stopLooking() {
+        const value = sealed();
+        const claimed = yield* claim;
+        store.trouble("loses");
+        const answer = yield* Effect.forkScoped(commit(claimed, value));
+        yield* Effect.yieldNow.pipe(
+          Effect.repeat({ until: () => store.record() === value })
+        );
+        assert.equal(answer.pollUnsafe(), undefined);
       }),
   },
   {
@@ -242,7 +259,8 @@ const stops: readonly Stop[] = [
       Effect.gen(function* outlastWithoutAnswer() {
         const { value, answered } = yield* wait("refuses", 3);
         store.trouble("loses");
-        assert.equal(yield* answered, 403);
+        // It finds the write in the store's record.
+        assert.equal(yield* answered, 200);
         assert.equal(store.record(), value);
       }),
   },

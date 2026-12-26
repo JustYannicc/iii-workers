@@ -42,12 +42,12 @@ const exercise = async (
   );
 };
 
-// The store takes the write and its answer is lost, so nobody knows its end.
+// The store takes the claim and its answer is lost, so nobody knows its end. A
+// second write in that place goes on being looked for and is no doubt yet.
 const renewUnclear = (pool: Pool, store: Store) =>
   Effect.gen(function* renew() {
-    yield* pool.claim(doubtful);
     store.refuseLanded();
-    const { status } = yield* pool.commit(doubtful, sealed());
+    const { status } = yield* pool.claim(doubtful);
     assert.equal(status, 403);
     assert.ok(pool.outcomes.includes("refresh:uncertain"));
   });
@@ -89,6 +89,50 @@ test.each(["unreachable", "silent"] as const)(
         }
         // Nobody can vouch for anything any more.
         assert.equal(yield* pool.ready, false);
+      })
+    );
+  }
+);
+
+test.each([true, false])(
+  "a new sign-in waits for a store that is gone, landed: %s: thirteen accounts serve meanwhile, then all",
+  async (landed) => {
+    await exercise((pool, store) =>
+      Effect.gen(function* wait() {
+        yield* pool.claim(doubtful);
+        // The journal calls an account busy while its change is under way.
+        pool.busy.add(doubtful);
+        if (landed) {
+          store.refuseLanded();
+        } else {
+          store.trouble("unreachable");
+        }
+        const { writes } = store.count;
+        const looks = store.looks();
+        const commit = yield* Effect.forkChild(pool.commit(doubtful, sealed()));
+        // The write crosses a real socket. Only then does the store go away.
+        yield* Effect.yieldNow.pipe(
+          Effect.repeat({
+            until: () => store.count.writes > writes || store.looks() > looks,
+          })
+        );
+        store.trouble("unreachable");
+        for (let minutes = 5; minutes < 60; minutes += 5) {
+          assert.equal(yield* pool.ready, true, `after ${minutes} minutes`);
+          assert.equal(yield* pool.use(doubtful), false);
+          for (const account of others) {
+            assert.equal(yield* pool.use(account), true, account);
+          }
+          yield* pass(5 * minute);
+        }
+        assert.equal(commit.pollUnsafe(), undefined);
+        store.trouble(undefined);
+        yield* pass(30 * minute);
+        assert.equal((yield* Fiber.join(commit)).status, 200);
+        pool.busy.delete(doubtful);
+        assert.ok(!pool.outcomes.includes("refresh:uncertain"));
+        assert.equal(yield* pool.ready, true);
+        assert.equal(yield* pool.use(doubtful), true);
       })
     );
   }
