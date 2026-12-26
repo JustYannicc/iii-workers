@@ -333,6 +333,12 @@ export const checksCodeChanged = (
       ? []
       : [`${file} (newly covered)`];
   });
+  // Covered wherever they are: each says where other files are.
+  for (const [state, name] of after.leading) {
+    if (!before.leading.has(state) && !changed.includes(name)) {
+      changed.push(`${name} (a link, or in node_modules)`);
+    }
+  }
   let unread = theirs.unread ?? atTip.unread;
   try {
     changed.push(

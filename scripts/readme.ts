@@ -201,7 +201,8 @@ if (import.meta.main && process.argv.includes("--check")) {
 } else if (import.meta.main) {
   const current = readFileSync(README, "utf-8");
   writeFileSync(README, expectedReadme(current));
-  execFileSync("pnpm", ["exec", "oxfmt", "README.md"], {
+  // Started by its path: where CI runs this there is no pnpm.
+  execFileSync(path.join(root, "node_modules/.bin/oxfmt"), ["README.md"], {
     cwd: root,
     stdio: "inherit",
   });
