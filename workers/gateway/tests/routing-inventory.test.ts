@@ -7,7 +7,8 @@ import { testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
-import { routerWithStore, shareInventory } from "../src/routing/router.ts";
+import { routerWithStore } from "../src/routing/router.ts";
+import { shareRead } from "../src/routing/shared-read.ts";
 import { replayStore } from "./routing-shadow.ts";
 import { route } from "./team-dispatch-fixture.ts";
 
@@ -29,7 +30,7 @@ const setup = (sharedInventory: boolean, maxQueue: number) =>
       yield* Deferred.await(ready);
       return [{ ...current, maxStreams: 200 }];
     });
-    const shared = shareInventory(read);
+    const shared = shareRead(read);
     const options = {
       ...(sharedInventory && { joinInventory: shared.join }),
       inventory: sharedInventory ? shared.read : read,

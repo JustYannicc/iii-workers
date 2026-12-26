@@ -14,20 +14,23 @@ import {
 } from "iii-effect-adapters/pool-egress";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
+import type { Route } from "pool-routing";
 
 import {
   accountAudit,
   journalExclusions,
   requireReadCommitted,
 } from "../proxy/account-audit.ts";
-import { proxyClient } from "../proxy/client.ts";
+import { proxyClient, refusalHeader } from "../proxy/client.ts";
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
 import { serveVault } from "../proxy/vault.ts";
 import { liveHolds } from "../routing/drain.ts";
 import { anyExclusion } from "../routing/exclusions.ts";
-import { makeRouter, RoutingError, shareInventory } from "../routing/router.ts";
+import { makeRouter, RoutingError } from "../routing/router.ts";
 import type { RouterOptions } from "../routing/router.ts";
+import { changeCount, shareRead } from "../routing/shared-read.ts";
+import type { ChangeCount } from "../routing/shared-read.ts";
 import { assessInventory, recordInventoryTime } from "./availability-worker.ts";
 import type { ManagedStartupReporter } from "./config-error.ts";
 import type { TeamConfig } from "./config.ts";
@@ -139,6 +142,51 @@ export const usageMaintenance = (
   return { drain, ledger, tick, weekTick };
 };
 
+// How old an answer about all accounts may be when a request uses it, counted
+// from the start of its read. A request still checks for itself the lease, the
+// key, its own account's record and everything the pool's database holds.
+const sharedMs = 500;
+// No request waits longer for the check, even if it needs the next one.
+const checkMs = 5000;
+
+// A window that has reset since would show its account as used up.
+const unreset = (routes: readonly Route[], now: number) =>
+  routes.every((route) =>
+    route.windows.every(({ resetAt }) => resetAt === null || resetAt > now)
+  );
+
+/** Every change of an account counts, before it starts and once it ended. */
+const countedAudit = (
+  audit: Effect.Success<ReturnType<typeof accountAudit>>,
+  changes: ChangeCount
+): Effect.Success<ReturnType<typeof accountAudit>> => {
+  const counted = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+    Effect.sync(changes.add).pipe(
+      Effect.andThen(work),
+      Effect.ensuring(Effect.sync(changes.add))
+    );
+  return {
+    ...audit,
+    perform: (...args) => counted(audit.perform(...args)),
+    disconnect: (...args) => counted(audit.disconnect(...args)),
+  };
+};
+
+/** An account that refused has less left than the inventory said, so a second
+ * try is chosen from a new one. */
+const countedDispatch =
+  (
+    client: Pick<ReturnType<typeof proxyClient>, "dispatch">,
+    changes: ChangeCount
+  ): typeof client.dispatch =>
+  async (...args) => {
+    const response = await client.dispatch(...args);
+    if (response.status === 429 || response.headers.has(refusalHeader)) {
+      changes.add();
+    }
+    return response;
+  };
+
 // The last cancelled reader may still be cleaning up when the timer
 // joins. Recheck the lease in the new source after that wait, then check
 // the local fence synchronously with opening the socket.
@@ -148,9 +196,10 @@ export const managedInventory = (
   },
   slots: TeamConfig["slots"],
   lease: Effect.Effect<void, unknown>,
-  fresh?: () => boolean
+  fresh?: () => boolean,
+  changes?: Pick<ChangeCount, "now">
 ) =>
-  shareInventory(
+  shareRead(
     Effect.suspend(() => {
       // The shared source knows whether the proxy read started, even if
       // the scheduler joined a request during its lease check.
@@ -191,14 +240,16 @@ export const managedInventory = (
         }),
         Effect.mapError((failure) => (started ? failure : inventorySkipped))
       );
-    })
+    }),
+    changes && { keepMs: sharedMs, changes, holds: unreset, joins: true }
   );
 
 export const recover = (
   config: TeamConfig,
   token: Generation,
   loggers?: Loggers,
-  reportRefusal?: ManagedStartupReporter
+  reportRefusal?: ManagedStartupReporter,
+  changes = changeCount()
 ) =>
   Effect.gen(function* restoreState() {
     const sql = yield* SqlClient.SqlClient;
@@ -210,12 +261,24 @@ export const recover = (
       Effect.provideService(SqlClient.SqlClient, sql),
       privateSql
     );
+    // A pause that ended before anybody noticed it shows only in its own count.
+    const count = {
+      now: () => changes.now() + (completedPauses(token) ?? 0),
+    };
+    const client = proxyClient(config.proxySocket, key, config.slots, fresh);
     const proxy = {
-      ...proxyClient(config.proxySocket, key, config.slots, fresh),
+      ...client,
+      dispatch: countedDispatch(client, changes),
       completedPauses: () => completedPauses(token),
       active: activeDispatches(),
     };
-    const inventory = managedInventory(proxy, config.slots, local, fresh);
+    const inventory = managedInventory(
+      proxy,
+      config.slots,
+      local,
+      fresh,
+      count
+    );
     const routerOptions = { pool: config.pool, generation: token.generation };
     // Before routing initializes: it reads the grant store's feed then.
     const grants = yield* wireGrants(token, {
@@ -237,7 +300,7 @@ export const recover = (
       accounts: config.accounts,
       drainMs: config.drainMs,
     };
-    const audit = yield* accountAudit(token, slotDrain);
+    const audit = countedAudit(yield* accountAudit(token, slotDrain), changes);
     const commits = refreshCommits(
       token,
       config,
@@ -358,9 +421,17 @@ export const recover = (
           run: runtime.run,
           stopping,
         });
-        const restored = grants.restored.pipe(
-          Effect.timeout(1000),
-          Effect.andThen(vaultProbe(config.slots, proxy, router, verify)),
+        const checked = shareRead(
+          grants.restored.pipe(
+            Effect.timeout(1000),
+            Effect.andThen(vaultProbe(config.slots, proxy, router, verify)),
+            Effect.filterOrFail((ok) => ok, unavailable)
+          ),
+          { keepMs: sharedMs, changes: count, joins: false }
+        );
+        const restored = checked.read.pipe(
+          Effect.timeout(checkMs),
+          Effect.map(() => !runtime.isStopped() && runtime.fresh()),
           Effect.orElseSucceed(() => false)
         );
         // Forked before runTeam adds its drain finalizer, which therefore
@@ -390,7 +461,7 @@ export const recover = (
       token,
       proxy,
       inventory: {
-        read: inventory.read,
+        read: inventory.current,
         usageCheck,
         ...(signals?.availabilityEntry && {
           assess: assessInventory(

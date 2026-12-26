@@ -6,7 +6,8 @@ import { testLayer } from "iii-effect";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
-import { routerWithStore, shareInventory } from "../src/routing/router.ts";
+import { routerWithStore } from "../src/routing/router.ts";
+import { shareRead } from "../src/routing/shared-read.ts";
 import { idleProbe, nextProbe } from "../src/team/idle-probe.ts";
 import { managedInventory } from "../src/team/managed-recovery.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
@@ -124,7 +125,7 @@ test("admission joins a running idle probe and a planned stop lets the read fini
       const release = yield* Deferred.make<undefined>();
       let calls = 0;
       let closing = false;
-      const inventory = shareInventory(
+      const inventory = shareRead(
         Effect.gen(function* read() {
           calls += 1;
           yield* Deferred.succeed(started, undefined);
@@ -186,7 +187,7 @@ test.each(["draining", "expired", "takeover", "current"])(
         let first = true;
         // Hold the cancelled detached reader in its finalizer, so the
         // scheduled reader must subscribe before it can start a new read.
-        const shared = shareInventory(
+        const shared = shareRead(
           Effect.suspend(() => {
             if (!first) {
               return transport.read;

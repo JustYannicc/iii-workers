@@ -13,7 +13,8 @@ import {
 } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
-import { makeRouter, shareInventory } from "../src/routing/router.ts";
+import { makeRouter } from "../src/routing/router.ts";
+import { shareRead } from "../src/routing/shared-read.ts";
 import { setEnabledStep } from "../src/team/managed-models.ts";
 import { route } from "./team-dispatch-fixture.ts";
 import { ADMIN, principal } from "./team-managed-admin-fixture.ts";
@@ -32,7 +33,7 @@ test("row 11 reports only committed revisions across slow reads and lost runtime
       const who = principal("operator", true);
       let reads = 0;
       let delay = 0;
-      const inventory = shareInventory(
+      const inventory = shareRead(
         Effect.suspend(() => {
           reads += 1;
           return delay < 0
