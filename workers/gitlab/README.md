@@ -181,6 +181,24 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 - **A merge** of one that is merged already answers `merged: true` and `unchanged: true`. `gitlab::mr::merge-any` says in `note` when it went in with another head than `sha`; `gitlab::mr::merge` refuses that with 409, and it may refuse a merged one for its other conditions too.
 - **A merge taken back** is read again after, since GitLab answers alike whether or not it stopped anything. When it is still set to merge by itself and GitLab does not say `success`, that is a refusal.
 
+### For a page of merge requests and issues
+
+`gitlab::items::*` gives a page what it shows. No field is named for GitLab, so that a page can show the items of other services the same way. What GitLab does not have, or an old or free one does not know, is left out.
+
+| Function | What it does | Requests to GitLab |
+| --- | --- | --- |
+| `gitlab::items::sources` | The connected accounts, each with its GitLab, and what a list of it can be asked for | none |
+| `gitlab::items::list` | Merge requests or issues over every account and any projects, a page at a time | one for each account, however many projects; where a GitLab finds that too costly up to seven the first time and three from then on, and up to three times more where a part of it holds nothing that can be shown |
+
+- What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, unless `fresh` is given.
+- What could not be read is in `problems`, by account or project, beside what could; so is a part GitLab failed on within its answer. When GitLab does not answer, or says to wait, the last answer comes with `late`. What an account may no longer see is forgotten, and does not come back as an older answer.
+- A list waits 20 seconds for its answers at most, however many GitLabs and accounts it asks.
+- A filter for a person together with `mine` leaves out those of the account's own lists that are about somebody else. When none is left, the filter is in `unsupported`.
+- A list that GitLab finds too costly with its checks comes without them, and `problems` says so.
+- Lists stop at the last tenth of an account's limit, where GitLab says how much is left, and leave it to what a person does.
+- Several GitLabs: a project is asked only of the GitLab it is on. With accounts on more than one, name it `gitlab.example.com/group/project`; without the host it could be on either, so neither is asked. A path that begins with a host no account is connected to is asked of nobody.
+- GitLab's lists cannot be filtered by checks or by what a review came to. Such a filter is in `unsupported`, and no rows come.
+
 ### Downloading a file
 
 `gitlab::file::download` takes a `kind` and the fields that kind is found by. It answers `content`, `content_type` and `encoding`: text as `text`, anything else as `base64`. It only reads, so it asks nobody.
@@ -720,6 +738,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
+| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `kept.ts` holds what was read, `list-asked.ts` the question behind a list |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |

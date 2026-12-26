@@ -32,7 +32,7 @@ import { note, service } from "./service.ts";
 const JOBS = 100;
 const FOUND = 5;
 
-const Jobs = Schema.Struct({
+export const Jobs = Schema.Struct({
   count: Schema.Int,
   nodes: Schema.NullOr(
     Schema.Array(
@@ -72,7 +72,7 @@ const listOf = <S extends Schema.Top>(item: S) =>
   maybe(Schema.Struct({ nodes: maybe(Schema.Array(Schema.NullOr(item))) }));
 
 /** What a list holds, without the ones GitLab kept back. */
-const nodesOf = <A>(
+export const nodesOf = <A>(
   list:
     | { readonly nodes?: readonly (A | null)[] | null | undefined }
     | null
@@ -178,7 +178,7 @@ const FAILED = new Set(["FAILED", "CANCELED"]);
 const IDLE = new Set(["SKIPPED", "MANUAL"]);
 
 /** The counts of a pipeline's jobs, when all of them were read. */
-const checksOf = (
+export const checksOf = (
   jobs: typeof Jobs.Type | null | undefined
 ): LinkedChecks | undefined => {
   const nodes = jobs?.nodes;
@@ -206,7 +206,7 @@ const checksOf = (
   return { failed, passed, running, total: passed + failed + running };
 };
 
-const categoryOf = (
+export const categoryOf = (
   state: string,
   draft: boolean
 ): LinkedAnswer["state"]["category"] => {

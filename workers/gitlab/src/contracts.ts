@@ -194,6 +194,13 @@ export {
   listVariables,
 } from "./contracts/inbox.ts";
 export {
+  Item,
+  ItemsFailed,
+  Problem,
+  type Kind,
+} from "./contracts/items-format.ts";
+export { itemSources, listItems } from "./contracts/items.ts";
+export {
   Issue,
   listIssueNotes,
   listIssues,
