@@ -57,11 +57,21 @@ let here = "";
 /** What a tool is given, with the place this listens at put in. */
 const placed = (text: string) => text.replaceAll("{here}", here);
 
+/** A frame as one line: a reader of lines ends one at these two characters as well. */
+const lineOf = (frame: Saying) =>
+  JSON.stringify(frame)
+    .replaceAll("\u2028", String.raw`\u2028`)
+    .replaceAll("\u2029", String.raw`\u2029`);
 const say = (frame: Saying) => {
-  process.stdout.write(`${JSON.stringify(frame)}\n`);
+  process.stdout.write(`${lineOf(frame)}\n`);
 };
 const ended = (code: number) => {
   say({ done: { code, cut: false, stderr: "", stdout: "" } });
+};
+
+/** Ends the tool, once one runs. */
+let endTool = () => {
+  // Nothing runs yet.
 };
 
 const waiting = new Map<number, http.ServerResponse>();
@@ -154,6 +164,9 @@ const start = async ({ args, env, files, most, program }: Start) => {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  endTool = () => {
+    child.kill("SIGKILL");
+  };
   const stdout = keep(child.stdout, most);
   const stderr = keep(child.stderr, most);
   child.once("error", () => {
@@ -193,7 +206,9 @@ lines.on("line", (line) => {
     });
   }
 });
-// The worker is done with this run, or gone.
+// The worker is done with this run, or gone. In a container the tool would end with this program;
+// where this runs as a plain process, as in the tests, it would go on for good.
 lines.once("close", () => {
+  endTool();
   process.exit(0);
 });

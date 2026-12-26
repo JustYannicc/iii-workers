@@ -4,6 +4,7 @@
 
 import { Option, Predicate, Schema } from "effect";
 
+/** What stands where something was blanked, here and in connect. */
 const MASKED = "[withheld]";
 
 /** How the name of a field that holds a credential ends, once written as snake_case. */
@@ -69,6 +70,7 @@ const maskedJson = (text: string): string | undefined => {
     if (!namesCredential(name)) {
       return inner;
     }
+    // Even when this one is empty: the bytes may hold the field twice, and only the last is seen here.
     found = true;
     return blanked(inner);
   });
@@ -102,3 +104,14 @@ export const maskedBody = (base64: string): string => {
     ? Buffer.from(shown.join("\n")).toString("base64")
     : base64;
 };
+
+/** Connect's note in place of an answer it could not read. */
+const NOTE = /^\{"bytes":\d+,"note":"[^"]*"\}$/u;
+export const isNote = (base64: string): boolean =>
+  // As long as a note may be: an answer can be megabytes.
+  base64.length < 400 &&
+  NOTE.test(Buffer.from(base64, "base64").toString("utf-8"));
+
+/** Whether something in these bytes was blanked. */
+export const holdsBlank = (base64: string): boolean =>
+  Buffer.from(base64, "base64").includes(MASKED);

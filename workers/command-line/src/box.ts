@@ -7,13 +7,14 @@ import { createInterface } from "node:readline";
 import { Context, Deferred, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
 
-import { readSaid } from "./frames.ts";
+import { lineOf, readSaid } from "./frames.ts";
 import type { Said, Told } from "./frames.ts";
 import { Host } from "./host.ts";
 
 export interface Line {
   /** What the program inside says next; "gone" once it ended. */
   readonly next: Effect.Effect<Said | "gone">;
+  /** Says it, and is done once the program inside took it or ended: what it leaves unread waits here. */
   readonly tell: (told: Told) => Effect.Effect<void>;
 }
 
@@ -61,18 +62,24 @@ export const lineTo = (
             child.kill("SIGKILL");
           }
         });
-        createInterface({ input: child.stdout }).on("line", (line) => {
+        const lines = createInterface({ input: child.stdout });
+        lines.on("line", (line) => {
           const read = readSaid(line);
           if (Option.isSome(read)) {
             Queue.offerUnsafe(said, read.value);
           }
         });
-        return { child, gone, said };
+        return { child, gone, lines, said };
       });
     }),
     // The program inside ends when its input does, and its container with it.
-    ({ child, gone }) =>
-      Effect.sync(() => child.stdin.end()).pipe(
+    ({ child, gone, lines }) =>
+      Effect.sync(() => {
+        // Nobody listens any more: what it still says is read past, not kept.
+        lines.close();
+        child.stdout.resume();
+        child.stdin.end();
+      }).pipe(
         Effect.andThen(Deferred.await(gone)),
         Effect.timeoutOrElse({
           duration: "5 seconds",
@@ -83,8 +90,11 @@ export const lineTo = (
     Effect.map(({ child, said }): Line => ({
       next: Queue.take(said),
       tell: (told) =>
-        Effect.sync(() => {
-          child.stdin.write(`${JSON.stringify(told)}\n`);
+        Effect.callback((resume: (taken: Effect.Effect<void>) => void) => {
+          // Called with an error too, when it ended before: `next` says "gone" then.
+          child.stdin.write(`${lineOf(told)}\n`, () => {
+            resume(Effect.void);
+          });
         }),
     }))
   );
