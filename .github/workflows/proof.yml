@@ -13,6 +13,7 @@ jobs:
       matrix:
         include:
           - { name: "main with the fix: clippy and all tests", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "lint && cargo fmt --all -- --check && cargo test --locked --no-fail-fast" }
+          - { name: "main with the fix: still finds the fault", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "bites" }
           - { name: "console asks for the project: types, design rules, all tests", os: ubuntu-24.04, commit: "15c772511113d1afedd7c29363db4292e4cbbdec", folder: ade/web, run: "console_checks" }
           - { name: "main: the whole suite, 25 times", os: ubuntu-24.04, commit: "125d8dcd1581071ede1e8061d44d97491d8d2b0b", folder: ide, run: "whole_many" }
           - { name: "main with the fix: the whole suite, 25 times", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "whole_many" }
@@ -69,10 +70,25 @@ jobs:
             sudo mkdir /mnt/cow && sudo mount -o loop "$RUNNER_TEMP/disk" /mnt/cow && sudo chmod 1777 /mnt/cow
             TMPDIR=/mnt/cow "$@"
           }
+          # A failed look prints how many files each turn holds.
+          show_turns() {
+            perl -0pi -e 's/(                return true;\n            \}\n        \}\n)(        false\n    \}\n\n    #\[tokio::test\]\n    async fn a_lone_watch)/$1        let record = observers.log.load("s1").await.unwrap();\n        eprintln!("TURNS {:?}", record.turns.iter().map(|t| (t.turn_id.clone(), t.files.len())).collect::<Vec<_>>());\n$2/' src/turn_observe.rs
+            grep -q 'eprintln!("TURNS' src/turn_observe.rs
+          }
+          # The fault put back in, once for each half of the test: it has to fail both times, at another place.
+          bites() {
+            T=trees_renamed_or_deleted_mid_turn_stop_counting; K='self.watched.retain(|dir| dir.is_dir());'; red=0
+            cargo test --locked --bin ide $T || red=1
+            for with in '' 'self.watched.retain(|dir| dir.is_dir() || dir.to_string_lossy().contains("big2"));'; do
+              K="$K" W="$with" perl -0pi -e 's/\Q$ENV{K}\E/$ENV{W}/' src/events.rs; git diff --stat
+              if cargo test --locked --bin ide $T >"$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND with: $with"; red=1; else grep -A1 "panicked at" "$RUNNER_TEMP/bite" || { tail -30 "$RUNNER_TEMP/bite"; red=1; }; fi
+              git checkout -q -- src/events.rs
+            done; return $red
+          }
           # Reports a number, is never red.
           whole_many() {
-            cargo test --locked --bin ide --no-run; bad=0
-            for i in $(seq 25); do cargo test -q --locked --bin ide >"$RUNNER_TEMP/w$i" 2>&1 || { bad=$((bad+1)); echo "RED $i"; grep -E "^test .* FAILED|^    [a-z_:]+$|panicked at" "$RUNNER_TEMP/w$i" | sort -u; }; done
+            show_turns; cargo test --locked --bin ide --no-run; bad=0
+            for i in $(seq 25); do cargo test -q --locked --bin ide >"$RUNNER_TEMP/w$i" 2>&1 || { bad=$((bad+1)); echo "RED $i"; grep -E "^test .* FAILED|^    [a-z_:]+$|panicked at|^TURNS" "$RUNNER_TEMP/w$i" | sort -u; }; done
             echo "failed $bad of 25"
           }
           # Four at once, as busy as the whole suite is. Reports a number, is never red.
