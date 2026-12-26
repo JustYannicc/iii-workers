@@ -423,6 +423,34 @@ test("a forwarded newsletter whose links go through one counting host can be sen
   }
 });
 
+test("a mail forwarded through several hosts, or through long ones, can be sent, now or at a time", async () => {
+  const LONG_HOST = "safelinks-protection.example.net";
+  for (const hosts of [
+    ["click.example.net", "news.example.org", "go.example.com"],
+    [`eur01.${LONG_HOST}`, `nam02.${LONG_HOST}`],
+  ]) {
+    const html = hosts
+      .flatMap((host) =>
+        Array.from({ length: 6 }, (_, at) =>
+          link(`shop${at}.${host.length}.example.com`, `https://${host}/${at}`)
+        )
+      )
+      .join(" ");
+    // oxlint-disable-next-line no-await-in-loop -- one mail after the other.
+    const lines = await bothLines(`<p style="color:#222">${html}</p>`, [
+      "ada@example.com",
+    ]);
+    for (const line of lines) {
+      assert.ok(line.length <= 256, line);
+      const isTogether = line.includes(`2 HOSTS AT ${LONG_HOST}`);
+      for (const host of hosts) {
+        assert.ok(isTogether || line.includes(host), line);
+      }
+      assert.match(line, /SHOWN AS (?:6 OTHER ADDRESSES|OTHERS TO)/u);
+    }
+  }
+});
+
 test("somebody a mail link also writes to is named before every other place", async () => {
   const html = `<p>${some(9)} ${link("ada@example.com", "mailto:ada@example.com?bcc=eve@example.org")}</p>`;
   assert.deepEqual(draftWith(html).links_shown_as, [

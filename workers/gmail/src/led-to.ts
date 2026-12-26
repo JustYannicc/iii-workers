@@ -1,8 +1,6 @@
 // Where the links in some HTML or text lead, and whether their words name another place than that: a mail,
 // a vacation reply, a signature. It is worked out before anybody is asked, so no text takes longer than its
 // length: a run of signs before an end is looked for from its own start alone.
-import { isOddAddress } from "person-approval/line";
-
 import {
   childrenOf,
   documentOf,
@@ -12,7 +10,7 @@ import {
   targetsOf,
 } from "./html-text.ts";
 import type { HtmlElement, HtmlNode } from "./html-text.ts";
-import { APP, parsed, placesOf, UNREADABLE } from "./links.ts";
+import { placesOf, targetOf, UNREADABLE } from "./links.ts";
 
 /** A place a link leads to. */
 export interface Led {
@@ -24,15 +22,18 @@ export interface Led {
 }
 
 /** What stands between two hosts or mail addresses in a text. */
-const BETWEEN = /[^\p{L}\p{N}@.%+_\-\u3002\uFF0E\uFF61]+/u;
+const BETWEEN = /[^\p{L}\p{M}\p{N}@.%+_\-\u3002\uFF0E\uFF61]+/u;
 const BEFORE = /^[^\p{L}\p{N}]+/u;
-const AFTER = /(?<![^\p{L}\p{N}])[^\p{L}\p{N}]+$/u;
-/** Signs nobody sees, then a blank before a dot that a letter follows: both can stand inside a host. */
-const UNSEEN = /\p{Default_Ignorable_Code_Point}/gu;
-const BEFORE_A_DOT = /(?<!\s)\s+(?=[.\u3002\uFF0E\uFF61]\p{L})/gu;
+const AFTER = /(?<![^\p{L}\p{M}\p{N}])[^\p{L}\p{M}\p{N}]+$/u;
+/** Signs nobody sees, or takes for no gap: blanks thinner than a letter, and one drawn in dots. */
+const UNSEEN =
+  /[\p{Default_Ignorable_Code_Point}\u2000-\u200A\u202F\u205F\u2800]/gu;
+/** A blank before a dot that a letter follows, and a mark on a dot: both can stand inside a host. */
+const AT_A_DOT =
+  /(?<!\s)\s+(?=[.\u3002\uFF0E\uFF61]\p{L})|(?<=[.\u3002\uFF0E\uFF61])\p{M}+/gu;
 /** A host: names with dots between them, the last one no number. Or an address of four numbers. */
 const HOST =
-  /^(?:[^@]*[^.\u3002\uFF0E\uFF61@][.\u3002\uFF0E\uFF61]\p{L}[\p{L}\p{N}-]+|\d+\.\d+\.\d+\.\d+)$/u;
+  /^(?:[^@]*[^.\u3002\uFF0E\uFF61@][.\u3002\uFF0E\uFF61]\p{L}[\p{L}\p{M}\p{N}-]+|\d+\.\d+\.\d+\.\d+)$/u;
 
 /**
  * What the name of a file ends with and no host does, by the list of top-level domains
@@ -49,14 +50,36 @@ const hostOf = (words: string) => {
     URL.canParse(address) ? new URL(address).hostname : host.toLowerCase()
   ).replace(/^www\./u, "");
 };
-const isWithin = (one: string, other: string) =>
-  one === other || one.endsWith(`.${other}`) || other.endsWith(`.${one}`);
-
-/** Whether some words that name a host or a mail address name this place, or one it belongs to. */
-const isNamedBy = (place: string, words: string) =>
-  words.includes("@") && place.includes("@")
-    ? place.toLowerCase() === words.toLowerCase()
-    : isWithin(hostOf(place), hostOf(words));
+/** Longer than any host: a word like that is one alone, however many dots it has. */
+const LONGEST_HOST = 253;
+/** A host and every one it belongs to: `mail.example.com`, `example.com`, `com`. */
+const withParents = (host: string) => {
+  const parts = host.length > LONGEST_HOST ? [host] : host.split(".");
+  return parts.map((_, at) => parts.slice(at).join("."));
+};
+/** Tells of a host whether it is one of these, belongs to one or has one below it. */
+const amongHosts = (hosts: readonly string[]) => {
+  const exact = new Set(hosts);
+  const parents = new Set(hosts.flatMap(withParents));
+  return (host: string) =>
+    parents.has(host) || withParents(host).some((each) => exact.has(each));
+};
+/**
+ * Tells of a host or a mail address whether these name it, or one it belongs to; two mail addresses have to
+ * be the same. Each is looked up, so that many beside many take no longer than they are long.
+ */
+const among = (all: readonly string[]) => {
+  const mails = all.filter((each) => each.includes("@"));
+  const addresses = new Set(mails.map((each) => each.toLowerCase()));
+  const isAnyHost = amongHosts(all.map(hostOf));
+  const isPlainHost = amongHosts(
+    all.flatMap((each) => (each.includes("@") ? [] : [hostOf(each)]))
+  );
+  return (one: string) =>
+    one.includes("@")
+      ? addresses.has(one.toLowerCase()) || isPlainHost(hostOf(one))
+      : isAnyHost(hostOf(one));
+};
 
 const TEL = "tel:";
 export const isPhone = (place: string) => place.startsWith(TEL);
@@ -64,10 +87,11 @@ export const isPhone = (place: string) => place.startsWith(TEL);
 /** The hosts and mail addresses that the words of a link name. */
 const namedIn = (words: string) =>
   words
+    // Before it makes plain blanks of them.
+    .replaceAll(UNSEEN, "")
     // Letters and dots of another make read as the plain ones, and a browser takes them for those.
     .normalize("NFKC")
-    .replaceAll(UNSEEN, "")
-    .replaceAll(BEFORE_A_DOT, "")
+    .replaceAll(AT_A_DOT, "")
     .split(BETWEEN)
     .map((each) => each.replace(BEFORE, "").replace(AFTER, ""))
     .filter((each) => {
@@ -77,7 +101,7 @@ const namedIn = (words: string) =>
 
 /** Whether a name stands before the host of a web address, which could pass for the host. */
 const hasName = (address: string) => {
-  const target = parsed(address.trim());
+  const target = targetOf(address.trim());
   return (
     target !== null &&
     /^https?:$/u.test(target.protocol) &&
@@ -112,22 +136,20 @@ interface Link {
 const ledBy = ({ isUnseen, places, words }: Link): readonly Led[] => {
   // The words of a phone link are a number, which can read as a host of four.
   const named = places.every(isPhone) ? [] : namedIn(words.join(""));
-  const shownAs = named.find(
-    (each) => !places.some((place) => isNamedBy(place, each))
-  );
+  const isPlace = among(places);
+  const isNamed = among(named);
+  const shownAs = named.find((each) => !isPlace(each));
   return places.map((place) => ({
     // A mail link can write to more people than its words say.
-    isUnseen:
-      isUnseen ||
-      (places.length > 1 && !named.some((each) => isNamedBy(place, each))),
+    isUnseen: isUnseen || (places.length > 1 && !isNamed(place)),
     place,
     shownAs,
   }));
 };
 
-/** Tags that part no word: what stands in them reads on. */
-const INLINE = new Set(
-  "a abbr b bdi bdo big cite code em font i ins kbd mark q s samp small span strike strong sub sup tt u var wbr".split(
+/** Tags that begin a line or a cell, and so part two words. Any other can stand unseen inside one. */
+const PARTS = new Set(
+  "address article aside blockquote body br caption center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr legend li main menu nav ol optgroup option p pre section select summary table tbody td tfoot th thead tr ul".split(
     " "
   )
 );
@@ -180,8 +202,12 @@ export const ledToByHtml = (html: string): readonly Led[] => {
         links.push(own);
         link = own;
       }
-      if (!INLINE.has(node.tagName)) {
-        link?.words.push(" ", saysBeside(node));
+      const beside = saysBeside(node).trim();
+      if (beside !== "") {
+        link?.words.push(` ${beside} `);
+      }
+      if (PARTS.has(node.tagName)) {
+        link?.words.push(" ");
         // And after all that is in it.
         pending.push({ link, node: null });
       }
@@ -198,73 +224,4 @@ export const ledToByHtml = (html: string): readonly Led[] => {
     }
   }
   return [...links.flatMap(ledBy), ...bare];
-};
-
-/** A place the person has to read by name, and what words of links to it name instead. */
-export interface Named {
-  readonly place: string;
-  readonly shownAs: readonly string[];
-}
-
-/** Each place once, with everything the words of its links name instead. */
-export const byPlace = (
-  led: readonly Pick<Led, "place" | "shownAs">[]
-): readonly Named[] => {
-  const places = new Map<string, Set<string>>();
-  for (const { place, shownAs } of led) {
-    const names = places.get(place) ?? new Set();
-    places.set(place, names);
-    if (shownAs !== undefined) {
-      names.add(shownAs);
-    }
-  }
-  return [...places].map(([place, names]) => ({ place, shownAs: [...names] }));
-};
-
-/** Whether nobody could tell from a link where it leads. */
-export const isHidden = ({ isUnseen, shownAs }: Led) =>
-  isUnseen === true || shownAs !== undefined;
-
-/** Whether something about the address of a place is odd. That of a phone or of an empty mail is none. */
-export const isOdd = (place: string) =>
-  place === UNREADABLE ||
-  place.startsWith(APP) ||
-  (!/^(?:mailto|tel):/u.test(place) && isOddAddress(place));
-
-/**
- * The places a person has to read by name, those no link says itself first, and the others, hosts before
- * phone numbers.
- */
-export const apart = (led: readonly Led[]) => {
-  const hidden = byPlace(led.filter(isHidden));
-  const known = new Set(hidden.map(({ place }) => place));
-  const rest = byPlace(led.filter(({ place }) => !known.has(place)));
-  const others = rest
-    .map(({ place }) => place)
-    .filter((place) => !isOdd(place))
-    .toSorted((one, other) => Number(isPhone(one)) - Number(isPhone(other)));
-  return {
-    named: [...hidden, ...rest.filter(({ place }) => isOdd(place))],
-    others,
-  };
-};
-
-/** Most names of other places that are said one by one. */
-export const FEW = 3;
-/** A name longer than this may be said as one alone where room is short. */
-export const LONG = 30;
-/** What the line says of the names of other places: each, in the worker's own quotes, or how many. */
-export const shownAsSaid = (
-  names: readonly string[],
-  quoted: (name: string) => string,
-  isShort: boolean
-) => {
-  const all = names.map(quoted).join(", ");
-  const isLong = names.length > 1 || names.some((name) => name.length > LONG);
-  if (names.length <= FEW && !(isShort && isLong)) {
-    return `SHOWN AS ${all}`;
-  }
-  return names.length === 1
-    ? "SHOWN AS ANOTHER ADDRESS"
-    : `SHOWN AS ${names.length} OTHER ADDRESSES`;
 };

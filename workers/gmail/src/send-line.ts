@@ -21,7 +21,7 @@ import {
 } from "person-approval/line";
 import type { ElseTotals, Said } from "person-approval/line";
 
-import { FEW, LONG } from "./led-to.ts";
+import { linksPiece } from "./led-said.ts";
 import { APP, UNREADABLE } from "./links.ts";
 import {
   byNumber,
@@ -104,31 +104,9 @@ const leadsOutside = (mail: Mail) => {
   };
 };
 
-/** What the words of links to a place name instead: each, or, where there is no room, how many. */
-const namesSaid = (names: readonly string[]) => {
-  const all = line`SHOWN AS ${joined(names.map(exact))}`;
-  if (names.length === 1) {
-    return names.some((name) => name.length > LONG)
-      ? mayGo(2, all, own("SHOWN AS ANOTHER ADDRESS"))
-      : all;
-  }
-  const few = line`SHOWN AS ${count(names.length, "OTHER ADDRESS", "OTHER ADDRESSES")}`;
-  return names.length > FEW ? few : mayGo(1, all, few);
-};
-
-/** Every place nobody could tell from its link, in every form of the line. */
+/** Every place nobody could tell from its link, in every form of the line; undefined for none. */
 const othersSaid = (mail: Mail) =>
-  hiddenPlaces(mail).map(({ place, shownAs }) =>
-    shownAs.length === 0
-      ? placeSaid(place)
-      : line`${placeSaid(place)} (${namesSaid(shownAs)})`
-  );
-
-/** The same as the line says them where they stand alone; undefined for none. */
-const othersAlone = (mail: Mail) => {
-  const others = othersSaid(mail);
-  return others.length === 0 ? undefined : line`LINKS TO ${joined(others)}`;
-};
+  linksPiece({ more: 0, named: hiddenPlaces(mail), some: [] }, placeSaid);
 
 /**
  * Where the links lead: those whose words name another place, then the first others whole, those outside
@@ -136,20 +114,27 @@ const othersAlone = (mail: Mail) => {
  */
 const linksSaid = (mail: Mail) => {
   const isOutside = leadsOutside(mail);
-  const others = othersSaid(mail);
+  const hidden = hiddenPlaces(mail);
   const places = otherPlaces(mail).toSorted(
     (one, other) => Number(isOutside(other)) - Number(isOutside(one))
   );
-  if (places.length === 0) {
-    return othersAlone(mail);
+  const upTo = (most: number, where: Said) =>
+    linksPiece(
+      {
+        more: Math.max(places.length - most, 0),
+        named: hidden,
+        some: places.slice(0, most),
+      },
+      placeSaid,
+      (more) => line` and ${more} more${where}`
+    ) ?? nothing;
+  const IN_THE_CALL = own(" in the whole call");
+  if (hidden.length > 0) {
+    const some = Math.max(MOST_PLACES - hidden.length, 0);
+    return mayGo(1, upTo(some, IN_THE_CALL), upTo(0, nothing));
   }
-  const upTo = (most: number, where: Said) => {
-    const more = places.length - most;
-    return line`LINKS TO ${joined([...others, ...places.slice(0, most).map(placeSaid)])}${more > 0 ? line` and ${more} more${where}` : nothing}`;
-  };
-  if (others.length > 0) {
-    const some = Math.max(MOST_PLACES - others.length, 0);
-    return mayGo(1, upTo(some, own(" in the whole call")), upTo(0, nothing));
+  if (places.length === 0) {
+    return;
   }
   // Where a part has gone, the line ends by saying that there is more in the call.
   const one = upTo(1, nothing);
@@ -157,7 +142,7 @@ const linksSaid = (mail: Mail) => {
     ? one
     : mayGo(
         2,
-        mayGo(1, upTo(MOST_PLACES, own(" in the whole call")), one),
+        mayGo(1, upTo(MOST_PLACES, IN_THE_CALL), one),
         line`LINKS TO ${count(places.length, "place")}`
       );
 };
@@ -279,7 +264,7 @@ export const sendLine = (mail: Mail): ElseTotals => {
   );
   const isFirst = (address: string) => first.has(address);
   // The rest is counted beside it.
-  const others = othersAlone(mail);
+  const others = othersSaid(mail);
   const rest = otherPlaces(mail);
   return elseTotals(full, {
     actsFor,
