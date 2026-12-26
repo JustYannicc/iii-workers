@@ -144,7 +144,7 @@ pnpm call jira::api::assign-issue '{"issueIdOrKey":"PROJ-1","body":{"accountId":
 Once the person approved, the worker reads each name from Jira again. If one is called otherwise by then, or Jira does not say, the call fails with `NotWhatWasApproved` and nothing is changed.
 
 - A field a function does not take is refused by its name, never dropped. Most bodies Atlassian documents for writing are the ones it answers with, so a contract lists the fields that count.
-- A line holds 256 characters. People, projects, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length. What does not fit is refused: send less at once.
+- A line holds 256 characters. People, projects, addresses and accounts stand whole; titles and texts may be cut, visibly, with their length, never inside an address: where one would be cut, the text ends before it. Behind a text the line says how many links follow in what is not shown: `(166 characters, a link follows)`. What does not fit is refused: send less at once.
 - approval-gate's card shows a text of a call up to 256 characters. A call with a longer one (a description, a comment, a JQL query) needs the gate's receipt key ([signed receipts](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval#signed-receipts)): without it, it fails as `NeedsPersonApproval` even after the person said yes.
 - Who may change a filter is read from Jira's search, by the filter's id, when `jira::api::update-filter` changes it: asked for by its id alone, Jira may leave them out. A filter the search does not list, or lists without them, is not changed here: the person does it in Jira.
 - `<function>::describe` answers the line a call would show, without calling anything.
