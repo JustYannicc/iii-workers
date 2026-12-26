@@ -143,8 +143,9 @@ const howLong = (input: { hours?: number; from?: string; to?: string }) => ({
   toTime: input.to,
 });
 
+/** The id Zoho gives a time log it has written; undefined for one that is no id. */
 const loggedId = (body: typeof LoggedAnswer.Type) =>
-  body.response.result?.[0]?.timeLogId;
+  idOf(body.response.result?.[0]?.timeLogId);
 
 export const create = (
   input: typeof createTimeLog.input.Type,

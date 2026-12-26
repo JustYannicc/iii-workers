@@ -1,6 +1,7 @@
 // Time tracking against a stand-in for connect and Zoho People.
 import assert from "node:assert/strict";
 
+import { UnexpectedAnswer } from "connect/service-contract";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -180,6 +181,23 @@ test("the person's own functions refuse another employee, and log nothing", asyn
     ["Failure", "Failure"]
   );
   assert.deepEqual(sent, []);
+});
+
+test("time logged under an id that is none was logged all the same, and the failure says so", async () => {
+  const { run } = standIn((request) =>
+    request.path === TIMESHEETS
+      ? NO_TIMESHEET
+      : zoho({ response: { result: [{ timeLogId: "n/a" }], status: 0 } })
+  );
+  const result = await run(
+    call(createTimeLog, { date: "2026-03-05", hours: 1, job_id: "1" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof UnexpectedAnswer, String(result.failure));
+  assert.match(
+    result.failure.message,
+    /may have taken effect: Zoho said the time was logged but gave no id/u
+  );
 });
 
 test("jobs come with their project and client, and say when there are more", async () => {
