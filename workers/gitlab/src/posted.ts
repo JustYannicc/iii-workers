@@ -4,6 +4,7 @@ import { ServiceRefused, ServiceUnavailable } from "connect/service";
 import { Clock, Effect, Schema } from "effect";
 
 import { Discussion, maybe, Note } from "./contracts.ts";
+import type { Range } from "./line-range.ts";
 import { below, get, mrAt, reworded } from "./requests.ts";
 import type { Which } from "./requests.ts";
 
@@ -15,6 +16,8 @@ export interface Refs {
 }
 /** Where a comment on a line was asked to go, as it is sent to GitLab. */
 export interface Position extends Refs {
+  /** For several lines: the first and the last. */
+  readonly line_range?: Range;
   readonly new_line?: number;
   readonly new_path: string;
   readonly old_line?: number;
@@ -110,7 +113,7 @@ const lookFor = (
   });
 
 /** A failure that leaves open whether GitLab did what it was asked: any refusal but a 4xx. */
-const isUnclear = (
+export const isUnclear = (
   failure: unknown
 ): failure is ServiceRefused | ServiceUnavailable =>
   failure instanceof ServiceUnavailable ||

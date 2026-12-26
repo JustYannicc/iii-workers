@@ -80,6 +80,7 @@ const TEXTS = new Set([
   "title",
   "title_now",
   "value",
+  "was",
 ]);
 
 /** What the line a person reads for `input` says. */
@@ -97,6 +98,8 @@ export const lineOf = async <I>(
 };
 
 export const change = <I extends object, O, E>(spec: {
+  /** What GitLab has at the paths it reads once something was changed, where that matters. */
+  readonly after?: (sent: Sent) => Answer;
   /** What GitLab answers the change with. */
   readonly answers: unknown;
   readonly contract: FunctionSpec<I, O, E>;
@@ -140,8 +143,16 @@ export const change = <I extends object, O, E>(spec: {
       paths: worker.sent.map(wentTo),
     };
   };
-  const worker = (at: (sent: Sent) => Answer = has) =>
-    gitlab((sent) => (reads(sent) ? at(sent) : ok(answers)));
+  const worker = (at: (sent: Sent) => Answer = has) => {
+    let isChanged = false;
+    return gitlab((sent) => {
+      if (reads(sent)) {
+        return (isChanged ? (spec.after ?? at) : at)(sent);
+      }
+      isChanged = true;
+      return ok(answers);
+    });
+  };
   return {
     approved: async () => {
       allow();

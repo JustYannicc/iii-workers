@@ -17,7 +17,16 @@ import {
   Issue,
   Note,
 } from "./contracts.ts";
-import { afterComment, idsOf, isIssue, issueAt, milestoneOf } from "./held.ts";
+import { allNamed } from "./contracts/people.ts";
+import { edit } from "./editing.ts";
+import {
+  afterComment,
+  idsOf,
+  isIssue,
+  issueAt,
+  milestoneId,
+  IssueText,
+} from "./held.ts";
 import {
   inOwn,
   leavesOut,
@@ -25,7 +34,7 @@ import {
   takesNobodyOff,
   theirIssue,
 } from "./own.ts";
-import { below, givenKeys, joined, projectAt, write } from "./requests.ts";
+import { below, get, joined, projectAt, write } from "./requests.ts";
 import { note } from "./service.ts";
 import { isBlank } from "./texts.ts";
 
@@ -40,10 +49,7 @@ const opening = ({
   Effect.gen(function* create() {
     yield* note({ project });
     const assignee_ids = yield* idsOf(account, assignees);
-    const milestone_id =
-      milestone === undefined
-        ? undefined
-        : yield* milestoneOf(account, project, milestone);
+    const milestone_id = yield* milestoneId(account, project, milestone);
     const made = yield* write(
       account,
       "POST",
@@ -73,48 +79,40 @@ export const createIssueAnyLive = implement(createIssueAny, (input) =>
   })
 );
 
-const editing = ({
-  account,
-  add_labels,
-  assignees,
-  due_date,
-  iid,
-  milestone,
-  project,
-  remove_labels,
-  state,
-  title_now,
-  ...fields
-}: typeof editIssue.input.Type) =>
-  Effect.gen(function* edit() {
+const editing = (input: typeof editIssue.input.Type) =>
+  Effect.gen(function* editsIssue() {
+    const { account, add_labels, assignees, confidential } = input;
+    const { description, due_date, iid, milestone, project } = input;
+    const { remove_labels, state, title, title_now } = input;
     yield* note({ iid, project });
-    const before = yield* isIssue({ account, iid, project, title_now });
+    const { lock_version, ...before } = yield* isIssue({
+      account,
+      iid,
+      project,
+      title_now,
+    });
     const assignee_ids = yield* idsOf(account, assignees);
-    // GitLab clears a milestone given as 0, and a due date given as empty.
-    const milestone_id =
-      milestone === undefined
-        ? undefined
-        : yield* milestone === null
-            ? Effect.succeed(0)
-            : milestoneOf(account, project, milestone);
+    const milestone_id = yield* milestoneId(account, project, milestone);
     const body = {
-      ...fields,
       add_labels: joined(add_labels),
       assignee_ids,
+      confidential,
+      description,
+      // GitLab clears a due date given as empty.
       due_date: due_date === null ? "" : due_date,
       milestone_id,
       remove_labels: joined(remove_labels),
       state_event: state,
+      title,
     };
-    yield* note({ changed: givenKeys(body) });
-    const after = yield* write(
-      account,
-      "PUT",
-      issueAt(project, iid),
-      Issue,
-      body
-    );
-    return { ...after, before };
+    return yield* edit(input, body, {
+      before,
+      lock_version,
+      look: get(account, issueAt(project, iid), IssueText),
+      milestone: before.milestone,
+      write: (fields) =>
+        write(account, "PUT", issueAt(project, iid), Issue, { ...fields }),
+    });
   });
 
 export const editIssueLive = implement(editIssue, (input) =>
@@ -125,7 +123,7 @@ export const editIssueLive = implement(editIssue, (input) =>
       input.confidential !== undefined,
       "it changes who can read the issue"
     ),
-    namesNobody([input.title, input.description], input.assignees),
+    namesNobody([input.title, input.description], ...allNamed(input)),
     takesNobodyOff((project) => issueAt(project, input.iid), input),
     theirIssue(input.iid)
   ).pipe(Effect.flatMap(editing))

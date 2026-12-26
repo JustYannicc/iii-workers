@@ -51,21 +51,34 @@ const approve = async (
   return await run(call(approveMrAny, input, fromSession));
 };
 
-/** GitLab with the merge request as `now` says, answering `answer` to what changes it. */
-const refusing = (answer: Answer, now: Answered = {}) =>
-  gitlab((sent) => {
+/**
+ * GitLab with the merge request as `now` says, answering `answer` to what changes it; `then` is what
+ * somebody else made of it by that moment.
+ */
+const refusing = (answer: Answer, now: Answered = {}, then: Answered = {}) => {
+  let isAsked = false;
+  return gitlab((sent) => {
     if (sent.path.endsWith("/projects/team%2Fengine")) {
       return ok(project);
     }
     if (sent.path.endsWith("/pipelines")) {
       return ok([]);
     }
-    return reads(sent) ? ok({ ...mergeRequest, ...now }) : answer;
+    isAsked ||= !reads(sent);
+    return reads(sent)
+      ? ok({ ...mergeRequest, ...now, ...(isAsked && then) })
+      : answer;
   });
+};
 
 /** Why a merge GitLab refused with this status was refused, the merge request being as `now` says. */
-const refusedMerge = async (status: number, now: Answered, sha?: string) => {
-  const worker = refusing({ body: { message: "refused" }, status }, now);
+const refusedMerge = async (
+  status: number,
+  now: Answered,
+  sha?: string,
+  then: Answered = {}
+) => {
+  const worker = refusing({ body: { message: "refused" }, status }, now, then);
   const result = await merge(worker, sha === undefined ? {} : { sha });
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure instanceof ServiceRefused);
@@ -96,7 +109,11 @@ test("a refused merge says why, with the status it had", async () => {
     await refusedMerge(409, { sha: headOf(2) }, headOf(1)),
     /head is now 2{40}, not 1{40}/u
   );
-  assert.match(await refusedMerge(405, { state: "merged" }), /merged already/u);
+  // Somebody merged it after it was looked at.
+  assert.match(
+    await refusedMerge(405, {}, undefined, { state: "merged" }),
+    /merged already/u
+  );
   assert.match(await refusedMerge(401, {}), /this account may not merge it/u);
   assert.match(await refusedMerge(400, {}), /give sha/u);
   // Only an approval goes by the diff: a merge of the same head is no dead end.

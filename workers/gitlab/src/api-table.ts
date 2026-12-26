@@ -233,7 +233,12 @@ const inProject = (made: Entry): Entry => ({
   path: `/projects/{project}${made.path}`,
 });
 
-const GONE = "It is gone for good, for everyone";
+export const GONE = "It is gone for good, for everyone";
+/** What goes with a comment on a merge request. */
+export const FREES_MERGE: Phrase = {
+  brief: "GONE FOR GOOD, ITS THREAD FREES THE MERGE",
+  full: `${GONE}. An open thread it began no longer holds up the merge`,
+};
 const called = (thing: string, path: string, ...by: readonly string[]) => ({
   named: [{ by, long: false, path, thing }],
 });
@@ -871,12 +876,7 @@ const onItem = (kind: "issues" | "merge_requests"): readonly Entry[] => {
       "notes/",
       `${at}/notes/{note_id}`,
       `Delete the comment {now:comment} ({note_id}) of {now:comment's author} on ${it}`,
-      issue
-        ? GONE
-        : {
-            brief: "GONE FOR GOOD, ITS THREAD FREES THE MERGE",
-            full: `${GONE}. An open thread it began no longer holds up the merge`,
-          },
+      issue ? GONE : FREES_MERGE,
       { named: [itemNamed, ...noteNamed] }
     ),
   ];
@@ -901,7 +901,7 @@ const theDraft: Named = {
   thing: "draft",
 };
 const TELLS: Phrase = { brief: "TELLS FOLLOWERS", full: "Tells followers" };
-const REWRITES: Phrase = {
+export const REWRITES: Phrase = {
   brief: "REWRITES BRANCH, CANCELS SET MERGE, MAY UNDO REVIEWS",
   full: "Rewrites its branch, cancels a set merge, maybe reviews",
 };
@@ -909,7 +909,7 @@ const NO_PIPELINE: Phrase = {
   brief: "NO CI UNLESS FORCED",
   full: "Runs no pipeline unless a policy forces one",
 };
-const TRAIN: Phrase = {
+export const TRAIN: Phrase = {
   brief: "LEAVES ANY MERGE TRAIN: ITS PIPELINE STOPS, THOSE BEHIND RESTART",
   full: "If in a merge train, it leaves: its pipeline there is cancelled, those behind it start new ones",
 };
@@ -1093,6 +1093,11 @@ export const ELSEWHERE: readonly (readonly [rest: RegExp, id: string])[] = [
   [/^merge_requests\/\d+\/merge$/u, "gitlab::mr::merge"],
   [/^merge_requests\/\d+\/(?:un)?approve$/u, "gitlab::mr::approve"],
   [/^merge_requests\/\d+\/(?:discussions|notes)$/u, "gitlab::mr::comment"],
+  [
+    /^merge_requests\/\d+\/draft_notes\/bulk_publish$/u,
+    "gitlab::api with PUT and .../draft_notes/{draft_id}/publish for each draft",
+  ],
+  [/^merge_requests\/\d+\/cancel_auto_merge$/u, "gitlab::mr::stop-auto-merge"],
   [/^merge_requests\/\d+\/discussions\/.+$/u, "gitlab::mr::reply"],
   [/^issues$/u, "gitlab::issue::create"],
   [/^issues\/\d+$/u, "gitlab::issue::edit"],

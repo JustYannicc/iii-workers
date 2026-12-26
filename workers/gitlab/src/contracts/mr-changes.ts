@@ -8,7 +8,9 @@ import {
   drafted,
   isDraft,
   keepsFirst,
+  keepsFirstOf,
   keepsOneLabel,
+  newTitle,
   replacesLabels,
   TARGETS_MRS,
   who,
@@ -60,6 +62,15 @@ import {
 import { Checks, CHECKS, checksSaid } from "./checks.ts";
 import { LineNotPlaced } from "./line-not-placed.ts";
 import { Discussion, MergeRequest } from "./mrs.ts";
+import { edited, NotDone, toldOnly } from "./not-done.ts";
+import { numbered, OnLine, placeIn, wrongLine } from "./on-line.ts";
+import {
+  oneAssignee,
+  oneReviewer,
+  singly,
+  singlySaid,
+  wrongPeople,
+} from "./people.ts";
 import {
   account,
   FilePath,
@@ -77,7 +88,7 @@ import {
   Usernames,
 } from "./shapes.ts";
 
-const mr = {
+export const mr = {
   account,
   iid: Iid,
   project: NamedProject,
@@ -92,7 +103,7 @@ interface Which {
 const mrBy = ({ iid, project, title_now }: Which, most: number) =>
   `${project}!${iid} ${quoted(title_now, most)}`;
 /** The same as the person reads it where there is room. */
-const mrOf = (which: Which, most: number, say: Say) =>
+export const mrOf = (which: Which, most: number, say: Say) =>
   say({
     brief: mrBy(which, most),
     full: `${say(GITLAB)}MR !${which.iid} ${quoted(which.title_now, most)} of ${which.project}`,
@@ -100,7 +111,7 @@ const mrOf = (which: Which, most: number, say: Say) =>
   });
 
 /** Which commits a merge or an approval covers. */
-const asOf = (say: Say, sha: string | undefined, tight = false) =>
+export const asOf = (say: Say, sha: string | undefined, tight = false) =>
   sha === undefined
     ? say({
         brief: tight ? "+LATER PUSHES" : " AND LATER PUSHES",
@@ -261,7 +272,17 @@ const EditInput = Schema.Struct({
     "Labels to add. GitLab makes one the project does not have yet."
   ),
   ...byName,
+  ...oneAssignee,
+  ...oneReviewer,
   description,
+  draft: optional(
+    Schema.Boolean,
+    "true: make it a draft, which cannot merge. false: mark it ready. It changes the start of the title, a new one too."
+  ),
+  milestone: optional(
+    Schema.NullOr(Schema.NonEmptyString),
+    "The milestone, by title; null takes it out."
+  ),
   remove_labels: optional(Labels, "Labels to take off."),
   state: optional(Schema.Literals(["close", "reopen"]), "Close or reopen it."),
   target_branch: optional(PlainRef, "The branch to merge into."),
@@ -269,7 +290,21 @@ const EditInput = Schema.Struct({
     Schema.NonEmptyString,
     "The new title; 'Draft:' first makes it a draft."
   ),
+  was: optional(
+    Schema.String,
+    "With description: the one that was read, all of it, empty for none. Nothing is changed when it says something else by now."
+  ),
 });
+
+/** What is wrong with an edit beside its people. */
+const wrongEdit = (input: typeof EditInput.Type) => {
+  if (input.was !== undefined && input.description === undefined) {
+    return "was goes with description: the one that was read";
+  }
+  return newTitle(input) === ""
+    ? "nothing is left of its title without Draft: give title too"
+    : undefined;
+};
 
 export const {
   contract: editMrAny,
@@ -279,6 +314,7 @@ export const {
   when: `the merge request is not set to merge by itself, state is not close, for a new title, target or state it comes from this project, ${STARTS_NOTHING}, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off`,
   description:
     "Changes a GitLab merge request: its title, description, target, labels, assignees or reviewers; closes or reopens it. Fields left out stay as they are; before in the answer is the merge request as it was.",
+  fails: NotDone,
   id: "gitlab::mr::edit",
   input: EditInput,
   line: (input) => {
@@ -287,24 +323,34 @@ export const {
       add_labels,
       assignees: whom,
       description: text,
+      draft,
+      milestone,
       remove_labels,
       reviewers,
       state,
       target_branch,
       title,
+      was,
       ...which
     } = input;
+    const to = newTitle(input);
     const follows = [
       closes("Merging", title, text),
-      ...followsEdit(input),
+      ...followsEdit({
+        ...input,
+        ...(to !== undefined && { title: to }),
+      }),
       replacesLabels(add_labels),
       keepsOneLabel(add_labels),
-      keepsFirst(reviewers, whom),
+      keepsFirstOf(
+        [reviewers, whom],
+        [input.add_assignees, input.add_reviewers]
+      ),
       told(
         who("followers", {
           changes: whom !== undefined || reviewers !== undefined,
           labels: add_labels,
-          people: [...(whom ?? []), ...(reviewers ?? [])],
+          people: [...(whom ?? []), ...(reviewers ?? []), ...singly(input)],
         }),
         title,
         text
@@ -315,20 +361,29 @@ export const {
         `Change ${mrOf(which, most, say)}: ${listing(
           state,
           title !== undefined && `title ${quoted(title, most)}`,
+          draft !== undefined && (draft ? "make it a draft" : "mark it ready"),
           target_branch !== undefined &&
             `${say({ brief: "", full: "merge " })}into ${refSaid(say, target_branch)}`,
           whom !== undefined && `assignees now ${people(whom)}`,
           reviewers !== undefined && `reviewers now ${people(reviewers)}`,
+          ...singlySaid(input),
           text !== undefined && `description ${quoted(text, most)}`,
+          was !== undefined && `before ${quoted(was, most)}`,
           add_labels !== undefined && `label ${putOn(say, add_labels)}`,
-          remove_labels !== undefined && `unlabel ${labels(remove_labels)}`
+          remove_labels !== undefined && `unlabel ${labels(remove_labels)}`,
+          milestone !== undefined &&
+            (milestone === null
+              ? "no milestone"
+              : `milestone ${whole(milestone)}`)
         )}${ending(say, ...follows)}`,
       as
     );
   },
-  output: Schema.Struct({ ...MergeRequest.fields, before: MergeRequest }),
+  output: Schema.Struct({ ...MergeRequest.fields, ...edited(MergeRequest) }),
   wrong: (input) =>
     noCommandIn<typeof EditInput.Type>((edit) => edit.description)(input) ??
+    wrongPeople(input) ??
+    wrongEdit(input) ??
     changesNothing(Object.keys(input), Object.keys(mr)),
 });
 
@@ -429,6 +484,7 @@ export const {
   },
   output: Schema.Struct({
     ...MergeRequest.fields,
+    ...toldOnly,
     merged: Schema.Boolean.annotate({
       description:
         "Whether it is merged now. False when GitLab only set it to merge later.",
@@ -503,6 +559,26 @@ const inDiff = (
         version !== undefined && `diff version ${version}`
       );
 
+/** What is wrong with the fields that name a line one by one, or with the text. */
+const wrongPlace = ({
+  body,
+  line,
+  old_line,
+  old_path,
+  path,
+  sha,
+  version,
+}: Readonly<
+  Record<"body", string> &
+    Record<"old_path" | "path" | "sha", string | undefined> &
+    Record<"line" | "old_line" | "version", number | undefined>
+>) =>
+  (path === undefined) === (line === undefined && old_line === undefined) &&
+  (path !== undefined ||
+    (old_path === undefined && sha === undefined && version === undefined))
+    ? quickActionIn(body)
+    : "give path with line, old_line or both, or none of them; old_path, sha and version only with path";
+
 export const {
   contract: commentMrAny,
   describe: describeCommentMrAny,
@@ -524,6 +600,10 @@ export const {
       FilePath,
       "For a renamed file: its path before; path unless given."
     ),
+    on: optional(
+      OnLine,
+      "The line it is on in one object, as a page of several services has it, in place of path, line, old_line, old_path, sha and version. It also takes several lines."
+    ),
     path: optional(FilePath, "The file the comment is on, as it is now."),
     sha: optional(
       Sha,
@@ -534,17 +614,11 @@ export const {
       "For a comment on a line: the version of the diff the line was read in, from gitlab::mr::diff. Needed for a removed or unchanged line when that head has several, as after a change of the target branch."
     ),
   }),
-  line: ({
-    account: as,
-    body,
-    line,
-    old_line,
-    old_path,
-    path,
-    sha,
-    version,
-    ...which
-  }) => {
+  line: ({ account: as, body, on, ...rest }) => {
+    const { line, old_line, old_path, path, sha, start, version, ...which } = {
+      ...rest,
+      ...placeIn(on),
+    };
     const follows = [told(who("followers"), body)];
     return fitted(
       (most, say) =>
@@ -552,6 +626,7 @@ export const {
           path !== undefined && `at ${whole(path)}`,
           line !== undefined && `line ${line}`,
           old_line !== undefined && `line ${old_line} before`,
+          start !== undefined && `from line ${numbered(start)} on`,
           old_path !== undefined && `then called ${whole(old_path)}`,
           path !== undefined && inDiff(say, sha, version)
         )}${ending(say, ...follows)}`,
@@ -574,14 +649,15 @@ export const {
       "For a comment on a line: the head commit of the diff note.position counts in. Another one than was given when GitLab moved the comment to the newest diff."
     ),
   }),
-  wrong: ({ body, line, old_line, old_path, path, sha, version }) =>
-    (path === undefined) === (line === undefined && old_line === undefined) &&
-    (path !== undefined ||
-      (old_path === undefined && sha === undefined && version === undefined))
-      ? quickActionIn(body)
-      : "give path with line, old_line or both, or none of them; old_path, sha and version only with path",
+  wrong: ({ body, line, old_line, old_path, on, path, sha, version }) =>
+    on !== undefined &&
+    [line, old_line, old_path, path, sha, version].some(
+      (one) => one !== undefined
+    )
+      ? "give on, or path with the fields beside it, not both"
+      : (wrongLine(on) ??
+        wrongPlace({ body, line, old_line, old_path, path, sha, version })),
 });
-
 /** What a reply does to its thread: answers it, resolves or reopens it, or both. */
 const answering = (
   body: string | undefined,

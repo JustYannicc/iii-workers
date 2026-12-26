@@ -75,6 +75,8 @@ const whyNot = (
 
 /** The diff a comment on a line is pinned to: its commits, whether it is the newest, and the head now. */
 export interface Pinned {
+  /** GitLab's number of that version; missing for the newest, where nobody named one. */
+  readonly id?: number | undefined;
   readonly isNewest: boolean;
   readonly newest: string | null;
   readonly refs: Refs;
@@ -112,6 +114,7 @@ export const pinnedTo = Effect.fnUntraced(function* pinnedTo(
     });
   }
   const pinned: Pinned = {
+    id: found[0]?.id,
     isNewest: found[0]?.id === items[0]?.id,
     newest,
     refs: { base_sha, head_sha, start_sha },

@@ -89,8 +89,36 @@ const elsewhere = (path: string) => {
   return ELSEWHERE.find(([pattern]) => pattern.test(rest))?.[1];
 };
 
+const fieldsOf = (body: Json | undefined) =>
+  isFields(body) ? Object.entries(body) : [];
+
+const RULE = /^(?:merge_requests\/\d+\/)?approval_rules\/\d+$/u;
+/**
+ * An approval rule changed without all who may approve by it: GitLab takes off whoever a change does not
+ * name, but for groups the account cannot see, so one that only sets the number leaves a rule nobody can
+ * meet, or everybody can.
+ * https://docs.gitlab.com/api/merge_request_approvals/#update-an-approval-rule-for-a-project
+ */
+const emptiesRule = ({ body, method, path }: ApiWrite) => {
+  const rest = (segmentsOf(path) ?? []).slice(2).join("/");
+  if (method !== "PUT" || !RULE.test(rest)) {
+    return;
+  }
+  const given = new Set(fieldsOf(body).map(([name]) => name));
+  const missing = [
+    given.has("user_ids") || given.has("usernames")
+      ? []
+      : ["user_ids or usernames"],
+    given.has("group_ids") ? [] : ["group_ids"],
+  ].flat();
+  return missing.length === 0
+    ? undefined
+    : `this change of an approval rule leaves out ${missing.join(" and ")}, and GitLab takes the approvers off a rule that a change of it does not name, all but groups this account cannot see. gitlab::api changes no approval rule: a person does it in GitLab`;
+};
+
 /** Why a path is no entry: it is not in its one form, names nothing by name, or is not known. */
-const wrongPath = (path: string) => {
+const wrongPath = (call: ApiWrite) => {
+  const { path } = call;
   const segments = segmentsOf(path);
   if (segments === undefined) {
     return NOT_CANONICAL;
@@ -104,15 +132,14 @@ const wrongPath = (path: string) => {
     return `name the ${kind.slice(0, -1)} in the path by its full path with each / as %2F, such as team%2Fengine, never by its number: the person approving reads it`;
   }
   const own = kind === "projects" ? elsewhere(path) : undefined;
-  return own === undefined ? UNKNOWN : `use ${own}, which does this`;
+  return own === undefined
+    ? (emptiesRule(call) ?? UNKNOWN)
+    : `use ${own}, which does this`;
 };
 
 /** What follows, one by one. */
 const listed = (effect: Effects) =>
   Predicate.isString(effect) || "full" in effect ? [effect] : effect;
-
-const fieldsOf = (body: Json | undefined) =>
-  isFields(body) ? Object.entries(body) : [];
 
 /** The function that changes the rest of what this path names, for a message. */
 const orElse = ({
@@ -204,7 +231,7 @@ export const wrongWrite = (call: ApiWrite): string | undefined => {
       ? isNamedGroup(group ?? "")
       : isNamedProject(project))
   ) {
-    return wrongPath(path);
+    return wrongPath(call);
   }
   return (
     wrongFields(found, path, body) ??

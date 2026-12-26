@@ -59,12 +59,15 @@ export const gitlab = (
   {
     intercept,
     onEvent,
+    owner,
     stored,
     ...options
   }: {
     readonly intercept?: TestLayerOptions["intercept"];
     readonly logLines?: number;
     readonly onEvent?: (event: WideEvent) => void;
+    /** Who may send for GitLab: the worker, unless a test sends itself, as `harness`. */
+    readonly owner?: string | undefined;
     readonly site?: string;
     /** The settings as they are stored, which `intercept` answers, instead of fixed ones. */
     readonly stored?: true;
@@ -85,7 +88,7 @@ export const gitlab = (
     {
       account: { site: options.site ?? "gitlab.example.com" },
       caller: { worker: "harness" },
-      ...given({ intercept, onEvent }),
+      ...given({ intercept, onEvent, owner }),
       service: service.service,
     }
   );

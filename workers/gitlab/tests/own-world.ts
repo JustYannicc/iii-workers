@@ -160,6 +160,7 @@ export const THEIRS = {
   [`${P}/deploy_tokens`]: ok([]),
   [`${P}/cluster_agents`]: ok([]),
   [`${P}/merge_requests`]: ok([there]),
+  [`${P}/merge_requests/12/notes/1127`]: ok(note),
 } satisfies Answers;
 
 /** What it was not asked for as it has to be, it does not say. */
@@ -250,12 +251,23 @@ export const open = <I extends object, O, E>(
   contract: FunctionSpec<I, O, E>,
   input: I,
   write: string,
-  answer: Schema.Json
+  answer: Schema.Json,
+  /** What else GitLab has there, and what once it was asked to change something. */
+  {
+    after = {},
+    has = {},
+  }: { readonly after?: Answers; readonly has?: Answers } = {}
 ): Open => ({
   id: contract.id,
   run: async (answers = {}, other = {}, refuses = "none", instead = itsOwn) => {
-    const itself = answering(answers, answer, refuses);
-    const worker = gitlab((sent) => instead(sent) ?? itself(sent));
+    const first = answering({ ...has, ...answers }, answer, refuses);
+    const then = answering({ ...has, ...answers, ...after }, answer, refuses);
+    let isChanged = false;
+    const worker = gitlab((sent) => {
+      const said = instead(sent) ?? (isChanged ? then : first)(sent);
+      isChanged ||= !isLook(sent);
+      return said;
+    });
     const result = await worker.run(call(contract, { ...input, ...other }));
     if (result._tag === "Failure") {
       assert.ok(
@@ -342,7 +354,7 @@ export const createMr = open(
 );
 export const editMr = open(
   contracts.editMr,
-  { ...onMr, add_labels: ["bug"] },
+  { ...onMr, add_labels: ["later"] },
   `PUT ${P}/merge_requests/12`,
   mergeRequest
 );
@@ -402,6 +414,62 @@ export const createBranch = open(
   `POST ${P}/repository/branches`,
   branch
 );
+/** A change of a comment on the merge request, which the account wrote. */
+export const editComment = open(
+  contracts.editComment,
+  {
+    ...onMr,
+    body: "Looks good now",
+    comment_id: 1127,
+    kind: "merge_request" as const,
+    was: note.body,
+  },
+  `PUT ${P}/merge_requests/12/notes/1127`,
+  note
+);
+/** An approval alone, which writes once: the comments of a review are in review.test.ts. */
+export const reviewMr = open(
+  contracts.reviewMr,
+  { ...onMr, approve: true, sha: HEAD },
+  `POST ${P}/merge_requests/12/approve`,
+  {}
+);
+export const stopAutoMerge = open(
+  contracts.stopAutoMerge,
+  onMr,
+  `POST ${P}/merge_requests/12/cancel_merge_when_pipeline_succeeds`,
+  { status: "success" },
+  // Set to merge by itself, or there is nothing to stop.
+  {
+    has: {
+      [`${P}/merge_requests/12`]: ok({
+        ...there,
+        merge_when_pipeline_succeeds: true,
+      }),
+    },
+  }
+);
+export const rebaseMr = open(
+  contracts.rebaseMr,
+  { ...onMr, sha: HEAD },
+  `PUT ${P}/merge_requests/12/rebase`,
+  { rebase_in_progress: true },
+  { after: { [`${P}/merge_requests/12`]: ok({ ...there, sha: headOf(3) }) } }
+);
+/** A change of a comment on an issue. */
+export const editIssueComment = open(
+  contracts.editComment,
+  {
+    ...onIssue,
+    body: "Looks good now",
+    comment_id: 1127,
+    kind: "issue" as const,
+    was: note.body,
+  },
+  `PUT ${P}/issues/3/notes/1127`,
+  note,
+  { has: { [`${P}/issues/3/notes/1127`]: ok(note) } }
+);
 export const all = [
   createIssue,
   editIssue,
@@ -413,6 +481,10 @@ export const all = [
   approveMr,
   commentMr,
   replyMr,
+  reviewMr,
+  rebaseMr,
+  stopAutoMerge,
+  editComment,
   commitFiles,
   createBranch,
 ];

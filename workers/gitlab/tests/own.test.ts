@@ -39,16 +39,19 @@ import {
   createIssue,
   createMr,
   editIssue,
+  editIssueComment,
   editMr,
   isLook,
   mine,
   refusal,
   replyMr,
+  reviewMr,
   runs,
   says,
   somebody,
   there,
   endless,
+  HEAD,
 } from "./own-world.ts";
 import type { Answers, Fields, Open, Partly } from "./own-world.ts";
 
@@ -128,7 +131,7 @@ describe.each(all)("$id, where others may read it", (one) => {
   });
 });
 
-test.each([editIssue, closeIssue, commentIssue])(
+test.each([editIssue, closeIssue, commentIssue, editIssueComment])(
   "$id refuses an issue somebody else opened, by mail for one",
   async (one) => {
     await Promise.all(
@@ -186,6 +189,17 @@ describe("a name in a call", () => {
     ["reviewer of editMr", editMr, { reviewers: ["grace"] }],
     ["comment of commentMr", commentMr, { body: "Thanks @grace" }],
     ["answer of replyMr", replyMr, { body: "Thanks @grace" }],
+    ["text of reviewMr", reviewMr, { body: "Thanks @grace" }],
+    [
+      "comment of reviewMr",
+      reviewMr,
+      {
+        comments: [
+          { body: "Fine", on: { head_sha: HEAD, new_line: 1, path: "a" } },
+          { body: "cc @grace", on: { head_sha: HEAD, new_line: 2, path: "a" } },
+        ],
+      },
+    ],
     ["message of commitFiles", commitFiles, { message: "Fix, thanks @grace" }],
   ])("as %s asks", async (_, one, other) => {
     await asksInstead(one, {}, other);
@@ -385,7 +399,7 @@ describe("a commit of many files", () => {
   });
 });
 
-test.each([approveMr, editMr, replyMr])(
+test.each([approveMr, editMr, replyMr, reviewMr])(
   "$id refuses where a merge request may merge by itself",
   async (one) => {
     await Promise.all(
@@ -428,6 +442,19 @@ test("one plain commit asks GitLab fifteen times with a merge request open from 
 test("changing who can read an issue asks, either way", async () => {
   await asksInstead(editIssue, {}, { confidential: true });
   await asksInstead(editIssue, {}, { confidential: false });
+});
+
+test("a draft marked ready asks where a pipeline can start, though no title is given", async () => {
+  const title_now = "Draft: Fix the thing";
+  const draft = {
+    [`${P}/merge_requests/12`]: ok({ ...there, title: title_now }),
+  };
+  await runs(editMr, draft, { draft: false, title_now });
+  await asksInstead(
+    editMr,
+    { ...draft, [`${P}/pipelines`]: ok([{ id: 1 }]) },
+    { draft: false, title_now }
+  );
 });
 
 test("closing a merge request asks, since it stops its environments", async () => {

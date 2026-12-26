@@ -4,6 +4,7 @@ import { Schema } from "effect";
 
 import {
   keepsFirst,
+  keepsFirstOf,
   keepsOneLabel,
   letsRead,
   reminds,
@@ -17,6 +18,8 @@ import { fitted, listing, quoted, whole } from "../words.ts";
 import type { Say } from "../words.ts";
 import { changesNothing, noCommandIn, split } from "./asking.ts";
 import { Issue } from "./issues.ts";
+import { edited, NotDone } from "./not-done.ts";
+import { oneAssignee, singly, singlySaid, wrongPeople } from "./people.ts";
 import {
   account,
   Day,
@@ -36,7 +39,7 @@ const issue = {
   title_now: nameNow("issue's title"),
 };
 /** Which issue a call is about, as the person reads it. */
-const issueOf = (
+export const issueOf = (
   {
     iid,
     project,
@@ -138,6 +141,7 @@ const EditInput = Schema.Struct({
     Labels,
     "Labels to add. GitLab makes one the project does not have yet."
   ),
+  ...oneAssignee,
   assignees,
   confidential: optional(
     Schema.Boolean,
@@ -158,6 +162,10 @@ const EditInput = Schema.Struct({
   remove_labels: optional(Labels, "Labels to take off."),
   state: optional(Schema.Literals(["close", "reopen"]), "Close or reopen it."),
   title: optional(Schema.NonEmptyString, "The new title."),
+  was: optional(
+    Schema.String,
+    "With description: the one that was read, all of it, empty for none. Nothing is changed when it says something else by now."
+  ),
 });
 
 export const {
@@ -168,32 +176,40 @@ export const {
   when: "the person opened the issue, confidential is left out, and the call names nobody (any @ counts, any character written as its number or name, and any % with two characters, as in a link's %20) and takes nobody else off",
   description:
     "Changes a GitLab issue: its title, description, labels, assignees, due date or milestone; closes or reopens it. Fields left out stay as they are; before in the answer is the issue as it was.",
+  fails: NotDone,
   id: "gitlab::issue::edit",
   input: EditInput,
   line: ({
     account: as,
+    add_assignees,
     add_labels,
     assignees: whom,
     confidential,
     description,
     due_date,
     milestone,
+    remove_assignees,
     remove_labels,
     state,
     title,
+    was,
     ...which
   }) => {
+    const ones = {
+      ...(add_assignees !== undefined && { add_assignees }),
+      ...(remove_assignees !== undefined && { remove_assignees }),
+    };
     const follows = [
       replacesLabels(add_labels),
       keepsOneLabel(add_labels),
-      keepsFirst(whom),
-      letsRead(whom, confidential),
+      keepsFirstOf([whom], [add_assignees]),
+      letsRead(whom ?? add_assignees, confidential),
       state !== "close" && reminds(due_date),
       told(
         who("followers", {
           changes: whom !== undefined,
           labels: add_labels,
-          people: whom,
+          people: [...(whom ?? []), ...singly(ones)],
         }),
         title,
         description
@@ -206,8 +222,10 @@ export const {
           title !== undefined && `title ${quoted(title, most)}`,
           readBy(say, confidential),
           whom !== undefined && `assignees now ${people(whom)}`,
+          ...singlySaid(ones),
           description !== undefined &&
             `description ${quoted(description, most)}`,
+          was !== undefined && `before ${quoted(was, most)}`,
           add_labels !== undefined && `label ${putOn(say, add_labels)}`,
           remove_labels !== undefined && `unlabel ${labels(remove_labels)}`,
           milestone !== undefined &&
@@ -220,11 +238,15 @@ export const {
       as
     );
   },
-  output: Schema.Struct({ ...Issue.fields, before: Issue }),
+  output: Schema.Struct({ ...Issue.fields, ...edited(Issue) }),
   wrong: (input) =>
     noCommandIn<typeof EditInput.Type>(({ description }) => description)(
       input
-    ) ?? changesNothing(Object.keys(input), Object.keys(issue)),
+    ) ??
+    wrongPeople(input) ??
+    (input.was !== undefined && input.description === undefined
+      ? "was goes with description: the one that was read"
+      : changesNothing(Object.keys(input), Object.keys(issue))),
 });
 
 export const {

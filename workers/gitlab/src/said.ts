@@ -132,10 +132,10 @@ export const told = (others: readonly Phrase[], ...texts: Texts): Phrase => {
 };
 
 /** What a pipeline that starts, or may start, can do. */
-export const MAY_RUN: Phrase = {
+export const MAY_RUN = {
   brief: "MAY DEPLOY, PAID CI",
   full: "May deploy, use paid CI",
-};
+} as const satisfies Phrase;
 /**
  * The same for a new pipeline of a branch, which cancels what older ones still have to do, unless the
  * project or their jobs say otherwise.
@@ -152,10 +152,10 @@ export const FOLLOWS: Phrase = {
   full: "A set merge may follow",
 };
 /** What follows when the last thing a set merge waited for is gone. */
-export const MERGES: Phrase = {
+export const MERGES = {
   brief: "MAY MERGE",
   full: "If set to, it then merges by itself",
-};
+} as const satisfies Phrase;
 /**
  * A pipeline of a fork's merge request runs in the parent project, where the account may start one and
  * the project has not turned that off; GitLab warns of it on its page, never through its API.

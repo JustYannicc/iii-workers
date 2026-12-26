@@ -25,7 +25,11 @@ import {
   replyMr,
   replyMrAny,
 } from "./contracts.ts";
+import { placeIn } from "./contracts/on-line.ts";
+import { allNamed } from "./contracts/people.ts";
 import { environmentsUp, Merges, startsBy } from "./deploys.ts";
+import { edit } from "./editing.ts";
+import { newTitle } from "./follows.ts";
 import { pinnedTo, versionDuring } from "./heads.ts";
 import type { Pinned } from "./heads.ts";
 import {
@@ -35,8 +39,11 @@ import {
   isMr,
   isThread,
   mayRebase,
+  milestoneId,
+  MrText,
   squashesAs,
 } from "./held.ts";
+import { filesOf, isAddedAt, positionOf } from "./line-place.ts";
 import { branchAt, startsNothing } from "./no-pipeline.ts";
 import { alone, asOneMerge } from "./one-at-a-time.ts";
 import { mergesAlone } from "./own-merge.ts";
@@ -49,12 +56,11 @@ import {
   takesNobodyOff,
 } from "./own.ts";
 import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
-import { Merging, outcomeOf, sayingWhy } from "./refusals.ts";
+import { mergedBefore, Merging, outcomeOf, sayingWhy } from "./refusals.ts";
 import {
   below,
   change,
   get,
-  givenKeys,
   joined,
   mrAt,
   projectAt,
@@ -133,39 +139,38 @@ export const createMrAnyLive = implement(createMrAny, (input) =>
   })
 );
 
-const editing = ({
-  account,
-  add_labels,
-  assignees,
-  iid,
-  project,
-  remove_labels,
-  reviewers,
-  state,
-  title_now,
-  ...fields
-}: typeof editMr.input.Type) =>
-  Effect.gen(function* edit() {
+const editing = (input: typeof editMr.input.Type) =>
+  Effect.gen(function* editsMr() {
+    const { account, add_labels, assignees, description } = input;
+    const { iid, project, remove_labels, reviewers, state } = input;
+    const { target_branch, title_now } = input;
     yield* note({ iid, project });
-    const { before } = yield* isMr({ account, iid, project, title_now });
+    const { before, lock_version, milestone } = yield* isMr({
+      account,
+      iid,
+      project,
+      title_now,
+    });
     const body = {
-      ...fields,
       add_labels: joined(add_labels),
       assignee_ids: yield* idsOf(account, assignees),
+      description,
+      milestone_id: yield* milestoneId(account, project, input.milestone),
       remove_labels: joined(remove_labels),
       reviewer_ids: yield* idsOf(account, reviewers),
       state_event: state,
+      target_branch,
+      title: newTitle(input),
     };
-    // Which fields changed, never what they were changed to.
-    yield* note({ changed: givenKeys(body) });
-    const after = yield* write(
-      account,
-      "PUT",
-      mrAt(project, iid),
-      MergeRequest,
-      body
-    );
-    return { ...after, before };
+    return yield* edit(input, body, {
+      before,
+      lock_version,
+      // It is called something else once this edit gave it another title.
+      look: get(account, mrAt(project, iid), MrText),
+      milestone,
+      write: (fields) =>
+        write(account, "PUT", mrAt(project, iid), MergeRequest, { ...fields }),
+    });
   });
 
 export const editMrLive = implement(editMr, (input) =>
@@ -177,7 +182,7 @@ export const editMrLive = implement(editMr, (input) =>
       "closing it stops its environments, which runs their jobs"
     ),
     // Another target, a title without Draft and opening it again each may start a pipeline.
-    ...([input.state, input.target_branch, input.title].some(
+    ...([input.state, input.target_branch, newTitle(input)].some(
       (one) => one !== undefined
     )
       ? [
@@ -194,11 +199,7 @@ export const editMrLive = implement(editMr, (input) =>
       : []),
     takesNobodyOff((project) => mrAt(project, input.iid), input),
     mergesNothing(input.iid),
-    namesNobody(
-      [input.title, input.description],
-      input.assignees,
-      input.reviewers
-    )
+    namesNobody([input.title, input.description], ...allNamed(input))
   ).pipe(Effect.flatMap(editing), alone(input))
 );
 export const editMrAnyLive = implement(editMrAny, (input) =>
@@ -232,6 +233,10 @@ const merging = ({
       source_project_id,
       squash_on_merge,
     } = yield* isMr({ account, iid, into, project, title_now });
+    if (before.state === "merged") {
+      // Somebody was quicker: what was asked for is there, and nothing is left to do.
+      return { ...before, ...mergedBefore(before.sha, fields.sha) };
+    }
     // Told to keep it GitLab does, also where nobody chose when it was opened. One set to delete it is not
     // merged against that.
     yield* heldTo(
@@ -351,17 +356,12 @@ export const approveMrAnyLive = implement(approveMrAny, (input) =>
   })
 );
 
-const commenting = ({
-  body,
-  line,
-  old_line,
-  old_path,
-  path,
-  sha,
-  version,
-  ...mr
-}: typeof commentMr.input.Type) =>
+const commenting = ({ body, on, ...fields }: typeof commentMr.input.Type) =>
   Effect.gen(function* comment() {
+    const { line, old_line, old_path, path, sha, start, version, ...mr } = {
+      ...fields,
+      ...placeIn(on),
+    };
     const { account, iid, project } = mr;
     yield* note({
       iid,
@@ -375,7 +375,7 @@ const commenting = ({
     const isRead = Object.keys(read).length > 0;
     let pinned: Pinned | undefined;
     if (path !== undefined && isRead) {
-      const isAdded = old_line === undefined;
+      const isAdded = isAddedAt({ old_line, start });
       pinned = yield* pinnedTo(mr, { isAdded, sha, version });
     } else if (path !== undefined) {
       if (diff_refs === undefined || diff_refs === null) {
@@ -387,17 +387,20 @@ const commenting = ({
       const newest = diff_refs.head_sha;
       pinned = { isNewest: true, newest, refs: diff_refs };
     }
-    // A comment on a line names the versions of the diff it was written against.
+    // A comment on a line names the versions of the diff it was written against. On one line GitLab looks
+    // itself whether that diff has it; several take its line codes.
+    const files =
+      start === undefined || pinned === undefined
+        ? undefined
+        : yield* filesOf(mr, pinned);
     const position =
       path === undefined || pinned === undefined
         ? undefined
-        : {
-            ...pinned.refs,
-            ...given({ new_line: line, old_line }),
-            new_path: path,
-            old_path: old_path ?? path,
-            position_type: "text",
-          };
+        : yield* positionOf(
+            { line, old_line, old_path, path, sha, start, version },
+            pinned,
+            files
+          );
     const discussion = yield* write(
       account,
       "POST",

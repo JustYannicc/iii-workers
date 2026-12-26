@@ -6,6 +6,7 @@ import * as api from "./api.ts";
 import * as branchProtection from "./branch-protection.ts";
 import * as ciChanges from "./ci-changes.ts";
 import * as ci from "./ci.ts";
+import * as comments from "./comments.ts";
 import * as describing from "./describing.ts";
 import * as fileDownload from "./file-download.ts";
 import * as files from "./files.ts";
@@ -17,7 +18,9 @@ import * as lettingIn from "./letting-in.ts";
 import * as linked from "./linked.ts";
 import * as members from "./members.ts";
 import * as mrChanges from "./mr-changes.ts";
+import * as mrReview from "./mr-review.ts";
 import { mrWatching } from "./mr-watch.ts";
+import * as mrWork from "./mr-work.ts";
 import * as mrs from "./mrs.ts";
 import { pipelineWatching } from "./pipeline-watch.ts";
 import * as planned from "./planned.ts";
@@ -40,6 +43,9 @@ export const functions = serve(
   ...Object.values(api),
   ...Object.values(issueChanges),
   ...Object.values(mrChanges),
+  ...Object.values(mrReview),
+  ...Object.values(mrWork),
+  ...Object.values(comments),
   ...Object.values(ciChanges),
   ...Object.values(repoChanges),
   ...Object.values(variableChanges),

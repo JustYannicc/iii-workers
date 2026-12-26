@@ -19,6 +19,13 @@ export {
   runPipeline,
 } from "./contracts/ci-changes.ts";
 export {
+  deleteComment,
+  describeDeleteComment,
+  describeEditCommentAny,
+  editComment,
+  editCommentAny,
+} from "./contracts/comments.ts";
+export {
   commitFiles,
   commitFilesAny,
   describeCommitFilesAny,
@@ -82,6 +89,20 @@ export {
   replyMr,
   replyMrAny,
 } from "./contracts/mr-changes.ts";
+export {
+  describeReviewMrAny,
+  reviewMr,
+  reviewMrAny,
+} from "./contracts/mr-review.ts";
+export {
+  describeRebaseMrAny,
+  describeStopAutoMergeAny,
+  rebaseMr,
+  rebaseMrAny,
+  stopAutoMerge,
+  stopAutoMergeAny,
+} from "./contracts/mr-work.ts";
+export { NotDone } from "./contracts/not-done.ts";
 export {
   IssueChanged,
   MergeRequestChanged,

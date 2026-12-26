@@ -89,6 +89,10 @@ rules:
   - gitlab::mr::approve
   - gitlab::mr::comment
   - gitlab::mr::reply
+  - gitlab::mr::review
+  - gitlab::mr::rebase
+  - gitlab::mr::stop-auto-merge
+  - gitlab::comment::edit
   - gitlab::issue::create
   - gitlab::issue::edit
   - gitlab::issue::close

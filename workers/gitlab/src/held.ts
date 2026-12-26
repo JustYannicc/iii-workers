@@ -13,6 +13,7 @@ import {
   Job,
   maybe,
   MergeRequest,
+  Milestone,
   NotWhatWasApproved,
   Pipeline,
   ServiceRefused,
@@ -41,9 +42,15 @@ interface Numbered {
 export const issueAt = (project: string, iid: number) =>
   below(projectAt(project), "/issues/{iid}", { iid });
 
+/** GitLab's count of the changes of title and description, from 19.7 on. */
+const lock_version = maybe(Schema.Int);
+/** Each with that count, by which an edit tells whether somebody else changed its text. */
+export const IssueText = Schema.Struct({ ...Issue.fields, lock_version });
+export const MrText = Schema.Struct({ ...MergeRequest.fields, lock_version });
+
 /** The issue is called what the person read. Hands it on as it is before the change. */
 export const isIssue = ({ account, iid, project, title_now }: Numbered) =>
-  get(account, issueAt(project, iid), Issue).pipe(
+  get(account, issueAt(project, iid), IssueText).pipe(
     Effect.tap(({ title }) => heldTo("issue", title === title_now))
   );
 
@@ -58,6 +65,8 @@ const MrThere = Schema.Struct({
   ),
   force_remove_source_branch: maybe(Schema.Boolean),
   head_pipeline: maybe(HeadPipeline),
+  lock_version,
+  milestone: maybe(Milestone),
   source_project_id: maybe(Schema.Int),
   squash_on_merge: maybe(Schema.Boolean),
 });
@@ -87,6 +96,8 @@ export const isMr = ({
         diff_refs,
         force_remove_source_branch,
         head_pipeline,
+        lock_version: version,
+        milestone,
         source_project_id,
         squash_on_merge,
         ...before
@@ -95,6 +106,8 @@ export const isMr = ({
         diff_refs,
         force_remove_source_branch,
         head_pipeline,
+        lock_version: version,
+        milestone,
         source_project_id,
         squash_on_merge,
       })
@@ -237,7 +250,7 @@ export const idsOf = (
 const Titled = Schema.Struct({ id: Schema.Int, title: Schema.String });
 
 /** The id of the milestone of a title, the project's own or a group's above it. */
-export const milestoneOf = Effect.fnUntraced(function* milestoneOf(
+const milestoneOf = Effect.fnUntraced(function* milestoneOf(
   account: string | undefined,
   project: string,
   title: string
@@ -257,6 +270,16 @@ export const milestoneOf = Effect.fnUntraced(function* milestoneOf(
   }
   return milestone.id;
 });
+
+/** The same as an edit gives it: none given, and null, for which GitLab takes 0, to take it out. */
+export const milestoneId = (
+  account: string | undefined,
+  project: string,
+  title: string | null | undefined
+) =>
+  title === undefined || title === null
+    ? Effect.succeed(title === null ? 0 : undefined)
+    : milestoneOf(account, project, title);
 
 const SENT =
   "the comment was sent, so leave it out when you try again; what came after it failed: ";
