@@ -15,7 +15,12 @@ import {
   RequestRefused,
 } from "../src/contracts.ts";
 import { defineService, inputFor } from "../src/kit.ts";
-import { notGivenFor, wentTo, withConnect } from "../src/testing.ts";
+import {
+  notGivenFor,
+  refusedWith,
+  wentTo,
+  withConnect,
+} from "../src/testing.ts";
 import {
   ADA,
   BO,
@@ -25,6 +30,7 @@ import {
   tasks as described,
   world,
 } from "./inputs-ahead-world.ts";
+import { STATUSES, UNSURE } from "./redirecting.ts";
 
 const tasks = defineService({
   ...described,
@@ -124,22 +130,20 @@ const refusedByConnect = async (whom: typeof BO, isGiven = false) => {
   return refused;
 };
 
-/** What a function that sends with `sendGiven` ends with when connect answers so. */
+const changesOrAsks = implement(changeOrAsk, ({ user }) =>
+  tasks.sendGiven({
+    body: { password: inputFor("password", user) },
+    method: "POST",
+    params: { user },
+    path: "/api/users/{user}",
+  })
+);
+
+/** What it ends with when connect answers so. */
 const heardOf = async (answer: ReturnType<typeof notGivenFor>) => {
-  const { run: runs } = withConnect(
-    serve(
-      implement(changeOrAsk, ({ user }) =>
-        tasks.sendGiven({
-          body: { password: inputFor("password", user) },
-          method: "POST",
-          params: { user },
-          path: "/api/users/{user}",
-        })
-      )
-    ),
-    answer,
-    { service: tasks.service }
-  );
+  const { run: runs } = withConnect(serve(changesOrAsks), answer, {
+    service: tasks.service,
+  });
   return await runs(call(changeOrAsk, { user: BO.id }));
 };
 
@@ -159,6 +163,22 @@ test("once the hour is over the worker hears that it has to ask first, by a fail
     assert.ok(Result.isFailure(result));
     assert.ok(result.failure instanceof InputNotGiven);
     assert.match(result.failure.message, /ask for it first/u);
+  }
+});
+
+test("a redirect says nothing of what became of a password that was given, whichever it is", async () => {
+  for (const status of STATUSES) {
+    const { run: runs, sent: went } = withConnect(
+      serve(changesOrAsks),
+      { body: {}, headers: { location: "/api/me" }, status },
+      { service: tasks.service }
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one at a time, so each is told apart.
+    const result = await runs(call(changeOrAsk, { user: BO.id }));
+    assert.ok(Result.isFailure(result), String(status));
+    assert.equal(refusedWith(result.failure)?.status, status);
+    assert.match(result.failure.message, UNSURE);
+    assert.deepEqual(went.map(wentTo), [`POST /api/users/${BO.id}`]);
   }
 });
 
