@@ -77,6 +77,11 @@ export {
 } from "./contracts/deleting.ts";
 export { changeAddress, describeChangeAddress } from "./contracts/moving.ts";
 export {
+  changeMerging,
+  describeChangeMerging,
+  MergeSettings,
+} from "./contracts/merging.ts";
+export {
   archiveProject,
   archiveProjectAny,
   createInGroup,

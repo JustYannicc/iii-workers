@@ -974,6 +974,39 @@ export const changes: readonly Change[] = [
     other: () => ok({ ...project, path_with_namespace: "team/motor" }),
   }),
   change({
+    answers: {
+      merge_method: "ff",
+      only_allow_merge_if_pipeline_succeeds: true,
+    },
+    contract: contracts.changeMerging,
+    describe: contracts.describeChangeMerging,
+    expected: {
+      bodies: [
+        { merge_method: "ff", only_allow_merge_if_pipeline_succeeds: true },
+      ],
+      line: 'Change how team/engine merges: fast-forward instead of merge commit, only with a passed pipeline. Where no pipeline runs, nothing can be merged. Merge requests behind their target need a rebase first. It holds for everybody who works in it. As "work"',
+      paths: [`GET ${P}`, "PUT /api/v4/projects/42"],
+    },
+    has: () =>
+      ok({
+        ...project,
+        merge_method: "merge",
+        only_allow_merge_if_pipeline_succeeds: false,
+      }),
+    input: {
+      ...at,
+      merge_method: "ff",
+      merge_method_now: "merge",
+      only_allow_merge_if_pipeline_succeeds: true,
+    },
+    other: () =>
+      ok({
+        ...project,
+        merge_method: "merge",
+        only_allow_merge_if_pipeline_succeeds: true,
+      }),
+  }),
+  change({
     answers: { message: "202 Accepted" },
     contract: contracts.deleteProject,
     describe: contracts.describeDeleteProject,

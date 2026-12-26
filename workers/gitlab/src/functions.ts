@@ -19,6 +19,7 @@ import * as items from "./items/functions.ts";
 import * as lettingIn from "./letting-in.ts";
 import { findLinkedItemsLive, readLinkedItemsLive } from "./linked.ts";
 import * as members from "./members.ts";
+import * as merging from "./merging.ts";
 import * as moving from "./moving.ts";
 import * as mrChanges from "./mr-changes.ts";
 import * as mrReview from "./mr-review.ts";
@@ -61,6 +62,7 @@ export const functions = serve(
   ...Object.values(projects),
   ...Object.values(deleting),
   ...Object.values(moving),
+  ...Object.values(merging),
   ...Object.values(describing)
 );
 

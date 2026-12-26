@@ -79,6 +79,14 @@ const LINES = {
       path: "engine-b",
       project,
     }),
+  "change how a project merges": async (as: As) =>
+    await lineOf(contracts.describeChangeMerging, {
+      ...as,
+      only_allow_merge_if_pipeline_succeeds: false,
+      project,
+      squash_option: "default_on",
+      squash_option_now: "default_off",
+    }),
   "delete a project": async (as: As) =>
     await lineOf(contracts.describeDeleteProject, {
       ...as,

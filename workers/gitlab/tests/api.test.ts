@@ -513,7 +513,7 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
   [
     "a project's settings",
     { body: { name: "x" }, method: "PUT", path: P },
-    /gitlab::project::edit for its name.*gitlab::project::change-address.*a person changes in GitLab/u,
+    /gitlab::project::edit for its name.*gitlab::project::change-address.*gitlab::project::change-merging.*a person changes in GitLab/u,
   ],
   [
     "a project put away",

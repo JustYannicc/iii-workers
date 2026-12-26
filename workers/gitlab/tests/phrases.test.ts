@@ -42,6 +42,10 @@ const FACTS = {
   GROUP_OPENS: [/group/iu, /can open it/iu],
   MOVES_AGAIN: [/chang/iu, /schedules/iu, /mirrors/iu, /run/iu],
   NOT_BACK: [/website/iu, /domains/iu, /stays? gone/iu],
+  ALL_MERGES: [/everybody|all/iu, /works? in it/iu],
+  LOOSENS_MERGES: [/loosens/iu, /what a merge needs/iu],
+  NEEDS_REBASE: [/behind/iu, /rebase/iu],
+  NO_PIPELINE_NO_MERGE: [/no pipeline/iu, /nothing can be merged|no merge/iu],
   BREAKS_BY_PATH: [
     /breaks/iu,
     /others/iu,
