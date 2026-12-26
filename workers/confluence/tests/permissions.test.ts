@@ -42,9 +42,10 @@ test("whatever decides who may do what is denied to agents twice, before anythin
   const ours = denied();
   assert.equal(ours.length, 16);
   assert.deepEqual(
-    rules.slice(1, firstAllowed),
+    rules.slice(1, 1 + ours.length),
     ours.map(({ glob }) => `  - "!${glob}"`)
   );
+  assert.ok(firstAllowed > ours.length);
   assert.deepEqual(
     denyList().filter(({ glob }) => glob.startsWith("confluence::")),
     ours

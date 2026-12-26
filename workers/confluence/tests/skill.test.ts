@@ -1,5 +1,5 @@
 // The skill's catalog of generated functions is current: what
-// `node packages/atlassian/scripts/catalog.ts workers/confluence/skills/SKILL.md 50 confluenceV2 confluenceV1`
+// `node packages/atlassian/scripts/catalog.ts workers/confluence/skills/SKILL.md 40 confluenceV2 confluenceV1`
 // writes, then formatted (pnpm fix sets the markers apart with blank lines).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { CATALOG_END, CATALOG_START, withCatalog } from "atlassian";
 import { tables } from "atlassian/tables";
 import { test } from "vitest";
 
-const LINES = 50;
+const LINES = 40;
 
 // The formatter puts a blank line after the start marker and before the end marker.
 const unformatted = (skill: string) =>
