@@ -3,7 +3,7 @@
 // Runs from ade/web (Playwright, Vite). Without HARNESS_BIN it only checks that the stack stands.
 import { chromium } from '@playwright/test'
 import { execFile, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, openSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
 
@@ -99,6 +99,14 @@ const call = (id, payload = {}) =>
       try { resolve(JSON.parse(out)) } catch { resolve(out.trim()) }
     }),
   )
+// The end of every log: compose's and our programs' in PICS, each released worker's beside the engine's.
+const logs = path.join(dir, '.iii/compose')
+const printLogs = () => {
+  const files = [PICS, logs].filter((at) => existsSync(at)).flatMap((at) => readdirSync(at, { recursive: true }).map((name) => path.join(at, name)))
+  for (const file of files.filter((name) => name.endsWith('.log') && statSync(name).size > 0)) {
+    console.log(`── the end of ${path.basename(file)} ──\n${readFileSync(file, 'utf8').split('\n').slice(-25).join('\n')}`)
+  }
+}
 const until = async (what, read, seconds = 60) => {
   const end = Date.now() + seconds * 1000
   let last
@@ -121,7 +129,7 @@ const part = async (what, run) => {
 let browser
 try {
   start('compose', III_BIN, ['compose', '--up', '-f', 'worker-compose.yaml'])
-  await until('the router answers', () => call('router::providers::list').then(Boolean), 240)
+  await until('the router answers', () => call('router::provider::list').then(Boolean), 240)
   if (PROVIDER_BIN) start('provider-openai', PROVIDER_BIN, ['--url', engine])
   const startHarness = () => (HARNESS_BIN ? start('harness', HARNESS_BIN, ['--url', engine]) : null)
   let harness = startHarness()
@@ -285,13 +293,17 @@ try {
     await shot('6-carried-on')
   })
 } catch (error) {
-  if (HARNESS_BIN || !/only the stack/.test(error.message)) check('the try ran to its end', false, error.message)
+  if (HARNESS_BIN || !/only the stack/.test(error.message)) {
+    check('the try ran to its end', false, error.message)
+    printLogs()
+  }
 } finally {
   await browser?.close().catch(() => {})
   for (const child of children) child.kill('SIGINT')
   await sleep(6_000)
   for (const child of children) child.kill('SIGKILL')
 }
+if (existsSync(logs)) cpSync(logs, path.join(PICS, 'workers'), { recursive: true, filter: (from) => statSync(from).isDirectory() ? !from.endsWith('packages') : from.endsWith('.log') })
 writeFileSync(path.join(PICS, 'asked.json'), JSON.stringify(asked.map((a) => ({ ...a, at: clock(a.at) })), null, 1))
 const failed = results.filter((good) => !good).length
 console.log(`${results.length - failed} of ${results.length} good`)
