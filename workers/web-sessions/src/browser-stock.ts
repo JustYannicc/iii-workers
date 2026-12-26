@@ -17,7 +17,7 @@ import {
   start,
   stop,
 } from "./browser-contracts.ts";
-import { Browser, BrowserFailed } from "./browser.ts";
+import { Browser, BrowserFailed, TRADE_ENDS } from "./browser.ts";
 import type { Answer, Requested, Tab } from "./browser.ts";
 import * as script from "./page-scripts.ts";
 
@@ -60,6 +60,34 @@ const isObject = (value: Schema.Json): value is Schema.JsonObject =>
 /** One key of what a page script returned, when it returned an object. */
 const keyOf = (value: Schema.Json, key: string): Schema.Json | undefined =>
   isObject(value) ? value[key] : undefined;
+
+/** What a page's script says of its call, as an answer. */
+const answerOf = (v: Schema.Json): Answer => {
+  const status = keyOf(v, "status");
+  const retryAfter = keyOf(v, "retry_after");
+  const digest = keyOf(v, "checkDigest");
+  const comparison = isCheckDigest(digest) ? { checkDigest: digest } : {};
+  const contentType = keyOf(v, "content_type");
+  const finalUrl = keyOf(v, "final_url");
+  const endedAt = keyOf(v, "ended_at");
+  return {
+    body: keyOf(v, "body") ?? null,
+    ...comparison,
+    challenged: keyOf(v, "challenged") === true,
+    tooLarge: keyOf(v, "too_large") === true,
+    notJson: keyOf(v, "not_json") === true,
+    redirected: keyOf(v, "redirected") === true,
+    opaque: keyOf(v, "opaque") === true,
+    ...(typeof finalUrl === "string" && keyOf(v, "redirected") === true
+      ? { location: finalUrl }
+      : {}),
+    headers: stringRecord(keyOf(v, "headers")),
+    status: typeof status === "number" ? status : 0,
+    ...(typeof retryAfter === "string" ? { retryAfter } : {}),
+    ...(typeof contentType === "string" ? { contentType } : {}),
+    endedAt: TRADE_ENDS.find((end) => end === endedAt),
+  };
+};
 
 /** iii's stock browser worker, through its functions. */
 /** The part of a registry entry read here: whether its request schema has a `proxy` property. */
@@ -127,33 +155,11 @@ export const stockBrowser: Layer.Layer<Browser, never, IIIWorker> =
         ),
         fetch: (method, url, body, options = {}) =>
           exec(session_id, script.fetchJson(method, url, body, options)).pipe(
-            Effect.map((v): Answer => {
-              const status = keyOf(v, "status");
-              const retryAfter = keyOf(v, "retry_after");
-              const digest = keyOf(v, "checkDigest");
-              const comparison = isCheckDigest(digest)
-                ? { checkDigest: digest }
-                : {};
-              const contentType = keyOf(v, "content_type");
-              const finalUrl = keyOf(v, "final_url");
-              return {
-                body: keyOf(v, "body") ?? null,
-                ...comparison,
-                challenged: keyOf(v, "challenged") === true,
-                tooLarge: keyOf(v, "too_large") === true,
-                notJson: keyOf(v, "not_json") === true,
-                redirected: keyOf(v, "redirected") === true,
-                opaque: keyOf(v, "opaque") === true,
-                ...(typeof finalUrl === "string" &&
-                keyOf(v, "redirected") === true
-                  ? { location: finalUrl }
-                  : {}),
-                headers: stringRecord(keyOf(v, "headers")),
-                status: typeof status === "number" ? status : 0,
-                ...(typeof retryAfter === "string" ? { retryAfter } : {}),
-                ...(typeof contentType === "string" ? { contentType } : {}),
-              };
-            })
+            Effect.map(answerOf)
+          ),
+        trade: (code, url, options = {}) =>
+          exec(session_id, script.tradeCode(code, url, options)).pipe(
+            Effect.map(answerOf)
           ),
         go: (url, mode) =>
           call(

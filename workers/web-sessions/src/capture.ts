@@ -21,12 +21,18 @@ const pathCovers = (cookiePath: string, pagePath: string) =>
   pagePath === cookiePath ||
   pagePath.startsWith(cookiePath.endsWith("/") ? cookiePath : `${cookiePath}/`);
 
-/** The addresses of the site's GET token endpoints: where path-scoped session cookies are sent. */
+/**
+ * The addresses of the site's GET token endpoints: where path-scoped session cookies are sent. One
+ * that takes a one-use code has nothing for a visit without it, and a visitor's would hand the
+ * customer's tab a visitor's session.
+ */
 const tokenPages = (site: Site): string[] =>
   (site.apis ?? []).flatMap((api) =>
     (api.auth ?? []).flatMap((auth) =>
       "token" in auth &&
       auth.token.method === "GET" &&
+      auth.token.code_from === undefined &&
+      auth.only !== "visitor" &&
       familyOf(site).includes(auth.token.origin ?? api.origin)
         ? [new URL(auth.token.path, auth.token.origin ?? api.origin).href]
         : []

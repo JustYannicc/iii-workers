@@ -24,7 +24,7 @@ export const webAccountsPhrases = {
   "web-accounts.why.consent": "consent",
   "web-accounts.why.unexpected-redirect": "unexpected_redirect",
   "web-accounts.reason.consent":
-    "The site asks for your consent. Review the request in the Browser before continuing.",
+    "The site wants you to agree to something or choose an account first. Sign in again and answer it there.",
   "web-accounts.reason.unexpected-redirect":
     "The site sent you to another page. Open it in the Browser and check what it asks for before trying again.",
   "web-accounts.why.captcha": "captcha",

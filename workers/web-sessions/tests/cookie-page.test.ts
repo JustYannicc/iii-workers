@@ -41,7 +41,7 @@ test("a site can add a cookie page on an existing API host while accounts exist"
     })
   );
   assert.ok(result._tag === "Success");
-  assert.equal(result.success.contract, 4);
+  assert.equal(result.success.contract, CONTRACT);
 });
 
 for (const path of [

@@ -33,6 +33,7 @@ import type { Turn } from "./steps.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
+import type { Undo } from "./tokens.ts";
 import { asksToSignIn, maySave, noteNotSaved } from "./turned-away.ts";
 
 export const TAB_MS = 10 * 60_000;
@@ -47,6 +48,8 @@ interface Kept<A> {
   readonly turnedAway?: (value: A) => boolean;
   /** The session just before what came back, saved in place of the one it left. */
   readonly before?: () => Saved | undefined;
+  /** What a page's token fetch may have spoiled: the session before it is saved in its place. */
+  readonly undo?: Undo;
 }
 
 /** Whether the work ended needing a person, after a write's commit too. */
@@ -84,7 +87,13 @@ const toSave = <A, E>(
     return Effect.succeed(after);
   }
   const refused = isRefused(result, options);
-  const left = refused ? Option.fromUndefinedOr(options.before?.()) : after;
+  const { undo } = options;
+  // Where nothing is saved of the work, as when it needs the person, nothing is of its undoing.
+  const unspoiled =
+    undo?.failed === true && Option.isSome(after)
+      ? Option.fromUndefinedOr(undo.before)
+      : after;
+  const left = refused ? Option.fromUndefinedOr(options.before?.()) : unspoiled;
   // A refused call may be sent again on the same event, and saved then: nothing is said of this one.
   const saves = refused
     ? asksToSignIn(tab, site).pipe(

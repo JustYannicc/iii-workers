@@ -7,7 +7,7 @@ import type { Scope } from "effect";
 import type { Cookie } from "./browser-contracts.ts";
 import type { Field, Target } from "./contracts.ts";
 import type { Area } from "./page-scripts.ts";
-import type { Auth } from "./site-shape.ts";
+import type { Auth, CodeFrom } from "./site-shape.ts";
 
 export type { Cookie } from "./browser-contracts.ts";
 
@@ -38,6 +38,20 @@ export interface FetchOptions {
   readonly want?: readonly string[];
 }
 
+/**
+ * How far a trade for a code came: no address to open (`address`), nobody signed in at the sign-in
+ * host (`nobody`), something there the person has to agree to or choose (`consent`), no way back
+ * from it (`code`), or the token endpoint, whatever that answered (`token`).
+ */
+export const TRADE_ENDS = [
+  "address",
+  "nobody",
+  "consent",
+  "code",
+  "token",
+] as const;
+export type TradeEnd = (typeof TRADE_ENDS)[number];
+
 /** A JSON call's answer, with the Retry-After a site sends when it limits the caller. */
 export interface Answer {
   /** A refused storage header can change while the app is away. Used only to compare it on return. */
@@ -60,6 +74,8 @@ export interface Answer {
   readonly tooLarge?: boolean;
   /** The response headers that were asked for, where present. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** How far a trade for a code came; missing for any other call. */
+  readonly endedAt?: TradeEnd | undefined;
 }
 
 /** A form field as the page has it: what it is, and where its form sends what is typed. */
@@ -114,6 +130,15 @@ export interface Tab {
     method: string,
     url: string,
     body: unknown,
+    options?: FetchOptions
+  ) => Run<Answer>;
+  /**
+   * A GET with a one-use code added to the address, got the way the page gets it: it asks for an
+   * address on the sign-in host and opens that in a hidden frame. The code stays in the page.
+   */
+  readonly trade: (
+    code: CodeFrom,
+    url: string,
     options?: FetchOptions
   ) => Run<Answer>;
   /** Inspect immediately, wait for a visible account indicator, or read the status of the completed document. */

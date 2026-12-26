@@ -77,7 +77,7 @@ export const FIX: Record<Why, string> = {
   confirm_identity:
     "the site wants the person to confirm it is them: sign in again with web-sessions::accounts::sign-in and confirm in iii's Browser app",
   consent:
-    "Review the site's consent request in the Browser app before continuing.",
+    "the site wants the person to agree to something or choose an account: sign in again with web-sessions::accounts::sign-in and answer it in iii's Browser app",
   unexpected_redirect:
     "Open the site in the Browser app and check where it sent you before trying again.",
   payment_confirmation:
