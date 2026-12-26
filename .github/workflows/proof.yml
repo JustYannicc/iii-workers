@@ -12,13 +12,13 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: harness tests, commit: 26af021d8d957409f4399b295aceb96311fc70b3, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: harness tests, commit: ef1793e8566dd198de165680289fd4b13a1bc9ff, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: first step clippy, commit: 234986e372eccb7d349a5bda0d7f18f9ae7db8f0, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
-          - { name: harness clippy, commit: 26af021d8d957409f4399b295aceb96311fc70b3, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
-          - { name: harness scenarios, commit: 26af021d8d957409f4399b295aceb96311fc70b3, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
-          - { name: later steps tests, commit: 9774d69876962bc3d587e84fa1b6b483ea42a497, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: later steps clippy, commit: 9774d69876962bc3d587e84fa1b6b483ea42a497, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
-          - { name: later steps scenarios, commit: 9774d69876962bc3d587e84fa1b6b483ea42a497, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
+          - { name: harness clippy, commit: ef1793e8566dd198de165680289fd4b13a1bc9ff, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
+          - { name: harness scenarios, commit: ef1793e8566dd198de165680289fd4b13a1bc9ff, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
+          - { name: later steps tests, commit: 69efcab2875b328c498137dca1aba15038e9db72, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: later steps clippy, commit: 69efcab2875b328c498137dca1aba15038e9db72, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
+          - { name: later steps scenarios, commit: 69efcab2875b328c498137dca1aba15038e9db72, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
