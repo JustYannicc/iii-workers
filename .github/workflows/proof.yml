@@ -14,11 +14,12 @@ jobs:
         include:
           - { name: ide tests linux, os: ubuntu-24.04, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: ide clippy, os: ubuntu-24.04, folder: ide, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: servers and processes macos, os: macos-15, folder: ide, run: "cargo test --locked --lib --no-fail-fast -- servers jobs && cd ../crates/processes && cargo test --locked --no-fail-fast" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 566929120da85c7754c3a1d6bfec3616556e9f57
+      COMMIT: a832104de28477a4329fa7eb690c7c4243f49d81
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
