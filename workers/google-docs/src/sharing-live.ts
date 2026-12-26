@@ -77,6 +77,7 @@ const CONTENT_TYPES = {
 export const exportDocumentLive = implement(exportDocument, (input) =>
   Effect.gen(function* download() {
     const { file } = yield* theDocument(input);
+    const log = yield* EvlogLogger;
     if (input.format === "md") {
       const { textMaxChars } = yield* settings.get;
       const read = yield* drive(readFile, {
@@ -87,7 +88,9 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
           Effect.fail(notADoc(mime_type))
         )
       );
+      log.set({ drive: { file_changed: read.blanked === true } });
       return {
+        ...given({ blanked: read.blanked }),
         base64: null,
         content_type: "text/markdown",
         text: read.text,
@@ -105,7 +108,6 @@ export const exportDocumentLive = implement(exportDocument, (input) =>
           Effect.fail(notADoc(mime_type))
         )
       );
-      const log = yield* EvlogLogger;
       log.set({ drive: { file_changed: got.blanked === true } });
       return {
         ...given({ blanked: got.blanked }),

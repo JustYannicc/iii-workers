@@ -148,7 +148,7 @@ Not offered yet, and needing another worker than Drive's:
 | `google-docs::documents::email` | Email collaborators; email as attachment | The gmail worker's drafts, with the link or the Drive worker's export |
 | `google-docs::extensions::run` | Run an Apps Script function bound to the document | Apps Script `scripts.run`, in a worker of its own |
 
-A PDF or Word export says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Google sent.
+An export says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Google sent.
 
 ## Long documents
 

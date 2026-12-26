@@ -101,6 +101,7 @@ const drive = (mimeType = DETAILS.mime_type, blanked?: true) => {
       Effect.sync(() => {
         asked.push({ id: readFile.id, input });
         return {
+          ...given({ blanked }),
           format: "text" as const,
           id: "deck1",
           mime_type: DETAILS.mime_type,
@@ -182,9 +183,9 @@ test("sharing is left to google-drive's function, which asks the person, and not
   assert.equal(sent.length, 0);
 });
 
-test("a PowerPoint or PDF file in which something was changed on the way is handed on saying so", async () => {
+test("an export in which something was changed on the way is handed on saying so", async () => {
   for (const blanked of [true, undefined] as const) {
-    for (const format of ["pptx", "pdf"] as const) {
+    for (const format of ["pptx", "pdf", "txt"] as const) {
       const { run } = drive(DETAILS.mime_type, blanked);
       // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
       const result = await run(

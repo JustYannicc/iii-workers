@@ -115,7 +115,10 @@ const textExport = (
         status: 413,
       });
     }
+    const log = yield* EvlogLogger;
+    log.set({ "google-slides": { file_changed: read.blanked === true } });
     return {
+      ...given({ blanked: read.blanked }),
       base64: Buffer.from(read.text, "utf-8").toString("base64"),
       content_type: "text/plain; charset=utf-8",
       file_name: fileName(name, ".txt"),

@@ -109,6 +109,7 @@ const drive = ({ blanked }: { readonly blanked?: true } = {}) => {
       Effect.sync(() => {
         answer(readFile.id, input, undefined);
         return {
+          ...given({ blanked }),
           format: "markdown" as const,
           id: "doc1",
           mime_type: DETAILS.mime_type,
@@ -299,9 +300,9 @@ test("export gives Markdown as text, PDF and Word as bytes, and names what Drive
   assert.ok(epub._tag === "Failure" && epub.failure instanceof NotOffered);
 });
 
-test("a PDF or Word file in which something was changed on the way is handed on saying so", async () => {
+test("an export in which something was changed on the way is handed on saying so", async () => {
   for (const blanked of [true, undefined] as const) {
-    for (const format of ["pdf", "docx"] as const) {
+    for (const format of ["pdf", "docx", "md"] as const) {
       const { run } = drive(given({ blanked }));
       // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
       const result = await run(

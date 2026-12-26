@@ -1,5 +1,5 @@
 import { Id } from "connect/service";
-import { blankedOnly } from "connect/service-contract";
+import { blanked } from "connect/service-contract";
 // The contracts of what a person does with a Google Doc as a file: copying, renaming, moving,
 // starring, trashing, its details and versions, sharing, publishing, approvals and downloading.
 // Google's Drive API does these, not the Docs API, so each calls a function of the google-drive
@@ -294,7 +294,7 @@ export const exportDocument = defineFunction({
     base64: Schema.NullOr(Schema.String).annotate({
       description: "The file, for pdf and docx.",
     }),
-    blanked: blankedOnly("pdf and docx"),
+    blanked,
     content_type: Schema.String,
     text: Schema.NullOr(Schema.String).annotate({
       description: "The file, for md.",

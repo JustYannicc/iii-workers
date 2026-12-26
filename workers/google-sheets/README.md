@@ -82,7 +82,7 @@ Every function takes `account`, the name of a connected Google account, and uses
 | `google-sheets::developer-metadata::get` | One developer metadata entry by id |
 | `google-sheets::developer-metadata::search` | The developer metadata data filters match |
 
-An xlsx or pdf export says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Google sent.
+An export says `blanked: true` when something in it was changed on the way, so it is not byte for byte what Google sent.
 
 Ranges are A1 notation (`Sheet1!A1:D20`, `'My tab'!B:B`), a tab's name for all of it, or a named range. Quote a tab name with spaces, or one that reads as a cell (`'Q1'!A1:B2`): bare, `Q1` is cell Q1 of the first tab. Writes store values as given (`RAW`) unless `value_input_option` is `USER_ENTERED`, so text an agent copies from elsewhere never runs as a formula by accident. In rows to write, `null` leaves a cell as it is and `""` empties it.
 

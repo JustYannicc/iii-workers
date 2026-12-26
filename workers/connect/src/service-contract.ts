@@ -32,13 +32,6 @@ export const BLANKED =
 export const blanked = Schema.optionalKey(
   Schema.Literal(true).annotate({ description: BLANKED })
 );
-/** `blanked` where only some of a function's formats can say it, such as "pdf and docx". */
-export const blankedOnly = (formats: string) =>
-  Schema.optionalKey(
-    Schema.Literal(true).annotate({
-      description: `Said of ${formats} only. ${BLANKED}`,
-    })
-  );
 
 export class AccountNotFound extends Schema.TaggedError<AccountNotFound>()(
   "AccountNotFound",
