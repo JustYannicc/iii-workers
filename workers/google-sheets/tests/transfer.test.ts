@@ -84,6 +84,7 @@ const drive = (
       Effect.sync(() => {
         asked.push({ id: readFile.id, input });
         return {
+          ...given({ blanked: options.blanked }),
           format: "csv" as const,
           id: ID,
           mime_type: SHEET,
@@ -117,15 +118,17 @@ const drive = (
   return { asked, changes, run, sent };
 };
 
-test("a spreadsheet in which something was changed on the way is handed on saying so", async () => {
+test("an export in which something was changed on the way is handed on saying so", async () => {
   for (const blanked of [true, undefined] as const) {
-    const { run } = drive(given({ blanked }));
-    // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
-    const result = await run(
-      call(exportSpreadsheet, { format: "pdf", spreadsheet_id: ID })
-    );
-    assert.ok(result._tag === "Success", String(result));
-    assert.equal(result.success.blanked, blanked);
+    for (const format of ["xlsx", "pdf", "csv"] as const) {
+      const { run } = drive(given({ blanked }));
+      // oxlint-disable-next-line no-await-in-loop -- one Drive at a time
+      const result = await run(
+        call(exportSpreadsheet, { format, spreadsheet_id: ID })
+      );
+      assert.ok(result._tag === "Success", String(result));
+      assert.equal(result.success.blanked, blanked);
+    }
   }
 });
 

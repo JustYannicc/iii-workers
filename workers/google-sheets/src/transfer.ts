@@ -52,7 +52,10 @@ const firstTabCsv = (
         status: 413,
       });
     }
+    const log = yield* EvlogLogger;
+    log.set({ "google-sheets": { file_changed: read.blanked === true } });
     return {
+      ...given({ blanked: read.blanked }),
       base64: Buffer.from(read.text, "utf-8").toString("base64"),
       content_type: "text/csv; charset=utf-8",
       file_name: fileName(name, ".csv"),

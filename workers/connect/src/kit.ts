@@ -95,7 +95,6 @@ export {
   AnswerTooLarge,
   BLANKED,
   blanked,
-  blankedOnly,
   Id,
   RedirectHost,
   serviceContract,
