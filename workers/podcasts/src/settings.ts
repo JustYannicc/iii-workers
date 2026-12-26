@@ -13,8 +13,14 @@ const whole = (
     .pipe(Schema.withDecodingDefaultKey(Effect.succeed(fallback)));
 
 export const settings = defineSettings({
-  description: "How podcast feeds are read, and how new episodes are reported.",
+  description:
+    "How podcast feeds are read, how new episodes are reported, and where copies of episodes are kept.",
   schema: Schema.Struct({
+    bucket: Schema.NonEmptyString.annotate({
+      description:
+        "The storage bucket copies of episodes go into, which must already exist.",
+      title: "Bucket for copies",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("media"))),
     due_limit: whole(
       "New episodes waiting (most)",
       "How many new episodes may wait to be reported before no more are looked for.",
@@ -27,11 +33,23 @@ export const settings = defineSettings({
       5,
       [1, 100]
     ),
+    keep_copies_days: whole(
+      "Keep copies for (days)",
+      "How long the copy of an episode stays after it was last asked for.",
+      14,
+      [1, 3650]
+    ),
     largest_feed_megabytes: whole(
       "Largest feed (megabytes)",
       "A feed larger than this is not read.",
       30,
       [1, 200]
+    ),
+    largest_recording_megabytes: whole(
+      "Largest recording (megabytes)",
+      "An episode larger than this is not copied.",
+      1000,
+      [1, 10_000]
     ),
     new_within_days: whole(
       "New means out within (days)",
@@ -45,6 +63,10 @@ export const settings = defineSettings({
       30,
       [10, 86_400]
     ),
+    prefix: Schema.String.annotate({
+      description: "Where in the storage bucket copies of episodes go.",
+      title: "Folder for copies",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("podcasts/"))),
     refresh_minutes: whole(
       "Read each feed every (minutes)",
       "How often each followed feed is read again for new episodes.",
@@ -52,8 +74,8 @@ export const settings = defineSettings({
       [5, 10_080]
     ),
     timeout_seconds: whole(
-      "Wait for a feed (seconds)",
-      "How long a podcast host may take to send its feed.",
+      "Wait for a host (seconds)",
+      "How long a podcast host may take to send its feed, or stop for while it sends a recording.",
       20,
       [2, 25]
     ),

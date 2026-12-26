@@ -19,4 +19,5 @@ dependencies:
   database: "latest"
   secrets: "latest"
   state: "latest"
+  storage: "latest"
   web: "latest"

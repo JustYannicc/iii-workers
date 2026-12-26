@@ -168,18 +168,11 @@ const newsIn = (
 };
 
 /**
- * What a feed just read changes in what is kept of it. A host that gives its episodes new ids (a
- * move to another host often does) is seen through: an unknown id is the episode whose own id left
- * the feed and that has its traits. It keeps its id here.
- *
- * When several episodes are listed and none of them is known, everything in the feed was replaced
- * and its archive is not news: only what is dated after all that is known is fresh. One alone is
- * the next episode of a feed that lists only its latest.
+ * Which kept episode each one listed now is, if any. A host that gives its episodes new ids (a move
+ * to another host often does) is seen through: an unknown id is the episode whose own id left the
+ * feed and that has its traits.
  */
-export const compared = (
-  now: readonly Listed[],
-  known: readonly Known[]
-): Changes => {
+export const recognised = (now: readonly Listed[], known: readonly Known[]) => {
   const byGuid = new Map(known.map((each) => [each.guid, each]));
   const named = ({ former, row }: Listed) =>
     [row, ...former].flatMap(({ guid }) => byGuid.get(guid) ?? []).at(0);
@@ -205,9 +198,7 @@ export const compared = (
     )
   );
   const taken = new Set<string>();
-  const added: WrittenEpisode[] = [];
-  const changed: WrittenEpisode[] = [];
-  for (const each of now) {
+  const pairs = now.map((each) => {
     const { former, row } = each;
     const was = named(each);
     const same =
@@ -217,11 +208,33 @@ export const compared = (
             .flatMap((recording) => traitsOf({ ...row, recording }, shared))
             .map((trait) => byTrait.get(trait))
             .find((found) => found !== undefined && !taken.has(found.id));
+    if (same !== undefined) {
+      taken.add(same.id);
+    }
+    return { row, same };
+  });
+  return { left, outnamed, pairs, taken };
+};
+
+/**
+ * What a feed just read changes in what is kept of it. An episode recognised keeps its id here.
+ *
+ * When several episodes are listed and none of them is known, everything in the feed was replaced
+ * and its archive is not news: only what is dated after all that is known is fresh. One alone is
+ * the next episode of a feed that lists only its latest.
+ */
+export const compared = (
+  now: readonly Listed[],
+  known: readonly Known[]
+): Changes => {
+  const { left, outnamed, pairs, taken } = recognised(now, known);
+  const added: WrittenEpisode[] = [];
+  const changed: WrittenEpisode[] = [];
+  for (const { row, same } of pairs) {
     if (same === undefined) {
       added.push(row);
       continue;
     }
-    taken.add(same.id);
     if (
       same.guid !== row.guid ||
       same.digest !== row.digest ||

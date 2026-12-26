@@ -32,5 +32,7 @@ rules:
   - podcasts::episodes::list
   - podcasts::episodes::get
   - podcasts::episodes::item
+  # podcasts::episodes::copy is left out on purpose: it downloads as the listener a paid show knows,
+  # so an agent's waits for the person's yes at the gate. A player calls it directly.
   # Hands iii's console the worker's page; it holds nothing private.
   - podcasts::ui-content

@@ -1,4 +1,5 @@
 // What this worker offers: its own functions, and what it serves behind the `watching` layer.
+export { copyEpisode, CopyFailed, EpisodeCopy } from "./copy.contracts.ts";
 export {
   add,
   AlreadyFollowed,

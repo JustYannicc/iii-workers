@@ -1,17 +1,22 @@
-// One feed fetched. The worker asks the host itself rather than through iii's `web` worker: a
+// One feed fetched, or one recording saved. The worker asks the host itself rather than through iii's `web` worker: a
 // private feed's address holds the person's key, and a call's payload is copied into the traces of
 // whoever serves it. So no span is made for these requests, no failure repeats an address, and the
 // guard `web` would have been is here: every address is checked before it is asked, each redirect
 // too, and again as the connection is made, so a name that changes its answer in between leads
 // nowhere either.
+import { createHash } from "node:crypto";
+import { open } from "node:fs/promises";
+
 import { NodeHttpClient } from "@effect/platform-node";
 import { checkAddress } from "address-guard";
 import { publicLookup } from "address-guard/lookup";
 import { Context, Effect, Layer, Redacted, Stream } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import type { Duration } from "effect";
+import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import type { HttpClientResponse } from "effect/http";
 
 import { LONGEST_ADDRESS, sameDoor, siteOf } from "./addresses.ts";
+import { DiskRefused } from "./copy-errors.ts";
 import { FeedRefused } from "./errors.ts";
 import type { FeedProblem } from "./errors.ts";
 
@@ -19,6 +24,11 @@ const MAX_HOPS = 6;
 const AGENT = "iii-podcasts/1.0 (podcast feed reader)";
 const ACCEPT =
   "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5";
+const ACCEPT_RECORDING = "audio/*, video/*;q=0.9, */*;q=0.5";
+/** The longest a recording may take: hours of video on a slow line. */
+const LONGEST_SAVE = "2 hours";
+/** A saved recording is the person's alone, whatever the umask says. */
+const PRIVATE_FILE = 0o600;
 
 /** Where a feed is read from, and what its host asks for. All of it may be the person's key. */
 export interface Address {
@@ -49,6 +59,16 @@ export type Fetched =
       readonly validators: Validators;
     };
 
+const onDisk = <A>(write: () => Promise<A>) =>
+  Effect.tryPromise({ catch: () => new DiskRefused({}), try: write });
+
+/** A recording as it was saved: how large it is, its digest, and what its host calls it. */
+export interface Saved {
+  readonly bytes: number;
+  readonly contentType: string;
+  readonly sha256: string;
+}
+
 export class Fetcher extends Context.Service<
   Fetcher,
   {
@@ -57,6 +77,13 @@ export class Fetcher extends Context.Service<
       limits: { readonly mostBytes: number; readonly seconds: number },
       validators?: Validators
     ) => Effect.Effect<Fetched, FeedRefused>;
+    /** Saves a recording to a file of this host, telling how much is there as it comes. */
+    readonly save: (
+      address: Redacted.Redacted<Address>,
+      path: string,
+      limits: { readonly mostBytes: number; readonly seconds: number },
+      onBytes: (bytes: number) => void
+    ) => Effect.Effect<Saved, DiskRefused | FeedRefused>;
   }
 >()("podcasts/Fetcher") {}
 
@@ -134,17 +161,44 @@ export const PrivateAllowed = Context.Reference<boolean>(
   { defaultValue: () => process.env.PODCASTS_ALLOW_PRIVATE_ADDRESSES === "1" }
 );
 
+/** In at most that long, or the host did not answer in time. */
+const within =
+  (duration: Duration.Input, host: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.timeoutOrElse({
+        duration,
+        orElse: () => Effect.fail(new FeedRefused({ host, reason: "timeout" })),
+      })
+    );
+
+/** Leaves no trace of the address: no span, and of a failure only that it failed. */
+const unsaid =
+  (host: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E | HttpClientError.HttpClientError, R>) =>
+    effect.pipe(
+      Effect.catchIf(HttpClientError.isHttpClientError, () =>
+        Effect.fail(new FeedRefused({ host, reason: "unreachable" }))
+      ),
+      Effect.provideService(HttpClient.TracerDisabledWhen, () => true)
+    );
+
 const make = Effect.gen(function* makeFetcher() {
   const client = yield* HttpClient.HttpClient;
   const privateAllowed = yield* PrivateAllowed;
 
-  const ask = (url: URL, address: Address, validators: Validators) => {
+  const ask = (
+    url: URL,
+    address: Address,
+    accept: string,
+    validators: Validators
+  ) => {
     // The password goes to the address it was given for, and to no host a redirect names.
     const signsIn =
       address.username !== undefined && sameDoor(new URL(address.url), url);
     return HttpClientRequest.get(url).pipe(
       HttpClientRequest.setHeaders({
-        accept: ACCEPT,
+        accept,
         "if-modified-since": validators.lastModified,
         "if-none-match": validators.etag,
         "user-agent": AGENT,
@@ -159,10 +213,11 @@ const make = Effect.gen(function* makeFetcher() {
     );
   };
 
+  /** The answer an address leads to, every address on the way checked before it is asked. */
   const follow = (
     address: Address,
-    mostBytes: number,
-    validators: Validators
+    accept: string,
+    validators: Validators = {}
   ) =>
     Effect.gen(function* following() {
       let url = new URL(address.url);
@@ -184,13 +239,12 @@ const make = Effect.gen(function* makeFetcher() {
               })
           )
         );
-        const response = yield* ask(url, address, validators);
+        const response = yield* ask(url, address, accept, validators);
         const { status } = response;
-        if (status === 304) {
-          return { kind: "unchanged" } as const;
-        }
         const to = response.headers.location;
-        if (status >= 300 && status < 400 && to !== undefined) {
+        // A 304 says that nothing changed, whatever address it names beside that.
+        const redirects = status >= 300 && status < 400 && status !== 304;
+        if (redirects && to !== undefined) {
           const next = URL.parse(to, url.href);
           if (next?.protocol !== "https:" && next?.protocol !== "http:") {
             return yield* new FeedRefused({ host, reason: "refused" });
@@ -199,24 +253,20 @@ const make = Effect.gen(function* makeFetcher() {
           url = next;
           continue;
         }
-        if (status !== 200) {
+        if (status !== 200 && status !== 304) {
           return yield* new FeedRefused({
             host,
             reason: problemOf(status),
             ...retryAfter(response.headers["retry-after"], Date.now()),
           });
         }
-        const bytes = yield* bodyOf(response, host, mostBytes);
-        const { etag } = response.headers;
-        const lastModified = response.headers["last-modified"];
         return {
           asked,
           at: url.href,
-          kind: "read",
-          text: decoded(bytes, response.headers["content-type"] ?? ""),
-          validators: { etag, lastModified },
+          host,
           movedTo: forGood && hop > 0 ? url.href : undefined,
-        } as const;
+          response,
+        };
       }
       return yield* new FeedRefused({
         host: siteOf(url.href),
@@ -224,23 +274,100 @@ const make = Effect.gen(function* makeFetcher() {
       });
     });
 
+  const readText = (
+    address: Address,
+    mostBytes: number,
+    validators: Validators
+  ) =>
+    Effect.gen(function* reading() {
+      const { asked, at, host, movedTo, response } = yield* follow(
+        address,
+        ACCEPT,
+        validators
+      );
+      if (response.status === 304) {
+        return { kind: "unchanged" } as const;
+      }
+      const bytes = yield* bodyOf(response, host, mostBytes);
+      const { etag } = response.headers;
+      const lastModified = response.headers["last-modified"];
+      return {
+        asked,
+        at,
+        kind: "read",
+        movedTo,
+        text: decoded(bytes, response.headers["content-type"] ?? ""),
+        validators: { etag, lastModified },
+      } as const;
+    });
+
+  const saveTo = (
+    address: Address,
+    path: string,
+    { mostBytes, seconds }: { mostBytes: number; seconds: number },
+    onBytes: (bytes: number) => void
+  ) =>
+    Effect.gen(function* saving() {
+      const { host, response } = yield* follow(address, ACCEPT_RECORDING).pipe(
+        within(`${seconds} seconds`, siteOf(address.url))
+      );
+      const tooLarge = new FeedRefused({ host, reason: "too_large" });
+      if (Number(response.headers["content-length"] ?? 0) > mostBytes) {
+        return yield* tooLarge;
+      }
+      const file = yield* Effect.acquireRelease(
+        onDisk(async () => await open(path, "wx", PRIVATE_FILE)),
+        (handle) =>
+          Effect.promise(async () => {
+            await handle.close();
+          })
+      );
+      const digest = createHash("sha256");
+      let bytes = 0;
+      yield* response.stream.pipe(
+        // A host that stops sending is given up on as one that does not answer.
+        Stream.timeoutOrElse({
+          duration: `${seconds} seconds`,
+          orElse: () =>
+            Stream.fail(new FeedRefused({ host, reason: "timeout" })),
+        }),
+        Stream.runForEach(
+          (chunk): Effect.Effect<void, DiskRefused | FeedRefused> => {
+            bytes += chunk.length;
+            if (bytes > mostBytes) {
+              return Effect.fail(tooLarge);
+            }
+            digest.update(chunk);
+            onBytes(bytes);
+            return onDisk(async () => {
+              await file.writeFile(chunk);
+            });
+          }
+        ),
+        within(LONGEST_SAVE, host)
+      );
+      return {
+        bytes,
+        contentType: response.headers["content-type"] ?? "",
+        sha256: digest.digest("hex"),
+      };
+    });
+
   return Fetcher.of({
     fetch: (redacted, { mostBytes, seconds }, validators = {}) => {
       const address = Redacted.value(redacted);
       const host = siteOf(address.url);
-      return follow(address, mostBytes, validators).pipe(
+      return readText(address, mostBytes, validators).pipe(
         Effect.scoped,
-        // What the client says of a failure holds the request, and so the address: only that it
-        // failed is kept.
-        Effect.catchTag("HttpClientError", () =>
-          Effect.fail(new FeedRefused({ host, reason: "unreachable" }))
-        ),
-        Effect.timeoutOrElse({
-          duration: `${seconds} seconds`,
-          orElse: () =>
-            Effect.fail(new FeedRefused({ host, reason: "timeout" })),
-        }),
-        Effect.provideService(HttpClient.TracerDisabledWhen, () => true)
+        within(`${seconds} seconds`, host),
+        unsaid(host)
+      );
+    },
+    save: (redacted, path, limits, onBytes) => {
+      const address = Redacted.value(redacted);
+      return saveTo(address, path, limits, onBytes).pipe(
+        Effect.scoped,
+        unsaid(siteOf(address.url))
       );
     },
   });

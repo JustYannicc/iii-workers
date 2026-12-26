@@ -400,6 +400,17 @@ test("an unchanged feed is not sent again", async () => {
     host.asked.map(({ headers }) => headers["if-none-match"]),
     [undefined, '"v1"']
   );
+  // The same with an address beside it, which is no redirect.
+  host.pages.set("/feed.xml", {
+    headers: { location: "/feed.xml" },
+    status: 304,
+  });
+  database.exec(due);
+  const { feeds } = Result.getOrThrow(
+    await run(Effect.andThen(fire(readDue), call(listFeeds, {})))
+  );
+  assert.equal(feeds[0]?.problem, undefined);
+  assert.equal(host.asked.length, 3);
 });
 
 test("a host that answers for good from elsewhere moves the feed; one that does so for now does not", async () => {

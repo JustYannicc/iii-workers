@@ -7,6 +7,7 @@ import { layer as sqlClient } from "iii-effect-adapters/sql-client";
 
 import manifest from "../package.json" with { type: "json" };
 import { backendLive } from "./backend.ts";
+import { copyEpisodeLive, dropCopies } from "./copies.ts";
 import { searchLive } from "./directory.ts";
 import { episodeEvents, getEpisodeLive, listEpisodesLive } from "./episodes.ts";
 import { feedsLive, readDue } from "./feeds.ts";
@@ -37,9 +38,11 @@ const functions = Layer.mergeAll(
     importFeedsLive,
     listEpisodesLive,
     getEpisodeLive,
+    copyEpisodeLive,
     ...backendLive
   ),
   readDue.layer,
+  dropCopies.layer,
   episodeEvents.layer
 ).pipe(Layer.provide(fetcherLive), Layer.provide(database));
 
