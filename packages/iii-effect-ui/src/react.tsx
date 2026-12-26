@@ -25,22 +25,27 @@ export { bring } from "./bring.ts";
 export { Private } from "./private.tsx";
 export type { PrivateProps } from "./private.tsx";
 
+const NONE: readonly string[] = [];
+
 /**
  * Wrap a page's render in this, with the `host` given to `setup`. The page's atoms live as long as
  * the page is open. What its reads last answered stays in the tab's memory for an hour after the
  * visit that read it, for the next one; `remember={false}` keeps nothing of the page. A call of one
  * of `forgetOn` makes all of it another thing's (a setting that points the worker elsewhere) and
- * clears it, also while the page is closed; name them in a constant.
+ * clears it, also while the page is closed. A call of one of `outdateOn` while the page is closed
+ * keeps the answers of the reads that depend on it from being shown again. Name both in constants.
  */
 export const ConsolePage = ({
   host,
   children,
-  forgetOn,
+  forgetOn = NONE,
+  outdateOn = NONE,
   remember = true,
 }: {
   readonly host: { readonly iii: ExtensionIii };
   readonly children: ReactNode;
   readonly forgetOn?: readonly string[];
+  readonly outdateOn?: readonly string[];
   readonly remember?: boolean;
 }) => {
   const memory = remember ? memoryOf(host.iii) : undefined;
@@ -48,9 +53,11 @@ export const ConsolePage = ({
   useEffect(
     () =>
       memory?.hold(
-        forgetOn === undefined ? undefined : { functions: forgetOn, iii }
+        forgetOn.length + outdateOn.length === 0
+          ? undefined
+          : { forgetOn, iii, outdateOn }
       ),
-    [forgetOn, iii, memory]
+    [forgetOn, iii, memory, outdateOn]
   );
   return (
     <RegistryProvider
