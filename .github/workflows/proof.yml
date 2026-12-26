@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 05a3d2ee7d0b41b26ac22ee446238e94a4794c04
+  COMMIT: a36110903b582c56854639efffab18f8e0c74610
   # The last main before `sender`.
   BEFORE: 9d4d8a3bc4cf580435a900e6dee8c5a23ea23c07
   III_TELEMETRY_ENABLED: "false"
@@ -72,3 +72,64 @@ jobs:
       - name: Every other scenario still passes
         if: always()
         run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_JOBS=2
+  harness:
+    name: ${{ matrix.part }} ${{ matrix.folder }} ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: context, commit: 2ee78683fc671266976c0aaab21b0e29a362fbbb, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: context, commit: 2ee78683fc671266976c0aaab21b0e29a362fbbb, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: context, commit: 2ee78683fc671266976c0aaab21b0e29a362fbbb, folder: session-manager, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: context, commit: 2ee78683fc671266976c0aaab21b0e29a362fbbb, folder: session-manager, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: note, commit: 88dd4af4d7f7e4732abf2a9157aae7d6faeb37ca, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: stopped, commit: a36110903b582c56854639efffab18f8e0c74610, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: sender, commit: 443bd6c45f936a3c8e1280df7e29ee8b613bb2f4, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { part: link, commit: e8e1f348f142e060b9fb743c20c9041162555f65, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { part: link, commit: e8e1f348f142e060b9fb743c20c9041162555f65, folder: harness, what: clippy, run: 'cargo clippy --locked --all-targets --all-features -- -D warnings' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages, and build the pages the crate embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          folders="$FOLDER"
+          case "$FOLDER" in approval-gate) folders="approval-gate harness state queue session-manager" ;; eval) folders="eval harness" ;; esac
+          for f in $folders; do
+            for p in "$f/ui" "$f/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
+          done
+      - name: Install the engine, as the project's own checks do
+        if: matrix.what == 'test' && (matrix.folder == 'harness' || matrix.folder == 'approval-gate')
+        env:
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
+      - name: Build the workers the gate's tests start
+        if: matrix.what == 'test' && matrix.folder == 'approval-gate'
+        run: |
+          for w in state queue session-manager harness; do
+            (cd "$w" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$w")
+            [ -x "$w/target/debug/$w" ]
+            name=$(echo "$w" | tr 'a-z-' 'A-Z_')
+            echo "III_${name}_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find "$w/target/debug" -mindepth 1 -maxdepth 1 ! -name "$w" -exec rm -rf {} +
+          done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
