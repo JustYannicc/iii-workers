@@ -17,7 +17,7 @@ BEGIN
         'pool_sampling_mode',
         'pool_leases','events_admin_outbox','gateway_route_state','gateway_policy_audit',
         'pool_account_audit','pool_admin_audit','gateway_usage_writer','gateway_outbox',
-        'gateway_usage_takeovers','gateway_usage_progress','gateway_usage_ranges',
+        'gateway_usage_stops','gateway_usage_takeovers','gateway_usage_progress','gateway_usage_ranges',
         'gateway_usage_admissions','ledger_usage_losses','ledger_attempts','ledger_intervals',
         'ledger_rates','ledger_tool_weeks','ledger_evidence','pool_tool_calendar','pool_tool_weeks',
         'watch_alias_scope','watch_readings','watch_grant_attempts','watch_grant_decisions','watch_grant_feed'))

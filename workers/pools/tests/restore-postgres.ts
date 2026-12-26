@@ -202,6 +202,19 @@ const drill = async (cluster: Cluster) => {
     fence: fencedAtMs,
   });
   await db.run("pool_writer", openOutbox(token, true));
+  // No writer of this release creates the table of clean stops. A copy with a
+  // stop still open has to pass as well.
+  await db.query(
+    "pool_writer",
+    `CREATE TABLE gateway_usage_stops (
+      pool text NOT NULL, generation bigint NOT NULL, next_bucket bigint NOT NULL,
+      closed_at bigint NOT NULL, settled_at bigint NOT NULL, resumed_at bigint,
+      PRIMARY KEY (pool, generation))`
+  );
+  await db.query(
+    "pool_writer",
+    "INSERT INTO gateway_usage_stops VALUES ('example',1,0,1,2,NULL)"
+  );
   // Includes the collector, takeover and admin tables, created by their
   // real writers. Every column needs a rule even on an empty table.
   const installed = await db.run("pool_owner", catalog);

@@ -4,6 +4,17 @@
   "readNotWritten": [],
   "columnsNotCovered": [
     {
+      "columns": [
+        "public.gateway_usage_stops.closed_at",
+        "public.gateway_usage_stops.generation",
+        "public.gateway_usage_stops.next_bucket",
+        "public.gateway_usage_stops.pool",
+        "public.gateway_usage_stops.resumed_at",
+        "public.gateway_usage_stops.settled_at"
+      ],
+      "why": "No release creates the table yet. The restore check already accepts it, for the one that will."
+    },
+    {
       "columns": ["pool_watch.watch_outbox.thread_ts"],
       "why": "Only a digest sent before Watch kept incidents left it, and no release writes it now."
     },
