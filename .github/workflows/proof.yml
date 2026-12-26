@@ -4,48 +4,53 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: a9d767d4e44f626c01a6cd8a3f2d6356e0115577 # the full hash, pushed to the fork
+  III_TELEMETRY_ENABLED: "false"
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        run:
-          - >-
-            cd acp-client && cargo test --locked --all-features --no-fail-fast
-          - >-
-            cd acp-client && cargo clippy --locked --all-targets --all-features -- -D warnings
+  suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 74a0ae415e12589719a048bbf31ac198e4a336eb # the full hash, pushed to the fork
-      FOLDER: . # the worker; "." for iii-hq/iii
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 30
     steps:
       - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Clippy, unit tests and validation of the suite
+        env:
+          SKIP_UI_BUILD: "1"
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          pages=$(ls -d harness/ui acp-client/ui code-runner/ui approval-gate/ui 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        run: |
+          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          cd harness
+          cargo fmt -p harness-integration --check
+          cargo clippy --locked -p harness-integration --all-targets -- -D warnings
+          cargo test --locked -p harness-integration
+          make integration-validate
+      - name: Tests of the CI scripts
+        run: pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_harness_stack_bundle.py .github/scripts/tests/test_discover_changed_workers.py
+  scenario:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - name: Build the stack
+        run: |
+          npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database acp-client harness harness-integration
+      - name: Run the two side chat scenarios
+        run: |
+          for scenario in INT-046 INT-070; do
+            make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=$scenario || failed=1
+          done
+          exit ${failed:-0}
+      - name: What went wrong
+        if: failure()
+        run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
