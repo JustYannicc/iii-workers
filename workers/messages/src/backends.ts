@@ -2,7 +2,7 @@
 // `messages-<backend>::accounts::list`; the engine's function list says which are running, so a
 // new backend needs no change here and no registration that a restart could lose.
 import { Effect, Schema } from "effect";
-import { call, CallFailed, defineFunction } from "iii-effect";
+import { call, CallFailed, defineFunction, neverLanded } from "iii-effect";
 import type { FunctionSpec, IIIWorker } from "iii-effect";
 
 import { backendContracts, backendWorker } from "./backend.ts";
@@ -100,9 +100,8 @@ export const ask = <I, O, E>(
     );
   });
 
-/** The codes of a call that ended before the backend's handler ran. */
+/** The codes of a call that ended before the backend's handler ran, beside what `neverLanded` tells. */
 const NEVER_RAN = new Set([
-  "FORBIDDEN",
   "denied",
   "held",
   "invalid_input",
@@ -121,9 +120,12 @@ export const askToWrite = <I, O, E>(
 ) =>
   Effect.gen(function* asking() {
     const { backendSeconds } = yield* settings.get;
+    const asked = pick(backendContracts(backend));
     return yield* reach(backend, pick, input, backendSeconds).pipe(
       Effect.mapError((error) =>
-        error instanceof CallFailed && !NEVER_RAN.has(error.code)
+        error instanceof CallFailed &&
+        !neverLanded(error, asked) &&
+        !NEVER_RAN.has(error.code)
           ? new OutcomeUnknown({
               backend,
               reason:
