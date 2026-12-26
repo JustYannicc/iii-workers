@@ -35,6 +35,7 @@ import { calledBy, madeAs } from "./next.ts";
 import { awayNow } from "./only-reads.ts";
 import { Store } from "./store.ts";
 import type { Ended, Run } from "./store.ts";
+import { readRun } from "./transcript.ts";
 
 const PREFIX = "automation";
 /** The most calls one run makes. */
@@ -271,9 +272,17 @@ const LASTS = new Set([
   "router/context_overflow",
 ]);
 
+/** Another turn for a run whose last one is over: once for each, however often it is asked for. */
+const goOn = (run: Run, turn: string) =>
+  send(run, GO_ON, `${chatOf(run)}/${turn}`);
+
 /** Goes on with a run the harness gave up on, more and more seldom, and not for ever. */
-const tryAgain = (run: Run, code = "no reason given") =>
+const tryAgain = (
+  run: Run,
+  { failure, turn_id }: NonNullable<typeof harnessStatus.output.Type>
+) =>
   Effect.gen(function* tryRunAgain() {
+    const code = failure?.code ?? "no reason given";
     const now = yield* Clock.currentTimeMillis;
     const { at = 0, times: before = 0 } = run.retried ?? {};
     const pauseAfter = (times: number) =>
@@ -296,8 +305,13 @@ const tryAgain = (run: Run, code = "no reason given") =>
       return;
     }
     const store = yield* Store;
+    // The turn is over, so a call it left without an answer gets none any more, and a retry would not
+    // say so: told to go on, the run takes that call for lost.
+    const { isCalling } = readRun(yield* messagesOf(chatOf(run)));
     if (yield* store.keepRetried(run, { at: now, times: times + 1 })) {
-      yield* call(harnessRetry, { session_id: chatOf(run) });
+      yield* isCalling
+        ? goOn(run, turn_id ?? "")
+        : call(harnessRetry, { session_id: chatOf(run) });
     }
   });
 
@@ -355,10 +369,10 @@ export const lookAfter = (run: Run) =>
     } else if (found.status === "cancelled") {
       yield* finish(run, "It was stopped.");
     } else if (found.status === "failed") {
-      yield* tryAgain(run, found.failure?.code);
+      yield* tryAgain(run, found);
     } else if (found.status === "completed" && (found.open_asks ?? 0) === 0) {
       // Once per turn that ended, however often it is looked at.
-      yield* send(run, GO_ON, `${chat}/${found.turn_id ?? ""}`);
+      yield* goOn(run, found.turn_id ?? "");
     } else if (found.status === "awaiting_functions") {
       yield* looksLost(run);
     } else if (found.status !== "running") {
