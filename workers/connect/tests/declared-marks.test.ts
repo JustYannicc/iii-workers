@@ -34,12 +34,8 @@ import type { Declarations } from "../src/declared-entries.ts";
 import { BegunOnPage } from "../src/declared-gate.ts";
 import { declaredStatusLive, registerDeclared } from "../src/declared.ts";
 import { deliverPageLive } from "../src/deliver-page.ts";
-import {
-  confirmDelivery,
-  deliverAll,
-  deliveries,
-  deliveryStates,
-} from "../src/deliver.ts";
+import { confirmDelivery, deliverAll, deliveryStates } from "../src/deliver.ts";
+import { deliveries } from "../src/delivery-records.ts";
 import {
   checkAccountsLive,
   listAccountsLive,

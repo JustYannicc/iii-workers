@@ -480,13 +480,15 @@ export const removeAccountLive = implement(removeAccount, (input) =>
     const agreed = yield* resolveAccount(input);
     yield* requireUnlinked(agreed.record);
     const removeAgreed = Effect.gen(function* removeAgreed() {
-      const { record, service, suite } = yield* resolveAccount(input);
+      // By its stored name: a rename meanwhile may have taken the name it was asked by.
+      const there = { account: agreed.record.account, service: input.service };
+      const { record, service, suite } = yield* resolveAccount(there);
       // That took a while: the name may be another account's by now, which nobody agreed to.
       if (!sameAccount(record, agreed.record)) {
         return yield* missingAccount(suite, record.account, service.id, []);
       }
       yield* keepChoice(record).pipe(oneInApp(suite));
-      return yield* removeHeld(input);
+      return yield* removeHeld(there);
     }).pipe(changingAccount(input.service));
     return yield* Effect.gen(function* firstThenGone() {
       // Outside the lock: what is done first is done through connect.

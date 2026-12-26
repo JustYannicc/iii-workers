@@ -12,17 +12,19 @@ import { Effect, Option, Redacted } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import { chosenDefault, services, storedAccount, suiteOf } from "./accounts.ts";
+import type { AccountRecord } from "./accounts.ts";
 import { CallingWorker } from "./calling-worker.ts";
 import { authGetToken } from "./contracts.ts";
 import type { IssuedCredential, Service } from "./contracts.ts";
 import { copyOnlyRefusal, usedOnlyThroughCopy } from "./copy-only.ts";
-import { deliveries, deliveryStates, freshToken } from "./deliver.ts";
+import { deliveryStates, ownToken } from "./deliver.ts";
+import { deliveries } from "./delivery-records.ts";
+import type { AllowedDelivery } from "./delivery-records.ts";
 import { unavailable } from "./failures.ts";
 import { ownerAnswered, ownerRead } from "./owner-read.ts";
 import { say } from "./said.ts";
 
 type Issued = typeof IssuedCredential.Type;
-type Allowed = Effect.Success<typeof deliveries.list>[number];
 
 /**
  * The delivery a provider names among those allowed to the caller: `<what for>::<account>` names
@@ -32,7 +34,7 @@ type Allowed = Effect.Success<typeof deliveries.list>[number];
  * None when it names nothing allowed, or when it could mean more than one: nothing is guessed.
  */
 const chosen = Effect.fnUntraced(function* chosen(
-  allowed: readonly Allowed[],
+  allowed: readonly AllowedDelivery[],
   provider: string,
   known: readonly Service[]
 ) {
@@ -50,7 +52,7 @@ const chosen = Effect.fnUntraced(function* chosen(
     const [only, ...more] = isKnown ? scoped : named;
     return more.length === 0 && only !== undefined
       ? Option.some(only)
-      : Option.none<Allowed>();
+      : Option.none<AllowedDelivery>();
   }
   const ofSuite = allowed.filter(
     (each) => each.suite === provider || each.service === provider
@@ -126,6 +128,8 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
       });
       return owned.value;
     }
+    // Not behind what is being written (listDeliveries): a secret store that hangs would keep every
+    // worker waiting. What is picked is looked at again below, and so is the account.
     const allowed = (yield* deliveries.list).filter(
       (each) => each.worker === caller
     );
@@ -154,26 +158,24 @@ export const authGetTokenLive = implement(authGetToken, ({ provider }) =>
       log.set({ connect: { auth: { answered: "no longer allowed" } } });
       return null;
     }
-    const token = yield* freshToken(service.value, record.value).pipe(
-      Effect.map(Option.some),
+    // The name and the end are the account's the token is of, as it stood when it was read.
+    const own = yield* ownToken(service.value, record.value).pipe(
       Effect.catchTag("SignInRequired", () =>
-        Effect.succeed(Option.none<Redacted.Redacted>())
+        Effect.succeed(
+          Option.none<{ record: AccountRecord; token: Redacted.Redacted }>()
+        )
       )
     );
-    if (Option.isNone(token)) {
+    if (Option.isNone(own)) {
       log.set({ connect: { auth: { account, answered: "needs a sign-in" } } });
       return null;
     }
-    const now = Option.getOrElse(
-      yield* storedAccount(record.value),
-      () => record.value
-    );
     log.set({ connect: { auth: { account, answered: "token" } } });
     return issued(
       service.value,
-      token.value,
-      now.identity.name,
-      now.expires_at
+      own.value.token,
+      own.value.record.identity.name,
+      own.value.record.expires_at
     );
   })
 );

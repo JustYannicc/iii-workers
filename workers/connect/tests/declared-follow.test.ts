@@ -1135,6 +1135,38 @@ test("another account is added unasked beside a key kept elsewhere, which only t
   );
 });
 
+test("a consent asked by the name an account was given is for the copy under its stored name", async () => {
+  const { made, run } = world();
+  const eachItsOwn = readOf({
+    description: {
+      ...keyService,
+      deliver: { secret: "SLACK_{ACCOUNT}_USER_TOKEN", worker: "slack" },
+    },
+    owner: "slack",
+  });
+  await passes(
+    run(
+      Effect.gen(function* byTitle() {
+        yield* registerDeclared;
+        yield* paste("key-first");
+        const [first] = yield* accountNames;
+        assert.ok(first !== undefined);
+        const copy = `SLACK_${first.toUpperCase().replaceAll("-", "_")}_USER_TOKEN`;
+        assert.equal(made.secrets.get(copy), "key-first");
+        yield* rename(first, "mine");
+        made.secrets.set(copy, "kept-by-hand");
+        const { consent } = yield* replaceConsentLive.handler({
+          account: "mine",
+          service: "slack",
+        });
+        yield* paste("key-new", { account: "mine", replace: consent });
+        assert.equal(made.secrets.get(copy), "key-new");
+        assert.deepEqual(yield* accountNames, [first]);
+      }).pipe(under(eachItsOwn))
+    )
+  );
+});
+
 test("a name declared for one account asks nothing of the others, there or not", async () => {
   const { made, run } = world();
   const named = readOf({

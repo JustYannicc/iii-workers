@@ -27,6 +27,7 @@ import {
 import type { ApiRequest, ApiResponse } from "./api.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { Discovered, Service } from "./contracts.ts";
+import { credentialOf } from "./credential-parts.ts";
 import { Credentials } from "./credentials.ts";
 import { choose, itemsOf } from "./discovered-bounds.ts";
 import type { Item, Refusal } from "./discovered-bounds.ts";
@@ -74,9 +75,21 @@ export interface DiscoveryCalls {
 /** How long a read stands in for a new one, whatever asks: a caller naming targets at random costs one read of the list per this, not one per call. */
 const MOST_READS_EVERY_MS = 10_000;
 
-/** What the reads of an account's items are kept under. */
+/** The longest a service may have its list kept (cache_seconds). */
+const LONGEST_KEPT_MS = 60 * 60 * 1000;
+
+/**
+ * What the reads of an account's items are kept under: the account by its id, and the credential it
+ * holds, so what was read for one account is never used for another stored under its name since, nor
+ * for one signed in anew.
+ */
 export const discoveryKey = (service: Service, record: AccountRecord) =>
-  `${service.id}\u0000${record.account}`;
+  JSON.stringify([
+    service.id,
+    record.account,
+    record.account_id ?? record.connected_at,
+    credentialOf(record),
+  ]);
 
 /** What connect has read of each account's items, in memory only: a restart reads them again. */
 export class Discovery extends Context.Service<Discovery, DiscoveryCalls>()(
@@ -104,6 +117,16 @@ export const discoveryLive: Layer.Layer<Discovery> = Layer.sync(
         Clock.currentTimeMillis.pipe(
           Effect.map((at) => {
             const read = { at, forced, items };
+            // One no account asks for any more, removed or signed in anew, is not kept for good.
+            for (const [other, { at: then }] of reads) {
+              if (at - then > LONGEST_KEPT_MS) {
+                reads.delete(other);
+                // At worst its list is read twice at once, should someone ask for it just now.
+                if (other !== key) {
+                  locks.delete(other);
+                }
+              }
+            }
             reads.set(key, read);
             return read;
           })

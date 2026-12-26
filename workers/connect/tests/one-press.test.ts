@@ -22,7 +22,7 @@ import { oneInApp } from "../src/app-lock.ts";
 import { Attempts } from "../src/attempts.ts";
 import { recover } from "../src/check.ts";
 import type { OAuthService } from "../src/contracts.ts";
-import { deliveries } from "../src/deliver.ts";
+import { deliveries } from "../src/delivery-records.ts";
 import {
   listAccountsLive,
   removeAccountLive,

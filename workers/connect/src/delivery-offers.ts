@@ -25,6 +25,12 @@ const OfferSchema = Schema.Struct({
   target: TargetSchema,
   token: Schema.String,
   /**
+   * The id of the account the page showed: an answer after that account was removed, and another
+   * stored under its name, allows nothing. Missing on a question from before connect kept it, which
+   * is asked again.
+   */
+  account_id: Schema.optionalKey(Schema.String),
+  /**
    * For a declared copy kept only on the person's allow: the account the page showed, by its
    * account_id and who it was signed in as. An answer for an account made again, or signed in as
    * someone else since, allows nothing.
@@ -53,7 +59,7 @@ export const offer = Effect.fn("connect.offer")(function* offer(
   target: Target,
   bindings: readonly string[],
   login: string,
-  onAllow?: Offer["on_allow"]
+  about: Pick<Offer, "account_id" | "on_allow">
 ) {
   const { sign_in_minutes: minutes } = yield* settings.get;
   const at = yield* Clock.currentTimeMillis;
@@ -77,6 +83,7 @@ export const offer = Effect.fn("connect.offer")(function* offer(
   );
   const token = randomBytes(24).toString("base64url");
   const asked: Offer = {
+    ...about,
     at,
     bindings: [...bindings],
     expires_at: at + minutes * 60_000,
@@ -85,10 +92,7 @@ export const offer = Effect.fn("connect.offer")(function* offer(
     target,
     token,
   };
-  yield* offers.set(
-    token,
-    onAllow === undefined ? asked : { ...asked, on_allow: onAllow }
-  );
+  yield* offers.set(token, asked);
   return token;
 });
 

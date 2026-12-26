@@ -588,8 +588,8 @@ const storedTrial = Effect.fnUntraced(function* storedTrial(
   // An Amazon device account is never connected again from its stored sign-in. Its description
   // asks nobody who is signed in, and a trial hands back the stored access token without reaching
   // Amazon, so it would prove nothing: an account marked as waiting for a person on purpose (its
-  // suite's sign-in changed, Amazon refused a renewed token) would come back on its own when its
-  // sign-in moved in the store, as a rename moves it. Signing in again is how it comes back.
+  // suite's sign-in changed, Amazon refused a renewed token) would come back on its own. Signing in
+  // again is how it comes back.
   // A token-only identity requires a direct sign-in. A trial cannot establish it.
   if (
     members.some(

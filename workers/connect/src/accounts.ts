@@ -1496,7 +1496,8 @@ const SAVE_TRIES = 3;
 /**
  * Store an account, keeping the account id of the record it replaces. The id is read in the same
  * compare-and-set that writes, so an id given meanwhile (a first read giving a record from before
- * ids its id, another save) is the one kept, never replaced by a new one.
+ * ids its id, another save) is the one kept, never replaced by a new one. For tests alone: it does not
+ * ask whether the name is another account's title, which `createAccount` and `saveSignIn` do.
  */
 export const saveAccount = Effect.fnUntraced(function* saveAccount(
   record: AccountRecord

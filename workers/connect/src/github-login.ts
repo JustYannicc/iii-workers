@@ -11,7 +11,7 @@ import type { Service } from "./contracts.ts";
 import { accountsFor } from "./declared-copies.ts";
 import { acceptedEntries, Declared } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
-import { freshToken } from "./deliver.ts";
+import { ownToken } from "./deliver.ts";
 
 /** Connect cannot say whose login it would be: why, for its log. Whoever runs the server sees to it. */
 export class NotKnown extends Schema.TaggedError<NotKnown>()("NotKnown", {
@@ -88,9 +88,8 @@ export const login = Effect.fnUntraced(function* login() {
   ) {
     return Option.none<Login>();
   }
-  return Option.some({
-    record,
-    service,
-    token: yield* freshToken(service, record),
-  });
+  const own = yield* ownToken(service, record);
+  return Option.isNone(own)
+    ? Option.none<Login>()
+    : Option.some<Login>({ record, service, token: own.value.token });
 });
