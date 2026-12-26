@@ -90,6 +90,32 @@ test("calls count as the service counts them, across a restart, as numbers alone
   }
 });
 
+test("a call counts from when it goes out, whether or not its answer comes back", async () => {
+  const state = memoryState();
+  const lost = world({ answer: () => toolReply.breaks, state });
+  await Effect.runPromise(
+    lost.provided(
+      Effect.gen(function* askOnce() {
+        yield* Effect.exit(lost.ask("send", { id: "d1" }));
+        yield* waitFor("the lost call to be counted", () =>
+          isDeepStrictEqual({ ...keptIn(state)?.accounts[ID] }, { send: 1 })
+        );
+      })
+    )
+  );
+  const slow = world({ answer: () => toolReply.silent, state });
+  await Effect.runPromise(
+    slow.provided(
+      Effect.gen(function* askSlowly() {
+        yield* slow.ask("send", { id: "d1" }).pipe(Effect.forkChild);
+        yield* waitFor("the open call to be counted", () =>
+          isDeepStrictEqual({ ...keptIn(state)?.accounts[ID] }, { send: 2 })
+        );
+      })
+    )
+  );
+});
+
 test("another day's count is over", async () => {
   const state = memoryState();
   state(stateSet.id, {

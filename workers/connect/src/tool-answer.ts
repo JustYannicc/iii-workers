@@ -42,6 +42,11 @@ export type ToolOutcome =
       readonly mayHaveRun: boolean;
       /** The server may not know the tool any more: its own list says. */
       readonly maybeGone: boolean;
+      /**
+       * The address or the method was not found, so nobody there read the call: it says nothing of
+       * what the tool was asked about, as a tool's own "not found" does.
+       */
+      readonly nowhere: boolean;
       readonly status: number;
     }
   | { readonly _tag: "redirected"; readonly status: number }
@@ -129,7 +134,8 @@ const refuses = (status: number): boolean =>
 // JSON-RPC's and MCP's codes for a request that was not run.
 const NO_FORMS = -32_021;
 const INTERNAL_ERROR = -32_603;
-const UNKNOWN_TOOL = new Set([-32_601, -32_602]);
+const UNKNOWN_METHOD = -32_601;
+const UNKNOWN_TOOL = new Set([UNKNOWN_METHOD, -32_602]);
 const NOT_RUN = new Set([-32_700, -32_600, -32_020, -32_022, ...UNKNOWN_TOOL]);
 
 /**
@@ -208,6 +214,7 @@ const judgeRefusal = (
           !mayHaveRunAt(rpc) &&
           (status === NOT_FOUND ||
             (rpc !== undefined && UNKNOWN_TOOL.has(rpc))),
+        nowhere: status === NOT_FOUND || rpc === UNKNOWN_METHOD,
         status,
       }
     : refused(by);
@@ -238,6 +245,7 @@ const judgeFailure = (tools: ServiceTools, result: Json): ToolOutcome => {
     // Only a refusal's own status says that nothing was done; no status, or a fault, does not.
     mayHaveRun: status === undefined || !refuses(status),
     maybeGone: false,
+    nowhere: false,
     status:
       status !== undefined && status >= BAD_REQUEST ? status : BAD_REQUEST,
   };
@@ -316,6 +324,7 @@ export const judge = (
       code: "other",
       mayHaveRun: ran,
       maybeGone: rpc !== undefined && UNKNOWN_TOOL.has(rpc),
+      nowhere: rpc === UNKNOWN_METHOD,
       status: ran ? SERVER_ERROR : BAD_REQUEST,
     };
   }

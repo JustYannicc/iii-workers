@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { call, defineFunction, memoryState, waitFor } from "iii-effect";
+import { asUnit, call, defineFunction, memoryState, waitFor } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { callTool } from "../src/contracts.ts";
@@ -15,6 +15,7 @@ import { whyNot } from "../src/services.ts";
 import { toolReply } from "../src/testing/tool-server.ts";
 import type { ToolReply } from "../src/testing/tool-server.ts";
 import { CALL_DEADLINE } from "../src/tool-call.ts";
+import { asRun, defineTools } from "../src/tool-kit.ts";
 import { whyNotTools } from "../src/tool-rules.ts";
 import { PLEX, recordingTracer } from "./listed-world.ts";
 import {
@@ -232,7 +233,31 @@ const ROWS: readonly Row[] = [
     }),
   },
   {
-    is: failed(404),
+    is: UNCLEAR,
+    maybe: false,
+    name: "HTTP 404 while the tool is still listed: nobody there read the call",
+    reply: toolReply.http(404),
+  },
+  {
+    is: UNCLEAR,
+    maybe: false,
+    name: "HTTP 404 with the API's own error, which is no tool's not found",
+    reply: toolReply.http(404, { error: { code: 404, status: "NOT_FOUND" } }),
+  },
+  {
+    is: UNCLEAR,
+    maybe: false,
+    name: "a method the server does not know, with HTTP 404",
+    reply: toolReply.rpcError(-32_601, 404),
+  },
+  {
+    is: UNCLEAR,
+    maybe: false,
+    name: "a method the server does not know, with HTTP 200",
+    reply: toolReply.rpcError(-32_601, 200),
+  },
+  {
+    is: UNCLEAR,
     maybe: true,
     name: "HTTP 404 with an error that says it broke, though the tool is no longer listed",
     reply: toolReply.rpcError(-32_603, 404),
@@ -590,6 +615,56 @@ test("one deadline holds the whole call: past it nothing is sent any more", asyn
   assert.ok(failure._tag === "ServiceUnavailable");
   assert.equal(failure.may_have_run, true);
   assert.equal(made.server.seen.length, 1);
+});
+
+test("a renewal after a 401 that comes too late leaves nothing done", async () => {
+  const made = world({
+    answer: () => toolReply.http(401),
+    renewing: Effect.never,
+  });
+  const exit = await Effect.runPromise(
+    Effect.gen(function* late() {
+      const asked = yield* made
+        .provided(made.ask("send", SENT))
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* waitFor("the renewal to begin", () => made.renewals.length === 1);
+      yield* TestClock.adjust(CALL_DEADLINE);
+      return yield* Fiber.join(asked);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ServiceUnavailable");
+  assert.match(failure.message, /too long, and nothing was done/u);
+  assert.equal(failure.may_have_run, undefined);
+  assert.equal(made.server.seen.length, 1);
+});
+
+test("the kit waits longer than connect takes, so connect's own word arrives", async () => {
+  const tools = defineTools(notes, { search: "reads", send: "once" });
+  const made = world({ answer: () => toolReply.silent });
+  const exit = await Effect.runPromise(
+    Effect.gen(function* late() {
+      const asked = yield* made
+        .provided(
+          tools
+            .callTool(
+              "send",
+              { account: ACCOUNT, arguments: SENT },
+              Schema.Struct({ id: Schema.String })
+            )
+            .pipe(asRun, asUnit("made", {}))
+        )
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* waitFor("the call to arrive", () => made.server.seen.length === 1);
+      yield* TestClock.adjust(CALL_DEADLINE);
+      return yield* Fiber.join(asked);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ServiceUnavailable");
+  assert.equal(failure.may_have_run, true);
+  assert.equal(failure.said?.id, "tools.unclear");
+  assert.match(failure.message, /it did not answer in time/u);
 });
 
 test("an account without a sign-in for tools is told so, and nothing is sent", async () => {
