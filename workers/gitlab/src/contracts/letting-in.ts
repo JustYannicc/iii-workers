@@ -11,7 +11,7 @@ import {
   UNTOLD,
 } from "../phrases.ts";
 import { ending, GITLAB } from "../said.ts";
-import { fitted } from "../words.ts";
+import { addressSaid, fitted } from "../words.ts";
 import { asking, AskFailure } from "./asking.ts";
 import {
   endSaid,
@@ -28,8 +28,9 @@ import { NotOffered } from "./planned.ts";
 import { account, NamedProject, optional } from "./shapes.ts";
 
 /**
- * One address of the plain form, which reads as nothing else in a line: a letter that only looks like
- * another would let in somebody else. GitLab takes several with a comma between them.
+ * One address in plain letters, so it reads as nothing else in a line. A host with others comes in the
+ * form mail servers use (`xn--…`), and the line says what it reads as. GitLab takes several addresses
+ * with a comma between them.
  */
 const Email = Schema.String.check(
   Schema.isPattern(
@@ -58,7 +59,7 @@ export const {
   line: ({ account: as, email, expires_at, project, role }) =>
     fitted(
       (_, say) =>
-        `Invite ${email} to ${say(GITLAB)}${project} as ${ROLES[role].name} ${endSaid(say, expires_at)}${ending(say, BY_LINK, ROLES[role].can, movesEnd(role, expires_at), SEAT)}`,
+        `Invite ${addressSaid(say, email)} to ${say(GITLAB)}${project} as ${ROLES[role].name} ${endSaid(say, expires_at)}${ending(say, BY_LINK, ROLES[role].can, movesEnd(role, expires_at), SEAT)}`,
       as
     ),
   shorter: ({ expires_at }) =>
@@ -100,7 +101,7 @@ export const {
   line: ({ account: as, email, project, role_now }) =>
     fitted(
       (_, say) =>
-        `Take back the invitation for ${email} to ${say(GITLAB)}${project} as ${ROLES[role_now].name}${ending(say, LINK_ENDS, UNTOLD)}`,
+        `Take back the invitation for ${addressSaid(say, email)} to ${say(GITLAB)}${project} as ${ROLES[role_now].name}${ending(say, LINK_ENDS, UNTOLD)}`,
       as
     ),
   output: Schema.Struct({ deleted: Schema.Boolean }),

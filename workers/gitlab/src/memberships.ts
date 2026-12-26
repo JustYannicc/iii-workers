@@ -118,6 +118,6 @@ export const outcomeOf = Effect.fnUntraced(function* outcomeOf(
         done: false,
         member,
         why_not:
-          "GitLab took it, and answers with another role or end date than was asked for: member says which.",
+          "GitLab has them with another role or end date than was asked for: member says which.",
       };
 });
