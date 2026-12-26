@@ -74,7 +74,7 @@ const NUMBER = /^[+\-\u2212][\d\s'\u2019.,()/%-]*$/u;
  * A formula's parts, one after the other. Text and a tab's name in quotes are taken whole, and so is
  * a table's column; a quote that belongs to neither is a mark of its own.
  */
-const PART =
+export const PART =
   /(?<space>[\p{Z}\t\n\r]+)|(?<value>"[^"]*(?:""[^"]*)*"|'[^']*(?:''[^']*)*'!|\[[^[\]'"()]*\])|(?<mark>[\p{C}"'[\](){},;:!&=<>+\-*/^%@#\\])|(?<name>[^\p{Z}\p{C}"'[\](){},;:!&=<>+\-*/^%@#\\]+)/gu;
 /** After these a bracket only groups. */
 const GROUPS_AFTER = new Set("(,;{&=<>+-*/^\\:@".split(""));
@@ -187,10 +187,22 @@ const readsName = (at: Reading, text: string): boolean => {
 /** A formula longer than this is not read, however it is made. Those people write are far shorter. */
 export const LONGEST_FORMULA = 8000;
 
-/** Whether what is typed into a cell reaches nothing outside its spreadsheet. */
-export const staysInside = (typed: string): boolean => {
+/** The formula Sheets reads in what is typed into a cell, from its first sign; undefined for other text. */
+export const formulaIn = (typed: string): string | undefined => {
   const text = typed.replace(/^[\p{C}\p{Z}\s]+/u, "");
-  if (!FORMULA.test(text.slice(0, 1).normalize("NFKC")) || NUMBER.test(text)) {
+  return FORMULA.test(text.slice(0, 1).normalize("NFKC")) && !NUMBER.test(text)
+    ? text
+    : undefined;
+};
+
+/**
+ * Whether what is typed into a cell reaches nothing outside its spreadsheet. A HYPERLINK counts as
+ * staying inside, also when cells make up its address: it opens only on a click, and the same link with what
+ * those cells say written out counts so as well.
+ */
+export const staysInside = (typed: string): boolean => {
+  const text = formulaIn(typed);
+  if (text === undefined) {
     return true;
   }
   if (text.length > LONGEST_FORMULA) {

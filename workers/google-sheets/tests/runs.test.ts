@@ -162,6 +162,15 @@ const WHERE = [
     },
   }),
   (formula: Json) => ({
+    addTable: { table: { columnProperties: [{ columnName: formula }] } },
+  }),
+  (formula: Json) => ({
+    updateTable: {
+      fields: "columnProperties",
+      table: { columnProperties: [{ columnName: formula }], tableId: "t1" },
+    },
+  }),
+  (formula: Json) => ({
     addTable: {
       table: {
         columnProperties: [

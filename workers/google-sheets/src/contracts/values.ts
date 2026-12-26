@@ -3,22 +3,10 @@
 import { Schema } from "effect";
 import { reads } from "google-suite";
 import { askingWithTotals, change, IN_HISTORY } from "google-suite/asking";
-import { between } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
-import {
-  approvalLine,
-  cut,
-  elseTotals,
-  exact,
-  exactList,
-  joined,
-  line,
-  named,
-  nothing,
-  takesOnly,
-} from "person-approval/line";
-import type { Said } from "person-approval/line";
+import { takesOnly } from "person-approval/line";
 
+import { typedLine } from "./formula-lines.ts";
 import {
   account,
   Cleared,
@@ -30,7 +18,6 @@ import {
   major_dimension,
   Range,
   Ranges,
-  reachingFormulas,
   spreadsheet_id,
   spreadsheet_title,
   staysInSheet,
@@ -110,44 +97,6 @@ export const updateValues = change({
   output: Updated,
 });
 
-/** Every cell, or, where they do not fit, how many there are; a formula that may send cells always whole. */
-const typedLine = (input: {
-  readonly account?: string;
-  readonly major_dimension?: "COLUMNS" | "ROWS";
-  readonly range: string;
-  readonly rows: typeof WrittenRows.Type;
-  readonly spreadsheet_title: string;
-}) => {
-  const actsFor = { account: input.account };
-  const formulas = reachingFormulas(input.rows);
-  const others = input.rows
-    .flat()
-    .flatMap((cell) =>
-      cell === null || formulas.some((formula) => formula === cell)
-        ? []
-        : [String(cell)]
-    );
-  const reaching =
-    formulas.length === 0
-      ? []
-      : [
-          line`the formula${formulas.length === 1 ? nothing : line`s`} ${exactList(formulas)}, which may send cells out`,
-        ];
-  const where = (sheet: Said) =>
-    line`Type into ${exact(input.range)} ${sheet} ${exact(input.spreadsheet_title)}, over what is there${input.major_dimension === "COLUMNS" ? line`, column by column` : nothing}`;
-  return elseTotals(
-    approvalLine(
-      line`${where(line`of the Google Sheet`)}: ${between([...reaching, ...(others.length === 0 ? [] : [joined(others.map(cut))])], line`; `)}`,
-      actsFor
-    ),
-    {
-      actsFor,
-      always: line`${where(line`in Sheet`)}${reaching.length === 0 ? nothing : line`: ${joined(reaching)}`}`,
-      parts: [named(others, formulas.length === 0 ? "cell" : "other cell")],
-    }
-  );
-};
-
 /**
  * What a formula sends and to whom cannot be told for every function a spreadsheet may have, so
  * this is a send, and the person reads the formulas before one runs.
@@ -155,7 +104,7 @@ const typedLine = (input: {
 export const { contract: updateAnyFormula, describe: describeAnyFormula } =
   askingWithTotals({
     description:
-      "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language.",
+      "Overwrites the cells of one range as if typed, with formulas that may reach outside the spreadsheet: IMAGE, IMPORTRANGE, IMPORTXML and the like, a script's function, or a name in another language. Write an address out in the formula where you can: the person reads where it leads, and of one that cells put together that nobody can judge it.",
     error: Failure,
     id: "google-sheets::values::update-any-formula",
     input: Schema.Struct({
