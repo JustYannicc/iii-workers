@@ -25,6 +25,7 @@ It needs `connect` and iii's `storage` worker on the same engine.
 - `NeedsPersonApproval` says why in `reason`: `not_allowed`, `allow_used` and `arguments_changed` mean ask again with the arguments the person should approve.
 - It cannot delete a version, change who maintains a package or make tokens; npm asks the person's own two-factor code for the last two. Never ask for a token or a code in a chat.
 - For `AccountNotFound` or `SignInRequired`, give the person its `sign_in_url`.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

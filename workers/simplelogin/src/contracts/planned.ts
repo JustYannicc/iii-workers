@@ -5,6 +5,7 @@
 // rather than finding nothing. It fails with NotOffered and sends nothing.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, Failure, NumericId, optional, Done } from "../shapes.ts";
 
@@ -62,17 +63,19 @@ export const createDomain = planned(
     defineFunction({
       ...parts,
       id: "simplelogin::domains::create",
-      input: Schema.Struct({
-        account,
-        domain: Schema.NonEmptyString.annotate({
-          description:
-            "The domain, such as example.com, or a subdomain's name.",
-        }),
-        subdomain: optional(
-          Schema.Boolean,
-          "A subdomain of a SimpleLogin domain rather than one of the person's own."
-        ),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          domain: Schema.NonEmptyString.annotate({
+            description:
+              "The domain, such as example.com, or a subdomain's name.",
+          }),
+          subdomain: optional(
+            Schema.Boolean,
+            "A subdomain of a SimpleLogin domain rather than one of the person's own."
+          ),
+        })
+      ),
       output: Schema.Struct({ id: Schema.Int, is_verified: Schema.Boolean }),
     })
 );
@@ -84,14 +87,16 @@ export const createDirectory = planned(
     defineFunction({
       ...parts,
       id: "simplelogin::directories::create",
-      input: Schema.Struct({
-        account,
-        mailbox_ids: optional(
-          Schema.NonEmptyArray(NumericId),
-          "Where its aliases forward to."
-        ),
-        name: Schema.NonEmptyString,
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          mailbox_ids: optional(
+            Schema.NonEmptyArray(NumericId),
+            "Where its aliases forward to."
+          ),
+          name: Schema.NonEmptyString,
+        })
+      ),
       output: Schema.Struct({ id: Schema.Int, name: Schema.String }),
     })
 );
@@ -103,13 +108,15 @@ export const setMailboxPgp = planned(
     defineFunction({
       ...parts,
       id: "simplelogin::mailboxes::set-pgp",
-      input: Schema.Struct({
-        account,
-        id: NumericId,
-        public_key: Schema.NullOr(Schema.String).annotate({
-          description: "The armored public key; null removes it.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          id: NumericId,
+          public_key: Schema.NullOr(Schema.String).annotate({
+            description: "The armored public key; null removes it.",
+          }),
+        })
+      ),
       output: Done,
     })
 );
@@ -121,12 +128,14 @@ export const importAliases = planned(
     defineFunction({
       ...parts,
       id: "simplelogin::aliases::import",
-      input: Schema.Struct({
-        account,
-        csv: Schema.NonEmptyString.annotate({
-          description: "The CSV, as SimpleLogin exports it.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          csv: Schema.NonEmptyString.annotate({
+            description: "The CSV, as SimpleLogin exports it.",
+          }),
+        })
+      ),
       output: Done,
     })
 );

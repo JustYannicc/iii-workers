@@ -5,6 +5,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   ApprovedRefusal,
@@ -55,12 +56,14 @@ export const buyBits = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::bits::buy",
-      input: Schema.Struct({
-        account,
-        bits: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
-          description: "How many Bits, as one of Twitch's bundles.",
-        }),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          bits: Schema.Int.check(Schema.isGreaterThan(0)).annotate({
+            description: "How many Bits, as one of Twitch's bundles.",
+          }),
+        })
+      ),
       onBehalf: "spends",
       output: Done,
     })
@@ -83,7 +86,7 @@ export const buyTurbo = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::turbo::buy",
-      input: Schema.Struct({ account }),
+      input: takesOnly(Schema.Struct({ account })),
       onBehalf: "spends",
       output: Done,
     })
@@ -106,7 +109,9 @@ export const primeSubscribe = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::subscriptions::prime",
-      input: Schema.Struct({ account, channel_id: TwitchId, channel_login }),
+      input: takesOnly(
+        Schema.Struct({ account, channel_id: TwitchId, channel_login })
+      ),
       // One Prime sub a month, worth a tier 1 sub: spending it is spending what is the person's.
       onBehalf: "spends",
       output: Done,
@@ -130,20 +135,24 @@ export const donateToCharity = gapped(
       error: ApprovedRefusal,
       guard: asWrite,
       id: "twitch::charity::donate",
-      input: Schema.Struct({
-        account,
-        amount: Schema.String.check(
-          Schema.isPattern(/^[1-9]\d{0,5}(?:\.\d{1,2})?$/u)
-        ).annotate({
-          description:
-            "How much, in the currency, as the person reads it, such as 5 or 12.50.",
-        }),
-        channel_id: TwitchId,
-        channel_login,
-        currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)).annotate(
-          { description: "The currency's code, such as USD or EUR." }
-        ),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          amount: Schema.String.check(
+            Schema.isPattern(/^[1-9]\d{0,5}(?:\.\d{1,2})?$/u)
+          ).annotate({
+            description:
+              "How much, in the currency, as the person reads it, such as 5 or 12.50.",
+          }),
+          channel_id: TwitchId,
+          channel_login,
+          currency: Schema.String.check(
+            Schema.isPattern(/^[A-Z]{3}$/u)
+          ).annotate({
+            description: "The currency's code, such as USD or EUR.",
+          }),
+        })
+      ),
       onBehalf: "spends",
       output: Done,
     })
@@ -191,10 +200,12 @@ export const claimDrop = gapped(
       // A reward of the person's own, to their own game account.
       onBehalf: "nobody_else",
       refuses,
-      input: Schema.Struct({
-        account,
-        drop_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          drop_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+        })
+      ),
       output: Done,
     })
 );
@@ -244,10 +255,12 @@ export const claimPrimeLoot = gapped(
       // A reward of the person's own, to their own game account.
       onBehalf: "nobody_else",
       refuses,
-      input: Schema.Struct({
-        account,
-        offer_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          offer_id: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
+        })
+      ),
       output: Done,
     })
 );

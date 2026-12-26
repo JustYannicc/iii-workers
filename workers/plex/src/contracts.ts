@@ -6,6 +6,7 @@
 import { Schema } from "effect";
 import { HttpReply, HttpRequest } from "iii-effect-adapters/http-api";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 import { backendContracts, Item, providerContracts } from "watching/backend";
 
 import { plexTv } from "./service.ts";
@@ -231,7 +232,7 @@ export const checkPlays = defineFunction({
     "Looks at the Plex server now: records what plays and what finished in the watch history (watching::history::record) and raises plex::on-play for each change. On a server shared with the account it reads the account's own watch history at plex.tv instead (finished plays only, no plex::on-play), which needs Sync My Watch State and Ratings on in Plex. It runs by itself every poll_seconds while a Plex account is connected.",
   error: Failure,
   id: "plex::plays::check",
-  input: Schema.Struct({}),
+  input: takesOnly(Schema.Struct({})),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     finished: Schema.Int.annotate({

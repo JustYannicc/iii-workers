@@ -30,6 +30,7 @@ YouTube gives a project 10,000 quota units a day across every account, and 100 s
 - Memberships, the bell on a subscription, the home feed, "not interested", "don't recommend channel", notifications, pausing and clearing the history, saving someone else's playlist, comments, Super Chat and the person's own videos each have a function that fails with `NotOffered`, naming the route. Posting a comment, reporting a video, joining a membership and a Super Chat are marked for the person's approval of exactly that call and refuse first, before any approval is asked for; a membership and a Super Chat take their amount as an argument.
 - Captions, transcripts and the video file belong to the `media` worker (`media::captions`, `media::transcript`, `media::download`) with the video's link.
 - It cannot connect an account: a person signs in on connect's page. Reading needs YouTube turned on for the account; changing needs YouTube (changes) as well.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

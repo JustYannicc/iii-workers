@@ -59,6 +59,8 @@ Connect checks the account with `GET https://registry.npmjs.org/-/whoami` and na
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Every function takes `account`, the name of a connected npm account, and uses the default account without it.
 
 | Function | Does | Approval |

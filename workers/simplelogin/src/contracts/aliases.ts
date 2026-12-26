@@ -3,7 +3,13 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { approvalLine, asked, exact, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  exact,
+  line,
+  takesOnly,
+} from "person-approval/line";
 
 import {
   account,
@@ -102,15 +108,17 @@ export const aliasForSite = defineFunction({
   error: Failure,
   id: "simplelogin::aliases::for-site",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    mode,
-    note: optional(
-      Schema.String,
-      "A note for the alias if one is made; unchanged on an existing one."
-    ),
-    site: Site,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      mode,
+      note: optional(
+        Schema.String,
+        "A note for the alias if one is made; unchanged on an existing one."
+      ),
+      site: Site,
+    })
+  ),
   output: Schema.Struct({
     alias: Alias,
     created: Schema.Boolean.annotate({
@@ -126,12 +134,14 @@ export const createRandomAlias = defineFunction({
   error: Failure,
   id: "simplelogin::aliases::create-random",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    mode,
-    note,
-    site: Schema.optionalKey(Site),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      mode,
+      note,
+      site: Schema.optionalKey(Site),
+    })
+  ),
   output: Alias,
 });
 
@@ -141,24 +151,28 @@ export const createCustomAlias = defineFunction({
   error: Failure,
   id: "simplelogin::aliases::create-custom",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    mailbox_ids: optional(
-      Schema.NonEmptyArray(NumericId),
-      "The mailboxes to forward to; the default mailbox unless given."
-    ),
-    name: optional(Schema.String, "The display name replies are sent with."),
-    note,
-    prefix: Schema.String.check(Schema.isPattern(/^[a-z0-9._-]+$/u)).annotate({
-      description:
-        "The first part, lowercase letters, digits, dots, dashes and underscores.",
-    }),
-    site: Schema.optionalKey(Site),
-    suffix: Schema.NonEmptyString.annotate({
-      description:
-        "One of the suffixes simplelogin::aliases::options lists, such as .cat@example.net.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      mailbox_ids: optional(
+        Schema.NonEmptyArray(NumericId),
+        "The mailboxes to forward to; the default mailbox unless given."
+      ),
+      name: optional(Schema.String, "The display name replies are sent with."),
+      note,
+      prefix: Schema.String.check(Schema.isPattern(/^[a-z0-9._-]+$/u)).annotate(
+        {
+          description:
+            "The first part, lowercase letters, digits, dots, dashes and underscores.",
+        }
+      ),
+      site: Schema.optionalKey(Site),
+      suffix: Schema.NonEmptyString.annotate({
+        description:
+          "One of the suffixes simplelogin::aliases::options lists, such as .cat@example.net.",
+      }),
+    })
+  ),
   output: Alias,
 });
 
@@ -168,24 +182,29 @@ export const updateAlias = defineFunction({
   error: Failure,
   id: "simplelogin::aliases::update",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    disable_pgp: optional(
-      Schema.Boolean,
-      "Turn PGP off for this alias even if its mailbox has a key."
-    ),
-    id: NumericId,
-    mailbox_ids: optional(
-      Schema.NonEmptyArray(NumericId),
-      "The mailboxes that receive its mail, replacing the current ones."
-    ),
-    name: optional(
-      Schema.NullOr(Schema.String),
-      "The display name; null removes it."
-    ),
-    note: optional(Schema.NullOr(Schema.String), "The note; null removes it."),
-    pinned: optional(Schema.Boolean, "Pin it to the top of the list."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      disable_pgp: optional(
+        Schema.Boolean,
+        "Turn PGP off for this alias even if its mailbox has a key."
+      ),
+      id: NumericId,
+      mailbox_ids: optional(
+        Schema.NonEmptyArray(NumericId),
+        "The mailboxes that receive its mail, replacing the current ones."
+      ),
+      name: optional(
+        Schema.NullOr(Schema.String),
+        "The display name; null removes it."
+      ),
+      note: optional(
+        Schema.NullOr(Schema.String),
+        "The note; null removes it."
+      ),
+      pinned: optional(Schema.Boolean, "Pin it to the top of the list."),
+    })
+  ),
   output: Alias,
 });
 
@@ -195,7 +214,9 @@ export const setAliasEnabled = defineFunction({
   error: Failure,
   id: "simplelogin::aliases::set-enabled",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ account, enabled: Schema.Boolean, id: NumericId }),
+  input: takesOnly(
+    Schema.Struct({ account, enabled: Schema.Boolean, id: NumericId })
+  ),
   output: Schema.Struct({ enabled: Schema.Boolean, id: Schema.Int }),
 });
 
@@ -263,14 +284,16 @@ export const createContact = defineFunction({
   error: Failure,
   id: "simplelogin::contacts::create",
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    alias_id: NumericId,
-    contact: Schema.NonEmptyString.annotate({
-      description:
-        "Their address, optionally with a name: Jane Doe <jane@example.com>.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      alias_id: NumericId,
+      contact: Schema.NonEmptyString.annotate({
+        description:
+          "Their address, optionally with a name: Jane Doe <jane@example.com>.",
+      }),
+    })
+  ),
   output: Schema.Struct({
     contact: Contact,
     existed: Schema.Boolean,
@@ -283,7 +306,9 @@ export const setContactBlocked = defineFunction({
   error: Failure,
   id: "simplelogin::contacts::set-blocked",
   onBehalf: "nobody_else",
-  input: Schema.Struct({ account, blocked: Schema.Boolean, id: NumericId }),
+  input: takesOnly(
+    Schema.Struct({ account, blocked: Schema.Boolean, id: NumericId })
+  ),
   output: Schema.Struct({ blocked: Schema.Boolean, id: Schema.Int }),
 });
 

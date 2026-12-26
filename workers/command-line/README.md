@@ -64,6 +64,8 @@ So a tool that prints its own token prints the placeholder, and nothing in a pro
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing. The engine calls `command-line::check` too, so that one takes more.
+
 | Function | What it does |
 | --- | --- |
 | `command-line::tools::list` | The tools, and the accounts each was tried with |

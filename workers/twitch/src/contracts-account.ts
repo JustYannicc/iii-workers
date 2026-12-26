@@ -8,7 +8,13 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutSized,
+  line,
+  takesOnly,
+} from "person-approval/line";
 
 import { asWrite } from "./routes.ts";
 import { service } from "./service.ts";
@@ -44,13 +50,15 @@ export const setBlocked = defineFunction({
   id: "twitch::blocks::set",
   // Twitch tells the blocked user nothing: only the person's own settings change.
   onBehalf: "nobody_else",
-  input: Schema.Struct({
-    account,
-    blocked: Schema.Boolean.annotate({
-      description: "true to block, false to unblock.",
-    }),
-    user_id: TwitchId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      blocked: Schema.Boolean.annotate({
+        description: "true to block, false to unblock.",
+      }),
+      user_id: TwitchId,
+    })
+  ),
   output: Schema.Struct({}),
 });
 
@@ -80,7 +88,7 @@ export const setChatColor = defineFunction({
   error: Schema.Union([Failure, NeedsPersonApproval]),
   guard: asWrite,
   id: "twitch::chat-color::set",
-  input: Schema.Struct({ account, color: ChatColor }),
+  input: takesOnly(Schema.Struct({ account, color: ChatColor })),
   // Everyone in a chat the person writes in sees their name in it, wherever they write.
   onBehalf: "sends",
   output: Schema.Struct({}),

@@ -67,6 +67,8 @@ The sign-in asks for eight scopes: `user:read:follows` (followed channels, and w
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing. What the functions behind the watching layer take is that layer's to say.
+
 | Function | Does |
 | --- | --- |
 | `twitch::streams::followed` | Followed channels live now, most viewers first |
