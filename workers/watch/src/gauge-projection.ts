@@ -20,6 +20,8 @@ interface Snapshot {
   readonly speed?: ((provider: string) => number | undefined) | undefined;
   readonly verify: ProjectionReplay;
   readonly inventoryNow: Reading | undefined;
+  /** The accounts of a provider that are signed out or held. */
+  readonly out?: ((provider: string) => ReadonlySet<string>) | undefined;
   readonly now: number;
 }
 
@@ -229,7 +231,8 @@ const shareFor = (
   enrolled: number
 ) => {
   if (source.blockedWorkUnquantified) {
-    return refusedShare(source, enrolled, request.reserve);
+    const least = source.measured?.() ?? source;
+    return refusedShare(least, enrolled, request.reserve);
   }
   const capacity = currentCapacity(source, enrolled, request.reserve, verify);
   return capacity && projectedShare(capacity, request.reserve);
@@ -326,9 +329,14 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
 };
 
 export const gaugeView = (snapshot: Snapshot): Gauges => ({
-  providers: snapshot.request.providers.map((provider) =>
-    gauge(snapshot, provider)
-  ),
+  providers: snapshot.request.providers.map((source) => {
+    const { provider } = source;
+    const out = snapshot.out?.(provider).size ?? 0;
+    // The dial does not know yet what the other accounts can carry.
+    return out > 0
+      ? { provider, state: "unavailable", observedAt: null }
+      : gauge(snapshot, source);
+  }),
 });
 
 // A projection can age out during replay or in the open dashboard.

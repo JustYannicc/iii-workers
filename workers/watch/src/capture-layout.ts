@@ -323,7 +323,18 @@ type Pattern = ReturnType<typeof compile>;
 export const replaceAccounts = (
   pattern: Pattern,
   others: ReadonlyMap<string, Pattern | undefined>
-): Pattern & { readonly kept: readonly number[] } => {
+): (Pattern & { readonly kept: readonly number[] }) | undefined => {
+  const modelsIn = (source: Pattern, key: string) =>
+    source.links
+      .flatMap((link) => (accountKey(link) === key ? [link.model] : []))
+      .toSorted()
+      .join(" ");
+  for (const [key, source] of others) {
+    // A model joined or left the account meanwhile. Its limits do not fit.
+    if (source && modelsIn(source, key) !== modelsIn(pattern, key)) {
+      return;
+    }
+  }
   // The values come in the order of `others`, wherever its accounts stand.
   let { length } = pattern;
   const left = new Map(

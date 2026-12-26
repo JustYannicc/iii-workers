@@ -350,11 +350,15 @@ For other providers, only weeks in which every account was read count.
 
 An account that is signed out, held for reconciliation or disconnected on purpose does no work until it is back. Watch therefore knows its missing minutes, and the forecast plans with its last balance, unused:
 
-- **Use before the loss** still counts. Nobody saw the time between the last reading and the loss, so Watch adds the account's heaviest draw of the past week for it. If the account comes back in the same limit period, its balance shows what it really used.
+- **Use before the loss** still counts. Nobody saw the time between the last reading and the loss, so Watch adds the heaviest draw that any account of the provider had in the past week. A heavier burst just before the loss can be missed. If the account comes back in the same limit period, its balance shows what it really used.
+- **Growth** counts whenever it is possible with and without that estimate. In close cases the forecast can ask for an account or two more than are needed.
 - **The count stays exact**, now and for the weeks in which the account was away. **healthy** counts the accounts that work now, **paid** all of them. Additional accounts are the ones to buy after everybody has signed in again.
-- **Only a minimum (≥)** remains when the account could not be read for more than three minutes in a row around its loss, or when it returns with other limits, as another subscription does. It then counts as [not read](#an-account-that-was-not-read).
+- **Only a minimum (≥)** remains when the account could not be read for more than three minutes in a row around its loss or while it was out, or when it returns with other limits, as another subscription does. It then counts as [not read](#an-account-that-was-not-read). No minimum contains an estimate.
 - **Never signed in**, or away for longer than the 36 days that Watch reads: the account counts as paid, and the plan leaves it out until its first reading.
 - **Used elsewhere meanwhile:** if the account comes back in the same limit period, that use counts as the pool's.
+- **Another set of models** when it returns, or while it is out: the provider has no count until those weeks have passed.
+
+The page does not show whether somebody had just started when the account was lost. Watch assumes for every limit without a reset time that its period began at the last reading, unless the return shows otherwise.
 
 The estimate can date a few minutes of use into the week before. Compared with generated pools where the account stayed signed in, a single week was at most 0.1% lower for it. The running total was never lower.
 

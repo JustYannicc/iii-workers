@@ -135,12 +135,39 @@ export const prepareCapacity = (
   const aggregate = currentHistory({ ...options, readings: history });
   const cutoff = aggregate.currentWeek.from;
   // Never attribute a delta crossing the first verified count to the new team.
-  const closed = history.filter(
-    (row) => row.at >= roster.since && row.at < cutoff
-  );
+  const closedIn = (rows: readonly Reading[]) =>
+    rows.filter((row) => row.at >= roster.since && row.at < cutoff);
+  const closed = closedIn(history);
   const training = aggregateHistory({ ...options, readings: closed });
   const inventoryNow = history.at(-1);
   const everything: View = { closed, latest: inventoryNow, unread: [] };
+  // For each week, the use of lost accounts that may belong to another one, or
+  // that is only estimated.
+  const unsureIn = (name: string) =>
+    training.periods.map(({ from, to }) => {
+      let less = 0;
+      let more = 0;
+      for (const doubt of followed?.doubts ?? []) {
+        if (doubt.provider === name && doubt.from < to && doubt.to >= from) {
+          const inside = doubt.from >= from && doubt.to < to;
+          less += inside && doubt.certain ? 0 : doubt.used;
+          more += inside ? 0 : doubt.used;
+        }
+      }
+      return { less, more };
+    });
+  const isUnsure = (name: string) => unsureIn(name).some((u) => u.less > 0);
+  // The weeks without any estimate. Growth in them could come from a minute
+  // that nobody saw, so a minimum leaves it out.
+  let kept: View | undefined;
+  const measuredView = () => {
+    kept ??= {
+      ...everything,
+      closed: closedIn(restoreLost(punctual, false).history),
+      partial: true,
+    };
+    return kept;
+  };
   const checks = new Map<string, ProjectionReplay>();
   // An unread account can be the one the prices name. Another with the same
   // models stands for the same plan.
@@ -383,8 +410,10 @@ export const prepareCapacity = (
             sameAccounts(row, inventoryNow, name)
         )
       : inventoryNow;
-    const whole = missing.size ? { ...everything, latest: known } : everything;
-    const bounds = known ? boundsFor(name, whole, runsOf(name)) : [];
+    const base = isUnsure(name) ? measuredView() : everything;
+    const whole = missing.size ? { ...base, latest: known } : base;
+    const runs = unbrokenRuns({ ...options, readings: base.closed });
+    const bounds = known ? boundsFor(name, whole, runs(name)) : [];
     const absent = new Set([...missing, ...left]);
     // Only Claude's counters are alike enough to count an account unseen.
     if (name !== "claude" || !deferClaude || absent.size === 0) {
@@ -394,7 +423,7 @@ export const prepareCapacity = (
     const models = modelsOf(inventoryNow, name);
     const limits = limitsOf(known, name);
     const rest: View = {
-      closed: closed.map(strip),
+      closed: base.closed.map(strip),
       latest: strip(inventoryNow),
       partial: true,
       unread: [...absent].flatMap((account) => {
@@ -438,6 +467,12 @@ export const prepareCapacity = (
     inventoryNow !== undefined &&
     missing.size > 0 &&
     missing.size === modelsOf(inventoryNow, name).size;
+  const measuredPlan = (current: Omit<ProjectionProvider, "periods">) => {
+    const view = measuredView();
+    const weeks = aggregateHistory({ ...options, readings: view.closed });
+    const least = { ...current, partial: true as const };
+    return planWeeks(least, weeks, cutoff, false, view).plan;
+  };
   const providers = aggregate.providers.map((current): ProjectionProvider => {
     const { provider: name } = current;
     const { plan, replay } = planWeeks(
@@ -458,16 +493,24 @@ export const prepareCapacity = (
     if (exact) {
       checks.set(name, replay);
     }
+    const ranged = (): ProjectionProvider =>
+      exact && isUnsure(name)
+        ? {
+            ...plan,
+            measured: () => measuredPlan(current),
+            unsure: unsureIn(name).slice(-plan.periods.length),
+          }
+        : plan;
     if (
       (exact && missing.size === 0) ||
       expected < 2 ||
       noneRead(name, missing)
     ) {
-      return plan;
+      return ranged();
     }
     const left = leftOut(name);
     if (missing.size + left.size === 0 && !missesWeek(runsOf(name), expected)) {
-      return plan;
+      return ranged();
     }
     const runs = partialBounds(name, missing, left);
     if (runs.length) {
@@ -477,7 +520,7 @@ export const prepareCapacity = (
     // is no bound to show for it.
     return replay && !exact
       ? { ...current, periods: [], unknownLimit: true }
-      : plan;
+      : ranged();
   });
   const request: ProjectionInput = {
     asOf: inventoryNow?.at ?? null,
@@ -487,8 +530,8 @@ export const prepareCapacity = (
     teamSizes,
     providers: providers.map((row) => ({
       ...row,
-      lost: followed?.lost(row.provider).size ?? 0,
-      waiting: followed?.waiting(row.provider).size ?? 0,
+      lost: followed?.out(row.provider, "lost").size ?? 0,
+      waiting: followed?.out(row.provider, "waiting").size ?? 0,
     })),
   };
   const verify: ProjectionReplay = (trial) =>
@@ -502,6 +545,7 @@ export const prepareCapacity = (
     request,
     verify,
     inventoryNow: readings.at(-1),
+    out: followed?.out,
     now,
     speed: gauge ? gaugeSpeed(readings, roster, policy.zone) : undefined,
   };
