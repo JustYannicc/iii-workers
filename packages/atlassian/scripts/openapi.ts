@@ -12,6 +12,7 @@ import { JsonSchema, SchemaRepresentation } from "effect";
 
 import held from "../openapi/deprecated.json" with { type: "json" };
 import replaces from "../openapi/replaces.json" with { type: "json" };
+import tasks from "../openapi/tasks.json" with { type: "json" };
 import { tables } from "../src/tables.ts";
 import { deprecationOf, knownIn, toTheEnd } from "./deprecated.ts";
 import type { Notice, Said } from "./deprecated.ts";
@@ -923,6 +924,44 @@ const replacedIn = (source: Source, paths: Node) => {
   heldByHand(document, [...Object.keys(aside), ...Object.keys(ours)], writes);
   return replacing;
 };
+
+/**
+ * The writes that only begin something, which Atlassian answers with 303, by its document: `sometimes`
+ * where one can also be done at once. Only where the document has a read for tasks is that a task.
+ */
+const TASKS = "/rest/api/3/task/{taskId}";
+const begunIn = (source: Source, paths: Node) =>
+  paths[TASKS] === undefined
+    ? {}
+    : ofEach(source, paths, addressesOf(source, true), (op) => {
+        const codes = isNode(op.responses) ? Object.keys(op.responses) : [];
+        if (!codes.includes("303")) {
+          return;
+        }
+        return codes.some((code) => /^2\d\d$/u.test(code))
+          ? "sometimes"
+          : "always";
+      });
+
+/** A document that was not read keeps what it said before. */
+const begun = new Map<string, Record<string, string>>(Object.entries(tasks));
+for (const source of sources) {
+  const paths = documents.get(source.document);
+  if (paths !== undefined) {
+    const begins = begunIn(source, paths);
+    begun.delete(source.document);
+    if (Object.keys(begins).length > 0) {
+      begun.set(source.document, begins);
+      console.log(
+        `${source.document}: ${Object.keys(begins).length} writes only begin what they do`
+      );
+    }
+  }
+}
+writeFileSync(
+  new URL("tasks.json", here),
+  `${JSON.stringify(Object.fromEntries(begun), null, 2)}\n`
+);
 
 const deprecatedFile = new URL("deprecated.json", here);
 /** A document that was not read keeps what it said before. */

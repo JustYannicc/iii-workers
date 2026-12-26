@@ -12,6 +12,7 @@ import { textAt } from "./given.ts";
 import type { Given } from "./given.ts";
 import { dotSegment, requestOf } from "./request.ts";
 import { scopeRefusal } from "./scopes.ts";
+import { beginsTask, callBeginning } from "./tasks.ts";
 import { bodyRefusal } from "./withheld.ts";
 
 /** What every function of a table is built on; `failure` is the product's failure schema. */
@@ -54,6 +55,12 @@ export interface Calling<S extends Sender<F, R>, F, R> {
 const NO_DOWNLOAD: Refusal = {
   reason: "It answers with a file's bytes, and this worker gives no download.",
   route: "A download through connect's service.download.",
+};
+
+const NO_BEGIN: Refusal = {
+  reason:
+    "Atlassian only begins it, and this worker has no way to tell that from a failure.",
+  route: "A begin beside send, by begins of the atlassian package.",
 };
 
 // An operation that documents no answer (204) answers null, whatever comes back.
@@ -143,7 +150,12 @@ export const callOperation = <
       const request = requestOf(table, operation, call, at.root);
       const late =
         bodyRefusal(request, options.withhold) ??
-        (operation.file && at.download === undefined ? NO_DOWNLOAD : undefined);
+        (operation.file && at.download === undefined
+          ? NO_DOWNLOAD
+          : undefined) ??
+        (beginsTask(table, operation) !== undefined && at.begin === undefined
+          ? NO_BEGIN
+          : undefined);
       return late === undefined ? Effect.succeed(request) : refuseWith(late);
     };
     const asGiven = yield* built(given);
@@ -154,6 +166,9 @@ export const callOperation = <
       const { base64, blanked, content_type } = yield* at.download(request);
       log.set({ [table.worker]: { file_changed: blanked === true } });
       return { ...withGiven({ blanked }), base64, content_type };
+    }
+    if (beginsTask(table, operation) !== undefined && at.begin !== undefined) {
+      return yield* callBeginning(table, operation, at, at.begin, request);
     }
     const answer = yield* at.send(request);
     return answersNothing(operation) ? null : (answer ?? null);

@@ -8,6 +8,7 @@ import { isObject } from "effect/Predicate";
 
 import type { InputSchema, Operation, OperationTable } from "./api.ts";
 import type { Given } from "./given.ts";
+import { begunSchema } from "./tasks.ts";
 import { answersOf } from "./withheld.ts";
 
 /** One operation with the schemas its contract takes. */
@@ -73,7 +74,9 @@ export const schemasOf = (
   const outputs = table.operations.map((operation, index) => {
     const answer = answers.outputs[index] ?? operation.output;
     return changeAnswer(
-      operation.file ? sayingBlanked(answer) : answer,
+      operation.file
+        ? sayingBlanked(answer)
+        : begunSchema(table, operation, answer),
       operation
     );
   });
