@@ -122,6 +122,8 @@ export const fakeConsole = (
           )
       );
     },
+    /** How many handlers are registered now. */
+    handlers: () => handlers.size,
     iii,
     observers,
     timeouts,

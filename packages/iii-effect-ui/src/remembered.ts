@@ -28,6 +28,8 @@ interface Held {
   readonly inUse: () => boolean;
   /** The atom it belongs to: an `Atom.family` keeps its members only while something holds them. */
   readonly owner: Atom.Atom<unknown>;
+  /** The visits that show it: what is on screen stays there for as long as its page is open. */
+  readonly shownIn: WeakSet<Visit>;
   /** When the visit that read it last showed it, in epoch milliseconds. */
   usedAt: number;
 }
@@ -38,10 +40,13 @@ const isExpired = ({ inUse, usedAt }: Held): boolean => {
   return !inUse() && (idle >= KEPT_FOR_MS || idle < -SWEEP_MS);
 };
 
-/** What makes a page's answers another thing's: see `ConsolePage`'s `forgetOn`. */
+/** What a memory listens for by itself, page open or not: see `ConsolePage`. */
 export interface Watch {
-  readonly functions: readonly string[];
+  /** What makes a page's answers another thing's: `forgetOn`. */
+  readonly forgetOn: readonly string[];
   readonly iii: ExtensionIii;
+  /** What outdates the answers that depend on it: `outdateOn`. */
+  readonly outdateOn: readonly string[];
 }
 
 /** Which answers one page script keeps for one engine client, and until when. */
@@ -58,7 +63,9 @@ export interface Memory {
   readonly forget: (held: Held) => void;
   /**
    * A page is open until the returned function says it closed. What `watch` names is observed for as
-   * long as anything is kept, so its call clears everything, page open or not.
+   * long as anything is kept: a call of `forgetOn` clears everything, page open or not, and one of
+   * `outdateOn` counts while no page is open: an open one hears what its reads observe, and reads
+   * again.
    */
   readonly hold: (watch?: Watch) => () => void;
   /** Keeps `held`, as the one shown last. */
@@ -76,32 +83,46 @@ export interface Memory {
 }
 
 /**
- * Runs `clear` on every call of `functions`, and `missed` when the connection is lost: the engine
- * tells an observer that is away nothing, then or later. Undefined where the console cannot say.
+ * Runs `clear` on every call of `forgetOn`, `outdated` on every one of `outdateOn`, and `missed`
+ * when the connection is lost: the engine tells an observer that is away nothing, then or later.
+ * Undefined where the console cannot say.
  */
 const observing = (
-  { functions, iii }: Watch,
+  { forgetOn, iii, outdateOn }: Watch,
   clear: () => void,
-  missed: () => void
+  missed: () => void,
+  outdated: (functionId: string) => void
 ): (() => void) | undefined => {
-  const id = `iii-effect-ui::forget::${randomId()}`;
   const ends: (() => void)[] = [];
   const end = () => {
     for (const stop of ends) {
       stop();
     }
   };
+  // Each on its own: when the console refuses the next one, those before it still end.
+  const until = (stop: () => void) => {
+    ends.push(stop);
+  };
+  const listen = (functionId: string, onCall: () => void) => {
+    const own = `iii-effect-ui::memory::${randomId()}`;
+    until(iii.on(own, onCall));
+    until(iii.observe(functionId, `${own}::${iii.browserId}`, {}));
+  };
   try {
-    ends.push(
+    until(
       iii.addConnectionStateListener((state) => {
         if (state !== "connected") {
           missed();
         }
-      }),
-      iii.on(id, clear)
+      })
     );
-    for (const functionId of functions) {
-      ends.push(iii.observe(functionId, `${id}::${iii.browserId}`, {}));
+    for (const functionId of forgetOn) {
+      listen(functionId, clear);
+    }
+    for (const functionId of outdateOn) {
+      listen(functionId, () => {
+        outdated(functionId);
+      });
     }
     return end;
   } catch {
@@ -183,7 +204,11 @@ export const makeMemory = (): Memory => {
       open += 1;
       if (watch !== undefined) {
         watched = true;
-        unwatch ??= observing(watch, clear, outdate);
+        unwatch ??= observing(watch, clear, outdate, (functionId) => {
+          if (open === 0) {
+            changed(functionId);
+          }
+        });
       }
       return () => {
         open -= 1;
@@ -317,28 +342,42 @@ export const makeAnswers = <A>(
       changed(memory);
     },
     remember: (memory, key, answer, began, owner) => {
-      forget(memory, key);
       if (began !== stamp(memory)) {
+        forget(memory, key);
         return;
       }
       const { kept, users } = shelfOf(memory);
+      const before = kept.get(key);
       const held = {
         ...answer,
-        drop: () => kept.delete(key),
+        drop: () => {
+          if (kept.get(key) === held) {
+            kept.delete(key);
+          }
+        },
         inUse: () => users.has(key),
         owner,
+        shownIn: before?.shownIn ?? new WeakSet<Visit>(),
         stamp: began,
         usedAt: Date.now(),
       };
       kept.set(key, held);
+      // The new one first: with nothing kept in between, nobody would watch for `forgetOn` any more.
       memory.keep(held);
+      if (before !== undefined) {
+        memory.forget(before);
+      }
     },
     stamp,
     use: (memory, key, now) => {
       const { kept, users } = shelfOf(memory);
       const before = kept.get(key);
-      if (before !== undefined && isExpired(before)) {
-        memory.forget(before);
+      if (before !== undefined) {
+        // A read made again gives its answer up and takes it back: the same visit still shows it.
+        if (!before.shownIn.has(now) && isExpired(before)) {
+          memory.forget(before);
+        }
+        before.shownIn.add(now);
       }
       users.set(key, (users.get(key) ?? 0) + 1);
       return () => {
