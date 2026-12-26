@@ -1380,7 +1380,10 @@ test("a burst of events reads a site's list twice, not once each", async () => {
 
 test("the page explains what to do at a checkpoint, consent screen or unexpected redirect", () => {
   assert.match(reasonOf("confirm_identity").text, /security check/u);
-  assert.match(reasonOf("consent").text, /consent/u);
+  assert.match(
+    reasonOf("consent").text,
+    /agree to something.*Sign in again and answer it there/u
+  );
   assert.match(reasonOf("unexpected_redirect").text, /another page/u);
   assert.match(reasonOf("signed_out").text, /signed you out.*Sign in again/u);
 });
