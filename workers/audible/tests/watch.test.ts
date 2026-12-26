@@ -3,7 +3,12 @@
 // the test layer's, and the events are served by handlers that record what they were raised with.
 import assert from "node:assert/strict";
 
-import { getAccount, request as connectRequest } from "connect/contracts";
+import {
+  getAccount,
+  request as connectRequest,
+  UnknownService,
+} from "connect/contracts";
+import { SignInRequired } from "connect/service";
 import { withConnect } from "connect/testing";
 import { Effect, Layer, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
@@ -238,6 +243,45 @@ test("each marketplace the account reaches is checked on its own, and its events
   assert.equal(probes.length, 11);
 });
 
+test("a store that refuses is left out of a check, and what changed there meanwhile is raised once when it is back", async () => {
+  raised.length = 0;
+  bought.length = 0;
+  const us: Account = { library: ["B000000001"], preorders: [], wishlist: {} };
+  const de: Account = { library: ["B000000011"], preorders: [], wishlist: {} };
+  const stores = audibleIn({ "api.audible.com": us, "api.audible.de": de });
+  let refusing = false;
+  const { run } = withConnect(
+    Layer.mergeAll(recording, serve(runCheckLive)).pipe(
+      Layer.provide(settings.of(defaults))
+    ),
+    (sent) =>
+      refusing && sent.site === "api.audible.de"
+        ? { body: {}, status: 400 }
+        : stores(sent),
+    { service: service.service }
+  );
+  const result = await run(
+    Effect.gen(function* checks() {
+      yield* call(runCheck, {});
+      refusing = true;
+      de.library = ["B000000012", "B000000011"];
+      us.library = ["B000000002", "B000000001"];
+      yield* call(runCheck, {});
+      const without = [...bought];
+      refusing = false;
+      yield* call(runCheck, {});
+      yield* call(runCheck, {});
+      return without;
+    })
+  );
+  assert.ok(
+    result._tag === "Success",
+    String(result._tag === "Failure" && result.failure)
+  );
+  assert.deepEqual(result.success, ["us/B000000002"]);
+  assert.deepEqual(bought, ["us/B000000002", "de/B000000012"]);
+});
+
 test("a renamed account keeps its watch history and a replacement starts with none", async () => {
   const account = { account: "main", account_id: "original" };
   const state: Account = {
@@ -286,12 +330,22 @@ const watchingWhile = (
   failing: (id: string) => string | undefined,
   tried: string[],
   events: WideEvent[],
-  eventAttempts = defaults.eventAttempts
+  eventAttempts = defaults.eventAttempts,
+  /** What connect fails with now, if it does: not to know the service, or a sign-in that ended. */
+  refusing: () => "signed out" | "unknown" | undefined = () => {}
 ) => {
   const answer = audible(state);
   const connect = serve(
     implement(connectRequest, (sent) =>
-      Effect.sync(() => {
+      Effect.gen(function* answering() {
+        if (refusing() === "signed out") {
+          return yield* new SignInRequired({
+            account: "us",
+            reason: "Sign in again.",
+            service: sent.service,
+            sign_in_url: "http://127.0.0.1:3111/connect/start",
+          });
+        }
         const reply = answer(sent);
         return {
           account: sent.account ?? "us",
@@ -304,19 +358,21 @@ const watchingWhile = (
       })
     ),
     implement(getAccount, (input) =>
-      Effect.succeed({
-        account: input.account ?? "us",
-        account_id: "original",
-        connected_at: "2026-01-01T00:00:00.000Z",
-        default: input.account === undefined,
-        identity: { id: "1", name: "someone" },
-        labels: [],
-        scopes: [],
-        service: input.service,
-        services: [input.service],
-        sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
-        status: "connected" as const,
-      })
+      refusing() === "unknown"
+        ? Effect.fail(new UnknownService({ known: [], service: input.service }))
+        : Effect.succeed({
+            account: input.account ?? "us",
+            account_id: "original",
+            connected_at: "2026-01-01T00:00:00.000Z",
+            default: input.account === undefined,
+            identity: { id: "1", name: "someone" },
+            labels: [],
+            scopes: [],
+            service: input.service,
+            services: [input.service],
+            sign_in_url: `http://127.0.0.1:3111/connect/start?service=${input.service}`,
+            status: "connected" as const,
+          })
     )
   );
   return Layer.mergeAll(
@@ -541,6 +597,96 @@ test("a refused raise stays due past eventAttempts and goes out once the engine 
     { asin: "B000000003", extra: [30, 14.99], id: "sale" },
   ]);
   assert.ok(said(events, "gave_up").every((ids) => ids === null));
+});
+
+/** How often a line was said on the wide events of the check. */
+const timesSaid = (events: readonly WideEvent[], line: string) =>
+  events.filter(
+    (event) =>
+      event.action === watch.spec.id && JSON.stringify(event).includes(line)
+  ).length;
+
+test("while connect does not have the service no check begins, it is said once, and the next tick asks again", async () => {
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: {},
+  };
+  const events: WideEvent[] = [];
+  let unknown = true;
+  const worker = watchingWhile(
+    state,
+    () => {},
+    [],
+    events,
+    defaults.eventAttempts,
+    () => (unknown ? "unknown" : undefined)
+  );
+  const start = Date.UTC(2026, 0, 1);
+  const result = await Effect.runPromise(
+    Effect.result(
+      Effect.gen(function* checks() {
+        const store = yield* KeyValueStore.KeyValueStore;
+        const kept: (string | undefined)[] = [];
+        yield* TestClock.setTime(start);
+        for (const minutes of [0, 5, 10, 15]) {
+          unknown = minutes < 10;
+          yield* TestClock.setTime(start + minutes * 60_000);
+          yield* fire(watch, new Date(start + minutes * 60_000));
+          kept.push(yield* store.get("checked"));
+        }
+        return kept;
+      }).pipe(Effect.provide(keyValueStore({ scope: SCOPE })))
+    ).pipe(Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const checked = '{"checked_at":"2026-01-01T00:10:00.000Z"}';
+  assert.deepEqual(result.success, [undefined, undefined, checked, checked]);
+  assert.equal(timesSaid(events, "Looking for Audible's accounts failed"), 1);
+  assert.equal(
+    timesSaid(events, "Looking for Audible's accounts works again"),
+    1
+  );
+});
+
+test("an account whose sign-in ended is said once, and once more when it works again", async () => {
+  const state: Account = {
+    library: ["B000000001"],
+    preorders: [],
+    wishlist: {},
+  };
+  const events: WideEvent[] = [];
+  let signedOut = true;
+  const worker = watchingWhile(
+    state,
+    () => {},
+    [],
+    events,
+    defaults.eventAttempts,
+    () => (signedOut ? "signed out" : undefined)
+  );
+  const result = await ticks(worker, [
+    unchanged,
+    unchanged,
+    () => {
+      signedOut = false;
+    },
+    unchanged,
+  ]);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(
+    timesSaid(
+      events,
+      "Checking Audible's default account failed: SignInRequired"
+    ),
+    1
+  );
+  assert.equal(
+    timesSaid(events, "Checking Audible's default account works again"),
+    1
+  );
+  // Each check still says it on its own event.
+  assert.equal(timesSaid(events, "failed_default"), 2);
 });
 
 test.each(["not json", '{"checked_at":"yesterday"}'])(

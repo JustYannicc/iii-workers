@@ -25,7 +25,8 @@ import {
   removeFromCollection,
 } from "./contracts.ts";
 import type { LibraryItem, Plan } from "./contracts.ts";
-import { reached } from "./reach.ts";
+import { eachStore, reached } from "./reach.ts";
+import type { LeftOut } from "./reach.ts";
 import { at, note, service } from "./service.ts";
 import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -107,6 +108,13 @@ const newestFirst = (items: readonly LibraryItem[]) =>
 
 const MARKETPLACES_AT_ONCE = 4;
 
+/** A store left out, as the answer says it. */
+const saidOf = ({ marketplace, refused }: LeftOut) => ({
+  marketplace,
+  reason: refused.reason,
+  status: refused.status,
+});
+
 export const listLibraryLive = implement(
   listLibrary,
   ({ account, limit, marketplace, page, status }) =>
@@ -116,17 +124,25 @@ export const listLibraryLive = implement(
       yield* note({ page: wanted, status: status ?? "all" });
       // Resolve the default once for discovery and every page of this listing.
       const found = yield* service.find(account);
-      const markets =
-        marketplace === undefined ? yield* reached(found) : [marketplace];
-      const pages = yield* Effect.forEach(
-        markets,
+      const { leftOut, marketplaces } =
+        marketplace === undefined
+          ? yield* reached(found)
+          : { leftOut: [], marketplaces: [marketplace] };
+      const read = yield* eachStore(
+        marketplaces,
         (each) => pageIn(found.account, each, size, wanted, status ?? "all"),
-        { concurrency: MARKETPLACES_AT_ONCE }
+        MARKETPLACES_AT_ONCE
       );
-      const items =
-        markets.length === 1 ? pages.flat() : newestFirst(pages.flat());
-      yield* note({ count: items.length, marketplaces: markets.join(",") });
-      return { items };
+      const books = read.found.flatMap(({ value }) => value);
+      const items = marketplaces.length === 1 ? books : newestFirst(books);
+      yield* note({
+        count: items.length,
+        marketplaces: marketplaces.join(","),
+      });
+      const missing = [...leftOut, ...read.leftOut];
+      return missing.length === 0
+        ? { items }
+        : { items, left_out: missing.map(saidOf) };
     })
 );
 

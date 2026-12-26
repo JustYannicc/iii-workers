@@ -2,11 +2,11 @@
 // a person's books are in one or two of them. Each marketplace's library is asked for one item:
 // one that answers with a book is reached, one that does not know the account or is empty is not.
 // What was found is kept in iii's state per account for `reachHours`, then asked again; none reached
-// is `us`. Any other failure (Audible's limit or an outage, an answer that cannot be read, a sign-in
-// the person must renew, connect away) says nothing of the store: it is the caller's, and nothing is
-// kept.
+// is `us`. A store that refuses for another reason is left out of that one call, which says so, and
+// nothing is kept. Audible's limit, an outage, an answer that cannot be read, a sign-in the person must
+// renew or connect away says nothing of a store: it is the caller's, and nothing is kept either.
 import type { AccountWithId } from "connect/contracts";
-import type { ServiceRefused } from "connect/service-contract";
+import { ServiceRefused } from "connect/service";
 import { Clock, Effect, Option, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { failureName } from "iii-effect";
@@ -29,6 +29,64 @@ const ReachJson = Schema.fromJsonString(Reach);
 export const isUnknownThere = ({ status }: ServiceRefused) =>
   status === 403 || status === 404;
 
+/** Whether a refusal is of one store alone: a limit or an outage says nothing of the store. */
+const isOfOneStore = (failure: unknown): failure is ServiceRefused =>
+  failure instanceof ServiceRefused &&
+  failure.status !== 408 &&
+  failure.status !== 429 &&
+  failure.status < 500;
+
+/** A store left out of one call, and what it answered. */
+export interface LeftOut {
+  readonly marketplace: Marketplace;
+  readonly refused: ServiceRefused;
+}
+
+/**
+ * Looks at each store, and leaves out one that refuses for a reason of its own. When every store
+ * refuses, the call fails with what the first one answered.
+ */
+export const eachStore = <A, E, R>(
+  marketplaces: readonly Marketplace[],
+  look: (marketplace: Marketplace) => Effect.Effect<A, E, R>,
+  concurrency: number
+) =>
+  Effect.gen(function* looking() {
+    const found: { readonly marketplace: Marketplace; readonly value: A }[] =
+      [];
+    const leftOut: LeftOut[] = [];
+    const answers = yield* Effect.forEach(
+      marketplaces,
+      (marketplace) =>
+        look(marketplace).pipe(
+          Effect.map((value) => ({ marketplace, value })),
+          Effect.tapError((failure) =>
+            failure instanceof ServiceRefused
+              ? note({ [`refused_${marketplace}`]: failure.status })
+              : Effect.void
+          ),
+          Effect.catch((error) =>
+            isOfOneStore(error)
+              ? Effect.succeed({ marketplace, refused: error })
+              : Effect.fail(error)
+          )
+        ),
+      { concurrency }
+    );
+    for (const answer of answers) {
+      if ("refused" in answer) {
+        leftOut.push(answer);
+      } else {
+        found.push(answer);
+      }
+    }
+    const [first] = leftOut;
+    if (found.length === 0 && first !== undefined) {
+      return yield* first.refused;
+    }
+    return { found, leftOut };
+  });
+
 /** Whether the account's library in one marketplace holds a book. */
 const holdsBooks = (account: string, marketplace: Marketplace) =>
   service
@@ -42,16 +100,14 @@ const holdsBooks = (account: string, marketplace: Marketplace) =>
     .pipe(
       service.as(Schema.Struct({ items: Schema.Array(Schema.Unknown) })),
       Effect.map(({ items }) => items.length > 0),
-      // A store the account never shopped in refuses it: not reached. Which store said what is on
-      // the event, whatever it was.
+      // A store the account never shopped in refuses it: not reached, and said on the event.
       Effect.catchTag("ServiceRefused", (refused) =>
-        note({ [`refused_${marketplace}`]: refused.status }).pipe(
-          Effect.andThen(
-            isUnknownThere(refused)
-              ? Effect.succeed(false)
-              : Effect.fail(refused)
-          )
-        )
+        isUnknownThere(refused)
+          ? Effect.as(
+              note({ [`refused_${marketplace}`]: refused.status }),
+              false
+            )
+          : Effect.fail(refused)
       )
     );
 
@@ -85,7 +141,7 @@ const keepReach = (key: string, reach: typeof Reach.Type) =>
 
 const PROBES_AT_ONCE = 4;
 
-/** The marketplaces the account reaches: as kept, or asked again now. */
+/** The marketplaces the account reaches, as kept or asked again now, and the stores left out. */
 export const reached = ({ account, account_id: id }: AccountWithId) =>
   Effect.gen(function* findReach() {
     // A name can be reused. Older versions of Connect give no ID, so skip the cache.
@@ -97,22 +153,26 @@ export const reached = ({ account, account_id: id }: AccountWithId) =>
       Option.isSome(kept) &&
       now - kept.value.checked_at < reachHours * 3_600_000
     ) {
-      return kept.value.marketplaces;
+      return { leftOut: [], marketplaces: kept.value.marketplaces };
     }
-    const answers = yield* Effect.forEach(
+    const { found, leftOut } = yield* eachStore(
       PROBED,
-      (marketplace) =>
-        holdsBooks(account, marketplace).pipe(
-          Effect.map((holds) => (holds ? [marketplace] : []))
-        ),
-      { concurrency: PROBES_AT_ONCE }
+      (marketplace) => holdsBooks(account, marketplace),
+      PROBES_AT_ONCE
     );
-    const holding = answers.flat();
+    const holding = found
+      .filter(({ value }) => value)
+      .map(({ marketplace }) => marketplace);
+    const us = leftOut.find(({ marketplace }) => marketplace === "us");
+    if (holding.length === 0 && us !== undefined) {
+      // No store to read is left.
+      return yield* us.refused;
+    }
     const marketplaces: readonly Marketplace[] =
       holding.length === 0 ? ["us"] : holding;
-    if (key !== undefined) {
+    if (key !== undefined && leftOut.length === 0) {
       yield* keepReach(key, { checked_at: now, marketplaces });
     }
     yield* note({ reached: marketplaces.join(",") });
-    return marketplaces;
+    return { leftOut, marketplaces };
   }).pipe(Effect.provide(keyValueStore({ scope: REACH_SCOPE })));

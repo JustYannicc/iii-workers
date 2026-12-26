@@ -294,7 +294,6 @@ test.each([403, 404])(
 test.each([
   ["its limit", { body: {}, status: 429 }, "ServiceRefused"],
   ["an outage", { body: {}, status: 503 }, "ServiceRefused"],
-  ["a refusal of the request", { body: {}, status: 400 }, "ServiceRefused"],
   [
     "an answer that cannot be read",
     { body: [], status: 200 },
@@ -341,6 +340,76 @@ test.each([
     );
   }
 );
+
+/** The books and the stores left out, as an answer has them. */
+const shownOf = ({ items, left_out }: typeof listLibrary.output.Type) => ({
+  asins: items.map(({ asin }) => asin),
+  left: left_out?.map(({ marketplace, status }) => [marketplace, status]),
+});
+
+test("a store that refuses for a reason of its own is left out of one call, which says so, and is asked again", async () => {
+  const known = libraries({
+    "api.audible.com": ["B000000003"],
+    "api.audible.de": ["B000000002"],
+  });
+  let refusing = true;
+  const { run } = standIn((one) =>
+    refusing && one.site === "api.audible.de"
+      ? { body: { message: "words of the service" }, status: 400 }
+      : known(one)
+  );
+  const result = await run(
+    Effect.gen(function* twice() {
+      const first = yield* call(listLibrary, {});
+      refusing = false;
+      return [first, yield* call(listLibrary, {})];
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(result.success.map(shownOf), [
+    { asins: ["B000000003"], left: [["de", 400]] },
+    { asins: ["B000000003", "B000000002"], left: undefined },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result.success), /words of the service/u);
+});
+
+test("a store remembered as reached that refuses its page is left out too; one asked for by name fails", async () => {
+  const known = libraries({
+    "api.audible.com": ["B000000003"],
+    "api.audible.de": ["B000000002"],
+  });
+  let refusing = false;
+  const { run } = standIn((one) =>
+    refusing && one.site === "api.audible.de"
+      ? { body: {}, status: 400 }
+      : known(one)
+  );
+  const result = await run(
+    Effect.gen(function* remembered() {
+      yield* call(listLibrary, {});
+      refusing = true;
+      return {
+        all: yield* call(listLibrary, {}),
+        named: yield* Effect.result(call(listLibrary, { marketplace: "de" })),
+      };
+    })
+  );
+  assert.ok(result._tag === "Success", String(result));
+  const { all, named } = result.success;
+  assert.deepEqual(shownOf(all), {
+    asins: ["B000000003"],
+    left: [["de", 400]],
+  });
+  assert.ok(named._tag === "Failure");
+  assert.equal(refusedWith(named.failure)?.status, 400);
+});
+
+test("a call that no store answers fails with what they answered", async () => {
+  const { run } = standIn({ body: {}, status: 400 });
+  const result = await run(call(listLibrary, {}));
+  assert.ok(result._tag === "Failure");
+  assert.equal(refusedWith(result.failure)?.status, 400);
+});
 
 test("an account that reaches no marketplace's books is read in the US store", async () => {
   const { run, sent } = standIn(libraries({ "api.audible.com": [] }));
