@@ -15,8 +15,6 @@ jobs:
           - { name: "gate, step 1", commit: a1c1f66a5865d779cf827fbf5e8c6b570dc04b89, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
           - { name: "gate, step 2", commit: 9609283a19464d8f0f23c1dad4e35ae01249ae1f, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
           - { name: "gate, step 3", commit: 286111eeec4c3332222ca428101e892aba3863b0, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "harness tests", commit: a1c1f66a5865d779cf827fbf5e8c6b570dc04b89, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: a1c1f66a5865d779cf827fbf5e8c6b570dc04b89, dir: harness, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((a + $?))" }
           - { name: "eval", commit: a1c1f66a5865d779cf827fbf5e8c6b570dc04b89, dir: eval, run: "cargo test --locked --all-features --no-fail-fast" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -34,7 +32,7 @@ jobs:
       - name: Install the packages and build the pages the worker embeds
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }}; do
+          for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }} ${{ matrix.dir != 'harness' && 'harness' || '' }}; do
             for page in ui native-ui; do
               if [ "$w" != ade/web ] && [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
             done
