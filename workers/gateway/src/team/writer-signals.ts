@@ -97,8 +97,11 @@ export interface WriterRecorder {
   readonly record: (code: WriterCondition, usage?: UsageCheck) => void;
   /** What the vault last learned of its records' store. */
   readonly secretStore?: (state: StoreState) => void;
-  /** Accounts that serve but could not be renewed, by the last inventory. */
-  readonly renewals?: (accounts: readonly RenewalTrouble[] | undefined) => void;
+  /** Accounts that could not be renewed, by the last inventory and the journal.
+   * Null if only the journal failed, undefined if the inventory said nothing. */
+  readonly renewals?: (
+    accounts: readonly RenewalTrouble[] | null | undefined
+  ) => void;
   /** What outside the pool the last readiness check missed, if anything. */
   readonly outside?: (what: OutsideWord | undefined) => void;
 }

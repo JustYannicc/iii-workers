@@ -66,6 +66,21 @@ test("a failed inventory says nothing about renewals", async () => {
   await assert.rejects(readFile(`${file}.renewals`));
 });
 
+test("a writer that cannot read its journal says so with the list's own file", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "renewals-"));
+  onTestFinished(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const file = path.join(dir, "operator.json");
+  const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+  signals.generation(3);
+  signals.renewals(null);
+  signals.record("scheduled_inventory_available");
+  await signals.close();
+  const { accounts } = json(await readFile(`${file}.renewals`, "utf-8"));
+  assert.equal(accounts, null);
+});
+
 test("what the proxy says of its renewals ends up in the operator report's file", async () => {
   // A socket's path has to be short.
   const dir = await mkdtemp("/tmp/renewals-");
@@ -119,7 +134,10 @@ test("what the proxy says of its renewals ends up in the operator report's file"
             isStopped: () => false,
             run: (body) => body,
           },
-          { read, renewalTroubles },
+          {
+            read,
+            renewals: (routes) => Effect.succeed(renewalTroubles(routes)),
+          },
           () => false,
           { healthy: true },
           new Set()

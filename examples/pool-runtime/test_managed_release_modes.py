@@ -103,7 +103,7 @@ class ReleaseModes(unittest.TestCase):
         stub(check.observe, "observe", return_value=nullcontext(Mock()))
         for name in ("bootstrap", "verify_history", "observations"):
             stub(check.sampling, name)
-        for name in ("counts", "confirm", "verify_override"):
+        for name in ("counts", "reports_lost", "confirm", "verify_override"):
             stub(check.renewals, name)
         stub(check.renewals, "begin_pair", return_value=(1, 2))
         reader = stub(check.host_observer, "HostObserver").return_value
