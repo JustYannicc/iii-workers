@@ -27,6 +27,8 @@ const serverHere = async (leads: (path: string) => string) => {
   /** Those of them that carried a credential, and those that carried a body, with it. */
   const signed: string[] = [];
   const bodies: string[] = [];
+  /** What kind of answer each asked for. */
+  const accepts: string[] = [];
   const server = createServer((request, response) => {
     const { headers, method = "", url = "" } = request;
     const asked = `${method} ${url}`;
@@ -37,6 +39,7 @@ const serverHere = async (leads: (path: string) => string) => {
     });
     request.on("end", () => {
       seen.push(asked);
+      accepts.push(headers.accept ?? "");
       if (headers.authorization !== undefined) {
         signed.push(asked);
       }
@@ -51,6 +54,7 @@ const serverHere = async (leads: (path: string) => string) => {
       const { kind, status } =
         /^\/(?<kind>to|no)\/(?<status>\d+)/u.exec(url)?.groups ?? {};
       if (kind === undefined) {
+        response.setHeader("link", `<${url}>; rel=self`);
         response.end(JSON.stringify({ email: "ada@example.com", id: "u-1" }));
       } else {
         const location = kind === "to" ? { location: leads(url) } : {};
@@ -65,7 +69,7 @@ const serverHere = async (leads: (path: string) => string) => {
   const { port } = Schema.decodeUnknownSync(
     Schema.Struct({ port: Schema.Int })
   )(server.address());
-  return { bodies, origin: `http://127.0.0.1:${port}`, seen, signed };
+  return { accepts, bodies, origin: `http://127.0.0.1:${port}`, seen, signed };
 };
 
 /** Connect itself, with the account main at a service here, and another host with a sign-in page. */
@@ -89,6 +93,7 @@ export const signedIn = async () => {
   home.seen.length = 0;
   home.signed.length = 0;
   home.bodies.length = 0;
+  home.accepts.length = 0;
   return {
     abroad: {
       ...abroad,

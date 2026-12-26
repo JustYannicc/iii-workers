@@ -204,6 +204,30 @@ test("sendHeld keeps its rule within the service and stops where the service is 
   assert.deepEqual(abroad.seen, []);
 });
 
+test("sendHeldWithHeaders hands on the headers of the answer it ends with, and asks there for the same kind", async () => {
+  const { home, kit, leadsTo, run } = await signedIn();
+  leadsTo("/api/me");
+  const read = {
+    accept: "text/plain",
+    method: "GET",
+    path: "/to/302",
+    redirects: "none",
+  } as const;
+  const answered = await run(kit.sendHeldWithHeaders(read, anywhere));
+  const [body, bare] = [
+    await run(kit.sendHeld(read, anywhere)),
+    await run(kit.sendHeldWithHeaders({ ...read, path: "/api/me" }, anywhere)),
+  ];
+  assert.ok(Exit.isSuccess(answered) && Exit.isSuccess(body));
+  assert.deepEqual(answered.value.headers, { link: "</api/me>; rel=self" });
+  assert.deepEqual(answered.value.body, body.value);
+  assert.deepEqual(bare, answered);
+  assert.deepEqual(new Set(home.accepts), new Set(["text/plain"]));
+  leadsTo("/no/404");
+  const refused = refusalOf(await run(kit.sendHeldWithHeaders(read, anywhere)));
+  assert.equal(refused.status, 404);
+});
+
 const tasks = defineService({
   ...provider.service,
   api: {

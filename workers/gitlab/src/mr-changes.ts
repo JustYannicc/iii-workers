@@ -52,6 +52,7 @@ import { NewThread, placeOf, sayingWhatIsThere } from "./posted.ts";
 import { Merging, outcomeOf, sayingWhy } from "./refusals.ts";
 import {
   below,
+  change,
   get,
   givenKeys,
   joined,
@@ -59,7 +60,7 @@ import {
   projectAt,
   write,
 } from "./requests.ts";
-import { note, service } from "./service.ts";
+import { note } from "./service.ts";
 
 const opening = ({
   account,
@@ -316,7 +317,7 @@ const approving = ({ revoke, sha, ...mr }: typeof approveMr.input.Type) =>
     yield* note({ iid, project, revoke, seen: sha });
     yield* isMr(mr);
     const send = (verb: "approve" | "unapprove") =>
-      service.send({
+      change({
         account,
         body: revoke === true ? undefined : given({ sha }),
         method: "POST",
@@ -455,7 +456,7 @@ const replying = ({
       discussion_id,
     });
     if (body !== undefined) {
-      yield* service.send({
+      yield* change({
         account,
         body: { body },
         method: "POST",

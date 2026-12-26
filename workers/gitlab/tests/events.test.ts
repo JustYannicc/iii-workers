@@ -571,6 +571,49 @@ test("GitLab's limit fails the poll with the wait it asked for", async () => {
   assert.equal(failure.retry_after_ms, 120_000);
 });
 
+test("a look that GitLab sends on fails, and the next one has what changed meanwhile", async () => {
+  let isSentOn = false;
+  const { add, look, run, take } = world({
+    instead: () =>
+      isSentOn
+        ? {
+            body: null,
+            headers: { location: "https://other.example.com/" },
+            status: 302,
+          }
+        : undefined,
+  });
+  const gitlab = add("work");
+  await look("mergeRequests");
+  gitlab.later(MINUTE);
+  const { iid } = gitlab.mergeRequest();
+  isSentOn = true;
+  const failure = await run(Effect.flip(call(mergeRequestEvents.spec, {})));
+  assert.equal(failure._tag, "PollFailed");
+  assert.deepEqual(take(), []);
+  isSentOn = false;
+  await look("mergeRequests");
+  assert.deepEqual(
+    take().map((event) => mrIn(event).iid),
+    [iid]
+  );
+});
+
+test("no look follows a redirect", async () => {
+  const { add, look, sent } = world();
+  const gitlab = add("work");
+  gitlab.mergeRequest();
+  for (const event of ["mergeRequests", "issues", "pipelines"] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- the looks take turns, as they do in the worker.
+    await look(event);
+  }
+  assert.ok(sent.length > 3);
+  assert.deepEqual(
+    [...new Set(sent.map(({ redirects }) => redirects))],
+    ["none"]
+  );
+});
+
 test("an account name that means another person, or another GitLab, starts from now", async () => {
   const { add, connected, look, take } = world();
   const gitlab = add("work");

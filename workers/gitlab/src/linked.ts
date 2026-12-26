@@ -105,6 +105,8 @@ const send = <A>(
       account,
       body: { query, variables },
       method: "POST",
+      reads: true,
+      redirects: "none",
       path: "/api/graphql",
     })
     .pipe(

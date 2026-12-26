@@ -24,7 +24,7 @@ import { noFolder, refusesFolders } from "./folders-there.ts";
 import { heldTo } from "./held.ts";
 import { branchAt, pushStartsNothing } from "./no-pipeline.ts";
 import { besideDefault, inOwn, namesNobody, noPipelineFile } from "./own.ts";
-import { below, get, projectAt, write } from "./requests.ts";
+import { below, change, get, projectAt, write } from "./requests.ts";
 import { note, service } from "./service.ts";
 
 /** One multipart/form-data body with the file as its `file` part, as GitLab's uploads take it. */
@@ -71,14 +71,12 @@ export const createUploadLive = implement(
         openTo(yield* get(account, where, Project)) === can_open,
         "other_audience"
       );
-      return yield* service
-        .send({
-          account,
-          bytes: formWith(filename, content_type, base64),
-          method: "POST",
-          ...below(where, "/uploads"),
-        })
-        .pipe(service.as(Uploaded));
+      return yield* change({
+        account,
+        bytes: formWith(filename, content_type, base64),
+        method: "POST",
+        ...below(where, "/uploads"),
+      }).pipe(service.as(Uploaded));
     })
 );
 
@@ -180,7 +178,7 @@ export const deleteBranchLive = implement(
       const at = below(branchesOf(project), "/{name}", { name });
       // GitLab has no undo: where it ended is what makes it again.
       const { commit } = yield* get(account, at, Branch);
-      yield* service.send({ account, method: "DELETE", ...at });
+      yield* change({ account, method: "DELETE", ...at });
       return { deleted: true, last_commit: commit.id };
     })
 );

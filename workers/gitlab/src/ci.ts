@@ -23,6 +23,7 @@ import {
   logLines,
   pageOf,
   projectAt,
+  read,
   textOrBase64,
   tooLarge,
 } from "./requests.ts";
@@ -87,14 +88,11 @@ export const jobLogLive = implement(
     Effect.gen(function* log() {
       yield* note({ job_id, project });
       const most = lines ?? (yield* settings.get).logLines;
-      const raw = yield* service
-        .send({
-          account,
-          accept: "text/plain",
-          method: "GET",
-          ...below(jobAt(project, job_id), "/trace"),
-        })
-        .pipe(tooLarge("Reading a job log this large"));
+      const { body: raw } = yield* read({
+        account,
+        accept: "text/plain",
+        ...below(jobAt(project, job_id), "/trace"),
+      }).pipe(tooLarge("Reading a job log this large"));
       // A log is text; one that happens to read as JSON came back parsed, and an empty one as null.
       let text = "";
       if (typeof raw === "string") {

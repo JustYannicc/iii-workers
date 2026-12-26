@@ -505,16 +505,17 @@ export const defineService = (service: Service) => {
   });
 
   /**
-   * Send a request for a path the caller chose, and return the answer's body. `held` is the
+   * Send a request for a path the caller chose, and return the answer's body with the headers connect
+   * passes back, those of the last answer when a redirect was followed. `held` is the
    * worker's own rule for reading a path: a redirect within the service goes through it too, and
    * is followed only where it answers how to send that one; otherwise the redirect is the answer.
    * What follows is always a read: no write goes to an address the caller did not name. One that
    * leaves the service is not followed for a write, nor for a read with `redirects: "none"`.
    */
-  const sendHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
+  const exchangeHeld = Effect.fn(`${service.id}.sendHeld`)(function* sendHeld(
     input: Pick<
       ServiceCall,
-      "account" | "body" | "method" | "params" | "path" | "query"
+      "accept" | "account" | "body" | "method" | "params" | "path" | "query"
     > & { readonly redirects?: "none" | undefined },
     held: (to: RedirectedTo) => Pick<ServiceCall, "params" | "path"> | undefined
   ) {
@@ -532,17 +533,18 @@ export const defineService = (service: Service) => {
       const where = to === undefined ? undefined : held(to);
       if (to === undefined || where === undefined) {
         yield* stopped(input, response);
-        const { body } = yield* accepted(
+        const { body, headers } = yield* accepted(
           response,
           "json",
           asked.method !== input.method
         );
-        return body;
+        return { body, headers: headers ?? {} };
       }
       const log = yield* EvlogLogger;
       log.set({ [service.id]: { redirects: sent + 1 } });
       // The account that was redirected, also when the default changes meanwhile.
       asked = {
+        ...given({ accept: input.accept }),
         account: response.account,
         method: "GET",
         query: to.query,
@@ -552,6 +554,10 @@ export const defineService = (service: Service) => {
       };
     }
   });
+
+  /** The same, and only the answer's body. */
+  const sendHeld = (...asked: Parameters<typeof exchangeHeld>) =>
+    exchangeHeld(...asked).pipe(Effect.map(({ body }) => body));
 
   /** Send a request as an account and return the answer's body. A non-2xx answer is `ServiceRefused`. */
   const send = (input: AccountCall | ReadingPost) =>
@@ -693,6 +699,7 @@ export const defineService = (service: Service) => {
     download,
     send,
     sendHeld,
+    sendHeldWithHeaders: exchangeHeld,
     sendWithHeaders,
     service,
   };

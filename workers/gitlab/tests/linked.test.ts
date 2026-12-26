@@ -121,6 +121,22 @@ test("items of one project take one query, and what GitLab doesn't show is left 
   });
 });
 
+test("a query that GitLab sends on is not followed: the call fails, and says of no item that it is gone", async () => {
+  for (const location of ["https://other.example.com/", "/api/v4/user"]) {
+    const { run, sent } = gitlabWith(() => ({
+      body: null,
+      headers: { location },
+      status: 302,
+    }));
+    // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
+    const result = await run(
+      call(readLinkedItems, { items: [item("pull_request", "12")] })
+    );
+    assert.equal(result._tag, "Failure", location);
+    assert.ok(sent.every(({ redirects }) => redirects === "none"));
+  }
+});
+
 test("an item is asked of the account on its host, and of nobody without one", async () => {
   const { run, sent } = gitlabWith(
     () => shows([mr()]),

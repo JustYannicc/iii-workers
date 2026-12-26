@@ -10,6 +10,7 @@ import { pipelineFinished } from "./contracts/events.ts";
 import type { PipelineFinished } from "./contracts/events.ts";
 import { pollFrom, shared } from "./event-poll.ts";
 import type { Who } from "./event-poll.ts";
+import { read } from "./requests.ts";
 import {
   BETWEEN_REQUESTS,
   OVERLAP_MS,
@@ -70,35 +71,32 @@ const nextIn = (link: string | undefined) => {
 };
 
 const readPage = (account: string, cursor: string | undefined) =>
-  service
-    .sendWithHeaders({
-      account,
-      method: "GET",
-      path: `${API}/pipelines`,
-      query: { cursor, per_page: NEWEST },
-    })
-    .pipe(
-      Effect.flatMap(({ body, headers }) =>
-        Effect.gen(function* readRows() {
-          return {
-            answered: yield* answeredAt(headers),
-            next: nextIn(headers.link),
-            rows: yield* Effect.succeed(body).pipe(
-              service.as(Schema.Array(Schema.Unknown))
-            ),
-          };
-        })
-      ),
-      Effect.mapError((failure) =>
-        failure._tag === "ServiceRefused" && failure.status === NOT_FOUND
-          ? new PollFailed({
-              reason:
-                "this GitLab has no list of an account's pipelines, which came with GitLab 19.3",
-              retry_after_ms: HALF_AN_HOUR_MS,
-            })
-          : refusedPoll(failure)
-      )
-    );
+  read({
+    account,
+    path: `${API}/pipelines`,
+    query: { cursor, per_page: NEWEST },
+  }).pipe(
+    Effect.flatMap(({ body, headers }) =>
+      Effect.gen(function* readRows() {
+        return {
+          answered: yield* answeredAt(headers),
+          next: nextIn(headers.link),
+          rows: yield* Effect.succeed(body).pipe(
+            service.as(Schema.Array(Schema.Unknown))
+          ),
+        };
+      })
+    ),
+    Effect.mapError((failure) =>
+      failure._tag === "ServiceRefused" && failure.status === NOT_FOUND
+        ? new PollFailed({
+            reason:
+              "this GitLab has no list of an account's pipelines, which came with GitLab 19.3",
+            retry_after_ms: HALF_AN_HOUR_MS,
+          })
+        : refusedPoll(failure)
+    )
+  );
 
 /** When a pipeline that is over finished, "" for one that is not or that never ran (skipped). */
 const finishOf = (pipeline: Pipeline) =>

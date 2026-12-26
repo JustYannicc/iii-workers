@@ -48,14 +48,13 @@ interface Where {
 /** One request through connect, its answer as GitLab gave it, and where that sends it on to. */
 const sendOnce = Effect.fnUntraced(function* sendOnce(
   where: Where,
-  { account, body, method, query }: Sending,
-  redirects: "away" | "none"
+  { account, body, method, query }: Sending
 ) {
   const answer = yield* call(request, {
     ...where,
     ...given({ account, body, query }),
     method,
-    redirects,
+    redirects: "none",
     service: service.id,
   }).pipe(
     Effect.catchTags({
@@ -98,12 +97,18 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
   const damaged =
     Predicate.isString(answer.body) &&
     isDamaged(answer.body, answer.content_type);
-  return { account: answer.account, damaged, redirect: answer.redirect, said };
+  return {
+    account: answer.account,
+    damaged,
+    host: answer.redirect_host ?? undefined,
+    redirect: answer.redirect,
+    said,
+  };
 });
 
 /** One request that is answered at the path it names, or not at all: a write, or a read before one. */
 const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {
-  const { redirect, said } = yield* sendOnce(where, sending, "none");
+  const { redirect, said } = yield* sendOnce(where, sending);
   const { status } = said;
   if (redirect !== null) {
     return yield* new ServiceRefused({
@@ -140,15 +145,22 @@ export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
     let as = account;
     for (let sent = 0; sent <= MOST_REDIRECTS; sent += 1) {
       yield* holdsNoCredential(asked);
-      const answer = yield* sendOnce(
-        asRaw(asked.path),
-        {
-          account: as,
-          method: "GET",
-          query: asked.query,
-        },
-        "away"
-      );
+      const answer = yield* sendOnce(asRaw(asked.path), {
+        account: as,
+        method: "GET",
+        query: asked.query,
+      });
+      const { status } = answer.said;
+      if (answer.redirect === null && status >= 300 && status < 400) {
+        // An answer comes from the GitLab that was asked.
+        return yield* new ServiceRefused({
+          ...given({ redirected_to: answer.host }),
+          reason:
+            "GitLab sent this on to another address, which was not followed. For a file use gitlab::file::download.",
+          service: "GitLab",
+          status,
+        });
+      }
       if (answer.redirect === null) {
         return answer.damaged
           ? yield* new NotOffered({
