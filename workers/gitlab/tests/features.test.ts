@@ -468,6 +468,68 @@ test.each(ON_OFF)(
     assert.equal(sent.filter(({ method }) => method !== "GET").length, count);
   }
 );
+/** The level of packages, sent once more by itself, answered with `answer`. */
+const byItself = async (answer: Answer) => {
+  const has = {
+    ...HAS,
+    package_registry_access_level: "public",
+    packages_enabled: true,
+    visibility: "private",
+    wiki_access_level: "private",
+  };
+  const input = {
+    changes: [
+      { feature: "wiki", now: "disabled", to: "private" },
+      { feature: "package_registry", now: "disabled", to: "public" },
+    ],
+    project: "team/engine",
+    visibility_now: "private",
+  } as const;
+  gate.clear();
+  gate.allow(changeFeatures, input, SESSION);
+  const { run, sent } = gitlab(({ body, method }) => {
+    if (method === "GET") {
+      return says({
+        ...project,
+        ...has,
+        packages_enabled: false,
+        wiki_access_level: "disabled",
+      });
+    }
+    return isPackages(body) && body.packages_enabled === undefined
+      ? answer
+      : says({
+          ...project,
+          ...has,
+          package_registry_access_level: "private",
+        });
+  });
+  const result = await run(call(changeFeatures, input, fromSession));
+  assert.equal(sent.filter(({ method }) => method !== "GET").length, 2);
+  return result;
+};
+test.each([400, 403])(
+  "when GitLab refuses the level by itself with %i, the answer is what went through before",
+  async (status) => {
+    const result = await byItself({ body: {}, status });
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.changed, false);
+    assert.match(result.success.why_not ?? "", /has package_registry other/u);
+    assert.deepEqual(result.success.features, [
+      { access: "private", feature: "wiki" },
+      { access: "private", feature: "package_registry" },
+    ]);
+  }
+);
+test("when the level by itself is sent on to elsewhere, the failure says that nobody can tell", async () => {
+  const result = await byItself({
+    body: null,
+    headers: { location: "/api/v4/user" },
+    status: 303,
+  });
+  assert.ok(result._tag === "Failure", JSON.stringify(result));
+  assert.match(String(result.failure), /Nobody can tell whether the change/u);
+});
 test("packages that are off though their level is on are turned on by way of off", () => {
   assert.match(
     line("public", {
