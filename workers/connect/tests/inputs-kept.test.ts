@@ -3,13 +3,13 @@
 // what it noted as its own, and nothing while an account does not read.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { stateGet, stateSet, stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
 import { keyOf, updateAccount } from "../src/accounts.ts";
-import { removeAccountLive } from "../src/functions.ts";
+import { checkAccountsLive, removeAccountLive } from "../src/functions.ts";
 import { removeInputLive } from "../src/input-functions.ts";
 import { aheadSecret, inputSecret } from "../src/input-names.ts";
 import { dropPast, lookThroughInputs, resumeAhead } from "../src/input-over.ts";
@@ -131,6 +131,28 @@ test("what the store did not delete is tried again at every look until it is gon
       const still = at.made.secrets.has(KEPT);
       at.made.refuseRemoves.delete(KEPT);
       yield* nextLook;
+      return { row, still };
+    }).pipe(onItsOwnClock)
+  );
+  assert.equal(seen.row.inputs_ahead, undefined);
+  assert.equal(seen.still, true);
+  assert.equal(at.made.secrets.has(KEPT), false);
+  assert.equal(noted(at), 0);
+});
+
+test("the scheduled check is what looks: it ends one that is over, and deletes it once the store does", async () => {
+  const at = world();
+  const seen = await at.run(
+    Effect.gen(function* scheduled() {
+      yield* given;
+      yield* anHourLater(at.made);
+      at.made.refuseRemoves.add(KEPT);
+      yield* checkAccountsLive.handler({});
+      const row = yield* record;
+      const still = at.made.secrets.has(KEPT);
+      at.made.refuseRemoves.delete(KEPT);
+      yield* TestClock.adjust("10 minutes");
+      yield* checkAccountsLive.handler({});
       return { row, still };
     }).pipe(onItsOwnClock)
   );
@@ -333,6 +355,32 @@ test("the same holds for an input for nobody, and a store that does not answer i
   assert.equal(seen.there.status, "given");
   assert.equal(seen.again.status, "asked");
   assert.deepEqual(seen.after.inputs, []);
+});
+
+test("an ask waits while the person deletes what was given, and is not told that it is there", async () => {
+  const at = world();
+  const seen = await at.run(
+    Effect.gen(function* meanwhile() {
+      yield* given;
+      const deleting = yield* Deferred.make<true>();
+      at.made.whileRemoving = () =>
+        Deferred.succeed(deleting, true).pipe(
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 500 })),
+          Effect.asVoid
+        );
+      const deletes = yield* Effect.forkChild(
+        removeInputLive.handler({ ...main, input: "password" })
+      );
+      yield* Deferred.await(deleting);
+      const asked = yield* ask(BO);
+      yield* Fiber.join(deletes);
+      return { asked, row: yield* shown };
+    })
+  );
+  assert.equal(seen.asked.status, "asked");
+  assert.equal(seen.row.length, 1);
+  assert.equal(seen.row[0]?.given, undefined);
+  assert.equal(at.made.secrets.has(KEPT), false);
 });
 
 /** `password` as it was given before its service said that it is for one person. */
