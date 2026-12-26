@@ -10,7 +10,13 @@ import { withWebSessions } from "web-sessions/testing";
 import type { Answer, Pages, SiteRequest } from "web-sessions/testing";
 
 import { Browser } from "../src/browser.ts";
-import { check, CONTRACT, listAccounts, register } from "../src/contracts.ts";
+import {
+  check,
+  CONTRACT,
+  listAccounts,
+  register,
+  TooFast,
+} from "../src/contracts.ts";
 import { empty } from "../src/saved.ts";
 import { leastContract } from "../src/site-shape.ts";
 import type { Auth, CodeFrom, Site } from "../src/site-shape.ts";
@@ -489,39 +495,70 @@ test("once the token came, what the tab turned over is kept whatever fails later
   assert.equal(refreshOf(h), "newer");
 });
 
-test("a cookie the page turned over while the turn was waited for is kept", async () => {
+/** What is noted to go back to when a page of a shop with these tokens gets not all of them. */
+const undoneFrom = async (
+  names: readonly string[],
+  answer: () => Response,
+  take: (session: { now: string }) => Effect.Effect<void, TooFast>
+) => {
   const undo: Undo = { failed: false };
-  let now = "older";
-  const tab = fakeBrowser({
-    send: async () => await Promise.resolve(Response.json({}, { status: 503 })),
+  const session = { now: "older" };
+  const { layer } = fakeBrowser({
+    send: async () => await Promise.resolve(answer()),
   });
   await Effect.runPromise(
     Effect.gen(function* fetching() {
       const browser = yield* Browser;
-      const opened = yield* browser.open({ ttlMs: 1000, visible: false });
-      yield* opened.go(`${shop}/`);
+      const tab = yield* browser.open({ ttlMs: 1000, visible: false });
+      yield* tab.go(`${shop}/`);
       yield* Effect.flip(
         tokensFromPage({
           account: "personal",
           nowMs: 0,
           saved: empty,
-          site: plainShop(["waited"]).site,
-          snapshot: Effect.sync(() => ({ ...empty, saved_at: now })),
-          tab: opened,
-          take: Effect.sync(() => {
-            now = "newer";
-          }),
+          site: plainShop(names).site,
+          snapshot: Effect.sync(() => ({ ...empty, saved_at: session.now })),
+          tab,
+          take: Effect.suspend(() => take(session)),
           undo,
           url: new URL(`${shop}${readCart.path}`),
           visitor: false,
         })
       );
-    }).pipe(Effect.scoped, Effect.provide(tab.layer))
+    }).pipe(Effect.scoped, Effect.provide(layer))
+  );
+  return undo;
+};
+
+test("a cookie the page turned over while the turn was waited for is kept", async () => {
+  const undo = await undoneFrom(
+    ["waited"],
+    () => Response.json({}, { status: 503 }),
+    (session) =>
+      Effect.sync(() => {
+        session.now = "newer";
+      })
   );
   assert.deepEqual(undo, {
     before: { ...empty, saved_at: "newer" },
     failed: true,
   });
+});
+
+test("a turn refused after the first token came leaves what that one turned over", async () => {
+  let turns = 0;
+  const undo = await undoneFrom(
+    ["came", "never-asked"],
+    () => Response.json({ access_token: "a-token-of-the-shop-2" }),
+    () => {
+      turns += 1;
+      return turns === 1
+        ? Effect.void
+        : Effect.fail(new TooFast({ retry_after_ms: 1000, site: "shop" }));
+    }
+  );
+  assert.equal(turns, 2);
+  assert.equal(undo.failed, false);
 });
 
 test("no caller can ask for the address or trade a code itself", async ({
