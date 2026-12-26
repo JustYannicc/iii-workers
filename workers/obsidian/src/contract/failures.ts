@@ -89,10 +89,17 @@ export class ConflictNotFound extends Schema.TaggedError<ConflictNotFound>()(
 
 export class ChoicesIncomplete extends Schema.TaggedError<ChoicesIncomplete>()(
   "ChoicesIncomplete",
-  { missing: Schema.Array(Schema.String) }
+  {
+    missing: Schema.Array(Schema.String).annotate({
+      description: "Conflicting paths without a choice",
+    }),
+    wrong: Schema.Array(
+      Schema.Struct({ path: Schema.String, reason: Schema.String })
+    ).annotate({ description: "Choices that cannot be taken, each with why" }),
+  }
 ) {
   override get message() {
-    return `Say which side to keep for every conflicting path; ${this.missing.length} missing`;
+    return `Say which side to keep for every conflicting path; ${this.missing.length} missing, ${this.wrong.length} that cannot be taken`;
   }
 }
 

@@ -4,12 +4,22 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
+import { Effect } from "effect";
 import { call } from "iii-effect";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
-import { conflicts, hello, push, resolve, status } from "../src/contracts.ts";
+import {
+  ChoicesIncomplete,
+  conflicts,
+  hello,
+  history,
+  push,
+  resolve,
+  restore,
+  status,
+} from "../src/contracts.ts";
 import { deviceOf } from "../src/devices.ts";
-import { gitIn, ok, vault } from "./vault-run.ts";
+import { gitIn, no, ok, vault } from "./vault-run.ts";
 
 // What settling a conflict may do to a vault: only what the person chose, for the notes they were
 // shown, whatever else the change that waits had in it.
@@ -349,4 +359,254 @@ test("a note against a folder is left out as chosen, though the folder is gone s
     })
   );
   assert.equal(await at(root, "X.md"), null);
+});
+
+test("a choice that cannot be taken is named with why, and nothing is settled", async () => {
+  const root = await vault({ "Note.md": "title\n", "Other.md": "other\n" });
+  const base = await headOf(root);
+  const { head } = await pushed(root, base, "laptop", {
+    "Note.md": "laptop\n",
+  });
+  const { conflict } = await pushed(root, base, "phone", {
+    "Note.md": "phone\n",
+  });
+  const id = conflict?.conflict ?? "";
+  const note = { keep: "write", path: "Note.md" } as const;
+  const wrongOf = async (
+    choices: readonly {
+      readonly keep: "text" | "vault" | "write";
+      readonly path: string;
+      readonly text?: string;
+    }[]
+  ) => {
+    const failure = await no(root, call(resolve, { choices, conflict: id }));
+    assert.ok(failure instanceof ChoicesIncomplete, JSON.stringify(failure));
+    return failure.wrong.map(({ path, reason }) => `${path}: ${reason}`);
+  };
+  assert.deepEqual(await wrongOf([note, { keep: "vault", path: "Note.md" }]), [
+    "Note.md: chosen twice, not the same",
+  ]);
+  assert.deepEqual(await wrongOf([{ keep: "text", path: "Note.md" }]), [
+    'Note.md: keep is "text", but there is no text',
+  ]);
+  assert.deepEqual(await wrongOf([{ ...note, text: "mine\n" }]), [
+    'Note.md: a text goes only with keep "text"',
+  ]);
+  assert.deepEqual(
+    await wrongOf([note, { keep: "text", path: "Other.md", text: "mine\n" }]),
+    ["Other.md: not in this conflict"]
+  );
+  assert.equal(await headOf(root), head, "main has not moved");
+  const still = await waiting(root);
+  assert.equal(still.length, 1);
+
+  // Saying the same twice, or to leave another note as it is, asks for nothing that is not done.
+  await ok(
+    root,
+    call(resolve, {
+      choices: [note, note, { keep: "vault", path: "Other.md" }],
+      conflict: id,
+    })
+  );
+  assert.equal(await at(root, "Note.md"), "phone\n");
+  assert.equal(await at(root, "Other.md"), "other\n");
+});
+
+test("an empty text is a text", async () => {
+  const root = await vault({ "Note.md": "title\n" });
+  const base = await headOf(root);
+  await pushed(root, base, "laptop", { "Note.md": "laptop\n" });
+  const { conflict } = await pushed(root, base, "phone", {
+    "Note.md": "phone\n",
+  });
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "text", path: "Note.md", text: "" }],
+      conflict: conflict?.conflict ?? "",
+    })
+  );
+  assert.equal(await at(root, "Note.md"), "");
+});
+
+test("a text for a note against a folder is kept beside the folder", async () => {
+  const root = await vault({ "Other.md": "other\n" });
+  const base = await headOf(root);
+  await pushed(root, base, "laptop", { "X.md/a.md": "inside\n" });
+  await pushed(root, base, "phone", { "X.md": "a note\n" });
+  const [listed] = await waiting(root);
+  const { paths } = await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "text", path: listed?.paths[0] ?? "", text: "mine\n" }],
+      conflict: listed?.conflict ?? "",
+    })
+  );
+  assert.equal(await at(root, "X.md/a.md"), "inside\n");
+  assert.equal(await at(root, paths[0] ?? ""), "mine\n");
+});
+
+test("a text for the vault's note stays where the folder that came against it is turned down", async () => {
+  const root = await vault({ "Other.md": "other\n" });
+  const base = await headOf(root);
+  await pushed(root, base, "laptop", { "X.md": "a note\n" });
+  await pushed(root, base, "phone", { "X.md/a.md": "inside\n" });
+  const [listed] = await waiting(root);
+  await ok(
+    root,
+    call(resolve, {
+      choices: [
+        { keep: "text", path: listed?.paths[0] ?? "", text: "mine\n" },
+        { keep: "vault", path: "X.md/a.md" },
+      ],
+      conflict: listed?.conflict ?? "",
+    })
+  );
+  assert.equal(await at(root, "X.md"), "mine\n");
+});
+
+/**
+ * Two notes that clash, `path` deleted on the phone and changed in the vault, which has made it
+ * into something else since: `path` clashes no more, and still is part of what waits.
+ */
+const clashedOnce = async (
+  path: string,
+  since: Record<string, string | null>
+) => {
+  const root = await vault({ "Clash.md": "title\n", [path]: "old\n" });
+  const base = await headOf(root);
+  const { head } = await pushed(root, base, "laptop", {
+    "Clash.md": "laptop\n",
+    [path]: "newer\n",
+  });
+  await pushed(root, base, "phone", { "Clash.md": "phone\n", [path]: null });
+  await pushed(root, head, "laptop", { ...since, [path]: null });
+  const [listed] = await waiting(root);
+  assert.deepEqual(listed?.paths, ["Clash.md"]);
+  const settle = call(resolve, {
+    choices: [
+      { keep: "write", path: "Clash.md" },
+      { keep: "text", path, text: "mine\n" },
+    ],
+    conflict: listed?.conflict ?? "",
+  });
+  return { root, settle };
+};
+
+test("a text for a note whose name is a folder by now is kept beside the folder", async () => {
+  const { root, settle } = await clashedOnce("X.md", {
+    "X.md/a.md": "inside\n",
+  });
+  const { paths } = await ok(root, settle);
+  assert.equal(await at(root, "X.md/a.md"), "inside\n");
+  const beside = paths.find((path) => path.startsWith("X (conflict"));
+  assert.equal(await at(root, beside ?? ""), "mine\n");
+});
+
+test("a text in a folder whose name is a note by now is not taken, and says so", async () => {
+  const { root, settle } = await clashedOnce("X.md/a.md", {
+    "X.md": "a note\n",
+  });
+  const failure = await no(root, settle);
+  assert.ok(failure instanceof ChoicesIncomplete, JSON.stringify(failure));
+  assert.deepEqual(failure.wrong, [
+    { path: "X.md/a.md", reason: "a note has the name of its folder" },
+  ]);
+  assert.equal(await at(root, "X.md"), "a note\n");
+});
+
+test("the change's side of a note is not taken once the folder it came with is turned down", async () => {
+  const root = await vault({ "Other.md": "other\n" });
+  const base = await headOf(root);
+  await pushed(root, base, "laptop", { "X.md": "a note\n" });
+  await pushed(root, base, "phone", { "X.md/a.md": "inside\n" });
+  const [listed] = await waiting(root);
+  const [path] = listed?.paths ?? [];
+  const failure = await no(
+    root,
+    call(resolve, {
+      choices: [
+        { keep: "write", path: path ?? "" },
+        { keep: "vault", path: "X.md/a.md" },
+      ],
+      conflict: listed?.conflict ?? "",
+    })
+  );
+  assert.ok(failure instanceof ChoicesIncomplete, JSON.stringify(failure));
+  assert.deepEqual(
+    failure.wrong.map(({ reason }) => reason),
+    ["the change has nothing there without the files that were turned down"]
+  );
+  assert.equal(await at(root, "X.md"), "a note\n");
+});
+
+/** What is written next is written at this second of one minute. */
+const second = (count: number) => {
+  const time = `2026-01-01T00:00:0${count}Z`;
+  vi.stubEnv("GIT_AUTHOR_DATE", time);
+  vi.stubEnv("GIT_COMMITTER_DATE", time);
+};
+
+test("the version that was turned down is in the note's history, by its time, and can be restored from there", async () => {
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  second(1);
+  const root = await vault({ "Note.md": "title\n", "Other.md": "other\n" });
+  const base = await headOf(root);
+  second(2);
+  const { head } = await pushed(root, base, "laptop", { "Note.md": "first\n" });
+  second(3);
+  const { conflict } = await pushed(root, base, "phone", {
+    "Note.md": "phone\n",
+  });
+  // The vault goes on while the phone's change waits, with this note and with others.
+  second(4);
+  await pushed(root, head, "tablet", { "Other.md": "more\n" });
+  second(5);
+  await pushed(root, head, "laptop", { "Note.md": "second\n" });
+  second(6);
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "write", path: "Note.md" }],
+      conflict: conflict?.conflict ?? "",
+    })
+  );
+  const { entries } = await ok(root, call(history, { path: "Note" }));
+  assert.deepEqual(
+    entries.map(({ message, time }) => [
+      message.split(" ").slice(0, 3).join(" "),
+      new Date(time).getUTCSeconds(),
+    ]),
+    [
+      [`Resolve conflict ${conflict?.conflict}`, 6],
+      ["Sync from laptop", 5],
+      ["Sync from phone", 3],
+      ["Sync from laptop", 2],
+      ["Start the vault's", 1],
+    ]
+  );
+  const whole = await ok(root, call(history, {}));
+  for (const { commit, parents } of entries) {
+    const same = whole.entries.find((entry) => entry.commit === commit);
+    assert.deepEqual(parents, same?.parents, "the commit's own parents");
+  }
+  // An older page goes on where the last one ended, also where two devices wrote side by side.
+  const commits = entries.map(({ commit }) => commit);
+  const pages = await ok(
+    root,
+    Effect.all(
+      commits.map((before) => call(history, { before, limit: 1, path: "Note" }))
+    )
+  );
+  assert.deepEqual(
+    pages.flatMap((page) => page.entries.map(({ commit }) => commit)),
+    commits.slice(1)
+  );
+  await ok(
+    root,
+    call(restore, { path: "Note", revision: entries[1]?.commit ?? "" })
+  );
+  assert.equal(await at(root, "Note.md"), "second\n");
 });
