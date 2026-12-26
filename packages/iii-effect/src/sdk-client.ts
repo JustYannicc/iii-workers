@@ -22,6 +22,7 @@ import type {
   IIIWorker,
   Invocation,
   ObserveOptions,
+  ObserverAsked,
   ObserverFilter,
   ObserverState,
   ObserveSource,
@@ -87,8 +88,17 @@ export interface SdkClient {
     | undefined;
   readonly isObserved: (functionId: string) => boolean;
   readonly observers: (functionId: string) => readonly {
+    readonly args?: ObserverAsked;
     readonly filters: ObserverFilter;
   }[];
+  /** Which observers of a function get a call of it: every one, unless this is set. */
+  readonly onObservationMatch?: (
+    functionId: string,
+    wants: (
+      observer: { readonly args: ObserverAsked },
+      call: { readonly input?: unknown }
+    ) => boolean
+  ) => void;
   readonly getFatalError: () => Error | undefined;
   readonly getConnectionState: () => string;
   readonly shutdown: () => Promise<void>;
@@ -280,6 +290,8 @@ const serviceOver = (
   isObserved: (functionId) => client.isObserved(functionId),
   observerFilters: (functionId) =>
     client.observers(functionId).map(({ filters }) => filters),
+  observerArgs: (functionId) =>
+    client.observers(functionId).map(({ args }) => args ?? {}),
   name: options.name,
   observe: (source: ObserveSource, target, observeOptions: ObserveOptions) =>
     Effect.gen(function* observe() {
@@ -305,10 +317,16 @@ const serviceOver = (
       })
     ),
   reconnects: options.reconnects,
-  register: (id, handler, registration) =>
+  register: (id, handler, { wants, ...registration }) =>
     Effect.acquireRelease(
-      Effect.sync(() =>
-        client.registerFunction(
+      Effect.sync(() => {
+        // Before the function is there, so that no observer is accepted without it.
+        if (wants !== undefined) {
+          client.onObservationMatch?.(id, ({ args }, { input }) =>
+            wants({ args, input })
+          );
+        }
+        return client.registerFunction(
           id,
           async (payload, metadata) => {
             // The SDK calls this inside the invocation's async context and its span.
@@ -336,8 +354,8 @@ const serviceOver = (
             }
           },
           registration
-        )
-      ),
+        );
+      }),
       (ref) =>
         Effect.sync(() => {
           ref.unregister();

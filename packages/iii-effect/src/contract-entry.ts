@@ -1,7 +1,7 @@
 // `iii-effect/contract`: what a contract needs and nothing that needs Node, so a console page, a
 // view or an app can import its worker's own contracts and call its functions with them. Every
 // export here is also on `iii-effect`; a worker's `src/contracts.ts` imports from here.
-export { defineFunction, Facts } from "./contract.ts";
+export { defineFunction, Facts, observerAsks } from "./contract.ts";
 export type {
   AnySpec,
   CallerBound,

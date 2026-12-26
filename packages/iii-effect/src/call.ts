@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import type { AnySpec, FunctionSpec } from "./contract.ts";
+import type { AnySpec, FunctionSpec, WireSchema } from "./contract.ts";
 import { failureDetail } from "./failure-detail-contract.ts";
 import * as FailureIdentifiers from "./failure-identifiers.ts";
 import { CallFailed } from "./failures.ts";
@@ -338,6 +338,22 @@ export const isObserved = (
   Effect.gen(function* isObservedByAnyone() {
     const worker = yield* IIIWorker;
     return worker.isObserved(functionId(ref));
+  });
+
+/**
+ * What each observer of `ref`, an event of this worker with `args`, asked for. Args that do not fit are
+ * left out: the engine accepts none, so they are of another version of the event.
+ */
+export const observerArgs = <A>(
+  ref: AnySpec,
+  args: WireSchema<A>
+): Effect.Effect<readonly A[], never, IIIWorker> =>
+  Effect.gen(function* argsOfObservers() {
+    const worker = yield* IIIWorker;
+    const decode = Schema.decodeUnknownOption(args);
+    return (worker.observerArgs?.(ref.id) ?? []).flatMap((given) =>
+      Option.toArray(decode(given))
+    );
   });
 
 /** The filters of each observer of `ref`, a function this worker hosts, as `isObserved` knows them. */
