@@ -139,7 +139,8 @@ test("a page is weighed as built: its files together, without its modules or an 
     opened,
     pages: {},
   });
-  assert.match(problem ?? "", /its page is 451 kB, over its limit of 450 kB/u);
+  // Split and not listed: what is left at start has a lower limit than a whole new page.
+  assert.match(problem ?? "", /its page is 451 kB, over its limit of 100 kB/u);
   assert.deepEqual(rest, []);
   assert.deepEqual(
     await pageWeightProblems(dir, {
@@ -334,7 +335,7 @@ rmSync("dist/styles.css", { force: true });
 symlinkSync("../sheet.css", "dist/styles.css");`
   );
   const [problem] = await pageWeightProblems(dir, { form: 26, pages: {} });
-  assert.match(problem ?? "", /its page is 905 kB/u);
+  assert.match(problem ?? "", /its page is 905 kB, over its limit of 450 kB/u);
 });
 
 test("files in folders of ui/dist count, and a page may do without a page.js of its own", async () => {
