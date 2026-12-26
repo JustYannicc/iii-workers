@@ -101,6 +101,7 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 | --- | --- |
 | The Settings form shows each field and its help, with a router model picker declared by `chatModels` | `src/settings.ts` |
 | A contract: id, typed input and output, typed failures | `src/contracts.ts` (`greet`, `BlankName`) |
+| A `title` on every public function: what a person calls it, beginning with a verb; an event's says what happened | `src/contracts.ts` (`greet`, `greeted`) |
 | A handler in Effect, with its business key on the wide event | `src/greet.ts` (`greetLive`) |
 | A call to another function through its contract, its failures passed on typed | `src/greet.ts` (`welcomeLive` calls `greet`) |
 | A setting a person changes while the worker runs, read on each call | `src/settings.ts`, read in `src/greet.ts` |

@@ -81,6 +81,8 @@ export interface FunctionSpec<I, O, E> {
     readonly output: JsonCodec<O>;
     readonly error: JsonCodec<E> | undefined;
   };
+  /** What a person calls it, shown instead of the description. See `defineFunction`. */
+  readonly title?: string | undefined;
   /** The view an MCP host shows with this function's result (see README, Views). */
   readonly view?: ViewOptions | undefined;
   /**
@@ -423,6 +425,13 @@ const whoCalls = <I, O, E>(
 export const defineFunction = <I, O, E = never>(spec: {
   readonly id: string;
   readonly description: string;
+  /**
+   * What a person calls it, which the iii app, the registry and MCP hosts show; the description is
+   * for agents. 1 to 40 characters on one line, no period at the end, beginning with a verb ("Skip
+   * only the next run"); an event's says what happened ("A run ended"). A worker with one of another
+   * form does not start.
+   */
+  readonly title?: string | undefined;
   readonly input: WireSchema<I>;
   readonly output: WireSchema<O>;
   readonly error?: WireSchema<E> | undefined;
@@ -581,6 +590,7 @@ export const defineFunction = <I, O, E = never>(spec: {
       : { visibility: declaredVisibility(spec.id, spec.visibility) }),
     ...(spec.readOnly === undefined ? {} : { readOnly: spec.readOnly }),
     callers: declaredCallers(spec.id, spec.callers, spec.private),
+    title: spec.title,
     ...(spec.approvalDescribe === undefined
       ? {}
       : { approvalDescribe: spec.approvalDescribe }),

@@ -213,6 +213,7 @@ Function metadata the engine stores and lists (`engine::functions::list`), a con
 
 | Key | On | Value |
 | --- | --- | --- |
+| `title` | a function with `title` | What a person calls it, which the iii app, the registry and MCP hosts show: 1 to 40 characters on one line without a period at the end, beginning with a verb (an event's says what happened). A worker with one of another form does not start. |
 | `ui` | a function with a view, or with `visibility` | `{ resourceUri: "ui://<worker>/<view>.html", visibility }`, the shape of MCP Apps' `_meta.ui` on a tool, so it passes on untouched. Without a view, `{ visibility }` alone. `visibility` defaults to `["model", "app"]`. |
 | `ui_read` | a function with a view | The function that hands out the view: `<worker>::ui-read`. |
 | `read_only` | a function with `readOnly: true` | `true`. Doors pass it on as MCP's `readOnlyHint`. |

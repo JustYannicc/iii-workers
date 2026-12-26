@@ -40,6 +40,7 @@ const LISTING: Record<string, readonly ListedFunction[]> = {
       function_id: "shop::greet",
       metadata: {
         read_only: true,
+        title: "Greet someone",
         ui: {
           resourceUri: "ui://shop/greet.html",
           visibility: ["model", "app"],
@@ -484,6 +485,7 @@ const Tools = Schema.Array(
     annotations: Schema.optionalKey(Schema.Json),
     inputSchema: Schema.Record(Schema.String, Schema.Json),
     name: Schema.String,
+    title: Schema.String,
   })
 );
 
@@ -595,6 +597,11 @@ test("an app's address lists its functions with ui metadata, and only them", asy
     ]
   );
   assert.deepEqual(tools[0]?.annotations, { readOnlyHint: true });
+  // The function's title, or its id when it has none.
+  assert.deepEqual(
+    tools.slice(0, 2).map((tool) => tool.title),
+    ["Greet someone", "shop::shout"]
+  );
   assert.equal(tools[0]?.inputSchema.$schema, undefined);
 });
 
