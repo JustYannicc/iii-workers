@@ -17,8 +17,9 @@ import type { Copy } from "./declared-copy-records.ts";
 import { perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { overlap, patternOf } from "./declared-names.ts";
-import { allowAlive, deliveries } from "./deliver.ts";
-import type { AllowedDelivery } from "./deliver.ts";
+import { allowAlive } from "./deliver.ts";
+import { forgetDelivery, listDeliveries } from "./delivery-records.ts";
+import type { AllowedDelivery } from "./delivery-records.ts";
 import { deliveryKey } from "./delivery-rules.ts";
 import { holdsOurs } from "./delivery-secrets.ts";
 
@@ -78,7 +79,7 @@ export const deliveriesFor = Effect.fn("connect.declared.deliveriesFor")(
     const done: AllowedDelivery[] = [];
     const pattern =
       handover === undefined ? undefined : patternOf(handover.secret);
-    for (const delivery of yield* deliveries.list) {
+    for (const delivery of yield* listDeliveries) {
       if (delivery.service !== service.id) {
         if (
           pattern !== undefined &&
@@ -171,7 +172,7 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
     done: readonly AllowedDelivery[] = []
   ) {
     for (const delivery of done) {
-      yield* deliveries.remove(delivery.key);
+      yield* forgetDelivery(delivery);
       yield* Effect.logInfo(`delivery already handed over, forgotten: ${id}`);
     }
     for (const delivery of handed) {
@@ -208,7 +209,7 @@ export const takeOverDeliveries = Effect.fn("connect.declared.takeOver")(
           Option.some(keptFrom(stored, copy))
         );
       }
-      yield* deliveries.remove(delivery.key);
+      yield* forgetDelivery(delivery);
       yield* Effect.logInfo(`delivery handed to the declaration: ${id}`);
     }
   }

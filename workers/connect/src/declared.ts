@@ -12,7 +12,7 @@ import {
   sayOnChange,
 } from "iii-effect";
 
-import { membersOf } from "./accounts.ts";
+import { membersOf, namedAccount, suiteOf } from "./accounts.ts";
 import {
   declaredStatus,
   registerService,
@@ -259,7 +259,15 @@ export const replaceConsentLive = implement(replaceConsent, (input) =>
     const log = yield* EvlogLogger;
     const service = yield* findForStart(input.service);
     log.set({ connect: { consent: service.id } });
-    const name = yield* copyNameOf(service, input.account);
+    // The copy goes under the stored name, also where the account was named by its title.
+    const named =
+      input.account === undefined
+        ? Option.none()
+        : yield* namedAccount(suiteOf(service), input.account);
+    const name = yield* copyNameOf(
+      service,
+      Option.isSome(named) ? named.value.account : input.account
+    );
     if (Option.isNone(name)) {
       return yield* signInFailed(
         "not_set_up",

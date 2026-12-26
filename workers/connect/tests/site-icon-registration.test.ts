@@ -7,7 +7,7 @@ import { test } from "vitest";
 
 import { services } from "../src/accounts.ts";
 import type { Service } from "../src/contracts.ts";
-import { deliveries } from "../src/deliver.ts";
+import { deliveries } from "../src/delivery-records.ts";
 import { removeServiceLive } from "../src/service-owners.ts";
 import { registerServiceLive } from "../src/services.ts";
 import { resizeIcon } from "../src/site-icon-image.ts";

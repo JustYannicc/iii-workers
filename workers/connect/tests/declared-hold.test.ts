@@ -22,7 +22,8 @@ import {
   registerDeclared,
   replaceConsentLive,
 } from "../src/declared.ts";
-import { deliverAll, deliveries } from "../src/deliver.ts";
+import { deliverAll } from "../src/deliver.ts";
+import { deliveries } from "../src/delivery-records.ts";
 import { checkBasics } from "../src/delivery-rules.ts";
 import { fingerprintOf } from "../src/delivery-secrets.ts";
 import { removeAccountLive } from "../src/functions.ts";
@@ -227,7 +228,8 @@ const allowedBefore = (made: ReturnType<typeof makeWorld>, secret: string) =>
     yield* deliveries.set("notes", {
       account: account.account,
       bindings: [],
-      confirmed_at: "2026-12-01T00:00:00.000Z",
+      // A person allows an account that is there, never one connected later.
+      confirmed_at: account.connected_at,
       key: "notes",
       secret,
       service: "notes",

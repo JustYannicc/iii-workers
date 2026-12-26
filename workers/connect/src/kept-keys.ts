@@ -6,8 +6,8 @@
 // still deletes it; one that could not be deleted is tried again at every scheduled check, and can
 // be connected nowhere until then.
 //
-// Whoever marks and ends a key holds its suite's lock (web-links.ts), as Remove, Rename, Replace
-// key and the check do: no account takes or loses a key meanwhile.
+// Whoever marks and ends a key holds its suite's lock (web-links.ts), as Remove, Replace key and the
+// check do: no account takes or loses a key meanwhile.
 import { Effect, Option } from "effect";
 import { sayOnChange } from "iii-effect";
 

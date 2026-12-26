@@ -57,7 +57,8 @@ const accounts = listAccountsLive
 const removing = async (
   first: First | ((w: World) => First),
   then: (record: AccountRecord) => AccountRecord = (record) => record,
-  patience?: Duration.Input
+  patience?: Duration.Input,
+  title?: string
 ) => {
   const asked: { readonly account: string; readonly there: boolean }[] = [];
   let rereads = 0;
@@ -83,8 +84,13 @@ const removing = async (
     Effect.gen(function* agreed() {
       yield* connect(provider, "work", mail);
       w.changeAccount("office", "work", then);
+      if (title !== undefined) {
+        yield* renameAccountLive.handler({ ...WORK, to: title });
+      }
       const { says } = yield* accountRemovalCostsLive.handler(WORK);
-      const removed = yield* Effect.result(removeAccountLive.handler(WORK));
+      const removed = yield* Effect.result(
+        removeAccountLive.handler({ ...WORK, account: title ?? WORK.account })
+      );
       const { accounts: rows } = yield* listAccountsLive.handler({});
       return { left: yield* accounts, removed, rows, says };
     }).pipe(
@@ -180,6 +186,26 @@ test("while it goes on every list says so, and the account is neither removed tw
   );
   assert.deepEqual(seen, [[true], "ServiceUnavailable", "ServiceUnavailable"]);
   assert.ok(removed._tag === "Success");
+  assert.deepEqual(left, []);
+});
+
+test("an account removed by the name it was given goes, also when that name was changed as the removal began", async () => {
+  const { asked, left, removed } = await removing(
+    (w) =>
+      Effect.sync(() => {
+        w.changeAccount("office", "work", (record) => ({
+          ...record,
+          title: "later",
+        }));
+        return { conversations: 0 };
+      }),
+    undefined,
+    undefined,
+    "mine"
+  );
+  assert.deepEqual(asked, [{ account: "work", there: true }]);
+  assert.ok(removed._tag === "Success", String(removed));
+  assert.deepEqual(removed.success, { account: "work", service: "office" });
   assert.deepEqual(left, []);
 });
 

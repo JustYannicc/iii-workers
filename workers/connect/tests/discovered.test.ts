@@ -373,7 +373,10 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
   );
   const run = async <A, E>(
     effect: (
-      send: (target: string) => ReturnType<typeof sendToTarget>
+      send: (
+        target: string,
+        record?: AccountRecord
+      ) => ReturnType<typeof sendToTarget>
     ) => Effect.Effect<
       A,
       E,
@@ -381,11 +384,11 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
     >
   ) =>
     await Effect.runPromiseExit(
-      effect((target) =>
+      effect((target, record = RECORD) =>
         sendToTarget(
           service,
           PLEX,
-          RECORD,
+          record,
           { method: "GET", path: "/identity" },
           target
         )
@@ -475,6 +478,26 @@ test("the list is kept for cache_seconds, then read again", async () => {
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 2);
+});
+
+test("a list read for an account is not used for another stored under its name, nor once it is signed in anew", async () => {
+  const { exchanges, run } = world((url) =>
+    url.hostname === "clients.plex.tv"
+      ? Response.json([server("rented", false, [address("93.184.216.7")])])
+      : Response.json({ ok: true })
+  );
+  const first = { ...RECORD, account_id: "first", grant_generation: "one" };
+  const exit = await run((send) =>
+    Effect.gen(function* others() {
+      yield* send("rented", first);
+      // A given name is no other account.
+      yield* send("rented", { ...first, title: "mine" });
+      yield* send("rented", { ...first, account_id: "second" });
+      yield* send("rented", { ...first, grant_generation: "two" });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exchanges.filter(({ url }) => url === LISTING).length, 3);
 });
 
 test("a target that refuses its token, or is missing from a kept list, has the list read again at once", async () => {

@@ -107,10 +107,12 @@ export const askOnAllow = Effect.fn("connect.askOnAllow")(function* askOnAllow(
   const { accountId, record } = found;
   const target = targetOf(service, declared.handover, record.account);
   const token = yield* offer(service.id, target, [], login, {
-    account_id: accountId,
-    identity: record.identity.id,
-    template: declared.handover.secret,
-    scopes: found.stamp,
+    on_allow: {
+      account_id: accountId,
+      identity: record.identity.id,
+      template: declared.handover.secret,
+      scopes: found.stamp,
+    },
   });
   return pages.deliverPage(base, {
     account: calledOf(record),

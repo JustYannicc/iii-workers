@@ -16,7 +16,7 @@
 // public_url (allowPlace), and the answer is taken only with that address as its Origin. A declared
 // copy kept only on the person's allow (deliver_on_allow) is asked and answered here too
 // (declared-allows.ts); every other declared id is refused.
-import { Effect, Option } from "effect";
+import { Effect, Option, Struct } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
 import {
@@ -137,7 +137,8 @@ export const deliverPageLive = implement(
         service.id,
         target,
         checked.bindings,
-        login.value
+        login.value,
+        Struct.pick(record.value, ["account_id"])
       );
       return pages.deliverPage(base, {
         account: calledOf(record.value),
@@ -198,7 +199,20 @@ const allowWith = (
           )
         : pages.failedPage(400, refused.value);
     }
-    const why = yield* confirmDelivery(found.value, target, bindings).pipe(
+    const { account_id: shownAccount } = asked.value;
+    // Asked before connect kept whose account the page showed.
+    if (shownAccount === undefined) {
+      return pages.failedPage(
+        400,
+        "Nothing was handed over: this page is from before an update. Open the delivery link again, and allow it there."
+      );
+    }
+    const why = yield* confirmDelivery(
+      found.value,
+      target,
+      bindings,
+      shownAccount
+    ).pipe(
       Effect.catchTag("RequestRefused", ({ reason }) =>
         Effect.succeed(Option.some(reason))
       )

@@ -1914,7 +1914,7 @@ export const signInsLive: Layer.Layer<SignIns, never, SignInsNeed> =
             (sofar !== undefined || attempt.later.length > 0)
           ) {
             yield* savedAfterwards(
-              // Under the name it had: a rename since was announced by itself.
+              // By the title it had then: a rename since tells every open page by itself.
               sayWithout(suiteName(service), went.record, withheld)
             );
           }
