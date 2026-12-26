@@ -177,17 +177,20 @@ const FALLBACKS = [
   /\s\?\s.{0,200}\s:\s*\w{0,2}["'`]/u,
 ];
 
-/** Whether nothing on a line may be a secret itself, in quotes or not, in a remark too. */
-export const isOfPlainWords = (line: string) => {
-  if (
-    line.length > MOST_LOOKED_AT ||
-    FALLBACKS.some((pattern) => pattern.test(line))
-  ) {
-    return false;
+/** Why something on a line may be a secret itself, in quotes or not, in a remark too. */
+export type Doubt = "fallback" | "long_line" | "odd_words";
+
+/** Nothing when the line is made of plain words. */
+export const doubtIn = (line: string): Doubt | undefined => {
+  if (line.length > MOST_LOOKED_AT) {
+    return "long_line";
+  }
+  if (FALLBACKS.some((pattern) => pattern.test(line))) {
+    return "fallback";
   }
   const words = line.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return (
-    words.every(isPlain) &&
+  return words.every(isPlain) &&
     words.filter((word) => ODD.test(word)).length <= MOST_ODD
-  );
+    ? undefined
+    : "odd_words";
 };

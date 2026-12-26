@@ -4,7 +4,8 @@ import { Option, Predicate, Schema } from "effect";
 
 import type { HeldCall } from "./gate.ts";
 import { oddLettersMarked } from "./odd-letters.ts";
-import { isOfPlainWords, isReference, nextLine } from "./secrets-in-text.ts";
+import { doubtIn, isReference, nextLine } from "./secrets-in-text.ts";
+import type { Doubt } from "./secrets-in-text.ts";
 
 /** What approval-gate puts in place of a value under a credential's name. */
 const REDACTED = "<redacted>";
@@ -104,41 +105,61 @@ const EDGES = /^ +|(?<![ \n])[ \n]+$|(?<! ) +(?=\n)/gu;
 const isList = Schema.is(Schema.Array(Schema.Json));
 const isRecord = Schema.is(Schema.JsonObject);
 
-const holdsKnownKey = (text: string) =>
-  text === REDACTED || KNOWN_KEYS.some((pattern) => pattern.test(text));
+/** What hides a text that is decided on, and where in it that starts. */
+export interface Secret {
+  readonly at: number;
+  /** "known": it looks like one. "value": it is given to a credential's name. Else why that may be one. */
+  readonly why: Doubt | "known" | "value";
+}
+
+const knownKeyIn = (text: string): Secret | undefined => {
+  if (text === REDACTED) {
+    return { at: 0, why: "known" };
+  }
+  const found = KNOWN_KEYS.find((pattern) => pattern.test(text));
+  return found === undefined
+    ? undefined
+    : { at: text.search(found), why: "known" };
+};
 
 /** Also a line that only says where a credential comes from: for a list, where nothing is decided. */
 export const isCredential = (text: string) =>
-  holdsKnownKey(text) || GIVEN.some((pattern) => text.search(pattern) !== -1);
+  knownKeyIn(text) !== undefined ||
+  GIVEN.some((pattern) => text.search(pattern) !== -1);
 
-/** Whether one stands in a text that is decided on, and not only the way to one. */
-const holdsCredential = (text: string) => {
-  if (holdsKnownKey(text)) {
-    return true;
+/** One that stands in a text that is decided on, and is not only the way to one. */
+export const secretIn = (text: string): Secret | undefined => {
+  const known = knownKeyIn(text);
+  if (known !== undefined) {
+    return known;
   }
   // An agent can give a thousand values on one line: each line's words are read once.
-  const plain = new Map<number, boolean>();
+  const doubts = new Map<number, Doubt | undefined>();
   for (const pattern of GIVEN) {
     for (const { 0: name, groups, index } of text.matchAll(pattern)) {
       const from = index + name.length;
       const start = text.lastIndexOf("\n", from - 1) + 1;
       const end = text.indexOf("\n", from);
       const line = text.slice(start, end === -1 ? undefined : end);
-      const isPlain = plain.get(start) ?? isOfPlainWords(line);
-      plain.set(start, isPlain);
+      if (!doubts.has(start)) {
+        doubts.set(start, doubtIn(line));
+      }
+      const doubt = doubts.get(start);
+      if (doubt !== undefined) {
+        return { at: index, why: doubt };
+      }
       if (
-        !isPlain ||
         !isReference({
           after: line.slice(from - start),
           isKeyQuoted: (groups?.quote ?? "") !== "",
           next: end === -1 ? "" : nextLine(text, end + 1),
         })
       ) {
-        return true;
+        return { at: index, why: "value" };
       }
     }
   }
-  return false;
+  return undefined;
 };
 
 /** What keeps a call from being shown whole, and how much text may still be shown of it. */
@@ -153,7 +174,7 @@ const readableText = (text: string, reading: Reading) => {
     blocked.add("cut");
     return CUT;
   }
-  if (holdsCredential(text.slice(0, left + PAST_CUT))) {
+  if (secretIn(text.slice(0, left + PAST_CUT)) !== undefined) {
     blocked.add("credential");
     return HIDDEN;
   }
