@@ -31,9 +31,17 @@ const IN_A_SCHEME = /[\w+.-]/u;
 const SCHEME_END = "://";
 /** A link up to its path: the start of its host can read as another one. */
 const TO_THE_PATH = /^[^/]*:\/\/[^\s/?#]*[/?#]/u;
-/** The dots that part a host, and the last part of one: `example`, not the 5 of `3.5`. */
-const LIKE_A_HOST =
-  /[^.\u3002\uFF0E\uFF61][.\u3002\uFF0E\uFF61][\p{L}\p{N}-]*\p{L}[\p{L}\p{N}-]*$/u;
+/**
+ * What a host is written with, half of a rare character among it, so a port, a quote or Markdown's
+ * signs end one.
+ */
+const IN_A_HOST =
+  /[\p{L}\p{M}\p{N}\p{Cs}\p{Default_Ignorable_Code_Point}\-_.\uFF0E]/u;
+/** The full stop of a Chinese sentence, which parts a host too where Latin letters stand beside it. */
+const FULL_STOP = /[\u3002\uFF61]/u;
+const LATIN = /[a-z\d]/iu;
+const DOTS = /[.\u3002\uFF0E\uFF61]/u;
+const FOUR_NUMBERS = /^\d+(?:\.\d+){3}$/u;
 /** How far behind a cut a word is read: a host is no longer. */
 const READ_ON = 300;
 
@@ -47,20 +55,49 @@ const linkIn = (word: string) => {
   return end === -1 || from === end ? undefined : from;
 };
 
-/** The word of `words` around `at`, between two of `ends`, and where it starts. */
-const wordAround = (words: string, at: number, ends: RegExp) => {
+/** What stands in `words` around `at` as long as `isPart` says so, and where it starts. */
+const around = (
+  words: string,
+  at: number,
+  isPart: (index: number) => boolean
+) => {
   let from = at;
-  while (from > 0 && !ends.test(words[from - 1] ?? "")) {
+  while (from > 0 && isPart(from - 1)) {
     from -= 1;
   }
+  const end = Math.min(words.length, at + READ_ON);
   let to = at;
-  while (
-    to < Math.min(words.length, at + READ_ON) &&
-    !ends.test(words[to] ?? "")
-  ) {
+  while (to < end && isPart(to)) {
     to += 1;
   }
   return { from, word: words.slice(from, to) };
+};
+
+/** The word of `words` around `at`, between two of `ends`, and where it starts. */
+const wordAround = (words: string, at: number, ends: RegExp) =>
+  around(words, at, (index) => !ends.test(words[index] ?? ""));
+
+/** What may be a host around `at`: `example.com` of `**example.com:8443**`. */
+const hostAround = (words: string, at: number) =>
+  around(words, at, (index) => {
+    const sign = words[index] ?? "";
+    return (
+      IN_A_HOST.test(sign) ||
+      (FULL_STOP.test(sign) &&
+        (LATIN.test(words[index - 1] ?? "") ||
+          LATIN.test(words[index + 1] ?? "")))
+    );
+  });
+
+/** Whether a word reads as a host: `example.com` and `192.0.2.10` do, `3.5` and `roof.` do not. */
+const isLikeAHost = (word: string) => {
+  const host = word.replace(/[-_.\u3002\uFF0E\uFF61]+$/u, "");
+  const parts = host.split(DOTS);
+  return (
+    FOUR_NUMBERS.test(host) ||
+    (/\p{L}/u.test(parts.at(-1) ?? "") &&
+      parts.slice(0, -1).some((part) => part !== ""))
+  );
 };
 
 /**
@@ -81,17 +118,12 @@ const beforeAnAddress = (words: string, at: number, isName: boolean) => {
       : start;
   }
   const plain = wordAround(words, at, AFTER_A_WORD);
-  const [upToPath = ""] = /^[^/?#]*/u.exec(plain.word) ?? [];
-  const isInside = plain.from < at;
-  if (isInside && plain.word.includes("@")) {
+  if (plain.from < at && plain.word.includes("@")) {
     return plain.from;
   }
-  return isInside &&
-    !(isName && plain.from === 0) &&
-    at - plain.from <= upToPath.length &&
-    LIKE_A_HOST.test(upToPath.replace(/[.:!?]+$/u, ""))
-    ? plain.from
-    : at;
+  const host = hostAround(words, at);
+  const isKept = isName && host.from === 0;
+  return host.from < at && !isKept && isLikeAHost(host.word) ? host.from : at;
 };
 
 /**
@@ -111,10 +143,13 @@ const startOf = (words: string, most: number, isName: boolean) => {
     start += segment;
   }
   const at = beforeAnAddress(words, start.length, isName);
-  // What leads up to the address, such as a bracket, says nothing without it.
+  // What leads up to an address, such as a bracket, says nothing without it.
   return at === start.length
-    ? start
-    : words.slice(0, at).replace(/[\s([{|]+$/u, "");
+    ? start.replace(/\s*[([{|<]+$/u, "")
+    : words
+        .slice(0, at)
+        .replace(/(?:\/\/|\\\\)$/u, "")
+        .replace(/[\s([{|<*_~`\u2018\u201C\u201E\u00AB]+$/u, "");
 };
 
 /** The start of a name in quotes, at most `most` characters as shown, never cut inside an address. */
@@ -123,10 +158,18 @@ export const quoted = (words: string, most: number) => {
   return whole(start === undefined ? words : `${start}…`);
 };
 
+/**
+ * The words of a link that has some, `[words](` and `[words|`: they are no link of their own. Only
+ * where a link does follow, so none is left out of the count.
+ */
+const WORDS_OF_A_LINK =
+  /\[[^[\]]*\]\((?=[\w+.-]+:\/\/)|\[[^[\]|]*\|(?=[\w+.-]+:\/\/)/gu;
+
 /** How many links stand in a part of a text nobody is shown. */
 const linksIn = (rest: string) => {
   const links = rest
-    .split(/[\s"<>]+/u)
+    .replaceAll(WORDS_OF_A_LINK, " ")
+    .split(/[\s"<>()[\]|]+/u)
     .filter((word) => linkIn(word) !== undefined).length;
   if (links === 0) {
     return "";

@@ -19,7 +19,8 @@ test("a text is cut where it can be seen, and a short one stands whole", () => {
 });
 
 /** What makes another host of `example.com`: all of it has to be seen. */
-const ON = ".other.example.org";
+const OTHER = "other.example.org";
+const ON = `.${OTHER}`;
 const HOST = `https://login.example.com${ON}/x`;
 test("a text is never cut inside a link: it ends before one, and says that a link follows", () => {
   assert.equal(
@@ -47,6 +48,23 @@ test("whatever the length, no start of a host stands in a line that could be ano
     `Open login.example.com${ON} today`,
     "Open login\uFF0Eexample\u3002com.other.example.org today",
     `x${HOST}`,
+    // A port, with and without a path.
+    `Open login.example.com${ON}:8443 today`,
+    `Open login.example.com${ON}:8443/x today`,
+    // Signs around a host: Markdown's, quotes, Chinese ones.
+    `Open **login.example.com${ON}** today`,
+    `Open _login.example.com${ON}_ today`,
+    `Open \`login.example.com${ON}\` today`,
+    `Open login.example.com${ON}_ today`,
+    `Open \u201Clogin.example.com${ON}\u201D today`,
+    `Open \u8BF7\u770Blogin.example.com${ON}\uFF0C\u8C22\u8C22\u5927\u5BB6`,
+    // A link without a scheme, and one with a name before its host.
+    `See [our timesheets](//login.example.com${ON}/x) today`,
+    `See https://login.example.com@${OTHER}/x today`,
+    `See login.example.com:x@${OTHER}/x today`,
+    // Letters that a browser reads as plain ones, and one that nobody sees.
+    `Open login.example.\u{1D41C}\u{1D428}\u{1D426}${ON} today`,
+    `Open login.example.com\u200B${ON} today`,
   ];
   for (const text of texts) {
     for (const most of LENGTHS) {
@@ -55,13 +73,55 @@ test("whatever the length, no start of a host stands in a line that could be ano
       for (const shown of [line, cut(text, most)]) {
         assert.ok(
           !shown.includes("…") ||
-            /other\.example\.org[/ ]/u.test(shown) ||
+            /other\.example\.org[^a-z.]/u.test(shown) ||
             !/login|ada@/u.test(shown),
           `${most}: ${shown}`
         );
       }
     }
   }
+});
+
+test("an address of numbers is never cut inside, and any other number is", () => {
+  const text = "The printer is at 192.0.2.100 today";
+  for (const most of LENGTHS) {
+    const line = cut(text, most);
+    assert.ok(line.includes("192.0.2.100") || !line.includes("192"), line);
+  }
+  assert.equal(
+    cut("It grew by 1234.5678 today", 19),
+    '"It grew by 1234.…" (26 characters)'
+  );
+});
+
+test("no bracket stays open where the cut falls right before a link", () => {
+  for (const most of LENGTHS) {
+    assert.doesNotMatch(cut(`Our timesheets (${HOST})`, most), /\(…/u);
+  }
+});
+
+const follows = (text: string) => cut(`The roof leaks. ${text}`, 18);
+test("a link with words of its own is one link, and two without a space between them are two", () => {
+  assert.match(
+    follows(`[https://example.com](${HOST})`),
+    /, a link follows\)$/u
+  );
+  assert.match(
+    follows(`[https://example.com|${HOST}]`),
+    /, a link follows\)$/u
+  );
+  assert.match(follows(`[one](${HOST})[two](${HOST})`), /, 2 links follow\)$/u);
+  // Words in a bracket that no link follows are counted themselves.
+  assert.match(follows(`[${HOST} | the roof`), /, a link follows\)$/u);
+  assert.match(follows(`[${HOST}](the roof)`), /, a link follows\)$/u);
+  assert.match(follows(`${HOST} | ${HOST}`), /, 2 links follow\)$/u);
+});
+
+test("a Chinese text is cut as any other, its full stops part no host", () => {
+  const text = "\u4ECA\u5929\u4E0B\u96E8\u3002\u660E\u5929\u6674\u5929".repeat(
+    4
+  );
+  assert.equal(cut(text, 12), `"${text.slice(0, 9)}…" (36 characters)`);
 });
 
 test("a link that stands alone is cut behind its host, and never before the end of that", () => {
@@ -92,4 +152,7 @@ test("what only looks a little like an address is cut as any other text", () => 
 test("a text without an end to its words is read once, however long it is", () => {
   const long = "a".repeat(2_000_000);
   assert.equal(cut(long, 20), `"${"a".repeat(17)}…" (2000000 characters)`);
+  for (const open of ["[", "<", "(", "[a|", "[a]("]) {
+    assert.match(cut(open.repeat(400_000), 20), /…" \(\d+ characters\)$/u);
+  }
 });
