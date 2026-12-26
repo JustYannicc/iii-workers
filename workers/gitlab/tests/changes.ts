@@ -961,14 +961,15 @@ export const changes: readonly Change[] = [
     describe: contracts.describeEditProjectAny,
     expected: {
       bodies: [{ name: "Engine 2027", topics: ["go"] }],
-      line: 'Change GitLab team/engine ("engine"), name "Engine 2027", topics now "go". Makes the topic "go", whose name everybody on this GitLab can see, for good. Its address stays. As account "work"',
+      line: 'Change GitLab team/engine ("engine"), name "Engine 2027", topics now "go". Makes the topic "go", whose name anybody can read, signed in or not, for good. Its address stays. As account "work"',
       paths: [
         `GET ${P}`,
         "GET /api/v4/topics?per_page=100&search=go",
         `PUT ${P}`,
       ],
     },
-    has: there,
+    has: (sent) =>
+      sent.path === P ? ok({ ...project, topics: [] }) : there(sent),
     input: {
       ...at,
       name: "Engine 2027",

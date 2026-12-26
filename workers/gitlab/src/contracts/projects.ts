@@ -47,7 +47,7 @@ const made = {
 
 export const createProject = defineFunction({
   description:
-    "Makes a private, empty project in the person's own namespace. Runs without asking, since nobody else sees it. Where a project was moved away from that address, or one is there, it refuses with status 409: a new one would end for good that the old address leads on. For one in a group use gitlab::project::create-in-group.",
+    "Makes a private, empty project in the person's own namespace. Runs without asking, since nobody else sees it. Where a project was moved away from that address, or one is there, it refuses with status 409: a new one would end for good that the old address leads on. A project the account cannot see is not noticed. For one in a group use gitlab::project::create-in-group.",
   error: Failure,
   id: "gitlab::project::create",
   input: closed(Schema.Struct(made)),
@@ -65,7 +65,7 @@ const endsAddress = (project: string): Phrase => ({
 export const { contract: createInGroup, describe: describeCreateInGroup } =
   asking({
     description:
-      "Makes a private project in a group. Everybody in the group, in those above it and in groups invited to them can open it, each in their role there.",
+      "Makes a private project in a group. Everybody in the group, in those above it and in groups invited to them can open it, each in their role there. Where the account cannot see the project that is at the address or was moved from it, that is not noticed.",
     error: AskFailure,
     id: "gitlab::project::create-in-group",
     input: Schema.Struct({
@@ -173,13 +173,16 @@ const topicsSaid = (
     gone.length > 0 && `without ${gone.map(whole).join(", ")}`,
   ];
 };
-/** Topics GitLab makes: their names are everybody's to read, whoever sees the project. */
+/**
+ * Topics GitLab makes: anybody can read their names, whoever sees the project, and without an account too
+ * unless an administrator turned that off: https://docs.gitlab.com/api/topics/
+ */
 const makesTopics = (topics: readonly string[]): Phrase => {
   const names = topics.map(whole).join(", ");
   return {
-    brief: `MAKES TOPIC ${names} FOR ALL OF THIS GITLAB TO SEE, FOR GOOD`,
-    full: `Makes the topic ${names}, whose name everybody on this GitLab can see, for good`,
-    spare: `Makes topic ${names}, which all on this GitLab see, for good`,
+    brief: `MAKES TOPIC ${names} FOR ANYBODY TO READ, FOR GOOD`,
+    full: `Makes the topic ${names}, whose name anybody can read, signed in or not, for good`,
+    spare: `Makes topic ${names}, which anybody can read, signed in or not, for good`,
   };
 };
 /** What is wrong with the topics of a call. */
@@ -216,7 +219,7 @@ export const {
     name: optional(Schema.NonEmptyString, "What it is called from now on."),
     new_topics: optional(
       Topics,
-      "Those of topics that this GitLab does not have yet, or that cannot be told: gitlab::api::get of /api/v4/topics with search finds one. GitLab makes them for everybody, and only an administrator deletes one. The person reads them, and nothing changes when they are others."
+      "Those of topics that this GitLab does not have yet, or that cannot be told: gitlab::api::get of /api/v4/topics with search finds one. Anybody can read a new one's name, signed in or not, and only an administrator deletes it. The person reads them, and nothing changes when they are others."
     ),
     topics: optional(
       Topics,
@@ -260,7 +263,7 @@ export const {
       ),
     }).annotate({ description: "What it was called just before." }),
   }),
-  when: "it makes no topic this GitLab does not have yet: everybody there could read its name, and only an administrator deletes one",
+  when: "it makes no topic this GitLab does not have yet: anybody could read its name, signed in or not, and only an administrator deletes one",
   wrong: (input) =>
     wrongTopics(input) ??
     changesNothing(Object.keys(input), Object.keys(edited)),
