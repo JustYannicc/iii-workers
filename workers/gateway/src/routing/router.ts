@@ -791,7 +791,7 @@ export const routerWithStore = (
           return yield* refusal("conflict");
         }
         yield* finish(ticket, rejection, onFinish, request.principal);
-        // A refusal here leaves a committed throttle and no second hold.
+        // A refusal here leaves the first settlement committed and no second hold.
         yield* onSettled;
         return yield* admit(
           request,
