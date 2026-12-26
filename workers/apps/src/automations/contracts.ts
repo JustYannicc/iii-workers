@@ -180,6 +180,52 @@ export const tell = defineFunction({
   }),
 });
 
+/** `apps::start-chat` started nothing: no step of a run asked. */
+export class NoChat extends Schema.TaggedError<NoChat>()("NoChat", {
+  reason: Schema.String,
+}) {
+  override get message() {
+    return this.reason;
+  }
+}
+
+export const startChat = defineFunction({
+  callerBound: true,
+  description:
+    "Starts a chat with an agent that only reads, about one item of a running automation. A run calls it for its chat step; the task and the text are worked out from that step again, never taken from the caller, and nobody else gets a chat.",
+  error: Schema.Union([NoChat, CallFailed]),
+  id: "apps::start-chat",
+  input: Schema.Struct({
+    about: Schema.optionalKey(Schema.Json),
+  }).annotate({
+    description:
+      "What the run's chat shows of it. It decides nothing: the step does.",
+  }),
+  onBehalf: "nobody_else",
+  output: Schema.Struct({
+    chat: Schema.optionalKey(Schema.String),
+    note: Schema.optionalKey(
+      Schema.String.annotate({ description: "Why there is no chat." })
+    ),
+    started: Schema.Boolean,
+  }),
+});
+
+/** Where the engine says that somebody gave a chat full access. */
+export const onAccess = defineFunction({
+  callerBound: {
+    no: "It writes one fixed sentence into a chat this worker started, once, whoever calls; nothing is kept of the caller.",
+  },
+  description:
+    "Writes once into a chat an automation started, when it gets full access, that somebody else's text is in it.",
+  error: CallFailed,
+  id: "apps::on-access",
+  input: Schema.Struct({ input: Schema.optionalKey(Schema.Json) }),
+  internal: true,
+  onBehalf: "nobody_else",
+  output: Schema.Struct({ noted: Schema.Boolean }),
+});
+
 /** Where the engine delivers what automations watch. */
 export const onTrigger = defineFunction({
   callerBound: true,

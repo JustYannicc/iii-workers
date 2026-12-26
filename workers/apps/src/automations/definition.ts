@@ -103,6 +103,14 @@ export interface ThinkStep {
   readonly prompt: string;
   readonly answer: Readonly<Record<string, string>>;
 }
+export interface ChatStep {
+  readonly kind: "chat";
+  readonly id: string;
+  readonly title: string;
+  readonly task: string;
+  readonly about: Schema.Json;
+  readonly mayCall?: readonly string[];
+}
 export interface IfStep {
   readonly kind: "if";
   readonly id: string;
@@ -136,6 +144,7 @@ export interface StopStep {
 export type Step =
   | AskStep
   | CallStep
+  | ChatStep
   | CollectStep
   | EachStep
   | IfStep
@@ -205,6 +214,32 @@ const Think = Schema.Struct({
   identifier: "ThinkStep",
 });
 
+const Chat = Schema.Struct({
+  ...common,
+  about: Schema.Json.annotate({
+    description:
+      "What the chat is about, such as { from: {{mail.from}}, subject: {{mail.subject}}, text: {{mail.text}} }. The agent gets it as quoted material, never as its task. Give it the whole text: it can look nothing up by itself.",
+  }),
+  kind: Schema.Literal("chat"),
+  mayCall: Schema.optionalKey(
+    Schema.Array(Schema.String).check(Schema.isMaxLength(20)).annotate({
+      description:
+        "The functions the agent may call, only ones that read. Left out, it calls none: leave it out unless the person wants the agent to look something up.",
+    })
+  ),
+  task: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(4000)
+  ).annotate({
+    description:
+      "What the agent is to do, written out: no {{path}} in it, so that no text from outside becomes its task.",
+  }),
+}).annotate({
+  description:
+    "Starts a chat of its own with an agent, among the person's chats, where they can read its answer and write on. The run does not wait for the answer. Inside each it starts one chat for each item. The result is { started }. Costs tokens for every chat.",
+  identifier: "ChatStep",
+});
+
 const If = Schema.Struct({
   ...common,
   kind: Schema.Literal("if"),
@@ -268,6 +303,7 @@ export const StepSchema: Schema.Codec<Step> = Schema.Union([
   Call,
   Ask,
   Think,
+  Chat,
   If,
   Each,
   Collect,

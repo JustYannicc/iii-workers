@@ -4,6 +4,7 @@ import { Effect, Layer } from "effect";
 import { consolePage, layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { chatCountsLayer } from "./automations/chat-counts.ts";
 import { automationFunctions } from "./automations/functions.ts";
 import { providing } from "./automations/provider.ts";
 import { storeLayer } from "./automations/store.ts";
@@ -45,6 +46,7 @@ runMain(
   Layer.mergeAll(functions, page, automations).pipe(
     Layer.provide(triggersLayer),
     Layer.provide(storeLayer),
+    Layer.provide(chatCountsLayer),
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )

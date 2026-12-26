@@ -12,6 +12,7 @@ import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 
 import { settings } from "../settings.ts";
 import { change, existing, follow } from "./changing.ts";
+import { chatAgent } from "./chat-agent.ts";
 import {
   lengthProblems,
   mayBeOlder,
@@ -173,6 +174,16 @@ const inspect = (definition: Definition) =>
       problems.push(
         "It has a think step, and no model is set up on this engine: the person adds a model account first."
       );
+    }
+    const chats = everyStep(definition.steps).filter((s) => s.kind === "chat");
+    if (chats.length > 0) {
+      const named = new Set(chats.flatMap(({ mayCall = [] }) => mayCall));
+      problems.push(...(yield* chatAgent([...named])).problems);
+      if (!thinks && (yield* thinkingModel) === undefined) {
+        problems.push(
+          "It has a chat step, and no model is set up on this engine: the person adds a model account first."
+        );
+      }
     }
     return { asks: gate.asks, older: mayBeOlder(definition, facts), problems };
   });

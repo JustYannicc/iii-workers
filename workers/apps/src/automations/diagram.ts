@@ -58,6 +58,7 @@ const nodeOf = (step: Step): DiagramNode => {
   }
   const details = {
     ask: "Asks you and waits",
+    chat: "Starts a chat with an agent",
     collect: "Writes a list as one text",
     each: "Once for each item",
     stop: "Ends here",

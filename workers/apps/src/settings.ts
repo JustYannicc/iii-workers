@@ -6,6 +6,21 @@ export const settings = defineSettings({
   chatModels: { model: "Automatic" },
   description: "Choose how automations run.",
   schema: Schema.Struct({
+    chatAgent: Schema.String.annotate({
+      description:
+        "The agent profile that chats started by automations run as, which has to list by name the functions it may call, all of them only reading.",
+      title: "Agent for chats of automations",
+    }).pipe(Schema.withDecodingDefaultKey(Effect.succeed("automation-reader"))),
+    chatTokens: Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1000),
+      Schema.isLessThanOrEqualTo(10_000_000)
+    )
+      .annotate({
+        description:
+          "A chat an automation started stops answering once it used this many tokens.",
+        title: "Most tokens of one chat of an automation",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(200_000))),
     keepDays: Schema.Int.check(
       Schema.isGreaterThanOrEqualTo(1),
       Schema.isLessThanOrEqualTo(365)
@@ -26,6 +41,26 @@ export const settings = defineSettings({
         "The model for the steps of an automation that need a judgment or a text, or empty for the default model of the first account that is set up.",
       title: "Model for thinking steps",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    mostChatsPerDay: Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(1000)
+    )
+      .annotate({
+        description:
+          "One automation starts at most this many chats within a day, and you are told how many items it left out.",
+        title: "Most chats of one automation per day",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(20))),
+    mostChatsPerRun: Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(100)
+    )
+      .annotate({
+        description:
+          "One run of an automation starts at most this many chats, and you are told how many items it left out.",
+        title: "Most chats of one run",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(5))),
     mostRunsPerHour: Schema.Int.check(
       Schema.isGreaterThanOrEqualTo(1),
       Schema.isLessThanOrEqualTo(10_000)

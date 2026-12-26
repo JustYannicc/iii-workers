@@ -41,6 +41,9 @@ A person changes these in iii, entry `apps`.
 | `mostRunsPerHour` | 20 | An automation that starts more often than this within an hour is paused and the person told, through `notify`; one saved with a `mostRunsPerHour` of its own goes by that |
 | `onlyReads` | `true` | An automation may only read, and tell the person: every step calls a function that is marked `readOnly` or `sends_to_person`, and none opens an address it is given. Checked when it is saved, switched on and started, and before each call of a run, with what it really sends and by what the function says of itself then. A link a model writes in a `think` step is taken out, and where values meet in what the person is told, anything that may be a link is kept apart by spaces, unless it goes on after a link such as `https://example.com/` that is written in the automation. The lines a `collect` step makes are kept apart in the same way, wherever they go. On a device, addresses in a message stand as "(address in iii)" and its link is left out: both are whole in iii. A link that one value holds whole is told as it is, also when it is what a function hands back of its own input. Off, it may do whatever the engine's rules let agents do: turn it off once those rules ask about each address an automation opens |
 | `model` | empty | The model for `think` steps; empty takes the default model of the first provider that is set up, as iii's own workers do |
+| `chatAgent` | `automation-reader` | The agent profile the chats of `chat` steps run as. It has to list every function it may call by its whole id in `functions_policy.allow`, each marked `readOnly` and taking no address; with none there, or one that allows more, no chat is started |
+| `chatTokens` | 200000 | The most tokens of one such chat |
+| `mostChatsPerRun`, `mostChatsPerDay` | 5, 20 | The most chats of one run, and of one automation within 24 hours. The person is told how many items got none, once an hour at most |
 | `keepDays` | 30 | How long finished runs stay listed |
 
 ## Automations
@@ -58,6 +61,7 @@ An automation is data: a trigger and up to 200 steps (`src/automations/definitio
 | `call` | Calls one function of the engine |
 | `ask` | Asks the person to pick an answer, and waits |
 | `think` | Asks a model for named texts |
+| `chat` | Starts a chat of its own with an agent about one item; the run does not wait for it |
 | `if` | Goes one way or the other |
 | `each` | Takes steps once per item of a list, at most 100, one after the other |
 | `collect` | Writes a list as one text, a line per item |
@@ -69,7 +73,7 @@ An automation is data: a trigger and up to 200 steps (`src/automations/definitio
 
 ### How a run works
 
-A run is a conversation of iii's own agent harness (`kind: "automation"`), and this worker is its model: `llm-router` asks `provider::apps::stream` for the next message, which is worked out from the definition and the answers so far. No model is asked and no tokens are spent, `think` steps aside. So:
+A run is a conversation of iii's own agent harness (`kind: "automation"`), and this worker is its model: `llm-router` asks `provider::apps::stream` for the next message, which is worked out from the definition and the answers so far. No model is asked and no tokens are spent, `think` and `chat` steps aside. So:
 
 - **It asks where an agent would.** With `onlyReads` on, as it is at first, nothing in one needs asking, since it only reads and tells the person. Beyond that, every call passes the harness's pre-call hooks (`agent-guard`, `approval-gate`) and leaves the receipt a spend or a send needs. A held call waits, for days if it must, wherever the person answers an agent's calls. An automation may do what any agent on the engine may, and only call the functions its steps name.
 - **It goes on after a restart.** The harness keeps the conversation; the next step is worked out again from it, so a step that answered is never made twice. A call whose answer was lost fails the run, saying that it may have happened; it is not made again. Once a minute the worker looks after the runs under way: one the harness gave up on while the router or this worker was away goes on, and one whose conversation is gone is over.
@@ -84,6 +88,10 @@ A run is a conversation of iii's own agent harness (`kind: "automation"`), and t
 - **Too many starts pause it.** The person gets one message, tried for ten minutes or until a restart while `notify` or `messages` is away, and the page shows why.
 
 **What a stranger's text can and cannot do.** The steps, the functions and the arguments' names are fixed when it is saved; text from a mail or a page only ever fills a value, and is never read as a `{{…}}`. A model's answer cannot say where something goes: save refuses a call whose recipient or address comes from a `think` step, one that takes such an answer whole, and one that starts another automation with it. A function that only changes the person's own things may keep a mail address or a phone number a model read, such as a new contact's, but never a link or a host. A function that answers what it was given is not seen through. What such a text can still do is steer what a `think` step writes, or which way an `if` goes that asks about it; so what is sent is shown to the person whole, with its real recipient, on every run. A yes counts for that one call, never for the next run. Should iii's harness stop just while such a call is being made, the call is not made again, though it may still be shown to answer: once it is answered or gone, the run ends after half an hour and says to look whether it happened. A question is answered by the next message in the run's chat: a worker that may call `harness::send` could write one, which iii's rules refuse to agents.
+
+**A chat about a stranger's text.** A `chat` step starts a conversation of its own among the person's chats, for one mail or whatever else it is about. The task is written in the automation, and save refuses a `{{…}}` in it. The text goes in between two marks nobody can guess, as material and not as a task, with iii's own signs for files, skills and items broken up. What the agent may call is held by an agent profile, since that lasts for as long as the chat does: what one message allows lasts for one turn, and iii's console allows everything with each. The chat's first turn may call only what the step names in `mayCall`, none if it names none; once the person writes in it, whatever the profile lists. Give the profile few functions or none: a link in an answer is opened only by a click, and it can carry what the chat knows. When somebody chooses full access for such a chat, it says once that somebody else's text is in it; its functions stay the profile's. A message that brings a system prompt of its own ends the profile's hold: iii's console sends none in a chat with a profile, and another client could. The text and the task go to the model through `llm-router`, and stay in the chat until the person deletes it.
+
+An item that got no chat is not lost without a word: its step says why in the run's own chat, the run goes on, and the person gets one message with how many there were and that they are in Apps. The day's limit counts the last 24 hours.
 
 What it does not do: catch up on a schedule missed while the engine was off, or on an event raised while this worker was away (events built on `changes()` wait while nobody observes them); run steps side by side; pass on an answer over the harness's limit (256 KB), which fails the step.
 
@@ -102,6 +110,7 @@ What it does not do: catch up on a schedule missed while the engine was off, or 
 | `apps::automations::switch` | On, off, or out of the list; nothing is deleted for good | `NoSuchAutomation`, `ChangedMeanwhile`, `NotAllowedHere`, `CallFailed` |
 | `apps::automations::run` | Starts one now | `NoSuchAutomation`, `NotAllowedHere`, `NotStarted`, `CallFailed` |
 | `apps::think` | A running automation's question to a model; refuses every other caller | `NoAnswer` |
+| `apps::start-chat` | A running automation's chat with an agent; refuses every other caller | `NoChat`, `CallFailed` |
 | `apps::tell` | A running automation's message to the person; refuses every other caller | `NotTold`, `CallFailed` |
 
 `apps::list` and `apps::get` read the engine's lists of workers, functions and observers, one call each whatever the number of apps. `CallFailed` means one of those lists could not be read. When the automations saved here cannot be read, `apps::list` answers the other apps with `automations_unread: true`, and `apps::get` of an app the engine does not know fails with `CallFailed`, since it may be one of them.

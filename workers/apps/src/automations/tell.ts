@@ -17,10 +17,10 @@ import { readable, seen } from "./names.ts";
 import { NOTIFY } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { wasStopped } from "./runs.ts";
+import { isToSayAgain } from "./say-again.ts";
 import { MOST_TOLD, Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { triedAgain } from "./tried.ts";
-import { isToSayAgain } from "./triggers.ts";
 import { stepUnderWay } from "./under-way.ts";
 import type { UnderWay } from "./under-way.ts";
 

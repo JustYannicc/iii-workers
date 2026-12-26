@@ -7,6 +7,7 @@ import { everyStep } from "./definition.ts";
 import type {
   AskStep,
   CallStep,
+  ChatStep,
   CollectStep,
   EachStep,
   IfStep,
@@ -50,6 +51,8 @@ export type Next =
 
 /** The function a `think` step calls: this worker's own. */
 export const THINK = "apps::think";
+/** The function a `chat` step calls: this worker's own. */
+export const START_CHAT = "apps::start-chat";
 /** The function an `ask` step calls: the harness's own question card. */
 export const ASK = "harness::ask";
 
@@ -86,23 +89,27 @@ const withKnown = (known: Known, name: string, value: Schema.Json): Known =>
   new Map(known).set(name, value);
 
 /** The steps that make a call. */
-export type CallingStep = AskStep | CallStep | ThinkStep;
+export type CallingStep = AskStep | CallStep | ChatStep | ThinkStep;
+
+const makesCall = (step: Step): step is CallingStep =>
+  step.kind === "ask" ||
+  step.kind === "call" ||
+  step.kind === "chat" ||
+  step.kind === "think";
 
 /** The function a step calls. */
 export const functionOf = (step: CallingStep): string => {
   if (step.kind === "call") {
     return step.function;
   }
-  return step.kind === "think" ? THINK : ASK;
+  return { ask: ASK, chat: START_CHAT, think: THINK }[step.kind];
 };
 
 /** Every function the steps call, each once. */
 export const calledBy = (steps: readonly Step[]): readonly string[] => [
   ...new Set(
     everyStep(steps).flatMap((step) =>
-      step.kind === "ask" || step.kind === "call" || step.kind === "think"
-        ? [functionOf(step)]
-        : []
+      makesCall(step) ? [functionOf(step)] : []
     )
   ),
 ];
@@ -115,7 +122,10 @@ const argumentsOf = (step: CallingStep): Schema.Json => {
   if (step.kind === "think") {
     return { answer: step.answer, prompt: step.prompt };
   }
-  return { options: step.options, question: step.question };
+  // Its task and what it may call are the step's own, and stand beside this one, not in it.
+  return step.kind === "chat"
+    ? { about: step.about }
+    : { options: step.options, question: step.question };
 };
 
 /** What a call is sent. The title of a question is no text a run fills. */

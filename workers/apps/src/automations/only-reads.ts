@@ -126,9 +126,11 @@ export const judgeCall = (steps: readonly Step[], next: NextCall) =>
   Effect.gen(function* judgeNext() {
     const fine: Verdict = { kind: "fine", payload: next.payload };
     const step = everyStep(steps).find(({ id }) => id === next.step);
-    // Its own questions to the person and to a model are no calls of anybody's function.
+    // Its own questions to the person and to a model are no calls of anybody's function, nor is a
+    // chat it starts, which looks itself at what the agent in it may call.
     if (
       step?.kind === "ask" ||
+      step?.kind === "chat" ||
       step?.kind === "think" ||
       !(yield* settings.get).onlyReads
     ) {

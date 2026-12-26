@@ -9,7 +9,7 @@ import { follow, itemOf, placeOf } from "./fields.ts";
 import type { Place } from "./fields.ts";
 import { hasHalfLink } from "./links.ts";
 import { isNamed } from "./names.ts";
-import { NOTIFY, TELL, THINK } from "./next.ts";
+import { NOTIFY, START_CHAT, TELL, THINK } from "./next.ts";
 import { isList, isObject, isOnePath, pathsIn, unreadIn } from "./values.ts";
 import type { Named } from "./values.ts";
 import { saysPlace, saysWhere } from "./where.ts";
@@ -38,6 +38,8 @@ export interface FunctionFacts {
   readonly tellsPerson?: boolean;
   /** It says itself that it changes only the person's own things and reaches nobody. */
   readonly staysWithPerson?: boolean;
+  /** Whether it takes an address that it may open, or does not say what it takes. */
+  readonly opens?: boolean;
   /** What it must be told to be watched at all, such as which table. */
   readonly watchedWith?: readonly string[];
   /** What it answers; for an event, what it carries. */
@@ -65,6 +67,9 @@ const textsOf = (step: Step): readonly Schema.Json[] => {
     }
     case "think": {
       return [step.prompt, step.answer];
+    }
+    case "chat": {
+      return [step.about];
     }
     case "if": {
       return conditionTexts(step.when);
@@ -126,6 +131,9 @@ const resultPlace = (step: Step, facts: Facts): Place | undefined => {
     }
     case "think": {
       return nameSchema(Object.keys(step.answer));
+    }
+    case "chat": {
+      return nameSchema(["started"]);
     }
     case "collect": {
       return nameSchema(["count", "text"]);
@@ -266,6 +274,9 @@ const callProblems = (
 ): readonly string[] => {
   if (step.function === THINK) {
     return [`Step ${step.id} calls ${THINK}: write it as a think step.`];
+  }
+  if (step.function === START_CHAT) {
+    return [`Step ${step.id} calls ${START_CHAT}: write it as a chat step.`];
   }
   if (step.function === TELL) {
     return [
@@ -531,9 +542,19 @@ const unreadProblems = (step: Step): readonly string[] =>
     );
 
 const linkProblems = (step: Step): readonly string[] =>
-  step.kind !== "think" && filledIn(step).some((text) => hasHalfLink(text))
+  step.kind !== "think" &&
+  step.kind !== "chat" &&
+  filledIn(step).some((text) => hasHalfLink(text))
     ? [
         `Step ${step.id} has a link whose host a run could change unseen: write the host in, and put a {{path}} only after it, or let the whole link be one {{path}}.`,
+      ]
+    : [];
+
+/** Its task is the automation's own words: a text from outside would be one the agent follows. */
+const taskProblems = (step: Step): readonly string[] =>
+  step.kind === "chat" && (step.task.includes("{{") || step.task.trim() === "")
+    ? [
+        `Step ${step.id}: its task is written out, with no {{…}} in it. What the chat is about goes into about.`,
       ]
     : [];
 
@@ -670,6 +691,7 @@ export const problemsOf = (
     ...listProblems(step),
     ...unreadProblems(step),
     ...linkProblems(step),
+    ...taskProblems(step),
     ...conditionsOf(step).flatMap((each) => conditionProblems(step, each)),
     ...(step.kind === "call" ? callProblems(step, facts) : []),
     ...(step.kind === "call" && step.function === NOTIFY
