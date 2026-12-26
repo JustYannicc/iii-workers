@@ -5,7 +5,7 @@ import { connect } from 'node:net'
 import { createRequire } from 'node:module'
 import { cpus, totalmem } from 'node:os'
 const repo = process.env.TRY_REPO
-const { registerWorker } = await import(createRequire(`${repo}/wrapped/package.json`).resolve('iii-sdk'))
+const { registerWorker } = createRequire(`${repo}/wrapped/package.json`)('iii-sdk')
 const home = `${process.env.RUNNER_TEMP}/load`
 mkdirSync(home, { recursive: true })
 const port = 49734, url = `ws://127.0.0.1:${port}`
