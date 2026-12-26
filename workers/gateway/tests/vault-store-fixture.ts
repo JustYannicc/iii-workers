@@ -12,6 +12,7 @@ import { Clock, Effect, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { CallFailed, testLayer } from "iii-effect";
 
+import { RenewalRow } from "../src/proxy/account-audit.ts";
 import type { AccountAudit } from "../src/proxy/account-audit.ts";
 import { AccountBlocked } from "../src/proxy/account-blocked.ts";
 import { AccountBusy } from "../src/proxy/account-busy.ts";
@@ -510,6 +511,7 @@ export const openWriter = (
     const key = randomBytes(32).toString("hex");
     const outcomes: string[] = [];
     const forsaken: string[] = [];
+    const undecided = new Set<string>();
     let stopped = false;
     const blocked = new Set<string>();
     const signedOut = new Set<string>();
@@ -530,19 +532,31 @@ export const openWriter = (
       },
       isAvailable: (account) =>
         Effect.succeed(!(blocked.has(account) || busy.has(account))),
-      forsake: (account) =>
+      forsake: (row) =>
         Effect.sync(() => {
-          forsaken.push(account);
+          // As the journal does, only a row still without an outcome.
+          if (undecided.has(row)) {
+            forsaken.push(row);
+          }
         }),
-      perform: (account, operation, swap) =>
+      perform: (account, operation, swap, refresh) =>
         Effect.gen(function* journal() {
           if (streaming.has(account)) {
             return yield* new DrainTimeout();
+          }
+          const renewal = yield* RenewalRow;
+          if (renewal) {
+            // One open row for each account, as in the journal.
+            renewal.id = account;
+            undecided.add(account);
           }
           const outcome = yield* swap.pipe(
             Effect.catchCause(() => Effect.succeed("uncertain" as const))
           );
           outcomes.push(`${operation}:${outcome}`);
+          if (refresh?.step !== "claim" || outcome !== "applied") {
+            undecided.delete(account);
+          }
           if (outcome === "uncertain") {
             blocked.add(account);
           }

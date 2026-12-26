@@ -810,3 +810,33 @@ func TestTheInventoryNamesWhatCannotRenew(t *testing.T) {
 	header()
 	is("")
 }
+
+// The old sign-in goes back and the store's answer is no yes. The writer may
+// still be at it, so this is not called lost, and a readable sign-in ends it.
+func TestAWriteBackInDoubtIsNotCalledLost(t *testing.T) {
+	f := setup(t)
+	a := dueSlot(t, f, "one")
+	b := breakRoute(t, f)
+	b.answer.Store(whole(503, "", ""))
+	f.store.mu.Lock()
+	f.store.drain, f.store.drainStep = "gone", "commit"
+	f.store.mu.Unlock()
+	if a.probe(t.Context()).Connected {
+		t.Fatal("it serves without a sign-in")
+	}
+	if got := f.troubles(); !strings.HasPrefix(got, "v1;one=unconfirmed,") {
+		t.Fatal("got", got)
+	}
+	// The writer got it through after all.
+	f.store.mu.Lock()
+	claim := f.store.data["one"]
+	f.store.drain, f.store.drainStep = "", ""
+	f.store.mu.Unlock()
+	late := credential{Access: "old", Refresh: "old", Subject: "fake", Expires: time.Now().Add(time.Hour)}
+	if _, err := a.swap(t.Context(), claim, late, refreshCommit); err != nil {
+		t.Fatal(err)
+	}
+	if !a.probe(t.Context()).usable() || f.troubles() != "v1" {
+		t.Fatal("got", f.troubles())
+	}
+}

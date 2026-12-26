@@ -489,7 +489,7 @@ class OutsideReader(unittest.TestCase):
             report["renewals"] = [row]
             self.pass_time(300)
             self.expect("renewal")
-            for renewals in (None, [{**row, "reason": "lost"}], [row]):
+            for renewals in (None, [{**row, "reason": "lost"}], [{**row, "reason": "unconfirmed"}], [row]):
                 report["renewals"] = renewals
                 self.pass_time(300)
                 self.expect()

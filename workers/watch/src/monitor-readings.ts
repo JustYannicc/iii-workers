@@ -2,6 +2,7 @@ import type { RecordedMinute } from "./contracts.ts";
 import { forecastWindows } from "./forecast-size.ts";
 import { coversMetered } from "./metered-coverage.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
+import type { RouteReading } from "./readings.ts";
 import type { Status } from "./report.ts";
 import { forecast } from "./runway.ts";
 import { inventoryAt } from "./scheduled-inventory.ts";
@@ -118,20 +119,31 @@ export const monitorReadings = (
   // Missing evidence confirms neither a disconnect nor a recovery.
   const routes =
     latest?.routes.filter((route) => route.unavailable !== true) ?? [];
-  // A missing writer answer withholds the last balance. It cannot itself
-  // prove a provider outage. Still alarm if this capture stops arriving.
-  const unconfirmed = new Set(
-    latest?.routes
-      .filter(
-        (r) =>
-          r.unavailableReason === "writer_unconfirmed" &&
-          observedInTime(r, latest.at, now, DEFAULT_MAX_SAMPLE_GAP_MS)
-      )
-      .map((r) => r.provider)
+  // A missing writer answer, or a renewal under way, withholds the last
+  // balance. It cannot itself prove a provider outage. Still alarm if this
+  // capture stops arriving, or if another account has no such excuse.
+  const excused = (route: RouteReading) =>
+    route.unavailableReason === "writer_unconfirmed" &&
+    latest !== undefined &&
+    observedInTime(route, latest.at, now, DEFAULT_MAX_SAMPLE_GAP_MS);
+  const all = latest?.routes ?? [];
+  const unexcused = new Set(
+    all
+      .filter((route) => route.unavailable === true && !excused(route))
+      .map((route) => route.provider)
   );
+  const unconfirmed = new Set(
+    all
+      .filter((route) => excused(route) && !unexcused.has(route.provider))
+      .map((route) => route.provider)
+  );
+  // One renewal leaves the other accounts readable. A silent writer does not.
+  const subscriptions = all.filter((route) => route.billing === "quota");
+  const writerSilent = subscriptions.length > 0 && subscriptions.every(excused);
   const warning = planningWarning(latest);
   return {
     unconfirmed,
+    writerSilent,
     planningWarning: warning,
     planningInventory: {
       capture: latest?.at ?? null,

@@ -282,7 +282,7 @@ func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exc
 	defer cancel()
 	version, err := a.swap(back, claim, c, refreshCommit)
 	if err != nil {
-		a.trouble.Store(nil)
+		a.trouble.Store(&trouble{unconfirmedSignIn, time.Now()})
 		return "", credential{}, unavailable
 	}
 	a.refused, a.failed = version, ""

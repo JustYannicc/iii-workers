@@ -2,11 +2,14 @@
 // the sampler gets a hold it can raise the alarm for, and the administrator's
 // status tells it from one whose sign-in still waits for the secret store.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { test } from "vitest";
 
+import { RenewalRow } from "../src/proxy/account-audit.ts";
+import type { RenewalRowId } from "../src/proxy/account-audit.ts";
 import { journalState } from "../src/team/managed-sign-in-status.ts";
 import { readRenewalHolds } from "../src/team/renewal-holds.ts";
 import { account, arrange, run } from "./proxy-drain-fixture.ts";
@@ -14,8 +17,15 @@ import { account, arrange, run } from "./proxy-drain-fixture.ts";
 const applied = Effect.succeed("applied" as const);
 const underWay = [{ slot: 0, kind: "renewing" }];
 const digest = "a".repeat(64);
-const named = (wanted: string) => (_id: string, held: string) =>
-  held === wanted;
+const rowOf = Effect.gen(function* openRow() {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{
+    id: string;
+  }>`SELECT id::text AS id FROM pool_account_audit
+    WHERE outcome IS NULL ORDER BY started_at DESC LIMIT 1`;
+}).pipe(
+  Effect.map(([row]) => [row ?? assert.fail("no open renewal")] as const)
+);
 const fingerprint = (id: string) => `pool-v1.commit.${id}`;
 
 test("a lost claim is uncertain at once, a waiting write is not", async () => {
@@ -39,12 +49,11 @@ test("a lost claim is uncertain at once, a waiting write is not", async () => {
       });
       yield* claim;
       assert.equal(yield* status, "pending");
-      // Another claim's digest closes nothing.
-      yield* audit.forsake(account, named("b".repeat(64)));
+      // Another renewal's row closes nothing.
+      yield* audit.forsake(randomUUID());
       assert.deepEqual([yield* status, yield* holds], ["pending", underWay]);
       const during: unknown[] = [];
       const store = Effect.gen(function* storing() {
-        yield* audit.forsake(account, named(digest));
         during.push(yield* status, yield* holds);
         return "applied" as const;
       }).pipe(Effect.orDie);
@@ -57,7 +66,8 @@ test("a lost claim is uncertain at once, a waiting write is not", async () => {
       assert.equal(yield* status, "absent");
 
       yield* claim;
-      yield* audit.forsake(account, named(digest));
+      const [second] = yield* rowOf;
+      yield* audit.forsake(second.id);
       assert.equal(yield* status, "uncertain");
       const [hold, ...more] = (yield* holds) ?? [];
       assert.deepEqual(more, []);
@@ -102,10 +112,8 @@ test.each(["swap", "outcome"])(
         );
         if (unknown === "outcome") {
           assert.equal(yield* journalState(token, account), "storing");
-          yield* audit.forsake(
-            account,
-            (id, held) => held === digest || held === fingerprint(id)
-          );
+          const [{ id }] = yield* rowOf;
+          yield* audit.forsake(id);
         }
         assert.equal(yield* journalState(token, account), "uncertain");
         assert.deepEqual(
@@ -116,3 +124,22 @@ test.each(["swap", "outcome"])(
     );
   }
 );
+
+test("a claim whose outcome the journal cannot take is told, with the row it ran on", async () => {
+  await run(
+    Effect.gen(function* unrecorded() {
+      const { audit, token } = yield* arrange(false);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`ALTER TABLE pool_account_audit ADD CONSTRAINT refused CHECK(phase <> 'claimed')`;
+      const row: RenewalRowId = { id: undefined };
+      yield* Effect.flip(
+        audit
+          .perform(account, "refresh", applied, { step: "claim", digest })
+          .pipe(Effect.provideService(RenewalRow, row))
+      );
+      assert.equal(yield* journalState(token, account), "pending");
+      yield* audit.forsake(row.id ?? assert.fail("no row"));
+      assert.equal(yield* journalState(token, account), "uncertain");
+    })
+  );
+});

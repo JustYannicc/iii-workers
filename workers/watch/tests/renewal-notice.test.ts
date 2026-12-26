@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -123,16 +124,21 @@ const fixture = async () => {
       },
     };
     yield* setup(config);
-    const sample = (i: number, state: { status: string }, pair = false) =>
+    // Without a state the account is no longer in the inventory.
+    const sample = (
+      i: number,
+      state: { status: string } | null,
+      pair: boolean | { status: string } = false
+    ) =>
       Effect.gen(function* recordSample() {
         const at = time(i);
         const r = route(at);
         const peer = { account: "peer", provider };
         const routes = [
-          r,
-          { ...r, model: "other" },
-          ...(pair
-            ? [
+          ...(state ? [r, { ...r, model: "other" }] : []),
+          ...(pair === false
+            ? []
+            : [
                 {
                   ...r,
                   ...peer,
@@ -141,12 +147,19 @@ const fixture = async () => {
                     bucket: "peer-balance",
                   })),
                 },
-              ]
-            : []),
+              ]),
         ];
         const capabilities = [
-          { ...slot, ...state, observedAt: at },
-          ...(pair ? [{ ...peer, ...held(second), observedAt: at }] : []),
+          ...(state ? [{ ...slot, ...state, observedAt: at }] : []),
+          ...(pair === false
+            ? []
+            : [
+                {
+                  ...peer,
+                  ...(pair === true ? held(second) : pair),
+                  observedAt: at,
+                },
+              ]),
         ];
         yield* timed(
           at,
@@ -343,6 +356,48 @@ test("a lost account that nobody signs in again closes quietly after a day", asy
       yield* sample(1439, withdrawn);
       assert.equal((yield* openIncidents).length, 1);
       yield* sample(1441, withdrawn);
+      yield* send;
+      assert.deepEqual(yield* openIncidents, []);
+      assert.equal(messages.length, 1);
+    }).pipe(Effect.provide(client))
+  );
+});
+
+const health = async () =>
+  Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Struct({ healthy: Schema.Boolean }))
+  )(await readFile(healthFile, "utf-8"));
+
+test("a renewal under way excuses its own account alone", async () => {
+  const { client, connect } = await fixture();
+  await Effect.runPromise(
+    Effect.gen(function* excused() {
+      const { sample } = yield* connect;
+      yield* sample(0, unknown, { status: "connected" });
+      assert.deepEqual(yield* openIncidents, []);
+      assert.equal((yield* Effect.promise(health)).healthy, true);
+      yield* sample(1, unknown, { status: "unavailable" });
+      assert.deepEqual(
+        (yield* openIncidents).map((i) => i.kind),
+        ["readings"]
+      );
+      assert.equal((yield* Effect.promise(health)).healthy, false);
+    }).pipe(Effect.provide(client))
+  );
+});
+
+test("a lost account that leaves the inventory during its repair closes quietly after a day", async () => {
+  const { client, connect, messages } = await fixture();
+  await Effect.runPromise(
+    Effect.gen(function* removed() {
+      const { sample, send } = yield* connect;
+      const peer = { status: "connected" };
+      yield* sample(0, held(first), peer);
+      yield* send;
+      yield* sample(1, withdrawn, peer);
+      yield* sample(1439, null, peer);
+      assert.equal((yield* openIncidents).length, 1);
+      yield* sample(1441, null, peer);
       yield* send;
       assert.deepEqual(yield* openIncidents, []);
       assert.equal(messages.length, 1);
