@@ -110,12 +110,17 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
           yield* Effect.forEach(
             gone,
             (record) =>
-              applyWebState({
-                account: record.account,
-                site: read,
-                state: "needs_person",
-                why: "signed_out",
-              }),
+              applyWebState(
+                {
+                  account: record.account,
+                  site: read,
+                  state: "needs_person",
+                  why: "signed_out",
+                },
+                undefined,
+                undefined,
+                list
+              ),
             { discard: true }
           );
         }),

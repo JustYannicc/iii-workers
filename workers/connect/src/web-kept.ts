@@ -18,7 +18,7 @@ type WebKept = NonNullable<AccountRecord["web_kept"]>;
 /** A check's tab lives for ten minutes. One nobody told the end of is over by then. */
 const CHECK_MS = 10 * 60_000;
 
-/** What the list says now; a check that goes on keeps the end it was first given. */
+/** What the list says now; a check that goes on keeps the end it was first given, until that passed. */
 const keptIn = (
   { kept_sign_in: said }: WebState,
   before: WebKept | undefined,
@@ -28,15 +28,13 @@ const keptIn = (
     return;
   }
   const { checking, since } = said;
-  return checking === true
-    ? {
-        checking_until:
-          before?.since === since && before.checking_until !== undefined
-            ? before.checking_until
-            : new Date(at + CHECK_MS).toISOString(),
-        since,
-      }
-    : { since };
+  if (checking !== true) {
+    return { since };
+  }
+  const until = before?.since === since ? before.checking_until : undefined;
+  return until !== undefined && Date.parse(until) > at
+    ? { checking_until: until, since }
+    : { checking_until: new Date(at + CHECK_MS).toISOString(), since };
 };
 
 /** Which list each account was last told of, by the order the lists were asked for. */

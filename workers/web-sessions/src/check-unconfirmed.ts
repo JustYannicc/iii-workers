@@ -238,10 +238,26 @@ const checkTaken = (
       return { answer: "unknown" as const };
     }
     if (tested.answer === "yes") {
-      const saved = yield* connectWith(site, rec, tested.session, {
+      const { session } = tested;
+      const saved = yield* connectWith(site, rec, session, {
         kept: kept.id,
-      });
-      return { answer: "yes" as const, saved, site };
+      }).pipe(
+        // The check can have turned a cookie or a token over: what is kept is then the newer one.
+        Effect.tapError(() =>
+          // Swallowed on purpose: the failure that brought it here is the one said.
+          rewrite(site, rec, { ...kept, session }).pipe(Effect.ignore)
+        ),
+        Effect.map(Option.some),
+        // Discarded or replaced meanwhile, or a new sign-in is open: that one says what becomes of it.
+        Effect.catchTag("SiteUnavailable", ({ reason }) =>
+          Effect.logInfo(`the kept sign-in was not used: ${reason}`).pipe(
+            Effect.as(Option.none<Saved>())
+          )
+        )
+      );
+      return Option.isSome(saved)
+        ? { answer: "yes" as const, saved: saved.value, site }
+        : { answer: "unknown" as const };
     }
     if (tested.answer === "no") {
       yield* dropSignIn(site.id, rec.account, kept.id);

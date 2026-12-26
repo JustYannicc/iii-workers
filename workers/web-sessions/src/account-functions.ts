@@ -75,7 +75,7 @@ import { sweepSignedOut } from "./signed-out-tries.ts";
 import { Sessions } from "./store.ts";
 import { forgetTokens } from "./tokens.ts";
 import { sweepUnconfirmed } from "./unconfirmed-functions.ts";
-import { saysKept } from "./unconfirmed.ts";
+import { saysKept, usableSignIn } from "./unconfirmed.ts";
 
 /** The event others observe; calling it is how web-sessions announces a change. */
 export const changedLive = implement(changed, ({ site }) =>
@@ -176,8 +176,14 @@ const afterKept = (registered: Site, rec: Account, answer: "no" | "unknown") =>
     if (own.works) {
       return { until: expiryOf(own.site, own.saved) };
     }
-    if (answer === "unknown") {
+    const isKept =
+      answer === "unknown" &&
+      Option.isSome(yield* usableSignIn(registered, rec.account));
+    if (isKept) {
       yield* needs(rec, "not_confirmed");
+    } else if (answer === "unknown" && rec.why !== "not_confirmed") {
+      // Discarded meanwhile: the account says already how it stands without it.
+      return "needs_person" as const;
     } else if (own.why === "never_signed_in") {
       yield* needs(rec, "signed_out");
     } else {

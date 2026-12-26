@@ -7,6 +7,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { endSignIn } from "./account-contracts.ts";
 import { now, siteFor } from "./account-of.ts";
 import { NotAllowed } from "./contracts.ts";
+import type { Site } from "./contracts.ts";
 import { releaseUnused } from "./logins.ts";
 import { looksLeft } from "./looks-again.ts";
 import { isManager } from "./owners.ts";
@@ -25,14 +26,32 @@ import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { FIX } from "./session.ts";
 import { endWait, retireWait } from "./sign-in-ready.ts";
+import { usableSignIn } from "./unconfirmed.ts";
 
 /** The account without the sign-in that is open now. */
-const before = (rec: Account) =>
+const before = (site: Site, rec: Account) =>
   Effect.gen(function* was() {
     if (rec.state === "connected") {
       return stillConnected(rec);
     }
     const back = backOf(rec);
+    const isGone =
+      back?.why === "not_confirmed" &&
+      (yield* usableSignIn(site, rec.account).pipe(
+        Effect.map(Option.isNone),
+        // A store that does not answer never holds up the person's Cancel: the hourly job looks.
+        Effect.orElseSucceed(() => false)
+      ));
+    if (isGone) {
+      // The sign-in it waited on is gone since, as when a check of it said no.
+      return {
+        ...withoutReason(back),
+        checked_at: yield* now,
+        fix: FIX.signed_out,
+        state: "needs_person",
+        why: "signed_out",
+      } satisfies Account;
+    }
     // None after a sign-in before this one that was cut off, as by a restart: it did not finish.
     return (
       back ??
@@ -53,9 +72,9 @@ const hasLanded = (was: Account) =>
     Effect.orElseSucceed(() => false)
   );
 
-const putBack = (rec: Account) =>
+const putBack = (site: Site, rec: Account) =>
   Effect.gen(function* back() {
-    const was = yield* before(rec);
+    const was = yield* before(site, rec);
     const looks = yield* looksLeft(was);
     const retired = retireWait(Option.some(rec), "ended");
     // No outcome is recorded for the attempt: it did not fail.
@@ -79,7 +98,7 @@ export const endSignInLive = implement(
     Effect.gen(function* handle() {
       const log = yield* EvlogLogger;
       log.set({ web: { account, site: id } });
-      yield* siteFor(id, "account");
+      const site = yield* siteFor(id, "account");
       if (!(yield* isManager)) {
         return yield* new NotAllowed({
           reason:
@@ -90,7 +109,7 @@ export const endSignInLive = implement(
       const ended = yield* Effect.gen(function* end() {
         const rec = Option.getOrUndefined(yield* findAccount(id, account));
         return rec?.attempt === attempt
-          ? yield* endWait(rec, putBack(rec))
+          ? yield* endWait(rec, putBack(site, rec))
           : false;
       }).pipe(withSessionLock(id, account));
       log.set({ web: { ended } });
