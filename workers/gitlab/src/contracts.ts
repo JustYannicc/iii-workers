@@ -199,6 +199,7 @@ export {
   Problem,
   type Kind,
 } from "./contracts/items-format.ts";
+export { itemChoices, itemFile, itemFiles } from "./contracts/items-files.ts";
 export { readItem } from "./contracts/items-read.ts";
 export { itemSources, listItems } from "./contracts/items.ts";
 export {

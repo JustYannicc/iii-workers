@@ -66,6 +66,9 @@ rules:
   - gitlab::items::sources
   - gitlab::items::list
   - gitlab::items::read
+  - gitlab::items::files
+  - gitlab::items::file
+  - gitlab::items::choices
   - gitlab::pipeline::list
   - gitlab::pipeline::view
   - gitlab::job::view
