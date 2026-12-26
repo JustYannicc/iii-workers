@@ -13,6 +13,8 @@ jobs:
         include:
           - { what: snooze in the list, commit: f10f5f3fc900cad3d413b3acccf42a8ff01ce367 }
           - { what: chat rows on one line, commit: c732923631b49621ab36c8f303f95b7194ae4b37 }
+          - { what: groups in the list, commit: 25e9dfee34dc1d97d5094a85d6f9bf6b00762f90 }
+          - { what: waits at the limit in the list, commit: 43e1727597643cd8c0b6743c18bdceecaf96fd49 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
