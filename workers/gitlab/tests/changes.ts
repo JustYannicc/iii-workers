@@ -746,6 +746,7 @@ export const changes: readonly Change[] = [
       paths: [
         "GET /api/v4/user",
         "GET /api/v4/user/emails?per_page=100",
+        `GET ${P}/members?query=grace%40example.com`,
         `GET ${P}/invitations?query=grace%40example.com`,
         `POST ${P}/invitations`,
         `GET ${P}/invitations?query=grace%40example.com`,
@@ -796,7 +797,9 @@ export const changes: readonly Change[] = [
     has: asked,
     input: { ...onMember, role: "developer" },
     other: (sent) =>
-      sent.path.endsWith("/access_requests") ? ok([]) : asked(sent),
+      sent.path.endsWith("/access_requests")
+        ? ok([])
+        : members({ direct: null })(sent),
   }),
   change({
     answers: null,
