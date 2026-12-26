@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { Effect, Exit, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { asUnit, call, defineFunction, memoryState, waitFor } from "iii-effect";
+import type { MemoryState } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { callTool } from "../src/contracts.ts";
@@ -844,5 +845,30 @@ test("a call is taken with the field the engine adds to it, which goes no furthe
   assert.doesNotMatch(
     JSON.stringify([server.seen, events]),
     /id-of-the-calling-connection/u
+  );
+});
+
+const Asked = Schema.Struct({
+  key: Schema.optional(Schema.String),
+  scope: Schema.optional(Schema.String),
+});
+
+test("a call that names its account reads its service once and lists no services", async () => {
+  const kept = memoryState();
+  const calls: string[] = [];
+  const state = Object.assign((...[id, payload]: Parameters<MemoryState>) => {
+    const { key = "", scope = "" } = Schema.decodeUnknownSync(Asked)(payload);
+    calls.push(`${id} ${scope} ${key}`);
+    return kept(id, payload);
+  }, kept);
+  const { ask, provided } = world({
+    answer: () => toolReply.answers({ found: [] }),
+    state,
+  });
+  calls.length = 0;
+  await Effect.runPromise(provided(ask("search", { query: "x" })));
+  assert.deepEqual(
+    calls.filter((each) => each.includes(" connect.services ")),
+    ["state::get connect.services notes"]
   );
 });
