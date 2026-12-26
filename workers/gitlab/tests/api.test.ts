@@ -368,9 +368,7 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     [
       ["a transfer", "PUT", `${P}/transfer`],
       ["a shared project taken back", "DELETE", `${P}/share/7`],
-      ["a new project", "POST", "/api/v4/projects"],
       ["a deleted project", "DELETE", P],
-      ["a project's settings", "PUT", P],
       ["a group's variable", "POST", `${G}/variables`],
       ["a group's member", "POST", "/api/v4/groups/team/members"],
       ["a member with a format after it", "POST", `${P}/members.json`],
@@ -397,8 +395,7 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
         `${P}/feature_flags/new-home.old`,
       ],
       ["a new feature flag", "POST", `${P}/feature_flags`],
-      ["archiving", "POST", `${P}/archive`],
-      ["unarchiving", "POST", `${P}/unarchive`],
+      ["housekeeping", "POST", `${P}/housekeeping`],
       ["what nobody here knows", "POST", `${P}/whatever`],
     ] as const
   ).map(
@@ -508,6 +505,26 @@ const REFUSED: readonly (readonly [string, Write, RegExp])[] = [
     "somebody let into a project",
     { body: { user_id: 8 }, method: "POST", path: `${P}/members` },
     /gitlab::member::add/u,
+  ],
+  [
+    "a new project",
+    { method: "POST", path: "/api/v4/projects" },
+    /gitlab::project::create or gitlab::project::create-in-group/u,
+  ],
+  [
+    "a project's settings",
+    { body: { name: "x" }, method: "PUT", path: P },
+    /gitlab::project::edit for its name.*a person changes in GitLab/u,
+  ],
+  [
+    "a project put away",
+    { method: "POST", path: `${P}/archive` },
+    /gitlab::project::archive/u,
+  ],
+  [
+    "a project brought back",
+    { method: "POST", path: `${P}/unarchive` },
+    /gitlab::project::unarchive/u,
   ],
   [
     "a branch protected",

@@ -60,6 +60,26 @@ interface As {
   readonly account?: string;
 }
 const LINES = {
+  "make a project in a group": async (as: As) =>
+    await lineOf(contracts.describeCreateInGroup, {
+      ...as,
+      description: title,
+      group: "company/platform",
+      name: "Engine A",
+      path: "engine-a",
+      readme: true,
+    }),
+  "archive a project": async (as: As) =>
+    await lineOf(contracts.describeArchiveProjectAny, { ...as, project }),
+  "bring a project back": async (as: As) =>
+    await lineOf(contracts.describeUnarchiveProject, { ...as, project }),
+  "rename a project": async (as: As) =>
+    await lineOf(contracts.describeEditProjectAny, {
+      ...as,
+      name: title,
+      name_now: "engine-a",
+      project,
+    }),
   "protect branches": async (as: As) =>
     await lineOf(contracts.describeProtectBranch, {
       ...as,

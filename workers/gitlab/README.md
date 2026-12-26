@@ -101,6 +101,9 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::repo::archive` | The repository at a ref, as one archive |
 | `gitlab::branch::list` | Branches with their last commit |
 | `gitlab::branch::create`, `gitlab::branch::delete` | Make one, which runs in the person's own; delete one for good, answering the commit it ended at, which asks |
+| `gitlab::project::create` | Make a private, empty project in the person's own namespace. Runs without asking |
+| `gitlab::project::create-in-group`, `gitlab::project::unarchive` | Make one in a group; bring an archived one back. Both ask |
+| `gitlab::project::archive`, `gitlab::project::edit` | Put one away; change its name, description or topics ([below](#a-project-itself)). [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
 | `gitlab::branch::rules` | What protects a branch or a pattern: the project's own rule, and every other that matches some of the same branches |
 | `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Say who may push to a branch and merge into it; change it; take it off ([below](#protected-branches)). All ask |
 | `gitlab::commit::list`, `gitlab::commit::view` | History; one commit with its diff and any per-file `too_large` and `collapsed` flags |
@@ -153,9 +156,9 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 
 ### How a change ends
 
-`gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit`, `gitlab::comment::delete`, `gitlab::mr::merge` and both edits say `unchanged: true` when it was so already and nothing was sent. A review always sends something, so it says `false`; approving what the account has approved already GitLab refuses. All of them have `note` when there is something to tell the person.
+`gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit`, `gitlab::comment::delete`, `gitlab::mr::merge` and the edits of a merge request and an issue say `unchanged: true` when it was so already and nothing was sent. A review always sends something, so it says `false`; approving what the account has approved already GitLab refuses. All of them have `note` when there is something to tell the person.
 
-The two edits, a review, a rebase, a stopped merge and a changed or deleted comment can fail with `NotDone`, where a refusal would say too much or too little; its `code` tells what happened, and its message begins with it:
+Those two edits, a review, a rebase, a stopped merge and a changed or deleted comment can fail with `NotDone`, where a refusal would say too much or too little; its `code` tells what happened, and its message begins with it:
 
 | `code` | Means |
 | --- | --- |
@@ -168,7 +171,7 @@ The two edits, a review, a rebase, a stopped merge and a changed or deleted comm
 Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit` and `gitlab::comment::delete` is a refusal, and nothing was changed. **Not so of the merge and the two edits:** they say an open end as every older function does, as `ServiceUnavailable`, `ServiceRefused` with a status of 500 and above, or `UnexpectedAnswer`. After one of those the change may have happened: look first.
 
 - **After no answer, an error of GitLab's own or a redirect** the worker looks once before anybody sends it again, as it does for a new comment: whether the drafts of a review are drafts still, whether a changed comment says the new text, whether a deleted one is gone. When it is done, that is the answer; else the failure says what was there. It never sends anything twice.
-- **What was so already** a function of its own says with `unchanged: true`, `gitlab::api` with GitLab's status 304.
+- **What was so already** these functions say with `unchanged: true`, `gitlab::api` with GitLab's status 304.
 - **Single people.** `add_assignees`, `remove_assignees`, `add_reviewers` and `remove_reviewers` leave everybody else where they are. GitLab takes whole lists only, so the worker reads the list right before it writes, and once more after: when it is not what was written, `note` says who is on it. Somebody added in the moment between that read and the write is still lost, which nobody can see from outside.
 - **A description** goes only over the one in `was`, when that is given. GitLab from 19.7 on also refuses one that was changed in that last moment.
 - **`draft`** changes the start of the title, by which alone GitLab knows a draft.
@@ -213,6 +216,8 @@ What else has to hold. Those marked * can start a pipeline, so they also run onl
 
 | Function | Runs in the person's own project |
 | --- | --- |
+| `gitlab::project::edit` | when it makes no topic this GitLab does not have yet: a topic's name is everybody's to read there, from a private project too, and only an administrator deletes one |
+| `gitlab::project::archive` | when it has no website, no domain for one and no forks: those do not come back when the project does |
 | `gitlab::mr::comment` | when it names nobody |
 | `gitlab::issue::create` | when it names nobody and has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
 | `gitlab::issue::close`, `gitlab::issue::comment` | when it names nobody and the person opened the issue: GitLab mails whoever sent one in by Service Desk |
@@ -291,6 +296,8 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::pipeline::cancel`, `gitlab::job::cancel` | It can stop a deploy halfway, let the next stage start, or be the last thing a merge waited for |
 | `gitlab::branch::delete`, `gitlab::repo::commit-any`, `gitlab::branch::create-any` | A push can start a pipeline. The worker cannot tell when none starts: Auto DevOps and execution policies need no `.gitlab-ci.yml`, and a policy overrules `[skip ci]`. Deleting a branch also closes its merge requests |
 | `gitlab::branch::protect`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Somebody can push or merge who could not, or no longer, and which pipelines get the protected CI/CD variables changes |
+| `gitlab::project::create-in-group`, `gitlab::project::edit-any` | Everybody who can open the project sees it, and a new topic everybody on that GitLab |
+| `gitlab::project::archive-any`, `gitlab::project::unarchive` | Nobody can work in it any more, or everybody again, and its schedules start pipelines by themselves |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove`, `gitlab::invitation::create`, `gitlab::invitation::delete`, `gitlab::access-request::approve`, `gitlab::access-request::deny` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Everybody's next pipelines change, and a value replaced or deleted is gone |
@@ -371,6 +378,13 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `STILL PROTECTED` | Other rules match all of it, and allow what the line then says |
 | `CI GETS PROTECTED VARIABLES`, `CI LOSES PROTECTED VARIABLES` | Pipelines of a protected branch get the CI/CD variables that are only for those |
 | `ANY APPROVAL RULES SPREAD`, `ANY APPROVAL RULES END/SPREAD` | An approval rule or status check that named only this branch counts for every branch once its protection is gone; one for all protected branches no longer counts for it |
+| `THE WHOLE GROUP CAN OPEN IT` | Everybody with access to the group, also through one above it or one invited, in their role there |
+| `NOBODY CAN CHANGE IT` | An archived project can be read, and nothing in it changed |
+| `ENDS WEBSITE+DOMAINS+FORK MRS`, `TELLS THOSE IN THEM`, `MAYBE FORK LINKS FOR GOOD`, `STOPS SCHEDULES+MIRRORS` | What archiving ends. Schedules and pull mirrors go on once it is back, the rest does not |
+| `ALL CAN CHANGE IT`, `SCHEDULES+MIRRORS RUN`, `WEBSITE+DOMAINS STAY GONE` | What bringing a project back does |
+| `SAME ADDRESS` | A new name leaves the project's address as it is |
+| `MAKES TOPIC "x" FOR ALL OF THIS GITLAB TO SEE`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. It makes it for everybody, and only an administrator deletes one |
+| `OLD ADDRESS OF team/engine ENDS FOR GOOD` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
 | `STOPS ENVS` | The environments of its branch stop |
 | `CANCELS SET MERGE` | A merge set to wait no longer happens by itself |
 | `UNDOES SET MERGE+APPROVALS` | The same, and approvals go where the project takes them back after a change |
@@ -415,6 +429,15 @@ A commit can hold more files than a line has room for. The person then reads how
 - **Everything the push may do, the project, the branch, the one it is made from, whom the message tells and what it may close stand in every line.** Where room is short only the message goes from it.
 - **A commit whose project and branch have no room beside the numbers is refused.** Both together may have about 115 characters when the commit does one thing to its files, 85 when it deletes, moves, changes and adds some, and 60 when it also rewrites files it moves. A new branch has 18 more, less the name of the one it starts from beyond four characters. Make fewer kinds of change in one commit, or give the branch a shorter name.
 - **A deleted file stays in the history of the branch,** so the line does not say that it is gone for good.
+
+### A project itself
+
+- **A new project is always private.** Left out, GitLab takes what its administrator set, which can be public. When GitLab makes it otherwise, or elsewhere, the call fails with `UnexpectedAnswer` and names it.
+- **`gitlab::project::create` is for the person's own namespace alone,** where nobody else sees it, so it runs without asking. It is empty: a first commit can start a pipeline. In a group it is `gitlab::project::create-in-group`, which asks and can begin with a README.
+- **A moved project's old address is left alone.** GitLab leads links, clones and pushes on from it until a new project takes that address, and then never again. So the address is looked at first: `gitlab::project::create` refuses with status 409 when a project is there or was moved from there, and names it. In a group `leads_to_now` says so, and the person reads that it ends. GitLab also answers that nothing is there for a project the account may not see: that one cannot be told.
+- **Archiving can be undone, but not all of it.** GitLab takes the website away with its domains, and closes merge requests from and to forks. On a GitLab without the flag `keep_fork_relationship_on_archive` the link to forks ends for good. Pipeline schedules and pull mirrors stop, and go on by themselves once the project is back.
+- **Bringing one back always asks,** in the person's own project too: GitLab does not show an archived project's integrations, so whether it reaches anybody cannot be told, and its schedules start pipelines.
+- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them for everybody, whoever sees the project, and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. The address, who sees it, how it merges and its features are none of these: a person changes them in GitLab.
 
 ### Protected branches
 
@@ -512,7 +535,7 @@ iii call gitlab::api account=work method=PUT path=/api/v4/projects/team%2Fengine
 - Every other number in the path is named in `now` by what GitLab calls it at the moment. A call without it is told which names to give. GitLab is asked before anything changes, and another name, or no answer, changes nothing.
 - A PUT or DELETE answers with `before`: what GitLab had at that path. A snippet's `before` is its description, not its content.
 
-Everything else refuses, whatever the person says, and is done in GitLab: who may do what in a group, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings, a group's variables, members and rules for branches, protected tags and environments, making, archiving or deleting a project, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
+Everything else refuses, whatever the person says, and is done in GitLab: who may do what in a group, transfers and shares, tokens and keys, webhooks, integrations, mirrors and imports, a project's or group's own settings, a group's variables, members and rules for branches, protected tags and environments, moving or deleting a project, its address and who sees it, and the whole instance. So do fields that do more than a line can say: an issue's type, an environment's tier, archiving a label. As with any change in GitLab, a project's webhooks and integrations hear of these writes.
 
 An approval rule is changed in GitLab too: a change of one takes off the approvers it does not name, all but groups the account cannot see, so a call that leaves out `user_ids` (or `usernames`) or `group_ids` is told which.
 
@@ -672,6 +695,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/checks.ts` | What a merge request's checks say |
 | `src/deploys.ts`, `src/follows-merge.ts` | Where a merge may deploy to; what follows it, in words |
 | `src/branch-protection.ts`, `src/branch-rules.ts` | The rules that protect branches; what several of them allow together |
+| `src/projects.ts` | Projects made, put away, brought back and renamed |
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |

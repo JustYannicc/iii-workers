@@ -24,6 +24,7 @@ import * as mrWork from "./mr-work.ts";
 import * as mrs from "./mrs.ts";
 import { pipelineWatching } from "./pipeline-watch.ts";
 import * as planned from "./planned.ts";
+import * as projects from "./projects.ts";
 import * as repoChanges from "./repo-changes.ts";
 import * as repos from "./repos.ts";
 import * as search from "./search.ts";
@@ -52,6 +53,7 @@ export const functions = serve(
   ...Object.values(members),
   ...Object.values(lettingIn),
   ...Object.values(branchProtection),
+  ...Object.values(projects),
   ...Object.values(describing)
 );
 

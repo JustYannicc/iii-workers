@@ -564,7 +564,11 @@ const hasNoRule = (id: string) =>
   /::(?:describe|on-)/u.test(id) || WATCH.test(id);
 
 /** What concerns nobody else in any project, so it has none beside it that asks. */
-const ASKS_NOWHERE = ["gitlab::on-account-removed", "gitlab::todo::done"];
+const ASKS_NOWHERE = [
+  "gitlab::project::create",
+  "gitlab::on-account-removed",
+  "gitlab::todo::done",
+];
 test("what runs without asking has one beside it that asks, but for a few", () => {
   const specs = Object.values(contracts).filter(
     Schema.is(

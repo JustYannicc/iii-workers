@@ -119,14 +119,15 @@ test("nor does a commit that makes a file follow its look for folders", async ()
 /**
  * Reads the person's yes does not wait for: which project the look for folders is in, which environments
  * are up, where the call says that nobody knows, whether somebody who was removed is still let in,
- * whether somebody who asked is, and whether GitLab can publish some drafts as one, without which each goes
- * out alone.
+ * whether somebody who asked is, whether GitLab can publish some drafts as one, without which each goes out
+ * alone, and which topics GitLab has, since one it says nothing of is approved as new.
  */
 const BESIDE = new Map([
   [
     "gitlab::access-request::approve",
     "GET /api/v4/projects/team%2Fengine/members/8",
   ],
+  ["gitlab::project::edit-any", "GET /api/v4/topics?"],
   [
     "gitlab::member::remove",
     "GET /api/v4/projects/team%2Fengine/members/all/8",

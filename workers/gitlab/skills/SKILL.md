@@ -58,8 +58,8 @@ It needs `connect` running on the same engine, with at least one connected accou
 
 ## Functions
 
-- `gitlab::user::view` — who the connected account is.
-- `gitlab::repo::list`, `gitlab::repo::view` — the account's projects, a group's, or those matching a search; one project.
+- `gitlab::user::view` — who the connected account is; `gitlab::repo::list`, `gitlab::repo::view` — the account's projects, a group's, or those matching a search; one project.
+- `gitlab::project::create` — a private, empty project in the person's own namespace, without asking. `gitlab::project::create-in-group`, `gitlab::project::unarchive` — one in a group; bring an archived one back: both ask.
 - `gitlab::repo::tree`, `gitlab::repo::read` — files and folders at a path, or all of them below it; one file, as text or base64.
 - `gitlab::repo::compare`, `gitlab::branch::list` — the commits and diff between two refs; branches with their last commit.
 - `gitlab::commit::list`, `gitlab::commit::view` — history, and one commit with its diff.
@@ -86,8 +86,8 @@ It needs `connect` running on the same engine, with at least one connected accou
 - `gitlab::mr::watch`, `gitlab::mr::unwatch`, `gitlab::mr::watch-status`, `gitlab::issue::watch`, `gitlab::issue::unwatch`, `gitlab::issue::watch-status`, `gitlab::pipeline::watch`, `gitlab::pipeline::unwatch`, `gitlab::pipeline::watch-status` — follow one of them for this chat until it is done, stop, or say how it stands; observe `gitlab::mr::on-event`, `gitlab::issue::on-event` or `gitlab::pipeline::on-event`, never call them.
 - `gitlab::job::terminal`, `gitlab::token::create` — refuse with `NotOffered`, saying why; `gitlab::user::password`, `gitlab::user::two-factor`, `gitlab::user::sign-in` — always refuse with `NotPossible`: only the person changes the account itself.
 - `gitlab::api::get`, `gitlab::api` — what no other function covers: any REST read but secrets and files that are no text, and one everyday REST write, once approved.
-- Runs in the person's own: `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge`, `gitlab::mr::approve`, `gitlab::mr::comment`, `gitlab::mr::reply`, `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit`, `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment`, `gitlab::repo::commit`, `gitlab::branch::create`.
-- The same in any project, once approved: `gitlab::mr::create-any`, `gitlab::mr::edit-any`, `gitlab::mr::merge-any`, `gitlab::mr::approve-any`, `gitlab::mr::comment-any`, `gitlab::mr::reply-any`, `gitlab::mr::review-any`, `gitlab::mr::rebase-any`, `gitlab::mr::stop-auto-merge-any`, `gitlab::comment::edit-any`, `gitlab::issue::create-any`, `gitlab::issue::edit-any`, `gitlab::issue::close-any`, `gitlab::issue::comment-any`, `gitlab::repo::commit-any`, `gitlab::branch::create-any`.
+- Runs in the person's own: `gitlab::project::edit` (name, description, topics that exist), `gitlab::project::archive`, `gitlab::mr::create`, `gitlab::mr::edit`, `gitlab::mr::merge`, `gitlab::mr::approve`, `gitlab::mr::comment`, `gitlab::mr::reply`, `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::stop-auto-merge`, `gitlab::comment::edit`, `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment`, `gitlab::repo::commit`, `gitlab::branch::create`.
+- The same in any project, once approved: `gitlab::project::edit-any`, `gitlab::project::archive-any`, `gitlab::mr::create-any`, `gitlab::mr::edit-any`, `gitlab::mr::merge-any`, `gitlab::mr::approve-any`, `gitlab::mr::comment-any`, `gitlab::mr::reply-any`, `gitlab::mr::review-any`, `gitlab::mr::rebase-any`, `gitlab::mr::stop-auto-merge-any`, `gitlab::comment::edit-any`, `gitlab::issue::create-any`, `gitlab::issue::edit-any`, `gitlab::issue::close-any`, `gitlab::issue::comment-any`, `gitlab::repo::commit-any`, `gitlab::branch::create-any`.
 
 Do not call `gitlab::on-config-change`: the engine calls it when the settings change.
 
