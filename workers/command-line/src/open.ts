@@ -282,14 +282,6 @@ const LINES: Readonly<Record<ToolName, readonly Line[]>> = {
   vercel: OPEN.vercel.map(lineOf),
 };
 
-/**
- * Those that hand out a file, which the service may keep at another host. What any other address
- * answers is read, so it comes from the service itself.
- */
-const FILES: Readonly<Partial<Record<ToolName, readonly Line[]>>> = {
-  glab: [lineOf("GET /projects/*/repository/files/*/raw")],
-};
-
 const matches = (wanted: readonly string[], parts: readonly string[]) =>
   (wanted.at(-1) === "**"
     ? parts.length >= wanted.length
@@ -313,10 +305,3 @@ export const isOpen = (
   method: string,
   parts: readonly string[]
 ): boolean => isAmong(LINES[tool], method, parts);
-
-/** Whether what this answers is a file, which may lie at another host. */
-export const isFile = (
-  tool: ToolName,
-  method: string,
-  parts: readonly string[]
-): boolean => isAmong(FILES[tool] ?? [], method, parts);

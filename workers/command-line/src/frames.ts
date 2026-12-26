@@ -10,7 +10,8 @@ export const Ask = Schema.Struct({
   body: Schema.String,
   content_type: Schema.String,
   id: Schema.Int,
-  method: Schema.String,
+  // Node reads no longer one from a tool: a line with one was not written by container/inside.ts.
+  method: Schema.String.check(Schema.isMaxLength(20)),
   url: Schema.String,
 });
 export type Ask = typeof Ask.Type;
@@ -35,6 +36,12 @@ export interface Reply {
   readonly headers: Readonly<Record<string, string>>;
   readonly status: number;
 }
+
+/** A frame as one line: a reader of lines ends one at these two characters as well. */
+export const lineOf = (told: Told) =>
+  JSON.stringify(told)
+    .replaceAll("\u2028", String.raw`\u2028`)
+    .replaceAll("\u2029", String.raw`\u2029`);
 
 export type Told =
   | { readonly answer: Reply & { readonly id: number } }

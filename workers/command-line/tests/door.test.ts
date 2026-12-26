@@ -175,6 +175,46 @@ test.each([
   }
 );
 
+test("a command that asks for more at once than the worker holds is ended", async () => {
+  const { run: go, sent } = world({ fails: () => "never" });
+  const asked = changing("large", "6");
+  gate.allow(run, asked, "s_1");
+  const result = await go(call(run, asked, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof ToolNotRun);
+  assert.equal(result.failure.reason, "broke_off");
+  assert.ok(sent.length < 6);
+});
+
+test("a tool that is told no without end is ended", async () => {
+  const { run: go, sent } = world();
+  const result = await go(call(read, command("stubborn")));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof ToolNotRun);
+  assert.equal(result.failure.reason, "broke_off");
+  assert.deepEqual(sent, []);
+});
+
+test("a change still on its way when the tool ends is told as one that may have been made", async () => {
+  let changes = 0;
+  const { run: go } = world({
+    answer: () => ({ body: String(changes) }),
+    fails: ({ method }) => {
+      if (method === "GET") {
+        return;
+      }
+      changes += 1;
+      return "never";
+    },
+  });
+  const asked = changing("leave");
+  gate.allow(run, asked, "s_1");
+  const result = await go(call(run, asked, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof ToolNotRun);
+  assert.equal(result.failure.reason, "broke_off");
+});
+
 test("a person cannot be stood in for, in the body either", async () => {
   const { run: go, sent } = world();
   const asked = changing(
@@ -313,7 +353,7 @@ test.each([301, 302, 303, 307, 308])(
 
 test("only a file may be fetched at another host", async () => {
   const { run: go, sent } = world();
-  const file = "/api/v4/projects/1/repository/files/a%2Eb/raw";
+  const file = "/api/v4/projects/group%2Fproject/repository/files/a%2Fb.c/raw";
   for (const path of [
     file,
     "/api/v4/projects/1/repository/files/a%2Eb",
@@ -329,6 +369,7 @@ test("only a file may be fetched at another host", async () => {
     sent.map(({ redirects }) => redirects),
     ["away", "none", "none", "none"]
   );
+  assert.equal(sent.map(wentTo)[0], `GET ${file}`);
 });
 
 test("a connect that does not say where an answer is from is refused", async () => {
