@@ -51,6 +51,8 @@ export const listItems = defineFunction({
   output: Schema.Struct({ items: Schema.Array(Item) }),
   // It changes nothing. Every function that does says in whose name (`onBehalf`), as below.
   readOnly: true,
+  // What a person calls it; the description is for agents.
+  title: "List the items",
 });
 
 const PLACE_ORDER = "sample-service::orders::place";
@@ -79,6 +81,7 @@ export const placeOrder = defineFunction({
   }),
   onBehalf: "spends",
   output: Schema.Struct({ id: Schema.String }),
+  title: "Order an item",
 });
 
 /** What the person approving an order reads; approval-gate calls it. It changes nothing. */
@@ -106,6 +109,8 @@ export const itemChanged = defineFunction({
   input: ItemChange,
   output: ItemChange,
   private: true,
+  // An event's title says what happened.
+  title: "An item changed",
 });
 
 /** Deletes what the worker keeps about removed accounts. */

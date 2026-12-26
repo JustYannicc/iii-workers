@@ -56,8 +56,24 @@ export const viewReader = (worker: string) =>
     output: ViewResource,
   });
 
+// The form iii's `crates/function-titles` holds its own workers to, counted in code points as there.
+const TITLE = /^(?!\s)\P{Cc}{1,40}(?<![\s.])$/u;
+
+/** A contract's title, checked here and not in `defineFunction`, which every page carries. */
+const titleOf = ({
+  id,
+  title,
+}: FunctionSpec<unknown, unknown, unknown>): string | undefined => {
+  if (title !== undefined && !TITLE.test(title)) {
+    throw new Error(
+      `${id}: title ${JSON.stringify(title)} is not 1 to 40 characters on one plain line, without a period at the end`
+    );
+  }
+  return title;
+};
+
 /**
- * The metadata a contract's view, visibility and marks become on the engine, for the
+ * The metadata a contract's title, view, visibility and marks become on the engine, for the
  * worker `worker`; `undefined` for a contract with none of them.
  */
 export const viewMetadata = (
@@ -112,7 +128,10 @@ export const viewMetadata = (
     spec.calledBy === undefined
       ? flowing
       : { ...flowing, called_by: spec.calledBy };
-  return Object.keys(known).length === 0 ? undefined : known;
+  // What a person calls it: the iii app, the registry and `mcp-apps` show it.
+  const title = titleOf(spec);
+  const titled = title === undefined ? known : { ...known, title };
+  return Object.keys(titled).length === 0 ? undefined : titled;
 };
 
 // `pnpm pack-worker` replaces this name with the worker's views, read from `views/` at build.
