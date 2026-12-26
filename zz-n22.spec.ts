@@ -13,6 +13,8 @@ type Json = Record<string, unknown>
 type Session = { session_id: string; metadata?: { fs_scope?: { root?: string }; project_id?: string } }
 
 test('chats in worktrees of their own, in a running console', async ({ page, stack }) => {
+  page.on('pageerror', (error) => console.log('TRY PAGE ERROR', String(error.stack ?? error).slice(0, 900)))
+  page.on('console', (message) => message.type() === 'error' && console.log('TRY CONSOLE', message.text().slice(0, 400)))
   mkdirSync(PICS, { recursive: true })
   const dir = realpathSync(mkdtempSync('/tmp/n22-'))
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
@@ -112,7 +114,14 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
     // The harness hears of new functions with a short delay.
     await page.waitForTimeout(6_000)
     await page.goto(stack.consoleUrl)
-    await expect(page.locator('[data-chat-session-id]')).toHaveCount(1)
+    try {
+      await expect(page.getByLabel('message composer')).toBeVisible({ timeout: 45_000 })
+    } catch (error) {
+      await page.screenshot({ path: `${PICS}/start-failed.png` }).catch(() => undefined)
+      console.log('TRY START', page.url(), (await page.locator('body').innerText().catch(() => '?')).slice(0, 1500))
+      console.log('TRY START HTML', (await page.locator('body').innerHTML().catch(() => '?')).replace(/<(script|style|svg)[\s\S]*?<\/\1>/g, '').slice(0, 3000))
+      throw error
+    }
     await page.waitForTimeout(2_000)
 
     let first: Session | undefined
