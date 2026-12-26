@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed } from "iii-effect";
 import { test } from "vitest";
@@ -17,6 +17,7 @@ import { withWebSessions } from "web-sessions/testing";
 
 import { swissDay } from "../src/catalogue.ts";
 import {
+  listOffers,
   listWatches,
   NeedsAnotherRoute,
   NeedsPerson,
@@ -113,6 +114,88 @@ test("the catalogue is asked for as the real shop answered it", async () => {
   const [shop] = site.site.apis ?? [];
   assert.deepEqual(shop?.headers, { "accept-language": "de" });
 });
+
+test("the offers are asked for as the real shop answered them", async () => {
+  const asked: Asked[] = [];
+  const result = await withShop(
+    () =>
+      Effect.gen(function* read() {
+        yield* call(listOffers, { limit: 2 });
+        yield* call(listOffers, { limit: 2, query: "milk" });
+      }),
+    { webSessions: throughShop(makeShop({ today: TODAY }), asked) }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const [offers, cards, search] = asked;
+  assert.deepEqual(offers?.body, {
+    filters: {},
+    from: 0,
+    period: "CURRENT",
+    region: "national",
+    sortFields: [],
+    sortOrder: "asc",
+    storeType: "ONLINE",
+    until: 2,
+    warehouse: "2",
+  });
+  assert.equal(
+    offers.path,
+    "/product-display/public/web/v3/products/promotion/search"
+  );
+  assert.equal(cards?.path, "/product-display/public/v4/product-cards");
+  // A word looks through the first 100 products of a search, however few offers are wanted.
+  assert.partialDeepStrictEqual(search?.body, { limit: 100, query: "milk" });
+});
+
+test("what the shop lists as an offer stays, also where its card says it in a way not seen yet", async () => {
+  const asJson = Schema.fromJsonString(Schema.Json);
+  const through = throughShop(makeShop({ today: TODAY }), []);
+  const result = await withShop(() => call(listOffers, {}), {
+    webSessions: (input) =>
+      through(input).pipe(
+        Effect.map((answer) => ({
+          ...answer,
+          body: Schema.decodeUnknownSync(asJson)(
+            JSON.stringify(answer.body)
+              .replaceAll(/"type":"[A-Z]+_PROMOTION"/gu, '"type":"MULTI_BUY"')
+              .replaceAll(/,"promotionPrice":\{[^{}]*\}/gu, "")
+          ),
+        }))
+      ),
+  });
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.products.map(({ id, offer }) => ({ id, offer })),
+    [
+      { id: "100000003", offer: undefined },
+      { id: "100000005", offer: undefined },
+    ]
+  );
+});
+
+for (const body of [
+  {},
+  { items: null },
+  { items: [] },
+  { products: [{ id: 100_000_003, type: "PRODUCT" }] },
+  { items: [{ id: 5, type: "BUNDLE" }] },
+]) {
+  test(`a list of offers nothing can be read of is no empty list: ${JSON.stringify(body)}`, async () => {
+    const result = await withShop(() => call(listOffers, {}), {
+      webSessions: (input) =>
+        throughShop(
+          makeShop({ today: TODAY }),
+          []
+        )(input).pipe(
+          Effect.map((answer) =>
+            input.path.includes("/promotion/") ? { ...answer, body } : answer
+          )
+        ),
+    });
+    assert.ok(result._tag === "Failure", JSON.stringify(result));
+    assert.ok(result.failure instanceof UnexpectedAnswer);
+  });
+}
 
 test("until the token can be fetched, only a visitor's calls are sent to the real shop", async () => {
   const asked: Asked[] = [];
@@ -283,7 +366,7 @@ test("every call the worker makes is one the site's description lists", () => {
     routes.search("milk", 1),
     routes.cards([1], TODAY),
     routes.detail("1"),
-    routes.offers(undefined, 1),
+    routes.offers(1),
     routes.lists(),
     routes.list(undefined, "l1"),
     routes.setItems(undefined, "l1", []),

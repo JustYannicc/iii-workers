@@ -67,14 +67,14 @@ export const viewProduct = defineFunction({
 export const listOffers = defineFunction({
   ...readOnly,
   description:
-    "Lists what is on offer in the online shop this week, optionally narrowed by a word. Needs no account. The shop refuses it for now (ShopRefused): search instead, whose products say what is on offer.",
+    "Lists what is on offer in the online shop this week: the first `limit` of about a thousand, never all of them. With a word, looks only through the first 100 products the shop's search finds for it, so an empty answer does not rule an offer out. A product listed without its `offer` is on offer all the same: the shop words it in a way this worker does not know. Needs no account.",
   error: Failure,
   id: "migros::offer::list",
   input: Schema.Struct({
     limit,
     query: optional(
       Schema.NonEmptyString,
-      "Narrows the offers, such as cheese."
+      "Only offers the shop's search finds for this, such as Käse. The shop searches in German."
     ),
   }),
   output: Schema.Struct({ products: Schema.Array(Product) }),

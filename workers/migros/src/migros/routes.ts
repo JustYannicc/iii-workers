@@ -1,7 +1,7 @@
-// Every call this worker makes, as the shop's own web app makes it. The search, product cards and
-// details are written from what the real shop answered a visitor. The lists, basket and Cumulus
-// routes were read from the site's JavaScript by open-source clients; the others are this worker's
-// best guess, served the same way by the stand-in, and are to be confirmed against what the shop's
+// Every call this worker makes, as the shop's own web app makes it. The search, product cards,
+// details and offers are written from what the real shop answered a visitor. The lists, basket and
+// Cumulus routes were read from the site's JavaScript by open-source clients; the others are this
+// worker's best guess, served the same way by the stand-in, and are to be confirmed against what the shop's
 // own pages call before the worker is used for real. Nothing here is a route the site's pages
 // never call.
 import type { ApprovedJson } from "web-sessions/site";
@@ -55,7 +55,7 @@ const visitor = (
 });
 
 export const routes = {
-  // Catalogue, signed out. Confirmed: search, cards, detail.
+  // Catalogue, signed out. Confirmed: search, cards, detail, offers.
   search: (query: string, limit: number) =>
     visitor("POST", "/product-display/public/v2/products/search", {
       body: { ...ONLINE, language: "de", limit, query },
@@ -72,13 +72,22 @@ export const routes = {
     visitor("GET", "/product-display/public/v2/product-detail", {
       query: { ...ONLINE, uids: uid },
     }),
-  // Known, but refused by the shop as sent here: what it lacks has not been seen.
-  offers: (query: string | undefined, limit: number) =>
+  offers: (limit: number) =>
     visitor(
       "POST",
-      "/product-display/public/web/v2/products/promotion/search",
+      "/product-display/public/web/v3/products/promotion/search",
       {
-        body: { limit, query, storeType: "ONLINE" },
+        body: {
+          filters: {},
+          from: 0,
+          period: "CURRENT",
+          region: "national",
+          sortFields: [],
+          sortOrder: "asc",
+          storeType: ONLINE.storeType,
+          until: limit,
+          warehouse: String(ONLINE.warehouseId),
+        },
       }
     ),
 

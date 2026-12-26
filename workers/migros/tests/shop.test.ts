@@ -286,6 +286,30 @@ test("offers lists only what is on offer", async () => {
     result.success.products.map((each) => each.id),
     ["100000003", "100000005"]
   );
+  assert.ok(result.success.products.every((each) => each.offer !== undefined));
+  const one = await withShop(() => call(listOffers, { limit: 1 }));
+  assert.ok(one._tag === "Success");
+  assert.deepEqual(
+    one.success.products.map((each) => each.id),
+    ["100000003"]
+  );
+});
+
+/** The ids of what is on offer among what the search finds for a word. */
+const offered = async (input: { limit?: number; query: string }) => {
+  const result = await withShop(() => call(listOffers, input));
+  assert.ok(result._tag === "Success");
+  return result.success.products.map((each) => each.id);
+};
+
+test("offers with a word are what is on offer among what the search finds", async () => {
+  // Alpine's milk comes before its cheese and is on no offer: one offer asked for is the cheese.
+  assert.deepEqual(await offered({ limit: 1, query: "alpine" }), ["100000005"]);
+  // Both offers are found by a "g": no more come back than asked for.
+  assert.deepEqual(await offered({ query: "g" }), ["100000003", "100000005"]);
+  assert.deepEqual(await offered({ limit: 1, query: "g" }), ["100000003"]);
+  assert.deepEqual(await offered({ query: "milk" }), []);
+  assert.deepEqual(await offered({ query: "nothing sold here" }), []);
 });
 
 test("a second factor the shop wants is NeedsPerson; a 429 is RateLimited, not retried", async () => {

@@ -144,17 +144,28 @@ const open: Record<string, Handler> = {
       })
     );
   },
-  "POST /product-display/public/web/v2/products/promotion/search": ({
+  "POST /product-display/public/web/v3/products/promotion/search": ({
     world,
     body,
-    limit,
   }) => {
-    const word = text(body.query).toLowerCase();
-    const offers = world.goods.filter(
-      (item) =>
-        item.promotion !== undefined && item.name.toLowerCase().includes(word)
-    );
-    return ok({ items: offers.slice(0, limit).map(card) });
+    const { from, region, storeType, until, warehouse } = body;
+    if (
+      storeType !== "ONLINE" ||
+      region !== "national" ||
+      warehouse !== "2" ||
+      body.period !== "CURRENT" ||
+      !Number.isInteger(from) ||
+      !Number.isInteger(until)
+    ) {
+      return refuse(400, "400", "Bad Request");
+    }
+    const offers = world.goods.filter((item) => item.promotion !== undefined);
+    return ok({
+      items: offers
+        .slice(num(from), num(until))
+        .map((item) => ({ id: Number(item.id), type: "PRODUCT" })),
+      numberOfItems: offers.length,
+    });
   },
 };
 
