@@ -13,6 +13,7 @@ import type { OnBehalf } from "iii-effect/contract";
 
 import { describeId, NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
+import { strayLine } from "./line-asked.ts";
 import { canLeaveOut, isStrange } from "./line-made.ts";
 import { hasNoRoom, unseenInText } from "./line-words.ts";
 import {
@@ -376,7 +377,8 @@ export const requirePersonApproval = <S extends ApprovalSpec>(spec: S) =>
  * line that nothing holds the function to.
  *
  * Of a call that is refused whatever the person says it answers why beside the line (`refused`), for a
- * gate to tell the agent that made it: where the contract says `refuses`, where the input `asked` made refuses it,
+ * gate to tell the agent that made it: where the contract says `refuses`, where the call has a field its function
+ * does not take (`takesOnly`), which the person reads in place of the line, where the input `asked` made refuses it,
  * and where `describeContract` was given what does.
  */
 export const implementDescription = <I extends object>(
@@ -403,7 +405,7 @@ export const implementDescription = <I extends object>(
     Effect.sync(() => {
       const refused = refusalSaid(contract, input);
       // Whatever a worker puts into its line, nothing in it stays unseen.
-      const summary = unseenInText(describe(input));
+      const summary = unseenInText(strayLine(input) ?? describe(input));
       return refused === undefined ? { summary } : { refused, summary };
     })
   );

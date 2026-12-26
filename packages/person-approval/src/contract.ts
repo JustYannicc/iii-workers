@@ -7,6 +7,7 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import { defineFunction } from "iii-effect/contract";
 import type { FunctionSpec } from "iii-effect/contract";
 
+import { opened, strayIn } from "./stray-said.ts";
 import { refusesFor } from "./why-refused.ts";
 
 /**
@@ -73,7 +74,7 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
  * What the input of a function says of a call it refuses, for the `whyNot` of its describe contract where
  * that takes more than the function does: `describeContract({ ...send, input: SendInput }, refusedBy(send))`.
  * It asks what checks the call once it is decoded, in the words of those checks. A field that was dropped on
- * the way is not among them: `asked` (`person-approval/line`) is for that.
+ * the way is not among them: an input of `takesOnly` (`person-approval/line`) is told of that by itself.
  */
 export const refusedBy = <I>(contract: {
   readonly input: FunctionSpec<I, unknown, unknown>["input"];
@@ -92,7 +93,8 @@ export const refusedBy = <I>(contract: {
  * line ("Order 12 items from the shop, delivered Friday 18-20, USD 84.30"): what, to whom or
  * which account, how much. Export it from the worker's contracts, give `spec`
  * `approvalDescribe: describeId(spec)`, and serve `implementDescription(contract, describe)`. It
- * changes nothing. Of a call that is refused whatever the person says it also answers `refused`.
+ * changes nothing. Of a call that is refused whatever the person says it also answers `refused`, and
+ * where the function's input is `takesOnly` (`person-approval/line`), that is each with a field too many.
  *
  * A worker that writes its lines without `asked` (`person-approval/line`) hands over `whyNot`: what its
  * function's input is checked with too. A call that is said to be refused and is not would never reach the
@@ -105,7 +107,7 @@ export const describeContract = <I, O, E>(
   const describes = defineFunction({
     description: `Describes a call of ${spec.id} in one line, for the person approving it. Changes nothing.`,
     id: describeId(spec),
-    input: Schema.Struct({ arguments: spec.input }),
+    input: Schema.Struct({ arguments: opened(spec.input) }),
     internal: true,
     output: Schema.Struct({
       refused: Schema.optionalKey(
@@ -122,11 +124,10 @@ export const describeContract = <I, O, E>(
   if (refuses !== undefined) {
     return refusesFor(describes, () => refuses);
   }
-  if (whyNot === undefined) {
-    return describes;
-  }
   const isCall = Schema.is(Schema.toType(spec.input));
-  return refusesFor(describes, (input) =>
-    isCall(input) ? whyNot(input) : undefined
+  return refusesFor(
+    describes,
+    (input) =>
+      strayIn(input)?.told ?? (isCall(input) ? whyNot?.(input) : undefined)
   );
 };
