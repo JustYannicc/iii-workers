@@ -252,6 +252,8 @@ test("changes outside independent quotas restart on the general selector", () =>
     { ...a, windows: [{ ...w, unit: "requests" }] },
     { ...a, windows: [{ ...w, bucket: "b" }] },
     { ...a, windows: [{ ...w, limit: 12 }] },
+    // It takes work now that no account with a shorter limit may take.
+    { ...a, windows: [{ ...w, periodMs: 604_800_000 }] },
     { ...a, windows: [w, w] },
     { ...a, billing: "metered" },
     { ...a, model: "other" },
