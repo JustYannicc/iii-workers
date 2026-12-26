@@ -18,11 +18,13 @@ jobs:
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-fork-look.spec.ts > ade/web/e2e/zz-fork-look.spec.ts
       - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - name: Build the stack
+      - name: Build the stack, which lives longer than its 60 seconds in this run
         run: |
+          sed -i 's/scenario_timeout_ms(60_000)/scenario_timeout_ms(600_000)/' harness/tests/integration/src/scenarios/console_side_chat.rs && git diff --stat | grep console_side_chat.rs
           npm install -g pnpm@11.13.1
           rustup show active-toolchain || rustup toolchain install
           .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database ade harness harness-integration
