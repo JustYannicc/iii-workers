@@ -41,7 +41,7 @@ jobs:
       - name: Build the workers' pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for w in "$FOLDER" $([ "$FOLDER" = code-runner ] && echo fp approval-gate); do
+          for w in "$FOLDER" $([ "$FOLDER" != approval-gate ] || echo harness); do
             for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
           done
       - name: Get the engine some tests start
