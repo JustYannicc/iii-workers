@@ -20,7 +20,8 @@
     "evlog": "2.39.0",
     "iii-effect": "workspace:*",
     "linkedom": "0.18.15",
-    "media": "workspace:*"
+    "media": "workspace:*",
+    "person-approval": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.10.0",

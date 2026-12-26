@@ -1,0 +1,30 @@
+// What a write takes beside its own fields, and why. No engine.
+import assert from "node:assert/strict";
+
+import { droppedByWrites } from "person-approval/testing";
+import { test } from "vitest";
+
+import * as contracts from "../src/contracts.ts";
+
+const ARRIVES =
+  "Workers are released apart from this one, and a notice has to arrive.";
+
+test("a write takes a call with a field it does not know, so that no notice is lost", () => {
+  assert.deepEqual(
+    droppedByWrites({
+      calls: {
+        "notify::send": {
+          body: "A payment waits for you.",
+          title: "Approval waiting",
+        },
+        "notify::withdraw": { deliveryId: "d1" },
+      },
+      exported: Object.values(contracts),
+      takesMore: {
+        "notify::send": ARRIVES,
+        "notify::withdraw": ARRIVES,
+      },
+    }),
+    []
+  );
+});

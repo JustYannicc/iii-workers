@@ -5,6 +5,7 @@
 // chain, or fails, as the preset says; never some clips in one voice and some in another.
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 /** Why a clip did not render. Callers branch on this, not on the message. */
 export const ReasonSchema = Schema.Literals([
@@ -181,67 +182,69 @@ export const batch = defineFunction({
     "Renders script lines as audio files in iii's storage worker, one clip per line in one voice, each with its length and, where the provider gives them, its word times. Give a preset (or a voice and model, or a language whose preset is used). Answers status done with every clip in input order, status working after wait_seconds (call again with the job, or the same input, to join; nothing is rendered twice), or status failed naming the clips and why. On a failure the whole batch falls back down the preset's chain or fails, as the preset says; fell_back tells which. It fails with NarrationRefused for bad input, no voice, an unknown preset or job, or presets on a voice worker without them.",
   error: NarrationRefused,
   id: "narration::batch",
-  input: Schema.Struct({
-    clips: Schema.optionalKey(
-      Schema.Array(Clip).annotate({
-        description: "The lines, in order. Give this, or job to join.",
-      })
-    ),
-    format: Schema.optionalKey(
-      Schema.Literals(["mp3", "wav", "opus"]).annotate({
-        description:
-          "The audio wanted; mp3 when absent. Providers answer with what they can, said in each clip's mime.",
-      })
-    ),
-    fresh: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Render again even when this batch was rendered before. It is billed again.",
-      })
-    ),
-    job: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "A job an earlier call answered with: join it.",
-      })
-    ),
-    language: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "The language spoken, a code such as en or de. Without preset or voice, its preset in the voice worker's settings is used.",
-      })
-    ),
-    model: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "With voice: the speech model, an id from router::models::list.",
-      })
-    ),
-    preset: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "A preset of the voice worker (voice::presets::list): its chain of voices and what to do when one fails.",
-      })
-    ),
-    voice: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "A voice as its provider names it, instead of a preset. One voice, no fallback.",
-      })
-    ),
-    wait_seconds: Schema.optionalKey(
-      Schema.Finite.check(
-        Schema.isBetween({ maximum: 3600, minimum: 0 })
-      ).annotate({
-        description:
-          "How long to wait before answering status working. Keep it under your own call's timeout. The default is a setting.",
-      })
-    ),
-    words: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Ask for word times; true when absent.",
-      })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      clips: Schema.optionalKey(
+        Schema.Array(Clip).annotate({
+          description: "The lines, in order. Give this, or job to join.",
+        })
+      ),
+      format: Schema.optionalKey(
+        Schema.Literals(["mp3", "wav", "opus"]).annotate({
+          description:
+            "The audio wanted; mp3 when absent. Providers answer with what they can, said in each clip's mime.",
+        })
+      ),
+      fresh: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description:
+            "Render again even when this batch was rendered before. It is billed again.",
+        })
+      ),
+      job: Schema.optionalKey(
+        Schema.String.annotate({
+          description: "A job an earlier call answered with: join it.",
+        })
+      ),
+      language: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "The language spoken, a code such as en or de. Without preset or voice, its preset in the voice worker's settings is used.",
+        })
+      ),
+      model: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "With voice: the speech model, an id from router::models::list.",
+        })
+      ),
+      preset: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "A preset of the voice worker (voice::presets::list): its chain of voices and what to do when one fails.",
+        })
+      ),
+      voice: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "A voice as its provider names it, instead of a preset. One voice, no fallback.",
+        })
+      ),
+      wait_seconds: Schema.optionalKey(
+        Schema.Finite.check(
+          Schema.isBetween({ maximum: 3600, minimum: 0 })
+        ).annotate({
+          description:
+            "How long to wait before answering status working. Keep it under your own call's timeout. The default is a setting.",
+        })
+      ),
+      words: Schema.optionalKey(
+        Schema.Boolean.annotate({
+          description: "Ask for word times; true when absent.",
+        })
+      ),
+    })
+  ),
   // It writes the clips into the person's own bucket. The speech is the deployment's cost through
   // iii's router, as model tokens are, not a purchase in the person's name; it reaches nobody.
   onBehalf: "nobody_else",

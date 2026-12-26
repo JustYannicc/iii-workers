@@ -64,6 +64,8 @@ Once the gate no longer holds a call, Inbox asks notify to take its messages bac
 
 ## Functions
 
+`inbox::raise`, `inbox::answer` and `inbox::take` refuse a call with a field they do not take, name the field and change nothing.
+
 | Function | Use |
 | --- | --- |
 | `inbox::raise` | Save a question. The same worker and request id return the same item. A different question under that id fails with `conflict`. |

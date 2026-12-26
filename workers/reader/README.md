@@ -91,6 +91,7 @@ pnpm call reader::status
 
 An hour of audio without captions takes minutes, and a call in iii times out after 30 seconds unless the caller says otherwise. So a read does not belong to the call that started it:
 
+- `reader::read` refuses a call with a field it does not take, names the field and reads nothing.
 - `reader::read` waits `wait_seconds` (the `waitSeconds` setting, 20 by default) and then answers `status: "working"` with the `stage` it is in, the `steps` so far and, where it can tell, `expected_seconds`. For video and audio the stage is the media worker's.
 - The read keeps running. **Call `reader::read` again with the same link**: it joins the read under way and returns the text when it is there. Nothing is started twice, however many callers ask.
 - A caller that would rather block passes a larger `wait_seconds` and a call timeout above it.
