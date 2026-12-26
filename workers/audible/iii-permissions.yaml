@@ -23,9 +23,6 @@ version: 1
 
 rules:
   - "!audible::on-config-change"
-  - "!audible::on-purchase"
-  - "!audible::on-preorder-arrived"
-  - "!audible::on-wishlist-sale"
   # Internal: agents reach these through watching::…, whose rules apply.
   - "!audible::watching::*"
   - audible::library::list

@@ -13,7 +13,6 @@ version: 1
 
 rules:
   - "!health::on-config-change"
-  - "!health::on-changed"
   - "!health::ingest"
   - health::kinds::list
   - health::sources::list

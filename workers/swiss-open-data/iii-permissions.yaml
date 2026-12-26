@@ -12,8 +12,6 @@ version: 1
 
 rules:
   - "!swiss-open-data::on-config-change"
-  - "!swiss-open-data::on-warning"
-  - "!swiss-open-data::on-disruption"
   - swiss-open-data::datasets::search
   - swiss-open-data::datasets::get
   - swiss-open-data::datasets::fetch

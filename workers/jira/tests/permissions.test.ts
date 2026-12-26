@@ -31,11 +31,11 @@ test("whatever decides who may do what is denied to agents twice, before anythin
     .filter((line) => line.startsWith("  - "));
   const firstAllowed = rules.findIndex((rule) => !rule.includes('"!'));
   const ours = denied();
-  // Before them what runs by itself: the settings hook, the event and what deletes its places.
+  // Before them what runs by itself: the settings hook, what deletes an event's places and the polls.
+  // The event has no rule: a deny would keep a chat from observing it, and it is private.
   const byItself = [
     "jira::on-config-change",
     onAccountRemoved.id,
-    issueChanged.id,
     `${issueChanged.id}::poll`,
     lookAtIssues.id,
   ];

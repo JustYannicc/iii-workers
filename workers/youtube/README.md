@@ -236,4 +236,4 @@ The layer's functions fail with its `ServiceFailed`, under the layer's codes and
 
 ## Permissions
 
-Searching and reading are open to agents; every change needs approval. Commenting, reporting, memberships, Super Chat, the person's own videos and clearing the history or removing from it are marked for the person's approval of exactly that call and only refuse; rating, subscribing and deleting a playlist are marked for it and run once it holds. All twelve belong in approval-gate's `always_ask`. The events, their poll and its reset, and the settings hook are denied to agents.
+Searching and reading are open to agents; every change needs approval. Commenting, reporting, memberships, Super Chat, the person's own videos and clearing the history or removing from it are marked for the person's approval of exactly that call and only refuse; rating, subscribing and deleting a playlist are marked for it and run once it holds. All twelve belong in approval-gate's `always_ask`. The events' poll and its reset, and the settings hook are denied to agents. The events are private: only the worker raises them, and a chat may observe them.

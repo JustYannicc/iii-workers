@@ -22,8 +22,7 @@ rules:
   - "!patreon::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!patreon::on-account-removed"
-  # The membership event: observed, never called. Its poll asks Patreon on the worker's own clock.
-  - "!patreon::on-membership"
+  # The event's poll asks Patreon on the worker's own clock.
   - "!patreon::on-membership::poll"
   - "!patreon::on-membership::poll::reset"
   - patreon::memberships::list

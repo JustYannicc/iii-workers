@@ -25,7 +25,6 @@ version: 1
 
 rules:
   - "!luma::on-config-change"
-  - "!luma::on-change"
   - "!luma::alert"
   - "!luma::watch::tick"
   # The account itself is the person's alone, never an agent's: it refuses every call.

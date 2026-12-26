@@ -31,8 +31,6 @@ rules:
   - "!twitch::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!twitch::on-account-removed"
-  - "!twitch::on-live"
-  - "!twitch::on-past-broadcast"
   - "!twitch::on-live::poll"
   - "!twitch::on-live::poll::reset"
   - twitch::streams::followed

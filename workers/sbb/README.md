@@ -99,7 +99,7 @@ Each of these operations currently stops at `NeedsAnotherRoute`, even with a sig
 
 ## Permissions
 
-Open to agents: `sbb::tickets::present` (it always refuses) and the describe lines (`…::describe`, which only say what a call would do). Every other function reads the person's account (tickets, travelcards, profile, companions, payment methods, saved journeys, travels, and offers priced with their travelcards) or acts in their name (buy, refund, parking, compensation, lost property, EasyRide check-in and check-out), and needs approval. Denied: `sbb::on-config-change` (the configuration worker runs it) and the three events (only the worker raises them).
+Open to agents: `sbb::tickets::present` (it always refuses) and the describe lines (`…::describe`, which only say what a call would do). Every other function reads the person's account (tickets, travelcards, profile, companions, payment methods, saved journeys, travels, and offers priced with their travelcards) or acts in their name (buy, refund, parking, compensation, lost property, EasyRide check-in and check-out), and needs approval. Denied: `sbb::on-config-change` (the configuration worker runs it). The three events are private: only the worker raises them, and a chat may observe them.
 
 ## Observability
 

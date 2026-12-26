@@ -13,6 +13,4 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!narration::on-config-change"
-  # The event: observed, never called; only narration raises it.
-  - "!narration::on-job"
   - narration::batch

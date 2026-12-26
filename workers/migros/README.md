@@ -174,7 +174,7 @@ Last, it checks that the worker's log holds no session cookie or password.
 
 ## Permissions
 
-`iii-permissions.yaml` lets an agent read and prepare a quote without asking, and leaves every write out, so it needs approval. It denies the settings hook and the three events to agents. The refusing functions are allowed: they change nothing.
+`iii-permissions.yaml` lets an agent read and prepare a quote without asking, and leaves every write out, so it needs approval. It denies the settings hook to agents. The three events are private: only the worker raises them, and a chat may observe them. The refusing functions are allowed: they change nothing.
 
 ## Observability
 

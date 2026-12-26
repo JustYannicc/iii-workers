@@ -25,9 +25,6 @@ rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!anki::on-config-change"
   - "!anki::tick"
-  - "!anki::on-due"
-  - "!anki::on-deck-finished"
-  - "!anki::on-synced"
   - anki::sync::status
   - anki::backups::list
   - anki::decks::list

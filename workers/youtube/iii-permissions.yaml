@@ -29,9 +29,7 @@ rules:
   - "!youtube::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!youtube::on-account-removed"
-  # The events: observed, never called. Their poll asks YouTube on the worker's own clock.
-  - "!youtube::on-upload"
-  - "!youtube::on-live"
+  # The events' poll asks YouTube on the worker's own clock.
   - "!youtube::on-upload::poll"
   - "!youtube::on-upload::poll::reset"
   - youtube::videos::search

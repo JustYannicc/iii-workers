@@ -124,7 +124,7 @@ Reads are open to agents. Every write says in whose name it acts (`onBehalf`):
 - **`plex::libraries::share` sends** and refuses with `NotOffered` before anything is asked of the person; it goes in `always_ask` too.
 - **The rest change only the person's own things** (`nobody_else`): lists and the watchlist, making and renaming playlists, collections, progress and watched state, their own players, the DVR schedule and the watch history. What Plex shows the person's friends of their watchlist, ratings or history follows the person's own privacy setting at Plex, which these calls do not send. They are still left out of the rules above, so an agent asks before it changes them.
 
-Nothing here spends money. `plex::on-play`, the webhook and the settings hook are denied.
+Nothing here spends money. The webhook and the settings hook are denied. `plex::on-play` is private: only the worker raises it, and a chat may observe it.
 
 ## Files
 
