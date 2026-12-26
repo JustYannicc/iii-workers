@@ -17,6 +17,7 @@ jobs:
           - { name: "harness clippy", commit: 0bba54fc78898dfa46db1b37f46b8b9f5e93a524, dir: harness, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((a + $?))" }
           - { name: "CI's new step, engine 0.28.0", commit: 268cf98dd3c7b954e0402a45990c2bf7b16c7d45, dir: approval-gate, engine: "0.28.0", run: "set -euo pipefail; cargo test --locked --all-features --lib --test engine_bootstrap --test integration --test mark_lookup_bench --test seed_config -- --nocapture 2>&1 | tee /tmp/engine-tests.log; ! grep -q 'skipping:' /tmp/engine-tests.log || { echo SKIPPED; exit 1; }" }
           - { name: "console", commit: 1b9c081e7208d51c1084b35e738066cb02d1c026, dir: ade/web, run: "pnpm exec biome check src/components/chat/ChatView.tsx; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run src/components/chat; exit $((a + b + $?))" }
+          - { name: "approval card", commit: 4cf99b40ac8627697fddcb7e10d569c1f06491f5, dir: ade/web, run: "pnpm exec biome check $CHANGED; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run src/components/chat/ChatView.approval.test.tsx src/components/function-call src/lib/backend/translate.test.ts src/lib/sessions/entry-mapper.test.ts; exit $((a + b + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
