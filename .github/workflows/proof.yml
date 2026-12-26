@@ -12,9 +12,11 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "gate, all three", commit: 9921b9fe6795b124bfa4df6896c1080b5387d2f1, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "gate, the first two", commit: 43b0c20efa91187e6ae5570c64def96c69838853, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
-          - { name: "what the mark costs", commit: 43b0c20efa91187e6ae5570c64def96c69838853, dir: approval-gate, run: "cargo test --locked --all-features --test mark_lookup_bench -- --ignored --nocapture 2>&1 | tee /tmp/bench; a=${PIPESTATUS[0]}; grep -q '1 passed' /tmp/bench || a=1; exit $a" }
+          - { name: "gate, all three", commit: 998c64010364e6fe58a01a75770ed5c282f90d0d, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "gate, the first two", commit: 8b58cac7b846704d7c96c448cd59dba1fe737aec, dir: approval-gate, run: "cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee /tmp/tests; a=${PIPESTATUS[0]}; if grep -q 'skipping:' /tmp/tests; then echo 'RED: tests skipped themselves'; a=1; fi; cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((a + c + $?))" }
+          - { name: "harness tests", commit: 0440241c90ad509a8f1a6024008b4134b99c7301, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 0440241c90ad509a8f1a6024008b4134b99c7301, dir: harness, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((a + $?))" }
+          - { name: "what the mark costs", commit: 8b58cac7b846704d7c96c448cd59dba1fe737aec, dir: approval-gate, run: "cargo test --locked --all-features --test mark_lookup_bench -- --ignored --nocapture 2>&1 | tee /tmp/bench; a=${PIPESTATUS[0]}; grep -q '1 passed' /tmp/bench || a=1; exit $a" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
