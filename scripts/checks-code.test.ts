@@ -87,6 +87,7 @@ const changed = (files: Readonly<Record<string, Change>>) =>
   checksCodeChanged(at.root, main, branch(files));
 const none = { files: [], unread: undefined };
 const only = (...files: string[]) => ({ files, unread: undefined });
+const named = (file: string) => only(`${file} (a link, or in node_modules)`);
 
 test("the files are what the two scripts import, directly or not, at once or later, from here or a package of the repository", () => {
   assert.deepEqual(
@@ -284,7 +285,24 @@ test("a node_modules above what the checks run leaves the side unread, and one e
     unread({ "packages/shared/src/node_modules": new Link("../../other") }),
     "packages/shared/src/node_modules is in the repository"
   );
-  assert.deepEqual(changed({ [`workers/one/${module}`]: "" }), none);
+  assert.equal(unread({ [`workers/one/${module}`]: "" }), undefined);
+});
+
+test("a link and a path in a node_modules folder count wherever they are added or changed", () => {
+  const link = "workers/one/docs";
+  assert.deepEqual(changed({ [link]: new Link("../../docs") }), named(link));
+  for (const file of [
+    "workers/one/node_modules",
+    "workers/one/node_modules/effect/index.js",
+  ]) {
+    assert.deepEqual(changed({ [file]: "" }), named(file));
+  }
+  const base = branch({ [link]: new Link("../../docs") });
+  const since = (change: Change) =>
+    checksCodeChanged(at.root, base, branch(change, base));
+  assert.deepEqual(since({ "workers/one/a.ts": "\n" }), none);
+  assert.deepEqual(since({ [link]: null }), none);
+  assert.deepEqual(since({ [link]: new Link("../a.ts") }), named(link));
 });
 
 test("a worker's package.json that cannot be read matters only once the checks import it", () => {
