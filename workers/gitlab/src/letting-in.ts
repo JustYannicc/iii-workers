@@ -15,8 +15,15 @@ import {
   NotOffered,
   NotWhatWasApproved,
 } from "./contracts.ts";
+import type { Role } from "./contracts.ts";
 import { heldTo } from "./held.ts";
-import { isPerson, memberAt, outcomeOf, OWN_ACCESS } from "./memberships.ts";
+import {
+  isPerson,
+  memberAt,
+  membersOf,
+  outcomeOf,
+  OWN_ACCESS,
+} from "./memberships.ts";
 import type { Named } from "./memberships.ts";
 import { below, everyPage, fixedAt, get, projectAt } from "./requests.ts";
 import { API, note, service } from "./service.ts";
@@ -77,6 +84,25 @@ const isOwn = Effect.fnUntraced(function* isOwn(
   );
 });
 
+const InProject = Schema.Struct({ username: Schema.String });
+/**
+ * Somebody with a role of their own in the project whose public address this is: GitLab finds a member by
+ * that one alone, so it says nothing of any other address.
+ */
+const memberOf = (
+  account: string | undefined,
+  project: string,
+  email: string
+) =>
+  get(account, membersOf(project), Schema.Array(InProject), {
+    query: email,
+  }).pipe(Effect.map(([member]) => member));
+const inAlready = ({ username }: typeof InProject.Type) => ({
+  capability: "Inviting somebody who is in the project already",
+  reason: `@${username} has that address, and an invitation would write its role and end over theirs without showing which they have.`,
+  route: `gitlab::member::update for ${username}, whose line shows the role they have; gitlab::member::view reads it.`,
+});
+
 const notDone = (why_not: string) =>
   ({ outcome: "not_done", why_not }) as const;
 
@@ -102,6 +128,10 @@ export const createInvitationLive = implement(
       const email = address.toLowerCase();
       if (yield* isOwn(account, email)) {
         return yield* new NotOffered(OWN_ACCESS);
+      }
+      const member = yield* memberOf(account, project, email);
+      if (member !== undefined) {
+        return yield* new NotOffered(inAlready(member));
       }
       // A second one would change the first without a mail.
       yield* heldTo(
@@ -165,7 +195,7 @@ export const deleteInvitationLive = implement(
     })
 );
 
-/** Somebody by username and name who asked to get into the project, and still waits. */
+/** Somebody by username, id and name, and whether they asked to get into the project and still wait. */
 const hasAsked = Effect.fnUntraced(function* hasAsked(call: Named) {
   const { account, project } = call;
   const { id } = yield* isPerson(call);
@@ -174,13 +204,18 @@ const hasAsked = Effect.fnUntraced(function* hasAsked(call: Named) {
     requestsOf(project),
     Schema.Struct({ id: Schema.Int })
   );
-  yield* heldTo(
-    "access request",
-    items.some((one) => one.id === id),
-    "not_found"
-  );
-  return id;
+  return { id, isWaiting: items.some((one) => one.id === id) };
 });
+const notAsked = new NotWhatWasApproved({
+  reason: "not_found",
+  what: "access request",
+});
+
+/** Whether somebody is in as was approved: in that role, and with no end. */
+const standing = (listed: typeof Listed.Type, role: Role) =>
+  outcomeOf(listed, { expires_at: null, role }).pipe(
+    Effect.map(({ done, ...outcome }) => ({ added: done, ...outcome }))
+  );
 
 export const approveRequestLive = implement(
   approveRequest,
@@ -189,7 +224,15 @@ export const approveRequestLive = implement(
       yield* requirePersonApproval(approveRequest);
       const { account, project } = call;
       yield* note({ project, role });
-      const user = yield* hasAsked(call);
+      const { id: user, isWaiting } = yield* hasAsked(call);
+      if (!isWaiting) {
+        // An earlier approval may have let them in: who is in is not told that nothing was changed.
+        const member = yield* orNull(account, memberAt(project, user), Listed);
+        if (member === null) {
+          return yield* notAsked;
+        }
+        return yield* standing(member, role);
+      }
       yield* service.send({
         account,
         body: { access_level: levelOf(role) },
@@ -215,11 +258,7 @@ export const approveRequestLive = implement(
             "GitLab took it and did not let them in. The project's group may have no seat left or let nobody be added, or give them a higher role already.",
         };
       }
-      const { done, ...outcome } = yield* outcomeOf(listed, {
-        expires_at: null,
-        role,
-      });
-      return { added: done, ...outcome };
+      return yield* standing(listed, role);
     })
 );
 
@@ -228,7 +267,10 @@ export const denyRequestLive = implement(denyRequest, (call) =>
     yield* requirePersonApproval(denyRequest);
     const { account, project } = call;
     yield* note({ project });
-    const user = yield* hasAsked(call);
+    const { id: user, isWaiting } = yield* hasAsked(call);
+    if (!isWaiting) {
+      return yield* notAsked;
+    }
     yield* service.send({
       account,
       method: "DELETE",

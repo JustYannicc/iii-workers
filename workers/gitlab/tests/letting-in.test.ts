@@ -44,6 +44,8 @@ const invitation = { access_level: 30, invite_email: "grace@example.com" };
 
 interface World {
   readonly answers?: Answer;
+  /** Who GitLab finds in the project by that address. */
+  readonly found?: Answer;
   readonly asked?: readonly (typeof grace)[];
   /** The invitations of that address before and after the call. */
   readonly invited?: readonly [Answer, Answer];
@@ -70,6 +72,7 @@ const approved = async <I, O, E>(
       ["/api/v4/user/emails", ok([{ email: "ada.l@example.com", id: 1 }])],
       ["/api/v4/users", ok(world.people ?? [grace])],
       [`${P}/access_requests`, ok(world.asked ?? [grace])],
+      [`${P}/members`, world.found ?? ok([])],
       [`${P}/invitations`, isDone.yet ? after : before],
       [`${P}/members/${GRACE}`, world.member ?? ok(listed(30))],
     ]);
@@ -195,6 +198,26 @@ for (const domain of [
   });
 }
 
+test("somebody in the project is not invited by their public address: their role would be replaced", async () => {
+  const { result, writes } = await approved(createInvitation, INVITE, {
+    found: ok([listed(40)]),
+  });
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(writes, []);
+  assert.ok(Predicate.isTagged(result.failure, "NotOffered"));
+  assert.match(
+    JSON.stringify(result.failure),
+    /@grace\.hopper has that address.*gitlab::member::update/u
+  );
+});
+test("nobody is invited when GitLab does not say who has the address", async () => {
+  const { result, writes } = await approved(createInvitation, INVITE, {
+    found: { body: {}, status: 403 },
+  });
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(writes, []);
+});
+
 test("an address that is invited already is not invited again", async () => {
   const invited = [ok([invitation]), ok([invitation])] as const;
   assert.equal(
@@ -292,8 +315,25 @@ test("who asked is turned down, by the id their name has", async () => {
   ]);
 });
 
+test("an approval made again for somebody who is in says how they stand, and sends nothing", async () => {
+  const again = await done(approveRequest, APPROVE, { asked: [] });
+  assert.deepEqual(again.writes, []);
+  assert.equal(again.answer.added, true);
+  const other = await done(approveRequest, APPROVE, {
+    asked: [],
+    member: ok(listed(20)),
+  });
+  assert.deepEqual(other.writes, []);
+  assert.equal(other.answer.added, false);
+  assert.equal(other.answer.member?.role, "reporter");
+});
+
 const OTHERWISE: readonly (readonly [string, World, string])[] = [
-  ["they do not ask any more", { asked: [] }, "access request: not_found"],
+  [
+    "they do not ask any more",
+    { asked: [], member: missing },
+    "access request: not_found",
+  ],
   ["the username is nobody's now", { people: [] }, "user: not_found"],
   [
     "the username is somebody else's now",
