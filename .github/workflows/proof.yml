@@ -21,7 +21,7 @@ jobs:
       SKIP_UI_BUILD: "1"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git eea02789d0f4a7479c1a6e06c7046deaf2f60750 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ccbfd0a9fb63da7d55a993fe3d995dc359ae0213 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -46,7 +46,7 @@ jobs:
     timeout-minutes: 100
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6be64cf996175d53375a1af32c2d9b88bcb14d9f && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 91277ef81b09856047c30f4e1abd23dd86cc9265 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Add the listing, for this run only
         run: |
           git apply --recount <<'PATCH'
