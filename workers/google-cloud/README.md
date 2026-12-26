@@ -63,6 +63,8 @@ Google does not document what a second `enable` of an API that is on does. The w
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Cloud calls take an optional `account` and use the default Google account when omitted. Both lists accept `limit` and `page_token`. Keep the other arguments unchanged and pass `next_page_token` back until it is null.
 
 - `google-cloud::projects::list` searches projects visible to the account using an optional Resource Manager `query`. Recently created projects may take time to appear.

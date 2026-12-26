@@ -25,6 +25,7 @@
 // - an answer that covers only part of the library says so in `partial`.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   AccountName,
@@ -103,7 +104,7 @@ const approved = (approver: string) => ({
   ...write,
   approvedBy: approver,
   error: Schema.Union([...LibraryFailure.members, NotAsApproved]),
-  input: Members,
+  input: takesOnly(Members),
   onBehalf: "sends" as const,
   output: Schema.Struct({ count: Count }),
 });
@@ -117,14 +118,16 @@ export const backend = (worker: string) => {
       description: `Adds a photo or video to the ${worker} library. Called by photos::add.`,
       error: LibraryFailure,
       id: id("add"),
-      input: Schema.Struct({
-        account,
-        description: Schema.optional(Schema.String),
-        file: FileInput,
-        filename: Schema.String.check(Schema.isMinLength(1)),
-        location: Schema.optional(Location),
-        taken_at: Schema.optional(Moment),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          description: Schema.optional(Schema.String),
+          file: FileInput,
+          filename: Schema.String.check(Schema.isMinLength(1)),
+          location: Schema.optional(Location),
+          taken_at: Schema.optional(Moment),
+        })
+      ),
       output: BackendPhoto,
     }),
     addToAlbum: defineFunction({
@@ -137,13 +140,15 @@ export const backend = (worker: string) => {
       description: `Makes an album in the ${worker} library. Called by photos::albums::create.`,
       error: LibraryFailure,
       id: id("albums::create"),
-      input: Schema.Struct({
-        account,
-        title: Schema.String.check(
-          Schema.isMinLength(1),
-          Schema.isMaxLength(500)
-        ),
-      }),
+      input: takesOnly(
+        Schema.Struct({
+          account,
+          title: Schema.String.check(
+            Schema.isMinLength(1),
+            Schema.isMaxLength(500)
+          ),
+        })
+      ),
       output: BackendAlbum,
     }),
     get: defineFunction({

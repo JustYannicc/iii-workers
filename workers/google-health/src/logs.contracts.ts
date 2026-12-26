@@ -8,6 +8,7 @@ import { writes } from "google-suite";
 import { NotOffered } from "health/backend";
 import { Instant } from "health/contracts";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { service } from "./service.ts";
 import { LOG_REASON, NoAnswer, refusingLog } from "./writes.contracts.ts";
@@ -76,40 +77,42 @@ export const logFood = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::food::log",
-  input: Schema.Struct({
-    account,
-    at: At,
-    carbohydrate_grams: optional(Grams, "Total carbohydrate, grams."),
-    energy_kcal: optional(Grams, "Energy, kilocalories."),
-    fat_grams: optional(Grams, "Total fat, grams."),
-    meal: optional(
-      Schema.Literals([
-        "BEFORE_BREAKFAST",
-        "BREAKFAST",
-        "BEFORE_LUNCH",
-        "LUNCH",
-        "BEFORE_DINNER",
-        "DINNER",
-        "AFTER_DINNER",
-        "SNACK",
-        "ANYTIME",
-      ]),
-      "Which meal."
-    ),
-    name: Schema.String.check(
-      Schema.isMinLength(1),
-      Schema.isMaxLength(200)
-    ).annotate({ description: "What was eaten, such as Porridge." }),
-    nutrients: optional(
-      Schema.Array(
-        Schema.Struct({
-          grams: Grams,
-          nutrient: Schema.Literals(NUTRIENTS),
-        })
-      ).check(Schema.isMaxLength(NUTRIENTS.length)),
-      "Other nutrients, each in grams: PROTEIN, SUGAR, DIETARY_FIBER, SODIUM and the rest of Google's list."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      at: At,
+      carbohydrate_grams: optional(Grams, "Total carbohydrate, grams."),
+      energy_kcal: optional(Grams, "Energy, kilocalories."),
+      fat_grams: optional(Grams, "Total fat, grams."),
+      meal: optional(
+        Schema.Literals([
+          "BEFORE_BREAKFAST",
+          "BREAKFAST",
+          "BEFORE_LUNCH",
+          "LUNCH",
+          "BEFORE_DINNER",
+          "DINNER",
+          "AFTER_DINNER",
+          "SNACK",
+          "ANYTIME",
+        ]),
+        "Which meal."
+      ),
+      name: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(200)
+      ).annotate({ description: "What was eaten, such as Porridge." }),
+      nutrients: optional(
+        Schema.Array(
+          Schema.Struct({
+            grams: Grams,
+            nutrient: Schema.Literals(NUTRIENTS),
+          })
+        ).check(Schema.isMaxLength(NUTRIENTS.length)),
+        "Other nutrients, each in grams: PROTEIN, SUGAR, DIETARY_FIBER, SODIUM and the rest of Google's list."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -123,13 +126,15 @@ export const logWater = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::water::log",
-  input: Schema.Struct({
-    account,
-    at: At,
-    millilitres: Schema.Finite.check(
-      Schema.isBetween({ maximum: 100_000, minimum: 1 })
-    ).annotate({ description: "How much, millilitres." }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      at: At,
+      millilitres: Schema.Finite.check(
+        Schema.isBetween({ maximum: 100_000, minimum: 1 })
+      ).annotate({ description: "How much, millilitres." }),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -143,16 +148,18 @@ export const logPeriod = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::periods::log",
-  input: Schema.Struct({
-    account,
-    end: At.annotate({
-      description: "When it ended, ISO 8601 with its offset.",
-    }),
-    notes: optional(Schema.String.check(Schema.isMaxLength(1000)), "A note."),
-    start: At.annotate({
-      description: "When it began, ISO 8601 with its offset.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      end: At.annotate({
+        description: "When it ended, ISO 8601 with its offset.",
+      }),
+      notes: optional(Schema.String.check(Schema.isMaxLength(1000)), "A note."),
+      start: At.annotate({
+        description: "When it began, ISO 8601 with its offset.",
+      }),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -166,22 +173,24 @@ export const logOvulationTest = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::ovulation-tests::log",
-  input: Schema.Struct({
-    account,
-    at: At,
-    result: Schema.Literals([
-      "NEGATIVE",
-      "LUTEINIZING_HORMONE_SURGE",
-      "ESTROGEN_SURGE",
-      "POSITIVE",
-      "INDETERMINATE",
-      "OWN_METHOD",
-    ]).annotate({ description: "What the test showed." }),
-    test_type: optional(
-      Schema.Literals(["STRIP", "DIGITAL", "OWN_METHOD"]),
-      "The kind of test."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      at: At,
+      result: Schema.Literals([
+        "NEGATIVE",
+        "LUTEINIZING_HORMONE_SURGE",
+        "ESTROGEN_SURGE",
+        "POSITIVE",
+        "INDETERMINATE",
+        "OWN_METHOD",
+      ]).annotate({ description: "What the test showed." }),
+      test_type: optional(
+        Schema.Literals(["STRIP", "DIGITAL", "OWN_METHOD"]),
+        "The kind of test."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -197,20 +206,22 @@ export const logMood = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::moods::log",
-  input: Schema.Struct({
-    account,
-    at: At,
-    moods: Schema.Array(Names)
-      .check(Schema.isMinLength(1), Schema.isMaxLength(20))
-      .annotate({
-        description:
-          "Google's mood names: HAPPY, CALM, CONTENT, GRATEFUL, STRESSED, ANXIOUS, SAD, FATIGUED, and the others in the API's Moods list. Google refuses one it does not know.",
-      }),
-    valence: optional(
-      Schema.Literals(["UNPLEASANT", "BASELINE", "PLEASANT"]),
-      "How it felt overall."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      at: At,
+      moods: Schema.Array(Names)
+        .check(Schema.isMinLength(1), Schema.isMaxLength(20))
+        .annotate({
+          description:
+            "Google's mood names: HAPPY, CALM, CONTENT, GRATEFUL, STRESSED, ANXIOUS, SAD, FATIGUED, and the others in the API's Moods list. Google refuses one it does not know.",
+        }),
+      valence: optional(
+        Schema.Literals(["UNPLEASANT", "BASELINE", "PLEASANT"]),
+        "How it felt overall."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -224,16 +235,18 @@ export const logSymptoms = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::symptoms::log",
-  input: Schema.Struct({
-    account,
-    at: At,
-    symptoms: Schema.Array(Names)
-      .check(Schema.isMinLength(1), Schema.isMaxLength(20))
-      .annotate({
-        description:
-          "Google's symptom names: HEADACHE, CRAMPS, FATIGUE, NAUSEA, COUGH, FEVER, BACK_PAIN, INSOMNIA, and the others in the API's Symptoms list. Google refuses one it does not know.",
-      }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      at: At,
+      symptoms: Schema.Array(Names)
+        .check(Schema.isMinLength(1), Schema.isMaxLength(20))
+        .annotate({
+          description:
+            "Google's symptom names: HEADACHE, CRAMPS, FATIGUE, NAUSEA, COUGH, FEVER, BACK_PAIN, INSOMNIA, and the others in the API's Symptoms list. Google refuses one it does not know.",
+        }),
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,
@@ -247,11 +260,13 @@ export const logMindfulness = defineFunction({
   ),
   error: NotOffered,
   id: "google-health::mindfulness::log",
-  input: Schema.Struct({
-    account,
-    end: At,
-    start: At,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      end: At,
+      start: At,
+    })
+  ),
   onBehalf: "nobody_else",
   refuses: LOG_REASON,
   output: NoAnswer,

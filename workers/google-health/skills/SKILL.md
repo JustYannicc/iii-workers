@@ -47,6 +47,7 @@ It needs `connect` running on the same engine, the suite's Google app set up for
 - Lists page with `next_page_token`: pass it back as `page_token` to read on. `google-health::origins::list` stops at the `requestsPerPull` setting; `complete: false` and `stopped` say where.
 - Points from different platforms (`FITBIT`, `HEALTH_KIT`, `HEALTH_CONNECT`) can cover the same minutes: do not add them up; use the reconciled stream or the roll-up for one number.
 - Fitbit's active zone minutes count a cardio or peak minute twice; say so when comparing them with other sources' active minutes.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

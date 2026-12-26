@@ -99,6 +99,8 @@ Anything older than what the app copied needs an Apple Health export brought in 
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Every function but the pull takes `account`, the name of a connected Google account, and uses the default account without it. Days (`from`, `to`) are the person's own days, by the clock where the data was recorded; times written (`at`, `start`, `end`) carry the offset where it happened, which Google keeps.
 
 | Function | Does |

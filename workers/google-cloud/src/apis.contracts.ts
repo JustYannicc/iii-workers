@@ -4,6 +4,7 @@ import { AccountLabel, ServiceUnavailable } from "connect/service-contract";
 import { Schema } from "effect";
 import { reads, writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 const Apis = Schema.Array(Schema.String);
 
@@ -100,7 +101,7 @@ export const ensureApis = defineFunction({
   description:
     "Switches on, now, every Google API the Google services registered with Connect need, in the project of each Google OAuth app Connect has. Runs by itself after a sign-in, when a Google service appears and on a schedule, so call it only to retry at once.",
   error: ServiceUnavailable,
-  input: Schema.Struct({}),
+  input: takesOnly(Schema.Struct({})),
   output: Report,
 });
 
