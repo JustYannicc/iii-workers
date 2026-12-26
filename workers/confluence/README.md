@@ -28,6 +28,10 @@ Entry `default-confluence` in the default Compose namespace (`confluence` when s
 | --- | --- | --- |
 | `default_site` | empty | The site a call uses when it names none and the account reaches several, or always for an API token account (by name or address, not cloud id) |
 | `page_size` | `25` | How many a hand-written list answers when the call does not say (1 to 100) |
+| `poll_seconds` | `60` | Seconds between two looks at an account while something observes one of its [events](#events) (30 to 3600) |
+| `event_accounts` | empty | The accounts that are looked at, by their names on the Connections page; empty for every connected Confluence account |
+| `due_limit` | `1000` | Changes that may wait to go out before a look is held |
+| `event_attempts` | `5` | Tries at a change whose delivery may have landed, before it is passed over |
 
 `pnpm call configuration::set '{"id":"default-confluence","value":{"default_site":"example","page_size":25}}'`
 
@@ -231,6 +235,63 @@ What no route can do for an agent still has its function, which fails with `NotP
 | --- | --- |
 | `confluence::account-security::update` | A password, two-step verification or an API token: Atlassian asks for the person's own password or second factor at each change, which no worker holds and an agent should not; the person changes them on their Atlassian account's security page |
 
+## Events
+
+| Event | Reports |
+| --- | --- |
+| `confluence::on-page-changed` | A page or live doc the account can see that was published or got a new version, on any of its sites |
+| `confluence::on-blogpost-changed` | The same of a blog post |
+
+`kind` is `created` (published since the last look, also when it was changed again meanwhile) or `changed` (any other new version). Both carry `account`, `site` (the cloud id), `page_id` or `blogpost_id`, `space_id`, `version`, `at` (Confluence's time of that version, in UTC) and `event_id`. `by_account` says whether the account itself wrote that version, and is left out where Confluence does not say who did. No event carries a title, a text, an address, a space's name or a person: `confluence::pages::get` and `confluence::blogposts::get` take the id as their `id`, with `site` and `account`.
+
+```ts
+worker.registerFunction("handbook::on-page", async ({ input }) => {
+  await reindex(input.account, input.site, input.page_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "confluence::on-page-changed",
+    filters: {
+      "input.space_id": { $eq: "65538" },
+      "input.by_account": { $eq: false },
+    },
+    capture: ["input"],
+  },
+  "handbook::on-page"
+);
+```
+
+Confluence tells changes to apps installed on a site, not to a person's sign-in, so the worker asks every `poll_seconds`, for each event only while something observes it. `confluence::on-page-changed::poll` and `confluence::on-blogpost-changed::poll` are those looks; call one to look now, and again while it answers `more`: a look asks Confluence and keeps what it found, and the next, a second later, sends it. A look reads the site's list of [pages](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-page/#api-pages-get) or [blog posts](https://developer.atlassian.com/cloud/confluence/rest/v2/api-group-blog-post/#api-blogposts-get), newest version first, down to where the last one began. CQL's `lastmodified` is not used: it takes a time [to the minute, in a time zone set in Confluence](https://developer.atlassian.com/cloud/confluence/cql-fields/), and searches an index.
+
+| One site, for one event, at 60 seconds | Requests a minute | [Points](https://developer.atlassian.com/cloud/confluence/rate-limiting/) an hour |
+| --- | --- | --- |
+| Quiet: up to about seven new versions in five minutes | 1, for the ten newest | 660 |
+| 8 new versions a minute | 2, for fifty each | 6,120 |
+| 20 a minute | 3 | 9,180 |
+| 60 a minute | 8 | 24,480 |
+
+A request costs a point, and each page it lists another. Every look reads the last five minutes again, so a new version is read about five times: a site where people never stop writing takes a good part of the 65,000 points an hour Atlassian gives an app for all its accounts and sites together. A longer `poll_seconds` lowers all of it. Beside that, the list of the account's sites is asked for about once a minute. After an absence the looks follow each other a second apart, one that asks and one that sends in turn, so about 30 requests a minute for each event and account, until everything is read (up to 60 for a short while when what is left is looked for from the top of the list again, which finds nothing to send on its way down): about a point for each page that changed, so an absence with some 60,000 of them takes the hour's points.
+
+What a subscriber may rely on:
+
+- **At least once.** What a look found is kept in `state` until it was sent, and nothing more is asked of any of the account's sites before: act once per `event_id`. It is the account, the site, the page or blog post and Confluence's own time of the version, the same in every copy of the worker. It is not the version's number, since Confluence [numbers the others anew](https://support.atlassian.com/confluence-cloud/docs/create-edit-and-publish-a-page/) when somebody deletes a version, and gives a number a second time.
+- **One event for what happened between two looks.** Several versions within the minute come once, with the newest one's time, number and `by_account`: `by_account` true does not say that nobody else changed it too. `confluence::api::get-page-versions` lists them all. A page published and changed again before the look is `created`; a draft begun earlier, published and changed again within the minute can come as `changed`, and so can one published during an absence and changed while that is read.
+- **The newest first after an absence.** The changes of one look come oldest first, but an absence is read from its end to its beginning. What changes meanwhile is told once that is done: about eight minutes later where 10,000 pages changed.
+- **A live doc has fewer versions than edits.** Confluence stores one [when editing begins and finalizes it 10 to 15 minutes after the last edit](https://support.atlassian.com/confluence-cloud/docs/create-and-collaborate-in-real-time-with-live-docs/). The event says that a round of editing began; whether finalizing moves the version's time, and so is another event, is not documented.
+- **What is not reported.** Only a new version is. Comments never are: Confluence lists them apart, footer and inline, which would double what a look costs; `confluence::comments::list` and `confluence::inline-comments::list` read a page's. Labels, restrictions, likes, a move, archiving and restoring are reported only where Confluence makes a new version of them, which Atlassian does not document. What was trashed, deleted or taken out of the account's sight leaves the list without a word; drafts are never in it. Pages that arrive with old times, as an imported space can, are not seen as new.
+- **It can be late.** Every look reads the last five minutes again, by Confluence's clock, for a version that shows late. One that takes longer to show is missed until the next version.
+- **While nothing observes, nothing is lost:** the first subscriber back gets each page's newest version since. While others observe, one that is away misses what they got. A first look starts from now, and so does a site the account comes to reach.
+- **One site holds up no other.** One that fails is asked again at the next look and goes on from where it stood (`site_failed` on the look's wide event). One that answers 429 is left alone for as long as its `Retry-After` asks, a minute at least and an hour at most (`site_limited`); after two such answers a look asks no other site. When the account's only site, or its list of sites, answers 429, the account waits as long as that asks, an hour at most; it waits longer after each refusal in a row too, up to 30 minutes. While one site is read on after an absence, the others are asked every `poll_seconds` as always.
+- **An absence that cannot be read to its end holds up nothing newer.** An answer of it that fails is asked for again at the next look (`rest_failed`). When that fails too, the newest changes are asked for at every `poll_seconds` all the same, and the rest is tried once beside them, now and then from the top of the list with another cursor (`rest_begun_again`). Nothing told is told twice by that. The rest is given up when nothing more of it could be read in about an hour of failures at 60 seconds, six refused cursors, or ten answers in a row that show nothing readable: **its changes are not reported.** The look says so with `rest_given_up`, and names the site and the times under `unreadable`.
+- **One such rest a site.** While one cannot be read, a look takes up to 250 of the newest versions without a cursor. Should more than that come between two looks, about 40 a minute, there is a second rest: the older one is given up then, and named the same way.
+- **A site that goes and comes back** goes on from where it stood within a day; after that it starts from now.
+- **An account is a person at Atlassian.** When its name is given to another, the events start from now there (`account_changed`). Renamed, they start from now under its new name. One that needs a person to sign in is left out until they did, then goes on from where it stood. An API token account is looked at on the `default_site` alone.
+- **Gone with the account.** The places and what is due behind them are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts). They hold ids, times, version numbers and whether the account made the change.
+- **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `event_attempts` times, then passed over with `gave_up`. While `due_limit` changes wait, the look is held and says `due_full`; a look sends 50 at most and the others wait with the place, so only a `due_limit` below that holds one. A record that cannot be read is named under `unreadable` and passed over. Where the 50 newest are all like that, nothing below them is looked for until one can be read. An answer that does not say when it was given (its `Date` header) fails the look, since what is new is decided by Confluence's clock alone. One dated ahead costs that look's five minutes of reading again, and no change. An account on so many sites, or with so much changed on them, that one look does not do for all has the rest looked at next time (`sites_left`).
+
+`live/events.ts` proves it on a scratch engine against Confluence sites in memory: changes in two accounts and at three sites, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How Confluence behaves is from Atlassian's documentation; no connected account was used. Not documented, and so to be seen there first: that the lists are ordered by the very time their versions carry, and how soon a new version shows in them.
+
 ## Confluence Cloud, measured
 
 What a person does in Confluence Cloud's web app, feature by feature, and how this worker does it: **through the API** (the functions named), **through another route** (the route named, with a function where a person would ask for it), or **not possible** (why). 92 features: 74 through the API, 17 through another route, 1 not possible.
@@ -409,7 +470,7 @@ An input is checked before anything is sent: against Atlassian's documented para
 
 ## Permissions
 
-`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then the 16 functions no agent is ever offered (marked `administers`), which agent-guard's default list denies too. Then it lists what runs: the 9 functions that touch only the person's own, and every read, 213 of them generated. Everything else asks the person or always refuses. `scripts/permissions.ts` writes the file and `scripts/deny.ts` this worker's part of agent-guard's list (`pnpm --filter confluence permissions`, `pnpm --filter confluence deny`); a test fails when either disagrees with the code.
+`iii-permissions.yaml` denies the worker's own `on-config-change` hook to agents first, then the 16 functions no agent is ever offered (marked `administers`), which agent-guard's default list denies too. After them come the two events with their polls, and `confluence::on-account-removed`, which deletes what is kept about a removed account. Then it lists what runs: the 9 functions that touch only the person's own, and every read, 213 of them generated. Everything else asks the person or always refuses. `scripts/permissions.ts` writes the file and `scripts/deny.ts` this worker's part of agent-guard's list (`pnpm --filter confluence permissions`, `pnpm --filter confluence deny`); a test fails when either disagrees with the code.
 
 ## Needs from Connect
 
@@ -441,11 +502,14 @@ Connect's pull request 20 is in: uploads (`bytes` in `service.send`), downloads 
 | `src/by-hand.ts`, `src/contracts/asked.ts` | The hand-written functions that ask |
 | `src/own.ts`, `src/contracts/own.ts` | What runs because it is the person's own |
 | `src/attachments.ts` | An attachment's file, through connect's download |
+| `src/events.ts`, `src/event-contracts.ts` | The events: whose a place is, which sites are asked, and what they say |
+| `src/changed-content.ts`, `src/content-list.ts`, `src/confluence-time.ts` | What got a new version since the last look: the lists, their paging, Confluence's clock |
 | `src/routes.ts` | The handlers that refuse with `NotOffered`, and the routes they name |
 | `src/impossible.ts`, `src/contracts/impossible.ts` | What no route can do: the functions that fail with `NotPossible`, and why |
 | `src/functions.ts`, `src/index.ts` | Everything served, and the worker |
 | `scripts/` | Write `iii-permissions.yaml`, `src/contracts/generated.ts`, `src/generated-handlers.ts` and this worker's part of agent-guard's deny list |
 | `tests/fake-confluence.ts`, `tests/fake-v1.ts`, `tests/fake-answers.ts` | A stand-in for Confluence's REST APIs, from Atlassian's published shapes |
+| `tests/fake-content.ts`, `tests/events-world.ts`, `live/` | Confluence sites in memory for the events, their test worker, and their proof on an engine |
 | `tests/harness.ts`, `tests/confluence-answers.ts` | The functions on a test worker with connect and approval-gate standing in |
 | `tests/examples.ts` | A full call of every function that asks, which the tests change field by field and name by name |
 | `tests/*.test.ts` | The handlers, the generated functions, uploads and downloads, the routes, the skill's catalog and the permissions file |

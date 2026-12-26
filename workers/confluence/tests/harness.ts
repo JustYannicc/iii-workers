@@ -49,7 +49,14 @@ export const worker = (
   );
   const configured = served.pipe(
     Layer.provide(
-      settings.of({ default_site: options.default_site ?? "", page_size: 25 })
+      settings.of({
+        default_site: options.default_site ?? "",
+        due_limit: 1000,
+        event_accounts: [],
+        event_attempts: 5,
+        page_size: 25,
+        poll_seconds: 60,
+      })
     )
   );
   const tested = productTestWorker({

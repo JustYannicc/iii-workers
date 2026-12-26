@@ -106,5 +106,7 @@ export const service = defineService({
     // sign-in. It is a credential, so connect answers [withheld] in its place; the generated
     // functions let that field take any JSON (src/api.ts), so their answers still read.
     withhold: ["mediaToken"],
+    // When Confluence answered, by its own clock: what the events go on from (confluence-time.ts).
+    pass_headers: ["date"],
   },
 });

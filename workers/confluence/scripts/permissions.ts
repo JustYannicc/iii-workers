@@ -5,6 +5,11 @@
 //   pnpm --filter confluence permissions
 import { writeFileSync } from "node:fs";
 
+import {
+  blogPostChanged,
+  onAccountRemoved,
+  pageChanged,
+} from "../src/event-contracts.ts";
 import { implementations } from "../src/functions.ts";
 
 const HEAD = `# Agent permissions for the confluence worker. First match wins. Written by
@@ -25,6 +30,15 @@ rules:
   - "!confluence::on-config-change"
   # Who may do what in many spaces or on the whole site: no approval of one call says whom it
   # reaches, so no agent ever calls them, and they always refuse.
+`;
+
+const EVENTS = `  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!${onAccountRemoved.id}"
+  # The events: observed, never called. Their polls ask Confluence on the worker's own clock.
+  - "!${pageChanged.id}"
+  - "!${pageChanged.id}::poll"
+  - "!${blogPostChanged.id}"
+  - "!${blogPostChanged.id}::poll"
 `;
 
 const GENERATED = /^confluence::api(?:-v1)?::/u;
@@ -51,6 +65,7 @@ export const permissionsYaml = () => {
   return [
     HEAD,
     ...administers.map((id) => `  - "!${id}"\n`),
+    EVENTS,
     "  # What is the person's own.\n",
     ...runs.map((id) => `  - ${id}\n`),
     "  # Hand-written reads, and the reads among the functions that name a route.\n",

@@ -32,6 +32,13 @@ rules:
   - "!confluence::api::delete-space-role"
   - "!confluence::api::generate-space-permission-combinations"
   - "!confluence::api::update-space-role"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!confluence::on-account-removed"
+  # The events: observed, never called. Their polls ask Confluence on the worker's own clock.
+  - "!confluence::on-page-changed"
+  - "!confluence::on-page-changed::poll"
+  - "!confluence::on-blogpost-changed"
+  - "!confluence::on-blogpost-changed::poll"
   # What is the person's own.
   - confluence::api-v1::create-relationship
   - confluence::api-v1::delete-relationship
