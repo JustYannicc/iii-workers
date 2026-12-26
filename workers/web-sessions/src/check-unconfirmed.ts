@@ -5,7 +5,7 @@ import { Clock, Effect, Option } from "effect";
 import { asUnit, sayingChanges } from "iii-effect";
 
 import { now, turnOf } from "./account-of.ts";
-import { finishSignIn, TAB_MS } from "./accounts.ts";
+import { finishSignIn, isOutdated, TAB_MS } from "./accounts.ts";
 import { storageKeys } from "./auth.ts";
 import { check, TooFast } from "./contracts.ts";
 import type { Site, Why } from "./contracts.ts";
@@ -223,7 +223,8 @@ const notTaken = (
 const checkTaken = (
   registered: Site,
   rec: Account,
-  { before, kept }: Readonly<Record<"before" | "kept", Unconfirmed>>
+  { before, kept }: Readonly<Record<"before" | "kept", Unconfirmed>>,
+  asked: Asked
 ) =>
   Effect.gen(function* checking() {
     yield* told(rec);
@@ -249,10 +250,12 @@ const checkTaken = (
         ),
         Effect.map(Option.some),
         // Discarded or replaced meanwhile, or a new sign-in is open: that one says what becomes of it.
-        Effect.catchTag("SiteUnavailable", ({ reason }) =>
-          Effect.logInfo(`the kept sign-in was not used: ${reason}`).pipe(
-            Effect.as(Option.none<Saved>())
-          )
+        // Nothing else is that: a store that failed is said to whoever asked, and never read as a
+        // word about the sign-in, nor is either to a job that would mark the account by it.
+        Effect.catchTag("SiteUnavailable", (failure) =>
+          asked === "hand" && isOutdated(failure)
+            ? Effect.succeed(Option.none<Saved>())
+            : Effect.fail(failure)
         )
       );
       return Option.isSome(saved)
@@ -279,7 +282,7 @@ const checkKept = (site: Site, rec: Account, asked: Asked) =>
     (taken) =>
       Effect.gen(function* checking() {
         return taken.state === "taken"
-          ? yield* checkTaken(site, rec, taken)
+          ? yield* checkTaken(site, rec, taken, asked)
           : yield* notTaken(site, taken, asked);
       }),
     (taken) =>

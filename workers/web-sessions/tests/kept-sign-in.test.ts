@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { Effect, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
-import { stateGet, stateSet } from "iii-effect/state";
+import { stateGet, stateSet, stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import {
@@ -626,11 +626,111 @@ test("Cancel of a new sign-in does not bring back waiting on a kept one that is 
         w.site.shows = SHOWS.form;
         assert.equal((yield* ends).kept_check, "dropped");
         yield* w.passing("Cancel", call(endSignIn, { ...who, sign_in: id }));
-        return yield* w.row;
+        return yield* w.wait(
+          "the account to stand without it",
+          w.row,
+          (found) => found?.why !== "not_confirmed"
+        );
       })
     )
   );
   assert.equal(row?.state, "needs_person");
   assert.equal(row.why, "signed_out");
   assert.equal(row.kept_sign_in, undefined);
+});
+
+test("Cancel of a new sign-in goes back to the account's own session where that still works", async () => {
+  const w = world();
+  const row = ok(
+    await w.h.run(
+      Effect.gen(function* works() {
+        w.site.shows = SHOWS.member;
+        yield* w.registered;
+        yield* w.signedInOnce();
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.captcha;
+        const met = yield* w.passing("a check", call(check, who));
+        assert.equal(met.why, "captcha");
+        w.site.shows = SHOWS.unsure;
+        w.site.sid = "second";
+        const { account: waits } = yield* w.signedInOnce();
+        assert.equal(waits?.why, "not_confirmed");
+        yield* TestClock.adjust("1 minute");
+        const { ends } = yield* reaching(w);
+        const { sign_in_id: id = "" } = yield* w.passing(
+          "the tab",
+          call(signIn, who)
+        );
+        w.site.shows = SHOWS.form;
+        assert.equal((yield* ends).kept_check, "dropped");
+        w.site.shows = SHOWS.member;
+        yield* w.passing("Cancel", call(endSignIn, { ...who, sign_in: id }));
+        return yield* w.wait(
+          "the account to stand without it",
+          w.row,
+          (found) => found?.why !== "not_confirmed"
+        );
+      })
+    )
+  );
+  assert.equal(row?.state, "connected");
+  assert.equal(own(w), "first");
+});
+
+/** Whether a call saves an account as connected. */
+const connects = Schema.is(
+  Schema.Struct({
+    scope: Schema.Literal("web-sessions.accounts"),
+    value: Schema.Struct({ state: Schema.Literal("connected") }),
+  })
+);
+
+test("a store that fails as a confirmed sign-in is saved says nothing against the account", async () => {
+  const w = world();
+  let failed = 0;
+  const row = ok(
+    await w.h.run(
+      Effect.gen(function* lapsed() {
+        yield* both(w);
+        yield* TestClock.adjust("7 days");
+        // Its own session is over, the kept one is good, and the hourly job finds both.
+        const kept = w.h.unconfirmed.get(key);
+        assert.ok(kept !== undefined);
+        const at = new Date(yield* w.time).toISOString();
+        w.h.unconfirmed.set(key, { ...kept, checked_at: at, kept_at: at });
+        w.expired.add("first");
+        w.site.shows = SHOWS.member;
+        yield* TestClock.adjust("2 minutes");
+        w.hooks.down = ({ functionId, payload }) => {
+          const fails =
+            failed === 0 && functionId === stateSwap.id && connects(payload);
+          failed += fails ? 1 : 0;
+          return fails;
+        };
+        yield* w.sweep;
+        return yield* w.row;
+      })
+    )
+  );
+  assert.equal(failed, 1);
+  assert.equal(row?.state, "connected");
+  assert.equal(own(w), "second");
+});
+
+test("one past its seven days is offered no more, before the hourly job deletes it", async () => {
+  const w = world();
+  const rows = ok(
+    await w.h.run(
+      Effect.gen(function* week() {
+        yield* both(w);
+        yield* TestClock.adjust("167 hours");
+        const before = yield* w.row;
+        yield* TestClock.adjust("2 hours");
+        return { after: yield* w.row, before };
+      })
+    )
+  );
+  assert.notEqual(rows.before?.kept_sign_in, undefined);
+  assert.equal(rows.after?.kept_sign_in, undefined);
+  assert.equal(w.h.unconfirmed.size, 1);
 });

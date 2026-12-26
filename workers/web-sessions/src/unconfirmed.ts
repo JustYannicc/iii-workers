@@ -50,7 +50,7 @@ export const checkedBy = (site: Site): string =>
     )
     .digest("hex");
 
-export const hasExpired = (kept: Unconfirmed, nowMs: number) =>
+export const hasExpired = (kept: Pick<Unconfirmed, "kept_at">, nowMs: number) =>
   // An unreadable time counts as expired.
   !(nowMs - Date.parse(kept.kept_at) < KEPT_MS);
 

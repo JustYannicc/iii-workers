@@ -75,6 +75,8 @@ export const passing = <A, E, R>(what: string, self: Effect.Effect<A, E, R>) =>
 interface Hooks {
   /** Whether the app leaves for another page as soon as its storage is read. */
   moves?: boolean;
+  /** Calls whose worker does not answer. */
+  down?: (request: Intercepted) => boolean;
   /** Whether the browser refuses to open another tab. */
   noTab?: boolean;
   onAccount?: () => Promise<void>;
@@ -172,6 +174,7 @@ export const world = (minutes = 15) => {
   };
   const h = harness({
     browser,
+    down: (request) => hooks.down?.(request) === true,
     onCall: (request) => hooks.onCall?.(request),
     settings: { pace_ms: 0, sign_in_minutes: minutes },
     testClock: true,
