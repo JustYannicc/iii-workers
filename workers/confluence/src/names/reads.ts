@@ -12,6 +12,7 @@ import { isAnyone } from "../lists.ts";
 import { service } from "../service.ts";
 import type { siteOf } from "../site.ts";
 import { mentions } from "../texts.ts";
+import { ifNone } from "../written.ts";
 
 export type Site = Effect.Success<ReturnType<typeof siteOf>>;
 
@@ -36,22 +37,29 @@ export const all = (found: readonly (string | undefined)[]) => {
   return there.length === found.length ? there : undefined;
 };
 
-/** What somebody is called, by their account id; whoever is not signed in is nobody's name. */
+/**
+ * What somebody is called, by their account id; whoever is not signed in is nobody's name. Where
+ * Confluence gives no name, or no longer has them, their account id stands for it: they can stand on
+ * a list all the same, and nobody else on it could be changed otherwise.
+ */
 export const personName = (
   at: Site,
   accountId: string
-): Effect.Effect<string | undefined, Fails, Needs> =>
+): Effect.Effect<string, Fails, Needs> =>
   isAnyone(accountId)
     ? Effect.succeed(ANYONE)
-    : at
-        .send({ method: "GET", path: `${at.v1}/user`, query: { accountId } })
-        .pipe(
-          service.as(Schema.Struct({ displayName: text, publicName: text })),
-          Effect.map(
-            ({ displayName, publicName }) =>
-              known(displayName) ?? known(publicName)
-          )
-        );
+    : ifNone(
+        at
+          .send({ method: "GET", path: `${at.v1}/user`, query: { accountId } })
+          .pipe(
+            service.as(Schema.Struct({ displayName: text, publicName: text })),
+            Effect.map(
+              ({ displayName, publicName }) =>
+                known(displayName) ?? known(publicName) ?? accountId
+            )
+          ),
+        () => Effect.succeed(accountId)
+      );
 
 /** What a group is called, by its id: Confluence takes a name in some places, and here never. */
 export const groupName = (at: Site, id: string) =>
@@ -60,7 +68,10 @@ export const groupName = (at: Site, id: string) =>
     Effect.map((group) => (group.id === id ? known(group.name) : undefined))
   );
 
-/** What somebody or a group is called, by the kind and the id Confluence gives. */
+/**
+ * What somebody or a group is called, by the kind and the id Confluence gives. A group it has no
+ * name for, or no longer has, is told by that id too: only one a call names itself needs its name.
+ */
 export const whoItIs = (
   at: Site,
   type: string | null | undefined,
@@ -70,8 +81,8 @@ export const whoItIs = (
     return Effect.succeed(undefined);
   }
   if (type === "group") {
-    return groupName(at, id).pipe(
-      Effect.map((name) => (name === undefined ? undefined : `${GROUP}${name}`))
+    return ifNone(groupName(at, id), () => Effect.succeed(id)).pipe(
+      Effect.map((name) => `${GROUP}${name ?? id}`)
     );
   }
   return type === "user" ? personName(at, id) : Effect.succeed(undefined);
@@ -79,11 +90,16 @@ export const whoItIs = (
 
 /** What people are called, by their account ids, in that order. */
 const people = (ids: readonly string[], at: Site) =>
-  Effect.all(ids.map((id) => personName(at, id))).pipe(Effect.map(all));
+  Effect.all(ids.map((id) => personName(at, id)));
 
 /** How a function of this worker asks. */
 export const asks = asking<Site, Fails, Needs>({
   mentions,
+  nameless: {
+    refused:
+      "it gives something to somebody Confluence has no name for, and nobody can tell by an account id who that is; a person who knows them does it in Confluence",
+    said: "Whoever Confluence gives no name for, or no longer has, by their account id; a call that gives them something is refused.",
+  },
   people,
   standsForMany: (id) => (isAnyone(id) ? ANYONE : undefined),
 });

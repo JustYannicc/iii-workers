@@ -38,23 +38,32 @@ test("closing editing says nothing of what is under a page, closing viewing does
   );
 });
 
-const adding = (operation: string, now: string, had = "nothing") =>
-  lineOf("api::add-page-permissions", {
-    body: {
-      permissions: [
-        {
-          operation,
-          principals: [{ principalId: "u-1", principalType: "user" }],
-        },
-      ],
-    },
-    id: 101,
-    names: joined(page, {
-      had: [had],
-      people: ["Ada Lovelace"],
-      state: now,
-    }),
-  });
+const adding = (
+  operation: string,
+  now: string,
+  had = "nothing",
+  names: Given = {},
+  as: Given = {}
+) =>
+  lineOf(
+    "api::add-page-permissions",
+    joined(as, {
+      body: {
+        permissions: [
+          {
+            operation,
+            principals: [{ principalId: "u-1", principalType: "user" }],
+          },
+        ],
+      },
+      id: 101,
+      names: joined(
+        page,
+        { had: [had], people: ["Ada Lovelace"], state: now },
+        names
+      ),
+    })
+  );
 test("a list reaches what is under the page only where it decides who views", () => {
   const under = /, and all under it for viewing/u;
   assert.doesNotMatch(adding("update", "EDIT_RESTRICTED"), under);
@@ -64,9 +73,127 @@ test("a list reaches what is under the page only where it decides who views", ()
 
 test("whoever may edit and is added for viewing loses the right to edit, and the line says so", () => {
   const loses = /view for "Ada Lovelace" \(id u-1\) \(LOSES editing\)/u;
-  assert.match(adding("read", "OPEN", "can edit"), loses);
+  const others = { keeps: [], opens: [] };
+  assert.match(adding("read", "EDIT_RESTRICTED", "can edit", others), loses);
+  assert.match(adding("read", "VIEW_RESTRICTED", "can edit", others), loses);
   assert.doesNotMatch(adding("read", "OPEN", "can view"), /LOSES/u);
   assert.doesNotMatch(adding("update", "OPEN", "can edit"), /LOSES/u);
+});
+
+test("whoever may still edit through something else loses it by name only, and the line says through what", () => {
+  const losing = (now: string, keeps: readonly string[]) =>
+    adding("read", now, "can edit", { keeps, opens: [] });
+  assert.match(
+    losing("OPEN", []),
+    /\(LOSES editing by name, may keep it while it is open\)\. As/u
+  );
+  assert.match(
+    losing("EDIT_RESTRICTED", ["the group editors"]),
+    /\(LOSES editing by name, may keep it by "the group editors"\)\. As/u
+  );
+  assert.match(
+    adding("read", "EDIT_RESTRICTED", "can edit"),
+    /refused: names\.keeps has to say through whom/u
+  );
+  // Where that has no room, "by name" still says that it is not all.
+  assert.match(
+    losing(
+      "VIEW_RESTRICTED",
+      Array.from({ length: 6 }, (_, at) => `the group editors ${at}`)
+    ),
+    /\(LOSES editing by name\)\. As/u
+  );
+});
+
+test("while a page is open its last editor loses it by name only, whichever way they go to view", () => {
+  const byName =
+    /\(LOSES editing by name, may keep it while it is open\)\. As/u;
+  const last = adding("read", "OPEN", "can edit", {
+    keeps: [],
+    opens: [NO_EDITOR],
+  });
+  assert.match(last, /\(open now\), "nobody left who may edit by name"/u);
+  assert.match(last, byName);
+  for (const [principalType, who] of [
+    ["user", { people: ["Ada"] }],
+    ["group", { groups: ["editors"] }],
+  ] as const) {
+    const line = replacing(
+      joined({ had: ["can edit"], loses: [], state: "OPEN" }, who),
+      [
+        {
+          operation: "read",
+          principals: [{ principalId: "x-1", principalType }],
+        },
+      ]
+    );
+    assert.match(line, /nobody left who may edit by name\. OFF/u);
+    assert.match(line, byName);
+  }
+});
+
+/** The line where the group that can edit is added for viewing. */
+const group = (opens: readonly string[]) =>
+  lineOf("api::add-page-permissions", {
+    body: {
+      permissions: [
+        {
+          operation: "read",
+          principals: [{ principalId: "g-1", principalType: "group" }],
+        },
+      ],
+    },
+    id: 101,
+    names: joined(page, {
+      groups: ["editors"],
+      had: ["can edit"],
+      opens,
+      state: "EDIT_RESTRICTED",
+    }),
+  });
+test("adding for viewing says when it takes the last who may edit, and a whole group then loses it for sure", () => {
+  const words = { opens: [NO_EDITOR] };
+  assert.equal(
+    adding("read", "EDIT_RESTRICTED", "can edit", { keeps: [], ...words }),
+    `Change who opens ${PAGE}, and all under it for viewing (open to view now), "nobody left who may edit by name": view for "Ada Lovelace" (id u-1) (LOSES editing)${AS}`
+  );
+  assert.match(
+    adding("read", "EDIT_RESTRICTED", "can edit", { keeps: [] }),
+    /refused: names\.opens has to say whether that leaves nobody/u
+  );
+  assert.match(group([NO_EDITOR]), /"editors" \(LOSES editing\)\. As/u);
+  assert.match(
+    group([]),
+    /"editors" \(LOSES editing by name, may keep it by another entry\)\. As/u
+  );
+});
+
+/** The first of a group's people, or a person, gets the right to view, and `second` edits. */
+const swapping = (first: string, second: string, names: Given) =>
+  replacing(joined({ had: ["can edit", "can edit"], loses: [] }, names), [
+    {
+      operation: "read",
+      principals: [{ principalId: "x-1", principalType: first }],
+    },
+    {
+      operation: "update",
+      principals: [{ principalId: "x-2", principalType: second }],
+    },
+  ]);
+test("a new list that lets a group edit takes editing from nobody for sure, nor from a group's people", () => {
+  const people = ["Ada"];
+  assert.match(
+    swapping("user", "group", { groups: ["ops"], people }),
+    /view for "Ada" \(id x-1\) \(LOSES editing by name, may keep it by another entry\)/u
+  );
+  assert.match(
+    swapping("group", "user", { groups: ["ops"], people }),
+    /view for the group "ops" \(LOSES editing by name, may keep it by another entry\)/u
+  );
+  assert.match(
+    swapping("user", "user", { people: ["Ada", "Bentley"] }),
+    /view for "Ada" \(id x-1\) \(LOSES editing\); edit/u
+  );
 });
 
 const replacing = (names: Given, permissions: Given[string] = []) =>
@@ -178,6 +305,29 @@ test("a list of twelve is replaced in one call, which says how many go and who l
     }),
     /OFF: "?ANYONE ON THE INTERNET can view"?, 9 people, 3 groups\. /u
   );
+});
+
+test("somebody can be added for viewing where names are long too, and what they lose is said", () => {
+  const { names: long, ...account } = LONG_CALL;
+  const lines = ["OPEN", "EDIT_RESTRICTED", "VIEW_RESTRICTED"].flatMap((now) =>
+    [[], ["the group site-admins-example"]].map((keeps) =>
+      adding(
+        "read",
+        now,
+        "can edit",
+        {
+          ...long,
+          keeps,
+          opens: keeps.length === 0 ? [NO_EDITOR] : [],
+          people: ["Bartholomew Cumberbatch"],
+        },
+        account
+      )
+    )
+  );
+  for (const line of lines) {
+    assert.match(line, /^Change who opens .*\(LOSES editing/u);
+  }
 });
 
 /** The line for taking `person` off a list on which these entries of theirs stand. */
@@ -345,7 +495,7 @@ test("giving or taking one right to a smart link says whom it shuts out or lets 
   );
   assert.equal(
     oneRight("remove-user-from", { opens: [OPENS] }),
-    `Take from "Ada" (id u-1) the right to view ${ITS}, left empty, which "may open it to the space"${AS}`
+    `Take "Ada" (id u-1) off the list of who can view ${ITS}, left empty, which "may open it to the space"${AS}`
   );
   assert.match(
     oneRight("add-user-to", {}),

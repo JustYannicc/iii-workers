@@ -87,6 +87,12 @@ export const asking =
      * these words.
      */
     readonly standsForMany?: (id: string) => string | undefined;
+    /**
+     * Where `people` answers the account id of somebody Atlassian gives no name for: what the
+     * description says of it, and why a call that gives them something is refused, since nobody can
+     * tell by an id whom that lets in.
+     */
+    readonly nameless?: { readonly said: string; readonly refused: string };
   }) =>
   <K extends string = never>(how: {
     /** What the things it names by id are called; people are looked up by themselves. */
@@ -105,6 +111,11 @@ export const asking =
     readonly counts?: boolean;
     /** What to do about a call that no line can show, when that is not to do less at once. */
     readonly tooMuch?: string | ((given: Given) => string | undefined);
+    /**
+     * Whether the call gives nothing to somebody it names by account id: they lose something, or
+     * keep what they have. Only they may stand in the line by their id alone (`nameless` above).
+     */
+    readonly givesNothing?: (given: Given, id: string) => boolean;
     /** Every other field it takes, and how it shows after that. */
     readonly also?: Readonly<Record<string, Show>>;
     /**
@@ -146,6 +157,7 @@ export const asking =
         const people = namesGiven(given, "people");
         const shown = new Set<string>();
         let isCounted = true;
+        let byIdAlone: string | undefined;
         const called = (id: string) => {
           const words = many(id);
           if (words !== undefined) {
@@ -165,10 +177,17 @@ export const asking =
           counted,
           given,
           // One that stands for many is told by its words alone: there is no other of that name.
-          holder: (id) =>
-            many(id) === undefined
-              ? `${whole(person(id))} (id ${shownId(id)})`
-              : person(id),
+          holder: (id) => {
+            const name = person(id);
+            if (many(id) !== undefined) {
+              return name;
+            }
+            byIdAlone ??=
+              name === id && how.givesNothing?.(given, id) !== true
+                ? reads.nameless?.refused
+                : undefined;
+            return `${whole(name)} (id ${shownId(id)})`;
+          },
           most,
           name: (key) => namesGiven(given, key)[0] ?? "",
           names: (key) => namesGiven(given, key),
@@ -205,6 +224,9 @@ export const asking =
         if (!isCounted) {
           return { refused: "it names somebody whose name was not looked up" };
         }
+        if (byIdAlone !== undefined) {
+          return { refused: byIdAlone };
+        }
         const isNumber = counted && unnamed.length > 0;
         const some = unnamed.length === 1 ? "person" : "people";
         const who = listing(
@@ -235,8 +257,7 @@ export const asking =
         }),
         people: several({
           count: (given) => everyone(given)?.length,
-          description:
-            "Everyone the call names by account id, by their name at Atlassian, each once; left out when it names nobody.",
+          description: `Everyone the call names by account id, by their name at Atlassian, each once; left out when it names nobody.${reads.nameless === undefined ? "" : ` ${reads.nameless.said}`}`,
           of: [...(how.people ?? []), PEOPLE],
           read: (given, at) => {
             const ids = everyone(given);

@@ -75,7 +75,7 @@ interface OnIt {
   readonly right: string;
   readonly type: (typeof TYPES)[number];
 }
-/** Everyone on its lists now; undefined when Confluence leaves out a list, an id or a name. */
+/** Everyone on its lists now; undefined when Confluence leaves out a list or an id. */
 const everyoneNow = (at: Site, given: Given) =>
   listsNow(at, idAt(given, "id")).pipe(
     service.as(Schema.Struct({ read: Restriction, update: Restriction })),
@@ -89,11 +89,13 @@ const everyoneNow = (at: Site, given: Given) =>
           }
           for (const each of list) {
             const id = known(type === "user" ? each.accountId : each.id);
-            const its = known(type === "user" ? each.displayName : each.name);
-            const name = type === "user" && isAnyone(id) ? ANYONE : its;
-            if (id === undefined || name === undefined) {
+            if (id === undefined) {
               return undefined;
             }
+            // Where Confluence gives no name, the id stands for it.
+            const its =
+              known(type === "user" ? each.displayName : each.name) ?? id;
+            const name = type === "user" && isAnyone(id) ? ANYONE : its;
             entries.push({ id, name, right, type });
           }
         }
@@ -103,7 +105,7 @@ const everyoneNow = (at: Site, given: Given) =>
   );
 
 /** The ids a call puts on one list; undefined when it does not name that list, which then stays. */
-const putOn = (given: Given, right: string, type: OnIt["type"]) => {
+export const putOn = (given: Given, right: string, type: OnIt["type"]) => {
   const entry = listOrResults(given.body)?.find(
     (each) => textAt(each, "operation") === right
   );
@@ -112,7 +114,7 @@ const putOn = (given: Given, right: string, type: OnIt["type"]) => {
   );
 };
 /** Everyone a call puts on a list, by account id. */
-const peoplePutOn = (given: Given) =>
+export const peoplePutOn = (given: Given) =>
   RIGHTS.flatMap(([right]) => putOn(given, right, "user") ?? []).filter(
     (id) => !isAnyone(id)
   );
@@ -135,12 +137,7 @@ const inWords = (
       peoplePutOn(given).filter((id) => !there.has(id)),
       (id) => personName(at, id).pipe(Effect.map((name) => ({ id, name })))
     );
-    const called = toldApart([
-      ...people,
-      ...others.flatMap(({ id, name }) =>
-        name === undefined ? [] : [{ id, name }]
-      ),
-    ]);
+    const called = toldApart([...people, ...others]);
     const can = new Map<string, string>(RIGHTS);
     const who = (entry: OnIt) => {
       if (entry.type === "group") {

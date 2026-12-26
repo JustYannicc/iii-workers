@@ -36,15 +36,19 @@ const countedIn = (entries: readonly string[]) => {
   return numbers(people, groups, anyone);
 };
 
-/** Everyone some entries name, each whole (`Ada Example can view`), or how many where the line counts. */
+/**
+ * Everyone some entries name, each whole (`Ada Example can view`), or how many where the line counts.
+ * `beside` are the account ids of whoever else stands in the line.
+ */
 export const everyoneIn = (
   entries: readonly string[],
-  { counted }: Pick<LineOf<string>, "counted">
+  { counted }: Pick<LineOf<string>, "counted">,
+  beside: readonly string[] = []
 ) => {
   if (entries.length === 0) {
     return "nobody";
   }
-  return counted ? countedIn(entries) : entriesSaid(entries);
+  return counted ? countedIn(entries) : entriesSaid(entries, beside);
 };
 
 /**
@@ -54,10 +58,11 @@ export const everyoneIn = (
 export const everyoneByRight = (
   entries: readonly string[],
   call: Pick<LineOf<string>, "counted">,
-  rights: readonly string[]
+  rights: readonly string[],
+  beside: readonly string[] = []
 ) =>
   entries.length === 0 || !call.counted
-    ? everyoneIn(entries, call)
+    ? everyoneIn(entries, call, beside)
     : rights
         .flatMap((right) => {
           const these = entries.filter((entry) => entry.endsWith(right));

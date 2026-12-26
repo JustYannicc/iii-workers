@@ -10,8 +10,9 @@ import { test } from "vitest";
 import { entriesSaid, toldApart } from "../src/apart.ts";
 import { functions } from "../src/api.ts";
 import { everyoneIn } from "../src/lists.ts";
-import { OPENS } from "../src/names/access.ts";
+import { NO_EDITOR, OPENS } from "../src/names/access.ts";
 import { changes, make, THERE } from "./confluence-answers.ts";
+import type { Asked } from "./confluence-answers.ts";
 import { joined } from "./examples.ts";
 
 const FIRST = "712020:5b10ac8d-0001";
@@ -47,7 +48,7 @@ const listing = (
 });
 const made = async (
   key: string,
-  calls: readonly { readonly input: Given; readonly there: typeof THERE }[]
+  calls: readonly { readonly input: Given; readonly there: Asked["there"] }[]
 ) => {
   const contract =
     functions.contracts.find(({ id }) => id === `confluence::${key}`) ??
@@ -470,7 +471,7 @@ test("whoever loses a right in a space is told by id, and another person of that
     lineOf("api-v1::remove-permission", takingRight(whose));
   assert.equal(
     lineFor(`${ADA} (id ${OTHER}): delete page`),
-    'Take a right in the space "Engineering" away: "Ada Lovelace" (id …d-0002): delete page. Without the right to read it, all others go too. As default account'
+    'Take a right in the space "Engineering" away: "Ada Lovelace" (id …d-0002): delete page. Without the right to read it, all others go too. What another entry gives stays. As default account'
   );
   assert.match(
     lineFor(`${posing} (id ${OTHER}): delete page`),
@@ -484,4 +485,325 @@ test("whoever loses a right in a space is told by id, and another person of that
     lineFor(`${ADA}: delete page`),
     /refused: names\.right has to say whose right it is with the whole account id/u
   );
+});
+
+/** The page's list where Confluence says nothing of what `id` is called, or no longer has them. */
+const unnamed = (
+  entries: readonly Schema.JsonObject[],
+  how: "gone" | "without a name"
+): Asked["there"] => {
+  const { "/rest/api/user": _user, ...rest } = listing(entries);
+  return how === "gone"
+    ? rest
+    : {
+        ...rest,
+        "/rest/api/user": () => ({ accountId: OTHER, displayName: null }),
+      };
+};
+test("somebody Confluence gives no name for stands on a list by their account id, and stops nothing", async () => {
+  const theirs = `${OTHER} can edit`;
+  const stays: Given = joined(replacing("x"), {
+    body: {
+      permissions: [
+        {
+          operation: "update",
+          principals: [{ principalId: OTHER, principalType: "user" }],
+        },
+      ],
+    },
+    names: {
+      ...page,
+      had: ["can edit"],
+      loses: [],
+      people: [OTHER],
+      state: "VIEW_RESTRICTED",
+    },
+  });
+  const opened: Given = {
+    body: { state: "OPEN" },
+    id: 101,
+    names: { ...page, listed: [theirs], state: "VIEW_RESTRICTED" },
+  };
+  const both = (input: Given) =>
+    (["gone", "without a name"] as const).map((gone) => ({
+      input,
+      there: unnamed([entry(OTHER)], gone),
+    }));
+  const done = await Promise.all([
+    made("api::delete-page-permissions", both(emptying([theirs]))),
+    made("api::set-page-permissions", both(stays)),
+    made("api::set-page-restriction-state", both(opened)),
+  ]);
+  assert.equal(done.flat().length, 6);
+  for (const each of done.flat()) {
+    goesThrough(each);
+  }
+  assert.match(
+    lineOf("api::delete-page-permissions", emptying([theirs])),
+    /: "712020:5b10ac8d-0002 can edit"\. As/u
+  );
+});
+
+test("nor does somebody without a name on a smart link's lists", async () => {
+  const [done] = await made("api-v1::delete-restrictions", [
+    {
+      input: {
+        id: "901",
+        names: {
+          ...page,
+          kind: "smart link",
+          listed: [`${OTHER} can view`, "the group g-9 can view"],
+          opens: [OPENS],
+        },
+      },
+      there: {
+        ...THERE,
+        [LISTS]: {
+          read: {
+            restrictions: {
+              group: { limit: 200, results: [{ id: "g-9" }] },
+              user: { limit: 200, results: [{ accountId: OTHER }] },
+            },
+          },
+          update: right([]),
+        },
+      },
+    },
+  ]);
+  goesThrough(done);
+});
+
+test("a group Confluence no longer has stops nothing either, on a list", async () => {
+  const { "/rest/api/group/by-id": _group, ...there } = listing([
+    {
+      operation: "update",
+      principal: { principalId: "g-9", principalType: "group" },
+    },
+  ]);
+  const [done] = await made("api::delete-page-permissions", [
+    { input: emptying(["the group g-9 can edit"]), there },
+  ]);
+  goesThrough(done);
+});
+
+test("somebody called like the account id of another has their own behind it", async () => {
+  const posing = { id: OTHER, name: FIRST };
+  assert.equal(toldApart([posing])(posing), `${FIRST} (id ${OTHER})`);
+  const nameless = { id: FIRST, name: FIRST };
+  assert.equal(toldApart([nameless])(nameless), FIRST);
+  const input = emptying([`${FIRST} can edit`]);
+  const [done] = await made("api::delete-page-permissions", [
+    { input, there: listing([entry(OTHER)], () => FIRST) },
+  ]);
+  isHeld(done, "names.listed");
+});
+
+test("ids that end alike stand whole where one falls off the list and the other stays on it", () => {
+  const stays = "712020:aaaa-5b10ac8d";
+  const goes = "712020:bbbb-5b10ac8d";
+  const line = lineOf(
+    "api::set-page-permissions",
+    joined(replacing(editor(goes)), {
+      body: {
+        permissions: [
+          {
+            operation: "update",
+            principals: [{ principalId: stays, principalType: "user" }],
+          },
+        ],
+      },
+    })
+  );
+  assert.ok(line.includes(`OFF: "${ADA}" (id ${goes}) can edit`), line);
+});
+
+test("whoever may edit through a group is read from the list, and a call that leaves it out changes nothing", async () => {
+  const downgrading = (keeps: readonly string[]): Given => ({
+    body: {
+      permissions: [
+        {
+          operation: "read",
+          principals: [{ principalId: FIRST, principalType: "user" }],
+        },
+      ],
+    },
+    id: 101,
+    names: {
+      ...page,
+      had: ["can edit"],
+      keeps,
+      opens: [],
+      people: [ADA],
+      state: "VIEW_RESTRICTED",
+    },
+  });
+  const there = listing([
+    entry(FIRST),
+    entry(THIRD),
+    {
+      operation: "update",
+      principal: { principalId: "g-1", principalType: "group" },
+    },
+    {
+      operation: "read",
+      principal: { principalId: "g-1", principalType: "group" },
+    },
+  ]);
+  const [said, unsaid] = await made("api::add-page-permissions", [
+    { input: downgrading(["the group editors"]), there },
+    { input: downgrading([]), there },
+  ]);
+  goesThrough(said);
+  isHeld(unsaid, "names.keeps");
+});
+
+test("the last who may edit is read from the list, where a call takes them off by adding", async () => {
+  const [one, another] = [entry(FIRST), entry(THIRD)];
+  const downgrading = (opens: readonly string[]): Given => ({
+    body: {
+      permissions: [
+        {
+          operation: "read",
+          principals: [{ principalId: FIRST, principalType: "user" }],
+        },
+      ],
+    },
+    id: 101,
+    names: {
+      ...page,
+      had: ["can edit"],
+      keeps: [],
+      opens,
+      people: [ADA],
+      state: "VIEW_RESTRICTED",
+    },
+  });
+  const [said, unsaid, others] = await made("api::add-page-permissions", [
+    { input: downgrading([NO_EDITOR]), there: listing([one]) },
+    { input: downgrading([]), there: listing([one]) },
+    { input: downgrading([]), there: listing([one, another]) },
+  ]);
+  goesThrough(said);
+  isHeld(unsaid, "names.opens");
+  goesThrough(others);
+});
+
+/** Every call that gives somebody something, and the same where they lose it or keep what they have. */
+const naming = (id: string): readonly (readonly [string, Given, boolean])[] => {
+  const user = { principalId: id, principalType: "user" };
+  const list = (operation: string, had: string, more: Given = {}): Given => ({
+    body: { permissions: [{ operation, principals: [user] }] },
+    id: 101,
+    names: joined(
+      page,
+      { had: [had], people: [id], state: "VIEW_RESTRICTED" },
+      more
+    ),
+  });
+  const goes = { keeps: [], opens: [NO_EDITOR] };
+  const smart = { ...page, kind: "smart link", people: [id] };
+  const access = { accountId: id, id: "901", operationKey: "read" };
+  const restricted = (listed: readonly string[]): Given => ({
+    body: [{ operation: "read", restrictions: { user: [{ accountId: id }] } }],
+    id: "901",
+    names: { ...smart, listed },
+  });
+  const role = (roleId?: string): Given => ({
+    body: [
+      {
+        principal: { principalId: id, principalType: "USER" },
+        ...(roleId !== undefined && { roleId }),
+      },
+    ],
+    id: 65_537,
+    names: {
+      now: ["Admin"],
+      people: [id],
+      space: "Engineering",
+      ...(roleId !== undefined && { roles: ["Viewer"] }),
+    },
+  });
+  const watcher: Given = {
+    accountId: id,
+    contentId: "101",
+    names: { ...page, people: [id] },
+  };
+  return [
+    ["api::add-page-permissions", list("read", "nothing"), true],
+    ["api::add-page-permissions", list("update", "can view"), true],
+    ["api::add-page-permissions", list("read", "can edit", goes), false],
+    [
+      "api::set-page-permissions",
+      list("update", "nothing", { loses: [] }),
+      true,
+    ],
+    [
+      "api::set-page-permissions",
+      list("update", "can edit", { loses: [] }),
+      false,
+    ],
+    [
+      "api::set-page-permissions",
+      list("read", "can view", { loses: [] }),
+      false,
+    ],
+    [
+      "api-v1::add-user-to-content-restriction",
+      { ...access, names: { ...smart, shuts: [] } },
+      true,
+    ],
+    [
+      "api-v1::remove-user-from-content-restriction",
+      { ...access, names: { ...smart, opens: [] } },
+      false,
+    ],
+    ["api-v1::add-restrictions", restricted([]), true],
+    ["api-v1::add-restrictions", restricted([`${id} can edit`]), true],
+    ["api-v1::add-restrictions", restricted([`${id} can view`]), false],
+    [
+      "api-v1::add-permission-to-space",
+      {
+        body: {
+          operation: { key: "delete", target: "page" },
+          subject: { identifier: id, type: "user" },
+        },
+        names: { people: [id], space: "Engineering" },
+        spaceKey: "ENG",
+      },
+      true,
+    ],
+    ["api::set-space-role-assignments", role("r-1"), true],
+    ["api::set-space-role-assignments", role(), false],
+    ["api-v1::add-content-watcher", watcher, true],
+    ["api-v1::remove-content-watcher", watcher, false],
+    [
+      "api::update-page",
+      {
+        body: {
+          body: { representation: "storage", value: "<p>Dry</p>" },
+          id: "101",
+          ownerId: id,
+          status: "current",
+          title: "Roof",
+          version: { number: 5 },
+        },
+        id: 101,
+        names: { ...page, formatting: [], people: [id], status: "current" },
+      },
+      true,
+    ],
+  ];
+};
+test("nobody is given anything by an account id alone, and whoever loses something or keeps it can be told so", () => {
+  for (const [key, input, gives] of naming(OTHER)) {
+    const line = lineOf(key, input);
+    assert.equal(
+      line.startsWith(
+        "This will be refused: it gives something to somebody Confluence has no name for"
+      ),
+      gives,
+      `${key}: ${line}`
+    );
+    assert.equal(line.startsWith("This will be refused"), gives, line);
+  }
 });

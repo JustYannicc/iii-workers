@@ -112,7 +112,11 @@ const accessTo = (kind: string, id: number) => {
   return {
     [`api::add-${kind}-permissions`]: {
       call: joined(adding, {
-        names: joined(names, named, { had: ["can edit", "nothing"] }),
+        names: joined(names, named, {
+          had: ["can edit", "nothing"],
+          keeps: [],
+          opens: [],
+        }),
       }),
       instead: others(without({ groups: less.groups, had: ["nothing"] })),
       others: {
