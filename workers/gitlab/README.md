@@ -129,7 +129,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
 | `gitlab::mr::watch`, `gitlab::issue::watch`, `gitlab::pipeline::watch` | Follow one of them for this chat until it is done ([Events](#events)); each has `::unwatch`, which stops it, and `::watch-status`, which says how it stands |
-| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text |
+| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
 
 ### Downloading a file

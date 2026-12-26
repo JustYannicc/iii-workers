@@ -79,6 +79,40 @@ test("a redirect within GitLab is held to the same rules as the first address", 
   assert.equal(circle.sent.length, 6);
 });
 
+test("a read that leads to another host fails, and says how to get a file", async () => {
+  for (const status of [301, 302, 303, 307, 308]) {
+    const { run, sent } = gitlab(
+      moved("https://files.example.com/a.txt?part=7", status)
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one after the other says which one it was.
+    const result = await run(call(apiGet, { path: FROM }));
+    assert.ok(result._tag === "Failure");
+    assert.ok(result.failure instanceof ServiceRefused);
+    assert.equal(result.failure.status, status);
+    assert.equal(result.failure.redirected_to, "files.example.com");
+    assert.match(result.failure.reason, /gitlab::file::download/u);
+    assert.doesNotMatch(JSON.stringify(result.failure), /part=7/u);
+    assert.deepEqual(
+      sent.map(({ redirects }) => redirects),
+      ["none"]
+    );
+  }
+  // One that comes after a redirect within GitLab too; an answer without one is handed on as it is.
+  const further = gitlab(({ path }) =>
+    path === FROM
+      ? moved("/api/v4/projects/42/wikis", 301)
+      : moved("https://files.example.com/a.txt")
+  );
+  const refused = await further.run(call(apiGet, { path: FROM }));
+  assert.ok(refused._tag === "Failure");
+  assert.ok(refused.failure instanceof ServiceRefused);
+  assert.equal(further.sent.length, 2);
+  const missing = gitlab({ body: { message: "404 Not found" }, status: 404 });
+  const said = await missing.run(call(apiGet, { path: FROM }));
+  assert.ok(said._tag === "Success");
+  assert.equal(said.success.status, 404);
+});
+
 const LATEST = "/api/v4/projects/42/releases/permalink/latest";
 test("the latest release is read whatever its tag, though GitLab writes that otherwise than a caller may", async () => {
   // Ruby's url_encode, as GitLab makes the redirect, and encodeURIComponent.
