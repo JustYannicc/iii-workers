@@ -5,7 +5,7 @@ import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
-import { quotedText } from "person-approval/line";
+import { quotedText, takesOnly } from "person-approval/line";
 
 import { WrittenOut } from "./addresses.ts";
 import { refused } from "./asking.ts";
@@ -279,11 +279,13 @@ export const storeWebhookSecret = defineFunction({
     "Keeps a webhook's signing secret in the secret store under store_as, so whatever checks the webhook's deliveries can read it there; returns only where it is kept."
   ),
   id: "zendesk::webhooks::signing-secret",
-  input: Schema.Struct({
-    account,
-    id: text("The webhook's id."),
-    store_as: SecretName,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      id: text("The webhook's id."),
+      store_as: SecretName,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ secret: KeptAt }),
   refuses:
