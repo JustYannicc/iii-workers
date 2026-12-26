@@ -91,6 +91,7 @@ test("a read that leads to another host fails, and says how to get a file", asyn
     assert.equal(result.failure.status, status);
     assert.equal(result.failure.redirected_to, "files.example.com");
     assert.match(result.failure.reason, /gitlab::file::download/u);
+    assert.match(result.failure.reason, /a person opens in GitLab/u);
     assert.doesNotMatch(JSON.stringify(result.failure), /part=7/u);
     assert.deepEqual(
       sent.map(({ redirects }) => redirects),
