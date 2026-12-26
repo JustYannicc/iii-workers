@@ -23,15 +23,14 @@ import {
   allow,
   fromAgent,
   placeApproved,
-  PICKUP,
   SLOT,
   withShop,
   ACCOUNT,
 } from "./fixtures.ts";
 
 /** Prepare a quote; hand back what place takes (the quote without its expiry, and the account). */
-const prepared = (slot = SLOT) =>
-  call(prepareCheckout, { account: ACCOUNT, slot }).pipe(
+const prepared = () =>
+  call(prepareCheckout, { account: ACCOUNT, slot: SLOT }).pipe(
     Effect.map(({ expires: _, ...quote }) => ({ ...quote, account: ACCOUNT }))
   );
 
@@ -42,11 +41,10 @@ test("a quote shows lines, slot, address, the payment method's kind and the tota
   assert.deepEqual(quote.lines, [
     { name: "Oat drink", product: "100000001", quantity: 2, total: 390 },
   ]);
-  assert.equal(quote.kind, "delivery");
   assert.deepEqual(quote.slot, {
-    end: "2099-06-02T16:00:00Z",
+    end: "2099-06-02T16:00:00",
     id: SLOT,
-    start: "2099-06-02T14:00:00Z",
+    start: "2099-06-02T14:00:00",
   });
   assert.deepEqual(quote.address, {
     id: "addr1",
@@ -60,22 +58,13 @@ test("a quote shows lines, slot, address, the payment method's kind and the tota
   assert.equal(JSON.stringify(quote).includes("never-read"), false);
 });
 
-test("pickup quotes carry the pickup point and no address", async () => {
-  const result = await withShop(() => call(prepareCheckout, { slot: PICKUP }));
-  assert.ok(result._tag === "Success");
-  assert.equal(result.success.kind, "pickup");
-  assert.equal(result.success.address, undefined);
-  assert.equal(result.success.slot.place, "Sampletown pickup point");
-});
-
 test("the approval line says where the order goes, a delivery without an address included", async () => {
   const result = await withShop(() =>
     Effect.gen(function* describing() {
       const delivery = yield* prepared();
-      const pickup = yield* prepared(PICKUP);
       const { address: _, ...noAddress } = delivery;
       return yield* Effect.all(
-        [delivery, noAddress, pickup].map((quote) =>
+        [delivery, noAddress].map((quote) =>
           call(describePlaceOrder, { arguments: quote }).pipe(
             Effect.map(({ summary }) => summary)
           )
@@ -84,14 +73,12 @@ test("the approval line says where the order goes, a delivery without an address
     })
   );
   assert.ok(result._tag === "Success");
-  const [delivery, noAddress, pickup] = result.success;
+  const [delivery, noAddress] = result.success;
   assert.match(
     delivery ?? "",
     /delivered to Example Street 1, 8000 Sampletown/u
   );
   assert.match(noAddress ?? "", /delivered to the account's default address/u);
-  assert.doesNotMatch(noAddress ?? "", /picked up/u);
-  assert.match(pickup ?? "", /picked up at Sampletown pickup point/u);
 });
 
 test("placing from an agent's turn orders exactly the quote, once", async () => {

@@ -86,7 +86,7 @@ export const failureOf = (
       (): RouteFailure =>
         new NeedsAnotherRoute({
           capability: request.guest
-            ? "Reading Migros's catalogue"
+            ? "Reading Migros's online shop as a visitor"
             : "Acting as the account in Migros's online shop",
           route: NOT_RUNNING,
         })

@@ -88,25 +88,58 @@ export const Product = Schema.Struct({
 export type Product = typeof Product.Type;
 
 export const Address = Schema.Struct({
-  default: Schema.Boolean,
+  default: Schema.Boolean.annotate({
+    description: "The one deliveries go to when a call names none.",
+  }),
   id: Id,
   label: Schema.String.annotate({ description: "Street, postcode and town." }),
+  zip: Schema.String.annotate({ description: "Its postcode." }),
 });
 export type Address = typeof Address.Type;
 
-export const SlotKind = Schema.Literals(["delivery", "pickup"]);
-export type SlotKind = typeof SlotKind.Type;
+/** A day that exists: 2026-02-30 would fail only once it is counted from. */
+export const Day = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
+  Schema.makeFilter((day: string) => {
+    const at = Date.parse(`${day}T00:00:00Z`);
+    return (
+      (!Number.isNaN(at) && new Date(at).toISOString().startsWith(day)) ||
+      "no such day"
+    );
+  })
+);
+
+/** A Swiss postcode. */
+export const Zip = Schema.String.check(Schema.isPattern(/^\d{4}$/u));
+
+/** Slots are asked for at one place: never an address with a postcode it would be ignored for. */
+export const onePlace = Schema.makeFilter(
+  ({ address, zip }: { readonly address?: string; readonly zip?: string }) =>
+    address === undefined ||
+    zip === undefined ||
+    "give an address or a zip, not both"
+);
+
+/** The shop's own key of a slot. It goes in no path. */
+export const SlotId = Schema.NonEmptyString;
+
+/** A time as the shop writes it: Swiss, and without a zone. */
+export const SwissTime = Schema.String.annotate({
+  description: "Swiss local time, without a zone, such as 2026-12-28T08:00:00.",
+});
 
 export const Slot = Schema.Struct({
-  available: Schema.Boolean,
-  end: Schema.String.annotate({ description: "ISO 8601 date and time." }),
-  fee: Money,
-  id: Id,
-  kind: SlotKind,
-  place: Schema.optionalKey(
-    Schema.String.annotate({ description: "The pickup point, for pickup." })
+  end: SwissTime,
+  fee: Schema.optionalKey(
+    Money.annotate({
+      description:
+        "What the shop names for this slot, in centimes; its pages also call it a surcharge, so an order's delivery can cost more. Missing when it names none, as without an account: that does not mean free.",
+    })
   ),
-  start: Schema.String.annotate({ description: "ISO 8601 date and time." }),
+  id: SlotId.annotate({
+    description: "What migros::checkout::prepare takes.",
+  }),
+  start: SwissTime,
 });
 export type Slot = typeof Slot.Type;
 

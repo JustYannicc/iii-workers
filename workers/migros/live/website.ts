@@ -24,7 +24,7 @@ export const PASSWORD = "a stand-in password, not anyone's";
 
 /** The stand-in shop's calendar, so the slots the proof books are the same every run. */
 export const TODAY = "2099-06-01";
-export const SLOT = "d-20990602-14";
+export const SLOT = "2099060214";
 
 const SESSION_COOKIE = "stand-in-session";
 /** Only a request's path and query are read; the base just lets URL parse them. */

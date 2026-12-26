@@ -11,7 +11,7 @@ import type { IIIWorker } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 
 import { cartLookedAt } from "./cart.ts";
-import type { Failure, Order } from "./contracts.ts";
+import type { Failure, Order, Slot } from "./contracts.ts";
 import {
   OPEN_STATES,
   listWatches,
@@ -25,10 +25,11 @@ import {
   watchSlots,
 } from "./contracts.ts";
 import { given } from "./migros/wire.ts";
-import { ordersOf, slotsOf } from "./orders.ts";
+import { ordersOf } from "./orders.ts";
 import { sweepQuotes } from "./quotes.ts";
 import type { Route } from "./route.ts";
 import { settings } from "./settings.ts";
+import { slotsOf, today } from "./slots.ts";
 import { all, load, remove, save } from "./store.ts";
 
 const StoredWatch = Schema.Struct({
@@ -45,28 +46,30 @@ const Seen = Schema.Struct({
 });
 type Seen = typeof Seen.Type;
 
+const VisitorSeen = Schema.Struct({ slots: Seen.fields.slots });
+
 const LastLook = Schema.Struct({ at: Schema.String });
 
 const seenKey = (account: string | undefined) => `seen:${account ?? ""}`;
-// At most this many slots raised per watch per look: a person needs one, not a page of them.
+// At most this many slots raised per watch per look: a person needs one, not a page of them. Each
+// event says how many more there were.
 const MOST_SLOTS = 5;
 
 export const watchSlotsLive = implement(watchSlots, (input) =>
   Effect.gen(function* watching() {
-    const today = DateTime.formatIsoDateUtc(yield* DateTime.now);
     const watch = {
-      ...(input.account === undefined ? {} : { account: input.account }),
-      ...(input.address === undefined ? {} : { address: input.address }),
+      ...given("account", input.account),
+      ...given("address", input.address),
       days: input.days ?? 3,
-      from: input.from ?? today,
+      from: input.from ?? (yield* today),
       id: crypto.randomUUID(),
-      kind: input.kind,
+      ...given("zip", input.zip),
     };
     // Look once first: a watch that cannot see the slots is refused, never kept in silence.
     yield* slotsOf(watch);
     yield* save(`watch:${watch.id}`, StoredWatch, { ...watch, type: "watch" });
     const log = yield* EvlogLogger;
-    log.set({ watch: { id: watch.id, kind: watch.kind } });
+    log.set({ watch: { id: watch.id } });
     return watch;
   })
 );
@@ -175,6 +178,90 @@ const lookAtCart = (
 const isNew = ({ id, state }: Pick<Order, "id" | "state">, before: Seen) =>
   OPEN_STATES.has(state) || before.untold?.includes(id) === true;
 
+/** What tells one slot from another: the shop's pages compare its key together with its times. */
+const slotKey = ({ end, id, start }: Slot) => `${id} ${start} ${end}`;
+
+/** A watch by postcode alone: read as a visitor, for no account. */
+const isVisitors = ({ account, zip }: SlotWatch) =>
+  account === undefined && zip !== undefined;
+
+/**
+ * The slots each watch looks for that the shop did not list at the last look, raised, and the watches
+ * past their last day ended. Answers what to keep as told, not the ones whose raise failed.
+ */
+const lookAtSlots = (
+  watched: readonly SlotWatch[],
+  told: Seen["slots"],
+  skipped: Record<string, string>,
+  counts: { slotsOpened: number }
+) =>
+  Effect.gen(function* slotsLook() {
+    const now = yield* DateTime.now;
+    const seen: Record<string, readonly string[]> = {};
+    for (const watch of watched) {
+      if (DateTime.isGreaterThan(now, lastDay(watch))) {
+        yield* remove(`watch:${watch.id}`);
+        continue;
+      }
+      const known = told[watch.id] ?? [];
+      const found = yield* part(`watch ${watch.id}`, skipped, slotsOf(watch));
+      if (found === undefined) {
+        seen[watch.id] = known;
+        continue;
+      }
+      const opened = found.filter((each) => !known.includes(slotKey(each)));
+      const more = opened.length - MOST_SLOTS;
+      const raises = yield* Effect.forEach(
+        opened.slice(0, MOST_SLOTS),
+        (slot) =>
+          raise(onSlotOpened, {
+            ...given("account", watch.account),
+            ...given("more", more > 0 ? more : undefined),
+            slot,
+            watch: watch.id,
+          }).pipe(Effect.map((landed) => (landed ? [] : [slotKey(slot)]))),
+        { concurrency: 1 }
+      );
+      const unraised = raises.flat();
+      counts.slotsOpened += raises.length - unraised.length;
+      // With no event out, nobody was told of the slots beyond the five either.
+      const failed =
+        unraised.length === raises.length ? opened.map(slotKey) : unraised;
+      seen[watch.id] = found
+        .map(slotKey)
+        .filter((key) => !failed.includes(key));
+    }
+    return seen;
+  });
+
+/** What a look says on the wide event: what it raised, and the parts that failed. */
+const summed = <C extends Record<string, number>>(
+  counts: C,
+  skipped: Record<string, string>
+) => ({
+  ...counts,
+  ...(Object.keys(skipped).length === 0 ? {} : { skipped }),
+});
+
+// Never an account's own key: those start with `seen:`.
+const VISITOR_SEEN = "seen-by-visitor";
+
+/** One look for the watches by postcode alone: their slots, and nothing of any account. */
+const lookAsVisitor = (watched: readonly SlotWatch[]) =>
+  Effect.gen(function* visitorLook() {
+    const before = yield* load(VISITOR_SEEN, VisitorSeen);
+    const counts = { slotsOpened: 0 };
+    const skipped: Record<string, string> = {};
+    const slots = yield* lookAtSlots(
+      watched,
+      before?.slots ?? {},
+      skipped,
+      counts
+    );
+    yield* save(VISITOR_SEEN, VisitorSeen, { slots });
+    return summed(counts, skipped);
+  });
+
 /** One look at one account: what changed since the last, raised as events. */
 export const look = (
   account: string | undefined,
@@ -224,48 +311,20 @@ export const look = (
       counts
     );
 
-    const now = yield* DateTime.now;
-    const seenSlots: Record<string, readonly string[]> = {};
-    for (const watch of watched.filter((each) => each.account === account)) {
-      if (DateTime.isGreaterThan(now, lastDay(watch))) {
-        yield* remove(`watch:${watch.id}`);
-        continue;
-      }
-      const known = before.slots[watch.id] ?? [];
-      const found = yield* part(`watch ${watch.id}`, skipped, slotsOf(watch));
-      if (found === undefined) {
-        seenSlots[watch.id] = known;
-        continue;
-      }
-      const free = found.filter((slot) => slot.available);
-      const opened = free
-        .filter((each) => !known.includes(each.id))
-        .slice(0, MOST_SLOTS);
-      const raises = yield* Effect.forEach(
-        opened,
-        (slot) =>
-          raise(onSlotOpened, { ...tag, slot, watch: watch.id }).pipe(
-            Effect.map((landed) => (landed ? [] : [slot.id]))
-          ),
-        { concurrency: 1 }
-      );
-      const failed = raises.flat();
-      counts.slotsOpened += opened.length - failed.length;
-      seenSlots[watch.id] = free
-        .map((slot) => slot.id)
-        .filter((id) => !failed.includes(id));
-    }
+    const slots = yield* lookAtSlots(
+      watched.filter((each) => each.account === account),
+      before.slots,
+      skipped,
+      counts
+    );
 
     yield* save(seenKey(account), Seen, {
       orders: seenOrders,
-      slots: seenSlots,
+      slots,
       unavailable,
       untold,
     });
-    return {
-      ...counts,
-      ...(Object.keys(skipped).length === 0 ? {} : { skipped }),
-    };
+    return summed(counts, skipped);
   });
 
 // The schedule ticks every 15 minutes and a tick can come a little early; a look this close to
@@ -302,23 +361,38 @@ export const checkAll = Effect.gen(function* checking() {
   // The accounts the setting names (the default one when empty), and any with a slot watch.
   const named: (string | undefined)[] =
     watchAccounts.length === 0 ? [undefined] : [...watchAccounts];
-  for (const each of watched) {
-    if (!named.includes(each.account)) {
-      named.push(each.account);
+  const visitors = watched.filter(isVisitors);
+  const accounts = watched.filter((each) => !isVisitors(each));
+  for (const { account } of accounts) {
+    if (!named.includes(account)) {
+      named.push(account);
     }
   }
   // Each account has its own lane in the route, so their looks run side by side without any one
   // going faster than a person.
-  yield* Effect.forEach(
-    named,
-    (account) =>
-      look(account, watched).pipe(
-        Effect.tap((result) =>
-          Effect.sync(() => {
-            log.set({ watch: { [account ?? "default"]: result } });
-          })
+  yield* Effect.all(
+    [
+      ...named.map((account) =>
+        look(account, accounts).pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              log.set({ watch: { [account ?? "default"]: result } });
+            })
+          )
         )
       ),
+      ...(visitors.length === 0
+        ? []
+        : [
+            lookAsVisitor(visitors).pipe(
+              Effect.tap((result) =>
+                Effect.sync(() => {
+                  log.set({ visitor: result });
+                })
+              )
+            ),
+          ]),
+    ],
     { concurrency: "unbounded", discard: true }
   );
 });

@@ -1,7 +1,7 @@
 ---
 name: migros
 description: >-
-  Finds products in Migros's online shop: price, size, what is on offer, ingredients, allergens and origin, without an account. Reads a signed-in customer's cart, shopping lists and Cumulus card, coupons, vouchers and receipts. Orders, delivery slots, checkout and every change to the cart are built but refuse for now. Use it when a person asks what Migros sells, what something costs there or what is in it, or what is in their Migros cart, on a list or on their Cumulus card.
+  Finds products in Migros's online shop: price, size, what is on offer, ingredients, allergens and origin, without an account. Lists the delivery slots for a postcode. Reads a signed-in customer's cart, shopping lists, orders, addresses and Cumulus card, coupons, vouchers and receipts. Checkout and every change to the cart or an order are built but refuse for now. Use it when a person asks what Migros sells, what something costs there or what is in it, when it can deliver, where an order is, or what is in their Migros cart, on a list or on their Cumulus card.
 ---
 
 # migros
@@ -10,7 +10,9 @@ This worker turns Migros's online shop (migros.ch) into functions, so an agent c
 
 **For now it only reads.** Every function that would change something in the shop (`migros::cart::add`, `set`, `remove`, `substitute`, `migros::list::to-cart`, `migros::order::reorder`, `migros::cumulus::activate`, `deactivate`, `migros::checkout::place`, `migros::order::edit`, `reslot`, `cancel`) fails with `NotOffered` and sends nothing, because nobody has yet seen the real shop answer its request. Do not retry it: tell the person what you would have done (the products and quantities) so they can do it in the shop's own app.
 
-**At the real shop, `migros::product::search`, `migros::product::view` and `migros::offer::list` work for now, and need no account.** Search in German; names, ingredients and allergens come back in German. Prices and offers are the online shop's for a visitor, and can differ for an address or in a store. Never tell a person that a product is free of an allergen: `allergens` is the shop's own sentence, and what it leaves out, or a product without it, is not ruled out. `available` is no stock check. As the account, the lists, the cart, and Cumulus's card, coupons, vouchers and list of receipts can be read once the person signed in, though nobody has tried that at the real shop yet. Favourites, orders, addresses, slots, slot watches, checkout and a single receipt's lines fail there with `NeedsAnotherRoute`: tell the person, and do not ask them to sign in again. A failure with `UnexpectedAnswer` is this worker's to fix: tell the person so. Only `NeedsPerson` means they have to do something. The cart is the account's newest shopping list: say its name, since the person can have another open in the shop.
+**At the real shop, `migros::product::search`, `migros::product::view`, `migros::offer::list` and `migros::slot::list` with a `zip` work for now, and need no account.** Search in German; names, ingredients and allergens come back in German. Prices and offers are the online shop's for a visitor, and can differ for an address or in a store. Never tell a person that a product is free of an allergen: `allergens` is the shop's own sentence, and what it leaves out, or a product without it, is not ruled out. `available` is no stock check. As the account, the lists, the cart, orders, addresses, delivery slots, and Cumulus's card, coupons, vouchers and list of receipts can be read once the person signed in, though nobody has tried that at the real shop yet. Favourites, checkout, `migros::order::preview-edit`, `migros::order::preview-reslot` and a single receipt's lines fail there with `NeedsAnotherRoute`: tell the person, and do not ask them to sign in again. A failure with `UnexpectedAnswer` is this worker's to fix: tell the person so. Only `NeedsPerson` means they have to do something. The cart is the account's newest shopping list: say its name, since the person can have another open in the shop.
+
+**Orders and slots, said right.** Name an order to the person by its `number`; its `id` is only for the functions. A line's `product` may not be the id a search gives, so look the product up by name. Slot times are Swiss. A slot's `fee` is what the shop adds for that slot, so never call it the price of the delivery, nor a delivery free at `0`; a slot without `fee` is one whose fee the shop does not name. The shop's pages let a person pick any slot listed, but whether it also lists full ones has not been seen: say that the shop lists the slot, not that it is free. There is no pickup.
 
 Every function on the account takes `account`, the name of a connected Migros account, and uses the default account without it; the four that spend (`migros::checkout::place`, `migros::order::edit`, `migros::order::reslot`, `migros::order::cancel`) need it named, and take `currency: "CHF"` as the preview gave it, so the person approves which account pays and how much. Products, lists, slots, orders and coupons are named by the ids the functions return. Money is always in centimes: CHF 2.95 is `295`.
 
@@ -21,10 +23,11 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - A person wants "the usual": `migros::list::list`, then `migros::list::to-cart`, or `migros::order::list` and `migros::order::reorder` for a past order.
 - A person names things to buy: `migros::product::search`, then `migros::cart::add` with the product's id.
 - A person asks what is in the cart, or wants it changed: `migros::cart::view`, `migros::cart::set` (0 removes), `migros::cart::substitute` for what happens if something is missing on the day.
-- A person wants it delivered or picked up: `migros::slot::list`, then `migros::checkout::prepare` with a free slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged and the same account.
+- A person asks when Migros can deliver: `migros::slot::list`, with their postcode as `zip`, or with their account for the fees.
+- A person wants the cart delivered: `migros::slot::list`, then `migros::checkout::prepare` with a slot and the account, show the person the quote, then `migros::checkout::place` with it unchanged and the same account.
 - `migros::checkout::place` fails with `Changed` or `QuoteGone`: prepare again and show the new quote; never reuse the old one.
-- No slot is free when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
-- A person asks where an order is, or wants it changed: `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
+- The shop lists no slot when the person wants one: `migros::slot::watch`, and observe `migros::on-slot-opened`.
+- A person asks where an order is, or wants it changed: `migros::order::list` for its `id`, then `migros::order::view`; `migros::order::cancel` with the account, the order's total from it and `currency: "CHF"`; `migros::order::preview-reslot` then `migros::order::reslot`, or `migros::order::preview-edit` then `migros::order::edit`, each with the quote unchanged.
 - A person asks about Cumulus: `migros::cumulus::view`, `migros::cumulus::coupons` and `migros::cumulus::activate` before a shop, `migros::cumulus::receipts` for what was bought.
 - A function fails with `NeedsPerson`: tell the person what `fix` says (a second factor, a captcha, a payment to confirm in their app); do not retry.
 - A function fails with `NeedsAnotherRoute` or `RateLimited`: tell the person; do not retry sooner than `retryAfterSeconds`.
@@ -45,14 +48,14 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - `migros::favourite::list` — the account's favourites and products bought often.
 - `migros::list::list`, `migros::list::view` — shopping lists, and one with its products.
 - `migros::list::to-cart` — put a whole shopping list in the cart.
-- `migros::cart::view` — the cart, its total, and what cannot be delivered now.
+- `migros::cart::view` — the cart, its total, and what in it cannot be bought online.
 - `migros::cart::add`, `migros::cart::set`, `migros::cart::remove` — add to, set or remove a product in the cart.
 - `migros::cart::substitute` — what the shop does if a product is missing on the day.
-- `migros::address::list` — delivery addresses.
-- `migros::slot::list` — delivery or pickup slots with fees and which are free.
+- `migros::address::list` — the account's addresses, and which one deliveries go to.
+- `migros::slot::list` — the delivery slots the shop lists for an address or a `zip`, with fees where it names them.
 - `migros::checkout::prepare` — a quote for the cart in one slot; changes nothing.
 - `migros::checkout::place` — place the quoted order and pay; spends money.
-- `migros::order::list`, `migros::order::view` — orders with their state; one order's lines.
+- `migros::order::list`, `migros::order::view` — orders with number, state and delivery time; one order's lines and whether it can still be cancelled.
 - `migros::order::reorder` — put a past order's products in the cart.
 - `migros::order::cancel` — cancel an order that can still be changed, at its total; the person approves it.
 - `migros::order::preview-reslot`, `migros::order::reslot` — quote, then make, a move to another slot; spends a different fee.
@@ -61,7 +64,7 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 - `migros::cumulus::coupons`, `migros::cumulus::activate`, `migros::cumulus::deactivate` — personal coupons; load one onto the card or take it off.
 - `migros::cumulus::vouchers` — Cumulus vouchers and their value.
 - `migros::cumulus::receipts`, `migros::cumulus::receipt` — purchases with the card; one receipt's lines.
-- `migros::slot::watch`, `migros::slot::unwatch`, `migros::watch::list` — watch for a slot to open; end or list watches.
+- `migros::slot::watch`, `migros::slot::unwatch`, `migros::watch::list` — watch for a delivery slot to be listed; end or list watches.
 - `migros::watch::check` — look now for order changes, opened slots and products in the cart that cannot be bought online any more (runs every 15 minutes).
 - `migros::account::payment`, `migros::account::sign-in`, `migros::cumulus::redeem` — always refuse, saying where the person does it.
 - `migros::on-order-changed`, `migros::on-slot-opened`, `migros::on-cart-unavailable` — events to observe (below), not to call.
@@ -70,18 +73,24 @@ Whatever changes what is charged is two steps: a preview offers a quote, and the
 
 The shop tells nobody when something changes, so `migros::watch::check` looks every 15 minutes (or less often, by the `watchMinutes` setting) and raises:
 
-- `migros::on-order-changed` — an order moved to a new state (placed, in-preparation, on-the-way, ready-for-pickup, delivered, picked-up, cancelled); `from` is absent the first time an open order is seen.
-- `migros::on-slot-opened` — a slot a `migros::slot::watch` looks for became free.
+- `migros::on-order-changed` — an order moved to a new state (placed, in-preparation, on-the-way, delivered, cancelled, rejected); `from` is absent the first time an open order is seen.
+- `migros::on-slot-opened` — the shop lists a slot a `migros::slot::watch` looks for that it did not list at the last look; the first look raises those it lists already. At most 5 a watch at a look, `more` saying how many there were beyond them: read those with `migros::slot::list`, for the place and days `migros::watch::list` gives for that watch.
 - `migros::on-cart-unavailable` — products in the cart that cannot be bought online any more; only the newly unavailable ones.
 
-**At the real shop only `migros::on-cart-unavailable` can come for now:** orders and slots cannot be read there yet, so never promise to say when an order is on its way or a slot opens.
+**All three can come at the real shop once the person signed in, a slot watched by `zip` alone without that too, and none has been seen there yet,** so tell the person you will try, and never promise it. If the shop also lists full slots, one of them becoming free raises nothing. The order's event carries its `id`: read its number with `migros::order::view` before telling the person.
 
-It comes when the online shop does not offer a product at that look. Whether that is for a day or for good the shop does not say, and nobody has seen yet what it answers for one that is sold out: tell the person only that it cannot be bought online now, and never promise to say when something sells out. It waits while the answer is not clear, as when every product of the cart is gone at once. Observe it to suggest another product. Once orders and slots can be read, observe the others to tell the person when the delivery is on its way or to book the moment a slot opens. Do not observe them to learn the result of your own call: every function returns what it changed. Filter on `input.account` for one account, `input.order` for one order or `input.watch` for one watch; the event fields are in `get function info` for each event.
+`migros::on-cart-unavailable` comes when the online shop does not offer a product at that look. Whether that is for a day or for good the shop does not say, and nobody has seen yet what it answers for one that is sold out: tell the person only that it cannot be bought online now, and never promise to say when something sells out. It waits while the answer is not clear, as when every product of the cart is gone at once. Observe it to suggest another product. Observe the others to tell the person when the delivery is on its way or that a slot was listed. Do not observe them to learn the result of your own call: every function returns what it changed. Filter on `input.account` for one account, `input.order` for one order or `input.watch` for one watch; the event fields are in `get function info` for each event.
 
 ```ts
 worker.registerFunction("myapp::on-migros-order", async ({ input }) => {
-  if (input.to === "on-the-way")
-    await tell(`Order ${input.order} is on its way`);
+  if (input.to === "on-the-way") {
+    const { account, order } = input;
+    const { number } = await worker.call({
+      function_id: "migros::order::view",
+      payload: { account, order },
+    });
+    await tell(`Order ${number} is on its way`);
+  }
   return null;
 });
 worker.observe(

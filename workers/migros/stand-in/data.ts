@@ -143,8 +143,24 @@ export interface StandInList {
   readonly words: readonly string[];
 }
 
+export interface StandInAddress {
+  readonly uid: string;
+  readonly identity: { readonly firstName: string; readonly lastName: string };
+  readonly postalAddress: {
+    readonly streetName: string;
+    readonly streetNumber: string;
+    readonly zipCode: string;
+    readonly city: string;
+  };
+  readonly billing: boolean;
+  readonly contact: boolean;
+  readonly delivery: boolean;
+}
+
 export interface StandInOrder {
   readonly id: string;
+  /** What the person knows it by. */
+  readonly number: number;
   readonly createdAt: string;
   status: string;
   slotId: string;
@@ -157,13 +173,7 @@ export interface StandInOrder {
 export interface StandInAccount {
   readonly lists: StandInList[];
   readonly favourites: readonly string[];
-  readonly addresses: readonly {
-    readonly addressId: string;
-    readonly street: string;
-    readonly zip: string;
-    readonly city: string;
-    readonly isDefault: boolean;
-  }[];
+  readonly addresses: readonly StandInAddress[];
   readonly orders: StandInOrder[];
   readonly coupons: {
     ean: string;
@@ -198,18 +208,30 @@ export interface StandInAccount {
 export const account = (): StandInAccount => ({
   addresses: [
     {
-      addressId: "addr1",
-      city: "Sampletown",
-      isDefault: true,
-      street: "Example Street 1",
-      zip: "8000",
+      billing: true,
+      contact: true,
+      delivery: false,
+      identity: { firstName: "never-read", lastName: "never-read" },
+      postalAddress: {
+        city: "Sampletown",
+        streetName: "Office Lane",
+        streetNumber: "2",
+        zipCode: "8001",
+      },
+      uid: "addr2",
     },
     {
-      addressId: "addr2",
-      city: "Sampletown",
-      isDefault: false,
-      street: "Office Lane 2",
-      zip: "8001",
+      billing: false,
+      contact: false,
+      delivery: true,
+      identity: { firstName: "never-read", lastName: "never-read" },
+      postalAddress: {
+        city: "Sampletown",
+        streetName: "Example Street",
+        streetNumber: "1",
+        zipCode: "8000",
+      },
+      uid: "addr1",
     },
   ],
   coupons: [
@@ -274,12 +296,13 @@ export const account = (): StandInAccount => ({
   orders: [
     {
       addressId: "addr1",
-      createdAt: "2026-11-20T09:00:00Z",
+      createdAt: "2026-11-20T09:00:00",
       id: "ord-past1",
       lines: new Map([
         ["100000002", 2],
         ["100000009", 1],
       ]),
+      number: 4_000_000,
       prices: new Map([
         ["100000002", 175],
         ["100000009", 380],

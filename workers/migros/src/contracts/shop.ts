@@ -170,7 +170,7 @@ export const Cart = Schema.Struct({
   }),
   unavailable: Schema.Array(Id).annotate({
     description:
-      "Products in the cart the shop cannot deliver now, or says nothing readable about.",
+      "Products in the cart that cannot be bought online, for a day or for good, or that the shop says nothing readable about.",
   }),
 });
 export type Cart = typeof Cart.Type;

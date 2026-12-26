@@ -31,18 +31,18 @@ import {
 import type { Quote } from "./contracts.ts";
 import { approvedRequest, sendApproved } from "./migros/approved.ts";
 import { ask, codeOf, decode, noteOn, reasonOf } from "./migros/client.ts";
-import { routes, spends } from "./migros/routes.ts";
 import {
   booked,
-  centimes,
   CheckoutSummary,
+  labelOf,
   PlacedAnswer,
   paymentKind,
   stateOf,
-  toAddress,
   toLine,
   toSlot,
-} from "./migros/wire.ts";
+} from "./migros/delivery.ts";
+import { routes, spends } from "./migros/routes.ts";
+import { centimes } from "./migros/wire.ts";
 import { offer } from "./quotes.ts";
 
 const note = noteOn("checkout");
@@ -68,27 +68,26 @@ const price = (
       slotId: slot,
     });
     const summary = yield* ask(request, CheckoutSummary);
-    const booking = toSlot(summary.slot);
+    const { address: goesTo } = summary;
     return {
-      available: booking.available,
+      available: summary.slotFree,
       cart: cart.id,
       payment: fingerprint(summary.paymentMethod),
       quote: {
-        ...(summary.address === undefined
+        ...(goesTo === undefined
           ? {}
           : {
               address: {
-                id: summary.address.addressId,
-                label: toAddress(summary.address).label,
+                id: String(goesTo.uid),
+                label: labelOf(goesTo.postalAddress),
               },
             }),
         currency: CHF,
         fees: centimes(summary.fees),
-        kind: booking.kind,
         lines: summary.lines.map(toLine),
         payment: paymentKind(summary.paymentMethod.type),
         products: centimes(summary.subtotal),
-        slot: booked(booking),
+        slot: booked(slot, toSlot(summary.slot)),
         total: centimes(summary.total),
       },
     };
@@ -155,7 +154,6 @@ const differences = (
   }
   if (
     !now.available ||
-    approved.quote.kind !== now.quote.kind ||
     JSON.stringify(approved.quote.slot) !== JSON.stringify(now.quote.slot)
   ) {
     what.push("slot");
@@ -233,7 +231,6 @@ const PLACE_PARTS: Readonly<Record<keyof Quote, Changed["what"][number]>> = {
   address: "address",
   currency: "total",
   fees: "total",
-  kind: "slot",
   lines: "cart",
   payment: "payment",
   products: "total",

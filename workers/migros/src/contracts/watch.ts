@@ -10,13 +10,16 @@ import { defineFunction } from "iii-effect/contract";
 import { OrderState } from "./orders.ts";
 import {
   account,
+  Day,
   Failure,
   Id,
+  onePlace,
   optional,
   readOnly,
   Slot,
-  SlotKind,
+  SlotId,
   writes,
+  Zip,
 } from "./shapes.ts";
 
 export const SlotWatch = Schema.Struct({
@@ -25,7 +28,7 @@ export const SlotWatch = Schema.Struct({
   days: Schema.Int,
   from: Schema.String,
   id: Id,
-  kind: SlotKind,
+  zip: Schema.optionalKey(Zip),
 });
 export type SlotWatch = typeof SlotWatch.Type;
 
@@ -33,25 +36,25 @@ export const watchSlots = defineFunction({
   onBehalf: "nobody_else",
   ...writes,
   description:
-    "Watches for a delivery or pickup slot to open in a range of days; migros::on-slot-opened is raised when one does. Looks once before it starts, and fails without starting when it cannot. The watch ends after its last day.",
+    "Watches for a delivery slot to open in a range of days, for an address or for a postcode; migros::on-slot-opened is raised for a slot the shop did not list at the last look, those it lists already included at the first. At most 5 are raised a watch at a look, each saying how many more there were. Reads the slots once before it starts, and fails without starting when it cannot. The watch ends after its last day.",
   error: Failure,
   id: "migros::slot::watch",
   input: Schema.Struct({
     account,
     address: optional(
       Id,
-      "For delivery: the address id; the default unless given."
+      "The address id, from migros::address::list; the default unless given."
     ),
     days: optional(
       Schema.Int.check(Schema.isBetween({ maximum: 14, minimum: 1 })),
       "How many days from `from`; 3 unless given."
     ),
-    from: optional(
-      Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
-      "First day, YYYY-MM-DD; today unless given."
+    from: optional(Day, "First day, YYYY-MM-DD; today unless given."),
+    zip: optional(
+      Zip,
+      "A postcode, in place of an address. Without `account` it is asked as any visitor."
     ),
-    kind: SlotKind,
-  }),
+  }).check(onePlace),
   output: SlotWatch,
 });
 
@@ -88,14 +91,19 @@ export const onOrderChanged = defineFunction({
 });
 
 export const onSlotOpened = defineFunction({
-  description: "Raised when a slot a watch looks for becomes free.",
+  description:
+    "Raised when the shop lists a slot a watch looks for that it did not list at the last look: at most 5 a watch at a look, `more` saying how many there were beyond them.",
   id: "migros::on-slot-opened",
   input: Schema.Struct({
     account: Schema.optionalKey(Schema.String),
+    more: optional(
+      Schema.Int,
+      "How many further slots the same look found that get no event of their own: migros::slot::list has them, asked for the place and days migros::watch::list gives for this watch."
+    ),
     slot: Slot,
     watch: Id,
   }),
-  output: Schema.Struct({ slot: Id, watch: Id }),
+  output: Schema.Struct({ slot: SlotId, watch: Id }),
   private: true,
 });
 

@@ -1,20 +1,15 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Migros's answers as its web app receives them, and how each becomes this worker's shapes.
+// Migros's answers as its web app receives them, and how each becomes this worker's shapes: products,
+// lists and the cart here; addresses, slots, orders and the checkout in delivery.ts.
 // Field names follow Migros where they are known (routes.ts says which routes are); the rest are
 // the stand-in's, to be checked against the shop's own pages before real use. Anything not
 // named is dropped while decoding: payment details never get past this file.
 import { Option, Schema } from "effect";
 
 import type {
-  Address,
-  PaymentKind,
   CartLine,
-  Line,
-  Order,
-  OrderState,
   Product,
   ProductDetail,
-  Slot,
   Substitution,
 } from "../contracts.ts";
 import { Id } from "../contracts/shapes.ts";
@@ -211,7 +206,8 @@ export const ListOverview = Schema.Array(
 
 export const WireReplacement = Schema.Struct({
   mode: Schema.Literals(["SIMILAR", "NONE", "PRODUCT"]),
-  productId: Schema.optionalKey(Id),
+  // Its form has not been seen, and an odd one must not hide the list.
+  productId: maybe(Schema.Union([Id, Schema.Int])),
 });
 
 // One entry of a list. A product's `id` is its `uid`, by which its card is read: the shop's pages
@@ -261,7 +257,7 @@ export const toSubstitution = (
     return "none";
   }
   if (replacement?.mode === "PRODUCT" && replacement.productId !== undefined) {
-    return { product: replacement.productId };
+    return { product: String(replacement.productId) };
   }
   return "similar";
 };
@@ -281,137 +277,3 @@ export const toCartLine = (item: WireItem, product: Product): CartLine => {
     total: (product.offer?.price ?? product.price) * quantity,
   };
 };
-
-export const WireAddress = Schema.Struct({
-  addressId: Schema.String,
-  city: Schema.String,
-  isDefault: Schema.optionalKey(Schema.Boolean),
-  street: Schema.String,
-  zip: Schema.String,
-});
-
-export const toAddress = (wire: typeof WireAddress.Type): Address => ({
-  default: wire.isDefault ?? false,
-  id: wire.addressId,
-  label: `${wire.street}, ${wire.zip} ${wire.city}`,
-});
-
-export const WireSlot = Schema.Struct({
-  available: Schema.optionalKey(Schema.Boolean),
-  fee: Schema.optionalKey(Price),
-  from: Schema.String,
-  pickupLocation: Schema.optionalKey(Schema.String),
-  serviceType: Schema.Literals(["DELIVERY", "PICKUP"]),
-  slotId: Schema.String,
-  to: Schema.String,
-});
-export type WireSlot = typeof WireSlot.Type;
-
-export const toSlot = (wire: WireSlot): Slot => ({
-  available: wire.available ?? true,
-  end: wire.to,
-  fee: wire.fee === undefined ? 0 : centimes(wire.fee),
-  id: wire.slotId,
-  kind: wire.serviceType === "PICKUP" ? "pickup" : "delivery",
-  ...given("place", wire.pickupLocation),
-  start: wire.from,
-});
-
-export const booked = (slot: Slot) => ({
-  end: slot.end,
-  id: slot.id,
-  ...given("place", slot.place),
-  start: slot.start,
-});
-
-// Whether `productId` is a product's `uid` or another of its numbers has not been seen.
-export const WireLine = Schema.Struct({
-  name: Schema.String,
-  productId: Schema.String,
-  quantity: Schema.Int,
-  total: Price,
-});
-
-export const toLine = (wire: typeof WireLine.Type): Line => ({
-  name: wire.name,
-  product: wire.productId,
-  quantity: wire.quantity,
-  total: centimes(wire.total),
-});
-
-const PAYMENT_KINDS = new Map<string, (typeof PaymentKind)["Type"]>([
-  ["CARD", "card"],
-  ["INVOICE", "invoice"],
-  ["POSTFINANCE", "postfinance"],
-  ["TWINT", "twint"],
-]);
-
-export const paymentKind = (type: string) => PAYMENT_KINDS.get(type) ?? "other";
-
-export const CheckoutSummary = Schema.Struct({
-  address: Schema.optionalKey(WireAddress),
-  fees: Price,
-  lines: Schema.Array(WireLine),
-  // Only the kind of the saved method is read; whatever else the shop sends about it is dropped.
-  paymentMethod: Schema.Struct({
-    id: Schema.optionalKey(Schema.String),
-    type: Schema.String,
-  }),
-  slot: WireSlot,
-  subtotal: Price,
-  total: Price,
-});
-export type CheckoutSummary = typeof CheckoutSummary.Type;
-
-const STATES = new Map<string, OrderState>([
-  ["CANCELLED", "cancelled"],
-  ["CREATED", "placed"],
-  ["DELIVERED", "delivered"],
-  ["IN_DELIVERY", "on-the-way"],
-  ["IN_PREPARATION", "in-preparation"],
-  ["PICKED_UP", "picked-up"],
-  ["READY_FOR_PICKUP", "ready-for-pickup"],
-]);
-
-export const stateOf = (status: string): OrderState =>
-  STATES.get(status) ?? "placed";
-
-export const WireOrder = Schema.Struct({
-  createdAt: Schema.String,
-  editableUntil: Schema.optionalKey(Schema.String),
-  orderId: Schema.String,
-  slot: WireSlot,
-  status: Schema.String.check(
-    Schema.makeFilter(
-      (status: string) => STATES.has(status) || `unknown order status ${status}`
-    )
-  ),
-  total: Price,
-});
-export type WireOrder = typeof WireOrder.Type;
-
-export const toOrder = (wire: WireOrder): Order => {
-  const slot = toSlot(wire.slot);
-  return {
-    fee: slot.fee,
-    ...given("changeableUntil", wire.editableUntil),
-    id: wire.orderId,
-    kind: slot.kind,
-    placed: wire.createdAt,
-    slot: booked(slot),
-    state: stateOf(wire.status),
-    total: centimes(wire.total),
-  };
-};
-
-export const WireOrderDetail = Schema.Struct({
-  ...WireOrder.fields,
-  address: Schema.optionalKey(WireAddress),
-  lines: Schema.Array(WireLine),
-});
-
-export const PlacedAnswer = Schema.Struct({
-  orderId: Schema.String,
-  status: WireOrder.fields.status,
-  total: Price,
-});

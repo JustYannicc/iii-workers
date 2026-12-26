@@ -18,16 +18,20 @@ import {
   Address,
   account,
   Currency,
+  Day,
   Failure,
   Id,
   Line,
   Money,
+  onePlace,
   optional,
   readOnly,
   Slot,
-  SlotKind,
+  SlotId,
   spendingAccount,
+  SwissTime,
   writes,
+  Zip,
   NotOffered,
   UNCONFIRMED,
   unconfirmed,
@@ -38,7 +42,8 @@ export { NeedsPersonApproval } from "person-approval/contract";
 
 export const listAddresses = defineFunction({
   ...readOnly,
-  description: "Lists the account's delivery addresses.",
+  description:
+    "Lists the account's addresses in the shop; `default` marks the one deliveries go to.",
   error: Failure,
   id: "migros::address::list",
   input: Schema.Struct({ account }),
@@ -49,24 +54,24 @@ export const SlotQuery = Schema.Struct({
   account,
   address: optional(
     Id,
-    "For delivery: the address id; the account's default address unless given."
+    "The address id, from migros::address::list; the account's default address unless given."
   ),
   days: optional(
     Schema.Int.check(Schema.isBetween({ maximum: 14, minimum: 1 })),
     "How many days from `from`; 7 unless given."
   ),
-  from: optional(
-    Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)),
-    "First day, YYYY-MM-DD; today unless given."
+  from: optional(Day, "First day, YYYY-MM-DD; today unless given."),
+  zip: optional(
+    Zip,
+    "A postcode, in place of an address. Without `account` it is asked as any visitor, with no account needed."
   ),
-  kind: SlotKind,
-});
+}).check(onePlace);
 export type SlotQuery = typeof SlotQuery.Type;
 
 export const listSlots = defineFunction({
   ...readOnly,
   description:
-    "Lists delivery or pickup slots with their fee and whether each is free. Free slots are what checkout can book.",
+    "Lists the delivery slots the shop offers for an address, or for a postcode without an account. The fee comes only where the shop names one. The shop's pages let a person pick any slot it lists; whether it also lists full ones has not been seen, so call none of them free.",
   error: Failure,
   id: "migros::slot::list",
   input: SlotQuery,
@@ -85,10 +90,9 @@ export const PaymentKind = Schema.Literals([
 });
 
 export const BookedSlot = Schema.Struct({
-  end: Schema.String,
-  id: Id,
-  place: Schema.optionalKey(Schema.String),
-  start: Schema.String,
+  end: SwissTime,
+  id: SlotId,
+  start: SwissTime,
 });
 
 /** Everything a placing commits to. A person approves exactly this. */
@@ -98,7 +102,6 @@ export const Quote = Schema.Struct({
   ),
   currency: Currency,
   fees: Money,
-  kind: SlotKind,
   lines: Schema.Array(Line),
   payment: PaymentKind,
   products: Money.annotate({ description: "The products' total." }),
@@ -140,9 +143,9 @@ export const prepareCheckout = defineFunction({
     account,
     address: optional(
       Id,
-      "For delivery: the address id; the account's default unless given."
+      "The address id; the account's default unless given."
     ),
-    slot: Id.annotate({ description: "A free slot from migros::slot::list." }),
+    slot: SlotId.annotate({ description: "A slot from migros::slot::list." }),
   }),
   output: Schema.Struct({
     ...Quote.fields,
@@ -156,19 +159,17 @@ export const OrderState = Schema.Literals([
   "placed",
   "in-preparation",
   "on-the-way",
-  "ready-for-pickup",
   "delivered",
-  "picked-up",
   "cancelled",
+  "rejected",
 ]);
 export type OrderState = typeof OrderState.Type;
 
-/** The states of an order not yet delivered, picked up or cancelled. */
+/** The states of an order still to be delivered. */
 export const OPEN_STATES: ReadonlySet<OrderState> = new Set<OrderState>([
   "placed",
   "in-preparation",
   "on-the-way",
-  "ready-for-pickup",
 ]);
 
 export const placeOrder = defineFunction({
@@ -192,28 +193,61 @@ export const placeOrder = defineFunction({
 });
 
 export const Order = Schema.Struct({
-  changeableUntil: Schema.optionalKey(Schema.String),
-  fee: Money.annotate({ description: "The delivery fee of its slot." }),
-  id: Id,
-  kind: SlotKind,
-  placed: Schema.String,
-  slot: BookedSlot,
+  delivery: Schema.Struct({ end: SwissTime, start: SwissTime }).annotate({
+    description: "When it is or was to be delivered.",
+  }),
+  id: Id.annotate({ description: "What the other functions take." }),
+  number: Schema.String.annotate({
+    description:
+      "The order number the shop shows the person. Name an order to them by it, never by its id.",
+  }),
   state: OrderState,
-  total: Money,
+  total: Money.annotate({
+    description:
+      "The order's total in centimes. It can still change until the order is packed, as with what is sold by weight.",
+  }),
 });
 export type Order = typeof Order.Type;
+
+export const OrderLine = Schema.Struct({
+  delivered: optional(
+    Schema.Finite,
+    "How many came; only once the order is packed."
+  ),
+  name: Schema.String,
+  price: optional(
+    Money,
+    "The price the shop's order page shows beside it, in centimes; whether for one or for all of them has not been seen."
+  ),
+  product: optional(
+    Id,
+    "The shop's number for it. It may not be the id migros::product::search gives: look the product up by its name."
+  ),
+  quantity: optional(Schema.Finite, "How many were ordered."),
+  total: optional(
+    Money,
+    "What it came to, in centimes; only once the order is packed."
+  ),
+});
+export type OrderLine = typeof OrderLine.Type;
 
 export const OrderDetail = Schema.Struct({
   ...Order.fields,
   address: Schema.optionalKey(Schema.String),
-  lines: Schema.Array(Line),
+  cancellable: Schema.Boolean.annotate({
+    description:
+      "Whether the shop still lets the person cancel it. Until when, it does not say.",
+  }),
+  fee: optional(Money, "What its delivery costs, in centimes."),
+  lines: Schema.Array(OrderLine),
+  placed: optional(Schema.String, "When it was placed, as the shop writes it."),
 });
 export type OrderDetail = typeof OrderDetail.Type;
 
 export const listOrders = defineFunction({
   ...readOnly,
   description:
-    "Lists the account's orders, newest first: state, slot, total and until when each can still be changed.",
+    "Lists the account's orders, in the order the shop's own page has them: number, state, when each is delivered, and total. Whether one can still be cancelled is in migros::order::view.",
   error: Failure,
   id: "migros::order::list",
   input: Schema.Struct({
@@ -224,7 +258,7 @@ export const listOrders = defineFunction({
     ),
     open: optional(
       Schema.Boolean,
-      "Only orders not yet delivered or picked up."
+      "Only orders still to be delivered, among the first `limit`."
     ),
   }),
   output: Schema.Struct({ orders: Schema.Array(Order) }),
@@ -232,10 +266,17 @@ export const listOrders = defineFunction({
 
 export const viewOrder = defineFunction({
   ...readOnly,
-  description: "Reads one order with its lines and address.",
+  description:
+    "Reads one order with its lines, address, delivery fee and whether it can still be cancelled.",
   error: Failure,
   id: "migros::order::view",
-  input: Schema.Struct({ account, order: Id }),
+  input: Schema.Struct({
+    account,
+    order: Id.annotate({
+      description:
+        "The order's `id` from migros::order::list, not its order number.",
+    }),
+  }),
   output: OrderDetail,
 });
 
@@ -314,10 +355,10 @@ const Spending = Schema.Union([
 export const previewReslot = defineFunction({
   ...readOnly,
   description:
-    "Prices moving an order that can still be changed to another free slot of the same kind, without moving it, and offers a quote: the new slot, its fee and the new total. Once its route is confirmed it goes to migros::order::reslot, which refuses with NotOffered until then.",
+    "Prices moving an order that can still be changed to another slot, without moving it, and offers a quote: the new slot, its fee and the new total. Fails with NeedsAnotherRoute for now: how the shop prices a move is not known. Once its route is confirmed the quote goes to migros::order::reslot, which refuses with NotOffered until then.",
   error: OrderError,
   id: "migros::order::preview-reslot",
-  input: Schema.Struct({ account, order: Id, slot: Id }),
+  input: Schema.Struct({ account, order: Id, slot: SlotId }),
   output: Schema.Struct({
     currency: Currency,
     expires: Expires,

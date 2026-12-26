@@ -3,17 +3,16 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
+import type { json } from "web-sessions/contracts";
 
 import {
   activateCoupon,
   cancelOrder,
   Changed,
   editOrder,
-  listAddresses,
   listCoupons,
   listOrders,
   listReceipts,
-  listSlots,
   listVouchers,
   NotPossible,
   OrderLocked,
@@ -26,16 +25,21 @@ import {
   QuoteGone,
   reorder,
   reslotOrder,
+  ShopRefused,
   signIn,
+  UnexpectedAnswer,
   viewCumulus,
   viewOrder,
   viewReceipt,
 } from "../src/contracts.ts";
+import { makeShop } from "../stand-in/shop.ts";
 import {
   callApproved,
   fromAgent,
   placeApproved,
   SLOT,
+  throughShop,
+  TODAY,
   withShop,
   ACCOUNT,
 } from "./fixtures.ts";
@@ -52,60 +56,50 @@ const placed = Effect.gen(function* place() {
   return (yield* placeApproved({ ...quote, account: ACCOUNT })).order;
 });
 
-test("addresses and slots: delivery slots carry a fee, pickup ones a place", async () => {
-  const result = await withShop(({ shop }) =>
-    Effect.gen(function* slots() {
-      shop.control.fillSlot("d-20990602-08");
-      const addresses = yield* call(listAddresses, {});
-      const delivery = yield* call(listSlots, {
-        days: 1,
-        from: "2099-06-02",
-        kind: "delivery",
-      });
-      const pickup = yield* call(listSlots, {
-        days: 1,
-        from: "2099-06-02",
-        kind: "pickup",
-      });
-      return { addresses, delivery, pickup };
-    })
-  );
-  assert.ok(result._tag === "Success");
-  const { addresses, delivery, pickup } = result.success;
-  assert.equal(
-    addresses.addresses.find((address) => address.default)?.id,
-    "addr1"
-  );
-  assert.deepEqual(
-    delivery.slots.map((slot) => [slot.id, slot.available, slot.fee]),
-    [
-      ["d-20990602-08", false, 990],
-      ["d-20990602-14", true, 990],
-      ["d-20990602-18", true, 990],
-    ]
-  );
-  assert.equal(pickup.slots[0]?.place, "Sampletown pickup point");
-});
-
 test("an order reads with its lines; reorder puts them back in the cart", async () => {
   const result = await withShop(() =>
     Effect.gen(function* past() {
-      const orders = yield* call(listOrders, {});
+      const { orders } = yield* call(listOrders, {});
       const order = yield* call(viewOrder, { order: "ord-past1" });
       const cart = yield* call(reorder, { order: "ord-past1" });
       return { cart, order, orders };
     })
   );
-  assert.ok(result._tag === "Success");
+  assert.ok(result._tag === "Success", String(result));
   const { cart, order, orders } = result.success;
-  assert.equal(orders.orders[0]?.state, "delivered");
-  assert.deepEqual(
-    order.lines.map((line) => [line.product, line.quantity]),
-    [
-      ["100000002", 2],
-      ["100000009", 1],
-    ]
-  );
+  const listed = {
+    delivery: { end: "2026-11-20T09:00:00", start: "2026-11-20T09:00:00" },
+    id: "ord-past1",
+    number: "4000000",
+    state: "delivered",
+    total: 730,
+  } as const;
+  assert.deepEqual(orders, [listed]);
+  assert.deepEqual(order, {
+    ...listed,
+    address: "Example Street 1, 8000 Sampletown",
+    cancellable: false,
+    fee: 0,
+    lines: [
+      {
+        delivered: 2,
+        name: "Alpine · Whole milk",
+        price: 175,
+        product: "100000002",
+        quantity: 2,
+        total: 350,
+      },
+      {
+        delivered: 1,
+        name: "Tomatoes",
+        price: 380,
+        product: "100000009",
+        quantity: 1,
+        total: 380,
+      },
+    ],
+    placed: "2026-11-20T09:00:00",
+  });
   assert.deepEqual(
     cart.lines.map((line) => [line.product.id, line.quantity]),
     [
@@ -114,6 +108,116 @@ test("an order reads with its lines; reorder puts them back in the cart", async 
       ["100000009", 1],
     ]
   );
+});
+
+test("until an order is packed nothing says what came or what it came to", async () => {
+  const result = await withShop(() =>
+    placed.pipe(Effect.flatMap((order) => call(viewOrder, { order })))
+  );
+  assert.ok(result._tag === "Success", String(result));
+  const { cancellable, fee, lines, number, total } = result.success;
+  assert.deepEqual(
+    { cancellable, fee, number, total },
+    { cancellable: true, fee: 990, number: "4000001", total: 1380 }
+  );
+  assert.deepEqual(lines, [
+    { name: "Oat drink", price: 195, product: "100000001", quantity: 2 },
+  ]);
+});
+
+for (const [status, state, open] of [
+  ["PLACED", "placed", true],
+  ["PACKING", "in-preparation", true],
+  ["SENT", "on-the-way", true],
+  ["DELIVERED", "delivered", false],
+  ["CANCELLED", "cancelled", false],
+  ["REJECTED", "rejected", false],
+] as const) {
+  test(`an order the shop says is ${status} is ${state}${open ? ", and still open" : ""}`, async () => {
+    const result = await withShop(({ shop }) =>
+      Effect.gen(function* states() {
+        shop.control.setOrderStatus("ord-past1", status);
+        const all = yield* call(listOrders, {});
+        const still = yield* call(listOrders, { open: true });
+        return { all: all.orders, still: still.orders };
+      })
+    );
+    assert.ok(result._tag === "Success", String(result));
+    assert.equal(result.success.all[0]?.state, state);
+    assert.equal(result.success.still.length, open ? 1 : 0);
+  });
+}
+
+test("an order in a state the shop's pages do not know is not read as another", async () => {
+  const result = await withShop(({ shop }) => {
+    shop.control.setOrderStatus("ord-past1", "LOST");
+    return call(listOrders, {});
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer
+  );
+  assert.match(result.failure.reason, /orders\.\*\.deliveryState/u);
+});
+
+const LIST = "/ordergateway/public/web/v1/customers/customer-orders";
+
+/** The shop's order list, asked for through web-sessions, and which pages of it were. */
+const listed = async (
+  limit: number,
+  older: number,
+  answerPage: (page: string) => string = (page) => page
+) => {
+  const calls: (typeof json.input.Type)[] = [];
+  const shop = makeShop({ today: TODAY });
+  shop.control.pastOrders(older);
+  const through = throughShop(shop, calls);
+  const result = await withShop(() => call(listOrders, { limit }), {
+    webSessions: (input) =>
+      through({
+        ...input,
+        query: { ...input.query, page: answerPage(input.query?.page ?? "") },
+      }),
+  });
+  assert.ok(result._tag === "Success", String(result));
+  assert.ok(calls.every(({ path }) => path === LIST));
+  return {
+    ids: result.success.orders.map(({ id }) => id),
+    pages: calls.length,
+  };
+};
+
+test("an open order past the first `limit` is not among the open ones", async () => {
+  const result = await withShop(({ shop }) => {
+    shop.control.pastOrders(5);
+    shop.control.setOrderStatus("ord-older3", "PLACED");
+    return Effect.all([
+      call(listOrders, { limit: 2, open: true }),
+      call(listOrders, { limit: 6, open: true }),
+    ]);
+  });
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(
+    result.success.map(({ orders }) => orders.map(({ id }) => id)),
+    [[], ["ord-older3"]]
+  );
+});
+
+test("orders are read page by page until there are enough, or no more", async () => {
+  const first = await listed(5, 30);
+  assert.deepEqual([first.ids.length, first.pages], [5, 1]);
+  const enough = await listed(15, 30);
+  assert.deepEqual([enough.ids.length, enough.pages], [15, 2]);
+  assert.deepEqual(
+    [enough.ids[0], enough.ids[14]],
+    ["ord-past1", "ord-older14"]
+  );
+  const all = await listed(50, 11);
+  assert.deepEqual([all.ids.length, all.pages], [12, 2]);
+});
+
+test("a page that brings no order not read yet ends the list", async () => {
+  const same = await listed(50, 30, () => "0");
+  assert.deepEqual([same.ids.length, same.pages], [10, 2]);
 });
 
 test("an order is cancelled only once the person allows it, at its total; a delivered one is OrderLocked", async () => {
@@ -162,7 +266,7 @@ test("an order moves to the quoted slot once a person allows it; a slot taken si
       const quoted = yield* call(previewReslot, {
         account: ACCOUNT,
         order,
-        slot: "d-20990603-18",
+        slot: "2099060318",
       });
       const { expires: _, was: __, ...rest } = quoted;
       const move = { ...rest, account: ACCOUNT };
@@ -172,11 +276,11 @@ test("an order moves to the quoted slot once a person allows it; a slot taken si
       const again = yield* call(previewReslot, {
         account: ACCOUNT,
         order,
-        slot: "d-20990604-18",
+        slot: "2099060418",
       });
       const { expires: ___, was: ____, ...next } = again;
       const second = { ...next, account: ACCOUNT };
-      shop.control.fillSlot("d-20990604-18");
+      shop.control.fillSlot("2099060418");
       const taken = yield* Effect.result(callApproved(reslotOrder, second));
       return { moved, quoted, taken, waiting };
     })
@@ -188,9 +292,24 @@ test("an order moves to the quoted slot once a person allows it; a slot taken si
   assert.ok(
     waiting._tag === "Failure" && waiting.failure instanceof NeedsPersonApproval
   );
-  assert.equal(moved.slot.id, "d-20990603-18");
+  assert.deepEqual(moved.delivery, {
+    end: "2099-06-03T20:00:00",
+    start: "2099-06-03T18:00:00",
+  });
   assert.ok(taken._tag === "Failure" && taken.failure instanceof Changed);
   assert.deepEqual(taken.failure.what, ["slot"]);
+});
+
+test("a move is not priced when the shop does not name the new slot's fee", async () => {
+  const result = await withShop(({ shop }) =>
+    Effect.gen(function* unpriced() {
+      const order = yield* placed;
+      shop.control.hideFees();
+      return yield* call(previewReslot, { order, slot: "2099060318" });
+    })
+  );
+  assert.ok(result._tag === "Failure" && result.failure instanceof ShopRefused);
+  assert.match(result.failure.reason, /does not name both slots' fees/u);
 });
 
 test("an order's products change as quoted once a person allows it, and not otherwise", async () => {

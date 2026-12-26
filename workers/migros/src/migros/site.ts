@@ -62,8 +62,11 @@ export const originOf = (origin: string | undefined) => standIn ?? origin;
 
 const LOGIN_SITE = "https://login.migros.ch";
 const LIST = "/shopping-list/public";
-const CUMULUS = "/retentionapi/public/web/v1";
-const ORDERS = "/order/public/v1/orders";
+const CUSTOMER = "/retentionapi/public/web/v1";
+const ORDERS = "/ordergateway/public/web/v1";
+const SLOTS = "/delivery-timeslot/public/web";
+/** Where this worker guessed that an order is priced anew and changed. */
+const GUESSED_ORDERS = "/order/public/v1/orders";
 
 const AUTHENTICATION = "/authentication/public/v1/api";
 export const VISITOR_TOKEN = `${AUTHENTICATION}/guest`;
@@ -137,26 +140,27 @@ const described: Site = {
     { method: "GET", path: `${LIST}/v1/lists/overview` },
     { method: "GET", path: `${LIST}/v2/list/details` },
     { method: "PUT", path: `${LIST}/v3/items` },
-    // Favourites, addresses, slots, checkout.
+    // Addresses, slots and orders.
+    { method: "GET", path: `${CUSTOMER}/customers/addresses` },
+    { method: "GET", path: `${SLOTS}/v1/delivery-timeslots` },
+    { method: "GET", path: `${SLOTS}/guest/v1/delivery-timeslots` },
+    { method: "GET", path: `${ORDERS}/customers/customer-orders` },
+    { method: "GET", path: `${ORDERS}/orders/*` },
+    // Guessed: favourites, checkout, changes to an order.
     { method: "GET", path: "/product-display/public/v1/my-products" },
-    { method: "GET", path: "/customer/public/v1/addresses" },
-    { method: "GET", path: "/delivery/public/v1/timeslots" },
     { method: "POST", path: "/checkout/public/v1/summary" },
     { method: "POST", path: "/checkout/public/v1/orders" },
-    // Orders.
-    { method: "GET", path: ORDERS },
-    { method: "GET", path: `${ORDERS}/*` },
-    { method: "POST", path: `${ORDERS}/*/cancel` },
-    { method: "PUT", path: `${ORDERS}/*/timeslot` },
-    { method: "POST", path: `${ORDERS}/*/items/preview` },
-    { method: "PUT", path: `${ORDERS}/*/items` },
+    { method: "POST", path: `${GUESSED_ORDERS}/*/items/preview` },
+    { method: "POST", path: `${GUESSED_ORDERS}/*/cancel` },
+    { method: "PUT", path: `${GUESSED_ORDERS}/*/timeslot` },
+    { method: "PUT", path: `${GUESSED_ORDERS}/*/items` },
     // Cumulus.
-    { method: "GET", path: `${CUMULUS}/cumulus-profile` },
-    { method: "GET", path: `${CUMULUS}/cumulus-coupons` },
-    { method: "POST", path: `${CUMULUS}/cumulus-coupons/*/activate` },
-    { method: "POST", path: `${CUMULUS}/cumulus-coupons/*/deactivate` },
-    { method: "GET", path: `${CUMULUS}/cumulus-bons` },
-    { method: "GET", path: `${CUMULUS}/receipts` },
+    { method: "GET", path: `${CUSTOMER}/cumulus-profile` },
+    { method: "GET", path: `${CUSTOMER}/cumulus-coupons` },
+    { method: "POST", path: `${CUSTOMER}/cumulus-coupons/*/activate` },
+    { method: "POST", path: `${CUSTOMER}/cumulus-coupons/*/deactivate` },
+    { method: "GET", path: `${CUSTOMER}/cumulus-bons` },
+    { method: "GET", path: `${CUSTOMER}/receipts` },
     {
       method: "GET",
       origin: ACCOUNT_SITE,
@@ -207,7 +211,7 @@ export const site = defineSite(
         name: "Migros (stand-in)",
         origins: [standIn],
         // The stand-in's own test: a call only its signed-in session gets an answer to.
-        signed_in: { endpoint: `${CUMULUS}/cumulus-profile` },
+        signed_in: { endpoint: `${CUSTOMER}/cumulus-profile` },
         sign_in: STAND_IN_SIGN_IN,
       }
 );
