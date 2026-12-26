@@ -85,11 +85,13 @@ export const describing = <I extends object>(
         (held) => held.arguments
       );
       const fields = droppedFrom(sent, jsonOf(input));
-      // For a gate to tell the agent: `takesAll` refuses the first, the contract's input the second.
+      // For a gate to tell the agent. A field too many comes last: without it, a call of a function that always
+      // refuses would be refused all the same.
       const refused =
-        fields.length === 0
-          ? refusalSaid(contract, input)
-          : `it does not take ${fields.slice(0, 3).join(", ")}`;
+        refusalSaid(contract, input) ??
+        (fields.length === 0
+          ? undefined
+          : `it does not take ${fields.slice(0, 3).join(", ")}`);
       return {
         ...(refused !== undefined && { refused }),
         summary:

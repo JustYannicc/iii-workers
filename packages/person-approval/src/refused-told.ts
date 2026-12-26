@@ -22,11 +22,12 @@ const isArguments = Schema.is(
 const STRANGER = "a_stranger";
 const withField = (call: typeof Fields.Type, name: string, value: Json) =>
   Object.fromEntries([...Object.entries(call), [name, value]]);
-/** Longer than any line: in words, in one word, or as an address where the text is one. */
-const longFor = (text: string): readonly string[] =>
-  text.includes("@")
-    ? [`${"w".repeat(400)}@example.com`]
-    : ["word ".repeat(80), "w".repeat(400)];
+/** Longer than any line: in words, in one word, and as an address too where the text is one. */
+const longFor = (text: string): readonly string[] => [
+  "word ".repeat(80),
+  "w".repeat(400),
+  ...(text.includes("@") ? [`${"w".repeat(400)}@example.com`] : []),
+];
 
 /** What is made of a call: one thing in it otherwise at a time, so that an id beside it still is one. */
 const madeOf = (value: Json): readonly Json[] => {

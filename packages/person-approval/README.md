@@ -444,6 +444,8 @@ A route that is written but not turned on yet (its contract still says `refuses`
 | `toldOtherwise({ calls, contract, describe })` (`person-approval/testing`) | Calls that are said to be [refused whatever the person says](#a-call-that-is-refused-whatever-the-person-says) while the function takes them, the other way round, or whose line tells the person otherwise; a test asserts there is nothing |
 | `unshownFields({ contract, lineOf, plain, crowd, samples, held })` (`person-approval/testing`) | Which fields of a call the line does not tell apart, and whether the contract's input is held to that line; a test asserts there is nothing |
 | `describeId(spec)`, `describeContract(spec, whyNot?)`, `implementDescription(contract, describe)` | The describe function: its id, its contract, its implementation. It answers `summary`, the line, and `refused` for a call that is [refused whatever the person says](#a-call-that-is-refused-whatever-the-person-says) |
+| `refusedBy(contract)` | What the function's own input says of a call it refuses, for the `whyNot` of a describe contract that takes more than the function does |
+| `refusalSaid(contract, input)` | Why the call a describe function was asked about is refused whatever the person says, for a worker that serves it itself with `implement`; undefined when nothing says so |
 
 ## Deployment
 

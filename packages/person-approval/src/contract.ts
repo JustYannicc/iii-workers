@@ -72,7 +72,8 @@ const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1();
 /**
  * What the input of a function says of a call it refuses, for the `whyNot` of its describe contract where
  * that takes more than the function does: `describeContract({ ...send, input: SendInput }, refusedBy(send))`.
- * So what is said of a call is what its function answers. In the words of the input's own checks.
+ * It asks what checks the call once it is decoded, in the words of those checks. A field that was dropped on
+ * the way is not among them: `asked` (`person-approval/line`) is for that.
  */
 export const refusedBy = <I>(contract: {
   readonly input: FunctionSpec<I, unknown, unknown>["input"];
