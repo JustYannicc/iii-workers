@@ -150,6 +150,7 @@ try {
   const shot = (name) => page.screenshot({ path: path.join(PICS, `${name}.png`) })
   const line = page.locator('[data-thread-now]')
   const lineSays = (text, seconds = 20) => line.filter({ hasText: text }).first().waitFor({ timeout: seconds * 1000 })
+  const cardSays = () => page.locator('[data-message-role="turn-failure"]').first().innerText()
   const button = (name) => line.getByRole('button', { name, exact: false })
 
   const chats = {}
@@ -284,12 +285,14 @@ try {
     check('Berries did not start by itself', askedFor('Berries').length === 1 && !(await answered('Berries')), askedFor('Berries'))
     await open('Berries')
     await lineSays('The limit is back')
+    check('the card asks for nothing once the limit is back', !/Action needed|Wait for/.test(await cardSays()), await cardSays())
     await shot('5-back')
     await button('Try now').click()
     await until('Berries is answered', () => answered('Berries'))
     check('and does when asked', askedFor('Berries').length === 2)
     await open('Apples')
     await page.getByText('Here is what I know about Apples.').first().waitFor()
+    check('nor once the chat has gone on', !/Action needed|Wait for/.test(await cardSays()), await cardSays())
     await shot('6-carried-on')
   })
 } catch (error) {

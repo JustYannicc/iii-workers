@@ -12,10 +12,10 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fd95dd2f979e343d881edaf2ed720b57fee10377 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 27ad35601db0c01fafe954506e8e75c3daff9212 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > ade/web/n32-try.mjs
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52014020514, github-token: "${{ github.token }}", path: got } # built from the same commit, kept until 29 December
+        with: { name: bin, run-id: 52014020514, github-token: "${{ github.token }}", path: got } # built from fd95dd2f97, the page alone changed since; kept until 29 December
       - name: Get the engine
         run: |
           tar --zstd -xf got/bin.tar.zst && mkdir engine && cd engine
