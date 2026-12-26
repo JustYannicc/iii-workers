@@ -576,7 +576,6 @@
     "workers/google-drive/live/fake-bytes.ts": 1,
     "workers/google-drive/live/fake-kit.ts": 1,
     "workers/google-drive/live/fake.ts": 1,
-    "workers/google-drive/src/files.ts": 1,
     "workers/google-forms/src/forms.ts": 1,
     "workers/google-forms/tests/responses.test.ts": 1,
     "workers/google-maps/tests/explore.test.ts": 1,

@@ -79,9 +79,6 @@ const drive = (sent: Sent): Answer => {
   if (sent.answer === "base64") {
     return { body: "SGk=", content_type: "image/png", status: 200 };
   }
-  if (sent.query?.alt === "media" || sent.path.endsWith("/export")) {
-    return { body: "Hi", status: 200 };
-  }
   if (/\/drives\/[\w-]+$/u.test(sent.path)) {
     return { body: { id: ID, name: "Q3 plan/draft" }, status: 200 };
   }
