@@ -9,6 +9,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { Failure } from "../shapes.ts";
 import { fieldName, isShown } from "../words.ts";
@@ -173,7 +174,7 @@ export const asking = <I extends Given, O, E>({
 };
 
 /** A function that cannot act: the mark of what it would be, and why it refuses every call. */
-export const refused = <I, O, E>({
+export const refused = <I extends Given, O, E>({
   line,
   ...spec
 }: Asks<I, O, E> & {
@@ -183,6 +184,14 @@ export const refused = <I, O, E>({
   const contract = defineFunction<I, O, E>({
     ...spec,
     approvalDescribe: describeId(spec),
+    input: takesOnly(spec.input),
   });
-  return { contract, describe: lineOf(contract, line) };
+  return {
+    contract,
+    // It takes every call, as the one above, and says which field the function does not.
+    describe: lineOf({ ...contract, input: asGiven(spec.input) }, (input) => {
+      const why = otherField(spec.input.fields, input);
+      return why === undefined ? line(input) : `This will be refused: ${why}`;
+    }),
+  };
 };

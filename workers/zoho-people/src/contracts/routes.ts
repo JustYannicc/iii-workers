@@ -39,7 +39,7 @@ interface Planned<I, O> {
 }
 
 /** A function that waits for its route: its contract, its line, and the failure it answers. */
-const waiting = <I, O>({
+const waiting = <I extends Readonly<Record<string, unknown>>, O>({
   capability,
   does,
   onBehalf = "sends",
