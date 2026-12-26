@@ -4,6 +4,7 @@ import { shownInFull } from "person-approval";
 
 import type { callAction } from "../contracts/act.ts";
 import { Refused } from "../contracts/errors.ts";
+import { withOutcome } from "../machine-actions.ts";
 import { numberOf } from "../model.ts";
 import type { Judged } from "../sensitive.ts";
 import { withheldNow } from "../withheld.ts";
@@ -102,7 +103,7 @@ export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
       ([key]) => input.data?.[key] !== undefined
     );
     if (heaters.length === 0 || keys.length === 0) {
-      return wordsOf(input, reached);
+      return withOutcome(input.action, wordsOf(input, reached));
     }
     const withheld = yield* withheldNow;
     const ids = heaters.map(({ id }) => id);
