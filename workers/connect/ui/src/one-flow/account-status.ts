@@ -223,6 +223,9 @@ export const statusFrom = (suite: SuiteRow, row: AccountRow): Status => {
     );
   }
   if (row.unconfirmed !== undefined) {
+    if (row.kept?.checking === true) {
+      return { state: "checking" };
+    }
     return errorOf(`${suite.name} did not confirm the sign-in.`, CONFIRM);
   }
   if (row.needsPerson) {

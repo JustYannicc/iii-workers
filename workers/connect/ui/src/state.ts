@@ -9,7 +9,11 @@ import { constUndefined } from "effect/Function";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { AtomRegistry, getResult } from "effect/reactivity/AtomRegistry";
+import {
+  AtomRegistry,
+  getResult,
+  toStream,
+} from "effect/reactivity/AtomRegistry";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
@@ -89,6 +93,8 @@ import { serverName } from "../../src/mcp-names.ts";
 import { accountNames, appNamesOf } from "./account-name.ts";
 import { agentRevoked } from "./agents.ts";
 import { asShown } from "./as-shown.ts";
+import { askedKey, stillSo } from "./asked-again.ts";
+import type { AskedAgain, AskedAgains } from "./asked-again.ts";
 import { untilEnded } from "./attempt-state.ts";
 import { inQuestion } from "./called.ts";
 import { askedSeveral } from "./choices.ts";
@@ -104,10 +110,12 @@ import {
   GENERIC,
   inWords,
   leavesLast,
+  NEW_IS_NO_GOOD,
   NOT_CONNECTED,
   NOT_FINISHED,
   hereNoteWords,
   notHereWords,
+  saidOf,
   SaidHere,
   signInEndedWords,
   signInExpired,
@@ -651,6 +659,26 @@ const mcpConnected = consoleRuntime.atom((get) => {
   });
 });
 
+/** Each account asked about again, by `askedKey`: two at once each have their own answer. */
+export const askedAgain = Atom.make<AskedAgains>({}).pipe(Atom.keepAlive);
+
+/** Each answer of the lists: what a check said before goes once it is no longer so. */
+const askedMeanwhile = consoleRuntime.atom((get) => {
+  const lists = get(snapshot);
+  return Effect.sync(() => {
+    if (AsyncResult.isSuccess(lists) && !lists.waiting) {
+      get.set(askedAgain, stillSo(get.once(askedAgain), lists.value.accounts));
+    }
+  });
+});
+
+/** Follows the lists only while something was asked: the page reads them itself. */
+const askedFollowed = Atom.make((get) => {
+  if (Object.keys(get(askedAgain)).length > 0) {
+    get.mount(askedMeanwhile);
+  }
+});
+
 /**
  * Connect's account events, each handed to the waits, for as long as the waits are shown. The
  * stream is folded here rather than held in an atom, which keeps only the last of a burst.
@@ -780,6 +808,9 @@ export const hereFallback = Atom.make<Readonly<Record<string, true>>>({}).pipe(
 
 // Provider discovery can run while preparing the confirmation.
 const SIGN_IN_TIMEOUT = "20 seconds";
+// Longer than connect waits for web-sessions (30 seconds): given up before that, a tab could still
+// open that this page knows nothing of, and a Cancel pressed meanwhile would end nothing.
+const WEB_SIGN_IN_TIMEOUT = "45 seconds";
 // Longer than connect's two calls to AWS may take (30 seconds each, identity-center.ts), so its own
 // reason reaches the row.
 const CODE_TIMEOUT = "70 seconds";
@@ -842,7 +873,8 @@ const signInInPanel = (
     const api: WebSignIns = {
       signIn: async (given) =>
         await ask(
-          call(webSignInFn, given, { timeout: SIGN_IN_TIMEOUT }).pipe(
+          call(webSignInFn, given, { timeout: WEB_SIGN_IN_TIMEOUT }).pipe(
+            // Another click may have replaced it by now: nothing is said where it is over already.
             Effect.tap(({ account, sign_in: open }) =>
               open !== undefined && cancelledStarts.has(entry)
                 ? endOpen(suite, { account, open, service: input.service })
@@ -1431,6 +1463,7 @@ const attemptsOnReturn = consoleRuntime.atom((get) =>
 // resetting the waits whenever an event arrives.
 const signInOutcomes = Atom.make((get) => {
   get.mount(accountEvents);
+  get.mount(askedFollowed);
   get.mount(signInEndings);
   get.mount(attemptEndings);
   get.mount(attemptsOnReturn);
@@ -2176,6 +2209,22 @@ export const revokeMcpClient = consoleRuntime.fn<{
   )
 );
 
+const sayAloud = (registry: AtomRegistry, said: string) => {
+  registry.set(
+    announcement,
+    nextAnnouncement(registry.get(announcement), said)
+  );
+};
+
+/** Clears what an earlier try said on a suite's row. */
+const startsAnew = (registry: AtomRegistry, suite: SuiteRow) => {
+  registry.set(keyLeft, null);
+  const { [suite.id]: had, ...rest } = registry.get(problems);
+  if (had !== undefined) {
+    registry.set(problems, rest);
+  }
+};
+
 /**
  * Runs one of the page's writes for a suite: its earlier problem cleared, why it failed kept for
  * the suite, and what it did said out loud. The page reads again when it lands (CHANGES). Answers
@@ -2184,18 +2233,14 @@ export const revokeMcpClient = consoleRuntime.fn<{
 const forSuiteSaying = <A, E extends Failure, R>(
   suite: SuiteRow,
   write: Effect.Effect<A, E, R>,
-  /** What it did, said out loud, from its answer. */
-  doneOf: (answer: A) => string,
+  /** What it did, said out loud, from its answer; nothing where there is nothing to say. */
+  doneOf: (answer: A) => string | undefined,
   /** What to do next when it fails, after why: the page's own words. */
   next?: string
 ) =>
   Effect.gen(function* written() {
     const registry = yield* AtomRegistry;
-    registry.set(keyLeft, null);
-    const { [suite.id]: had, ...rest } = registry.get(problems);
-    if (had !== undefined) {
-      registry.set(problems, rest);
-    }
+    startsAnew(registry, suite);
     // A defect is said like any failure, generically; an interruption is left as one.
     return yield* inWords(write, suite.name).pipe(
       Effect.match({
@@ -2208,10 +2253,10 @@ const forSuiteSaying = <A, E extends Failure, R>(
           return false;
         },
         onSuccess: (answer) => {
-          registry.set(
-            announcement,
-            nextAnnouncement(registry.get(announcement), doneOf(answer))
-          );
+          const done = doneOf(answer);
+          if (done !== undefined) {
+            sayAloud(registry, done);
+          }
           return true;
         },
       })
@@ -2816,6 +2861,8 @@ const forgetAsked = (suite: SuiteRow, account: string) =>
 /** A web account whose sign-in could not be confirmed, and the service its row asks for. */
 export interface UnconfirmedAt extends AccountAt {
   readonly service: string;
+  /** When the sign-in that is kept of it was kept. */
+  readonly since?: string | undefined;
 }
 
 /** What a check that did not connect the account says on its row, in the page's words. */
@@ -2828,7 +2875,7 @@ const checkedWords = ({
       return "It is connected.";
     }
     case "dropped": {
-      return "The new sign-in can't be used. The one from before still works.";
+      return NEW_IS_NO_GOOD;
     }
     case "not_confirmed": {
       return "We still couldn't confirm the sign-in. Check again later, or sign in again.";
@@ -2862,10 +2909,13 @@ const thenRead = <A, E, R>(write: Effect.Effect<A, E, R>) =>
 // A check may renew the sign-in first, and the service has 30 seconds to answer each.
 const CHECK_TIMEOUT = "90 seconds";
 
+/** Has a website's account checked, which opens the site in a tab, at a person's pace. */
+const checkOnSite = (at: typeof webCheckFn.input.Type) =>
+  call(webCheckFn, at, { timeout: "150 seconds" });
+
 /** A website's account checked in a tab of its own: anything but connected is said as why. */
 const webChecked = (at: typeof webCheckFn.input.Type) =>
-  // It opens the site in a tab, at a person's pace.
-  call(webCheckFn, at, { timeout: "150 seconds" }).pipe(
+  checkOnSite(at).pipe(
     Effect.flatMap((answer) =>
       answer.state === "connected"
         ? Effect.void
@@ -2899,6 +2949,17 @@ const checkedNow =
       : `${suite.name} couldn't be checked just now.`;
   };
 
+/** Forgets what an earlier check said of an account's sign-in: it is asked about anew. */
+const forgetHeard = (suite: SuiteRow, account: string) =>
+  Effect.gen(function* heardBefore() {
+    const registry = yield* AtomRegistry;
+    const { [askedKey(suite.id, account)]: had, ...others } =
+      registry.get(askedAgain);
+    if (had?.busy === false) {
+      registry.set(askedAgain, others);
+    }
+  });
+
 /**
  * Check now on an account's row: at its service (connect::accounts::check), or for a website, in a
  * tab of its own (connect::accounts::web-check). One for each account, so two checks at once each
@@ -2908,21 +2969,25 @@ export const checkNow = Atom.family(
   ({ account }: { readonly account: string; readonly service: string }) =>
     consoleRuntime.fn<Omit<AccountAt, "account">>()(({ suite, who }) =>
       thenRead(
-        suite.takes === "web"
-          ? forSuite(
-              suite,
-              webChecked({ account, service: suite.connect.input.service }),
-              `${serviceAnd(suite, who)} works.`
-            )
-          : forSuiteSaying(
-              suite,
-              call(
-                checkAccount,
-                { account, service: suite.id },
-                { timeout: CHECK_TIMEOUT }
-              ),
-              checkedNow(suite, who)
-            )
+        forgetHeard(suite, account).pipe(
+          Effect.andThen(
+            suite.takes === "web"
+              ? forSuite(
+                  suite,
+                  webChecked({ account, service: suite.connect.input.service }),
+                  `${serviceAnd(suite, who)} works.`
+                )
+              : forSuiteSaying(
+                  suite,
+                  call(
+                    checkAccount,
+                    { account, service: suite.id },
+                    { timeout: CHECK_TIMEOUT }
+                  ),
+                  checkedNow(suite, who)
+                )
+          )
+        )
       )
     )
 );
@@ -2958,16 +3023,60 @@ export const checkQuietly = consoleRuntime.fn<{
   { concurrent: true }
 );
 
-/** Check again on a web account's row (connect::accounts::web-check). */
+/** Check again on a web account's row (connect::accounts::web-check): the account's own answer. */
 export const checkAgain = consoleRuntime.fn<UnconfirmedAt>()(
-  ({ account, service, suite, who }) =>
-    thenRead(
-      forSuite(
-        suite,
-        webChecked({ account, service }),
-        `${serviceAnd(suite, who)} is connected.`
-      )
-    ),
+  ({ account, service, since, suite, who }) =>
+    Effect.gen(function* again() {
+      const registry = yield* AtomRegistry;
+      const key = askedKey(suite.id, account);
+      if (registry.get(askedAgain)[key]?.busy === true) {
+        return;
+      }
+      const became = (now: AskedAgain) => {
+        registry.set(askedAgain, { ...registry.get(askedAgain), [key]: now });
+      };
+      became({ busy: true });
+      startsAnew(registry, suite);
+      const { said, state } = yield* inWords(
+        checkOnSite({ account, service }),
+        suite.name
+      ).pipe(
+        Effect.match({
+          onFailure: ({ message }) => ({
+            said: message,
+            state: "failed" as const,
+          }),
+          onSuccess: (answer) => ({
+            said:
+              answer.state === "connected"
+                ? `${serviceAnd(suite, who)} is connected.`
+                : checkedWords(answer),
+            state: answer.state,
+          }),
+        }),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            became({ busy: false });
+          })
+        )
+      );
+      sayAloud(
+        registry,
+        suite.accounts.length > 1 && state !== "connected"
+          ? saidOf(who, said)
+          : said
+      );
+      // The list says that one goes on, and when it is done, where it says that one is kept.
+      const isListed =
+        state === "connected" ||
+        (state === "still_checking" && since !== undefined);
+      became(
+        isListed
+          ? { busy: false }
+          : { busy: false, heard: { said, since, state } }
+      );
+      registry.refresh(snapshot);
+    }),
   { concurrent: true }
 );
 
@@ -3283,7 +3392,12 @@ interface OpenAt {
 }
 
 /** Has connect end it, which leaves an account that was there before as it was. */
-const endOpen = (suite: SuiteRow, { account, open, service }: OpenAt) =>
+const endOpen = (
+  suite: SuiteRow,
+  { account, open, service }: OpenAt,
+  /** What is said where connect ended nothing. */
+  notEnded?: string
+) =>
   whileEnding(
     open,
     forSuiteSaying(
@@ -3298,11 +3412,26 @@ const endOpen = (suite: SuiteRow, { account, open, service }: OpenAt) =>
         )
       ),
       ({ cancelled }) =>
-        cancelled
-          ? `The ${suite.name} sign-in is cancelled.`
-          : `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
+        cancelled ? `The ${suite.name} sign-in is cancelled.` : notEnded
     )
   );
+
+/** Until connect has answered a start, and what its Cancel asked for is done. */
+const untilOpened = (wait: Waiting) =>
+  Effect.gen(function* opened() {
+    const registry = yield* AtomRegistry;
+    yield* toStream(registry, opening).pipe(
+      Stream.filter(
+        (starts) =>
+          !starts.includes(wait) ||
+          // A newer one took its place, which has a Cancel of its own.
+          starts
+            .slice(starts.indexOf(wait) + 1)
+            .some(({ suite }) => suite === wait.suite)
+      ),
+      Stream.runHead
+    );
+  });
 
 /** What the row showed when its person pressed Cancel on a website sign-in. */
 export interface CancelAt {
@@ -3339,11 +3468,22 @@ export const cancelSignIn = consoleRuntime.fn<CancelAt>()(
         (yield* AtomRegistry).get(opening).includes(wait)
       ) {
         cancelledStarts.add(wait);
+        const before = row?.openSignIn?.id;
+        if (before !== undefined) {
+          // The list still names the one this start replaces: nothing is left to cancel there.
+          yield* whileEnding(before, untilOpened(wait));
+        }
         return;
       }
       const at = openAt({ row, wait });
       if (at !== undefined) {
-        yield* thenRead(endOpen(suite, at));
+        yield* thenRead(
+          endOpen(
+            suite,
+            at,
+            `Nothing was cancelled. The ${suite.name} row shows how its account is now.`
+          )
+        );
       }
     }),
   { concurrent: true }

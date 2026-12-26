@@ -158,8 +158,10 @@ const ofSuite = (
         suite.notYet === undefined,
       service: suite.id,
       serviceName: suite.name,
+      // Nothing to press while a sign-in is being checked: another would take its place.
       signingIn:
         row.openSignIn !== undefined ||
+        row.kept?.checking === true ||
         waits.some((wait) => wait.account === row.account),
       // Nothing is asked of the person for an account they are removing.
       leaving: going.includes(row.account),

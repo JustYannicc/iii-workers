@@ -442,3 +442,45 @@ test("Try again pressed twice cancels nothing by itself", async () => {
   assert.equal(started.length, 2);
   assert.deepEqual(cancelled, []);
 });
+
+test("Cancel while Try again is still opening ends only the new sign-in, and is asked for once", async () => {
+  const { promise: begun, resolve } = Promise.withResolvers<undefined>();
+  const { cancelled, page } = await opened({
+    begun,
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(OVER);
+  await page.press(CANCEL);
+  // The list still has the one before, which this start replaces: nothing to cancel there.
+  assert.equal(page.button(CANCEL).disabled, true);
+  assert.deepEqual(cancelled, []);
+  await act(async () => {
+    resolve(undefined);
+    await begun;
+  });
+  await vi.waitFor(() => {
+    assert.deepEqual(cancelled, [NEWEST]);
+  });
+});
+
+test("a sign-in started again after that Cancel can be cancelled before the first has answered", async () => {
+  const { promise: begun, resolve } = Promise.withResolvers<undefined>();
+  const { cancelled, page } = await opened({
+    begun,
+    tab: "tab-1",
+    works: true,
+  });
+  await page.press(OVER);
+  await page.press(CANCEL);
+  assert.equal(page.button(CANCEL).disabled, true);
+  await page.press(OVER);
+  await vi.waitFor(() => {
+    assert.equal(page.button(CANCEL).disabled, false);
+  });
+  assert.deepEqual(cancelled, []);
+  await act(async () => {
+    resolve(undefined);
+    await begun;
+  });
+});

@@ -10,6 +10,7 @@ import {
   declaredLines,
   takesNoKey,
 } from "../declared.ts";
+import { OLD_WORKS } from "../failure-words.ts";
 import {
   accountTitle,
   calledIn,
@@ -30,7 +31,15 @@ import type {
 } from "../suites.ts";
 import { statusFrom } from "./account-status.ts";
 import { withEnd } from "./ends.ts";
-import type { Account, App, Asked, Kind, Service, Use } from "./service.ts";
+import type {
+  Account,
+  App,
+  Asked,
+  KeptSignIn,
+  Kind,
+  Service,
+  Use,
+} from "./service.ts";
 import type { Status } from "./status.ts";
 import { offLine, usesFrom } from "./uses.ts";
 import { freeApps, websiteHomes } from "./website.ts";
@@ -446,6 +455,22 @@ const aboutOf = (
       : undefined,
   ].filter((line) => line !== undefined);
 
+/** What an account that works says of a new sign-in its site did not confirm. */
+const keptOf = (
+  { kept }: AccountRow,
+  { state }: Status
+): KeptSignIn | undefined => {
+  if (kept === undefined || state !== "connected") {
+    return undefined;
+  }
+  return kept.checking === true
+    ? {
+        checking: true,
+        said: "The new sign-in is being checked. The one from before still works.",
+      }
+    : { said: OLD_WORKS };
+};
+
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
     const called = calledIn(suite, row);
@@ -464,6 +489,13 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     const about = aboutOf(suite, row, called, account.status);
     if (about.length > 0) {
       account.about = about;
+    }
+    const kept = keptOf(row, account.status);
+    if (kept !== undefined) {
+      account.kept = kept;
+    }
+    if (row.kept?.checking === true) {
+      account.checksSignIn = true;
     }
     const isRefused = takesNoKey(suite, row);
     if (isRefused || !renews(suite, row)) {

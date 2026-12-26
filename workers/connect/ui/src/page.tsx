@@ -877,7 +877,7 @@ export const AccountsPage = ({
   const leaveOut = useAtomSet(leaveOutHere);
   const remove = useAtomSet(removeHere);
   const endSignIn = useAtomSet(cancelSignIn);
-  const askAgain = useAtomSet(checkAgain, { mode: "promise" });
+  const askAgain = useAtomSet(checkAgain);
   const drop = useAtomSet(discardSignIn, { mode: "promise" });
   const deleteOne = useAtomSet(deleteInput, { mode: "promise" });
   const manage = useMemo<Manage>(
@@ -930,10 +930,10 @@ export const AccountsPage = ({
                 pageId: BROWSER_PAGE,
               });
             },
-      checkAgain: async (suite, row) => {
+      checkAgain: (suite, row) => {
         const at = unconfirmedAt(suite, row);
         if (at !== undefined) {
-          await askAgain(at);
+          askAgain(at);
         }
       },
       discard: async (suite, row) => {

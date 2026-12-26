@@ -147,6 +147,16 @@ export interface App {
   readonly outdated?: true;
 }
 
+/** A sign-in of an account which its site did not confirm, beside how the account stands. */
+export interface KeptSignIn {
+  /** The site is being asked about it now. */
+  readonly checking?: true;
+  /** What is known of it, in a sentence or two. */
+  readonly said: string;
+  /** It is settled: nothing is left to ask about. */
+  readonly settled?: true;
+}
+
 export interface Account {
   readonly id: string;
   /**
@@ -163,6 +173,10 @@ export interface Account {
   readonly ends?: string;
   /** The limit its service refused it for, or that is nearly used up: one sentence. */
   readonly left?: string;
+  /** Its website is being asked about a sign-in of it: another would take that one's place. */
+  readonly checksSignIn?: true;
+  /** The sign-in kept beside the one it works with, or what became of it. */
+  readonly kept?: KeptSignIn;
   /** Whether calls that name no account use it. */
   readonly isDefault?: true;
   /** Whether it can be checked now. */

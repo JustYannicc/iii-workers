@@ -240,6 +240,17 @@ export interface AccountRow {
    * for, or discards it for (connect::accounts::web-check and web-discard).
    */
   readonly unconfirmed?: { readonly service: string };
+  /**
+   * The sign-in web-sessions keeps of it because the site did not confirm it, whether or not the
+   * account works without it: the service it is asked about or dropped for, and whether it is being
+   * asked about now.
+   */
+  readonly kept?: {
+    readonly checking?: true;
+    readonly service: string;
+    /** When it was kept, which tells it from one kept later. */
+    readonly since: string;
+  };
   /** Every service this account has on is waiting to allow sign-in. */
   readonly renewalBlocked?: true;
   /** What connect told of it, for the line that says what is wrong (look.ts's noteOf). */
@@ -680,7 +691,13 @@ const withOpenSignIn = (row: AccountRow, account: Account): AccountRow => {
   if (account.signing_in === undefined || service === undefined) {
     return row;
   }
-  const { told: _before, unconfirmed: _kept, again: over, ...rest } = row;
+  const {
+    again: over,
+    kept: _kept,
+    told: _before,
+    unconfirmed: _unconfirmed,
+    ...rest
+  } = row;
   const { id, tab } = account.signing_in;
   const open: Mutable<OpenSignInRow> = { service };
   if (id !== undefined) {
@@ -781,6 +798,28 @@ const withoutState = (row: AccountRow): AccountRow => {
   return { ...rest, inputs: [], needsPerson: false, unsaid: true };
 };
 
+/** What there is of a website sign-in the site did not confirm, and the service asked about it. */
+const notConfirmed = (
+  row: Mutable<AccountRow>,
+  { kept_sign_in: kept, not_confirmed: isUnconfirmed }: Account,
+  on: ServiceEntry | undefined
+): void => {
+  if (on === undefined) {
+    return;
+  }
+  const service = on.id;
+  if (isUnconfirmed === true) {
+    row.unconfirmed = { service };
+  }
+  if (kept !== undefined) {
+    const { since } = kept;
+    row.kept =
+      kept.checking === true
+        ? { checking: true, service, since }
+        : { service, since };
+  }
+};
+
 const accountRow = (
   account: Account,
   members: readonly ServiceEntry[],
@@ -852,9 +891,7 @@ const accountRow = (
   if (account.title !== undefined) {
     row.title = account.title;
   }
-  if (account.not_confirmed === true && on[0] !== undefined) {
-    row.unconfirmed = { service: on[0].id };
-  }
+  notConfirmed(row, account, on[0]);
   if (waiting !== undefined) {
     row.renewalBlocked = true;
   }

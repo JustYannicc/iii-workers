@@ -346,7 +346,7 @@ export const MenuDialog = ({
       removal={{
         goes: goesWith(suite, row),
         instead:
-          row.unconfirmed === undefined
+          row.kept === undefined
             ? undefined
             : {
                 does: "Only drop the new sign-in",
