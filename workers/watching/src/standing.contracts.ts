@@ -3,6 +3,7 @@
 // facts, each told on its own: a film can be out and nowhere here, or asked for and here already.
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { HistoryUnavailable } from "./errors.ts";
 import { howLooked } from "./provider-contracts.ts";
@@ -107,7 +108,7 @@ export const withdrawRequest = defineFunction({
     "Marks a request kept here as withdrawn, so the thing no longer counts as asked for. It tells nobody.",
   error: HistoryUnavailable,
   id: "watching::requests::withdraw",
-  input: Schema.Struct({ id: Schema.NonEmptyString }),
+  input: takesOnly(Schema.Struct({ id: Schema.NonEmptyString })),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     was_open: Schema.Boolean.annotate({
