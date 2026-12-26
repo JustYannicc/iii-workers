@@ -357,8 +357,10 @@ export const NOT_BACK: Phrase = {
  */
 export const GONE_LATER: Phrase = {
   brief:
-    "GONE FOR GOOD IN 1-90 DAYS (GITLAB.COM: 30), TILL THEN OWNERS CAN UNDO IT",
+    "GONE FOR GOOD IN 1-90 DAYS (GITLAB.COM: 30), OWNERS CAN UNDO TILL THEN",
   full: "In some days (30 on GitLab.com, elsewhere 1 to 90) all that is in it is gone for good; until then its owners can bring it back",
+  small:
+    "Gone for good in 1-90 days (GitLab.com: 30), till then owners can undo it",
   spare:
     "In some days (30 on GitLab.com, else 1 to 90) all in it is gone for good; till then owners can bring it back",
 };
@@ -367,16 +369,19 @@ export const GONE_LATER: Phrase = {
  * address, but neither the CI files other projects include from it nor the names of its images.
  */
 export const STOPS_NOW: Phrase = {
-  brief: "NOW READ-ONLY, NO SCHEDULES, NEW ADDRESS BREAKS CI INCLUDES+IMAGES",
+  brief: "NOW READ-ONLY, NO SCHEDULES, NEW PATH BREAKS OTHERS' CI+IMAGES",
   full: "At once nobody can change anything in it, its schedules stop, and it gets a new address: CI files that others include from it and images they pull from it break",
+  small:
+    "Now read-only, no schedules; new address breaks others' CI and images",
   spare:
-    "At once: read-only, no schedules, new address: CI includes, images from it break",
+    "At once: read-only, no schedules, new address: others' CI includes, images from it break",
 };
-/** Whom GitLab mails about it. */
+/** Whom GitLab mails about it: before 19.0 maintainers too, since it has a new address. */
 export const TELLS_OWNERS: Phrase = {
-  brief: "TELLS OWNERS",
-  full: "GitLab mails its owners",
-  spare: "Tells its owners",
+  brief: "TELLS OWNERS/MAINTAINERS",
+  full: "GitLab mails its owners, before 19.0 its maintainers too",
+  small: "Tells owners, maybe maintainers",
+  spare: "Tells its owners, maybe its maintainers",
 };
 /** Whom it mails about the address a project gets again. */
 export const TELLS_MAINTAINERS: Phrase = {

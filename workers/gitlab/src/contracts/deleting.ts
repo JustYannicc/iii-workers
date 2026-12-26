@@ -16,6 +16,10 @@ import { NotOffered } from "./planned.ts";
 import { Project } from "./repos.ts";
 import { account, NamedProject, nameNow, optional } from "./shapes.ts";
 
+/** For a line without room: only the project's path fills it. */
+const inGitLab = () =>
+  "the project's path leaves no room: a person does it in GitLab, under Settings, General, Advanced";
+
 export const { contract: deleteProject, describe: describeDeleteProject } =
   asking({
     description:
@@ -47,6 +51,7 @@ export const { contract: deleteProject, describe: describeDeleteProject } =
         "Why it is not marked, in words, when it is not."
       ),
     }),
+    shorter: inGitLab,
   });
 
 /** What GitLab puts behind the name and the address of a project it is to delete. */
@@ -84,4 +89,5 @@ export const { contract: restoreProject, describe: describeRestoreProject } =
         as
       ),
     output: Project,
+    shorter: inGitLab,
   });
