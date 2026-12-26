@@ -18,7 +18,7 @@ jobs:
     steps:
     - name: Get the commit
       working-directory: .
-      run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a80b8f8be33cdb340f23538adb99e5925ba8b4d7 && git checkout -q FETCH_HEAD
+      run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 923d862e166911cd2fba639c3370f510d3d40ccd && git checkout -q FETCH_HEAD
     - name: Install Rust toolchain
       uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
       with:
@@ -69,7 +69,7 @@ jobs:
     steps:
     - name: Get the commit
       working-directory: .
-      run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a80b8f8be33cdb340f23538adb99e5925ba8b4d7 && git checkout -q FETCH_HEAD
+      run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 923d862e166911cd2fba639c3370f510d3d40ccd && git checkout -q FETCH_HEAD
     - name: Install Rust toolchain
       uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
       with:
@@ -92,7 +92,7 @@ jobs:
     timeout-minutes: 10
     steps:
     - name: Get the commit
-      run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a838964d2eff27852dc091dfef86cd9a38ca3199 && git checkout -q FETCH_HEAD
+      run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 93e50b173533208f39dae9ef941ff9cc4f57d603 && git checkout -q FETCH_HEAD
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with:
         node-version: 22
