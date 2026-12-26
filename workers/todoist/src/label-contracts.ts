@@ -6,6 +6,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -46,7 +47,7 @@ export const createLabel = defineFunction({
     "Makes a personal label in a Todoist account. A task takes it by name, in labels of todoist::tasks::update.",
   error: Failure,
   id: "todoist::labels::create",
-  input: Schema.Struct({ ...looks, account, name: LabelName }),
+  input: takesOnly(Schema.Struct({ ...looks, account, name: LabelName })),
   onBehalf: "nobody_else",
   output: Label,
 });
@@ -55,12 +56,14 @@ export const updateLabel = defineFunction({
   description: `Renames one personal label of a Todoist account or changes its color or favorite; fields left out stay. ${HANDS_BACK}`,
   error: Failure,
   id: "todoist::labels::update",
-  input: Schema.Struct({
-    ...looks,
-    account,
-    id: Id,
-    name: optional(LabelName, "The label's new name."),
-  }).check(changesSomething("name", "color", "is_favorite")),
+  input: takesOnly(
+    Schema.Struct({
+      ...looks,
+      account,
+      id: Id,
+      name: optional(LabelName, "The label's new name."),
+    })
+  ).check(changesSomething("name", "color", "is_favorite")),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Label.fields,
@@ -78,7 +81,9 @@ export const deleteLabel = defineFunction({
     "Deletes one personal label of a Todoist account for good and takes it off every open task, those in shared projects included; completed ones keep it, and reopening one makes the label again. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "todoist::labels::delete",
-  input: Schema.Struct({ account, id: Id, name_now: nameNow("label") }),
+  input: takesOnly(
+    Schema.Struct({ account, id: Id, name_now: nameNow("label") })
+  ),
   onBehalf: "sends",
   output: Done,
 });

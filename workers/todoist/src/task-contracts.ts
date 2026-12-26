@@ -8,7 +8,7 @@ import {
   describeId,
   refusedBy,
 } from "person-approval/contract";
-import { addressedInFew } from "person-approval/line";
+import { addressedInFew, takesOnly } from "person-approval/line";
 
 import { ById, Done, nameNow, SendFailure } from "./fields.ts";
 import { Task } from "./shapes.ts";
@@ -29,30 +29,34 @@ export const deleteTask = defineFunction({
     "Deletes one task of a Todoist account for good, with its sub-tasks, open and completed, for everyone who shares it. It runs only after the person approves exactly this call. To finish a task, use todoist::tasks::close.",
   error: SendFailure,
   id: "todoist::tasks::delete",
-  input: Schema.Struct({
-    ...Named,
-    sub_tasks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
-      description:
-        "How many open tasks are below it, at any depth: parent_id in todoist::tasks::list says which. Completed ones go along uncounted, and the person reads that too. The person reads it when approving, and nothing changes when it is another number.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      ...Named,
+      sub_tasks: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)).annotate({
+        description:
+          "How many open tasks are below it, at any depth: parent_id in todoist::tasks::list says which. Completed ones go along uncounted, and the person reads that too. The person reads it when approving, and nothing changes when it is another number.",
+      }),
+    })
+  ),
   onBehalf: "sends",
   output: Done,
 });
 
-const AssignInput = Schema.Struct({
-  ...Named,
-  assignee: Schema.NullOr(
-    Schema.Struct({
-      email: Schema.NonEmptyString,
-      id: Schema.String.check(Schema.isPattern(/^[1-9]\d{0,14}$/u)),
-      name: Schema.String,
-    })
-  ).annotate({
-    description:
-      "Who gets it: id, name and email exactly as todoist::collaborators::list gives them, or null for nobody. The person reads the name and the email when approving, and nothing changes when the id is someone else's.",
-  }),
-});
+const AssignInput = takesOnly(
+  Schema.Struct({
+    ...Named,
+    assignee: Schema.NullOr(
+      Schema.Struct({
+        email: Schema.NonEmptyString,
+        id: Schema.String.check(Schema.isPattern(/^[1-9]\d{0,14}$/u)),
+        name: Schema.String,
+      })
+    ).annotate({
+      description:
+        "Who gets it: id, name and email exactly as todoist::collaborators::list gives them, or null for nobody. The person reads the name and the email when approving, and nothing changes when the id is someone else's.",
+    }),
+  })
+);
 
 /** Whether the person can read whole who gets it, with what is odd about the address. */
 export const isReadable = (assignee: (typeof AssignInput.Type)["assignee"]) =>

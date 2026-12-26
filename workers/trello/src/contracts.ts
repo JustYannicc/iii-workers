@@ -4,6 +4,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { AsksFirst } from "./asks-first.ts";
 import { RunsOrAsks } from "./failures.ts";
@@ -226,16 +227,20 @@ export const createCard = defineFunction({
     "Creates a card in a list of a Trello board, with nobody on it. Members fail with AsksFirst, making nothing: trello::cards::set-members puts them on it, once the person approved it.",
   error: Schema.Union([Failure, AsksFirst]),
   id: "trello::cards::create",
-  input: Schema.Struct({
-    account,
-    desc: optional(Schema.String, "The description, Markdown."),
-    due,
-    label_ids: labelIds,
-    list_id: Id.annotate({ description: "The list to put it in." }),
-    member_ids: memberIds,
-    name: Schema.NonEmptyString.annotate({ description: "The card's title." }),
-    pos: position,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      desc: optional(Schema.String, "The description, Markdown."),
+      due,
+      label_ids: labelIds,
+      list_id: Id.annotate({ description: "The list to put it in." }),
+      member_ids: memberIds,
+      name: Schema.NonEmptyString.annotate({
+        description: "The card's title.",
+      }),
+      pos: position,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Card,
 });
@@ -244,28 +249,30 @@ export const updateCard = defineFunction({
   description: `Changes one Trello card: its title, description, due date or labels, moves it to another list of its board, or archives it. Fields left out stay as they are. ${HANDS_BACK} Another board, and members, fail with AsksFirst, changing nothing: trello::cards::move and trello::cards::set-members do those, once the person approved it.`,
   error: RunsOrAsks,
   id: "trello::cards::update",
-  input: Schema.Struct({
-    account,
-    closed: optional(
-      Schema.Boolean,
-      "true archives the card, false brings it back."
-    ),
-    desc: optional(Schema.String, "The new description, Markdown."),
-    due,
-    due_complete: optional(
-      Schema.Boolean,
-      "Whether the due date is marked done."
-    ),
-    id: Id,
-    label_ids: labelIds,
-    list_id: optional(
-      Id,
-      "Moves it to this list of the same board; trello::cards::move takes it to another."
-    ),
-    member_ids: memberIds,
-    name: optional(Schema.NonEmptyString, "The card's new title."),
-    pos: position,
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      closed: optional(
+        Schema.Boolean,
+        "true archives the card, false brings it back."
+      ),
+      desc: optional(Schema.String, "The new description, Markdown."),
+      due,
+      due_complete: optional(
+        Schema.Boolean,
+        "Whether the due date is marked done."
+      ),
+      id: Id,
+      label_ids: labelIds,
+      list_id: optional(
+        Id,
+        "Moves it to this list of the same board; trello::cards::move takes it to another."
+      ),
+      member_ids: memberIds,
+      name: optional(Schema.NonEmptyString, "The card's new title."),
+      pos: position,
+    })
+  ).check(
     Schema.makeFilter(({ account: _account, id: _id, ...fields }) =>
       Object.values(fields).some((value) => value !== undefined)
         ? true

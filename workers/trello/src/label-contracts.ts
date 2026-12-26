@@ -5,6 +5,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { RunFailure, SendFailure } from "./failures.ts";
 import {
@@ -49,14 +50,16 @@ export const createLabel = defineFunction({
   description: "Makes a label on a Trello board.",
   error: RunFailure,
   id: "trello::labels::create",
-  input: Schema.Struct({
-    account,
-    board_id: onBoard.board_id,
-    color: Color.annotate({
-      description: "Its color; null keeps it off the front of cards.",
-    }),
-    name: Schema.String.annotate({ description: "Its name; may be empty." }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      board_id: onBoard.board_id,
+      color: Color.annotate({
+        description: "Its color; null keeps it off the front of cards.",
+      }),
+      name: Schema.String.annotate({ description: "Its name; may be empty." }),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Label,
 });
@@ -65,12 +68,14 @@ export const updateLabel = defineFunction({
   description: `Renames a label of a Trello board or changes its color, on every card that has it. ${HANDS_BACK}`,
   error: RunFailure,
   id: "trello::labels::update",
-  input: Schema.Struct({
-    account,
-    color: optional(Color, "Its new color; null keeps it off the front."),
-    id: Id,
-    name: optional(Schema.String, "Its new name; empty for none."),
-  }).check(changesSomething("color", "name")),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      color: optional(Color, "Its new color; null keeps it off the front."),
+      id: Id,
+      name: optional(Schema.String, "Its new name; empty for none."),
+    })
+  ).check(changesSomething("color", "name")),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Label.fields,
@@ -87,7 +92,7 @@ export const deleteLabel = defineFunction({
     "Deletes a label of a Trello board for good and takes it off every card. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "trello::labels::delete",
-  input: Schema.Struct(onLabel),
+  input: takesOnly(Schema.Struct(onLabel)),
   onBehalf: "sends",
   output: Done,
 });

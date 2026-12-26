@@ -9,6 +9,7 @@ import {
   describeId,
   refusedBy,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   ChangeFailure,
@@ -57,12 +58,14 @@ export const createChecklist = defineFunction({
     "Adds an empty checklist to a Trello card; trello::check-items::create fills it.",
   error: RunFailure,
   id: "trello::checklists::create",
-  input: Schema.Struct({
-    account,
-    card_id: onCard.card_id,
-    name: text.annotate({ description: "The checklist's title." }),
-    pos: position,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      card_id: onCard.card_id,
+      name: text.annotate({ description: "The checklist's title." }),
+      pos: position,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Checklist,
 });
@@ -73,7 +76,9 @@ export const deleteChecklist = defineFunction({
     "Deletes a checklist of a Trello card for good, with its items, for everyone on the board. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "trello::checklists::delete",
-  input: Schema.Struct({ ...onCard, id: Id, name_now: nameNow("checklist") }),
+  input: takesOnly(
+    Schema.Struct({ ...onCard, id: Id, name_now: nameNow("checklist") })
+  ),
   onBehalf: "sends",
   output: Done,
 });
@@ -90,15 +95,17 @@ export const createCheckItem = defineFunction({
   description: `Adds an item to a checklist of a Trello card, assigned to nobody. One that mentions someone (@name), whom Trello tells, or a username fails with AsksFirst, adding nothing: add it without, then ${TELLING} does that.`,
   error: RunsOrAsks,
   id: "trello::check-items::create",
-  input: Schema.Struct({
-    account,
-    checked: optional(Schema.Boolean, "Whether it starts ticked."),
-    checklist_id: Id,
-    due,
-    name: text.annotate({ description: "What the item says." }),
-    pos: position,
-    username,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      checked: optional(Schema.Boolean, "Whether it starts ticked."),
+      checklist_id: Id,
+      due,
+      name: text.annotate({ description: "What the item says." }),
+      pos: position,
+      username,
+    })
+  ),
   onBehalf: "nobody_else",
   output: CheckItem,
 });
@@ -107,16 +114,18 @@ export const updateCheckItem = defineFunction({
   description: `Ticks an item of a Trello card's checklist, unticks it, or changes what it says, its date or its place. Trello tells whoever has the item of a new date. ${HANDS_BACK} Assigning it, and words that mention someone (@name), fail with AsksFirst, changing nothing: ${TELLING} does those.`,
   error: RunsOrAsks,
   id: "trello::check-items::update",
-  input: Schema.Struct({
-    account,
-    card_id: onCard.card_id,
-    checked: optional(Schema.Boolean, "true ticks it, false unticks it."),
-    due,
-    id: onItem.id,
-    name: optional(text, "What the item says from now on."),
-    pos: position,
-    username,
-  }).check(changesSomething("checked", "due", "name", "pos", "username")),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      card_id: onCard.card_id,
+      checked: optional(Schema.Boolean, "true ticks it, false unticks it."),
+      due,
+      id: onItem.id,
+      name: optional(text, "What the item says from now on."),
+      pos: position,
+      username,
+    })
+  ).check(changesSomething("checked", "due", "name", "pos", "username")),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...CheckItem.fields,
@@ -128,19 +137,21 @@ export const updateCheckItem = defineFunction({
 });
 
 /** What it takes, whether or not its line can show everyone it names. */
-const TellingInput = Schema.Struct({
-  ...onItem,
-  due,
-  name: optional(text, "What the item says from now on."),
-  username: optional(
-    Schema.NullOr(Id),
-    "Who it is assigned to, by the username trello::board-members::list gives; null for nobody. Give username_now with it."
-  ),
-  username_now: optional(
-    Schema.NullOr(Id),
-    "Who has it now, by username, null for nobody: idMember of trello::checklists::list says who. The person reads who it is taken from when approving, and nothing changes when it is someone else's."
-  ),
-}).check(
+const TellingInput = takesOnly(
+  Schema.Struct({
+    ...onItem,
+    due,
+    name: optional(text, "What the item says from now on."),
+    username: optional(
+      Schema.NullOr(Id),
+      "Who it is assigned to, by the username trello::board-members::list gives; null for nobody. Give username_now with it."
+    ),
+    username_now: optional(
+      Schema.NullOr(Id),
+      "Who has it now, by username, null for nobody: idMember of trello::checklists::list says who. The person reads who it is taken from when approving, and nothing changes when it is someone else's."
+    ),
+  })
+).check(
   changesSomething("due", "name", "username"),
   Schema.makeFilter((input) =>
     (input.username === undefined) === (input.username_now === undefined)
@@ -171,7 +182,7 @@ export const deleteCheckItem = defineFunction({
     "Deletes an item of a Trello card's checklist for good, for everyone on the board. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "trello::check-items::delete",
-  input: Schema.Struct(onItem),
+  input: takesOnly(Schema.Struct(onItem)),
   onBehalf: "sends",
   output: Done,
 });

@@ -9,6 +9,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 import { accountRemoved } from "removed-accounts/contract";
 
 import {
@@ -235,7 +236,7 @@ export const createTask = defineFunction({
     "Creates a task in a Todoist account. Without project_id it lands in the Inbox. In a shared project its members see it; nobody is told.",
   error: Failure,
   id: "todoist::tasks::create",
-  input: Schema.Struct(newTask),
+  input: takesOnly(Schema.Struct(newTask)),
   onBehalf: "nobody_else",
   output: Schema.Struct({ ...Task.fields, ...givenTo }),
 });
@@ -255,7 +256,7 @@ export const updateTask = defineFunction({
   description: `Changes fields of one task of a Todoist account. Fields left out stay as they are; labels replaces the whole list. In a shared project its members see the change; nobody is told. ${HANDS_BACK} ${EMPTY_UNSAID}`,
   error: Failure,
   id: "todoist::tasks::update",
-  input: Schema.Struct(taskChanges),
+  input: takesOnly(Schema.Struct(taskChanges)),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Task.fields,
@@ -287,7 +288,7 @@ export const closeTask = defineFunction({
     "Completes one task of a Todoist account. A recurring task moves to its next date instead, and its old one comes back as before. In a shared project it refuses a task somebody else made, assigned or has, and one with sub-tasks, since Todoist may tell them: todoist::tasks::close-shared is for those.",
   error: Failure,
   id: "todoist::tasks::close",
-  input: ById,
+  input: takesOnly(ById),
   onBehalf: "nobody_else",
   output: Closed,
 });
@@ -297,7 +298,7 @@ export const reopenTask = defineFunction({
     "Reopens a completed task of a Todoist account. In a shared project it refuses a task somebody else made, assigned or has, and a sub-task, since Todoist may tell them: todoist::tasks::reopen-shared is for those. The tasks above it come back too, and its section when that is archived: in a shared project for everyone.",
   error: Failure,
   id: "todoist::tasks::reopen",
-  input: ById,
+  input: takesOnly(ById),
   onBehalf: "nobody_else",
   output: Done,
 });
@@ -393,7 +394,7 @@ export const createComment = defineFunction({
     "Adds a comment to one task or one project of a Todoist account. Give exactly one of task_id and project_id. It refuses a shared project and its tasks: todoist::comments::create-shared is for those.",
   error: Failure,
   id: "todoist::comments::create",
-  input: Schema.Struct(newComment).check(oneOfBoth),
+  input: takesOnly(Schema.Struct(newComment)).check(oneOfBoth),
   onBehalf: "nobody_else",
   output: Comment,
 });
@@ -410,12 +411,14 @@ const projectName = Schema.NonEmptyString.annotate({
   description:
     "The project's name as todoist::projects::get gives it, for the person approving the call. Another name is refused.",
 });
-const SharedById = Schema.Struct({
-  account,
-  id: Id,
-  project_name: projectName,
-  title,
-});
+const SharedById = takesOnly(
+  Schema.Struct({
+    account,
+    id: Id,
+    project_name: projectName,
+    title,
+  })
+);
 
 const CLOSE_SHARED = { id: "todoist::tasks::close-shared" };
 export const closeSharedTask = defineFunction({
@@ -450,15 +453,17 @@ export const createSharedComment = defineFunction({
   description:
     "Adds a comment to a shared project of a Todoist account or to a task in one, where everyone who sees the project can read it, in a public one maybe anyone with its link, and Todoist may tell everyone in it. Give exactly one of task_id and project_id. It runs only after the person approves exactly this call.",
   error: SendFailure,
-  input: Schema.Struct({
-    ...newComment,
-    project_name: projectName,
-    title: optional(
-      Schema.NonEmptyString,
-      "With task_id: the task's title as todoist::tasks::get gives it, for the person approving the call. Another title is refused."
-    ),
-    visibility_now: visibilityNow("now"),
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      ...newComment,
+      project_name: projectName,
+      title: optional(
+        Schema.NonEmptyString,
+        "With task_id: the task's title as todoist::tasks::get gives it, for the person approving the call. Another title is refused."
+      ),
+      visibility_now: visibilityNow("now"),
+    })
+  ).check(
     oneOfBoth,
     Schema.makeFilter(
       (input: { readonly task_id?: string; readonly title?: string }) =>

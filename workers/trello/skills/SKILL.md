@@ -37,6 +37,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - It attaches links, not files, and knows nothing of custom fields, reactions or stickers.
 - `label_ids` and the `usernames` of `trello::cards::set-members` replace what the card had: read the card first and give all of them.
 - An item of a checklist that says `@name` tells that person, so `trello::check-items::update-telling` writes it.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 - Writes act in the person's name where everyone on the board sees them.
 - Jira and Confluence are not here: Trello signs in on its own, with its own account.
 

@@ -4,6 +4,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -76,14 +77,18 @@ export const updateComment = defineFunction({
   description: `Replaces the text of one comment of a Todoist account. Others see it when the project is shared, so it runs only after the person approves exactly this call. Of a long text they read how it begins and how long it is: let them approve it where the whole call is shown. ${HANDS_BACK} Todoist takes no empty text, so one that was only a file cannot be made so again.`,
   error: SendFailure,
   id: "todoist::comments::update",
-  input: Schema.Struct({
-    account,
-    content: Schema.NonEmptyString.check(Schema.isMaxLength(15_000)).annotate({
-      description: "The comment's whole new text.",
-    }),
-    id: Id,
-    ...seen,
-  }).check(namesIt),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      content: Schema.NonEmptyString.check(Schema.isMaxLength(15_000)).annotate(
+        {
+          description: "The comment's whole new text.",
+        }
+      ),
+      id: Id,
+      ...seen,
+    })
+  ).check(namesIt),
   onBehalf: "sends",
   output: Schema.Struct({
     ...Comment.fields,
@@ -97,7 +102,7 @@ export const deleteComment = defineFunction({
     "Deletes one comment of a Todoist account for good, with the file attached to it, for everyone who sees it. It runs only after the person approves exactly this call.",
   error: SendFailure,
   id: "todoist::comments::delete",
-  input: Schema.Struct({ account, id: Id, ...seen }).check(namesIt),
+  input: takesOnly(Schema.Struct({ account, id: Id, ...seen })).check(namesIt),
   onBehalf: "sends",
   output: Done,
 });

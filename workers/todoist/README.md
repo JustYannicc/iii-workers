@@ -45,7 +45,7 @@ iii call connect::accounts::sign-in service=todoist account=work   # the link to
 
 ## Functions
 
-Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`.
+Every function takes `account`, the name of a connected Todoist account, and uses the default account without it. Reads are marked `readOnly` on their contracts and listed in `iii-permissions.yaml`. A write refuses a call with a field it does not take, names the field and changes nothing, so a misspelt one is never dropped in silence.
 
 What may tell somebody else is a function of its own. In a shared project (or a team's, a public one, or any Todoist says too little about) everyone sees what is done, but Todoist tells people only of some of it:
 
