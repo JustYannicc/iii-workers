@@ -292,7 +292,7 @@ export const OPENS_DEFAULT: Phrase = {
 };
 /** The same for a pattern with the default branch in it, which is open to all but being deleted. */
 export const OPENS_MOST: Phrase = {
-  brief: "DEVELOPERS+ PUSH+FORCE PUSH ALL, DELETE ALL BUT THE DEFAULT",
+  brief: "DEVELOPERS+ PUSH+FORCE PUSH ALL, DELETE ALL BUT DEFAULT",
   full: "Every Developer and up can then push to all of them, the default branch too, force push over others' commits, and delete all but the default",
   small: "Developers+ can push, force push all, delete all but the default",
   spare:
@@ -309,7 +309,7 @@ export const SPREADS: Phrase = {
 };
 /** The same where nothing protects it any more, which those for all protected branches ask for. */
 export const FREED: Phrase = {
-  brief: "ANY APPROVAL RULES END OR SPREAD",
+  brief: "ANY APPROVAL RULES END/SPREAD",
   full: "Any approval rules for protected branches then skip it, those for it alone count for every branch",
   small: "Any approval rules end or spread",
   spare: "Any approval rules end, or spread to every branch",
