@@ -1,41 +1,27 @@
-name: Proof of public commits of acp-client
+name: Proof of a public commit of acp-client
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  test:
-    name: ${{ matrix.what }}, ${{ matrix.check }}
+  worker:
+    name: ${{ matrix.check }}
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
-        what: [who ended the turn, connection, app server]
         check: [tests, clippy]
-        include:
-          - what: app server
-            commit: 25847548d93e075e0e2fbeb7facecb73b3be04dc
-            base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
-          - what: connection
-            commit: 7a454169f22863f5583b4483c24b4fbb6522871e
-            base: 5054c34891b2a96e8a134643de76df3b890b3836
-          - what: who ended the turn
-            commit: d54271853a1c74fdd2bfdf1237cd86b03ced38cd
-            base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
-        run: |
-          git init -q .
-          for c in ${{ matrix.base }} ${{ matrix.commit }}; do git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$c"; done
-          git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git eea02789d0f4a7479c1a6e06c7046deaf2f60750 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -54,3 +40,52 @@ jobs:
           f=0; cargo fmt --check || f=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f clippy $c"; [ "$f$c" = 00 ]
+  scenario:
+    name: both chats have a trace (real engine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6be64cf996175d53375a1af32c2d9b88bcb14d9f && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Add the listing, for this run only
+        run: |
+          git apply --recount <<'PATCH'
+          diff --git a/harness/tests/integration/src/scenario/phases/acp_side_chat.rs b/harness/tests/integration/src/scenario/phases/acp_side_chat.rs
+          index ac425e5665..bfc76f83d9 100644
+          --- a/harness/tests/integration/src/scenario/phases/acp_side_chat.rs
+          +++ b/harness/tests/integration/src/scenario/phases/acp_side_chat.rs
+          @@ -91,6 +91,14 @@ async fn side_chat(
+                   unchanged == before,
+                   "the side chat wrote into the conversation: {unchanged:?}"
+               );
+          +    tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+          +    let list = json!({ "attribute": "iii.session.id", "limit": 100, "include_internal": true });
+          +    let groups = call("engine::traces::group_by", list).await?;
+          +    let found: Vec<_> = groups["groups"].as_array().into_iter().flatten().collect();
+          +    eprintln!("TRACES conversation={main} side_chat={side}");
+          +    for group in found {
+          +        eprintln!("TRACES group={} traces={}", group["value"], group["trace_ids"]);
+          +    }
+               Ok(())
+           }
+           
+          PATCH
+      - name: Get the engine
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - name: Build the stack
+        run: |
+          npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database acp-client harness harness-integration
+      - name: Run the scenario and look for both chats
+        run: |
+          set -o pipefail
+          make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=INT-070 2>&1 | tee traces.log
+          grep -E "TRACES (conversation|group)=" traces.log
+          ids=$(grep -m1 -oE "TRACES conversation=.*" traces.log | grep -oE "=[^ ]+" | tr -d '="'); [ "$(echo "$ids" | wc -l)" = 2 ]
+          for id in $ids; do grep "TRACES group=" traces.log | grep -F "$id" || { echo "no trace for $id"; exit 1; }; done
+      - name: What went wrong
+        if: failure()
+        run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
