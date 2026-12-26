@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "2746 harness tests", commit: a0fd732eb25372e66bc65eed988fec90495258ea, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2746 harness clippy", commit: a0fd732eb25372e66bc65eed988fec90495258ea, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "2754 provider-claude-code tests", commit: 99a66136664b17c8d400fecf3835549cd6313b1f, folder: provider-claude-code, run: "cargo test --locked --no-fail-fast" }
-          - { name: "2753 harness tests", commit: d92db7e8a3c9b6e67df1cff67fd7d969e0b991bb, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2753 harness clippy", commit: d92db7e8a3c9b6e67df1cff67fd7d969e0b991bb, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "2754 harness tests", commit: 99a66136664b17c8d400fecf3835549cd6313b1f, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "2754 harness clippy", commit: 99a66136664b17c8d400fecf3835549cd6313b1f, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "2746 harness tests", commit: b297e497f3edcca4b6be71ec708b1b5e4e723213, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2746 harness clippy", commit: b297e497f3edcca4b6be71ec708b1b5e4e723213, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "2754 provider-claude-code tests", commit: ac240e49081c583a0fbe91282839da417d3c075e, folder: provider-claude-code, run: "cargo test --locked --no-fail-fast" }
+          - { name: "2753 harness tests", commit: 2f3fcb8f2967cfb9fbbc3d2b52c219a60bce16cf, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2753 harness clippy", commit: 2f3fcb8f2967cfb9fbbc3d2b52c219a60bce16cf, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "2754 harness tests", commit: ac240e49081c583a0fbe91282839da417d3c075e, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "2754 harness clippy", commit: ac240e49081c583a0fbe91282839da417d3c075e, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -93,7 +93,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 99a66136664b17c8d400fecf3835549cd6313b1f && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ac240e49081c583a0fbe91282839da417d3c075e && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Engine
         run: |
