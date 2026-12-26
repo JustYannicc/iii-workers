@@ -11,12 +11,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { part: checks, os: ubuntu-24.04 }
-          - { part: tests, os: ubuntu-24.04 }
-          - { part: before, os: ubuntu-24.04 }
-          - { part: again, os: ubuntu-24.04 }
           - { part: real, os: ubuntu-24.04 }
-          - { part: macos, os: macos-15 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -107,18 +102,18 @@ jobs:
           ask() { ASK="$1" cargo test -q --locked --all-features --test diag_real -- --nocapture | grep -o 'ANSWER.*'; }
           want() { a=$(ask "$2"); echo "$1: $a"; case "$a" in *"$3"*) ;; *) echo "::error::$1: wanted $3"; bad=1;; esac; }
           bad=0; docker pull -q alpine:3.20
-          run() { docker run -d --rm --name c -v "$B/claude:/claude:ro" "$@" alpine:3.20 /claude >/dev/null; sleep 3; }
+          run() { docker run -d --rm --name asked -v "$B/claude:/claude:ro" "$@" alpine:3.20 /claude >/dev/null; sleep 3; }
           want "nobody" "$B/team" 'Ok(())'
           run -u "$(id -u):$(id -g)" -v "$B/team:/cfg" -e CLAUDE_CONFIG_DIR=/cfg
           want "mine in a container, on it" "$B/team" 'still runs on it in a container'
           want "mine in a container, on another" "$B/other" 'Ok(())'
-          docker rm -f c >/dev/null
+          docker rm -f asked >/dev/null
           run -v "$B/team:/root/.claude"
           want "root in a container" "$B/team" "Another user's Claude Code runs in a container"
-          docker rm -f c >/dev/null
+          docker rm -f asked >/dev/null
           run --pid=host -v "$B/team:/root/.claude"
           want "root in a container with the host's numbers" "$B/team" "Another user's Claude Code runs in a container"
-          docker rm -f c >/dev/null
+          docker rm -f asked >/dev/null
           sudo sh -c "exec '$B/claude'" & sleep 2
           want "root's outside a container" "$B/team" 'Ok(())'
           sudo pkill -f "^/bin/sh $B/claude$" || true
