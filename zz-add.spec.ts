@@ -15,6 +15,8 @@ const PROJECTS = `${HOME}/projects`
 type Json = Record<string, unknown>
 
 test('a project from an address, a name and a folder, in a running console', async ({ page, stack }) => {
+  page.on('pageerror', (error) => console.log('TRY PAGE ERROR', String(error.stack ?? error).slice(0, 900)))
+  page.on('console', (message) => message.type() === 'error' && console.log('TRY CONSOLE', message.text().slice(0, 400)))
   mkdirSync(PICS, { recursive: true })
   const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
   const picture = (name: string) => page.screenshot({ path: `${PICS}/${name}.png` })
@@ -71,7 +73,14 @@ test('a project from an address, a name and a folder, in a running console', asy
     say('setting', await call('harness::chat-settings::set', { patch: { projects_folder: PROJECTS } }))
     await page.waitForTimeout(6_000)
     await page.goto(stack.consoleUrl)
-    await expect(composer).toBeVisible()
+    try {
+      await expect(composer).toBeVisible()
+    } catch (error) {
+      await page.screenshot({ path: `${PICS}/start-failed.png` }).catch(() => undefined)
+      console.log('TRY START', page.url(), (await page.locator('body').innerText().catch(() => '?')).slice(0, 1500))
+      console.log('TRY START HTML', (await page.locator('body').innerHTML().catch(() => '?')).replace(/<(script|style|svg)[\s\S]*?<\/\1>/g, '').slice(0, 3000))
+      throw error
+    }
     await page.waitForTimeout(2_000)
     await picture('0-start')
 
