@@ -870,6 +870,31 @@ test("only a signed API request for JSON reads a token refusal in a 200", async 
   assert.deepEqual(exit.value, [401, 200, 200, 200]);
 });
 
+test("a signed request that AWS sends to another host says nowhere where", async () => {
+  const { aws, run } = await setUp();
+  const exit = await run(
+    Effect.gen(function* signedMoved() {
+      yield* signIn(aws);
+      return yield* requestLive.handler({
+        method: "GET",
+        path: "/moved",
+        service: aws.id,
+        sign: {
+          account_id: "123456789012",
+          origin: "mcp",
+          role: "ReadOnly",
+          wait_seconds: 30,
+        },
+      });
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+  assert.equal(exit.value.status, 307);
+  assert.equal(exit.value.body, null);
+  assert.equal(exit.value.headers?.location, undefined);
+  assert.doesNotMatch(JSON.stringify(exit.value), /files\.example|part=7/u);
+});
+
 test("a signed answer in bytes says that something in it was changed", async () => {
   const { aws, run } = await setUp();
   const ask = requestLive.handler({

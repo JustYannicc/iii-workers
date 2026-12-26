@@ -19,7 +19,7 @@ export const STATUSES = [301, 302, 303, 307, 308];
 export const UNSURE = /Nobody can tell whether the change was made/u;
 
 /**
- * A server here: `/to/<status>` redirects to `leads`, `/no/<status>` refuses, `/gone` drops the
+ * A server here: `/to/<status>` answers with that status and `leads` as its location, `/no/<status>` refuses, `/gone` drops the
  * connection, anything else answers 200 as a page.
  */
 const serverHere = async (leads: (path: string) => string) => {
@@ -53,8 +53,14 @@ const serverHere = async (leads: (path: string) => string) => {
       if (kind === undefined) {
         response.end(JSON.stringify({ email: "ada@example.com", id: "u-1" }));
       } else {
-        const location = kind === "to" ? { location: leads(url) } : {};
-        response.writeHead(Number(status), location).end();
+        // As many services do, the body of a redirect names the address again.
+        response.setHeader("content-type", "text/plain");
+        if (kind === "to") {
+          response.setHeader("location", leads(url));
+        }
+        response
+          .writeHead(Number(status))
+          .end(kind === "to" ? `This has been moved to ${leads(url)}.` : "");
       }
     });
   }).listen(0, "127.0.0.1");

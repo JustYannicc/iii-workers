@@ -139,15 +139,18 @@ test("an answer larger than the setting is refused with its size", async () => {
   assert.ok(refused._tag === "AnswerTooLarge" && refused.bytes === FILE.length);
 });
 
-const call = (path: string) =>
-  requestLive.handler({ method: "GET", path, service: "tasks" });
+const call = (path: string, answer: "base64" | "json" = "json") =>
+  requestLive.handler({ answer, method: "GET", path, service: "tasks" });
 
-test("a redirect within the service is followed with the token, one elsewhere without it", async () => {
+test("a redirect within the service is followed with the token, a file's elsewhere without it", async () => {
   const { close, run } = open(makeWorld());
   const exit = await run(
     Effect.gen(function* redirects() {
       yield* connect(provider, "main");
-      return { away: yield* call("/api/away"), hop: yield* call("/api/hop") };
+      return {
+        away: yield* call("/api/away", "base64"),
+        hop: yield* call("/api/hop"),
+      };
     })
   );
   await close();
@@ -162,8 +165,9 @@ test("a redirect within the service is followed with the token, one elsewhere wi
   assert.doesNotMatch(JSON.stringify(arrived), /access-/u);
 });
 
-const ask = (path: string) =>
+const ask = (path: string, answer: "base64" | "json" = "json") =>
   requestLive.handler({
+    answer,
     method: "GET",
     path,
     redirects: "away",
@@ -179,7 +183,7 @@ test("a caller that holds redirects to its own rules is told of one within the s
       const hop = yield* ask("/api/hop");
       const asked = provider.apiCalls.length - before;
       const plain = yield* ask("/api/me");
-      const away = yield* ask("/api/away");
+      const away = yield* ask("/api/away", "base64");
       return { asked, away, hop, plain };
     })
   );
@@ -191,7 +195,7 @@ test("a caller that holds redirects to its own rules is told of one within the s
   assert.equal(asked, 1, "nothing was asked at the redirect's address");
   assert.equal(plain.status, 200);
   assert.equal(plain.redirect, null);
-  // One that leaves the service is followed as ever, without the token.
+  // A file's that leaves the service is followed, without the token.
   assert.equal(away.status, 200);
   assert.equal(away.redirect, null);
   assert.equal(provider.away.at(-1)?.authorization, undefined);
@@ -240,7 +244,7 @@ test("a redirect that left the service is not named when it comes back, nor a to
         api: { ...provider.service.api, base_url: home.origin },
       });
       home.seen.length = 0;
-      const out = yield* ask("/api/out");
+      const out = yield* ask("/api/out", "base64");
       const reached = [...home.seen];
       return { echoes: yield* ask("/api/echoes"), out, reached };
     })
@@ -285,7 +289,11 @@ test("what a write carries does not leave the service with a redirect", async ()
         method: "POST",
       });
       const reached = abroad.seen.length;
-      const read = yield* requestLive.handler({ ...asked, method: "GET" });
+      const read = yield* requestLive.handler({
+        ...asked,
+        answer: "base64",
+        method: "GET",
+      });
       return { reached, read, written };
     })
   );

@@ -3,7 +3,7 @@
 // against the stand-in workers test with.
 import assert from "node:assert/strict";
 
-import { Exit, Result, Schema } from "effect";
+import { Effect, Exit, Result, Schema } from "effect";
 import { call, defineFunction, implement, serve } from "iii-effect";
 import { test } from "vitest";
 
@@ -243,6 +243,40 @@ test("the stand-in workers test with answers a redirect as connect does", async 
     sent.map(({ redirects }) => redirects),
     ["none"]
   );
+});
+
+test("the stand-in hands on neither the address nor the body of a redirect out of the service", async () => {
+  const ask = defineFunction({
+    description: "Reads one task.",
+    error: request.error,
+    id: "tasks::tasks::raw",
+    input: Schema.Struct({}),
+    output: request.output,
+    readOnly: true,
+  });
+  const reads = serve(
+    implement(ask, () =>
+      call(request, { method: "GET", path: "/x", service: "tasks" }).pipe(
+        Effect.catchTag("CallFailed", Effect.die)
+      )
+    )
+  );
+  const answered = async (location: string) => {
+    const { run } = withConnect(
+      reads,
+      { body: `Moved to ${location}`, headers: { location }, status: 302 },
+      { service: tasks.service }
+    );
+    const result = await run(call(ask, {}));
+    assert.ok(Result.isSuccess(result), String(result));
+    const { body, headers } = result.success;
+    return [body, headers?.location];
+  };
+  assert.deepEqual(await answered("https://files.example.com/x?part=7"), [
+    null,
+    undefined,
+  ]);
+  assert.deepEqual(await answered("/y"), ["Moved to /y", "/y"]);
 });
 
 test("an answer that does not say whether a redirect was followed is not passed on", async () => {

@@ -1,6 +1,14 @@
 // Requests to a service's API as one of its accounts. The token or key goes only to the
 // service's own origin, and a refused token is renewed once before the answer is given up on.
-import { Effect, Equal, Option, Predicate, Redacted, Stream } from "effect";
+import {
+  Effect,
+  Equal,
+  Option,
+  Predicate,
+  Redacted,
+  Stream,
+  Struct,
+} from "effect";
 import type { Types } from "effect";
 import {
   FetchHttpClient,
@@ -96,19 +104,23 @@ export interface ApiRequest {
   readonly media?: { readonly origin: string } | undefined;
   /**
    * away: a redirect within the service is the answer. none: any redirect is. result: a write's 301,
-   * 302 or 303 that leaves the service is followed, as a GET; else a write follows none out of it.
+   * 302 or 303 that leaves the service is followed, as a GET. Else only a GET with `answer: "base64"`
+   * follows one out of it: a file may lie elsewhere, an answer that is read comes from the service.
    */
   readonly redirects?: "away" | "none" | "result" | undefined;
 }
 
 export interface ApiResponse {
   readonly status: number;
-  /** Parsed JSON, or text, or null when the response was empty; base64 when asked for. */
+  /**
+   * Parsed JSON, or text, or null when the response was empty; base64 when asked for. null too for a
+   * redirect that leaves the service.
+   */
   readonly body: unknown;
   readonly content_type: string | null;
   /** For bytes: something in them was changed, so they are not those the service sent. */
   readonly blanked?: true;
-  /** The answer's headers a caller may need: paging, redirects, rate limits. */
+  /** The answer's headers a caller may need: paging, redirects within the service, rate limits. */
   readonly headers: Readonly<Record<string, string>>;
   /** Whether the credentialed request was answered directly, without a redirect. */
   readonly credentialed?: boolean;
@@ -893,12 +905,53 @@ const leadsTo = (
     ? new URL(location, at)
     : undefined;
 
+/** Whether an answer from `at` redirects out of `own`, or came after a redirect that did. */
+const leaves = (
+  own: string,
+  {
+    at,
+    carried = true,
+    status,
+  }: {
+    readonly at: URL;
+    readonly carried?: boolean;
+    readonly status: number;
+  },
+  location: string | undefined
+) =>
+  status >= 300 &&
+  status < 400 &&
+  location !== undefined &&
+  !(
+    carried &&
+    URL.canParse(location, at.href) &&
+    new URL(location, at).origin === own
+  );
+
+/**
+ * What goes on of an answer. One that redirects out of the service goes on without its `location`,
+ * and without its body, where services write the address again. `own` is the origin that was asked;
+ * `from` says where the answer came from, with the status it came with.
+ */
+export const withoutWayOut = <A extends Pick<ApiResponse, "body" | "headers">>(
+  own: string,
+  from: Parameters<typeof leaves>[1],
+  answer: A
+) =>
+  leaves(own, from, answer.headers.location)
+    ? {
+        ...answer,
+        body: null,
+        headers: Struct.omit(answer.headers, ["location"]),
+      }
+    : answer;
+
 const isHost = Schema.is(RedirectHost);
 
 /**
  * What a caller is told of a redirect that was not followed: for `away` and `none` its path and query
  * within the service, and for `none` and a write the host of one that leads to another host, when that
- * is a name on the internet. The rest of such an address is in the answer's `location` alone.
+ * is a name on the internet. The rest of such an address is not told (`withoutWayOut`).
  */
 export const redirectTold = (
   service: Service,
@@ -929,29 +982,33 @@ export const redirectTold = (
 
 /**
  * Whether a redirect is the answer: one that asks for nothing; one within the service for a caller
- * with rules of its own (`redirects: "away"`); and one out of it for a write, whose answer the service
- * itself gives. A caller that says `result` has a service that keeps it elsewhere, where it is only
- * read: one that asks for the write again is the answer, since what it carries is meant for this
- * service alone.
+ * with rules of its own (`redirects: "away"`); and one out of it, unless the caller fetches a file. What
+ * is read, as JSON or text, comes from the service it was asked of, and so does a write's answer. A
+ * caller that says `result` for a write has a service that keeps it elsewhere, where it is only read:
+ * one that asks for the write again is the answer, since what it carries is meant for this service
+ * alone.
  */
 const staysHere = (
-  { method, redirects }: ApiRequest,
+  { answer, method, redirects }: ApiRequest,
   within: boolean,
   asks: Asks
 ) => {
   if (asks === "stop") {
     return true;
   }
-  return within
-    ? redirects === "away"
-    : method !== "GET" && (asks === "again" || redirects !== "result");
+  if (within) {
+    return redirects === "away";
+  }
+  return method === "GET"
+    ? answer !== "base64"
+    : asks === "again" || redirects !== "result";
 };
 
 /**
  * Send a request, following redirects here rather than in fetch. A redirect within the
- * service's own origin is followed with the credential; one to anywhere else is followed with
- * nothing of it, as a pre-signed download link expects, and never for a write unless its caller asks
- * for the result kept there. A redirect to plain HTTP is not followed.
+ * service's own origin is followed with the credential. One to anywhere else is followed for a file
+ * alone, with nothing of the credential, as a pre-signed download link expects, and for a write whose
+ * caller asks for the result kept there. A redirect to plain HTTP is not followed.
  * With `redirects: "away"` one within the origin is the answer: its caller holds it to its own rules.
  * So is a 301 or 302 to a PUT, a PATCH or a DELETE, wherever it leads (http-redirects.ts).
  */
@@ -1696,7 +1753,11 @@ export const send = Effect.fn("connect.send")(function* send(
     } satisfies SentAnswer;
     const judged: SentAnswer & { readonly credentialed: boolean } =
       refusedInBody ? { ...answer, refusedInBody } : answer;
-    return judged;
+    return withoutWayOut(
+      url.origin,
+      { at, carried, status: response.status },
+      judged
+    );
   }).pipe(
     Effect.timeout(TIMEOUT),
     Effect.catchIf(
