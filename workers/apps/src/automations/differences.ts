@@ -55,7 +55,6 @@ const WORDS: Readonly<
   ifItFails: "way to fail",
   list: "list",
   onlyIf: "condition",
-  mayCall: "functions of the chat",
   options: "options",
   prompt: "prompt",
   question: "question",

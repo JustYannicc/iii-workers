@@ -3,9 +3,8 @@ import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
+import { takesNoAddress } from "./arguments.ts";
 import type { FunctionFacts } from "./check.ts";
-import { isList, isObject } from "./values.ts";
-import { saysOpened } from "./where.ts";
 
 const Arguments = Schema.Struct({
   additionalProperties: Schema.optionalKey(Schema.Unknown),
@@ -13,26 +12,6 @@ const Arguments = Schema.Struct({
   required: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 const readArguments = Schema.decodeUnknownOption(Arguments);
-
-const Named = Schema.Struct({
-  properties: Schema.Record(Schema.String, Schema.Json),
-});
-const readNamed = Schema.decodeUnknownOption(Named);
-
-/** Every argument's name in a schema, however deep. */
-const namesIn = (schema: Schema.Json): readonly string[] => {
-  if (isList(schema)) {
-    return schema.flatMap(namesIn);
-  }
-  return isObject(schema)
-    ? [
-        ...Object.keys(
-          Option.getOrUndefined(readNamed(schema))?.properties ?? {}
-        ),
-        ...Object.values(schema).flatMap(namesIn),
-      ]
-    : [];
-};
 
 /** The engine takes this many ids in one question. */
 const BATCH = 32;
@@ -66,15 +45,13 @@ const factsOf = (
   const facts = {
     gives,
     needs: takesThese?.required ?? [],
-    opens:
-      !isObject(fn.request_schema) ||
-      namesIn(fn.request_schema).some(saysOpened),
     private: isPrivate,
     // A read that says it does something in the person's name as well is no read.
     onlyReads:
       fn.metadata?.read_only === true &&
       (fn.metadata.on_behalf ?? undefined) === undefined,
     staysWithPerson: fn.metadata?.on_behalf === "nobody_else",
+    takesNoAddress: takesNoAddress(fn.request_schema),
     tellsPerson: fn.metadata?.on_behalf === "sends_to_person",
     watchedWith:
       Option.getOrUndefined(readArguments(fn.args_format))?.required ?? [],

@@ -9,6 +9,7 @@ import { runPreCallChain } from "iii-effect-adapters/tool-gate";
 import { settings } from "../settings.ts";
 import { onAccessLive, startChatLive } from "./agent-chat.ts";
 import { change, existing, startedBy } from "./changing.ts";
+import { ChatCounts } from "./chat-counts.ts";
 import { needsEvent } from "./check.ts";
 import {
   getAutomation,
@@ -24,6 +25,7 @@ import {
 } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { scheduledAt } from "./cron.ts";
+import { startsChats } from "./definition.ts";
 import { diagramOf } from "./diagram.ts";
 import { withoutLinks } from "./links.ts";
 import { thinkingModel } from "./model.ts";
@@ -53,8 +55,16 @@ const rowFor = (automation: Automation) =>
       removed,
       startedBy: startedBy(automation),
     };
+    // A count that cannot be read leaves the list as it is.
+    const leftOut = startsChats(automation.steps)
+      ? yield* (yield* ChatCounts).untold(id).pipe(
+          Effect.timeout("3 seconds"),
+          Effect.orElseSucceed(() => 0)
+        )
+      : 0;
+    const counted = leftOut === 0 ? row : { ...row, leftOut };
     const lastRun = Option.getOrUndefined(yield* lastRunShown(id));
-    const ran = lastRun === undefined ? row : { ...row, lastRun };
+    const ran = lastRun === undefined ? counted : { ...counted, lastRun };
     return stoppedBecause === undefined ? ran : { ...ran, stoppedBecause };
   });
 

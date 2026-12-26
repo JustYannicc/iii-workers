@@ -197,6 +197,27 @@ export const fill = (
   return { ok: true, value };
 };
 
+/** `value` with every `{{path}}` in it one that may be missing. */
+export const mayLack = (value: Schema.Json): Schema.Json => {
+  if (Predicate.isString(value)) {
+    return value.replaceAll(PLACEHOLDER, (whole: string, inside: string) => {
+      const read = readInside(inside);
+      if (read === undefined || read.optional) {
+        return whole;
+      }
+      return `{{${read.path}?${read.as === undefined ? "" : `|${read.as}`}}}`;
+    });
+  }
+  if (isList(value)) {
+    return value.map(mayLack);
+  }
+  return isObject(value)
+    ? Object.fromEntries(
+        Object.entries(value).map(([key, item]) => [key, mayLack(item)])
+      )
+    : value;
+};
+
 /** Equal as JSON, whatever the order of an object's keys. */
 const same = (a: Schema.Json, b: Schema.Json): boolean => {
   if (isList(a) && isList(b)) {

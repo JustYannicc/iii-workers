@@ -209,7 +209,10 @@ const FUNCTIONS = new Map<string, object>([
     "web::open",
     {
       metadata: { read_only: true },
-      request_schema: { properties: { page: { properties: { url: {} } } } },
+      request_schema: {
+        additionalProperties: false,
+        properties: { url: { type: "string" } },
+      },
     },
   ],
   [

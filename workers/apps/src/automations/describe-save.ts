@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
 
-import { everyStep, MOST_STEPS } from "./definition.ts";
+import { everyStep, MOST_STEPS, startsChats } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
 import { LINK } from "./links.ts";
 import { calledBy } from "./next.ts";
@@ -263,7 +263,7 @@ const listed = (
   return { left: parts.length - shown, line: line === "" ? "" : `${line}.` };
 };
 
-const counted = (count: number, one: string, more: string) =>
+export const counted = (count: number, one: string, more: string) =>
   count === 0 ? [] : [`${count} ${count === 1 ? one : more}`];
 
 const CHANGES_SHOWN = 90;
@@ -317,22 +317,19 @@ const withReach = (
   return `${start}${to.line}${called.line}${changed.line}${rest}`;
 };
 
-const READS_SHOWN = 60;
-
-/** That it starts chats with an agent, and what that agent may call: the person says yes to both. */
-const chatsOf = (steps: readonly Step[]): string => {
-  const chats = everyStep(steps).filter((step) => step.kind === "chat");
-  if (chats.length === 0) {
-    return "";
+/** That it starts chats with an agent, in as many words as there is room for beside `start`. */
+const withChats = (
+  start: string,
+  steps: readonly Step[],
+  isChange = false
+): string => {
+  if (!startsChats(steps)) {
+    return start;
   }
-  const reads = [...new Set(chats.flatMap(({ mayCall = [] }) => mayCall))];
-  const ids = reads.map((id) => idAs(id, READS_SHOWN)).join(", ");
-  if (reads.length === 0) {
-    return " Starts chats with an agent.";
-  }
-  return ids.length > READS_SHOWN
-    ? ` Starts chats with an agent that may read with ${reads.length} functions.`
-    : ` Starts chats with an agent that may read with ${ids}.`;
+  const room =
+    SHOWN - LEFT_OUT - (isChange ? `, ${UNREAD}`.length : 0) - start.length;
+  const said = " Starts chats with an agent that only reads.";
+  return `${start}${said.length <= room ? said : " Starts chats."}`;
 };
 
 const nameAs = (name: string) => `"${cutEnd(name, NAME_SHOWN)}"`;
@@ -361,7 +358,10 @@ export const describeSwitching = (
   return was === undefined
     ? `Switch on automation ${named}. Not shown: what starts it and what it does.`
     : withReach(
-        `Switch on automation ${named}, runs ${startsOn(was)}.${was.removed === true ? RETURNS : ""}${was.stoppedBecause === undefined ? "" : " It was paused for starting too often."}${chatsOf(was.steps)}`,
+        withChats(
+          `Switch on automation ${named}, runs ${startsOn(was)}.${was.removed === true ? RETURNS : ""}${was.stoppedBecause === undefined ? "" : " It was paused for starting too often."}`,
+          was.steps
+        ),
         everyStep(was.steps).map(textsOf),
         calledBy(was.steps)
       );
@@ -377,7 +377,10 @@ export const describeRunning = (
   return was === undefined
     ? `Start automation ${idAs(id, NAME_SHOWN)} now${given}. Not shown: what it does.`
     : withReach(
-        `Start automation ${nameAs(was.name)} now${given}.${chatsOf(was.steps)}`,
+        withChats(
+          `Start automation ${nameAs(was.name)} now${given}.`,
+          was.steps
+        ),
         [
           ...(event === undefined ? [] : [event]),
           ...everyStep(was.steps).map(textsOf),
@@ -414,7 +417,11 @@ export const describeSaving = (
       : `Change automation ${idAs(id, ID_SHOWN)} to ${nameAs(name)}`;
   const turned = on === true ? " and switch it on" : " and switch it off";
   return withReach(
-    `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.${chatsOf(steps)}`,
+    withChats(
+      `${what}${id === undefined || on === undefined ? "" : turned}, runs ${startsOn({ trigger })}.`,
+      steps,
+      changes.length > 0
+    ),
     all.map(textsOf),
     [
       ...functions.filter((one) => !calledBefore.has(one)),

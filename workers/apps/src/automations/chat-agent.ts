@@ -30,70 +30,61 @@ export const getAgent = defineFunction({
 const isWhole = (id: string) =>
   /^[a-zA-Z0-9_-]+(?:::[a-zA-Z0-9_-]+)+$/u.test(id);
 
-const readsOnly = (id: string, facts: Facts): string | undefined => {
+/** Why a chat may not call it, or none. One the engine does not know could be anything once it is back. */
+const refusalOf = (id: string, facts: Facts): string | undefined => {
   const known = facts.get(id);
   if (known === undefined) {
-    return undefined;
+    return `${id} is not on this engine now, so nobody can tell what it does.`;
   }
   if (known.onlyReads !== true || known.private) {
     return `${id} does more than read, or does not say that it only reads.`;
   }
-  return known.opens === false
+  return known.takesNoAddress === true
     ? undefined
-    : `${id} may open an address it is given.`;
+    : `${id} may take an address, or does not say all that it takes.`;
 };
 
 export interface ChatAgent {
   readonly id: string;
+  /** The functions a chat with it may call, by their whole ids. */
+  readonly mayCall: readonly string[];
   readonly name: string;
   /** Why no chat may be started with it, or none. */
   readonly problems: readonly string[];
 }
 
-type Profile = typeof getAgent.output.Type;
-
-/** Why nothing would hold a chat with this profile to reading, or that it lacks one of `named`. */
-const problemsOf = (id: string, profile: Profile, named: readonly string[]) =>
-  Effect.gen(function* judgeAgent() {
-    const allowed = profile.functions_policy?.allow ?? undefined;
-    if (allowed === undefined || !allowed.every(isWhole)) {
-      return [
+/** The profile, judged by what the engine says of its functions now. */
+export const chatAgent = Effect.gen(function* readAgent() {
+  const { chatAgent: id } = yield* settings.get;
+  // Only read, and its worker may just be starting again: a mail would lose its chat over that.
+  const found = Option.getOrUndefined(
+    yield* call(getAgent, { id }, { timeout: "10 seconds" }).pipe(
+      triedAgain(() => true),
+      Effect.option
+    )
+  );
+  const agent = { id, mayCall: [], name: found?.name ?? id };
+  if (found === undefined) {
+    return {
+      ...agent,
+      problems: [
+        `The agent profile ${id}, which the chats of automations run as, cannot be read on this engine: the person adds it, or picks another one in the settings of Apps.`,
+      ],
+    } satisfies ChatAgent;
+  }
+  const mayCall = found.functions_policy?.allow ?? undefined;
+  if (mayCall === undefined || !mayCall.every(isWhole)) {
+    return {
+      ...agent,
+      problems: [
         `The agent profile ${id} does not list each function it may call by its whole id in functions_policy.allow, so nothing would hold its chats to reading.`,
-      ];
-    }
-    const facts = yield* readFacts(allowed);
-    const has = allowed.length === 0 ? "none" : allowed.join(", ");
-    return [
-      ...allowed.flatMap((one) => {
-        const why = readsOnly(one, facts);
-        return why === undefined ? [] : [`Agent profile ${id}: ${why}`];
-      }),
-      ...named.flatMap((one) =>
-        allowed.includes(one)
-          ? []
-          : [
-              `${one} is not among the functions the agent profile ${id} may call: it has ${has}.`,
-            ]
-      ),
-    ];
+      ],
+    } satisfies ChatAgent;
+  }
+  const facts = yield* readFacts(mayCall);
+  const problems = mayCall.flatMap((one) => {
+    const why = refusalOf(one, facts);
+    return why === undefined ? [] : [`Agent profile ${id}: ${why}`];
   });
-
-/** The profile, judged by what the engine says of its functions now, and whether it has all of `named`. */
-export const chatAgent = (named: readonly string[]) =>
-  Effect.gen(function* readAgent() {
-    const { chatAgent: id } = yield* settings.get;
-    // Only read, and its worker may just be starting again: a mail would lose its chat over that.
-    const found = Option.getOrUndefined(
-      yield* call(getAgent, { id }, { timeout: "10 seconds" }).pipe(
-        triedAgain(() => true),
-        Effect.option
-      )
-    );
-    const problems =
-      found === undefined
-        ? [
-            `The agent profile ${id}, which the chats of automations run as, cannot be read on this engine: the person adds it, or picks another one in the settings of Apps.`,
-          ]
-        : yield* problemsOf(id, found, named);
-    return { id, name: found?.name ?? id, problems } satisfies ChatAgent;
-  });
+  return { ...agent, mayCall, problems } satisfies ChatAgent;
+});
