@@ -145,13 +145,17 @@ const sourceName = Schema.String.check(
 const cursors = optional(
   // Checked on every key, not by the record's own keys: those would leave another out without a word.
   Schema.Record(Schema.String, Schema.String).check(
+    Schema.isMinProperties(1, {
+      message:
+        "nothing to read on from: an answer with empty next_cursors was the last page; leave cursors out for the first",
+    }),
     Schema.isPropertyNames(sourceName)
   ),
-  "next_cursors from the previous answer, to read on where each service stopped. With cursors, only the sources they name are asked, whatever services and accounts say; a call with a key that cannot name a service (service or service/account) is refused."
+  "next_cursors from the previous answer, to read on where each service stopped. With cursors, only the sources they name are asked, whatever services and accounts say; a call with a key that cannot name a service (service or service/account) is refused, and so is one without any: leave cursors out for the first page."
 );
 const nextCursors = Schema.Record(Schema.String, Schema.String).annotate({
   description:
-    'Where each source stopped, keyed by service or service/account, such as {"plex/parents": "…"}; pass it back as cursors to read on. A source with more has a cut_short problem; an entry without one is a cursor given that its source did not answer this time (see problems): read on from it later, or drop it.',
+    'Where each source stopped, keyed by service or service/account, such as {"plex/parents": "…"}; pass it back as cursors to read on; empty means that no source that answered has more. A source with more has a cut_short problem; an entry without one is a cursor given that its source did not answer this time (see problems): read on from it later, or drop it.',
 });
 const services = optional(
   Schema.Array(ServiceId),
