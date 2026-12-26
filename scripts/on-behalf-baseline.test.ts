@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
+import { repo } from "./gate-fixtures.ts";
 import {
   canonical,
+  comparedTo,
+  parseAccepted,
   parseBaseline,
   parseExits,
   pruned,
+  readAccepted,
   regenerated,
 } from "./on-behalf-baseline.ts";
+import type { Mark } from "./on-behalf-ratchet.ts";
 
 const baseline = {
   backlog: { gone: ["gone::a"], shop: ["shop::marked", "shop::still"] },
@@ -88,4 +93,72 @@ test("the exits file is read through its schema; empty text is no exits", () => 
     1
   );
   assert.throws(() => parseExits('{"shop::a":"x"}'));
+});
+
+test("the accepted ids are whole ids, each with why; empty text is none", () => {
+  assert.deepEqual(parseAccepted(""), []);
+  assert.deepEqual(parseAccepted('[{"id":"shop::pass-on","why":"x"}]'), [
+    { id: "shop::pass-on", why: "x" },
+  ]);
+  for (const id of ["shop", "shop::", "shop::*", "*", "shop::.+", ""]) {
+    assert.throws(() => parseAccepted(JSON.stringify([{ id, why: "x" }])));
+  }
+  assert.throws(() => parseAccepted('[{"id":"shop::pass-on","why":""}]'));
+  assert.throws(() => parseAccepted('[{"id":"shop::pass-on"}]'));
+});
+
+// A line here lets a write go unmarked, so adding one is also a change to this test.
+test("exactly these ids are accepted", () => {
+  assert.deepEqual(
+    readAccepted().map(({ id }) => id),
+    ["connect::call-tool"]
+  );
+});
+
+test("a write joins only on a base that accepted it, and its line goes with it", ({
+  onTestFinished,
+}) => {
+  const shop = repo();
+  onTestFinished(shop.remove);
+  const list = "scripts/on-behalf/shop.json";
+  const lines = "scripts/on-behalf-accepted.json";
+  const accepts = '[{"id":"shop::pass-on","why":"only its caller knows"}]';
+  const listed = '{"sendsOrSpends":{"shop::pass-on":"any call"}}';
+  const plain: Mark = {
+    event: false,
+    onBehalf: undefined,
+    readOnly: false,
+    refuses: false,
+  };
+  const passOn = new Map([["shop::pass-on", plain]]);
+  const nothing = new Map<string, Mark>();
+  const problems = (base: string, marks: ReadonlyMap<string, Mark>) =>
+    comparedTo(shop.root, base, marks)?.problems;
+
+  const before = shop.commit({ "scripts/on-behalf/other.json": "{}" });
+  const accepted = shop.commit({ [lines]: accepts });
+  assert.deepEqual(problems(before, nothing), []);
+  const joined = shop.commit({ [list]: listed });
+  assert.deepEqual(problems(accepted, passOn), []);
+  // The same tree in one change, line and write together: it would accept itself.
+  assert.match(
+    problems(before, passOn)?.join("\n") ?? "",
+    /^shop::pass-on was added to scripts\/on-behalf\/shop\.json \(sendsOrSpends\)[^\n]*$/u
+  );
+  // Marked since: it left the list, and its line has to go too.
+  const sends = new Map([
+    ["shop::pass-on", { ...plain, onBehalf: "sends" as const }],
+  ]);
+  shop.commit({ [list]: null });
+  assert.match(
+    problems(joined, sends)?.join("\n") ?? "",
+    /^scripts\/on-behalf-accepted\.json accepts shop::pass-on, [^\n]*$/u
+  );
+  // Deleted: the same.
+  assert.match(
+    problems(joined, nothing)?.join("\n") ?? "",
+    /^scripts\/on-behalf-accepted\.json accepts shop::pass-on, /u
+  );
+  shop.commit({ [lines]: "[]" });
+  assert.deepEqual(problems(joined, sends), []);
 });

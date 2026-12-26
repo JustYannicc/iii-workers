@@ -12,7 +12,9 @@
 //   node scripts/on-behalf-baseline.ts --check  lists what the first would remove, exits 1 if any
 //   node scripts/on-behalf-baseline.ts --since <ref>
 //                                               against the merge base with <ref>: fails when an
-//                                               entry appeared, a write left either list without
+//                                               entry appeared (but one under sendsOrSpends that
+//                                               scripts/on-behalf-accepted.json names at the merge
+//                                               base too), a write left either list without
 //                                               saying it sends, spends or acts and without a line
 //                                               in its worker's exits, or an exits line went;
 //                                               prints every write that left and how (pull-request
@@ -28,7 +30,7 @@ import path from "node:path";
 
 import { Schema } from "effect";
 
-import { mergeBase } from "./lint-since.ts";
+import { atCommit, mergeBase } from "./lint-since.ts";
 import {
   LEGACY_BASELINE,
   LEGACY_EXITS,
@@ -37,14 +39,17 @@ import {
   writeOnBehalf,
 } from "./on-behalf-files.ts";
 import {
+  ACCEPTED_FILE,
   EXIT_TO,
   exitsSince,
   ON_BEHALF_DIR,
   grownSince,
+  mayJoin,
   removedExits,
   sendsOrSpendsCount,
+  staleAccepted,
 } from "./on-behalf-ratchet.ts";
-import type { Baseline, Exit, Mark } from "./on-behalf-ratchet.ts";
+import type { Accepted, Baseline, Exit, Mark } from "./on-behalf-ratchet.ts";
 import { unmarkedWrites } from "./on-behalf.ts";
 import { actsFor, namedContracts } from "./worker-contracts.ts";
 
@@ -99,43 +104,88 @@ const ExitsFile = Schema.fromJsonString(
 export const parseExits = (text: string): readonly Exit[] =>
   text.trim() === "" ? [] : Schema.decodeUnknownSync(ExitsFile)(text);
 
+const AcceptedFile = Schema.fromJsonString(
+  Schema.Array(
+    Schema.Struct({
+      // One function by its whole id: no pattern, and no worker's name alone.
+      id: Schema.String.check(
+        Schema.isPattern(/^[a-z0-9-]+(?:::[a-z0-9-]+)+$/u)
+      ),
+      why: Schema.NonEmptyString,
+    })
+  )
+);
+
+/** The lines of scripts/on-behalf-accepted.json in `text`; empty text is none. Throws on one of another shape. */
+export const parseAccepted = (text: string): readonly Accepted[] =>
+  text.trim() === "" ? [] : Schema.decodeUnknownSync(AcceptedFile)(text);
+
+/** The accepted ids as checked in under `at`. */
+export const readAccepted = (at: string = root): readonly Accepted[] => {
+  const file = path.join(at, ACCEPTED_FILE);
+  return parseAccepted(existsSync(file) ? readFileSync(file, "utf-8") : "");
+};
+
 /**
- * Against the merge base with `ref`: fail when an entry appeared, when a write left either list
- * without saying it sends, spends or acts and without a line in the exits file, or when a line of
- * the exits file went; print every write that left and how. A base without the baseline (the
- * change that adds it) has nothing to compare and passes.
+ * The repository at `at` against its commit `base`: how every write that left did, and the
+ * problems. What may join is read at `base`, so a change never accepts its own write. Undefined
+ * when `base` has no baseline, as before the change that added it.
  */
-const since = async (ref: string) => {
-  const base = mergeBase(root, ref);
-  const then = readOnBehalfAt(root, base, {
+export const comparedTo = (
+  at: string,
+  base: string,
+  marks: ReadonlyMap<string, Mark>
+) => {
+  const then = readOnBehalfAt(at, base, {
     baseline: parseBaseline,
     exits: parseExits,
   });
   if (!then.present) {
+    return;
+  }
+  const now = readOnBehalf(at);
+  const accepted = readAccepted(at);
+  const joining = mayJoin(
+    parseAccepted(atCommit(at, base, ACCEPTED_FILE)),
+    accepted
+  );
+  const { left, problems } = exitsSince(then.baseline, now.baseline, marks, {
+    base: then.exits,
+    head: now.exits,
+  });
+  return {
+    left,
+    problems: [
+      ...grownSince(then.baseline, now.baseline, joining),
+      ...staleAccepted(accepted, then.baseline, now.baseline, marks),
+      ...problems,
+      ...removedExits(then.exits, now.exits),
+    ],
+  };
+};
+
+/**
+ * Against the merge base with `ref`: fail when an entry appeared that was not accepted before, when
+ * a write left either list without saying it sends, spends or acts and without a line in the exits
+ * file, or when a line of the exits file went; print every write that left and how. A base without
+ * the baseline (the change that adds it) has nothing to compare and passes.
+ */
+const since = async (ref: string) => {
+  const base = mergeBase(root, ref);
+  const { marks } = await scan();
+  const compared = comparedTo(root, base, marks);
+  if (compared === undefined) {
     console.log(
       `${base.slice(0, 8)} has no baseline of unmarked writes, so there is nothing to compare.`
     );
     return;
   }
-  const now = readOnBehalf(root);
-  const exits = { base: then.exits, head: now.exits };
-  const { marks } = await scan();
-  const { left, problems: undeclared } = exitsSince(
-    then.baseline,
-    now.baseline,
-    marks,
-    exits
-  );
+  const { left, problems } = compared;
   if (left.length > 0) {
     console.log(
       `Left ${ON_BEHALF_DIR}/ since ${base.slice(0, 8)}:\n${left.join("\n")}`
     );
   }
-  const problems = [
-    ...grownSince(then.baseline, now.baseline),
-    ...undeclared,
-    ...removedExits(exits.base, exits.head),
-  ];
   for (const problem of problems) {
     console.error(problem);
   }
@@ -146,7 +196,7 @@ const since = async (ref: string) => {
     process.exit(1);
   }
   console.log(
-    `Nothing added to ${ON_BEHALF_DIR}/ since ${base.slice(0, 8)}, and every write that left said how.`
+    `Nothing added to ${ON_BEHALF_DIR}/ since ${base.slice(0, 8)} but what ${ACCEPTED_FILE} accepted before, and every write that left said how.`
   );
 };
 

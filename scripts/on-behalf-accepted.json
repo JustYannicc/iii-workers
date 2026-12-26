@@ -1,0 +1,6 @@
+[
+  {
+    "id": "connect::call-tool",
+    "why": "carries whichever of a service's own tools it is asked for, so what a call does is known only to the worker's function that makes it, which says in its own contract whether it reads or sends, and asks the person before it sends. A mark here would ask for the same act twice, or be untrue of a read. The same holds for connect::request"
+  }
+]
