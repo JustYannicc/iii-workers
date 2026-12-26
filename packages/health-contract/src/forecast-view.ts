@@ -59,6 +59,7 @@ export const ForecastReason = Schema.Literals([
   "Fewer than two complete comparable periods are available",
   "Monthly provider costs are incomplete",
   "No feasible account count was verified within the replay bound",
+  "Not enough time to plan while an account is signed out",
   "Project spend cannot be priced by key count",
   "Quota reset boundaries are ambiguous",
   "Quota windows for the same model cannot be compared",

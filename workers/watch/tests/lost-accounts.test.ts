@@ -10,7 +10,7 @@ import { published } from "../src/capacity-forecast.ts";
 import { openCapture, recapture } from "../src/capture-format.ts";
 import { packCapture } from "../src/capture-layout.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
-import { week } from "../src/claude-inventory.ts";
+import { session, week } from "../src/claude-inventory.ts";
 import { RecordedMinute } from "../src/contracts.ts";
 import { freshGauges, gaugeView } from "../src/gauge-projection.ts";
 import { gaugePlan, reuseGauges } from "../src/gauge-reuse.ts";
@@ -105,12 +105,13 @@ test("the time nobody saw before a loss counts at the pool's heaviest rate", () 
     rate: (_week, account) => (account === 1 ? 0 : 3),
   });
   const { doubts, history: rows } = restoreLost(history);
-  assert.equal(weekUsed(rows[from - 1]), 0);
+  // The last three minutes count as unseen too.
+  assert.equal(weekUsed(rows[from - 5]), 0);
   assert.ok(weekUsed(rows[from]) >= 3);
   // Nothing more while it is out.
   assert.equal(weekUsed(rows[from + 1000]), weekUsed(rows[from]));
   assert.equal(doubts[0]?.used, weekUsed(rows[from]));
-  const measured = restoreLost(history, false);
+  const measured = restoreLost(history, { estimated: false });
   assert.equal(weekUsed(measured.history[from]), 0);
   assert.deepEqual(measured.doubts, []);
 });
@@ -208,8 +209,8 @@ test.each([
     const quiet = pageOf(historyOf(at + 400 * minute));
     const seen = historyOf(at - 95_000);
     // Somebody has used the account in its last reading.
-    const [session] = seen[from - 1]?.routes[0]?.windows ?? [];
-    assert.ok(session && session.remaining < 10_000);
+    const [last] = seen[from - 1]?.routes[0]?.windows ?? [];
+    assert.ok(last && last.remaining < 10_000);
     for (const history of [
       historyOf(at - 10_000),
       seen,
@@ -219,6 +220,105 @@ test.each([
     }
   }
 );
+
+// The first accounts are lost while they have no session.
+const lostIdle = (count: number, idle = false, from = 10_245): Pool => ({
+  accounts: 4,
+  idle,
+  out: (account) => (account < count ? [[from, never]] : []),
+  people: 5,
+  rate: (_week, account) => 2 + ((account + 1) % 2),
+  sessionCost: 8,
+  weeks: 2,
+});
+const needAt10 = (
+  history: readonly Reading[],
+  { follow = true, late = false } = {}
+) => {
+  const { request, verify } = prepareCapacity(
+    evidenceFor(history, 5),
+    [5],
+    false,
+    true,
+    follow,
+    () => late
+  );
+  const { stages } = projectCapacity(request, verify, "exhausted");
+  return stages.map((stage) => stage.providers[0]);
+};
+const requiredIn = (rows: ReturnType<typeof needAt10>) =>
+  rows.map((row) => row?.required);
+
+test("a count is enough whether or not somebody had just begun", () => {
+  const { history } = readPool(lostIdle(1));
+  const alone = (begun: boolean) =>
+    needAt10(restoreLost(history, { begun }).history, { follow: false });
+  // Routing prefers an account whose session runs, so this plan alone is low.
+  assert.deepEqual(requiredIn(alone(true)), [4, 17]);
+  assert.deepEqual(requiredIn(alone(false)), [4, 18]);
+  assert.deepEqual(requiredIn(needAt10(history)), [4, 18]);
+  const twin = readPool(lostIdle(1, true)).history;
+  assert.deepEqual(requiredIn(needAt10(twin)), [4, 18]);
+});
+
+// The first two accounts have no session.
+const unused = (row: Reading | undefined) =>
+  row?.routes.slice(0, 2).every((r) => r.windows[0]?.resetAt === null) === true;
+
+test("several such accounts all had begun, or none had: no mixture is planned", () => {
+  // Two accounts have four combinations. Only two are compared, on purpose:
+  // each further account would double the time of every forecast.
+  const full = readPool(lostIdle(0)).history;
+  const from = full.findIndex(
+    (row, i) => i > minutes && unused(row) && unused(full[i - 5])
+  );
+  const { history } = readPool(lostIdle(2, false, from));
+  const used = (begun: boolean) =>
+    restoreLost(history, { begun })
+      .history[from + 5]?.routes.slice(0, 2)
+      .map((route) => route.windows[0]?.resetAt !== null);
+  assert.deepEqual(used(true), [true, true]);
+  assert.deepEqual(used(false), [false, false]);
+});
+
+test("without the time for both plans there is no count, only the reason", () => {
+  const { history } = readPool(lostIdle(1));
+  for (const row of needAt10(history, { late: true })) {
+    assert.equal(row?.required, null);
+    assert.equal(row?.minimumAccounts, undefined);
+    assert.equal(
+      row?.reason,
+      "Not enough time to plan while an account is signed out"
+    );
+  }
+  // A pool that is planned once keeps the ordinary deadline.
+  const twin = readPool(lostIdle(1, true)).history;
+  assert.deepEqual(requiredIn(needAt10(twin, { late: true })), [4, 18]);
+});
+
+test("a start in the last three minutes gives every plan the same readings", () => {
+  // So both plans are the same, and so is the time they take.
+  const from = 10_245;
+  const { history } = readPool(lostIdle(1));
+  const started = changed(history, [from - 2, from], (route) => ({
+    ...route,
+    windows: route.windows.map((w, i) =>
+      i === 0
+        ? { ...w, remaining: w.remaining - 24, resetAt: w.observedAt + session }
+        : { ...w, remaining: w.remaining - 3 }
+    ),
+  }));
+  assert.notDeepEqual(started[from - 1]?.routes, history[from - 1]?.routes);
+  const planned = (rows: readonly Reading[], begun: boolean) =>
+    restoreLost(rows, { begun })
+      .history.slice(from - 10, from + 400)
+      .map((row) => row.routes);
+  for (const begun of [true, false]) {
+    assert.deepEqual(planned(started, begun), planned(history, begun));
+  }
+  assert.ok(restoreLost(history).idle("claude", never));
+  assert.ok(restoreLost(started).idle("claude", never));
+});
 
 test("a refusal in its last minute costs no count and does not show", () => {
   const from = 2 * minutes + 5;
@@ -272,7 +372,7 @@ test("a minimum rests on measured use alone", () => {
   const { request, verify } = prepareCapacity(evidence, [40], false, true);
   const measured = {
     ...evidence,
-    history: restoreLost(evidence.history, false).history,
+    history: restoreLost(evidence.history, { estimated: false }).history,
   };
   const plain = prepareCapacity(measured, [40], false, true);
   const minimum = (r: typeof request, v: typeof verify) =>

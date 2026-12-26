@@ -50,6 +50,34 @@ const missingIn = ({ entries }: Pattern) =>
     }
   );
 
+// Nobody may see from the page that somebody had just started when an account
+// was lost. Its last minutes count as unseen, whatever they show.
+const hidden = 3 * minute;
+const lastReadings = (
+  history: readonly Reading[],
+  from: number,
+  key: string
+) => {
+  const lostAt = history[from]?.at ?? 0;
+  let start = from;
+  let before: Reading | undefined;
+  let final: Reading | undefined;
+  for (let i = from - 1; i >= 0; i -= 1) {
+    const row = history[i];
+    if (row && readIn(row, key)) {
+      start = i + 1;
+      before = row;
+      final ??= row;
+    } else if (before && row?.unavailable !== true) {
+      break;
+    }
+    if (before && before.at <= lostAt - hidden) {
+      break;
+    }
+  }
+  return { before, final, lostAt, start };
+};
+
 const spellsIn = (history: readonly Reading[]) => {
   const known = new Map<Pattern, ReturnType<typeof missingIn>>();
   const open = new Map<string, Spell>();
@@ -91,17 +119,25 @@ const spellsIn = (history: readonly Reading[]) => {
   }
   return spells.flatMap((spell) => {
     const { from, key, lost } = spell;
-    const earlier = lost ? history.slice(0, from) : [];
-    const before = earlier.findLast((row) => readIn(row, key));
+    const last = lost ? lastReadings(history, from, key) : undefined;
+    const earlier = history.slice(0, last?.start);
     // It does nothing now, so a refusal in its last minute says nothing.
     const well = earlier.findLast(
       (row) => readIn(row, key) && slotsOf(row, key).every(({ s }) => s.healthy)
     );
-    return lost ? [{ ...spell, before, donor: well ?? before }] : [];
+    return last ? [{ ...spell, ...last, donor: well ?? last.before }] : [];
   });
 };
 
 type LostSpell = ReturnType<typeof spellsIn>[number];
+
+/** What a plan assumes about the minutes before a loss that count as unseen. */
+interface Assumed {
+  /** Somebody had just begun on each account without a running limit. */
+  readonly begun?: boolean;
+  /** It was used at the pool's heaviest rate. */
+  readonly estimated?: boolean;
+}
 
 /** Use that the plan cannot date to one week, or that may never have been. */
 export interface Doubt {
@@ -116,9 +152,9 @@ export interface Doubt {
 const balancesOf = (
   history: readonly Reading[],
   spell: LostSpell,
-  estimated: boolean
+  { begun = true, estimated = true }: Assumed
 ) => {
-  const { account, after, before, donor, from, key, longest, provider } = spell;
+  const { account, after, before, donor, key, longest, provider } = spell;
   if (!before || longest > longestBlind) {
     return;
   }
@@ -129,25 +165,27 @@ const balancesOf = (
   );
   const drawOf = estimated ? heaviestDraws(history, spell) : () => 0;
   const doubts: Doubt[] = [];
+  let idle = false;
   const slots: Balance[][] = [];
   for (const { s } of slotsOf(donor, key)) {
     const slot: Balance[] = [];
     for (const { bucket, claudeWindow = "seven_day", periodMs } of s.windows) {
       const w = last.get(bucket);
-      const own = w && balanceOf(history, spell, w, drawOf(w));
+      const own = w && balanceOf(history, spell, w, drawOf(w), begun);
       if (!own) {
         return;
       }
       slot.push(own.balance);
       const { certain, used } = own;
+      idle ||= own.idle;
       if (used > 0 && claudeWindow === "seven_day" && periodMs === week) {
-        const to = (certain ? after : history[from])?.at ?? 0;
+        const to = certain && after ? after.at : spell.lostAt;
         doubts.push({ certain, from: before.at, provider, to, used });
       }
     }
     slots.push(slot);
   }
-  return { doubts, slots };
+  return { doubts, idle, slots };
 };
 
 const unreadable = (row: Reading | undefined): Pattern | undefined => {
@@ -169,10 +207,10 @@ type Kind = "lost" | "unread" | "waiting";
 const standIn = (
   history: readonly Reading[],
   spell: LostSpell,
-  estimated: boolean
+  assumed: Assumed
 ) => {
-  const { before, donor, from, key } = spell;
-  const known = balancesOf(history, spell, estimated);
+  const { before, donor, from, key, start } = spell;
+  const known = balancesOf(history, spell, assumed);
   const slots = known?.slots ?? slotsOf(history[from], key).map(() => []);
   // As old as the last answer was, or a cycle would end with a smaller
   // estimate than for an idle account. A bridged answer is older still.
@@ -182,6 +220,8 @@ const standIn = (
   return {
     ...spell,
     doubts: known?.doubts ?? [],
+    from: known ? start : from,
+    idle: known?.idle === true,
     /** Whether the plan counts it, or leaves it out until it signs in. */
     kind: before ? found : ("waiting" as const),
     pattern:
@@ -204,10 +244,12 @@ const standIn = (
 /** An account that is signed out or held does nothing until it is back, so its
  * missing minutes are known. Plan with its last balance, unused. One whose
  * balances cannot be followed counts as not read, which gives a minimum. One
- * without any earlier reading has not joined the pool yet. Without `estimated`
- * nothing is added for the time before a loss that nobody saw. */
-export const restoreLost = (history: readonly Reading[], estimated = true) => {
-  const spells = spellsIn(history).map((s) => standIn(history, s, estimated));
+ * without any earlier reading has not joined the pool yet. */
+export const restoreLost = (
+  history: readonly Reading[],
+  assumed: Assumed = {}
+) => {
+  const spells = spellsIn(history).map((s) => standIn(history, s, assumed));
   /** The accounts of a provider that somebody has to sign in now. */
   const out = (provider: string, kind?: Kind) =>
     new Set(
@@ -232,5 +274,12 @@ export const restoreLost = (history: readonly Reading[], estimated = true) => {
     }
     return change ? change(row) : row;
   });
-  return { doubts: spells.flatMap((s) => s.doubts), history: restored, out };
+  return {
+    doubts: spells.flatMap((s) => s.doubts),
+    history: restored,
+    /** Whether `begun` changes what the plan sees of a provider until then. */
+    idle: (provider: string, until: number) =>
+      spells.some((s) => s.idle && s.provider === provider && s.lostAt < until),
+    out,
+  };
 };

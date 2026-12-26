@@ -108,7 +108,8 @@ export const prepareCapacity = (
   teamSizes: readonly number[],
   gauge: boolean,
   minima = false,
-  followLost = true
+  followLost = true,
+  late = () => false
 ) => {
   const readings = bridgeReadings(recorded);
   const punctual = punctualCodex(readings);
@@ -163,7 +164,7 @@ export const prepareCapacity = (
   const measuredView = () => {
     kept ??= {
       ...everything,
-      closed: closedIn(restoreLost(punctual, false).history),
+      closed: closedIn(restoreLost(punctual, { estimated: false }).history),
       partial: true,
     };
     return kept;
@@ -476,15 +477,47 @@ export const prepareCapacity = (
     const least = { ...current, partial: true as const };
     return planWeeks(least, weeks, cutoff, false, view).plan;
   };
+  // Routing places work differently once an account has a running limit. When
+  // nobody can know whether one had just begun, a count has to be enough for
+  // both. Several such accounts all had, or none had: no mixture is planned.
+  const planTwice = (current: Omit<ProjectionProvider, "periods">): Planned => {
+    const { provider: name } = current;
+    const first = planWeeks(current, training, cutoff, false, everything);
+    const { replay } = first;
+    if (!replay || followed?.idle(name, cutoff) !== true) {
+      return first;
+    }
+    unbegun ??= restoreLost(punctual, { begun: false }).history;
+    const view = {
+      closed: closedIn(unbegun),
+      latest: unbegun.at(-1),
+      unread: [],
+    };
+    const second = planWeeks(current, training, cutoff, true, view);
+    const { replay: other } = second;
+    return other
+      ? {
+          plan: first.plan,
+          replay: (trial) => {
+            if (late()) {
+              return {
+                bindingAt: null,
+                blocked: "time",
+                feasible: false,
+                peakGap: 0,
+                weeklyGap: 0,
+              };
+            }
+            const result = replay(trial);
+            return result.feasible ? other(trial) : result;
+          },
+        }
+      : second;
+  };
+  let unbegun: readonly Reading[] | undefined;
   const providers = aggregate.providers.map((current): ProjectionProvider => {
     const { provider: name } = current;
-    const { plan, replay } = planWeeks(
-      current,
-      training,
-      cutoff,
-      false,
-      everything
-    );
+    const { plan, replay } = planTwice(current);
     const since = closed.find((row) => includesProvider(row, name))?.at;
     const expected = training.periods.filter(
       (week) => since !== undefined && week.from >= since

@@ -199,6 +199,9 @@ const projectedShare = (
   reserve: number
 ) => {
   const { sparePercent, binding } = headroom(capacity.test);
+  if (binding?.blocked === "time") {
+    return;
+  }
   // Report complete points for both shares. A fractional policy can
   // still fail at the same displayed point. Keep its exact decision.
   const below = capacity.additional > 0;

@@ -350,7 +350,7 @@ For other providers, only weeks in which every account was read count.
 
 An account that is signed out, held for reconciliation or disconnected on purpose does no work until it is back. Watch therefore knows its missing minutes, and the forecast plans with its last balance, unused:
 
-- **Use before the loss** still counts. Nobody saw the time between the last reading and the loss, so Watch adds the heaviest draw that any account of the provider had in the past week. A heavier burst just before the loss can be missed. If the account comes back in the same limit period, its balance shows what it really used.
+- **Use before the loss** still counts. Nobody saw the time between the last reading and the loss. For that time and the three minutes before it, Watch counts the heaviest draw that any account of the provider had in the past week, or what the readings show if that is more. A heavier burst after the last reading can be missed. If the account comes back in the same limit period, its balance shows what it really used.
 - **Growth** counts whenever it is possible with and without that estimate. In close cases the forecast can ask for an account or two more than are needed.
 - **The count stays exact**, now and for the weeks in which the account was away. **healthy** counts the accounts that work now, **paid** all of them. Additional accounts are the ones to buy after everybody has signed in again.
 - **Only a minimum (≥)** remains when the account could not be read for more than three minutes in a row around its loss or while it was out, or when it returns with other limits, as another subscription does. It then counts as [not read](#an-account-that-was-not-read). No minimum contains an estimate.
@@ -358,7 +358,7 @@ An account that is signed out, held for reconciliation or disconnected on purpos
 - **Used elsewhere meanwhile:** if the account comes back in the same limit period, that use counts as the pool's.
 - **Another set of models** when it returns, or while it is out: the provider has no count until those weeks have passed.
 
-The page does not show whether somebody had just started when the account was lost. Watch assumes for every limit without a reset time that its period began at the last reading, unless the return shows otherwise.
+The page does not show whether somebody had just started when the account was lost. A Claude account without a running limit is planned twice, as if somebody had just begun and as if nobody had, and the count has to be enough for both. Routing prefers an account whose limit is running, so one plan alone can be an account or two short. If several such accounts are out, all of them had begun or none had. A mixture is not planned. When there is no time for both plans, the forecast has no count and says **Not enough time to plan while an account is signed out**. A Gateway of an earlier version refuses the whole forecast then, because it does not know this reason.
 
 The estimate can date a few minutes of use into the week before. Compared with generated pools where the account stayed signed in, a single week was at most 0.1% lower for it. The running total was never lower.
 

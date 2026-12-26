@@ -151,7 +151,7 @@ export interface ProjectionReplayRequest {
 export interface ProjectionReplayResult {
   readonly limitingWeek?: "fable";
   /** A larger inventory cannot repair this trial. */
-  readonly blocked?: "shared" | "template" | "indivisible";
+  readonly blocked?: "shared" | "template" | "indivisible" | "time";
   readonly feasible: boolean;
   readonly weeklyGap: number;
   readonly peakGap: number;
@@ -1089,6 +1089,18 @@ const initialForecast = (
   bindingAt: initial.bindingAt,
 });
 
+const stoppedBecause = (
+  { blocked }: ProjectionReplayResult,
+  sharedOnly: boolean
+) => {
+  if (blocked === "time") {
+    return "Not enough time to plan while an account is signed out";
+  }
+  return sharedOnly || blocked === "shared"
+    ? "Shared quota needs a limit review"
+    : "No feasible account count was verified within the replay bound";
+};
+
 const makeProviderPlan = (
   provider: ProjectionProvider,
   headcount: number,
@@ -1196,10 +1208,7 @@ const makeProviderPlan = (
         provider,
         forecast: initialForecast(forecast, initial),
         quality: "review",
-        reason:
-          sharedOnly || result.blocked === "shared"
-            ? "Shared quota needs a limit review"
-            : "No feasible account count was verified within the replay bound",
+        reason: stoppedBecause(result, sharedOnly),
         required: null,
         replay: result,
       },
