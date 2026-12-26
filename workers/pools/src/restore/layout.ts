@@ -177,6 +177,15 @@ export const layout = new Map([
     }),
   ],
   [
+    "public.gateway_usage_stops",
+    relation("pool_writer", {
+      data: "pool:text",
+      order: "generation:int8",
+      cursor: "next_bucket:int8",
+      ms: "closed_at:int8 settled_at:int8 resumed_at:int8",
+    }),
+  ],
+  [
     "public.gateway_usage_takeovers",
     relation("pool_writer", {
       data: "pool:text",

@@ -7,6 +7,8 @@ import { layout } from "./layout.ts";
 
 const lazy = new Set([
   "public.pool_admin_audit",
+  // Only a later release creates it, for the clean stops of its writer.
+  "public.gateway_usage_stops",
   "public.gateway_usage_takeovers",
   "public.pool_tool_calendar",
   "public.pool_tool_weeks",

@@ -2,6 +2,10 @@ import "iii-effect/private";
 import { describe, test } from "vitest";
 
 import { accountsAcross } from "./previous-release/accounts.ts";
+import {
+  stopsKnown,
+  otherStopsRefused,
+} from "./previous-release/clean-stop.ts";
 import { declarationsAcross } from "./previous-release/declarations.ts";
 import { directoryAcross } from "./previous-release/directory.ts";
 import { documents, readAlike } from "./previous-release/documents.ts";
@@ -67,6 +71,30 @@ describe.each([
 
 test("this release changes nothing of the database the previous one does not know", async () => {
   await sameSchema();
+});
+
+test("a database with recorded clean stops passes the restore check", async () => {
+  await stopsKnown();
+});
+
+test.each([
+  [
+    "with another column",
+    "ALTER TABLE gateway_usage_stops ADD COLUMN reason text",
+    "unclassified_schema",
+  ],
+  [
+    "of another login",
+    "ALTER TABLE gateway_usage_stops OWNER TO pool_watch",
+    "unexpected_table_or_permissions",
+  ],
+  [
+    "from the future",
+    "UPDATE gateway_usage_stops SET resumed_at = 1900000000000",
+    "after_cutoff",
+  ],
+])("a record of stops %s is refused", async (_, change, reason) => {
+  await otherStopsRefused(change, reason);
 });
 
 // Last: it looks at what all tests above stored.
