@@ -44,7 +44,9 @@ const untakenSaid = (paths: readonly Path[]) =>
 
 /**
  * What a describe function reads a call with: as `input` does, but for the fields it does not take. Those
- * refuse the call whatever the person says, which is remembered of the call as it was read.
+ * refuse the call whatever the person says, which is remembered of the call as it was read, and then what
+ * the worker's own checks say of it no longer counts. It is read once, as the function reads it: a second
+ * reading of what came out could take another member of a union, and leave out what the function keeps.
  */
 const describing = <I>(
   input: WireSchema<I>,
@@ -52,31 +54,35 @@ const describing = <I>(
   { isInLine }: Pick<Stray, "isInLine">
 ) => {
   const type = Schema.toType(input);
+  const isType = Schema.is(type);
+  const isRead = (read: unknown): read is I =>
+    isType(read) || (Predicate.isObject(read) && strayIn(read) !== undefined);
   const describes = SchemaGetter.transformEffect((call: Json) =>
     Schema.decodeUnknownEffect(codec)(call).pipe(
-      Effect.flatMap(Schema.decodeUnknownEffect(type)),
-      Effect.tap((read) =>
-        Effect.sync(() => {
-          const paths = untaken(call);
-          const [path] = paths;
-          if (path !== undefined && Predicate.isObject(read)) {
-            hasStray(read, {
-              isInLine,
-              read: `it takes no field ${started(written(path), 60)}`,
-              told: untakenSaid(paths),
-            });
-          }
-        })
-      ),
+      Effect.flatMap((read) => {
+        const paths = untaken(call);
+        const [path] = paths;
+        if (path !== undefined && Predicate.isObject(read)) {
+          hasStray(read, {
+            isInLine,
+            read: `it takes no field ${started(written(path), 60)}`,
+            told: untakenSaid(paths),
+          });
+        }
+        // Where a check refuses it, the second reading says why.
+        return isRead(read)
+          ? Effect.succeed(read)
+          : Schema.decodeUnknownEffect(type)(read);
+      }),
       Effect.mapError(({ issue }) => issue)
     )
   );
   DESCRIBES.add(describes);
   return sent(() => true).pipe(
-    Schema.decodeTo(Schema.declare(Schema.is(type)), {
+    Schema.decodeTo(Schema.declare(isRead), {
       decode: describes,
       encode: SchemaGetter.transformEffect((read: I) =>
-        Schema.encodeEffect(input)(read).pipe(
+        Schema.encodeEffect(Schema.toCodecJson(input))(read).pipe(
           Effect.map(jsonSent),
           Effect.mapError(({ issue }) => issue)
         )
