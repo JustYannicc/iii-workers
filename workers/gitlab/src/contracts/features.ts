@@ -80,7 +80,7 @@ const Change = Schema.Struct({
   }),
   to: Access.annotate({
     description:
-      "disabled: nobody, off. private: members only, and for merge_requests, container_registry, environments and package_registry those from Reporter on. enabled: whoever can open the project; feature_flags, infrastructure, monitor and security_and_compliance stay with the members, and forking needs an account. public: anybody, also where the project is not open to them; only for pages and package_registry. A website is private, not enabled, in a private project, and enabled, not public, in a public one.",
+      "disabled: nobody, off. private: members only, and for merge_requests, container_registry and environments those from Reporter on; for package_registry the same people as enabled. enabled: whoever can open the project; feature_flags, infrastructure, monitor and security_and_compliance stay with the members, and forking needs an account. public: anybody, also where the project is not open to them; only for pages and package_registry. A website is private, not enabled, in a private project, and enabled, not public, in a public one.",
   }),
 });
 type Change = typeof Change.Type;
@@ -131,8 +131,8 @@ const FROM_REPORTER: ReadonlySet<Feature> = new Set([
   "container_registry",
   "environments",
   "merge_requests",
-  "package_registry",
 ]);
+const PACKAGES = "package_registry";
 /** Whom `enabled` lets in: whoever can open the project, as far as the part is for them. */
 const ofEnabled = (feature: Feature, visibility: Visibility): Who => {
   if (visibility === "private") {
@@ -140,7 +140,9 @@ const ofEnabled = (feature: Feature, visibility: Visibility): Who => {
     if (feature === "merge_requests") {
       return "planners";
     }
-    return FROM_REPORTER.has(feature) ? "reporters" : "members";
+    return FROM_REPORTER.has(feature) || feature === PACKAGES
+      ? "reporters"
+      : "members";
   }
   if (INSIDE.has(feature)) {
     return "members";
@@ -151,8 +153,9 @@ const ofEnabled = (feature: Feature, visibility: Visibility): Who => {
     : "anybody";
 };
 /**
- * Who gets in to a part at a level, in a project of this visibility. Packages of a public project anybody
- * can read as long as they are on: app/models/project_feature.rb, `public_packages?`.
+ * Who gets in to a part at a level, in a project of this visibility. Packages are off, on, or anybody's:
+ * GitLab holds their `private` against no role, only against CI job tokens (project_policy.rb,
+ * `private_package_registry`), so it lets in whom `enabled` does.
  */
 export const whoOf = (
   feature: Feature,
@@ -162,21 +165,15 @@ export const whoOf = (
   if (access === "disabled") {
     return "nobody";
   }
-  if (
-    access === "public" ||
-    (feature === "package_registry" && visibility === "public")
-  ) {
+  if (access === "public") {
     return "anybody";
   }
-  if (access === "enabled") {
+  if (access === "enabled" || feature === PACKAGES) {
     return ofEnabled(feature, visibility);
   }
   return FROM_REPORTER.has(feature) ? "reporters" : "members";
 };
-const ALSO_PUBLIC: ReadonlySet<Feature> = new Set([
-  "package_registry",
-  "pages",
-]);
+const ALSO_PUBLIC: ReadonlySet<Feature> = new Set([PACKAGES, "pages"]);
 /** The level of a website GitLab does not take, and the one that means the same there. */
 const NO_SITE: Readonly<
   Record<Visibility, readonly [not: Access, but: Access] | undefined>
@@ -196,7 +193,7 @@ const wrongOf = ({ feature, now, to }: Change, visibility: Visibility) => {
     return `GitLab takes no website at ${to} in a ${visibility} project: give ${site[1]}, which lets in the same people`;
   }
   return whoOf(feature, to, visibility) === whoOf(feature, now, visibility)
-    ? `${feature} from ${now} to ${to} changes nothing for anybody while the project is ${visibility}: leave it out`
+    ? `${feature} from ${now} to ${to} changes nothing for anybody while the project is ${visibility}: leave it out${feature === PACKAGES ? ". Where packages are off all the same, turn them off first (disabled), then on" : ""}`
     : undefined;
 };
 

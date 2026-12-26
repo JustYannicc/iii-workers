@@ -426,3 +426,11 @@ test("a variable inside the brackets hides nothing, since it can be empty", () =
     );
   }
 });
+test("a template that keeps the mark starts nothing again", () => {
+  const said = line({
+    merge_commit_template: "b [skip ci]",
+    merge_commit_template_now: "a [skip ci]",
+  });
+  assert.match(said, NO_CI);
+  assert.doesNotMatch(said, CI_AGAIN);
+});

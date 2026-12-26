@@ -59,6 +59,17 @@ const sentFor = ({
     : []),
 ];
 
+/**
+ * Whether packages were turned on, but at another level than asked for. Where the level was as asked
+ * before, GitLab sees only the switch change and sets the level by who can open the project
+ * (app/models/project.rb, `set_package_registry_access_level`), so it is sent once more by itself.
+ */
+const isLevelLost = (project: typeof Levels.Type, { feature, to }: Change) =>
+  feature === PACKAGES &&
+  to !== "disabled" &&
+  project.packages_enabled === true &&
+  project[fieldOf(feature)] !== to;
+
 const NOT_CHANGED =
   "GitLab did not change them. Merge requests and CI/CD cannot be open to more people than the code: give those in the same call, or to close them before the code, and to open them after it. A website open to anybody can be forbidden by a group above the project or by an administrator.";
 /** What GitLab answers a change with that it does not make. */
@@ -92,25 +103,28 @@ export const changeFeaturesLive = implement(
         "other_audience"
       );
       const at = projectAt(String(had.id));
-      const { has, isAnswered } = yield* orLook(
-        write(
-          account,
-          "PUT",
-          at,
-          Levels,
-          Object.fromEntries<boolean | string>(changes.flatMap(sentFor))
-        ).pipe(
-          Effect.catchTag("ServiceRefused", (refused) =>
-            Effect.fail(
-              INVALID.has(refused.status)
-                ? reworded(refused, NOT_CHANGED)
-                : refused
+      const send = (body: Readonly<Record<string, boolean | string>>) =>
+        orLook(
+          write(account, "PUT", at, Levels, body).pipe(
+            Effect.catchTag("ServiceRefused", (refused) =>
+              Effect.fail(
+                INVALID.has(refused.status)
+                  ? reworded(refused, NOT_CHANGED)
+                  : refused
+              )
             )
-          )
-        ),
-        get(account, at, Levels),
-        `who can use what in project ${had.id}`
+          ),
+          get(account, at, Levels),
+          `who can use what in project ${had.id}`
+        );
+      const first = yield* send(
+        Object.fromEntries<boolean | string>(changes.flatMap(sentFor))
       );
+      const level = changes.find((one) => isLevelLost(first.has, one));
+      const { has, isAnswered } =
+        level === undefined || !first.isAnswered
+          ? first
+          : yield* send({ [fieldOf(level.feature)]: level.to });
       const levels = (of: typeof Levels.Type) =>
         changes.map(({ feature }) => ({
           access: levelOf(of, feature),
