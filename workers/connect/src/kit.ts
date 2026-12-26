@@ -59,6 +59,45 @@ const leftOpen = (first: Said) =>
 /** Whether an answer says neither that a write was done nor that it was refused: any 3xx. */
 const isUndecided = (status: number) => status >= 300 && status < 400;
 
+/** Whether a request asks for a change: a POST that only reads says that it does. */
+const asksForChange = ({
+  method,
+  reads,
+}: Pick<AccountCall | ReadingPost, "method" | "reads">) =>
+  method !== "GET" && reads !== true;
+
+/** The code of a call whose function ran and whose answer could not be written. */
+const ANSWER_UNWRITTEN = "answer_unwritten";
+
+/**
+ * Why there is no answer of connect's own to a call of `asked`. One that connect surely never took was
+ * not sent, and can be made again. For a request that asks for a change, any other may have been made:
+ * connect can have sent it before it went away or the time ran out, and a call made while the connection
+ * is down can still arrive. Not when it did not fit connect's contract, which is checked before anything
+ * is done; with an `origin` that failure is of a call further in.
+ */
+const unanswered = (
+  input: Pick<AccountCall | ReadingPost, "method" | "reads">,
+  failure: CallFailed,
+  asked: AnySpec
+) => {
+  if (neverLanded(failure, asked)) {
+    return say("kit.connect-not-asked");
+  }
+  const isUnfit =
+    failure.code === "invalid_input" && failure.origin === undefined;
+  if (!asksForChange(input) || isUnfit) {
+    return say("kit.connect-silent");
+  }
+  return leftOpen(
+    say(
+      failure.code === ANSWER_UNWRITTEN
+        ? "kit.answer-lost"
+        : "kit.connect-silent-write"
+    )
+  );
+};
+
 /** Why an answer is no 2xx, in connect's words: by its status, and for a write by what that leaves open. */
 const meantFor = (status: number, method: ServiceCall["method"]) =>
   method !== "GET" && isUndecided(status)
@@ -295,12 +334,6 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const PLAIN_GET_ONLY =
   "an exact account is for a plain GET: no other method, body, target, site or media";
 
-/** Why connect gave no answer, and whether the request may have gone out. */
-const unasked = (failure: CallFailed, asked: AnySpec) =>
-  say(
-    neverLanded(failure, asked) ? "kit.connect-not-asked" : "kit.connect-silent"
-  );
-
 /** Everything a service worker shares across its functions, made from its description. */
 export const defineService = (service: Service) => {
   // The account field and the failures, as a contracts file gets them without the kit.
@@ -345,7 +378,9 @@ export const defineService = (service: Service) => {
     const response = yield* call(requestExact, asked).pipe(
       Effect.catchTags({
         CallFailed: (failure) =>
-          Effect.fail(unavailable(service.id, unasked(failure, requestExact))),
+          Effect.fail(
+            unavailable(service.id, unanswered(input, failure, requestExact))
+          ),
         // Which account, which host and why are not said: the caller asked for one exactly.
         ExactAccountRefused: () =>
           Effect.fail(unavailable(service.id, say("kit.exact-refused"))),
@@ -405,7 +440,7 @@ export const defineService = (service: Service) => {
       return yield* Effect.die(new Error(PAYLOADS_ON));
     }
     // Only what reads is made again by itself when connect never took it (iii-effect's CallAgain).
-    const reads = input.method === "GET" || input.reads === true;
+    const reads = !asksForChange(input);
     const response = yield* (
       secret
         ? call(requestSecret, payload, { reads })
@@ -414,12 +449,13 @@ export const defineService = (service: Service) => {
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the
         // sign-in is untouched.
-        // The call failure's own message is the engine's text, so only the fact is said.
+        // The call failure's own message is the engine's text, so only the fact is said, and for a
+        // change what that leaves open.
         CallFailed: (failure) =>
           Effect.fail(
             unavailable(
               service.id,
-              unasked(failure, secret ? requestSecret : request)
+              unanswered(input, failure, secret ? requestSecret : request)
             )
           ),
         // Only the worker that registered the service sends for it, or one whoever runs the engine
@@ -476,12 +512,13 @@ export const defineService = (service: Service) => {
    * 3xx says as little of whether it was done, and fails so too.
    */
   const stopped = Effect.fnUntraced(function* stopped(
-    { account, method, reads, redirects }: AccountCall | ReadingPost,
+    input: AccountCall | ReadingPost,
     response: Pick<
       typeof request.output.Type,
       "body" | "redirect" | "redirect_host" | "status"
     >
   ) {
+    const { account, method, redirects } = input;
     // An exact account's request follows none, and says nothing of one.
     if (
       redirects === "none" &&
@@ -491,7 +528,7 @@ export const defineService = (service: Service) => {
       return yield* unavailable(service.id, say("kit.redirect-unknown"));
     }
     const { status } = response;
-    const isWrite = method !== "GET" && reads !== true;
+    const isWrite = asksForChange(input);
     if (!(REDIRECTS.has(status) || (isWrite && isUndecided(status)))) {
       return;
     }

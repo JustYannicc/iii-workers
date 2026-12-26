@@ -4,9 +4,12 @@ import type { Phrases } from "../said-spec.ts";
 export const kitPhrases = {
   "kit.api-off":
     "has the API this needs switched off for the app iii signs in with. Signing in again doesn't help: the account on the Connections page has the button that switches it on",
+  "kit.answer-lost":
+    "connect sent this and got an answer, but could not pass it on.",
   "kit.connect-not-asked":
     "connect could not take the request, so nothing was sent; try again",
   "kit.connect-silent": "connect did not answer",
+  "kit.connect-silent-write": "connect did not answer.",
   "kit.exact-refused": "the exact account could not be used",
   "kit.not-a-file": "the answer to a download was not a file",
   "kit.not-expected": "the answer did not match what the function expects",
