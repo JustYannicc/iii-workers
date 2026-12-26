@@ -192,6 +192,9 @@ const afterKept = (registered: Site, rec: Account, answer: "no" | "unknown") =>
     } else if (answer === "unknown" && rec.why !== "not_confirmed") {
       // Discarded meanwhile: the account says already how it stands without it.
       return "needs_person" as const;
+    } else if (own.why === "sign_in_unavailable") {
+      // No answer says nothing of that session: the hourly job tries it again.
+      return "needs_person" as const;
     } else if (own.why === "never_signed_in") {
       yield* needs(rec, "signed_out");
     } else {

@@ -906,3 +906,39 @@ test("a yes that a new sign-in keeps out says nothing against the account to a c
   assert.notEqual(result.row?.kept_sign_in, undefined);
   assert.equal(result.row?.state, "signing_in");
 });
+
+test("a no to the kept sign-in, with no browser for the account's own session, leaves that to the hourly job", async () => {
+  const w = world();
+  const rows = ok(
+    await w.h.run(
+      Effect.gen(function* refused() {
+        w.site.shows = SHOWS.member;
+        yield* w.registered;
+        yield* w.signedInOnce();
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.captcha;
+        yield* w.passing("a check", call(check, who));
+        w.site.shows = SHOWS.unsure;
+        w.site.sid = "second";
+        yield* w.signedInOnce();
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.form;
+        // The browser goes away once the kept one is being asked about.
+        w.hooks.onAccount = async () => {
+          await Promise.resolve();
+          w.hooks.noTab = true;
+        };
+        const checked = yield* checkKept(w);
+        delete w.hooks.onAccount;
+        w.hooks.noTab = false;
+        w.site.shows = SHOWS.member;
+        yield* w.sweep;
+        return { back: yield* w.row, checked };
+      })
+    )
+  );
+  assert.equal(rows.checked.kept_check, "dropped");
+  assert.equal(rows.checked.why, "not_confirmed");
+  assert.equal(rows.back?.state, "connected");
+  assert.equal(own(w), "first");
+});
