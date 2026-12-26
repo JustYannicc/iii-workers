@@ -15,11 +15,15 @@ jobs:
             cd harness && cargo test --locked --all-features --no-fail-fast
           - >-
             cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - >-
+            cd acp-client && cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - >-
+            cd code-runner && cargo test --locked --all-features --no-fail-fast && cd ../approval-gate && cargo test --locked --all-features --test repository_permissions
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e0cdbbf49da04faa8d86d8eae9a1a61a7100ebf7 # the full hash, pushed to the fork
+      COMMIT: 24a82c72de3bf081bd9cc6148e648f818634db6a # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
