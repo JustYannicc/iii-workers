@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# Only what was red in run 51956765906, and a renamed test; the rest is green there.
+# L11 the providers, L12 the clients on top. What changed since run 51956765906; the rest is green there.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
@@ -17,9 +17,9 @@ env:
   L7: 44b46a0a7c89008b1ee7f71e3305d97d4c439820
   L8: a2f80ab378d52b58e210a2bb40ee43ee65b1fed9
   L9: 316186ca6163d368f83036e261bd43f758f75dd2
-  L10: cd77e125502c1bca4e46fcf1f2ef26388c95470f
-  L11: e21d825f1d32bf46787680b176de910ba1e2ba64
-  L12: fdf5ba33c2897ce44759bc2b9e545044252095f8
+  L10: 82c380215b1e810a2b5910ecbe631723d9fd9635
+  L11: f356ca98254f0cde48c4286a686002a4f739f59f
+  L12: eedc3dfa44b40a3cbb61153798792d193d40e611
   L13: 42467db5bafa652e2c24a2cefb28a8aa911152cb
 
 jobs:
@@ -30,7 +30,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: kimi, layers: "12", kind: crates, crates: "provider-kimi provider-xai", pages: "llm-router provider-kimi provider-xai", engine: true }
+          - { name: kimi-xai, layers: "11", kind: crates, crates: "provider-kimi provider-xai", pages: "llm-router provider-kimi provider-xai", engine: true }
+          - { name: clients, layers: "12", kind: clients, pages: "harness ade ide telegram-bot eval" }
+          - { name: harness, layers: "12", kind: harness, pages: harness, engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
