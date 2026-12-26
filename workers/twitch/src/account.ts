@@ -6,6 +6,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
 
 import {
+  bio,
   getChatColor,
   listBlocks,
   listEmotes,
@@ -216,10 +217,7 @@ export const describeSetChatColorLive = implementDescription(
 /** What the person approving a new bio reads. */
 export const describeSetProfileLive = implementDescription(
   describeSetProfile,
-  ({ account, description }: typeof setProfile.input.Type) =>
-    description === ""
-      ? `Clear the public bio of ${asAccount(account)} on Twitch`
-      : `Set the public bio of ${asAccount(account)} on Twitch to ${JSON.stringify(description)}`
+  bio.line
 );
 
 export const accountLive = [

@@ -8,6 +8,17 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import {
+  approvalLine,
+  asked,
+  bare,
+  cutSized,
+  exact,
+  line,
+  nothing,
+  own,
+  shorter,
+} from "person-approval/line";
 import { Instant } from "watching/backend";
 
 import { asWrite } from "./routes.ts";
@@ -53,20 +64,12 @@ export const SendFailure = Schema.Union([
  */
 const SHOWN = 256;
 
-/**
- * Writes to other people in the person's name (`onBehalf: "sends"`): it runs only after the
- * person approves exactly this call in approval-gate (person-approval), so it belongs in the
- * deployment's `always_ask`.
- */
-export const sendChat = defineFunction({
-  approvalDescribe: describeId({ id: "twitch::chat::send" }),
-  description:
-    "Writes a message in a Twitch channel's chat as the person, or replies to one message there, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing is sent. Twitch may drop it (slow mode, followers-only, a ban); dropped says why.",
-  error: SendFailure,
-  guard: asWrite,
-  id: "twitch::chat::send",
-  onBehalf: "sends",
-  input: Schema.Struct({
+const TOO_LONG =
+  "leave out what makes it long, or let them do it on Twitch themselves";
+
+/** The input of a chat message, held to the line the person reads. */
+export const chatMessage = asked(
+  Schema.Struct({
     account,
     channel_id: TwitchId,
     channel_login: Login.annotate({
@@ -82,6 +85,29 @@ export const sendChat = defineFunction({
       "The id of the chat message this answers."
     ),
   }),
+  ({ account: named, channel_id, channel_login, message, reply_to }) =>
+    approvalLine(
+      line`Write ${cutSized(message)} in the chat of ${bare(`twitch.tv/${channel_login}`)}${reply_to === undefined ? nothing : line`, as a reply to message ${exact(reply_to)}, ${shorter(own("which mentions that message's writer"), own("mentioning its writer"))}`}`,
+      { account: named, id: channel_id }
+    ),
+  undefined,
+  TOO_LONG
+);
+
+/**
+ * Writes to other people in the person's name (`onBehalf: "sends"`): it runs only after the
+ * person approves exactly this call in approval-gate (person-approval), so it belongs in the
+ * deployment's `always_ask`.
+ */
+export const sendChat = defineFunction({
+  approvalDescribe: describeId({ id: "twitch::chat::send" }),
+  description:
+    "Writes a message in a Twitch channel's chat as the person, or replies to one message there, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing is sent. Twitch may drop it (slow mode, followers-only, a ban); dropped says why.",
+  error: SendFailure,
+  guard: asWrite,
+  id: "twitch::chat::send",
+  onBehalf: "sends",
+  input: chatMessage.input,
   output: Schema.Struct({
     dropped: optional(
       Schema.Struct({ code: Schema.String, message: Schema.String }),
@@ -134,18 +160,17 @@ export const listClips = defineFunction({
 });
 
 /** What the person approving a chat message reads; approval-gate calls it. It changes nothing. */
-export const describeSendChat = describeContract(sendChat);
+export const describeSendChat = describeContract({
+  ...sendChat,
+  input: chatMessage.described,
+});
 
-/** Publishes a clip under the person's name (`onBehalf: "sends"`), on their approval of exactly it. */
-export const createClip = defineFunction({
-  approvalDescribe: describeId({ id: "twitch::clips::create" }),
-  description:
-    "Clips the last seconds of a live Twitch channel as the person, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing is made. Twitch makes it in the background; edit_url trims and titles it within a day.",
-  error: SendFailure,
-  guard: asWrite,
-  id: "twitch::clips::create",
-  onBehalf: "sends",
-  input: Schema.Struct({
+/** How long a clip is that names no length. */
+const CLIP_SECONDS = 30;
+
+/** The input of a new clip, held to the line the person reads. */
+export const newClip = asked(
+  Schema.Struct({
     account,
     channel_id: TwitchId,
     channel_login: Login.annotate({
@@ -161,6 +186,25 @@ export const createClip = defineFunction({
       "The clip's title, 256 characters at most (all the person's approval shows); Twitch's unless given."
     ),
   }),
+  ({ account: named, channel_id, channel_login, duration_seconds, title }) =>
+    approvalLine(
+      line`Publish a public clip, under your name, of the last ${duration_seconds ?? CLIP_SECONDS} seconds of the stream of ${bare(`twitch.tv/${channel_login}`)}${title === undefined ? nothing : line`, titled ${cutSized(title)}`}`,
+      { account: named, id: channel_id }
+    ),
+  undefined,
+  TOO_LONG
+);
+
+/** Publishes a clip under the person's name (`onBehalf: "sends"`), on their approval of exactly it. */
+export const createClip = defineFunction({
+  approvalDescribe: describeId({ id: "twitch::clips::create" }),
+  description:
+    "Clips the last seconds of a live Twitch channel as the person, only once the person approved exactly this call: otherwise NeedsPersonApproval, and nothing is made. Twitch makes it in the background; edit_url trims and titles it within a day.",
+  error: SendFailure,
+  guard: asWrite,
+  id: "twitch::clips::create",
+  onBehalf: "sends",
+  input: newClip.input,
   output: Schema.Struct({
     edit_url: Schema.String.annotate({
       description:
@@ -171,4 +215,7 @@ export const createClip = defineFunction({
 });
 
 /** What the person approving a clip reads; approval-gate calls it. It changes nothing. */
-export const describeCreateClip = describeContract(createClip);
+export const describeCreateClip = describeContract({
+  ...createClip,
+  input: newClip.described,
+});

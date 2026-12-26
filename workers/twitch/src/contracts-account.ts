@@ -8,6 +8,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { approvalLine, asked, cutSized, line } from "person-approval/line";
 
 import { asWrite } from "./routes.ts";
 import { service } from "./service.ts";
@@ -123,6 +124,24 @@ export const listEmotes = defineFunction({
   readOnly: true,
 });
 
+/** The input of a new bio, held to the line the person reads. */
+export const bio = asked(
+  Schema.Struct({
+    account,
+    description: Schema.String.check(Schema.isMaxLength(256)).annotate({
+      description:
+        "The bio, 256 characters at most (all the person's approval shows); empty clears it.",
+    }),
+  }),
+  ({ account: named, description }) =>
+    approvalLine(
+      description === ""
+        ? line`Clear the public bio on Twitch`
+        : line`Set the public bio on Twitch, which anyone can read, to ${cutSized(description)}`,
+      { account: named }
+    )
+);
+
 export const setProfile = defineFunction({
   approvalDescribe: describeId({ id: "twitch::profile::set" }),
   description:
@@ -130,15 +149,12 @@ export const setProfile = defineFunction({
   error: Schema.Union([Failure, NeedsPersonApproval]),
   guard: asWrite,
   id: "twitch::profile::set",
-  input: Schema.Struct({
-    account,
-    description: Schema.String.check(Schema.isMaxLength(256)).annotate({
-      description:
-        "The bio, 256 characters at most (all the person's approval shows); empty clears it.",
-    }),
-  }),
+  input: bio.input,
   // Anyone visiting the channel reads it: it tells others something in the person's name.
   onBehalf: "sends",
   output: Schema.Struct({ description: Schema.String }),
 });
-export const describeSetProfile = describeContract(setProfile);
+export const describeSetProfile = describeContract({
+  ...setProfile,
+  input: bio.described,
+});
