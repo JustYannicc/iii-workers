@@ -3,7 +3,12 @@
 // projects, addresses and accounts are never shortened: two may differ only in what would be left out.
 // A branch the call's id settles is, last (`Room`). A line that does not fit then refuses the call
 // (contracts/asking.ts).
-import { firstShown } from "person-approval/line";
+import {
+  addressed,
+  addressedInFew,
+  addressedOnce,
+  firstShown,
+} from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -94,6 +99,17 @@ export const refSaid = (say: Say, ref: string) => {
   const bare = PLAIN.test(ref) && LIKE_A_NAME.test(ref) ? ref : whole(ref);
   return say({ brief: bare, full: whole(ref), spare: bare });
 };
+
+/**
+ * A mail address, whole, with what is odd about it behind it, such as the letters an `xn--` host stands
+ * for: it decides who gets in. Short of room such a host is said once, in those letters.
+ */
+export const addressSaid = (say: Say, address: string) =>
+  say({
+    brief: addressedInFew(address),
+    full: addressed(address),
+    small: addressedOnce(address),
+  });
 
 /** What a line may still leave out once its words are short and its texts are at their shortest. */
 export interface Room {

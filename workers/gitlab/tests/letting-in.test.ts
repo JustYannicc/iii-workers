@@ -207,7 +207,7 @@ test("somebody in the project is not invited by their public address: their role
   assert.ok(Predicate.isTagged(result.failure, "NotOffered"));
   assert.match(
     JSON.stringify(result.failure),
-    /@grace\.hopper has that address.*gitlab::member::update/u
+    /finds @grace\.hopper by that address.*gitlab::member::update/u
   );
 });
 test("nobody is invited when GitLab does not say who has the address", async () => {
@@ -380,6 +380,39 @@ for (const [role, project, expires_at] of [
     assert.match(line, /May take a paid seat/iu);
   });
 }
+/** Each host, what stands behind an address at it, and how a line without room for that has the address. */
+const ODD = [
+  [
+    "xn--exmple-4nf.com",
+    'READS AS "ex\u0430mple.com", CYRILLIC \u0430',
+    'ex\u0430mple.com" (CYRILLIC \u0430)',
+  ],
+  [
+    "xn--exmple-cua.com",
+    'READS AS "ex\u00E4mple.com", with \u00E4',
+    'ex\u00E4mple.com"',
+  ],
+] as const;
+test.each(ODD)("both lines say what %s reads as", async (host, said, short) => {
+  const email = `ada@${host}`;
+  const back = await lineOf(describeDeleteInvitation, { ...TAKE_BACK, email });
+  assert.ok(back.includes(`"${email}" (${said})`), back);
+  // An invitation says more, so its line has room for the letters alone.
+  const invited = await Promise.all(
+    [
+      { role: "guest" as const },
+      { account: "work-gitlab", project: LONG, role: "maintainer" as const },
+    ].map(
+      async (more) =>
+        await lineOf(describeCreateInvitation, { ...INVITE, ...more, email })
+    )
+  );
+  for (const line of invited) {
+    assert.doesNotMatch(line, /^This will be refused/u);
+    assert.ok(line.includes(`"ada@${short}`), line);
+    assert.ok(!line.includes(host), line);
+  }
+});
 test("an invitation too long for a line says how to say less", async () => {
   const line = await lineOf(describeCreateInvitation, {
     ...INVITE,

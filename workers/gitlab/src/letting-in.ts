@@ -99,7 +99,7 @@ const memberOf = (
   }).pipe(Effect.map(([member]) => member));
 const inAlready = ({ username }: typeof InProject.Type) => ({
   capability: "Inviting somebody who is in the project already",
-  reason: `@${username} has that address, and an invitation would write its role and end over theirs without showing which they have.`,
+  reason: `GitLab finds @${username} by that address, and an invitation would write its role and end over theirs without showing which they have. Look whether it is them.`,
   route: `gitlab::member::update for ${username}, whose line shows the role they have; gitlab::member::view reads it.`,
 });
 
