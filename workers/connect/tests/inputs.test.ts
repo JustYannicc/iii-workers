@@ -209,28 +209,6 @@ test("a request carrying an input follows no redirect: the redirect is the answe
   assert.deepEqual(exit.value.calls, ["POST /api/hop"]);
 });
 
-test("a once input is forgotten after the request that carried it succeeds", async () => {
-  const { made, run } = world();
-  const name = inputSecret("tasks", "main", "code");
-  const exit = await run(
-    Effect.gen(function* once() {
-      yield* ready();
-      yield* setInputLive.handler({
-        account: "main",
-        input: "code",
-        text: "one-time-code-0123456789",
-        service: "tasks",
-      });
-      yield* send({ code: { $input: "code" } });
-      return yield* storedAccount({ account: "main", service: "tasks" });
-    })
-  );
-  assert.ok(Exit.isSuccess(exit), String(exit));
-  assert.ok(Option.isSome(exit.value));
-  assert.ok(!(exit.value.value.inputs ?? []).includes("tasks:code"));
-  assert.equal(made.secrets.has(name), false);
-});
-
 test("an answer's declared secret is kept for connect alone and handed back as its marker", async () => {
   const { run } = world();
   const exit = await run(

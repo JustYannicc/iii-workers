@@ -103,6 +103,8 @@ export interface Provider {
   readonly keys: Map<string, { id: string; email: string }>;
   /** The headers of every request that reached the other origin's open page. */
   readonly away: Record<string, string | string[] | undefined>[];
+  /** Runs when a request that is never answered has arrived. */
+  onUnanswered: (() => void) | undefined;
   /** The headers of every API request. */
   readonly headers: Record<string, string | string[] | undefined>[];
 }
@@ -155,9 +157,12 @@ export const startProvider = async (): Promise<Provider> => {
     { person: Provider["person"]; scope: string }
   >();
   const tokens = new Map<string, Provider["person"]>();
-  const refusal: Pick<Provider, "onRefusal"> = { onRefusal: undefined };
+  const hooks: Pick<Provider, "onRefusal" | "onUnanswered"> = {
+    onRefusal: undefined,
+    onUnanswered: undefined,
+  };
   const state = {
-    ...refusal,
+    ...hooks,
     accessToken: undefined as string | undefined,
     apiCalls: [] as string[],
     asked: [] as string[],
@@ -512,6 +517,16 @@ export const startProvider = async (): Promise<Provider> => {
           location: `http://localhost:${url.port}/open/headers`,
         })
         .end();
+    },
+    // No answer: the connection is dropped, or stays open for as long as the caller waits.
+    "/api/dropped": (request) => {
+      request.socket.destroy();
+    },
+    "/api/unanswered": () => {
+      state.onUnanswered?.();
+    },
+    "/api/refused": (_request, response) => {
+      json(response, 422, { error: "too short" });
     },
     // What arrived, as text, handed straight back, as a careless API might.
     "/api/body": async (request, response) => {

@@ -247,7 +247,7 @@ export const whyNotFile = (
     : undefined;
 };
 
-/** An input a request may carry once, and what it carried. */
+/** An input that goes with one request, and what that carries. */
 export interface SentOnce {
   readonly name: string;
   readonly sent: string;
@@ -258,7 +258,7 @@ export interface Filled<R> {
   readonly request: R;
   /** The values filled in, to blank in the answer. */
   readonly secrets: readonly Redacted.Redacted[];
-  /** Inputs to forget once the request is answered with success, each with the value it carried. */
+  /** Inputs that go with one request, each with the value it carries: `takeOnce` as it leaves. */
   readonly once: readonly SentOnce[];
 }
 
@@ -408,26 +408,15 @@ const PAST_SUCCESS = 300;
 const succeeded = (status: number) =>
   status >= SUCCESS && status < PAST_SUCCESS;
 
-/**
- * Forgets a `once` input a request carried, so it is never sent twice. A value the person gave
- * since stays, unless the store cannot read it back.
- */
-const forgetSent = Effect.fnUntraced(function* forgetSent(
+/** Forgets a `once` input as the request that carries it leaves. */
+const forgetOne = Effect.fnUntraced(function* forgetOne(
   service: Service,
   account: AccountRecord,
-  { name, sent }: SentOnce
+  name: string
 ) {
   const store = yield* TokenStore;
-  const kept = inputSecret(service.id, account.account, name);
-  const held = yield* store
-    .read(kept)
-    .pipe(Effect.option, Effect.map(Option.flatten));
-  if (Option.exists(held, (value) => Redacted.value(value) !== sent)) {
-    return;
-  }
-  // Deleted too when it could not be read: off the account, nothing would delete it later.
   yield* store
-    .remove(kept)
+    .remove(inputSecret(service.id, account.account, name))
     .pipe(
       Effect.catchTag("TokenStoreFailed", () =>
         Effect.logWarning(
@@ -442,6 +431,65 @@ const forgetSent = Effect.fnUntraced(function* forgetSent(
     ),
   }));
   yield* tellInput(account, service.id, name, "not_given");
+});
+
+/** Whether the account still holds, as given, the very value a request is about to carry. */
+const isStillGiven = Effect.fnUntraced(function* isStillGiven(
+  service: Service,
+  account: AccountRecord,
+  { name, sent }: SentOnce
+) {
+  if (!(account.inputs ?? []).includes(givenKey(service.id, name))) {
+    return false;
+  }
+  const held = yield* (yield* TokenStore)
+    .read(inputSecret(service.id, account.account, name))
+    .pipe(
+      Effect.catchTag("TokenStoreFailed", () =>
+        refuse(service, say("inputs.store-silent"))
+      )
+    );
+  return Option.exists(held, (value) => Redacted.value(value) === sent);
+});
+
+/**
+ * Forgets the `once` inputs a request carries, right before it is sent: each goes with one request,
+ * whatever comes of it (an answer, none, or a caller that stopped waiting). Of two requests that
+ * carry the same one, the second is refused unsent, and so is one whose input the person has given
+ * again since it was read, or whose account is gone.
+ */
+export const takeOnce = Effect.fnUntraced(function* takeOnce(
+  service: Service,
+  record: AccountRecord,
+  once: readonly SentOnce[]
+) {
+  if (once.length === 0) {
+    return;
+  }
+  yield* changingLinks(
+    Effect.gen(function* take() {
+      const account = (yield* accountsOf(record.service)).find((stored) =>
+        sameAccount(stored, record)
+      );
+      // All of them are there before any goes.
+      const given =
+        account !== undefined &&
+        !(yield* Effect.all(
+          once.map((input) => isStillGiven(service, account, input))
+        )).includes(false);
+      if (!given) {
+        return yield* refuse(service, say("inputs.not-as-read"));
+      }
+      yield* Effect.forEach(
+        once,
+        ({ name }) => forgetOne(service, account, name),
+        {
+          discard: true,
+        }
+      );
+    }),
+    service
+  );
 });
 
 /** Keeps a secret an answer brought as the account's input, connect its only reader. */
@@ -472,9 +520,9 @@ const keepCaptured = Effect.fnUntraced(function* keepCaptured(
 
 /**
  * After an answer: a declared capture's field is kept as the account's input, connect its only
- * reader, and replaced by the marker; a `once` input carried by a request answered with success is
- * forgotten. Returns the body to pass on. A successful answer to a capturing path that is not JSON,
- * or whose field is there but not text, is refused: connect cannot keep it and never passes it back.
+ * reader, and replaced by the marker. Returns the body to pass on. A successful answer to a capturing
+ * path that is not JSON, or whose field is there but not text, is refused: connect cannot keep it and
+ * never passes it back.
  * The account may have been removed while the request was out: it is found again by its id, and is
  * not removed meanwhile (changingLinks).
  */
@@ -482,16 +530,12 @@ export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
   service: Service,
   record: AccountRecord,
   path: string,
-  answer: { readonly status: number; readonly body: unknown },
-  once: readonly SentOnce[]
+  answer: { readonly status: number; readonly body: unknown }
 ) {
   const captures = (service.api.captures ?? []).filter(
     (capture) => capture.path === path
   );
-  if (
-    !succeeded(answer.status) ||
-    (once.length === 0 && captures.length === 0)
-  ) {
+  if (!succeeded(answer.status) || captures.length === 0) {
     return answer.body;
   }
   return yield* changingLinks(
@@ -499,16 +543,6 @@ export const afterAnswer = Effect.fnUntraced(function* afterAnswer(
       const account = (yield* accountsOf(record.service)).find((stored) =>
         sameAccount(stored, record)
       );
-      if (account !== undefined) {
-        yield* Effect.forEach(
-          once,
-          (input) => forgetSent(service, account, input),
-          { discard: true }
-        );
-      }
-      if (captures.length === 0) {
-        return answer.body;
-      }
       let body = Option.getOrUndefined(readJson(answer.body));
       if (!(isObject(body) || isList(body))) {
         return yield* refuse(service, say("inputs.capture-not-json"));

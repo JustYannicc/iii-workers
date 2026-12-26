@@ -49,7 +49,7 @@ import { answersFile, isSuccess } from "./file-answers.ts";
 import { asksFor, REDIRECTS } from "./http-redirects.ts";
 import type { Asks } from "./http-redirects.ts";
 import { safeIdentity } from "./identity-filter.ts";
-import { afterAnswer, fillInputs } from "./inputs.ts";
+import { afterAnswer, fillInputs, takeOnce } from "./inputs.ts";
 import type { Answered as LimitAnswer } from "./limit-readings.ts";
 import { limitObserver } from "./limits.ts";
 import type { LimitObserver } from "./limits.ts";
@@ -1566,7 +1566,9 @@ export const send = Effect.fn("connect.send")(function* send(
    * type: "request" for a caller, "identity-check" for Connect, "confirmation" for HTTP status alone.
    */
   from: "request" | "identity-check" | "confirmation" = "request",
-  limits?: LimitObserver
+  limits?: LimitObserver,
+  /** What has to happen right before the request leaves, or stops it: nothing was sent then. */
+  leaving: Effect.Effect<void, RequestRefused> = Effect.void
 ) {
   const secrets = [token];
   const client = yield* HttpClient.HttpClient;
@@ -1704,6 +1706,7 @@ export const send = Effect.fn("connect.send")(function* send(
       (failure) => Effect.fail(unavailable(service.id, shown(failure)))
     )
   );
+  yield* leaving;
   // Effect's own client span is never used here: it would record a plain path, which may hold a
   // person's words, and the address and path of every redirect followed.
   return yield* request.params === undefined
@@ -1980,7 +1983,7 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       : { once: [], request, secrets: [] };
   const answered = (response: ApiResponse) =>
     media === undefined
-      ? afterAnswer(service, record, request.path, response, filled.once).pipe(
+      ? afterAnswer(service, record, request.path, response).pipe(
           Effect.map((body) => ({ ...response, body }))
         )
       : Effect.succeed(response);
@@ -2002,6 +2005,11 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     service,
     media === undefined && store === undefined
   );
+  // Once for the request, though a renewed credential sends it again.
+  const env = yield* Effect.context<AccountsEnv | TokenStore>();
+  const leaving = yield* Effect.cached(
+    takeOnce(service, record, filled.once).pipe(Effect.provide(env))
+  );
   const attempt = Effect.fnUntraced(function* attempt(used: Redacted.Redacted) {
     const response = yield* send(
       target,
@@ -2011,7 +2019,8 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
       following,
       destination,
       from,
-      limits
+      limits,
+      leaving
     );
     const keyRefused = response.keyCheck === "refused";
     const tokenRefused = response.status === 401 && response.credentialed;

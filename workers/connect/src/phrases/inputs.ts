@@ -15,6 +15,8 @@ export const inputsPhrases = {
     "this needs something only the person can give, and it is not given for this account: they give it on the Connections page, under the account",
   "inputs.no-longer-alone":
     "the input is no longer connect's alone: the person gives it again on the Connections page, under the account",
+  "inputs.not-as-read":
+    "an input that goes with one request went with another one, or was given again, just before this was sent, so this was not sent: try again",
   "inputs.store-silent":
     "the secret store that keeps an input did not answer; try again shortly",
   "inputs.json-only":
