@@ -237,12 +237,13 @@ export const ring = (
     const all = yield* rows;
     let mine: readonly Row[] = revisionsOf(all, id);
     const prior = mine.find(({ chat }) => chat?.revision === revision);
-    if (
-      hasNewer(mine, revision) ||
-      prior?.state === "withdrawn" ||
-      prior?.over !== undefined
-    ) {
+    if (hasNewer(mine, revision)) {
       // Replaced or taken back meanwhile: it is not wanted any more.
+      return "sent" as const;
+    }
+    if (prior?.state === "withdrawn" || prior?.over !== undefined) {
+      // Over as well, and the last try may have ended before the older ones were off.
+      yield* Effect.ignore(takeOff(mine, send));
       return "sent" as const;
     }
     if (prior?.state === "unknown") {
@@ -257,8 +258,9 @@ export const ring = (
         if (prior === undefined) {
           yield* mark(input, now);
         }
-        // What an older one told of is over, or it would be among the items.
-        yield* Effect.ignore(takeOff(mine, send));
+        // What an older one told of is over, or it would be among the items. Read after the mark, so that
+        // one which came meanwhile is among them.
+        yield* Effect.ignore(takeOff(revisionsOf(yield* rows, id), send));
         return "sent" as const;
       }
       const { result, seen } = yield* tell(input, prior, now, send);
