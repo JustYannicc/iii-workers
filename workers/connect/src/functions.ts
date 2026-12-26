@@ -688,7 +688,6 @@ const routed = (
 interface NamedRedirect {
   redirect?: string | null;
   redirect_host?: string | null;
-  became_read?: true;
 }
 
 /**
@@ -701,10 +700,9 @@ export const namedRedirect = (
   service: Service,
   { media, redirects }: Pick<typeof request.input.Type, "media" | "redirects">,
   {
-    became_read: becameRead,
     redirect,
     redirect_host: host,
-  }: Pick<ApiResponse, "became_read" | "redirect" | "redirect_host" | "status">
+  }: Pick<ApiResponse, "redirect" | "redirect_host" | "status">
 ): NamedRedirect => {
   const isNamed = service.api.discovered === undefined && media === undefined;
   if (redirects === "none") {
@@ -719,9 +717,6 @@ export const namedRedirect = (
   }
   if (isNamed && host !== undefined) {
     named.redirect_host = host;
-  }
-  if (becameRead === true) {
-    named.became_read = becameRead;
   }
   return named;
 };

@@ -61,6 +61,7 @@ const serverHere = async (leads: (path: string) => string) => {
         response.setHeader("content-type", "text/plain");
         if (kind === "to") {
           response.setHeader("location", leads(url));
+          response.setHeader("link", `<${leads(url)}>; rel=next`);
         }
         response
           .writeHead(Number(status))

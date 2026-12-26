@@ -54,8 +54,7 @@ import {
   unavailable,
 } from "./failures.ts";
 import { answersFile, isSuccess } from "./file-answers.ts";
-import { asksFor, REDIRECTS } from "./http-redirects.ts";
-import type { Asks } from "./http-redirects.ts";
+import { isFollowed, REDIRECTS } from "./http-redirects.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs, takeOnce } from "./inputs.ts";
 import type { Answered as LimitAnswer } from "./limit-readings.ts";
@@ -103,11 +102,11 @@ export interface ApiRequest {
   /** One of the service's api.media_origins, where the request goes in place of base_url. */
   readonly media?: { readonly origin: string } | undefined;
   /**
-   * away: a redirect within the service is the answer. none: any redirect is. result: a write's 301,
-   * 302 or 303 that leaves the service is followed, as a GET. Else only a GET with `answer: "base64"`
-   * follows one out of it: a file may lie elsewhere, an answer that is read comes from the service.
+   * away: a redirect within the service is the answer. none: any redirect is. Else one within it is
+   * followed (http-redirects.ts says which), and one out of it only for a GET with `answer: "base64"`:
+   * a file may lie elsewhere, an answer that is read comes from the service.
    */
-  readonly redirects?: "away" | "none" | "result" | undefined;
+  readonly redirects?: "away" | "none" | undefined;
 }
 
 export interface ApiResponse {
@@ -135,8 +134,6 @@ export interface ApiResponse {
    * redirects to no other host, or to none that can be named.
    */
   readonly redirect_host?: string | null;
-  /** For a write: true when a redirect turned it into a read, whose answer this is. */
-  readonly became_read?: true;
 }
 
 /** What send answers: the answer, and whether its body named a refusal. */
@@ -929,8 +926,8 @@ const leaves = (
   );
 
 /**
- * What goes on of an answer. One that redirects out of the service goes on without its `location`,
- * and without its body, where services write the address again. `own` is the origin that was asked;
+ * What goes on of an answer. One that redirects out of the service goes on without its `location` and
+ * `link`, and without its body, where services write the address again. `own` is the origin that was asked;
  * `from` says where the answer came from, with the status it came with.
  */
 export const withoutWayOut = <A extends Pick<ApiResponse, "body" | "headers">>(
@@ -942,7 +939,7 @@ export const withoutWayOut = <A extends Pick<ApiResponse, "body" | "headers">>(
     ? {
         ...answer,
         body: null,
-        headers: Struct.omit(answer.headers, ["location"]),
+        headers: Struct.omit(answer.headers, ["link", "location"]),
       }
     : answer;
 
@@ -981,36 +978,32 @@ export const redirectTold = (
 };
 
 /**
- * Whether a redirect is the answer: one that asks for nothing; one within the service for a caller
- * with rules of its own (`redirects: "away"`); and one out of it, unless the caller fetches a file. What
- * is read, as JSON or text, comes from the service it was asked of, and so does a write's answer. A
- * caller that says `result` for a write has a service that keeps it elsewhere, where it is only read:
- * one that asks for the write again is the answer, since what it carries is meant for this service
- * alone.
+ * Whether a redirect is the answer: one that does not say what became of a write (http-redirects.ts);
+ * one within the service for a caller with rules of its own (`redirects: "away"`); and one out of it,
+ * unless the caller fetches a file. What is read, as JSON or text, comes from the service it was asked
+ * of, and so does a write's answer.
  */
 const staysHere = (
   { answer, method, redirects }: ApiRequest,
   within: boolean,
-  asks: Asks
+  status: number
 ) => {
-  if (asks === "stop") {
+  if (!isFollowed(status, method)) {
     return true;
   }
-  if (within) {
-    return redirects === "away";
-  }
-  return method === "GET"
-    ? answer !== "base64"
-    : asks === "again" || redirects !== "result";
+  return within
+    ? redirects === "away"
+    : method !== "GET" || answer !== "base64";
 };
 
 /**
  * Send a request, following redirects here rather than in fetch. A redirect within the
  * service's own origin is followed with the credential. One to anywhere else is followed for a file
- * alone, with nothing of the credential, as a pre-signed download link expects, and for a write whose
- * caller asks for the result kept there. A redirect to plain HTTP is not followed.
+ * alone, with nothing of the credential, as a pre-signed download link expects. A redirect to plain
+ * HTTP is not followed.
  * With `redirects: "away"` one within the origin is the answer: its caller holds it to its own rules.
- * So is a 301 or 302 to a PUT, a PATCH or a DELETE, wherever it leads (http-redirects.ts).
+ * So is any but a 307 or 308 to a request that changes something, wherever it leads
+ * (http-redirects.ts).
  */
 const follow = Effect.fnUntraced(function* follow(
   client: HttpClient.HttpClient,
@@ -1029,8 +1022,6 @@ const follow = Effect.fnUntraced(function* follow(
   // Once a redirect has left the service, nothing of the credential goes out again, even if a
   // later one points back: the foreign host could steer an authenticated request anywhere.
   let carried = true;
-  // Once a redirect has turned the request into a GET without a body, it stays one.
-  let same = true;
   for (
     let hop = 0;
     hop < MOST_HOPS && REDIRECTS.has(response.status);
@@ -1041,8 +1032,8 @@ const follow = Effect.fnUntraced(function* follow(
       break;
     }
     const next = new URL(location, at);
-    const asks: Asks = same ? asksFor(response.status, request.method) : "read";
-    if (staysHere(request, carried && next.origin === own, asks)) {
+    const isWithin: boolean = carried && next.origin === own;
+    if (staysHere(request, isWithin, response.status)) {
       break;
     }
     // A redirect never crosses between an answer holding key material and an ordinary one: the
@@ -1060,20 +1051,17 @@ const follow = Effect.fnUntraced(function* follow(
     if (declared && !publicAddress(next.href, loopback)) {
       break;
     }
-    carried &&= next.origin === own;
-    same = asks === "again";
-    const plain = HttpClientRequest.make(same ? request.method : "GET")(
-      next
-    ).pipe(accepting(service, request));
+    carried = isWithin;
+    const plain = HttpClientRequest.make(request.method)(next).pipe(
+      accepting(service, request)
+    );
     const withCredential = carried
       ? plain.pipe(
           HttpClientRequest.setHeaders(service.api.headers ?? {}),
           credential(service, token)
         )
       : plain;
-    const sent = same
-      ? yield* withBody(withCredential, request)
-      : withCredential;
+    const sent = yield* withBody(withCredential, request);
     // Where a redirect led is the service's answer: a failure there says only that it was one.
     response = yield* manual(client.execute(sent)).pipe(
       Effect.mapError((failure) =>
@@ -1096,7 +1084,6 @@ const follow = Effect.fnUntraced(function* follow(
   }
   return {
     at,
-    becameRead: !same && request.method !== "GET",
     carried,
     redirected: response !== initial,
     response,
@@ -1562,10 +1549,6 @@ const toldWithin = (
   return request.redirects === "away" ? { redirect: null } : {};
 };
 
-/** What an answer says when a redirect turned a write into the read it answers. */
-const readInstead = (becameRead: boolean): Pick<ApiResponse, "became_read"> =>
-  becameRead ? { became_read: true } : {};
-
 /**
  * What the caller gets as the body: what was read, or the bytes, a file's but for the credential.
  * `blanked` whenever those are not the bytes that `came`, once any Content-Encoding was undone.
@@ -1662,12 +1645,11 @@ export const send = Effect.fn("connect.send")(function* send(
   const exchanged = Effect.gen(function* exchange() {
     // Identity checks, requests carrying a person's input and those of a caller that wants no
     // redirect followed stop at the first response.
-    const { at, becameRead, carried, redirected, response } =
+    const { at, carried, redirected, response } =
       redirects && from === "request" && request.redirects !== "none"
         ? yield* follow(client, service, token, request, outgoing)
         : {
             at: url,
-            becameRead: false,
             carried: true,
             redirected: false,
             response: yield* manual(client.execute(outgoing)),
@@ -1750,7 +1732,6 @@ export const send = Effect.fn("connect.send")(function* send(
       credentialed: direct,
       ...evidence,
       ...within,
-      ...readInstead(becameRead),
       status,
     } satisfies SentAnswer;
     const judged: SentAnswer & { readonly credentialed: boolean } =

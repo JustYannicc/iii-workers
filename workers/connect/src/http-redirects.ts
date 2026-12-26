@@ -1,4 +1,4 @@
-// Which redirects there are, and what each makes of a request. Shared by connect's own request code
+// Which redirects there are, and which are followed. Shared by connect's own request code
 // and the kit, so it imports neither.
 
 /** The statuses that send a request elsewhere. */
@@ -7,19 +7,10 @@ export const REDIRECTS: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * again: the request as it was, method and body (307 and 308). read: a GET without a body, for every
- * method with 303, and for a POST with 301 or 302. stop: nothing, for a PUT, a PATCH or a DELETE with
- * 301 or 302. A service may have made that change and point to its list: a read there would pass for
- * the change, and the change sent again would be a second one.
+ * Whether a redirect is followed. For a GET each one is, which stays a GET. For a request that changes
+ * something only a 307 or a 308 is: it asks for the same request again, so nothing was done yet. After
+ * any other the service may have made the change and point to a page about it, whose answer says
+ * nothing of the change: that redirect is the answer.
  */
-export type Asks = "again" | "read" | "stop";
-
-/** What a redirect asks for. */
-export const asksFor = (status: number, method: string): Asks => {
-  if (status === 307 || status === 308) {
-    return "again";
-  }
-  return status === 303 || method === "GET" || method === "POST"
-    ? "read"
-    : "stop";
-};
+export const isFollowed = (status: number, method: string): boolean =>
+  method === "GET" || status === 307 || status === 308;

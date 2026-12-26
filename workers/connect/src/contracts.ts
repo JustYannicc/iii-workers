@@ -5542,9 +5542,9 @@ export const request = defineFunction({
     }),
     query: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
     redirects: Schema.optionalKey(
-      Schema.Literals(["away", "none", "result"]).annotate({
+      Schema.Literals(["away", "none"]).annotate({
         description:
-          "Which redirects to follow, for a caller that has its own rules. Without it, connect follows one within the service, but for a 301 or 302 to a PUT, PATCH or DELETE, which is the answer; and for a GET with answer base64 also one that leaves it, where nothing of the credential goes: an answer that is read comes from the service it was asked of, a file may lie elsewhere. For any other request one that leaves the service is the answer, and for one that changes something (any method but GET) redirect_host its host. away: one within the service is the answer too, which names it in redirect. Not with media, sign or target, nor for a service that lists discovered origins. none: none at all, so that any redirect is the answer; redirect names one within the service, redirect_host the host of one that leaves it. result: for a service that keeps the result of a write at another host; a 303, and for a POST a 301 or 302, that leaves the service is followed there, as a GET without the credential or anything the write carried. It changes nothing with media, sign or target, for a service that lists discovered origins, or for a request that carries one of the person's inputs: none of them follows a redirect.",
+          "Which redirects to follow, for a caller that has its own rules. Without it, connect follows one within the service, and for a GET with answer base64 also one that leaves it, where nothing of the credential goes: an answer that is read comes from the service it was asked of, a file may lie elsewhere. For a request that changes something (any method but GET) it follows only a 307 or 308 within the service, which asks for the same request again: any other does not say whether the change was made, and is the answer. One that leaves the service is the answer to every other request, and for one that changes something redirect_host names its host. away: one within the service is the answer too, which names it in redirect. Not with media, sign or target, nor for a service that lists discovered origins. none: none at all, so that any redirect is the answer; redirect names one within the service, redirect_host the host of one that leaves it. With media, sign or target, for a service that lists discovered origins, or for a request that carries one of the person's inputs, no redirect is followed whatever this says.",
       })
     ),
     service: ServiceId,
@@ -5615,19 +5615,13 @@ export const request = defineFunction({
     headers: Schema.optionalKey(
       Schema.Record(Schema.String, Schema.String).annotate({
         description:
-          "The answer's headers a caller may need: link (the next page), location (but for a redirect that leaves the service), retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
+          "The answer's headers a caller may need: link (the next page) and location, neither beside a redirect that leaves the service, retry-after, and the rate limits (x-ratelimit-*, ratelimit-*). Never one that could carry a credential.",
       })
     ),
     labels: Schema.optionalKey(
       Schema.Array(Schema.String).annotate({
         description:
           "The labels of the account the request was made as, such as personal or work.",
-      })
-    ),
-    became_read: Schema.optionalKey(
-      Schema.Literal(true).annotate({
-        description:
-          "For a request that changes something: a redirect turned it into a GET, whose answer this is. Its status says nothing of whether the change was made.",
       })
     ),
     redirect: Schema.optionalKey(
