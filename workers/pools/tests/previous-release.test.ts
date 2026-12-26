@@ -12,7 +12,7 @@ import { documents, readAlike } from "./previous-release/documents.ts";
 import { emptiedAcross } from "./previous-release/emptied.ts";
 import { everyColumnRead } from "./previous-release/pool.ts";
 import { current, previous } from "./previous-release/release.ts";
-import { renewalAcross, stopsOf } from "./previous-release/renewals.ts";
+import { renewalAcross, stops } from "./previous-release/renewals.ts";
 import { sameSchema } from "./previous-release/schema.ts";
 import {
   figuresAcross,
@@ -29,7 +29,7 @@ describe.each([
     await accountsAcross(writes, reads);
   });
 
-  test.each(stopsOf(writes))("a renewal that stopped $at", async (stop) => {
+  test.each(stops)("a renewal that stopped $at", async (stop) => {
     await renewalAcross(stop, writes, reads);
   });
 

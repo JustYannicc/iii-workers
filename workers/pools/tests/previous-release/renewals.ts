@@ -12,7 +12,6 @@ import { configFor, post } from "../../../gateway/tests/team-vault-fixture.ts";
 import { file } from "./database.ts";
 import type { Database } from "./database.ts";
 import { checkForRestore, installed, takeOver } from "./pool.ts";
-import { current } from "./release.ts";
 import type { Release } from "./release.ts";
 import { secretStore, vaultBackend } from "./vault.ts";
 import { openWriter, serving } from "./writer.ts";
@@ -27,13 +26,12 @@ const sealed = () => randomBytes(48).toString("base64url");
 const pass = (
   db: Database,
   done: () => boolean,
-  { most, step }: { readonly most: number; readonly step: number },
-  otherwise = "it never came"
+  { most, step }: { readonly most: number; readonly step: number }
 ) =>
   Effect.gen(function* stepOn() {
     const end = db.now() + most;
     while (!done()) {
-      assert.ok(db.now() < end, otherwise);
+      assert.ok(db.now() < end, "it never came");
       yield* db.pass(db.now() + step);
       yield* Effect.yieldNow;
     }
@@ -100,7 +98,7 @@ const openVault = (db: Database, release: Release, record: string) =>
         assert.ok(store.writes() > before);
         return { value, before, over, answer: Fiber.join(commit) };
       });
-    /** The same with a writer that waits for its store, until it was tried so often. */
+    /** The same until it was tried `tries` times. The writer is still waiting for its store then. */
     const wait = (trouble: "refuses" | "hangs", tries: number) =>
       Effect.gen(function* waitForStore() {
         const { value, before, over, answer } = yield* turnAway(trouble);
@@ -124,7 +122,6 @@ const openVault = (db: Database, release: Release, record: string) =>
       writer,
       store,
       claim,
-      turnAway,
       wait,
       commit: (expected: string, value: string) =>
         post(config, { expected, value }, "commit"),
@@ -145,14 +142,13 @@ type Use = Effect.Effect<void, unknown, SqlClient.SqlClient | Scope.Scope>;
 
 interface Stop {
   readonly at: string;
-  readonly leave: (vault: Vault, db: Database) => Use;
+  readonly leave: (vault: Vault) => Use;
   /** Whether the next writer serves the account, or an administrator signed it out meanwhile. */
   readonly serves: boolean;
   readonly signedOut?: true;
-  /** Whether it takes a writer that waits for its store, or one that gives up at once. */
-  readonly waits?: boolean;
 }
-const stops: readonly Stop[] = [
+/** Where a renewal can stop. */
+export const stops: readonly Stop[] = [
   {
     at: "while the provider is asked",
     serves: false,
@@ -169,22 +165,8 @@ const stops: readonly Stop[] = [
       }),
   },
   {
-    at: "with the new sign-in stored and the answer lost",
-    serves: true,
-    waits: false,
-    leave: ({ claim, commit, store }) =>
-      Effect.gen(function* loseAnswer() {
-        const value = sealed();
-        const claimed = yield* claim;
-        store.trouble("loses");
-        assert.equal(yield* commit(claimed, value), 403);
-        assert.equal(store.record(), value);
-      }),
-  },
-  {
     at: "while it still looks for a new sign-in whose answer was lost",
     serves: true,
-    waits: true,
     leave: ({ claim, commit, store }) =>
       Effect.gen(function* stopLooking() {
         const value = sealed();
@@ -198,39 +180,18 @@ const stops: readonly Stop[] = [
       }),
   },
   {
-    at: "as soon as its store refused the new sign-in",
-    serves: false,
-    waits: false,
-    leave: ({ turnAway, store }, db) =>
-      Effect.gen(function* giveUpAtOnce() {
-        const { over, answer } = yield* turnAway("refuses");
-        const claimed = store.record();
-        yield* pass(
-          db,
-          over,
-          { most: 60 * minute, step: minute },
-          "This release waits for its store too: say so in `waitsForStore`"
-        );
-        assert.equal(yield* answer, 403);
-        assert.equal(store.record(), claimed);
-      }),
-  },
-  {
     at: "while a store at its limit refuses the new sign-in",
     serves: false,
-    waits: true,
     leave: ({ wait }) => Effect.asVoid(wait("refuses", 4)),
   },
   {
     at: "while a hanging store has not taken it",
     serves: false,
-    waits: true,
     leave: ({ wait }) => Effect.asVoid(wait("hangs", 2)),
   },
   {
     at: "after it gave up waiting",
     serves: false,
-    waits: true,
     leave: ({ wait, store }) =>
       Effect.gen(function* giveUp() {
         const { answered } = yield* wait("refuses", 1);
@@ -242,7 +203,6 @@ const stops: readonly Stop[] = [
   {
     at: "after the store took it in the end",
     serves: true,
-    waits: true,
     leave: ({ wait, store }) =>
       Effect.gen(function* outlast() {
         const { value, answered } = yield* wait("refuses", 3);
@@ -254,7 +214,6 @@ const stops: readonly Stop[] = [
   {
     at: "after the store took it in the end and the answer was lost",
     serves: true,
-    waits: true,
     leave: ({ wait, store }) =>
       Effect.gen(function* outlastWithoutAnswer() {
         const { value, answered } = yield* wait("refuses", 3);
@@ -268,7 +227,6 @@ const stops: readonly Stop[] = [
     // The store holds a good sign-in for an account an administrator has shut.
     at: "with the new sign-in stored under a sign-out nobody has finished",
     serves: false,
-    waits: true,
     leave: ({ wait, store, signOut }) =>
       Effect.gen(function* storeUnderSignOut() {
         const { value, answered } = yield* wait("refuses", 1);
@@ -282,7 +240,6 @@ const stops: readonly Stop[] = [
     at: "after a sign-out while it waited",
     serves: false,
     signedOut: true,
-    waits: true,
     leave: ({ wait, store, signOut }) =>
       Effect.gen(function* signOutMeanwhile() {
         const { answered } = yield* wait("refuses", 1);
@@ -293,16 +250,6 @@ const stops: readonly Stop[] = [
       }),
   },
 ];
-
-// 8fe0079860 gives up as soon as its store refuses. When the previous release is one that waits,
-// this and the stop with `waits: false` go; that stop fails until they do.
-const waitsForStore = (release: Release) => release === current;
-
-/** Where a renewal of this release can stop. */
-export const stopsOf = (release: Release) =>
-  stops.filter(
-    ({ waits }) => waits === undefined || waits === waitsForStore(release)
-  );
 
 const renew = ({ claim, commit, read }: Vault) =>
   Effect.gen(function* renewAgain() {
@@ -332,7 +279,7 @@ export const renewalAcross = async (
       }).pipe(Effect.scoped)
     );
   };
-  await generation(writes, (vault) => leave(vault, db));
+  await generation(writes, leave);
   await generation(reads, (vault) =>
     Effect.gen(function* takeOverRenewal() {
       const { writer, signIn, signOut } = vault;
