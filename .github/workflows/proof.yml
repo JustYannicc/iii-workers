@@ -11,11 +11,14 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        what: [who ended the turn]
+        what: [who ended the turn, connection]
         check: [tests, clippy]
         include:
+          - what: connection
+            commit: 7a454169f22863f5583b4483c24b4fbb6522871e
+            base: 5054c34891b2a96e8a134643de76df3b890b3836
           - what: who ended the turn
-            commit: 9c2ba667b1cb39a694016bdd3d1bcccc9c1e5ca6
+            commit: d54271853a1c74fdd2bfdf1237cd86b03ced38cd
             base: 6ae5c7fe9d4d8d9478bf97b0c737ceaa42548c71
     runs-on: ubuntu-24.04
     timeout-minutes: 45
