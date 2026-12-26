@@ -17,7 +17,7 @@ import {
   capacityRunway,
   capacitySample,
 } from "./capacity-contract.ts";
-import { tellDryAccounts } from "./capacity-notice.ts";
+import { takeBackOver, tellDryAccounts } from "./capacity-notice.ts";
 import { outlookOf } from "./capacity-outlook.ts";
 import type { Ahead } from "./capacity-outlook.ts";
 import { lastQuotas, needsPerson, quotaOf } from "./capacity-quota.ts";
@@ -206,6 +206,14 @@ export const capacitySampleLive = implement(capacitySample, () =>
         )
       );
     }
+    yield* takeBackOver(read).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning(
+          "warnings that are over were not taken back",
+          failureKind(cause)
+        )
+      )
+    );
     log.set({
       gateway: { capacity: { accounts, instances: instances.length, warned } },
     });

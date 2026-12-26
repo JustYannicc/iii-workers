@@ -3,12 +3,19 @@ import assert from "node:assert/strict";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { memoryState, testLayer } from "iii-effect";
-import { deviceQueue } from "iii-effect-adapters/testing/device-notice";
+import {
+  deviceQueue,
+  stoppableState,
+} from "iii-effect-adapters/testing/device-notice";
 import type { DeviceQueue } from "iii-effect-adapters/testing/device-notice";
 import { test } from "vitest";
 
 import { balanceDefaults } from "../src/balance-settings.ts";
-import { dryWords, tellDryAccounts } from "../src/capacity-notice.ts";
+import {
+  dryWords,
+  takeBackOver,
+  tellDryAccounts,
+} from "../src/capacity-notice.ts";
 import { quotaRunway } from "../src/capacity-quota.ts";
 import { capacityDefaults } from "../src/capacity-settings.ts";
 import { capacityStoreLayer, keepSample } from "../src/capacity-store.ts";
@@ -61,7 +68,8 @@ const tell = async (
     unknown,
     Effect.Services<ReturnType<typeof tellDryAccounts>>
   >,
-  own: { capacityWarningHours?: number; timeZone?: string } = {}
+  own: { capacityWarningHours?: number; timeZone?: string } = {},
+  state = memoryState()
 ) => {
   const { layer: notify, queue } = deviceQueue();
   const layer = Layer.mergeAll(
@@ -85,7 +93,7 @@ const tell = async (
     Layer.provideMerge(
       testLayer({
         name: "gateway",
-        state: memoryState(),
+        state,
       })
     ),
     Layer.provideMerge(TestClock.layer())
@@ -99,7 +107,9 @@ const look = (hours: number, ...accounts: SampledAccount[]) =>
     const time = NOW + hours * HOUR;
     yield* TestClock.setTime(time);
     yield* keepSample("main", { accounts, at: time }, 3);
-    return yield* tellDryAccounts("main");
+    const told = yield* tellDryAccounts("main");
+    yield* takeBackOver(["main"]);
+    return told;
   });
 
 const ofWeek = (index: string, long: number) =>
@@ -149,6 +159,160 @@ test("a week that will be gone within the hours is told of once, and anew only o
       assert.equal(yield* look(61, ...nextWeek(60)), 1);
       assert.equal(said.length, 2);
       assert.notEqual(said[0]?.deliveryId, said[1]?.deliveryId);
+    })
+  );
+});
+
+test("a notice is taken back once quota came back, and when another one takes its place", async () => {
+  await tell(({ handed: said, takenBack }) =>
+    Effect.gen(function* story() {
+      yield* week(0, 40, 40);
+      assert.equal(yield* week(1, 50, 50), 1);
+      // Quiet, but nothing came back: what it said still stands.
+      yield* week(6, 50, 50);
+      assert.deepEqual(takenBack, []);
+      // Gone hours later than told: "used up" takes the forecast's place.
+      assert.equal(yield* week(12, 100, 100), 1);
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+      yield* week(13, 100, 100);
+      assert.equal(takenBack.length, 1);
+      yield* look(60, ...nextWeek(10));
+      assert.deepEqual(
+        takenBack,
+        said.map(({ deliveryId }) => deliveryId)
+      );
+      yield* look(60.2, ...nextWeek(10));
+      assert.equal(takenBack.length, 2);
+    })
+  );
+});
+
+test("a take-back that failed is asked for again, and holds up no new notice", async () => {
+  await tell((notices) =>
+    Effect.gen(function* story() {
+      const { handed: said, takenBack } = notices;
+      yield* week(0, 40, 40);
+      yield* week(1, 50, 50);
+      notices.takesBack = false;
+      yield* look(60, ...nextWeek(10));
+      yield* look(60.2, ...nextWeek(10));
+      const first = said[0]?.deliveryId;
+      assert.deepEqual(takenBack, [first, first]);
+      assert.equal(yield* look(61, ...nextWeek(60)), 1);
+      assert.notEqual(said[1]?.deliveryId, first);
+      // The new one is on record now, told: neither is told of again, and the old one is asked for.
+      takenBack.length = 0;
+      assert.equal(yield* look(61.2, ...nextWeek(62)), 0);
+      assert.equal(said.length, 2);
+      assert.deepEqual(takenBack, [first]);
+      notices.takesBack = true;
+      yield* look(61.4, ...nextWeek(62));
+      assert.deepEqual(takenBack, [first, first]);
+      yield* look(61.6, ...nextWeek(62));
+      assert.equal(takenBack.length, 2);
+    })
+  );
+});
+
+test("one whose place another took is asked for until it is taken back, over the end of both", async () => {
+  await tell((notices) =>
+    Effect.gen(function* story() {
+      const { handed: said, takenBack } = notices;
+      yield* week(0, 40, 40);
+      yield* week(1, 50, 50);
+      notices.takesBack = false;
+      // Gone hours later than told: "used up" takes the forecast's place.
+      assert.equal(yield* week(12, 100, 100), 1);
+      yield* look(60, ...nextWeek(10));
+      notices.takesBack = true;
+      takenBack.length = 0;
+      yield* look(60.2, ...nextWeek(10));
+      assert.deepEqual(
+        takenBack,
+        said.map(({ deliveryId }) => deliveryId)
+      );
+      yield* look(60.4, ...nextWeek(10));
+      assert.equal(takenBack.length, 2);
+    })
+  );
+});
+
+test("a stop while another notice takes a forecast's place loses neither", async () => {
+  const { starts, state, stops } = stoppableState();
+  await tell(
+    (notices) =>
+      Effect.gen(function* story() {
+        const { handed: said, takenBack } = notices;
+        yield* week(0, 40, 40);
+        // Told: gone at 18:00.
+        assert.equal(yield* week(1, 50, 50), 1);
+        const forecast = said[0]?.deliveryId;
+        // Gone over an hour sooner, and the gateway stops before the queue has that.
+        notices.answer = "OutboxUnavailable";
+        notices.takesBack = false;
+        assert.equal(yield* week(4.9, 100, 100), 0);
+        assert.deepEqual(takenBack, [forecast]);
+        notices.answer = "accepted";
+        notices.takesBack = true;
+        // The next stop is while the forecast is taken back.
+        notices.whenAskedBack = () => {
+          stops();
+        };
+        // Less than an hour from the end that was told by now.
+        assert.equal(yield* week(5.1, 100, 100), 1);
+        assert.equal(said.at(-1)?.title, "Claude: weekly limit used up");
+        assert.equal(said.at(-1)?.deliveryId, said.at(-2)?.deliveryId);
+        notices.whenAskedBack = undefined;
+        starts();
+        assert.equal(yield* week(6, 100, 100), 0);
+        assert.deepEqual(takenBack, [forecast, forecast, forecast]);
+        yield* week(6.2, 100, 100);
+        assert.equal(takenBack.length, 3);
+      }),
+    {},
+    state
+  );
+});
+
+/** A Claude and a Codex account, whose weeks are used that much. */
+const both = (hours: number, first: number, second: number) =>
+  look(hours, ofWeek("a", first), { ...ofWeek("b", second), kind: "codex" });
+
+test("a take-back holds up no warning of another kind, and is not lost where that one is not taken", async () => {
+  await tell((notices) =>
+    Effect.gen(function* story() {
+      const { handed: said, takenBack } = notices;
+      yield* both(0, 100, 10);
+      const claudes = said[0]?.deliveryId;
+      assert.equal(said.length, 1);
+      const handedBefore: number[] = [];
+      notices.whenAskedBack = () => {
+        handedBefore.push(said.length);
+      };
+      notices.answer = "OutboxUnavailable";
+      // Claude's week is back, and Codex is used up.
+      assert.equal(yield* both(1, 10, 100), 0);
+      assert.deepEqual(handedBefore, [2]);
+      assert.deepEqual(takenBack, [claudes]);
+      notices.answer = "accepted";
+      assert.equal(yield* both(1.2, 10, 100), 1);
+      assert.equal(said.at(-1)?.title, "Codex: weekly limit used up");
+      assert.equal(takenBack.length, 1);
+    })
+  );
+});
+
+test("at zero hours what stands is taken back", async () => {
+  await tell(({ handed: said, takenBack }) =>
+    Effect.gen(function* story() {
+      yield* week(0, 40, 40);
+      assert.equal(yield* week(1, 50, 50), 1);
+      const now = yield* settings.get;
+      const off = settings.of({ ...now, capacityWarningHours: 0 });
+      assert.equal(yield* week(1.2, 50, 50).pipe(Effect.provide(off)), 0);
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+      yield* week(1.4, 50, 50).pipe(Effect.provide(off));
+      assert.equal(takenBack.length, 1);
     })
   );
 });

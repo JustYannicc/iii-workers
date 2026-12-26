@@ -1,5 +1,6 @@
 // Tells the person, on their device, that a service's limit is nearly used up, before it is: once
-// for each time it runs low. Nothing goes out until iii's notify worker has a device to hand it to.
+// for each time it runs low, and takes that back once it is over. Nothing goes out until iii's
+// notify worker has a device to hand it to.
 // Limits that renew within the hour are left to the page: a message would arrive after the matter.
 import { randomUUID } from "node:crypto";
 
@@ -15,6 +16,7 @@ import type { LimitReading } from "./contracts.ts";
 import { dayNamed } from "./ends.ts";
 import { isLow, isUndated, renewsAt, shareLeft } from "./limit-share.ts";
 import { observedLimits } from "./limits.ts";
+import { noticesOver } from "./notices-over.ts";
 import { collection } from "./records.ts";
 import { settings } from "./settings.ts";
 import { accountsIncludingSteps } from "./steps-accounts.ts";
@@ -24,8 +26,6 @@ type Reading = typeof LimitReading.Type;
 const HOUR = 3_600_000;
 /** As the page counts it (ui/src/limit-words.ts). */
 const GIGABYTE = 1024 ** 3;
-/** What the queue takes for a link. */
-const ADDRESS = /www\.|:\/\//iu;
 /** How far above the setting a limit has to come back before running low is news again. */
 const RECOVERED = 5;
 
@@ -33,6 +33,8 @@ const RECOVERED = 5;
 const LowLimit = Schema.Struct({
   /** The account's own id or, from before it had one, its name; none for a limit they all share. */
   account: Schema.optionalKey(Schema.String),
+  /** The app whose accounts share it, by `appOf`. */
+  app: Schema.optionalKey(Schema.String),
   /** The queue's name for the notice, the same however often it is handed over. */
   delivery_id: Schema.String,
   key: Schema.String,
@@ -43,6 +45,7 @@ const LowLimit = Schema.Struct({
 });
 type Low = typeof LowLimit.Type;
 const lows = collection("connect.limits-low", LowLimit);
+const over = noticesOver("connect.limits-over", "a notice about a limit");
 
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 const UNITS: Record<Reading["unit"], string> = {
@@ -67,7 +70,10 @@ const amounts = (reading: Reading, whole: number) => {
     : `${number.format(left)} of ${number.format(whole)} left`;
 };
 
-/** What the person reads. `account` only where the service has several. */
+/**
+ * What the person reads. `account` only where the service has several: its name is for iii alone,
+ * since a locked screen shows the rest.
+ */
 export const lowWords = (
   reading: Reading,
   service: string,
@@ -85,11 +91,12 @@ export const lowWords = (
       ? ` The period ends on ${dayNamed(new Date(reading.period_end).toISOString())}.`
       : "";
   return {
-    body: `${amounts(reading, whole)}${of}${account === undefined ? "" : ` on ${account}`}.${renews}${ends} In iii: Connections, Limits.`,
+    body: `${amounts(reading, whole)}${of}${account === undefined ? "" : " on one of its accounts"}.${renews}${ends} In iii: Connections, Limits.`,
     title:
       reading.remaining === 0
         ? `${service} has no ${what} left`
         : `${service} is nearly out of ${what}`,
+    ...(account === undefined ? undefined : { details: `Account: ${account}` }),
   };
 };
 
@@ -114,17 +121,39 @@ const hasRecovered = (reading: Reading, low: number, now: number) => {
 const accountOf = (record: AccountRecord) =>
   record.account_id ?? record.account;
 
+/** The app an account signed in through: what all its accounts share is each app's own. */
+const clientOf = ({ client_id: id, client_ref: ref }: AccountRecord) =>
+  id ?? ref ?? "";
+const appOf = (record: AccountRecord) =>
+  JSON.stringify([record.service, clientOf(record)]);
+
+/** Ends a time of running low: its notice is on the list to take back before it is forgotten. */
+const end = ({ delivery_id: id, key }: Low) =>
+  over.add([id]).pipe(Effect.andThen(lows.remove(key)));
+
+/** The person wants no warnings any more: those that stand go. */
+const endAll = lows.list.pipe(
+  Effect.flatMap((all) => Effect.forEach(all, end, { discard: true })),
+  Effect.andThen(over.takeAllBack)
+);
+
 /** The times still running: one of an account that is gone, or of a limit that renewed, is over. */
 const running = Effect.fnUntraced(function* running(
   records: readonly AccountRecord[],
   now: number
 ) {
   const known = new Set(records.map(accountOf));
+  const apps = new Set(records.map(appOf));
+  const taken = yield* over.ids;
   const kept = new Map<string, Low>();
   for (const each of yield* lows.list) {
-    const over = each.until !== undefined && each.until <= now;
-    if (over || (each.account !== undefined && !known.has(each.account))) {
-      yield* lows.remove(each.key);
+    const renewed = each.until !== undefined && each.until <= now;
+    const isGone =
+      (each.account !== undefined && !known.has(each.account)) ||
+      (each.app !== undefined && !apps.has(each.app));
+    // A restart may have come between the two steps of ending one.
+    if (renewed || isGone || taken.has(each.delivery_id)) {
+      yield* end(each);
     } else {
       kept.set(each.key, each);
     }
@@ -161,10 +190,6 @@ interface Known {
   readonly shared: boolean;
 }
 
-/** The app an account signed in through: what all its accounts share is each app's own. */
-const appOf = ({ client_id: id, client_ref: ref }: AccountRecord) =>
-  id ?? ref ?? "";
-
 /** Every limit once: of one that an app's accounts share, what was read last through any of them. */
 const eachOnce = (seen: readonly Seen[]): readonly Known[] => {
   const found = new Map<string, Known>();
@@ -172,7 +197,7 @@ const eachOnce = (seen: readonly Seen[]): readonly Known[] => {
     for (const reading of observation.readings) {
       const shared = reading.counts === "all_accounts";
       const key = JSON.stringify([
-        shared ? ["app", appOf(record)] : accountOf(record),
+        shared ? ["app", clientOf(record)] : accountOf(record),
         service,
         reading.name,
       ]);
@@ -196,7 +221,11 @@ export const tellLowLimits = Effect.fnUntraced(
   function* tellLowLimits(nameOf: (service: string) => string) {
     const { limit_warning_percent: low, tell_person: wanted } =
       yield* settings.get;
-    if (!wanted || !(yield* deviceTakesNotices)) {
+    if (!wanted) {
+      yield* endAll;
+      return 0;
+    }
+    if (!(yield* deviceTakesNotices)) {
       return 0;
     }
     const now = yield* Clock.currentTimeMillis;
@@ -213,7 +242,7 @@ export const tellLowLimits = Effect.fnUntraced(
       const { key, reading, record, service, shared } = each;
       const before = kept.get(key);
       if (hasRecovered(reading, low, now)) {
-        yield* before === undefined ? Effect.void : lows.remove(key);
+        yield* before === undefined ? Effect.void : end(before);
       } else if (
         before?.told !== true &&
         isLow(reading, low, now) &&
@@ -223,16 +252,17 @@ export const tellLowLimits = Effect.fnUntraced(
           !shared &&
           records.filter((other) => other.service === record.service).length >
             1;
-        const shown = names.get(keyOf(record.service, record.account)) ?? "";
-        // The queue takes no text with an address in it, whatever the person called the account.
-        const name = ADDRESS.test(shown) ? "one of its accounts" : shown;
+        const name =
+          names.get(keyOf(record.service, record.account)) ?? record.account;
         const until = renewsAt(reading);
         const taken = yield* tell(
           {
             delivery_id: before?.delivery_id ?? `limit-${randomUUID()}`,
             key,
             told: false,
-            ...(shared ? undefined : { account: accountOf(record) }),
+            ...(shared
+              ? { app: appOf(record) }
+              : { account: accountOf(record) }),
             ...(until === undefined ? undefined : { until }),
           },
           lowWords(reading, nameOf(service), several ? name : undefined)
@@ -244,6 +274,8 @@ export const tellLowLimits = Effect.fnUntraced(
         told += 1;
       }
     }
+    // Last, so that no new warning waits for it.
+    yield* over.takeAllBack;
     return told;
   },
   Semaphore.withPermits(looks, 1)

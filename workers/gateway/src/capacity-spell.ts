@@ -24,6 +24,10 @@ export const Spell = Schema.Struct({
   deliveryId: Schema.String,
   /** When nothing is left, as it was told. */
   dry: Schema.Finite,
+  /** It is over, and only what is `owed` keeps it. */
+  over: Schema.optionalKey(Schema.Boolean),
+  /** Notices of this limit that are over and still to be taken back. */
+  owed: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The queue has the notice. */
   told: Schema.Boolean,
   /** Told of as used up, not as a forecast. */
