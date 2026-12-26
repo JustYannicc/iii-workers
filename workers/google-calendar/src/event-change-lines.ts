@@ -4,6 +4,7 @@
 import {
   exact,
   line,
+  linksNamed,
   mayGo,
   oddCount,
   nothing,
@@ -74,9 +75,15 @@ const orMentioned = (
   said !== undefined && given !== undefined && given.length > 0
     ? mayGo(1, said, name)
     : said;
-/** The same of a text. */
-const textOrMention = (what: Said, text: string | undefined) =>
-  orMentioned(what, text, textSaid(what, text));
+/** The same of a text whose links the line names, wherever it is cut. */
+const textOrMention = (what: Said, text: string | undefined) => {
+  const said = textSaid(what, text);
+  return orMentioned(
+    what,
+    text,
+    said === undefined ? undefined : linksNamed(said)
+  );
+};
 
 /** What a call gives an event, new or there, that the whole call holds too. */
 const givenSaid = (input: {
