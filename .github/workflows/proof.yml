@@ -10,17 +10,17 @@ env:
   L0: 853b8350d842bf8a126a52f2640b1584e6daa84c
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
-  L3: 54a0785c788020376a7d01845f08dc18e0a26686
-  L4: 7ebb6301b328b43c71940114743ea6d3e067977e
-  L5: 7a659aead8fb498fad2b6e12853af3dc5a3bb43c
-  L6: 118dda97bb3eb25b9e71554a5ff74d76176847c1
-  L7: 44b46a0a7c89008b1ee7f71e3305d97d4c439820
-  L8: a2f80ab378d52b58e210a2bb40ee43ee65b1fed9
-  L9: 316186ca6163d368f83036e261bd43f758f75dd2
-  L10: 82c380215b1e810a2b5910ecbe631723d9fd9635
-  L11: f356ca98254f0cde48c4286a686002a4f739f59f
-  L12: eedc3dfa44b40a3cbb61153798792d193d40e611
-  L13: 42467db5bafa652e2c24a2cefb28a8aa911152cb
+  L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
+  L4: 23b4c2e2487218df3c88d2b7cdb522618f09d928
+  L5: c77b336257e4c9964deb272747c4ed853b9f4498
+  L6: 23d8c4e73322a953039cb67def05ca005ed9ab2b
+  L7: 6fded5223990fd58207c4acf2191c85bc9d94d97
+  L8: c715e5e54818d7d16d4a9a9c42f09d50af9cd3e2
+  L9: 7b6eb90b433166c6eb4b6d0d66c301dc82bd0256
+  L10: 081927fd6cfd8c37eb666008ba1144e58dfaba1d
+  L11: fea12970bb1896219ac05171dd4227f79ae76621
+  L12: e83da4336a8bb57fad6007da507cc4843d7956fb
+  L13: 7ee862d0611f03bf3982f2713844e9034df8f9a0
 
 jobs:
   test:
@@ -30,7 +30,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: kimi-xai, layers: "11", kind: crates, crates: "provider-kimi provider-xai", pages: "llm-router provider-kimi provider-xai", engine: true }
+          - { name: llm-router, layers: "3 11", kind: router, pages: llm-router, engine: true }
+          - { name: wakes, layers: "3", kind: wakes, pages: llm-router, engine: true }
+          - { name: providers, layers: "11", kind: crates, crates: "provider-kimi provider-xai provider-deepseek provider-opencode-go provider-openrouter provider-gemini", pages: "llm-router provider-kimi provider-xai provider-deepseek provider-opencode-go provider-openrouter provider-gemini", engine: true }
           - { name: clients, layers: "12", kind: clients, pages: "harness ade ide telegram-bot eval" }
           - { name: harness, layers: "12", kind: harness, pages: harness, engine: true }
     runs-on: ubuntu-24.04
@@ -182,6 +184,12 @@ jobs:
                 step "codex login" cargo test --locked --manifest-path crates/provider-integration-testkit/Cargo.toml --features "$name" codex_login -- --ignored --nocapture
               fi
             done
+          }
+          wakes() {
+            sed -i 's/edited.changed()).await/std::future::pending::<()>()).await/' llm-router/src/catalog/manifest_refresh.rs
+            if git diff --quiet; then echo "RESULT L3: FAILED, nothing taken out"; failed=1; fi
+            must_fail "without the wake-up" a_model_only_the_downloaded crate llm-router cargo test --locked --no-default-features --test integration a_model_only_the_downloaded -- --test-threads=1
+            git reset -q --hard
           }
           fails_first() {
             if [ "$n" = 3 ]; then
