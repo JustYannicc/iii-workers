@@ -13,6 +13,7 @@ import type { Pace } from "./pace.ts";
 import { hostsOf } from "./rules.ts";
 import { addedOnto, empty } from "./saved.ts";
 import type { Saved } from "./store.ts";
+import { showsSignIn } from "./turned-away.ts";
 
 interface OwnPage {
   readonly here: string;
@@ -97,12 +98,17 @@ const withLost = (before: Saved, now: Saved): Saved => ({
 /**
  * The session as the tab leaves it after a check that gave no answer: `before` is what the app
  * held when the check began. Nothing when a part is missing, since half a sign-in is never kept.
+ *
+ * In a `check` of one that is kept already, a page that asks to sign in or cannot be looked at may
+ * hold a visitor's session: nothing then when that is the app's own page, and any other place of the
+ * site keeps what it had. Right after the person signed in there is none older to protect.
  */
 export const wholeSession = (
   tab: Tab,
   site: Site,
   before: OwnPage | undefined,
-  take: Effect.Effect<void, TooFast, Pace>
+  take: Effect.Effect<void, TooFast, Pace>,
+  mode: "check" | "sign-in" = "sign-in"
 ) =>
   Effect.gen(function* whole() {
     const home = take.pipe(
@@ -117,12 +123,20 @@ export const wholeSession = (
     if (app === undefined) {
       return;
     }
+    // Looked at after the read: a page can still move to its form.
+    const away =
+      mode === "check" &&
+      // Swallowed on purpose: a page that cannot be looked at counts as a visitor's.
+      (yield* showsSignIn(tab, site).pipe(Effect.orElseSucceed(() => true)));
+    if (away) {
+      return;
+    }
     const visited = yield* visitOthers(
       tab,
       site,
       app.held,
       app.here,
-      "sign-in",
+      mode,
       take
     );
     yield* noteCapture(site, visited);

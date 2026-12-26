@@ -25,7 +25,7 @@ import type { Account } from "./records.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { FIX } from "./session.ts";
 import { endWait, retireWait } from "./sign-in-ready.ts";
-import { afterGone } from "./unconfirmed-functions.ts";
+import { afterGone, waitsOnNothing } from "./unconfirmed-functions.ts";
 
 /** The account without the sign-in that is open now. */
 const before = (rec: Account) =>
@@ -95,9 +95,12 @@ export const endSignInLive = implement(
           : false;
       }).pipe(withSessionLock(id, account));
       log.set({ web: { ended } });
-      if (ended) {
+      const left = ended
+        ? yield* waitsOnNothing(site, account)
+        : Option.none<Account>();
+      if (Option.isSome(left)) {
         // It opens a tab, so the person's Cancel is answered first.
-        yield* afterGone(site, account).pipe(
+        yield* afterGone(site, left.value).pipe(
           asUnit(`${endSignIn.id}#after`, { web: { account, site: id } }),
           Effect.forkDetach
         );

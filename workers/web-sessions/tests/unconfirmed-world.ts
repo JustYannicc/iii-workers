@@ -12,6 +12,7 @@ import { harness, sweepNow, until } from "./harness.ts";
 import type { Intercepted } from "./harness.ts";
 
 export const app = "https://shop.example.com";
+export const provider = "https://login.example.com";
 export const who = { account: "personal", site: "stand-in" };
 export const key = "stand-in/personal";
 
@@ -86,6 +87,8 @@ interface Hooks {
 
 /** What the shop's own side does; a test changes it as time passes. */
 interface ShopSide {
+  /** What the shop's sign-in host answers, where a site has one. */
+  provider?: () => Response;
   ready: boolean;
   /** Where the account page sends whoever asks for it, when it does. */
   sendsTo?: string;
@@ -125,6 +128,9 @@ export const world = (minutes = 15) => {
         const headers = { location: site.sendsTo };
         return new Response(null, { headers, status: 302 });
       }
+    }
+    if (url.origin === provider && site.provider !== undefined) {
+      return site.provider();
     }
     if (url.pathname === "/robots.txt") {
       return new Response("User-agent: *");

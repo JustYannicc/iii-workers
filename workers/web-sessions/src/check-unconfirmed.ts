@@ -20,7 +20,6 @@ import { capture, restore } from "./session.ts";
 import { settings } from "./settings.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, Unconfirmed } from "./store.ts";
-import { showsSignIn } from "./turned-away.ts";
 import {
   BY_HAND_MS,
   checkedBy,
@@ -143,17 +142,12 @@ export const testInTab = (
     if (verdict.answer === "no" && verdict.reason.why !== "consent") {
       return { answer: "no" as const };
     }
-    // The check could not tell, and the page looks like a visitor's or cannot be looked at: what the
-    // tab holds now may be one's, and never goes over what was kept.
-    // Swallowed on purpose: a page that cannot be looked at counts as a visitor's.
-    if (yield* showsSignIn(tab, site).pipe(Effect.orElseSucceed(() => true))) {
-      return { answer: "unknown" as const };
-    }
     const session = yield* wholeSession(
       tab,
       site,
       { held: kept.session, here: kept.origin },
-      turnTaken
+      turnTaken,
+      "check"
     );
     return { answer: "unknown" as const, session };
   }).pipe(
