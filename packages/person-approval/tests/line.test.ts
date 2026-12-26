@@ -9,6 +9,7 @@ import { test } from "vitest";
 import { unshownFields } from "../src/line-fields.ts";
 import type { LineFields } from "../src/line-fields.ts";
 import {
+  address as addressSaid,
   approvalLine,
   asked,
   count,
@@ -19,6 +20,7 @@ import {
   exactList,
   joined,
   line,
+  linksNamed,
   moment,
   nothing,
   own,
@@ -114,6 +116,67 @@ test("a text is never cut inside the host of a link in it", () => {
     assert.ok(lines.some((text) => text.includes("://")));
     assert.ok(lines.some((text) => !text.includes("://")));
   }
+});
+
+const OTHER_HOST = "login.example.com.other.example.org";
+test("a text is never cut inside a host without a scheme, or a mail address", () => {
+  for (const place of [OTHER_HOST, `ada@${OTHER_HOST}`]) {
+    for (const says of [cut, cutSized, (words: string) => cutList([words])]) {
+      for (let at = 0; at < 130; at += 1) {
+        const words = `Road trip ${"x".repeat(at)} ${place} ${"and more ".repeat(60)}`;
+        const text = told(line`Send ${says(words)}`) ?? "";
+        assert.match(text, /^Send "Road trip .*…"/u);
+        assert.ok(!/login|ada/u.test(text) || text.includes(place), text);
+      }
+    }
+  }
+});
+
+const NOTES = `The notes are here: https://${OTHER_HOST}/notes ${"and more ".repeat(60)}`;
+/** A line that leaves its text so many characters. */
+const leaving = (room: number, says: typeof cut) =>
+  told(line`Send ${says(NOTES)} to ${exact("x".repeat(256 - 14 - room))}`)
+    ?.replace("Send ", "")
+    .replace(/ to "x+"$/u, "");
+test("a text that is cut says that links follow, and that goes before a call is refused, after all else", () => {
+  assert.equal(leaving(60, cut), '"The notes are here:…" (a link follows)');
+  assert.equal(
+    leaving(60, cutSized),
+    '"The notes are here:…" (610 characters, a link follows)'
+  );
+  // One that shows the link says nothing of it.
+  assert.match(leaving(130, cut) ?? "", /org\/notes and.*…"$/u);
+  assert.equal(leaving(30, cut), '"The notes are…" (a link follows)');
+  assert.equal(leaving(20, cut), '"The notes are here:…"');
+  assert.equal(leaving(30, cutSized), '"The notes are…" (610 characters)');
+  assert.equal(leaving(6, cut), undefined);
+});
+
+test("that links follow goes only after an address has taken less room", () => {
+  // check-public: allow-next-line example.com with an umlaut, nobody's address
+  const to = addressSaid("bo@xn--exmple-cua.com");
+  const says = (more: number) =>
+    told(line`Send ${cut(NOTES)} to ${to}${exact("x".repeat(more))}`) ?? "";
+  const lines = Array.from({ length: 170 }, (_, at) => says(at + 80));
+  for (const text of lines) {
+    assert.ok(
+      !/READS AS|with \u00E4/u.test(text) ||
+        /org\/notes|a link follows/u.test(text),
+      text
+    );
+  }
+  assert.ok(lines.some((text) => /\(a link follows\) to "bo@ex/u.test(text)));
+  assert.ok(lines.some((text) => /…" to "bo@ex/u.test(text)));
+});
+
+test("a line that names the links itself does not say that they follow", () => {
+  const long = exact("x".repeat(180));
+  assert.equal(
+    told(
+      line`Send ${linksNamed(line`the text ${cutSized(NOTES)}`)} to ${long}`
+    )?.replace(/ to "x+"$/u, ""),
+    'Send the text "The notes are here:…" (610 characters)'
+  );
 });
 
 test("a line over a thousand things is written at once", () => {

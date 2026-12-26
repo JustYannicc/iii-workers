@@ -33,6 +33,7 @@ export {
   inRoom,
   joined,
   line,
+  linksNamed,
   mayGo,
   moment,
   nothing,

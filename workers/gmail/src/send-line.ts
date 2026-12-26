@@ -13,6 +13,7 @@ import {
   exactList,
   joined,
   line,
+  linksNamed,
   mayGo,
   named,
   nothing,
@@ -148,9 +149,17 @@ const linksSaid = (mail: Mail) => {
 };
 
 /** How the text begins; of a formatted mail nobody here can say that it has none. */
-const textSaid = ({ formatted, more_characters, starts_with }: Mail) => {
+const textSaid = ({
+  formatted,
+  links_to,
+  more_characters,
+  starts_with,
+}: Mail) => {
   if (starts_with !== "") {
-    const said = beginning(starts_with, more_characters);
+    const text = beginning(starts_with, more_characters);
+    // The line names where they lead, and of a longer text the call does not hold all of them.
+    const said =
+      links_to.length > 0 || more_characters > 0 ? linksNamed(text) : text;
     return formatted
       ? mayGo(1, said, own("it"))
       : mayGo(2, said, own("a mail"));

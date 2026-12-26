@@ -5,7 +5,12 @@
 // values, so none gets in without that choice.
 import * as Predicate from "effect/Predicate";
 
-import { fittingStart } from "./line-cut.ts";
+import {
+  fittingStart,
+  linksFollow,
+  startOfName,
+  startOfText,
+} from "./line-cut.ts";
 
 /**
  * Characters nobody sees, that turn the direction of what follows them, or that end its line. The
@@ -43,9 +48,9 @@ const startOf = (words: string, most: number) => {
     : start;
 };
 
-/** A text in quotes, or its start where it takes more than `most` characters as shown. */
+/** A name in quotes, or its start where it takes more than `most` characters, never cut inside an address. */
 export const started = (words: string, most: number) => {
-  const start = startOf(words, most);
+  const start = startOfName(words, most, whole);
   return whole(start === undefined ? words : `${start}…`);
 };
 
@@ -57,12 +62,14 @@ const SAYS: unique symbol = Symbol("a piece of the line a person approves");
  * name has to stand whole (`all`), because the call has another line for when they do not fit, and how
  * an address is said (`addresses`): with all there is to it, once where the call has its host in another
  * form than its letters, or without the small note behind it too, so that no call is refused for either.
+ * `links` is whether a text that is cut says that links follow in the rest of it.
  */
 export interface Room {
   readonly addresses?: "all" | "few" | "once";
   readonly all?: boolean;
   readonly gone: 0 | 1 | 2;
   readonly id: boolean;
+  readonly links?: boolean;
   readonly most: number;
   readonly words: 0 | 1 | 2;
 }
@@ -80,27 +87,65 @@ export const verbatim = (words: string): Said => said(() => words);
 /** What a piece says in the room there is. */
 export const saysIn = (piece: Said, room: Room) => piece[SAYS](room);
 
-/** Words that may be shortened, in quotes: a name the person knows by its start. */
-export const cut = (words: string): Said =>
-  said(({ most }) => started(words, most));
+/** A text as it is shown in the room there is, with what is said of links in the rest of it. */
+const textIn = (words: string) => {
+  // Counted once for each start, however many rooms a line is tried in.
+  const known = new Map<number, string | undefined>();
+  return ({ links = true, most }: Room) => {
+    const start = startOfText(words, most, whole);
+    if (start === undefined) {
+      return { isCut: false, shown: whole(words) };
+    }
+    const from = start.length;
+    if (links && !known.has(from)) {
+      known.set(from, linksFollow(words.slice(from)));
+    }
+    return {
+      follow: links ? known.get(from) : undefined,
+      isCut: true,
+      shown: whole(`${start}…`),
+    };
+  };
+};
+
+/**
+ * Words that may be shortened, in quotes: a title, a text. They are never cut inside an address, and say
+ * when links follow in the rest: `"The notes are at…" (a link follows)`.
+ */
+export const cut = (words: string): Said => {
+  const text = textIn(words);
+  return said((room) => {
+    const { follow, shown } = text(room);
+    return follow === undefined ? shown : `${shown} (${follow})`;
+  });
+};
 
 const thousands = new Intl.NumberFormat("en");
 
 /**
- * The same, with how long all of it is when it was cut: `"See you at lu…" (1,204 characters)`. `unit`
+ * The same, with how long all of it is when it was cut: `"See you at lu…" (1,204 characters)`, and that links follow. `unit`
  * is what follows the number: `shorter(own(" characters"), nothing)` leaves it out where room is short.
  */
 export const cutSized = (
   words: string,
   unit: Said = verbatim(" characters")
-): Said =>
-  said((room) => {
-    const { most } = room;
-    const shown = started(words, most);
-    return words.length <= most && shown === whole(words)
-      ? shown
-      : `${shown} (${thousands.format(words.match(/./gsu)?.length ?? 0)}${unit[SAYS](room)})`;
+): Said => {
+  const text = textIn(words);
+  // Counted once too.
+  let length: string | undefined;
+  return said((room) => {
+    const { follow, isCut, shown } = text(room);
+    if (!isCut) {
+      return shown;
+    }
+    length ??= thousands.format(words.match(/./gsu)?.length ?? 0);
+    return `${shown} (${length}${unit[SAYS](room)}${follow === undefined ? "" : `, ${follow}`})`;
   });
+};
+
+/** A piece whose line names the links in it by where they lead: no text in it says that links follow. */
+export const linksNamed = (piece: Said): Said =>
+  said((room) => piece[SAYS]({ ...room, links: false }));
 
 /** Every blank but the plain one (U+2800 is drawn as one): two names may differ only in that. */
 const BLANKS = /(?! )[\p{Z}\u2800]/gu;
@@ -364,9 +409,9 @@ const ENOUGH = 20;
 
 /**
  * How a line is made to fit, the first step that does: its texts are cut, its words get fewer, what may
- * go in the first round goes, before the words get to their shortest, then the second round. Last an
- * address takes less: a host in both forms is said once, and then the small note behind it goes. A line
- * without `shorter`, `mayGo` and `address` is only cut.
+ * go in the first round goes, before the words get to their shortest, then the second round. Then an
+ * address takes less: a host in both forms is said once, and then the small note behind it goes. Last goes
+ * that links follow in a text that is cut. A line without `shorter`, `mayGo` and `address` is only cut.
  */
 export const STEPS = (
   [
@@ -380,6 +425,8 @@ export const STEPS = (
     { addresses: "once", gone: 2, words: 2 },
     { addresses: "few", gone: 0, words: 2 },
     { addresses: "few", gone: 2, words: 2 },
+    { addresses: "few", gone: 0, links: false, words: 2 },
+    { addresses: "few", gone: 2, links: false, words: 2 },
   ] as const
 ).map((step) => {
   const lengths = LENGTHS.filter((most) => step.words === 2 || most >= ENOUGH);
