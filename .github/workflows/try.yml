@@ -15,7 +15,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 32ce462f30b220337b2c35d9318835b78f5c4543 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 673d7a243a12ac0ccc290d4d0118251c115d1a19 && git checkout -q FETCH_HEAD
       - name: Get the engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -43,7 +43,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 32ce462f30b220337b2c35d9318835b78f5c4543 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 673d7a243a12ac0ccc290d4d0118251c115d1a19 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-add.spec.ts > ade/web/e2e/zz-add.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got }
