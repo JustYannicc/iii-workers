@@ -135,6 +135,10 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
     await page.waitForTimeout(2_000)
 
     await startReady(page, stack, say, () => picture('no-model'))
+    // Beside Traces the chat is narrow, and its context pane lies over it.
+    const traces = page.getByRole('region', { name: 'panel 2 of 2' })
+    await traces.getByRole('button', { name: 'close panel' }).click()
+    await expect(traces).toHaveCount(0)
 
     let first: Session | undefined
     await step('1 a new chat works in its own worktree, from the remote, after its setup script', async () => {
@@ -233,7 +237,12 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
     })
 
     await step('5 a chat that has started moves, and what is not committed stays', async () => {
-      await call('session::patch-meta', { session_id: stack.ready.session.id, set: { fs_scope: { root: shop } } })
+      // A chat without a message has no context pane.
+      const session_id = stack.ready.session.id
+      const at = Date.now()
+      say('begun', await call('session::append', { session_id, message: { role: 'user', content: [{ type: 'text', text: 'Look at the shop' }], timestamp: at - 40_000 } }))
+      say('answered', await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text: 'It sells plants.' }], stop_reason: 'end', model: model.id, provider: model.provider, timestamp: at - 5_000, error_message: null, usage: null } }))
+      await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } })
       await openSession(page, stack)
       const pane = page.locator('[data-context-pane-button]')
       if ((await pane.getAttribute('aria-label')) !== 'Hide context pane') await pane.click()
@@ -252,6 +261,8 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
 
     await step('6 archiving a chat runs the done script once, in its worktree', async () => {
       if (!first) throw new Error('step 1 made no chat')
+      const scripts = ((await call('harness::projects::list')).projects as { scripts?: Json[] }[]).flatMap((p) => p.scripts ?? [])
+      if (scripts.find((x) => x.id === 'done')?.confirmed !== true) throw new Error('nobody said yes to the done script: step 2 has to')
       rmSync(`${dir}/done.txt`, { force: true })
       say('archive', await call('session::archive', { session_id: first.session_id }))
       await until('the script ran', () => existsSync(`${dir}/done.txt`))
@@ -362,6 +373,7 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       await page.goto(stack.consoleUrl)
       await page.waitForTimeout(3_000)
       await picture('13-phone')
+      await page.getByRole('button', { name: 'show chats' }).click()
       const button = page.getByRole('button', { name: /^New chat/ }).filter({ visible: true }).first()
       await button.click()
       await expect(list).toBeVisible()
