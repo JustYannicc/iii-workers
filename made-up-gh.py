@@ -33,6 +33,8 @@ if args[:2] == ['api', 'user']:
 if args[:1] != ['pr'] or value('-R') != 'acme/shop':
     unknown()
 
+if os.path.exists(DAY + '.down'):
+    end(1, err='error connecting to api.github.com\n')
 with open(DAY) as file:
     pulls = json.load(file)
 fields = (value('--json') or '').split(',')

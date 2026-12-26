@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
@@ -176,6 +177,9 @@ function prepare(
     Object.assign(state[number], over)
     write(state)
   }
+  /** From now on the made-up GitHub answers nothing, or answers again. */
+  const down = (is: boolean) =>
+    is ? writeFileSync(`${day}.down`, '') : rmSync(`${day}.down`)
   write(
     Object.fromEntries(
       pulls.map((p) => [p.number, { ...p, ...start[p.number] }]),
@@ -491,6 +495,7 @@ function prepare(
     wrote,
     read,
     change,
+    down,
     session_id,
     on,
   }
@@ -961,6 +966,10 @@ panelTest(
         await on.waitForTimeout(700)
         await expect(armed()).toBeVisible()
         expect(wrote()).toHaveLength(before)
+        // The first is for the question, the second for the menu.
+        await on.keyboard.press('Escape')
+        await on.keyboard.press('Escape')
+        await expect(on.getByRole('menu')).toHaveCount(0)
       },
     )
 
@@ -1178,6 +1187,11 @@ panelTest(
               exact: true,
             }),
           ).toBeVisible()
+          await expect(
+            on.getByRole('menuitemcheckbox', { name: asked('merge', 27) }),
+          ).toContainText(
+            'Merges at once. If main has a merge queue, it goes in there instead.',
+          )
           await on.screenshot({ path: `${PICS}/11c-merges-now.png` })
           expect(wrote()).toHaveLength(before)
           await on.keyboard.press('Escape')
@@ -1385,10 +1399,10 @@ panelTest(
   },
 )
 
-// 60 s, about 18 of them for the setup. Estimated at 13: done at about 31.
+// 60 s. 14 and 15 were done at 21, 20 is estimated at 10: done at about 31.
 panelTest(
   'list',
-  'dismissed ones and the sections (14, 15)',
+  'dismissed ones, the sections, and no answer (14, 15, 20)',
   {},
   async ({
     step,
@@ -1401,6 +1415,12 @@ panelTest(
     tick,
     say,
     on,
+    reread,
+    act,
+    wrote,
+    down,
+    whenReady,
+    question,
   }) => {
     await step('14. A dismissed one is counted, and comes back.', async () => {
       await menuOf(21)
@@ -1477,6 +1497,59 @@ panelTest(
         await expect(
           project.getByRole('button', { name: 'Branch panel-totals' }),
         ).toBeVisible()
+      },
+    )
+
+    await step(
+      '20. When GitHub gives no answer the buttons are grey and say why, and come back with it.',
+      async () => {
+        const before = wrote().length
+        const grey = [
+          ['Merge', 21],
+          ['Resolve', 22],
+          ['Ready', 23],
+          ['Fix', 24],
+        ] as const
+        await expect(act('Ready', 23)).not.toHaveAttribute(
+          'aria-disabled',
+          'true',
+        )
+        down(true)
+        try {
+          await reread()
+          for (const [word, number] of grey) {
+            await expect(act(word, number)).toHaveAttribute(
+              'aria-disabled',
+              'true',
+            )
+            await expect(act(word, number)).toHaveAccessibleDescription(
+              'GitHub gave no answer.',
+            )
+          }
+          await expect(row(21)).toContainText('Checks unavailable')
+          await on.mouse.move(5, 5)
+          await inBoth('20-no-answer')
+          await act('Merge', 21).click({ force: true })
+          await act('Ready', 23).click({ force: true })
+          await on.waitForTimeout(500)
+          await expect(question()).toHaveCount(0)
+          await menuOf(25)
+          await expect(whenReady()).toHaveAttribute('aria-disabled', 'true')
+          await expect(whenReady()).toHaveAccessibleDescription(
+            'error connecting to api.github.com',
+          )
+          await on.screenshot({ path: `${PICS}/20-menu.png` })
+          await on.keyboard.press('Escape')
+          expect(wrote()).toHaveLength(before)
+        } finally {
+          down(false)
+        }
+        await reread()
+        for (const [word, number] of grey)
+          await expect(act(word, number)).not.toHaveAttribute(
+            'aria-disabled',
+            'true',
+          )
       },
     )
   },
