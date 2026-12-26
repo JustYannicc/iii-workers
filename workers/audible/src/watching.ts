@@ -128,9 +128,11 @@ const itemOf = (
 const whose = (account: string | undefined) =>
   Effect.gen(function* finding() {
     const found = yield* service.find(account);
+    // The layer's answers have no place for a store left out: it is on the wide event.
+    const { marketplaces } = yield* reached(found);
     return {
       account: found.account,
-      markets: yield* reached(found),
+      markets: marketplaces,
       // Its name can change, and its id does not.
       owner: found.account_id ?? found.account,
     };

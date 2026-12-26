@@ -3,11 +3,20 @@
 // what the last check saw there (kept in iii's state), and raise an event per change. The first
 // check of a marketplace only records what is there, so turning the worker on, or an account
 // reaching a marketplace it did not before, raises nothing for books bought long ago. A raise that fails stays due in
-// that record and is raised again at the next check (src/raises.ts says how far).
+// that record and is raised again at the next check (src/raises.ts says how far). A store that refuses is
+// left out of that check, and what was seen there stays as it was, so the next one that reads it finds all
+// that changed since.
 import { ServiceUnavailable } from "connect/service";
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Result, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
-import { EvlogLogger, implement, raise, failureName } from "iii-effect";
+import {
+  EvlogLogger,
+  failureName,
+  implement,
+  raise,
+  sayingChanges,
+  sayOnChange,
+} from "iii-effect";
 import { layer as keyValueStore } from "iii-effect-adapters/key-value-store";
 import { cronForInterval, schedule } from "iii-effect-adapters/schedule";
 
@@ -18,7 +27,7 @@ import type { Money } from "./contracts.ts";
 import { look } from "./look.ts";
 import { raiseEach } from "./raises.ts";
 import type { Counted, Due, Raising } from "./raises.ts";
-import { reached } from "./reach.ts";
+import { eachStore, reached } from "./reach.ts";
 import { note, service } from "./service.ts";
 import type { Marketplace } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -225,13 +234,13 @@ export const checkAccount = (name: string) =>
         service: service.id,
       });
     }
-    const marketplaces = yield* reached(found);
-    const counts = yield* Effect.forEach(
+    const { marketplaces } = yield* reached(found);
+    const checked = yield* eachStore(
       marketplaces,
       (marketplace) => checkMarketplace(id, { label, marketplace }),
-      { concurrency: 1 }
+      1
     );
-    const raised = sum(counts);
+    const raised = sum(checked.found.map(({ value }) => value));
     yield* note({
       account: label,
       marketplaces: marketplaces.join(","),
@@ -283,8 +292,28 @@ const lastChecked = (kept: string | undefined) => {
 };
 
 /**
+ * Why no account can be looked at now, if none can: connect does not answer, or does not have this
+ * worker's service, which it learns when the worker starts. What is wrong with one account is no such
+ * reason.
+ */
+const whyNotReady = service.find().pipe(
+  Effect.as(Option.none<string>()),
+  Effect.catchTag("ServiceUnavailable", () =>
+    Effect.succeed(Option.some("connect does not answer"))
+  ),
+  Effect.orElseSucceed(() => Option.none<string>()),
+  // The kit makes it a defect: a call of a person's cannot do anything about it either.
+  Effect.catchDefect((defect) =>
+    Predicate.isTagged(defect, "UnknownService")
+      ? Effect.succeed(Option.some("connect does not have the service"))
+      : Effect.die(defect)
+  )
+);
+
+/**
  * The schedule fires every five minutes; the check itself runs when `checkEveryMinutes` has
- * passed since the last one, so the interval is a setting that changes without a restart.
+ * passed since the last one, so the interval is a setting that changes without a restart. While
+ * connect is not ready no check begins, so the next tick asks again instead of an interval later.
  */
 export const watch = schedule(
   {
@@ -308,6 +337,15 @@ export const watch = schedule(
         log.set({ audible: { skipped: "not due" } });
         return;
       }
+      const notReady = yield* whyNotReady;
+      yield* sayOnChange(
+        "Looking for Audible's accounts",
+        Option.getOrUndefined(notReady)
+      );
+      if (Option.isSome(notReady)) {
+        log.set({ audible: { skipped: notReady.value } });
+        return;
+      }
       yield* store.set(
         "checked",
         Schema.encodeSync(CheckedJson)({
@@ -315,12 +353,15 @@ export const watch = schedule(
         })
       );
       const names = watchAccounts.length === 0 ? [""] : watchAccounts;
-      // One account failing (signed out, Audible away) is its own wide event's business; the
+      // One account failing (signed out, Audible away) is said once and on every wide event; the
       // others are still checked.
       yield* Effect.forEach(
         names,
         (name) =>
           checkAccount(name).pipe(
+            sayingChanges(
+              `Checking ${name === "" ? "Audible's default account" : `the Audible account ${name}`}`
+            ),
             Effect.catch((error) =>
               Effect.sync(() => {
                 log.set({

@@ -77,6 +77,20 @@ export const listLibrary = defineFunction({
   }),
   output: Schema.Struct({
     items: Schema.Array(LibraryItem),
+    left_out: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          marketplace: Marketplace,
+          reason: Schema.String,
+          status: Schema.Int.annotate({
+            description: "The HTTP status Audible answered with.",
+          }),
+        })
+      ).annotate({
+        description:
+          "Marketplaces that refused this call, so their books, if there are any, are not in items: say so to the person. The next call asks them again. Not there when none did.",
+      })
+    ),
     total: Schema.optionalKey(
       Schema.Int.annotate({
         description: "How many the library holds, when Audible says.",
