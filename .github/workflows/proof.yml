@@ -9,6 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        commit:
+          - cafb510a42f3197b7bfb0ff65dba6b6772cb5271 # the decision and the consoles
+          - 430e322ac67e33b464349b927b11e220d7b90529 # with the phone
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -17,7 +20,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: cafb510a42f3197b7bfb0ff65dba6b6772cb5271 # the full hash, pushed to the fork
+      COMMIT: ${{ matrix.commit }}
       FOLDER: harness # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
