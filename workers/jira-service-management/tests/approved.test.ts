@@ -129,6 +129,27 @@ test("approved, each looks up what it names and makes its one change last", asyn
   }
 });
 
+test("a field of a file that nobody takes refuses the call, approved or not: nothing is read or sent", async () => {
+  const add = byHand["attachments::add"].call;
+  const [made] = await make([
+    {
+      allowed: true,
+      contract: taking(addAttachments),
+      input: {
+        ...add,
+        files: add.files.map((one) => ({ ...one, unknown: "x" })),
+      },
+      there: THERE,
+    },
+  ]);
+  assert.ok(made?.result._tag === "Failure");
+  assert.match(
+    JSON.stringify(made.result.failure),
+    /it takes no field files\[0\]\.unknown/u
+  );
+  assert.deepEqual(made.sent, []);
+});
+
 test("a customer is made for an address, and people are let into a desk, by Atlassian's public addresses", async () => {
   const [created, added] = await make([
     {

@@ -1,8 +1,8 @@
 // Holds every line to the call it stands for (`atlassian/testing`): each field an asking function
 // takes, at any depth, has to change what the person reads. A worker's test gives one full call per
-// function; a field added later, to a mark or by Atlassian, fails until the line shows it.
-import { Predicate } from "effect";
-import type { Schema } from "effect";
+// function; a field added later, to a mark or by Atlassian, fails until the line shows it. And a line
+// that says "This will be refused" has to be right: the function refuses that call too.
+import { Option, Predicate, Schema } from "effect";
 
 import type { Given } from "./given.ts";
 import { takenBy } from "./marks.ts";
@@ -143,11 +143,12 @@ const lackedBy = (examples: readonly Example[], taken: readonly string[]) => {
   );
 };
 
-/** What is wrong with one function's line, on one example. */
+/** What is wrong with one function's line, on one example; `takes` is whether the function takes a call. */
 const problemsOf = (
   { call, instead = {}, others = {} }: Example,
   ids: readonly string[],
-  line: (given: Given) => string
+  line: (given: Given) => string,
+  takes: (given: Schema.Json) => boolean
 ): string[] => {
   const shown = line(call);
   if (shown.startsWith(REFUSED)) {
@@ -164,10 +165,12 @@ const problemsOf = (
         return [];
       }
       const other = others[path];
-      const whole = instead[path];
-      const changed = asLine(
-        whole ?? changedAt(call, leaf, (old) => other ?? another(old))
-      );
+      const tried =
+        instead[path] ?? changedAt(call, leaf, (old) => other ?? another(old));
+      const changed = asLine(tried);
+      if (changed.startsWith(REFUSED) && takes(tried)) {
+        return [`${path} is said to be refused, and is not`];
+      }
       if (changed === shown) {
         return [`${path} does not show`];
       }
@@ -179,13 +182,16 @@ const problemsOf = (
     }),
     ...objects.flatMap((at) => {
       const path = [...at, "aStranger"].join(".");
-      const with_ = asLine(
+      const tried =
         at.length === 0
           ? withStranger(call)
           : changedAt(call, at, (old) =>
               isRecord(old) ? withStranger(old) : old
-            )
-      );
+            );
+      const with_ = asLine(tried);
+      if (with_.startsWith(REFUSED) && takes(tried)) {
+        return [`${path} is said to be refused, and is dropped`];
+      }
       return with_ === shown
         ? [`${path} would be sent, or dropped, unseen`]
         : [];
@@ -199,7 +205,10 @@ const problemsOf = (
  */
 export const unshownFields = <S, F, R>(
   functions: {
-    readonly contracts: readonly { readonly id: string }[];
+    readonly contracts: readonly {
+      readonly id: string;
+      readonly input: Schema.Top;
+    }[];
     readonly marks: Marks<S, F, R>;
     readonly lineOf: (id: string, given: Given) => string | undefined;
   },
@@ -216,17 +225,28 @@ export const unshownFields = <S, F, R>(
     ...asking.flatMap(({ key, mark }) => {
       const found = examples[key];
       const all: readonly Example[] = [found ?? []].flat();
-      const id = functions.contracts.find((contract) =>
-        contract.id.endsWith(`::${key}`)
-      )?.id;
-      if (all.length === 0 || id === undefined) {
+      const contract = functions.contracts.find((each) =>
+        each.id.endsWith(`::${key}`)
+      );
+      if (all.length === 0 || contract === undefined) {
         return [`${key} has no example`];
       }
+      const { id } = contract;
+      const read = Schema.decodeUnknownOption(
+        Schema.make<Schema.Codec<unknown, unknown>>(
+          Schema.toCodecJson(contract.input).ast
+        )
+      );
       const ids = Object.values(mark.asks.names).flatMap((name) => name.of);
       return [
         ...lackedBy(all, takenBy(mark)),
         ...all.flatMap((example) =>
-          problemsOf(example, ids, (given) => functions.lineOf(id, given) ?? "")
+          problemsOf(
+            example,
+            ids,
+            (given) => functions.lineOf(id, given) ?? "",
+            (given) => Option.isSome(read(given))
+          )
         ),
       ].map((problem) => `${key}: ${problem}`);
     }),

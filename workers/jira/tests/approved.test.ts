@@ -144,6 +144,43 @@ test("not approved, nothing is changed and nothing is even read", async () => {
   }
 });
 
+test("a field inside another that nobody takes refuses the call, approved or not: nothing is read or sent", async () => {
+  const inside = cases.flatMap((each_) =>
+    ["description_adf", "text_adf"].flatMap((field) => {
+      const { [field]: document } = each_.input;
+      return each_.name.includes("::update") &&
+        document !== undefined &&
+        isRecord(document)
+        ? [
+            {
+              ...each_,
+              field,
+              input: joined(each_.input, {
+                [field]: joined(document, { unknown: "x" }),
+              }),
+            },
+          ]
+        : [];
+    })
+  );
+  assert.deepEqual([...new Set(inside.map(({ name }) => name))].toSorted(), [
+    "comments::update",
+    "issues::update",
+  ]);
+  const made = await make(
+    inside.map((each_) => ({ ...each_, allowed: true, there: THERE }))
+  );
+  for (const [at, { field, name }] of inside.entries()) {
+    const { result, sent } = made[at] ?? assert.fail(name);
+    assert.ok(result._tag === "Failure", name);
+    assert.match(
+      JSON.stringify(result.failure),
+      new RegExp(`it takes no field ${field}\\.unknown`, "u")
+    );
+    assert.deepEqual(sent, [], name);
+  }
+});
+
 /** A name that is another one now; of a list, its first. */
 const another = (name: Schema.Json): Schema.Json => {
   const [first = "", ...rest] = textsAt({ names: [name].flat() }, "names");

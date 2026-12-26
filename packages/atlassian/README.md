@@ -113,7 +113,7 @@ An id says nothing to a person. A call carries what the things it names are call
 
 ### Functions written by hand
 
-One that asks keeps to the same rules with `askedByHand(spec, mark)`: `mark` is an entry as in the table, and the input is made with `openInput({ …, names: namesField(mark) })`, so that a field nobody takes is refused by name. It gives the `contract`, the describe function (`line`, its contract; `describe`, served) and `heldTo`. The worker writes the handler, in this order:
+One that asks keeps to the same rules with `askedByHand(spec, mark)`: `mark` is an entry as in the table, and the input is made with `openInput({ …, names: namesField(mark) })`, so that a field nobody takes is refused by name, at any depth. It gives the `contract`, the describe function (`line`, its contract; `describe`, served) and `heldTo`. The worker writes the handler, in this order:
 
 ```ts
 implement(createComment, (input) =>

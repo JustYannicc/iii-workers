@@ -197,6 +197,26 @@ test("any name that is another one now stops the change, and the failure says ne
   }
 });
 
+test("a field of a file that nobody takes refuses the call, approved or not: nothing is read or sent", async () => {
+  const upload = byHand["attachments::upload"].call;
+  const input = { ...upload, file: { ...upload.file, unknown: "x" } };
+  const [made] = await make([
+    {
+      allowed: true,
+      answers: MADE,
+      contract: contracts["attachments::upload"],
+      input,
+      there: THERE,
+    },
+  ]);
+  assert.ok(made?.result._tag === "Failure");
+  assert.match(
+    JSON.stringify(made.result.failure),
+    /it takes no field file\.unknown/u
+  );
+  assert.deepEqual(made.sent, []);
+});
+
 test("what Confluence leaves out is not read as nothing: the change stops", async () => {
   const silent = Object.fromEntries(
     Object.entries(THERE).map(([path, held]) => [
