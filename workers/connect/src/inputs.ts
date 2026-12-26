@@ -408,40 +408,12 @@ const PAST_SUCCESS = 300;
 const succeeded = (status: number) =>
   status >= SUCCESS && status < PAST_SUCCESS;
 
-/** Forgets a `once` input as the request that carries it leaves. */
-const forgetOne = Effect.fnUntraced(function* forgetOne(
-  service: Service,
-  account: AccountRecord,
-  name: string
-) {
-  const store = yield* TokenStore;
-  yield* store
-    .remove(inputSecret(service.id, account.account, name))
-    .pipe(
-      Effect.catchTag("TokenStoreFailed", () =>
-        Effect.logWarning(
-          `an input used once could not be deleted and stays in the secret store: ${service.id}, ${account.account}, ${name}`
-        )
-      )
-    );
-  yield* updateAccount(account, (current) => ({
-    ...current,
-    inputs: (current.inputs ?? []).filter(
-      (each) => each !== givenKey(service.id, name)
-    ),
-  }));
-  yield* tellInput(account, service.id, name, "not_given");
-});
-
-/** Whether the account still holds, as given, the very value a request is about to carry. */
-const isStillGiven = Effect.fnUntraced(function* isStillGiven(
+/** Whether the store still holds the very value a request is about to carry. */
+const isAsRead = Effect.fnUntraced(function* isAsRead(
   service: Service,
   account: AccountRecord,
   { name, sent }: SentOnce
 ) {
-  if (!(account.inputs ?? []).includes(givenKey(service.id, name))) {
-    return false;
-  }
   const held = yield* (yield* TokenStore)
     .read(inputSecret(service.id, account.account, name))
     .pipe(
@@ -452,11 +424,26 @@ const isStillGiven = Effect.fnUntraced(function* isStillGiven(
   return Option.exists(held, (value) => Redacted.value(value) === sent);
 });
 
+/** Takes inputs off an account, all in one write or none: whether they were there and it was made. */
+const takenOff = (account: AccountRecord, given: readonly string[]) =>
+  modifyAccount(account, (current) => {
+    const inputs = current.inputs ?? [];
+    return sameAccount(current, account) &&
+      given.every((each) => inputs.includes(each))
+      ? Option.some({
+          ...current,
+          inputs: inputs.filter((each) => !given.includes(each)),
+        })
+      : Option.none();
+  }).pipe(Effect.map(Option.isSome));
+
 /**
  * Forgets the `once` inputs a request carries, right before it is sent: each goes with one request,
- * whatever comes of it (an answer, none, or a caller that stopped waiting). Of two requests that
- * carry the same one, the second is refused unsent, and so is one whose input the person has given
- * again since it was read, or whose account is gone.
+ * whatever comes of it (an answer, none, or a caller that stopped waiting). They come off the account
+ * first, in one write that only one request can make, another connect's included; without it nothing
+ * is sent. So of two requests that carry the same one the second is refused unsent, and so is one
+ * whose input the person deleted or gave again since it was read, or whose account is gone. The lock
+ * is for the store: a value the person gives meanwhile is written after the old one is deleted.
  */
 export const takeOnce = Effect.fnUntraced(function* takeOnce(
   service: Service,
@@ -471,23 +458,33 @@ export const takeOnce = Effect.fnUntraced(function* takeOnce(
       const account = (yield* accountsOf(record.service)).find((stored) =>
         sameAccount(stored, record)
       );
-      // All of them are there before any goes.
-      const given =
+      const isMine =
         account !== undefined &&
         !(yield* Effect.all(
-          once.map((input) => isStillGiven(service, account, input))
-        )).includes(false);
-      if (!given) {
+          once.map((input) => isAsRead(service, account, input))
+        )).includes(false) &&
+        (yield* takenOff(
+          account,
+          once.map(({ name }) => givenKey(service.id, name))
+        ));
+      if (!isMine) {
         return yield* refuse(service, say("inputs.not-as-read"));
       }
-      yield* Effect.forEach(
-        once,
-        ({ name }) => forgetOne(service, account, name),
-        {
-          discard: true,
-        }
-      );
-    }),
+      const store = yield* TokenStore;
+      for (const { name } of once) {
+        yield* store
+          .remove(inputSecret(service.id, account.account, name))
+          .pipe(
+            Effect.catchTag("TokenStoreFailed", () =>
+              Effect.logWarning(
+                `an input used once could not be deleted and stays in the secret store: ${service.id}, ${account.account}, ${name}`
+              )
+            )
+          );
+        yield* tellInput(account, service.id, name, "not_given");
+      }
+      // Off the account, nothing would delete it later: a caller that stops waiting stops after.
+    }).pipe(Effect.uninterruptible),
     service
   );
 });

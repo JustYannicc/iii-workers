@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { call, serve } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 import { test } from "vitest";
 
 import { services, storedAccount } from "../src/accounts.ts";
@@ -17,7 +18,7 @@ import {
 } from "../src/functions.ts";
 import { setInputLive } from "../src/input-functions.ts";
 import { fillInputs, inputSecret, takeOnce } from "../src/inputs.ts";
-import { connect, makeWorld } from "./harness.ts";
+import { connect, inScope, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
 const provider = await startProvider();
@@ -53,14 +54,32 @@ const tasks: OAuthService = {
   },
 };
 
+/** What another connect does as this one's write of an account arrives, once or every time. */
+interface Elsewhere {
+  onWrite: (() => void) | undefined;
+}
+
 const world = () => {
   const logged: string[] = [];
-  const made = makeWorld({
-    caller: { worker: "connect" },
-    onLog: (_level, message) => {
-      logged.push(message);
+  const elsewhere: Elsewhere = { onWrite: undefined };
+  const made = makeWorld(
+    {
+      caller: { worker: "connect" },
+      onLog: (_level, message) => {
+        logged.push(message);
+      },
     },
-  });
+    ({ functionId, payload }, proceed) =>
+      Effect.suspend(() => {
+        if (
+          functionId === stateSwap.id &&
+          inScope("connect.accounts")(payload)
+        ) {
+          elsewhere.onWrite?.();
+        }
+        return proceed;
+      })
+  );
   const live = serve(requestLive).pipe(Layer.provideMerge(made.layer));
   /** Runs with the account signed in and its code given. */
   const run = async <A, E>(
@@ -77,7 +96,7 @@ const world = () => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  return { logged, made, run };
+  return { elsewhere, logged, made, run };
 };
 
 const give = (text: string, input = "code") =>
@@ -147,6 +166,26 @@ test("an input used once is forgotten though its caller stopped waiting for the 
   assert.equal(made.secrets.has(KEPT), false);
 });
 
+test("a caller that stops waiting while the input is being deleted leaves nothing of it in the store", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* brokenOff() {
+      const deleting = yield* Deferred.make<true>();
+      made.whileRemoving = () =>
+        Deferred.succeed(deleting, true).pipe(
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 100 })),
+          Effect.asVoid
+        );
+      const waiting = yield* Effect.forkChild(send());
+      yield* Deferred.await(deleting);
+      yield* Fiber.interrupt(waiting);
+      return yield* record;
+    })
+  );
+  assert.deepEqual(seen.inputs, []);
+  assert.equal(made.secrets.has(KEPT), false);
+});
+
 test("a request refused before it leaves keeps the input for the next one", async () => {
   const { made, run } = world();
   const before = provider.apiCalls.length;
@@ -191,6 +230,32 @@ test("of two requests that carry the same input at once, one is sent and the oth
   assert.match(both.map(saidNo).join(""), /RequestRefused/u);
 });
 
+test("a value given while the one before it is being deleted stays", async () => {
+  const { made, run } = world();
+  const seen = await run(
+    Effect.gen(function* slow() {
+      const env =
+        yield* Effect.context<Effect.Services<ReturnType<typeof give>>>();
+      made.whileRemoving = () => {
+        made.whileRemoving = undefined;
+        // All there is here answers at once, so the new value is written by then unless it waits.
+        return give(SECOND).pipe(
+          Effect.provide(env),
+          Effect.forkDetach,
+          Effect.andThen(Effect.repeat(Effect.yieldNow, { times: 500 })),
+          Effect.asVoid
+        );
+      };
+      yield* send();
+      // Whoever gives a value has the lock next, so it is there once this has it.
+      yield* give(FIRST, "pin");
+      return yield* record;
+    })
+  );
+  assert.deepEqual(seen.inputs, ["tasks:code", "tasks:pin"]);
+  assert.equal(made.secrets.get(KEPT), SECOND);
+});
+
 /** Whether a request that read what it carries leaves, once `meanwhile` is done. */
 const leaves = <A, E, R>(
   meanwhile: Effect.Effect<A, E, R>,
@@ -229,7 +294,7 @@ test("an input used once is forgotten when the account was renamed meanwhile", a
 test("a request does not leave with a value the person has replaced, and the new one stays", async () => {
   const { made, run } = world();
   const { after, exit } = await run(leaves(give(SECOND)));
-  assert.match(saidNo(exit), /was given again, just before this was sent/u);
+  assert.match(saidNo(exit), /was given again or was deleted just before/u);
   assert.deepEqual(after.inputs, ["tasks:code"]);
   assert.equal(made.secrets.get(KEPT), SECOND);
 });
@@ -245,6 +310,69 @@ test("a request with two inputs that lost one does not leave, and keeps the othe
   assert.ok(Exit.isFailure(exit));
   assert.deepEqual(after.inputs, ["tasks:code", "tasks:pin"]);
   assert.equal(made.secrets.get(KEPT), FIRST);
+});
+
+test("of two connects that send the same input at once, the one whose write comes second does not", async () => {
+  const { elsewhere, made, run } = world();
+  const { after, exit } = await run(
+    leaves(
+      Effect.sync(() => {
+        elsewhere.onWrite = () => {
+          elsewhere.onWrite = undefined;
+          made.changeAccount("tasks", "main", (stored) => ({
+            ...stored,
+            inputs: [],
+          }));
+        };
+      })
+    )
+  );
+  assert.match(saidNo(exit), /went with another one/u);
+  assert.deepEqual(after.inputs, []);
+});
+
+test("an account made again under the name just then keeps what it was given", async () => {
+  const { elsewhere, made, run } = world();
+  const { after, exit } = await run(
+    leaves(
+      Effect.sync(() => {
+        elsewhere.onWrite = () => {
+          elsewhere.onWrite = undefined;
+          made.changeAccount("tasks", "main", (stored) => ({
+            ...stored,
+            account_id: "another-one",
+          }));
+        };
+      })
+    )
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(after.account_id, "another-one");
+  assert.deepEqual(after.inputs, ["tasks:code"]);
+  assert.equal(made.secrets.get(KEPT), FIRST);
+});
+
+test("a request whose input cannot be taken off the account does not leave, though the store deletes nothing", async () => {
+  const { elsewhere, made, run } = world();
+  const { after, exit } = await run(
+    leaves(
+      Effect.sync(() => {
+        made.refuseRemoves.add(KEPT);
+        // Another write comes first, every time.
+        let count = 0;
+        elsewhere.onWrite = () => {
+          count += 1;
+          const title = `name ${count}`;
+          made.changeAccount("tasks", "main", (stored) => ({
+            ...stored,
+            title,
+          }));
+        };
+      })
+    )
+  );
+  assert.match(saidNo(exit), /was not sent/u);
+  assert.deepEqual(after.inputs, ["tasks:code"]);
 });
 
 test("a request of an account removed and connected again under its name does not leave with its input", async () => {

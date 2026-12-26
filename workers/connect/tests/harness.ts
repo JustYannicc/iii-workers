@@ -139,6 +139,8 @@ export interface World {
   failNextWrite: boolean;
   /** The token store keeps what the next write brings, and its answer is lost. */
   loseNextAnswer: boolean;
+  /** Runs while the token store is deleting a name, before that is done: a slow backend. */
+  whileRemoving: ((name: string) => Effect.Effect<void>) | undefined;
   /** Runs after the token store deleted a name, as what happens right after would. */
   afterRemove: ((name: string) => void) | undefined;
   /** Runs after a write landed, as what happens right after would. */
@@ -180,6 +182,7 @@ export interface World {
 /** What the token store stand-in reads and changes of the world. */
 type StoreWorld = Pick<
   World,
+  | "whileRemoving"
   | "afterRemove"
   | "afterWrite"
   | "beforeWrite"
@@ -342,19 +345,17 @@ const makeLayer = (
         return Effect.succeed(true);
       }),
     remove: (name) =>
-      Effect.suspend(() => {
+      Effect.gen(function* remove() {
+        yield* world.whileRemoving?.(name) ?? Effect.void;
         if (world.storeDown || world.refuseRemoves.has(name)) {
-          return Effect.fail(
-            new TokenStoreFailed({
-              operation: "delete a sign-in",
-              reason: "down",
-            })
-          );
+          return yield* new TokenStoreFailed({
+            operation: "delete a sign-in",
+            reason: "down",
+          });
         }
         secrets.delete(name);
         readersOf.delete(name);
         world.afterRemove?.(name);
-        return Effect.void;
       }),
     write: (name, value, expected, readers = []) =>
       Effect.suspend(() => {
@@ -552,6 +553,7 @@ export const makeWorld = (
   const secrets = new Map<string, string>();
   const events: AccountEvent[] = [];
   const world: StoreWorld = {
+    whileRemoving: undefined,
     afterRemove: undefined,
     afterWrite: undefined,
     beforeWrite: undefined,
