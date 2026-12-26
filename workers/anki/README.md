@@ -68,6 +68,8 @@ The worker reads that secret only inside its sync client and its sync server; no
 
 ## What it covers
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Everything a person does in Anki, and the function for it. 70 functions, twelve of them previews, and 3 events: 47 rows through Anki's own library, 6 that need Anki on a computer (the function refuses and says so), 1 not possible.
 
 | Through Anki's library (47) | Needs another route (6) | Not possible (1) |

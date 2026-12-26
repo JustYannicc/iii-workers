@@ -14,6 +14,7 @@ import {
   exact,
   line,
   own,
+  takesOnly,
 } from "person-approval/line";
 
 import { AnkiFailure } from "./failures.ts";
@@ -30,7 +31,7 @@ export const fsrsSet = defineFunction({
   description: `Switches FSRS on for the whole collection, as the switch in Anki's deck options does; schedules stay until cards are next answered. Switching it off, and switching it on where that could not be taken back whole, fail with AsksFirst, changing nothing: ${SWITCH} does those, once the person approved it.`,
   error: AnkiFailure,
   id: "anki::fsrs::set",
-  input: Enabled,
+  input: takesOnly(Enabled),
   onBehalf: "nobody_else",
   output: Schema.Struct({ fsrs: Schema.Boolean }),
 });

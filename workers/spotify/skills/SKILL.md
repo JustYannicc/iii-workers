@@ -37,6 +37,7 @@ It needs `connect` running on the same engine with Spotify's OAuth app set once 
 - Reading the library, followed artists, recent and top music fails with `SignInRequired` for an account connected before those rights were asked for: its link gives them.
 - `spotify::library::remove` loses when each thing was saved, for good, and so its place in Liked Songs; it runs once the person approved it. It takes `items`, each a `uri` with the name it has now as `name_now`.
 - Spotify no longer offers apps like this one new releases, an artist's top tracks, other people's profiles, or a list of someone's playlists. The items of any playlist the person can open can be read, but not of one Spotify itself owns.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

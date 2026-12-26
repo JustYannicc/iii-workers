@@ -30,6 +30,7 @@ Searches use Anki's query language, as in its Browse window: `deck:Spanish`, `ta
 - `anki::notes::update` and `anki::decks::options::set` answer with what they replaced as `before`: hand it back to undo them.
 - Media, imports and exports travel base64, up to the `maxFileMegabytes` setting.
 - The folder, the Python, the sync account and the backup bucket are the machine's, set where the worker is started; schedules are settings a person changes in iii. Do not call `anki::on-config-change` or `anki::tick`.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

@@ -4,6 +4,7 @@
 // order they were sent, so read the playback after a change that matters.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { service } from "./service.ts";
 import {
@@ -85,34 +86,36 @@ export const play = defineFunction({
     "Starts playback of an album, playlist or artist (context_uri) or of a list of tracks (uris), or resumes what was paused when neither is given. With device_id it plays there and that device becomes the active one.",
   error: Failure,
   id: "spotify::playback::play",
-  input: Schema.Struct({
-    account,
-    context_uri: optional(
-      ContextRef,
-      "The album, playlist or artist to play, as a URI or link."
-    ),
-    device_id: deviceId,
-    offset: optional(
-      Schema.Union([
-        Schema.Struct({
-          position: NonNegativeInt,
-        }),
-        Schema.Struct({ uri: PlayableRef }),
-      ]),
-      "Where in the album or playlist to start: { position } counting from 0, or { uri } of one of its tracks. Spotify refuses it for an artist or show."
-    ),
-    position_ms: optional(
-      NonNegativeInt,
-      "Where in the first item to start, in milliseconds."
-    ),
-    uris: optional(
-      Schema.Array(PlayableRef).check(
-        Schema.isMinLength(1),
-        Schema.isMaxLength(100)
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      context_uri: optional(
+        ContextRef,
+        "The album, playlist or artist to play, as a URI or link."
       ),
-      "Tracks or episodes to play, in order, instead of a context."
-    ),
-  }).check(
+      device_id: deviceId,
+      offset: optional(
+        Schema.Union([
+          Schema.Struct({
+            position: NonNegativeInt,
+          }),
+          Schema.Struct({ uri: PlayableRef }),
+        ]),
+        "Where in the album or playlist to start: { position } counting from 0, or { uri } of one of its tracks. Spotify refuses it for an artist or show."
+      ),
+      position_ms: optional(
+        NonNegativeInt,
+        "Where in the first item to start, in milliseconds."
+      ),
+      uris: optional(
+        Schema.Array(PlayableRef).check(
+          Schema.isMinLength(1),
+          Schema.isMaxLength(100)
+        ),
+        "Tracks or episodes to play, in order, instead of a context."
+      ),
+    })
+  ).check(
     Schema.makeFilter((input: { context_uri?: string; uris?: unknown }) =>
       input.context_uri !== undefined && input.uris !== undefined
         ? "give context_uri or uris, not both"
@@ -127,7 +130,7 @@ export const pause = defineFunction({
   description: "Pauses playback.",
   error: Failure,
   id: "spotify::playback::pause",
-  input: Schema.Struct({ account, device_id: deviceId }),
+  input: takesOnly(Schema.Struct({ account, device_id: deviceId })),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -136,7 +139,7 @@ export const next = defineFunction({
   description: "Skips to the next item in the queue.",
   error: Failure,
   id: "spotify::playback::next",
-  input: Schema.Struct({ account, device_id: deviceId }),
+  input: takesOnly(Schema.Struct({ account, device_id: deviceId })),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -145,7 +148,7 @@ export const previous = defineFunction({
   description: "Goes back to the previous item.",
   error: Failure,
   id: "spotify::playback::previous",
-  input: Schema.Struct({ account, device_id: deviceId }),
+  input: takesOnly(Schema.Struct({ account, device_id: deviceId })),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -155,14 +158,16 @@ export const seek = defineFunction({
     "Jumps to a place in the track or episode that plays. Past its end, Spotify goes on to the next one.",
   error: Failure,
   id: "spotify::playback::seek",
-  input: Schema.Struct({
-    account,
-    device_id: deviceId,
-    position_ms: NonNegativeInt.annotate({
-      description:
-        "Where to, in milliseconds from its start. To skip ahead or back, add to or take from progress_ms of spotify::playback::get.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      device_id: deviceId,
+      position_ms: NonNegativeInt.annotate({
+        description:
+          "Where to, in milliseconds from its start. To skip ahead or back, add to or take from progress_ms of spotify::playback::get.",
+      }),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -171,11 +176,13 @@ export const shuffle = defineFunction({
   description: "Turns shuffle on or off.",
   error: Failure,
   id: "spotify::playback::shuffle",
-  input: Schema.Struct({
-    account,
-    device_id: deviceId,
-    on: Schema.Boolean,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      device_id: deviceId,
+      on: Schema.Boolean,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -185,7 +192,9 @@ export const repeat = defineFunction({
     "Sets repeat: off, the track playing, or the whole album or playlist.",
   error: Failure,
   id: "spotify::playback::repeat",
-  input: Schema.Struct({ account, device_id: deviceId, mode: Repeat }),
+  input: takesOnly(
+    Schema.Struct({ account, device_id: deviceId, mode: Repeat })
+  ),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -195,13 +204,15 @@ export const volume = defineFunction({
     "Sets a device's volume. Some devices do not allow it (supports_volume is false in spotify::devices::list).",
   error: Failure,
   id: "spotify::playback::volume",
-  input: Schema.Struct({
-    account,
-    device_id: deviceId,
-    percent: Schema.Int.check(
-      Schema.isBetween({ maximum: 100, minimum: 0 })
-    ).annotate({ description: "0 to 100." }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      device_id: deviceId,
+      percent: Schema.Int.check(
+        Schema.isBetween({ maximum: 100, minimum: 0 })
+      ).annotate({ description: "0 to 100." }),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -211,16 +222,18 @@ export const transfer = defineFunction({
     "Moves playback to another device. It keeps playing or stays paused as it was, unless play says otherwise.",
   error: Failure,
   id: "spotify::playback::transfer",
-  input: Schema.Struct({
-    account,
-    device_id: Schema.NonEmptyString.annotate({
-      description: "The device to move to, from spotify::devices::list.",
-    }),
-    play: optional(
-      Schema.Boolean,
-      "true starts playing on the new device; false or left out keeps the state it was in."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      device_id: Schema.NonEmptyString.annotate({
+        description: "The device to move to, from spotify::devices::list.",
+      }),
+      play: optional(
+        Schema.Boolean,
+        "true starts playing on the new device; false or left out keeps the state it was in."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Accepted,
 });
@@ -243,7 +256,9 @@ export const addToQueue = defineFunction({
     "Adds a track or an episode to the queue, to play after what is already queued and before the album or playlist goes on.",
   error: Failure,
   id: "spotify::queue::add",
-  input: Schema.Struct({ account, device_id: deviceId, uri: PlayableRef }),
+  input: takesOnly(
+    Schema.Struct({ account, device_id: deviceId, uri: PlayableRef })
+  ),
   onBehalf: "nobody_else",
   output: Accepted,
 });

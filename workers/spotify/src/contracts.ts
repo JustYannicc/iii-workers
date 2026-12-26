@@ -16,7 +16,13 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutNameSized, line } from "person-approval/line";
+import {
+  approvalLine,
+  asked,
+  cutNameSized,
+  line,
+  takesOnly,
+} from "person-approval/line";
 import type { Said } from "person-approval/line";
 
 import { AsksFirst, REMOVE_FOLLOWED, SET_ACCESS } from "./access.ts";
@@ -194,19 +200,21 @@ export const createPlaylist = defineFunction({
   description: `Creates an empty, private playlist in a Spotify account. Add to it with spotify::playlist-items::add. A public or collaborative one fails with AsksFirst, making nothing: make it private, then ${SET_ACCESS} opens it once the person approved it. It fails with OtherAccess when Spotify does not say afterwards that it is private, though it was closed again: the playlist exists, so do not make it again. When it fails with ServiceUnavailable or UnexpectedAnswer it may exist too: look with spotify::playlists::list before asking again.`,
   error: Schema.Union([RunsOrAsks, OtherAccess]),
   id: "spotify::playlists::create",
-  input: Schema.Struct({
-    account,
-    collaborative: optional(
-      Schema.Boolean,
-      `false, which it is unless given. true is not taken here: ${SET_ACCESS} does that.`
-    ),
-    description: optional(Schema.String, "Shown under its name."),
-    name: Schema.NonEmptyString,
-    public: optional(
-      Schema.Boolean,
-      `false, which it is unless given: only the person and people they invite can open it. true is not taken here: ${SET_ACCESS} does that.`
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      collaborative: optional(
+        Schema.Boolean,
+        `false, which it is unless given. true is not taken here: ${SET_ACCESS} does that.`
+      ),
+      description: optional(Schema.String, "Shown under its name."),
+      name: Schema.NonEmptyString,
+      public: optional(
+        Schema.Boolean,
+        `false, which it is unless given: only the person and people they invite can open it. true is not taken here: ${SET_ACCESS} does that.`
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Playlist,
 });
@@ -215,23 +223,25 @@ export const updatePlaylist = defineFunction({
   description: `Renames one of the person's own playlists or changes its description; fields left out stay. The old words come back as before: read the playlist first when they matter, since an answer that is lost loses them too. Who can open or change it fails with AsksFirst, changing nothing: ${SET_ACCESS} sets that.`,
   error: RunsOrAsks,
   id: "spotify::playlists::update",
-  input: Schema.Struct({
-    account,
-    collaborative: optional(
-      Schema.Boolean,
-      `Not taken here: ${SET_ACCESS} sets who can change it.`
-    ),
-    description: optional(
-      Schema.NonEmptyString,
-      "The new text under its name."
-    ),
-    id: playlistId,
-    name: optional(Schema.NonEmptyString, "The playlist's new name."),
-    public: optional(
-      Schema.Boolean,
-      `Not taken here: ${SET_ACCESS} sets who can open it.`
-    ),
-  }).check(
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      collaborative: optional(
+        Schema.Boolean,
+        `Not taken here: ${SET_ACCESS} sets who can change it.`
+      ),
+      description: optional(
+        Schema.NonEmptyString,
+        "The new text under its name."
+      ),
+      id: playlistId,
+      name: optional(Schema.NonEmptyString, "The playlist's new name."),
+      public: optional(
+        Schema.Boolean,
+        `Not taken here: ${SET_ACCESS} sets who can open it.`
+      ),
+    })
+  ).check(
     Schema.makeFilter((input) =>
       [input.collaborative, input.description, input.name, input.public].some(
         (value) => value !== undefined
@@ -257,7 +267,7 @@ export const removePlaylist = defineFunction({
   description: `Removes one of the person's own playlists from a Spotify account's library, as Delete does in Spotify's apps. Spotify keeps it for anyone else who follows it, and gives it back to the person for 90 days, on the account page of its website. Somebody else's, or one Spotify does not name to apps, fails with AsksFirst, changing nothing: ${REMOVE_FOLLOWED} does that.`,
   error: RunsOrAsks,
   id: "spotify::playlists::remove",
-  input: Schema.Struct({ account, id: playlistId }),
+  input: takesOnly(Schema.Struct({ account, id: playlistId })),
   keeps:
     "Spotify gives the person their own playlist back for 90 days, on its website.",
   onBehalf: "nobody_else",
@@ -292,12 +302,14 @@ export const addPlaylistItems = defineFunction({
   description: "Adds tracks or episodes to a playlist.",
   error: Failure,
   id: "spotify::playlist-items::add",
-  input: Schema.Struct({
-    account,
-    id: playlistId,
-    position,
-    uris: Uris(100, "What to add, in order: up to 100 tracks or episodes."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      id: playlistId,
+      position,
+      uris: Uris(100, "What to add, in order: up to 100 tracks or episodes."),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Snapshot,
 });
@@ -307,22 +319,24 @@ export const reorderPlaylistItems = defineFunction({
     "Moves a run of items within a playlist: range_length items starting at range_start go before the item now at insert_before.",
   error: Failure,
   id: "spotify::playlist-items::reorder",
-  input: Schema.Struct({
-    account,
-    id: playlistId,
-    insert_before: NonNegativeInt.annotate({
-      description:
-        "The position to move them before, counting from 0. The number of items moves them to the end.",
-    }),
-    range_length: optional(
-      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
-      "How many items to move. 1 unless given."
-    ),
-    range_start: NonNegativeInt.annotate({
-      description: "The position of the first item to move, counting from 0.",
-    }),
-    snapshot_id: snapshot,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      id: playlistId,
+      insert_before: NonNegativeInt.annotate({
+        description:
+          "The position to move them before, counting from 0. The number of items moves them to the end.",
+      }),
+      range_length: optional(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+        "How many items to move. 1 unless given."
+      ),
+      range_start: NonNegativeInt.annotate({
+        description: "The position of the first item to move, counting from 0.",
+      }),
+      snapshot_id: snapshot,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Snapshot,
 });
@@ -399,12 +413,14 @@ export const removePlaylistItems = defineFunction({
   id: "spotify::playlist-items::remove",
   keeps:
     "For 30 days the playlist's History in Spotify's app gives the version before back.",
-  input: Schema.Struct({
-    account,
-    id: playlistId,
-    snapshot_id: snapshot,
-    uris: Uris(100, "What to remove: up to 100 tracks or episodes."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      id: playlistId,
+      snapshot_id: snapshot,
+      uris: Uris(100, "What to remove: up to 100 tracks or episodes."),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Snapshot,
 });

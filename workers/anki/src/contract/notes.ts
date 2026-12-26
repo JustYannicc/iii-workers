@@ -13,6 +13,7 @@ import {
   nothing,
   own,
   shown,
+  takesOnly,
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
@@ -86,7 +87,9 @@ export const notesAdd = defineFunction({
     "Adds one note to a deck, which makes its cards. Fails with DuplicateNote when a note of the same type has the same first field, BadInput for an empty first field or a field the note type lacks.",
   error: AnkiFailure,
   id: "anki::notes::add",
-  input: Schema.Struct({ ...NewNote.fields, allow_duplicate: AllowDuplicate }),
+  input: takesOnly(
+    Schema.Struct({ ...NewNote.fields, allow_duplicate: AllowDuplicate })
+  ),
   onBehalf: "nobody_else",
   output: Note,
 });
@@ -96,11 +99,13 @@ export const notesAddMany = defineFunction({
     "Adds many notes at once. The dry run, the default, checks each and says which would be refused and why; with dry_run false the rest are added in one step.",
   error: AnkiFailure,
   id: "anki::notes::add-many",
-  input: Schema.Struct({
-    allow_duplicate: AllowDuplicate,
-    dry_run: DryRun,
-    notes: Schema.Array(NewNote).check(Schema.isMinLength(1)),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      allow_duplicate: AllowDuplicate,
+      dry_run: DryRun,
+      notes: Schema.Array(NewNote).check(Schema.isMinLength(1)),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     added: Schema.Array(Schema.Int),
@@ -125,16 +130,18 @@ export const notesUpdate = defineFunction({
     "Changes a note's fields and tags. Pass the modified value it was read with as expected_modified, so an edit made meanwhile on another device fails with ChangedSince instead of being overwritten. What it replaces comes back as before; read the note first when the old words matter, since an answer that is lost loses them too.",
   error: AnkiFailure,
   id: "anki::notes::update",
-  input: Schema.Struct({
-    expected_modified: Schema.optionalKey(Schema.Int),
-    fields: Schema.optionalKey(
-      Fields.annotate({ description: "Only the fields to change" })
-    ),
-    id: Schema.Int,
-    tags: Schema.optionalKey(
-      Tags.annotate({ description: "The note's tags, replacing all" })
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      expected_modified: Schema.optionalKey(Schema.Int),
+      fields: Schema.optionalKey(
+        Fields.annotate({ description: "Only the fields to change" })
+      ),
+      id: Schema.Int,
+      tags: Schema.optionalKey(
+        Tags.annotate({ description: "The note's tags, replacing all" })
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     ...Note.fields,
@@ -390,7 +397,9 @@ export const tagsAdd = defineFunction({
     "Adds tags to notes. The dry run, the default, says how many notes.",
   error: AnkiFailure,
   id: "anki::tags::add",
-  input: Schema.Struct({ ...selection("notes"), dry_run: DryRun, tags: Tags }),
+  input: takesOnly(
+    Schema.Struct({ ...selection("notes"), dry_run: DryRun, tags: Tags })
+  ),
   onBehalf: "nobody_else",
   output: Bulk,
 });
@@ -456,11 +465,13 @@ export const tagsRename = defineFunction({
     "Renames a tag and its children (lang::es moves lang::es::verbs too) on every note. Refused (BadInput) when notes already have a tag of the new name, since that would merge the two for good. The dry run, the default, says how many notes.",
   error: AnkiFailure,
   id: "anki::tags::rename",
-  input: Schema.Struct({
-    dry_run: DryRun,
-    from: Schema.NonEmptyString,
-    to: Schema.NonEmptyString,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      dry_run: DryRun,
+      from: Schema.NonEmptyString,
+      to: Schema.NonEmptyString,
+    })
+  ),
   onBehalf: "nobody_else",
   output: Bulk,
 });
