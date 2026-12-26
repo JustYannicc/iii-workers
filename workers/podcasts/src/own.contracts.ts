@@ -4,6 +4,7 @@
 // (off-page.contracts.ts).
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   AlreadyFollowed,
@@ -79,30 +80,32 @@ export const follow = defineFunction({
     StoreUnavailable,
   ]),
   id: "podcasts::feeds::follow",
-  input: Schema.Struct({
-    address: optional(
-      Schema.NonEmptyString,
-      "The feed's public address, together with public: true."
-    ),
-    anyway,
-    once: optional(
-      Schema.Boolean,
-      "True to read it only now and keep its episodes without following it, as for one episode the person wants: it is not read again and reports nothing. podcasts::feeds::resume follows it later."
-    ),
-    public: optional(
-      Schema.Boolean,
-      "Needed with address: true when anybody can have it, as when it came from podcasts::search. Without it nothing is followed, and the person adds the address on the Podcasts page. When the address leads to one that plainly holds a key, the feed is private all the same: its address is kept secret, no link in it is shown, and its titles stay out of events."
-    ),
-    secret: optional(
-      Schema.String.check(
-        Schema.isPattern(
-          // Those this worker makes are its own to read: podcasts.feed.…
-          /^(?:secret:\/\/)?(?!podcasts\.)[A-Za-z0-9._-]{1,200}$/u
-        )
+  input: takesOnly(
+    Schema.Struct({
+      address: optional(
+        Schema.NonEmptyString,
+        "The feed's public address, together with public: true."
       ),
-      "Instead of address: the name of a secret that holds a private feed's address, kept in iii's secrets with podcasts among its consumers."
-    ),
-  }).check(
+      anyway,
+      once: optional(
+        Schema.Boolean,
+        "True to read it only now and keep its episodes without following it, as for one episode the person wants: it is not read again and reports nothing. podcasts::feeds::resume follows it later."
+      ),
+      public: optional(
+        Schema.Boolean,
+        "Needed with address: true when anybody can have it, as when it came from podcasts::search. Without it nothing is followed, and the person adds the address on the Podcasts page. When the address leads to one that plainly holds a key, the feed is private all the same: its address is kept secret, no link in it is shown, and its titles stay out of events."
+      ),
+      secret: optional(
+        Schema.String.check(
+          Schema.isPattern(
+            // Those this worker makes are its own to read: podcasts.feed.…
+            /^(?:secret:\/\/)?(?!podcasts\.)[A-Za-z0-9._-]{1,200}$/u
+          )
+        ),
+        "Instead of address: the name of a secret that holds a private feed's address, kept in iii's secrets with podcasts among its consumers."
+      ),
+    })
+  ).check(
     Schema.makeFilter(
       ({ address, secret }) =>
         (address === undefined) !== (secret === undefined) ||
@@ -128,13 +131,15 @@ export const add = defineFunction({
   id: "podcasts::feeds::add",
   // Its input holds an address that may be the person's key: nobody observes it.
   observable: false,
-  input: Schema.Struct({
-    address: Schema.NonEmptyString,
-    anyway,
-    password: Schema.optionalKey(Schema.String),
-    public: open,
-    username: Schema.optionalKey(Schema.String),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      address: Schema.NonEmptyString,
+      anyway,
+      password: Schema.optionalKey(Schema.String),
+      public: open,
+      username: Schema.optionalKey(Schema.String),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Feed,
   visibility: ["app"],
@@ -148,13 +153,15 @@ export const move = defineFunction({
   id: "podcasts::feeds::move",
   // Its input holds an address that may be the person's key: nobody observes it.
   observable: false,
-  input: Schema.Struct({
-    address: Schema.NonEmptyString,
-    id: FeedId,
-    password: Schema.optionalKey(Schema.String),
-    public: open,
-    username: Schema.optionalKey(Schema.String),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      address: Schema.NonEmptyString,
+      id: FeedId,
+      password: Schema.optionalKey(Schema.String),
+      public: open,
+      username: Schema.optionalKey(Schema.String),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Feed,
   visibility: ["app"],
@@ -171,7 +178,7 @@ export const openFeed = defineFunction({
     StoreUnavailable,
   ]),
   id: "podcasts::feeds::open",
-  input: Schema.Struct({ id: FeedId }),
+  input: takesOnly(Schema.Struct({ id: FeedId })),
   onBehalf: "nobody_else",
   output: Feed,
   visibility: ["app"],
@@ -185,13 +192,15 @@ export const importFeeds = defineFunction({
   id: "podcasts::feeds::import",
   // Its input holds an address that may be the person's key: nobody observes it.
   observable: false,
-  input: Schema.Struct({
-    opml: Schema.NonEmptyString.check(Schema.isMaxLength(5_000_000)),
-    public: optional(
-      Schema.Boolean,
-      "True when none of them is a paid podcast. Without it each is private; an address that plainly holds a key is private either way."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      opml: Schema.NonEmptyString.check(Schema.isMaxLength(5_000_000)),
+      public: optional(
+        Schema.Boolean,
+        "True when none of them is a paid podcast. Without it each is private; an address that plainly holds a key is private either way."
+      ),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     added: Schema.Int,
@@ -227,7 +236,7 @@ export const refresh = defineFunction({
     "Reads one followed feed now instead of at its next turn. A feed read less than a minute ago is not asked again.",
   error: Schema.Union([FeedRefused, NoSuchFeed, StoreUnavailable]),
   id: "podcasts::feeds::refresh",
-  input: Schema.Struct({ id: FeedId }),
+  input: takesOnly(Schema.Struct({ id: FeedId })),
   onBehalf: "nobody_else",
   output: Schema.Struct({
     changed: Schema.Int.annotate({
@@ -243,7 +252,7 @@ export const unfollow = defineFunction({
     "Stops reading a feed. Its episodes and address are kept, so podcasts::feeds::resume takes it up again.",
   error: Kept,
   id: "podcasts::feeds::unfollow",
-  input: Schema.Struct({ id: FeedId }),
+  input: takesOnly(Schema.Struct({ id: FeedId })),
   onBehalf: "nobody_else",
   output: Feed,
 });
@@ -253,7 +262,7 @@ export const resume = defineFunction({
     "Follows a feed again that was unfollowed, also one that looks like a show followed from another address. What came out meanwhile is kept and not reported as new.",
   error: Kept,
   id: "podcasts::feeds::resume",
-  input: Schema.Struct({ id: FeedId }),
+  input: takesOnly(Schema.Struct({ id: FeedId })),
   onBehalf: "nobody_else",
   output: Feed,
 });
@@ -266,13 +275,15 @@ export const remove = defineFunction({
     "Deletes a feed for good, for the Podcasts page alone: its episodes, where the person is in them, and the private address kept for it.",
   error: Schema.Union([FeedRefused, NoSuchFeed, NotThatFeed, StoreUnavailable]),
   id: "podcasts::feeds::remove",
-  input: Schema.Struct({
-    id: FeedId,
-    title: Schema.String.annotate({
-      description:
-        "The show's title as podcasts::feeds::list has it. The person read it when they were asked, and nothing is deleted when the feed is called otherwise.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      id: FeedId,
+      title: Schema.String.annotate({
+        description:
+          "The show's title as podcasts::feeds::list has it. The person read it when they were asked, and nothing is deleted when the feed is called otherwise.",
+      }),
+    })
+  ),
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ id: FeedId }),
   visibility: ["app"],

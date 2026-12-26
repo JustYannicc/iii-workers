@@ -1,6 +1,7 @@
 // Kinds of device with primitives of their own: vacuums, and appliances that run programmes.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   BackendFailed,
@@ -58,14 +59,16 @@ export const clean = defineFunction({
   ]),
   guard: write,
   id: "home::vacuums::clean",
-  input: Schema.Struct({
-    areas: optional(
-      Schema.Array(HomeId).check(Schema.isMinLength(1)),
-      "Only these areas, by id."
-    ),
-    fanSpeed: optional(Schema.String, "One of the vacuum's fanSpeeds."),
-    vacuum: HomeId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      areas: optional(
+        Schema.Array(HomeId).check(Schema.isMinLength(1)),
+        "Only these areas, by id."
+      ),
+      fanSpeed: optional(Schema.String, "One of the vacuum's fanSpeeds."),
+      vacuum: HomeId,
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",
@@ -84,10 +87,12 @@ export const commandVacuum = defineFunction({
   ]),
   guard: write,
   id: "home::vacuums::command",
-  input: Schema.Struct({
-    command: Schema.Literals(["dock", "pause", "stop", "locate"]),
-    vacuum: HomeId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      command: Schema.Literals(["dock", "pause", "stop", "locate"]),
+      vacuum: HomeId,
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",

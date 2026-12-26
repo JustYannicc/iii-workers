@@ -10,6 +10,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { NotPossible } from "./errors.ts";
 import { BackendId, HomeId, optional } from "./shapes.ts";
@@ -28,9 +29,11 @@ export const pairDevice = defineFunction({
     "Pairing a new device. Always refuses with NotPossible: pairing starts at the device, and the backend's own interface takes it from there.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::devices::pair",
-  input: Schema.Struct({
-    backend: optional(BackendId, "The backend the device would join."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      backend: optional(BackendId, "The backend the device would join."),
+    })
+  ),
   onBehalf: "acts_physically",
   output: never,
   refuses:
@@ -54,12 +57,14 @@ export const editAutomation = defineFunction({
     "Creating or editing an automation, a script or a scene. Always refuses with NotPossible: they are written in the backend's own interface or through its MCP server.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::automations::edit",
-  input: Schema.Struct({
-    automation: optional(
-      HomeId,
-      "The automation, script or scene to change; none to create one."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      automation: optional(
+        HomeId,
+        "The automation, script or scene to change; none to create one."
+      ),
+    })
+  ),
   onBehalf: "acts_physically",
   output: never,
   refuses:
@@ -83,10 +88,12 @@ export const startAppliance = defineFunction({
     "Starting an appliance's programme from afar when nobody armed it for remote start. Always refuses with NotPossible; an armed one starts through home::actions::ask.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::appliances::start",
-  input: Schema.Struct({
-    appliance: HomeId,
-    programme: optional(Schema.NonEmptyString, "The programme to start."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      appliance: HomeId,
+      programme: optional(Schema.NonEmptyString, "The programme to start."),
+    })
+  ),
   onBehalf: "acts_physically",
   output: never,
   refuses:
@@ -98,9 +105,11 @@ export const editDashboard = defineFunction({
     "Creating or changing a dashboard. Always refuses with NotPossible: dashboards are drawn in the backend's own interface.",
   error: NotPossible,
   id: "home::dashboards::edit",
-  input: Schema.Struct({
-    backend: optional(BackendId, "The backend whose dashboard it is."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      backend: optional(BackendId, "The backend whose dashboard it is."),
+    })
+  ),
   // The person's own dashboards: it reaches nobody else.
   onBehalf: "nobody_else",
   output: never,
@@ -115,9 +124,11 @@ export const installAddon = defineFunction({
     "Installing, removing or configuring an add-on of the backend's host. Always refuses with NotPossible; starting, stopping or restarting one is an action, through home::actions::ask.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::addons::install",
-  input: Schema.Struct({
-    backend: optional(BackendId, "The backend whose host it is."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      backend: optional(BackendId, "The backend whose host it is."),
+    })
+  ),
   onBehalf: "acts_physically",
   output: never,
   refuses:
@@ -135,9 +146,11 @@ export const restoreBackup = defineFunction({
     "Restoring a backup. Always refuses with NotPossible: it replaces the whole home's setup, so a person does it in the backend's own interface; taking a backup is an action, through home::actions::ask.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::backups::restore",
-  input: Schema.Struct({
-    backend: optional(BackendId, "The backend the backup is of."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      backend: optional(BackendId, "The backend the backup is of."),
+    })
+  ),
   onBehalf: "administers",
   output: never,
   refuses:
@@ -155,9 +168,11 @@ export const manageUsers = defineFunction({
     "Adding, removing or changing who may use the home's backend. Always refuses with NotPossible: accounts are a person's to manage, in the backend's own interface.",
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "home::users::manage",
-  input: Schema.Struct({
-    backend: optional(BackendId, "The backend whose users they are."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      backend: optional(BackendId, "The backend whose users they are."),
+    })
+  ),
   onBehalf: "administers",
   output: never,
   refuses: "accounts are a person's to manage, in the backend's own interface",

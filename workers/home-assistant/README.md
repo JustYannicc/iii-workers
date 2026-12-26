@@ -51,6 +51,8 @@ The worker connects to one Home Assistant. An engine runs one worker per name, s
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing.
+
 Every function is a provider operation of the home layer, marked internal; agents are denied them and call `home::…` instead.
 
 | Function | Does |

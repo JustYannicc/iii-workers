@@ -8,6 +8,7 @@ import {
   NeedsPersonApproval,
   QuoteRefused,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   BackendFailed,
@@ -71,7 +72,7 @@ export const callAction = defineFunction({
   ]),
   guard: write,
   id: "home::actions::call",
-  input: ActionInput,
+  input: takesOnly(ActionInput),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",
@@ -84,7 +85,7 @@ export const askAction = defineFunction({
   error: Schema.Union([Unavailable, NotFound, Refused, BackendFailed]),
   guard: { facts: () => ({ effect: "read" as const }) },
   id: "home::actions::ask",
-  input: ActionInput,
+  input: takesOnly(ActionInput),
   // Keeps a quote in the worker's own state and answers in words; it acts on nothing.
   onBehalf: "nobody_else",
   output: Schema.Struct({
@@ -125,15 +126,17 @@ export const callSensitive = defineFunction({
   ]),
   guard: write,
   id: CALL_SENSITIVE,
-  input: Schema.Struct({
-    quote: Schema.String.annotate({
-      description: "The quote from home::actions::ask.",
-    }),
-    words: Schema.String.annotate({
-      description:
-        "The words home::actions::ask answered, unchanged: what the person allows.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      quote: Schema.String.annotate({
+        description: "The quote from home::actions::ask.",
+      }),
+      words: Schema.String.annotate({
+        description:
+          "The words home::actions::ask answered, unchanged: what the person allows.",
+      }),
+    })
+  ),
   onBehalf: "acts_physically",
   output: ActionOutput,
 });
@@ -179,15 +182,17 @@ export const activateScene = defineFunction({
   ]),
   guard: write,
   id: "home::scenes::activate",
-  input: Schema.Struct({
-    scene: HomeId.annotate({
-      description: "The scene, such as scene.movie_night.",
-    }),
-    transition: optional(
-      Schema.Finite,
-      "Seconds to fade over, where lights allow it."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      scene: HomeId.annotate({
+        description: "The scene, such as scene.movie_night.",
+      }),
+      transition: optional(
+        Schema.Finite,
+        "Seconds to fade over, where lights allow it."
+      ),
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",
@@ -229,19 +234,21 @@ export const runAutomation = defineFunction({
   ]),
   guard: write,
   id: "home::automations::run",
-  input: Schema.Struct({
-    automation: HomeId.annotate({
-      description: "automation.… or script.…",
-    }),
-    skipConditions: optional(
-      Schema.Boolean,
-      "Run an automation even when its conditions do not hold; off unless given, since a condition may be its author's safety check."
-    ),
-    variables: optional(
-      Schema.Record(Schema.String, Schema.Json),
-      "Variables for a script."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      automation: HomeId.annotate({
+        description: "automation.… or script.…",
+      }),
+      skipConditions: optional(
+        Schema.Boolean,
+        "Run an automation even when its conditions do not hold; off unless given, since a condition may be its author's safety check."
+      ),
+      variables: optional(
+        Schema.Record(Schema.String, Schema.Json),
+        "Variables for a script."
+      ),
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",
@@ -260,10 +267,12 @@ export const enableAutomation = defineFunction({
   ]),
   guard: write,
   id: "home::automations::enable",
-  input: Schema.Struct({
-    automation: HomeId,
-    enabled: Schema.Boolean,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      automation: HomeId,
+      enabled: Schema.Boolean,
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",

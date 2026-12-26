@@ -29,6 +29,7 @@ A paid show's feed address is the person's key to it. This worker keeps such an 
 - A private episode has no address to play, only a copy in storage. Look for one with `podcasts::episodes::copied`, which asks nobody. On `failed`, tell the person why, and try again only if they want that. On `none`, `podcasts::episodes::copy` makes one, with `title_now`, `show_now` and `private_now` as `podcasts::episodes::list` has them. The person may be asked first, so call it once, and on `working` follow it with `podcasts::episodes::copied`. Copy what is about to be played, never a whole show.
 - `duration_seconds` and chapter times are the feed's word. A host may put other adverts in each download, so a time can be off by those.
 - Audiobooks from Audible are the `audible` worker's; a history of what was heard is `watching::history::list`.
+- A write refuses a call with a field it does not take ("it takes no field …") and does nothing: correct the name and call again.
 
 ## Functions
 

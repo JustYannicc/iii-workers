@@ -53,6 +53,8 @@ Entry `default-podcasts` in the default Compose namespace (`podcasts` when start
 
 ## Functions
 
+A write refuses a call with a field it does not take, names the field (`it takes no field …`) and does nothing. What the functions behind the watching layer take is that layer's to say.
+
 | Function | Does | Fails with |
 | --- | --- | --- |
 | `podcasts::search` | Finds shows by name in Apple's public directory; the words go to Apple, so what looks like an address is not sent | `DirectoryUnavailable` |

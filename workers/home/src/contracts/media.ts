@@ -3,6 +3,7 @@
 // other player the backend knows are the same kind of thing here.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   BackendFailed,
@@ -94,26 +95,28 @@ export const play = defineFunction({
   ]),
   guard: write,
   id: "home::media::play",
-  input: Schema.Struct({
-    announce: optional(
-      Schema.Boolean,
-      "Play it as an announcement over what is playing, then resume."
-    ),
-    enqueue: Enqueue,
-    media: Schema.NonEmptyString.annotate({
-      description: "What to play: a name, a URI or an address.",
-    }),
-    players: Players,
-    radio: optional(
-      Schema.Boolean,
-      "Keep playing similar music after it (Music Assistant)."
-    ),
-    type: optional(
-      Schema.String,
-      "What kind it is: music, track, album, artist, playlist, radio, podcast, url. Guessed unless given."
-    ),
-    volume: Volume,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      announce: optional(
+        Schema.Boolean,
+        "Play it as an announcement over what is playing, then resume."
+      ),
+      enqueue: Enqueue,
+      media: Schema.NonEmptyString.annotate({
+        description: "What to play: a name, a URI or an address.",
+      }),
+      players: Players,
+      radio: optional(
+        Schema.Boolean,
+        "Keep playing similar music after it (Music Assistant)."
+      ),
+      type: optional(
+        Schema.String,
+        "What kind it is: music, track, album, artist, playlist, radio, podcast, url. Guessed unless given."
+      ),
+      volume: Volume,
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",
@@ -149,25 +152,27 @@ export const playFromStorage = defineFunction({
     refusalHint: `Only ${PLAYS_FROM_OWN_STORAGE} can allow this call. Check players and buckets in rules.${PLAYS_FROM_OWN_STORAGE}.`,
   },
   id: "home::media::play-from-storage",
-  input: Schema.Struct({
-    announce: optional(
-      Schema.Boolean,
-      "Play it as an announcement over what is playing, then resume. Judged as home::media::play judges one: it needs a person."
-    ),
-    bucket: ObjectName.annotate({
-      description: "The storage bucket the file is in.",
-    }),
-    enqueue: Enqueue,
-    key: ObjectName.annotate({
-      description: "The file's key in that bucket. Never an address.",
-    }),
-    players: Players,
-    type: optional(
-      Schema.String,
-      "What kind it is: music, track, podcast, episode, audiobook, …; music unless given."
-    ),
-    volume: Volume,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      announce: optional(
+        Schema.Boolean,
+        "Play it as an announcement over what is playing, then resume. Judged as home::media::play judges one: it needs a person."
+      ),
+      bucket: ObjectName.annotate({
+        description: "The storage bucket the file is in.",
+      }),
+      enqueue: Enqueue,
+      key: ObjectName.annotate({
+        description: "The file's key in that bucket. Never an address.",
+      }),
+      players: Players,
+      type: optional(
+        Schema.String,
+        "What kind it is: music, track, podcast, episode, audiobook, …; music unless given."
+      ),
+      volume: Volume,
+    })
+  ),
   // It runs only where a rule of the person's settings lets it through
   // (plays-from-own-storage), on their own players, from their own storage.
   onBehalf: "nobody_else",
@@ -193,34 +198,36 @@ export const control = defineFunction({
   ]),
   guard: write,
   id: "home::media::control",
-  input: Schema.Struct({
-    command: Schema.Literals([
-      "play",
-      "pause",
-      "toggle",
-      "stop",
-      "next",
-      "previous",
-      "volume",
-      "mute",
-      "unmute",
-      "seek",
-      "shuffle",
-      "repeat",
-      "join",
-      "unjoin",
-    ]),
-    players: Players,
-    value: optional(
-      Schema.Union([
-        Schema.Finite,
-        Schema.Boolean,
-        Schema.String,
-        Schema.Array(HomeId),
+  input: takesOnly(
+    Schema.Struct({
+      command: Schema.Literals([
+        "play",
+        "pause",
+        "toggle",
+        "stop",
+        "next",
+        "previous",
+        "volume",
+        "mute",
+        "unmute",
+        "seek",
+        "shuffle",
+        "repeat",
+        "join",
+        "unjoin",
       ]),
-      "volume: 0 to 1. seek: seconds. shuffle: true or false. repeat: off, one or all. join: the players to add to the first one's group."
-    ),
-  }),
+      players: Players,
+      value: optional(
+        Schema.Union([
+          Schema.Finite,
+          Schema.Boolean,
+          Schema.String,
+          Schema.Array(HomeId),
+        ]),
+        "volume: 0 to 1. seek: seconds. shuffle: true or false. repeat: off, one or all. join: the players to add to the first one's group."
+      ),
+    })
+  ),
   // Only what the sensitive setting lets through runs here: the person's own everyday things
   // at home. Anything else fails Sensitive and goes through home::actions::call-sensitive.
   onBehalf: "nobody_else",
