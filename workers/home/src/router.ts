@@ -67,7 +67,7 @@ export interface BackendInfo {
   readonly version: string | null;
 }
 
-type BackendFailure = Unavailable | NotFound | Refused | BackendFailed;
+export type BackendFailure = Unavailable | NotFound | Refused | BackendFailed;
 
 /** What a failure says, for a caller's `problems`: its fields, which its message leaves out. */
 export const detailOf = (failure: BackendFailure) => {

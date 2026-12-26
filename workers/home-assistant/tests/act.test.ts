@@ -459,3 +459,21 @@ test("Home Assistant's error text reaches the caller with every credential in it
     assert.match(told, /\[withheld\]/u);
   }
 });
+
+test("an action whose connection drops before the answer may have run, and says so", async () => {
+  const fake = newFake();
+  fake.dropsDuring.add("lock.unlock");
+  const { result } = await run(
+    call(act, {
+      action: "lock.unlock",
+      target: { entities: ["lock.front_door"] },
+    }),
+    { fake }
+  );
+  assert.ok(result._tag === "Failure" && result.failure._tag === "Unavailable");
+  assert.match(
+    result.failure.reason,
+    /connection closed.*it may have happened, so look before trying again$/u
+  );
+  assert.equal(fake.sent.filter((m) => m.type === "call_service").length, 1);
+});

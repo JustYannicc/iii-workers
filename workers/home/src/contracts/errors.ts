@@ -2,14 +2,18 @@
 // What a home function can fail with. Each says what the caller can do next.
 import { Schema } from "effect";
 
-/** The backend is not configured, not reachable, or refused the worker's credential. */
+/** What a failure says of an action that was sent and not answered: it is not safe to repeat. */
+export const MAY_HAVE_HAPPENED =
+  "it may have happened, so look before trying again";
+
+/** The backend is not configured, not reachable, did not answer, or refused the credential. */
 export class Unavailable extends Schema.TaggedError<Unavailable>()(
   "Unavailable",
   { reason: Schema.String }
 ) {
   override get message() {
     // The message reaches the engine's logs: what failed is in `reason`, for the caller.
-    return `${this._tag}: the home is not reachable; reason says why`;
+    return `${this._tag}: the home is not reachable or did not answer; reason says why, and whether an action may have run`;
   }
 }
 

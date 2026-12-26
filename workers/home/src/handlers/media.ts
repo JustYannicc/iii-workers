@@ -11,7 +11,13 @@ import { setWhenPresent } from "../model.ts";
 import { ask, backendOf, join, pageOf, split, usable } from "../router.ts";
 import type { InputOf } from "../router.ts";
 import { refuseWithheld } from "../withheld.ts";
-import { everyState, guardSensitive, runAction, statesById } from "./home.ts";
+import {
+  afterActing,
+  everyState,
+  guardSensitive,
+  runAction,
+  statesById,
+} from "./home.ts";
 
 // The media player feature bits the backends report (Home Assistant's numbering).
 const ANNOUNCE = 1_048_576;
@@ -211,7 +217,7 @@ export const playLive = implement(play, (input) =>
       yield* send("media_player.play_media", playing);
     }
     return {
-      players: yield* readPlayers(input.players),
+      players: yield* afterActing(readPlayers(input.players)),
       via: viaAssistant
         ? ("music_assistant" as const)
         : ("media_player" as const),
@@ -345,7 +351,9 @@ export const controlLive = implement(
       );
       // Entities named are sent as named: the leader, with the players it adds in its data.
       yield* runAction({ action, data, target }, reached);
-      return { players: yield* readPlayers([...entities, ...joining]) };
+      return {
+        players: yield* afterActing(readPlayers([...entities, ...joining])),
+      };
     })
 );
 

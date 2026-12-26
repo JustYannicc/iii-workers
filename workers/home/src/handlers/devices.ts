@@ -14,7 +14,13 @@ import { matchesAny, numberOf, text, textsOf } from "../model.ts";
 import { pageOf, split } from "../router.ts";
 import { settings } from "../settings.ts";
 import type { Settings } from "../settings.ts";
-import { everyDevice, everyState, guardSensitive, runAction } from "./home.ts";
+import {
+  afterActing,
+  everyDevice,
+  everyState,
+  guardSensitive,
+  runAction,
+} from "./home.ts";
 
 const CLEAN_AREA = 16_384;
 
@@ -138,7 +144,7 @@ export const cleanLive = implement(clean, ({ areas, fanSpeed, vacuum }) =>
       },
       reached
     );
-    return { vacuum: yield* robot(vacuum) };
+    return { vacuum: yield* afterActing(robot(vacuum)) };
   })
 );
 
@@ -173,7 +179,7 @@ export const commandVacuumLive = implement(
       const target = { entities: [vacuum] };
       const reached = yield* guardSensitive(action, target);
       yield* runAction({ action, target }, reached);
-      return { vacuum: yield* robot(vacuum) };
+      return { vacuum: yield* afterActing(robot(vacuum)) };
     })
 );
 

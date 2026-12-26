@@ -221,6 +221,8 @@ export interface Fake {
   readonly reached: { action: string; target: unknown }[];
   /** Every address it was asked to put a picture at. */
   readonly uploads: string[];
+  /** Whether it answers no state once it has acted, as a backend that went away does. */
+  goneAfterActing: boolean;
   imageBytes: Uint8Array;
   imageContentType: string;
   imageReportedMimeType: string;
@@ -262,6 +264,7 @@ export const fakeBackend = (
   const fake: Fake = {
     acted: [],
     flat,
+    goneAfterActing: false,
     imageBytes: new Uint8Array([1, 2, 3, 4]),
     imageContentType: "image/png",
     imageReportedMimeType: "image/png",
@@ -363,6 +366,9 @@ export const fakeBackend = (
       });
     }),
     implement(home.states, ({ cursor, entities, limit }) => {
+      if (fake.goneAfterActing && fake.acted.length > 0) {
+        return Effect.fail(new Unavailable({ reason: "the fake went away" }));
+      }
       const all = flat.states.filter(
         (each) => entities === undefined || entities.includes(each.entity)
       );
