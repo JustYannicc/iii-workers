@@ -3,7 +3,11 @@
 // (`onBehalf: "sends"`), in any project.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 import { addressedInFew } from "person-approval/line";
 
 import { ById, Done, nameNow, SendFailure } from "./fields.ts";
@@ -76,7 +80,7 @@ export const assignTask = defineFunction({
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeDeleteTask = describeContract(deleteTask);
 /** This one is asked for before the call is checked, so it takes whom the call refuses, to say so. */
-export const describeAssignTask = describeContract({
-  ...assignTask,
-  input: AssignInput,
-});
+export const describeAssignTask = describeContract(
+  { ...assignTask, input: AssignInput },
+  refusedBy(assignTask)
+);

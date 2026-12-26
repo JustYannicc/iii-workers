@@ -3,7 +3,11 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 
 import { ChangeFailure, SendFailure } from "./failures.ts";
 import {
@@ -108,8 +112,8 @@ export const deleteCard = defineFunction({
 /** What the person approving each reads; approval-gate calls them. They change nothing. */
 export const describeCopyCard = describeContract(copyCard);
 export const describeMoveCard = describeContract(moveCard);
-export const describeSetCardMembers = describeContract({
-  ...setCardMembers,
-  input: MembersInput,
-});
+export const describeSetCardMembers = describeContract(
+  { ...setCardMembers, input: MembersInput },
+  refusedBy(setCardMembers)
+);
 export const describeDeleteCard = describeContract(deleteCard);

@@ -21,19 +21,26 @@ const withField = (call: typeof Fields.Type, name: string, value: Json) =>
   Object.fromEntries([...Object.entries(call), [name, value]]);
 const withStranger = (value: Json): Json =>
   isObject(value) ? withField(value, STRANGER, "q") : value;
-/** The same with every text in it longer than any line. */
-const withLongTexts = (value: Json): Json => {
+/** Longer than any line: in words, in one word, or as an address where the text is one. */
+const longFor = (text: string): readonly string[] =>
+  text.includes("@")
+    ? [`${"w".repeat(400)}@example.com`]
+    : ["word ".repeat(80), "w".repeat(400)];
+/** The same with one of its texts too long, each in turn: an id beside it still has to be one. */
+const withLongTexts = (value: Json): readonly Json[] => {
   if (isText(value)) {
-    return "word ".repeat(80);
+    return longFor(value);
   }
   if (isList(value)) {
-    return value.map(withLongTexts);
+    return value.flatMap((each, at) =>
+      withLongTexts(each).map((long) => value.with(at, long))
+    );
   }
   return isObject(value)
-    ? Object.fromEntries(
-        Object.entries(value).map(([name, each]) => [name, withLongTexts(each)])
+    ? Object.entries(value).flatMap(([name, each]) =>
+        withLongTexts(each).map((long) => withField(value, name, long))
       )
-    : value;
+    : [];
 };
 
 /** A call as it is, and what is made of it, one thing at a time. */
@@ -43,11 +50,11 @@ const madeOf = (call: Json): readonly Json[] =>
         call,
         withStranger(call),
         {},
+        ...withLongTexts(call),
         ...Object.entries(call).flatMap(([name, value]) => [
           Object.fromEntries(
             Object.entries(call).filter(([other]) => other !== name)
           ),
-          withField(call, name, withLongTexts(value)),
           withField(call, name, withStranger(value)),
         ]),
       ]

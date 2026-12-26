@@ -11,6 +11,7 @@ import {
   describeContract,
   describeId,
   NeedsPersonApproval,
+  refusedBy,
 } from "../src/contract.ts";
 import { implementDescription, refusing } from "../src/index.ts";
 import {
@@ -277,4 +278,30 @@ test("a worker with a line of its own hands over what refuses the call in its in
     refused: "name somebody",
     summary: "Send it to nobody",
   });
+});
+
+test("a function's own input says why it refuses a call, in the words of its checks", () => {
+  const Send = Schema.Struct({
+    text: Schema.String,
+    to: Schema.Array(Schema.String),
+  });
+  const send = defineFunction({
+    description: "Sends it.",
+    id: "test::send",
+    input: Send.check(
+      Schema.makeFilter(({ to }) => to.length < 2 || "name one person at once"),
+      Schema.makeFilter(({ text }) =>
+        text === "" ? { issue: "say something", path: ["text"] } : undefined
+      )
+    ),
+    onBehalf: "nobody_else",
+    output: Schema.Struct({}),
+  });
+  const why = refusedBy(send);
+  assert.equal(why({ text: "Hi", to: ["ada"] }), undefined);
+  assert.equal(
+    why({ text: "Hi", to: ["ada", "bo"] }),
+    "name one person at once"
+  );
+  assert.equal(why({ text: "", to: ["ada"] }), "say something");
 });

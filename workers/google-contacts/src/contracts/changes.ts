@@ -3,7 +3,11 @@
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 
 import {
   AsksFirst,
@@ -181,10 +185,10 @@ export const replacePhoto = defineFunction({
   output: PersonDetails,
 });
 /** What the person approving it reads; approval-gate calls it. It changes nothing. */
-export const describeReplacePhoto = describeContract({
-  ...replacePhoto,
-  input: ReplaceInput,
-});
+export const describeReplacePhoto = describeContract(
+  { ...replacePhoto, input: ReplaceInput },
+  refusedBy(replacePhoto)
+);
 
 export const updatePhoto = defineFunction({
   ...writes,

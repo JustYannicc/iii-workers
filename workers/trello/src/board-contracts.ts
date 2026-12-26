@@ -5,7 +5,11 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 
 import {
   AlreadyOnBoard,
@@ -330,11 +334,11 @@ export const describeArchiveSharedBoard = describeContract({
 export const describeReopenBoard = describeContract(reopenBoard);
 export const describeMoveBoard = describeContract(moveBoard);
 export const describeDeleteBoard = describeContract(deleteBoard);
-export const describeInvite = describeContract({
-  ...invite,
-  input: InviteInput,
-});
-export const describeRemoveBoardMember = describeContract({
-  ...removeBoardMember,
-  input: RemoveInput,
-});
+export const describeInvite = describeContract(
+  { ...invite, input: InviteInput },
+  refusedBy(invite)
+);
+export const describeRemoveBoardMember = describeContract(
+  { ...removeBoardMember, input: RemoveInput },
+  refusedBy(removeBoardMember)
+);

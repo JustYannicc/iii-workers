@@ -151,3 +151,13 @@ test("whom the person's place is shown to and where a photo comes from say what 
     /^Add the photo at "https:\/\/ex\u0430mple\.com\/a\.png" \(CYRILLIC \u0430\) to/u
   );
 });
+
+test("of a write that cannot act yet its describe function says that every call is refused, and why", async () => {
+  const { run } = maps({ body: {}, status: 200 });
+  const result = await run(
+    call(contracts.describeWriteReview, { arguments: { place_id, rating: 4 } })
+  );
+  assert.ok(result._tag === "Success");
+  assert.equal(result.success.refused, contracts.writeReview.refuses);
+  assert.match(result.success.refused ?? "", /\w/u);
+});

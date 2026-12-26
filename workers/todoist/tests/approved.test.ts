@@ -655,3 +655,26 @@ test("whom a task is given to is said with what is odd about their address", asy
   const cyrillic = await isShownFor("ex\u0430mple.com");
   assert.ok(cyrillic.filter(Boolean).length < known.filter(Boolean).length);
 });
+
+/** Functions that refuse a call for what its line would show, which their describe function takes. */
+const HELD_TO_LINE = ["todoist::tasks::assign"];
+
+test("a call is said to be refused whatever the person says exactly when its function refuses it", () => {
+  const held = changes.filter(({ id }) => HELD_TO_LINE.includes(id));
+  assert.deepEqual(
+    [...new Set(held.map(({ id }) => id))].toSorted(),
+    HELD_TO_LINE.toSorted()
+  );
+  assert.deepEqual(
+    held.flatMap((one) => one.toldOtherwise()),
+    []
+  );
+  // Of any other nothing is said: the describe function reads only what the function takes.
+  for (const one of changes) {
+    if (!held.includes(one)) {
+      assert.deepEqual(one.toldOtherwise(), [
+        `${one.id}: no call was refused, so nothing was tried`,
+      ]);
+    }
+  }
+});

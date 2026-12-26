@@ -5,7 +5,11 @@
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
-import { describeContract, describeId } from "person-approval/contract";
+import {
+  describeContract,
+  describeId,
+  refusedBy,
+} from "person-approval/contract";
 import { askedWithTotals } from "person-approval/line";
 
 import {
@@ -59,10 +63,10 @@ export const deletePerson = defineFunction({
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ deleted: ContactName }),
 });
-export const describeDeletePerson = describeContract({
-  ...deletePerson,
-  input: PersonInput,
-});
+export const describeDeletePerson = describeContract(
+  { ...deletePerson, input: PersonInput },
+  refusedBy(deletePerson)
+);
 
 const PEOPLE = { id: "google-contacts::people::delete-many" };
 const PeopleInput = Schema.Struct({
@@ -121,10 +125,10 @@ export const mergePeople = defineFunction({
     merged: PersonDetails,
   }),
 });
-export const describeMergePeople = describeContract({
-  ...mergePeople,
-  input: MergeInput,
-});
+export const describeMergePeople = describeContract(
+  { ...mergePeople, input: MergeInput },
+  refusedBy(mergePeople)
+);
 
 const PHOTO = { id: "google-contacts::photos::delete" };
 const PhotoInput = Schema.Struct({
@@ -142,10 +146,10 @@ export const deletePhoto = defineFunction({
   onBehalf: "deletes_for_good",
   output: PersonDetails,
 });
-export const describeDeletePhoto = describeContract({
-  ...deletePhoto,
-  input: PhotoInput,
-});
+export const describeDeletePhoto = describeContract(
+  { ...deletePhoto, input: PhotoInput },
+  refusedBy(deletePhoto)
+);
 
 const GROUP = { id: "google-contacts::groups::delete" };
 const GroupInput = Schema.Struct({
@@ -179,7 +183,7 @@ export const deleteGroup = defineFunction({
   onBehalf: "deletes_for_good",
   output: Schema.Struct({ deleted: GroupName }),
 });
-export const describeDeleteGroup = describeContract({
-  ...deleteGroup,
-  input: GroupInput,
-});
+export const describeDeleteGroup = describeContract(
+  { ...deleteGroup, input: GroupInput },
+  refusedBy(deleteGroup)
+);
