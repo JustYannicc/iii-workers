@@ -16,6 +16,7 @@ import {
 } from "../contracts/act.ts";
 import { NotFound, Refused } from "../contracts/errors.ts";
 import type { State } from "../contracts/shapes.ts";
+import { refuseRestore } from "../machine-actions.ts";
 import { countsOf, kindOfId, setWhenPresent, text } from "../model.ts";
 import { keptCall, offerCall, store, TOTAL } from "../quotes.ts";
 import { pageOf } from "../router.ts";
@@ -86,6 +87,7 @@ const refuseTargetsInData = (input: ActionInput) => {
 export const callActionLive = implement(callAction, (input) =>
   Effect.gen(function* call() {
     yield* logAction(input, false);
+    yield* refuseRestore(input.action);
     yield* refuseTargetsInData(input);
     yield* refuseWithheld(input.target?.entities ?? []);
     const reached = yield* guardSensitive(
@@ -116,6 +118,7 @@ const refuseCodes = (input: ActionInput) =>
 export const askActionLive = implement(askAction, (input) =>
   Effect.gen(function* ask() {
     yield* logAction(input, true);
+    yield* refuseRestore(input.action);
     yield* refuseCodes(input);
     yield* refuseWithheld(input.target?.entities ?? []);
     // Whether it needs a person or not, the quote says what would run; nothing runs here.
@@ -156,6 +159,8 @@ export const callSensitiveLive = implement(callSensitive, ({ quote, words }) =>
         targets: countsOf(quoted.target),
       },
     });
+    // A quote kept before restoring was refused may still be waiting.
+    yield* refuseRestore(quoted.action);
     const answers = yield* reachOf(
       quoted.action,
       quoted.target,

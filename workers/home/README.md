@@ -212,6 +212,8 @@ Switches, remotes and covers are judged by kind, never by name alone. A switch o
 
 For a temperature change, the question includes each visible device, its previous setpoint at quote time and the requested one, in its own unit. For a room with a withheld kind, Home shows only the requested target and data. For a single temperature in the same unit on several devices, Home can show the shared ID prefix and new temperature once. Ranges and requests that also change a mode use the full description. If a temperature question exceeds 256 characters, ask for fewer targets. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
 
+Restoring a backup (`hassio.restore_full`, `hassio.restore_partial`) is refused as an action, whoever asks, with `home::backups::restore` named. For the other actions that reach the machine or what it keeps, the question first says what comes of a yes: shutting down or rebooting the host, stopping or restarting Home Assistant, stopping, restarting or writing to an add-on, installing an update, and deleting recorded history (`src/machine-actions.ts`).
+
 For other actions, questions longer than 256 characters require a gate that can confirm the person saw the whole request and a worker configured to verify its signed receipt. Otherwise ask for fewer targets.
 
 What needs a person runs in two steps:
