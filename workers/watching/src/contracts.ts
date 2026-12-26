@@ -136,12 +136,18 @@ const accounts = optional(
   'Which connected accounts to ask per service, such as {"plex": ["home", "parents"]}; each service\'s default account otherwise.'
 );
 /** Where a page of a call to several services came from: the service, or service/account. */
+const sourceName = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]*(?:\/.+)?$/u, {
+    message:
+      "this key names no service: write service or service/account, as next_cursors has it",
+  })
+);
 const cursors = optional(
-  Schema.Record(
-    Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*(?:\/.+)?$/u)),
-    Schema.String
+  // Checked on every key, not by the record's own keys: those would leave another out without a word.
+  Schema.Record(Schema.String, Schema.String).check(
+    Schema.isPropertyNames(sourceName)
   ),
-  "next_cursors from the previous answer, to read on where each service stopped. With cursors, only the sources they name are asked, whatever services and accounts say; a key that cannot name a service (service or service/account) is dropped."
+  "next_cursors from the previous answer, to read on where each service stopped. With cursors, only the sources they name are asked, whatever services and accounts say; a call with a key that cannot name a service (service or service/account) is refused."
 );
 const nextCursors = Schema.Record(Schema.String, Schema.String).annotate({
   description:

@@ -477,21 +477,6 @@ test("a source that fails while reading on keeps its place for the next call", a
   assert.deepEqual(failed.success.next_cursors, { flaky: "2" });
 });
 
-test("a cursor key that cannot name a service is dropped, and the rest of the call answers", async () => {
-  const { run } = withWatching(providers);
-  const result = await run(
-    call(listReleases, {
-      cursors: { "No Such": "x" },
-      since: "2026-12-01T00:00:00Z",
-    })
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(
-    result.success.items.map(({ id }) => id),
-    ["a2", "b1", "a1"]
-  );
-});
-
 test("a service sending a layer code to a single call is read as unexpected", async () => {
   const odd = providerContracts("odd2");
   const { run } = withWatching([
