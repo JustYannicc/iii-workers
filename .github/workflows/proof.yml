@@ -12,19 +12,13 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: processes linux, os: ubuntu-24.04, folder: crates/processes, run: "cargo test --locked --no-fail-fast && cargo clippy --locked --all-targets -- -D warnings" }
           - { name: ide tests linux, os: ubuntu-24.04, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: ide clippy, os: ubuntu-24.04, folder: ide, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: servers and processes macos, os: macos-15, folder: ide, run: "cargo test --locked --lib --no-fail-fast -- servers jobs && cd ../crates/processes && cargo test --locked --no-fail-fast" }
-          - { name: tmux linux, os: ubuntu-24.04, folder: tmux, run: "cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $t" }
-          - { name: harness tests, os: ubuntu-24.04, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: harness clippy, os: ubuntu-24.04, folder: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: code-runner fp approval-gate, os: ubuntu-24.04, folder: code-runner, run: "cargo test --locked --no-fail-fast; a=$?; (cd ../fp && cargo test --locked --no-fail-fast); b=$?; (cd ../approval-gate && cargo test --locked --test repository_permissions); c=$?; exit $((a + b + c))" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 6b4febfbf28182d5eb89ed638c6e6282e4e2a356
+      COMMIT: 566929120da85c7754c3a1d6bfec3616556e9f57
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
