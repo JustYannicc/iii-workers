@@ -28,7 +28,7 @@ import {
 import { ending, GITLAB } from "../said.ts";
 import { fitted, whole } from "../words.ts";
 import type { Phrase, Say } from "../words.ts";
-import { asking, AskFailure } from "./asking.ts";
+import { asking, AskFailure, split } from "./asking.ts";
 import { NotOffered, Refusal } from "./planned.ts";
 import {
   account,
@@ -281,22 +281,26 @@ const outcome = {
   why_not: optional(Schema.String, "Why it is not, in words, when it is not."),
 };
 
-export const { contract: protectBranch, describe: describeProtectBranch } =
-  asking({
-    description:
-      "Protects a branch of a GitLab project, or every branch of a pattern: says who may push to it and who may merge into it. It fails when the project has a rule of that name: change that. It is done only when the answer's protected is true.",
-    error: RuleFailure,
-    id: "gitlab::branch::protect",
-    input: Schema.Struct({ ...which, ...rights }),
-    line: ({ account: as, other_rules, ...call }) =>
-      fitted(
-        (_, say) =>
-          `Protect ${ofWhich(say, call)}${laterToo(say, call.name)}. Push: ${say(PEOPLE[call.push])}. Merge: ${mergeSaid(say, call)}${ending(say, call.allow_force_push ? FORCE : NO_FORCE, amongOthers(asRule(call.name, call), other_rules), GETS_VARIABLES)}`,
-        as
-      ),
-    output: Schema.Struct({ protected: Schema.Boolean, ...outcome }),
-    shorter: inGitLab,
-  });
+export const {
+  contract: protectBranchAny,
+  describe: describeProtectBranchAny,
+  own: protectBranch,
+} = split({
+  description:
+    "Protects a branch of a GitLab project, or every branch of a pattern: says who may push to it and who may merge into it. It fails when the project has a rule of that name: change that. It is done only when the answer's protected is true. The rule stays for what comes later: a schedule, trigger, runner or protected variable that is set up afterwards finds the branch protected. With push nobody it stops the person's own pushes too, and those of deploy keys and jobs, on every branch it matches, and taking it off asks.",
+  fails: NotOffered,
+  id: "gitlab::branch::protect",
+  input: Schema.Struct({ ...which, ...rights }),
+  line: ({ account: as, other_rules, ...call }) =>
+    fitted(
+      (_, say) =>
+        `Protect ${ofWhich(say, call)}${laterToo(say, call.name)}. Push: ${say(PEOPLE[call.push])}. Merge: ${mergeSaid(say, call)}${ending(say, call.allow_force_push ? FORCE : NO_FORCE, amongOthers(asRule(call.name, call), other_rules), GETS_VARIABLES)}`,
+      as
+    ),
+  output: Schema.Struct({ protected: Schema.Boolean, ...outcome }),
+  shorter: inGitLab,
+  when: "no other rule matches any of the same branches, now or by its pattern (the most permissive one counts, so a new one could open what another keeps closed), the project has a commit and is no pull mirror, and no pipeline can run on those branches or the default one: CI/CD is off in the project, or there is no configuration on them, no Auto DevOps and no pipeline ever ran",
+});
 
 /**
  * Something as it becomes, with what it was where that is another. A short line leaves out that the rest is

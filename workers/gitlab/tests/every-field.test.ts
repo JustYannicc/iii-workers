@@ -532,8 +532,8 @@ const HELD: readonly Held[] = [
     toMember
   ),
   held(
-    contracts.protectBranch,
-    contracts.describeProtectBranch,
+    contracts.protectBranchAny,
+    contracts.describeProtectBranchAny,
     {
       ...onRule,
       allow_force_push: false,

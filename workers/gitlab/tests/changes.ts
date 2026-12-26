@@ -834,8 +834,8 @@ export const changes: readonly Change[] = [
   }),
   change({
     answers: ruleOf("release/*", 0, 30),
-    contract: contracts.protectBranch,
-    describe: contracts.describeProtectBranch,
+    contract: contracts.protectBranchAny,
+    describe: contracts.describeProtectBranchAny,
     expected: {
       bodies: [
         {

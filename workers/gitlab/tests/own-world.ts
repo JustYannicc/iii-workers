@@ -34,6 +34,7 @@ export const mine = {
   auto_devops_enabled: false,
   builds_access_level: "enabled",
   ci_config_path: null,
+  empty_repo: false,
   merge_commit_template: null,
   namespace: { id: 70, kind: "user", path: "ada" },
   owner: { id: user.id, name: user.name, username: user.username },
@@ -158,11 +159,13 @@ export const THEIRS = {
     { new_path: "src/a.ts", old_path: "src/a.ts" },
   ]),
   [`${P}/pipelines`]: ok([]),
+  [`${P}/repository/branches`]: ok([{ name: "main" }, { name: "release/1.0" }]),
   [`${P}/deploy_keys`]: ok([]),
   [`${P}/deploy_tokens`]: ok([]),
   [`${P}/cluster_agents`]: ok([]),
   [`${P}/merge_requests`]: ok([there]),
   [`${P}/merge_requests/12/notes/1127`]: ok(note),
+  [`${P}/protected_branches`]: ok([]),
 } satisfies Answers;
 
 /** What it was not asked for as it has to be, it does not say. */
@@ -486,7 +489,34 @@ export const editProject = open(
   `PUT ${P}`,
   project
 );
+export const protectBranch = open(
+  contracts.protectBranch,
+  {
+    ...at,
+    allow_force_push: false,
+    covers_default: false,
+    merge: "developers",
+    name: "release/*",
+    other_rules: [],
+    push: "nobody",
+  },
+  `POST ${P}/protected_branches`,
+  {
+    allow_force_push: false,
+    merge_access_levels: [
+      {
+        access_level: 30,
+        access_level_description: "Developers + Maintainers",
+      },
+    ],
+    name: "release/*",
+    push_access_levels: [
+      { access_level: 0, access_level_description: "No one" },
+    ],
+  }
+);
 export const all = [
+  protectBranch,
   archiveProject,
   editProject,
   createIssue,

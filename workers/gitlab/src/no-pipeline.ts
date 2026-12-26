@@ -76,6 +76,38 @@ const noPipeline = (own: Own, refs: readonly string[] | undefined) =>
         )
       );
 
+/** The most branches whose files are looked at. */
+const LOOKED = 20;
+/**
+ * For what changes only how a pipeline of these branches is trusted: none can run there, nor on the default
+ * branch, which a later one mostly starts from. With more branches than are looked at, one may.
+ */
+export const noneRunsOn =
+  (isOne: (branch: string) => boolean): Condition =>
+  (own) =>
+    own.place.builds_access_level === "disabled"
+      ? Effect.succeed(undefined)
+      : wholeList(
+          own,
+          "/repository/branches",
+          Schema.Struct({ name: Schema.String })
+        ).pipe(
+          Effect.flatMap((branches) => {
+            const main = own.place.default_branch ?? undefined;
+            const names = new Set(
+              branches?.flatMap(({ name }) => (isOne(name) ? [name] : []))
+            );
+            return noPipeline(
+              own,
+              branches === undefined ||
+                main === undefined ||
+                names.size > LOOKED
+                ? undefined
+                : [...names.add(main)].map(branchAt)
+            );
+          })
+        );
+
 /** No fork, where a pipeline of its own could run, and whose list a merge request from here would stand in. */
 const noFork: Condition = ({ place }) =>
   Effect.succeed(
