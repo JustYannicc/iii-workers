@@ -20,6 +20,8 @@ from managed import reader_rules as rules
 START = 1_800_000_000_000
 PROJECT = "managed-" + "c" * 24
 MARKER = "private-marker"
+# Linux writes a replaced file to disk even without fsync. Tens of thousands of them wait for a busy disk.
+MEMORY = "/dev/shm" if os.access("/dev/shm", os.W_OK | os.X_OK) else None
 
 
 class Receiver:
@@ -62,7 +64,7 @@ class OutsideReader(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=MEMORY))).resolve()
         me = os.geteuid()
         stack.enter_context(patch.object(host_control, "ROOT", self.root / "control"))
         stack.enter_context(patch.object(host_control, "ADMIN", me))
@@ -134,9 +136,9 @@ class OutsideReader(unittest.TestCase):
         self.sample("pools", "audit", **{"healthy": True, **self.services.get("audit", {})})
         self.sample("pools", "usage", **{"expiredPending": False, **self.services.get("usage", {})})
 
-    def pass_time(self, seconds, *, writing=("host", "health", "front")):
-        # Long stretches need fewer looks. Every hold is a multiple of either step.
-        step = 5 if seconds < 200 or seconds % 15 else 15
+    def pass_time(self, seconds, *, writing=("host", "health", "front"), step=None):
+        # Long stretches need fewer looks. Above 60 seconds the reader takes the host for asleep.
+        step = step or (5 if seconds < 200 or seconds % 15 else 15)
         for _ in range(0, seconds, step):
             self.now += step * 1000
             if "host" in writing and self.observer:
@@ -334,7 +336,9 @@ class OutsideReader(unittest.TestCase):
                 self.reader = self.fresh()
                 self.pass_time(90)
                 self.assertEqual(self.said(), [name])
-                self.pass_time(86_280)
+                # A quiet day needs no more than a look a minute.
+                self.pass_time(86_280, step=60)
+                self.assertEqual(self.reader.rules.awake, 0)
                 self.expect()
                 self.pass_time(180)
                 self.assertEqual(self.said(), [name])
