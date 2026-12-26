@@ -961,7 +961,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeDeleteProject,
     expected: {
       bodies: [undefined],
-      line: 'Delete team/engine ("engine"). In some days (30 on GitLab.com, else 1 to 90) all in it is gone for good; till then owners can bring it back. At once: read-only, no schedules, new address: CI includes, images from it break. Tells its owners. As "work"',
+      line: `Delete team/engine ("engine"). Gone for good in 1-90 days (GitLab.com: 30), till then owners can undo it. Now read-only, no schedules; new address breaks others' CI and images. Tells owners, maybe maintainers. As work`,
       paths: [
         "GET /api/v4/metadata",
         `GET ${P}`,

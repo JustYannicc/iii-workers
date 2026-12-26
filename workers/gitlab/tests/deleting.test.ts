@@ -207,10 +207,10 @@ test("a project GitLab still shows as marked is not said to be back", async () =
 test("a deletion says what goes, when, and until when it can be undone", async () => {
   const line = await lineOf(describeDeleteProject, input);
   assert.match(line, /team\/engine \("engine"\)/u);
-  assert.match(line, /30 on GitLab\.com/u);
-  assert.match(line, /gone for good/u);
-  assert.match(line, /owners can bring it back/u);
-  assert.match(line, /At once: read-only, no schedules, new address/u);
+  assert.match(line, /30 on GitLab\.com|GitLab\.com: 30/u);
+  assert.match(line, /gone for good/iu);
+  assert.match(line, /owners can (?:bring it back|undo it)/u);
+  assert.match(line, /(?:At once: |Now )read-only, no schedules.*new address/u);
 });
 test("bringing back says the address it gets", async () => {
   const lines = await Promise.all(
@@ -247,5 +247,16 @@ test("both have room for a long path, and say whom or what they touch", () => {
     const back = bringBack.line({ ...other, ...as });
     assert.doesNotMatch(back, /^This will be refused/u);
     assert.match(back, tells);
+  }
+});
+test("a path without room for the line is a person's to handle in GitLab", () => {
+  const deep = `${LONG}/${"deeper/".repeat(6)}engine`;
+  for (const line of [
+    describeDeleteProject.line({ name_now: "engine", project: deep }),
+    describeRestoreProject.line({
+      project: `${deep}-deletion_scheduled-81234567`,
+    }),
+  ]) {
+    assert.match(line, /^This will be refused: .*a person does it in GitLab/u);
   }
 });

@@ -383,8 +383,8 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `THE WHOLE GROUP CAN OPEN IT` | Everybody with access to the group, also through one above it or one invited, in their role there |
 | `NOBODY CAN CHANGE IT` | An archived project can be read, and nothing in it changed |
 | `ENDS WEBSITE+DOMAINS+FORK MRS`, `TELLS THOSE IN THEM`, `MAYBE FORK LINKS FOR GOOD`, `STOPS SCHEDULES+MIRRORS` | What archiving ends. Schedules and pull mirrors go on once it is back, the rest does not |
-| `GONE FOR GOOD IN 1-90 DAYS (GITLAB.COM: 30)`, `TILL THEN OWNERS CAN UNDO IT`, `TELLS OWNERS`, `TELLS OWNERS+MAINTAINERS` | A project marked for deletion. How many days GitLab keeps it, its administrator sets |
-| `NOW READ-ONLY`, `NO SCHEDULES`, `NEW ADDRESS BREAKS CI INCLUDES+IMAGES` | What marking it does at once: CI files other projects include from it, and images they pull from it, are not found at the old address |
+| `GONE FOR GOOD IN 1-90 DAYS (GITLAB.COM: 30)`, `OWNERS CAN UNDO TILL THEN`, `TELLS OWNERS/MAINTAINERS`, `TELLS OWNERS+MAINTAINERS` | A project marked for deletion, or brought back. How many days GitLab keeps it, its administrator sets. With `/` it mails the owners, and the maintainers too before GitLab 19.0 |
+| `NOW READ-ONLY`, `NO SCHEDULES`, `NEW PATH BREAKS OTHERS' CI+IMAGES` | What marking it does at once: CI files other projects include from it, and images they pull from it, are not found at the old address |
 | `OLD ADDRESS`, `OR LONGER IF TAKEN` | A project brought back has its old address, or that with five more characters where another project has it |
 | `ALL CAN CHANGE IT`, `SCHEDULES+MIRRORS RUN`, `WEBSITE+DOMAINS STAY GONE` | What bringing a project back does |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
@@ -449,10 +449,12 @@ A commit can hold more files than a line has room for. The person then reads how
 - **GitLab first only marks it.** From then on it can be read and nothing in it changed, and after some days GitLab deletes it for good: 30 on GitLab.com, elsewhere 1 to 90, as its administrator set. GitLab does not tell how many, so ask whoever runs it. Until then `gitlab::project::restore` brings it back.
 - **From GitLab 18.3 on.** An older one may delete at once, depending on its plan and on where the project is, or end the project's website, its domains and its links to forks for good when it marks it. So on an older one, or one that does not say its version, `gitlab::project::delete` refuses with `NotOffered` and deletes nothing.
 - **Never at once.** Nothing in this worker deletes a marked project before its time; `gitlab::project::delete` refuses one that is marked already, with status 409.
-- **Its name and address change right away:** `team/engine` becomes `team/engine-deletion_scheduled-42`. The answer's `address_now` has it, and `gitlab::project::restore` takes that one. The old address leads links, clones and pushes there until another project takes it. It does not lead on the CI files other projects include from it, whose pipelines then fail, nor the images others pull from it. The project's own schedules stop.
+- **Its name and address change right away:** `team/engine` becomes `team/engine-deletion_scheduled-42`. The answer's `address_now` has it, and `gitlab::project::restore` takes that one. The old address leads links, clones and pushes there until another project takes it. It does not lead on the CI files other projects include from it, whose pipelines then fail, nor the images others pull from it. The project's own schedules stop. GitLab mails its owners, and before 19.0 its maintainers too.
 - **It is done when `marked` is true.** GitLab also accepts the call, and marks nothing, where a group above the project is marked: `why_not` says so. It also says when GitLab took the call and could not be asked afterwards.
 - **Bringing one back always asks.** Its schedules start pipelines by themselves again. Where another project has the old address by now, name and address get five more characters: the answer has both. GitLab mails its owners and maintainers that it moved.
-- **Its owners can bring it back,** unless this GitLab lets only administrators delete projects: then only they can. Outside GitLab.com an owner can also delete a marked one for good before its time, in GitLab.
+- **Its owners can bring it back,** unless this GitLab lets only administrators delete projects: then only they can. Outside GitLab.com and GitLab Dedicated an owner can also delete a marked one for good before its time, in GitLab.
+- **A project that was archived before** can come back otherwise: GitLab 18.3 to 18.10 may bring it back out of the archive too, a newer one leaves it there. The answer's `archived` says which.
+- **Too long for the line** is a project with a path from about 60 characters on. A person deletes it or brings it back in GitLab, under Settings, General, Advanced.
 - **If whoever marked it is no longer an owner when the days are over,** GitLab brings the project back by itself instead of deleting it.
 
 ### Protected branches
