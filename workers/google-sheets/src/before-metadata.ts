@@ -26,6 +26,7 @@ const search = (
       method: "POST",
       params: { spreadsheetId: spreadsheet },
       path: `${SPREADSHEET}/developerMetadata:search`,
+      reads: true,
     })
     .pipe(
       service.as(Matched),

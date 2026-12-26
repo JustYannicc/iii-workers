@@ -320,6 +320,7 @@ const readsAs = (
           params: { workspace: idAt(given, "workspaceId") },
           path: `${ASSETS}/object/aql`,
           query: { includeAttributes: "false", maxResults: "2" },
+          reads: true,
         })
         .pipe(
           service.as(Schema.Struct({ values: Schema.Array(Found) })),

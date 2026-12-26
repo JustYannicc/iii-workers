@@ -1,7 +1,7 @@
 // How SimpleLogin is reached and whose a key is: everything connect needs to offer "Link
 // SimpleLogin key". The functions in this worker only ever name the service and an account.
 import { defineService, given, UnexpectedAnswer } from "connect/service";
-import type { ServiceCall } from "connect/service";
+import type { ReadingPost, ServiceCall } from "connect/service";
 import { Effect, Schema } from "effect";
 import { flow } from "effect/Function";
 import { EvlogLogger } from "iii-effect";
@@ -74,7 +74,7 @@ export const hideAddresses = (text: string) =>
  * and connect's words for it. SimpleLogin's own refusals name addresses ("alias … already
  * exists"), and connect passes none of their words on.
  */
-export const send = (input: ServiceCall) => kit.send(input);
+export const send = (input: ServiceCall | ReadingPost) => kit.send(input);
 
 // A failure's message lands on the invocation's wide event, and a decoding failure may quote what
 // it read: it reaches the caller and the event without the addresses in it.

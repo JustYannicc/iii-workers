@@ -55,7 +55,7 @@ export const aliasesPage = (
     // A search goes in the body, which SimpleLogin takes on POST as well as GET.
     ...(query === undefined
       ? { method: "GET" as const }
-      : { body: { query }, method: "POST" as const }),
+      : { body: { query }, method: "POST" as const, reads: true as const }),
     path: "/api/v2/aliases",
     query:
       only === undefined ? { page_id: page } : { [only]: true, page_id: page },
