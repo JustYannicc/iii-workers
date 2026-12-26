@@ -16,7 +16,7 @@ import { lookup } from "iii-effect-adapters/generation";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { freePort } from "../../../../../../scripts/engine-process.ts";
-import { start as startProcess } from "../processes.ts";
+import { start as startProcess, until } from "../processes.ts";
 import type { Owned } from "../processes.ts";
 import { directory, ADMIN_GROUP, policyGroup, TEAM_ROWS } from "./directory.ts";
 import { field, post } from "./http.ts";
@@ -270,20 +270,19 @@ export const startAccess = async (
       }
     );
     const client = boundAccessClient(apiPort, token);
-    const started = Date.now();
-    const ready = async (): Promise<void> => {
-      if (await client.ready()) {
-        return;
-      }
-      assert.ok(
-        accessProcess?.running() === true,
-        "Access stopped while starting"
-      );
-      assert.ok(Date.now() - started < 30_000, "Access did not become ready");
-      await delay(200);
-      await ready();
-    };
-    await ready();
+    await until(
+      "access-ready",
+      async () => {
+        const answered = await client.ready();
+        assert.ok(
+          answered || accessProcess?.running() === true,
+          "Access stopped while starting"
+        );
+        return answered ? true : undefined;
+      },
+      30_000,
+      200
+    );
     options.log(`real Access bound to the pool lease on 127.0.0.1:${apiPort}`);
   };
 
@@ -301,17 +300,12 @@ export const startAccess = async (
       return { external: externalReads, store: undefined };
     }
     await mark(close);
-    const deadline = Date.now() + 5000;
-    const window = async (): Promise<string> => {
-      const found = between(readFileSync(statementLog, "utf-8"), open, close);
-      if (found !== undefined) {
-        return found;
-      }
-      assert.ok(Date.now() < deadline, "statement log did not catch up");
-      await delay(50);
-      return await window();
-    };
-    const found = await window();
+    const found = await until(
+      "statement-log",
+      () => between(readFileSync(statementLog, "utf-8"), open, close),
+      5000,
+      50
+    );
     return {
       external: externalReads,
       store: found.split("\n").filter((line) => lockedStatement.test(line))

@@ -111,12 +111,12 @@ export const crashSwap = async (
   }
   const response = await result;
   await until(
-    "in-flight vault write",
+    "in-flight-vault-write",
     () => (writes() > before ? true : undefined),
     10_000
   );
   await until(
-    "dead owner's lease expiry",
+    "dead-owner-lease-expiry",
     async () => {
       const lease = await run.lease();
       return lease?.expired === true ? true : undefined;

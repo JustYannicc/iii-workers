@@ -1,4 +1,4 @@
-// The real Pools entry on a synthetic host. Every file, key and socket
+// The packed Pools worker on a synthetic host. Every file, key and socket
 // lives in the run folder, except the sockets, whose short directory macOS needs.
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -6,6 +6,7 @@ import type { OutgoingHttpHeaders } from "node:http";
 import { request } from "node:http";
 import path from "node:path";
 
+import type { installWriter } from "./installed-writer.ts";
 import { start, until } from "./processes.ts";
 import type { Owned } from "./processes.ts";
 import { writerFiles } from "./writer-exit.ts";
@@ -96,7 +97,7 @@ export interface PoolsInstance {
 export const startPools = async (options: {
   label: string;
   ordinal: number;
-  repo: string;
+  installed: ReturnType<typeof installWriter>;
   runDir: string;
   sockDir: string;
   files: PoolFiles;
@@ -133,10 +134,10 @@ export const startPools = async (options: {
     [
       "--import",
       path.join(import.meta.dirname, "fixture-host.ts"),
-      "workers/pools/src/index.ts",
+      options.installed.entry,
     ],
     {
-      cwd: options.repo,
+      cwd: options.installed.dir,
       env,
       log: path.join(options.runDir, `pools-${options.label}.log`),
     }
@@ -255,7 +256,7 @@ export const send = async (
 
 export const waitReady = async (instance: PoolsInstance, ms = 90_000) =>
   await until(
-    `pools ${instance.label} ready`,
+    "pools-ready",
     async () => {
       if (!instance.process.running()) {
         throw new Error(`pools ${instance.label} exited while starting`);

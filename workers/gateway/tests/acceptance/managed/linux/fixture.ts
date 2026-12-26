@@ -80,10 +80,10 @@ export const checkPolicy = async (run: Run, socket: string) => {
 };
 
 const routes = async (run: Run) => {
-  await until("lease", async () => await run.lease(), 60_000);
+  await until("pools-lease", async () => await run.lease(), 60_000);
   await run.access.bind(relay);
   await until(
-    "verified connection",
+    "linux-verified-connection",
     async () => {
       const answer = await send(relay, {
         method: "GET",
@@ -97,7 +97,7 @@ const routes = async (run: Run) => {
   );
   writeFileSync(`${home}/ready`, "");
   await until(
-    "refusals",
+    "linux-refusals",
     () => (existsSync("/mnt/checked") ? true : undefined),
     90_000
   );
@@ -105,7 +105,7 @@ const routes = async (run: Run) => {
   await checkPolicy(run, relay);
   writeFileSync(`${home}/routed`, "");
   await until(
-    "Pools stopped",
+    "linux-pools-stopped",
     () => (existsSync("/mnt/stopped") ? true : undefined),
     45_000
   );

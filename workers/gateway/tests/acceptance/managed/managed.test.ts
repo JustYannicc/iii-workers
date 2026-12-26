@@ -4,10 +4,13 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { constUndefined } from "effect/Function";
 import { test } from "vitest";
 
 import { mint, scan } from "./canary.ts";
+import { isInstalledEntry, withHost } from "./installed-writer.ts";
 import { ACCOUNTS } from "./pools.ts";
+import { failedStep, until } from "./processes.ts";
 import { drills, verdict } from "./run.ts";
 import { inspect } from "./survivors.ts";
 import { matchesExit } from "./writer-exit.ts";
@@ -63,6 +66,44 @@ test("a paused interpreter counts and a partial listing cannot clear the run", (
     running: 0,
     stopped: 0,
   });
+});
+
+test("only the packed writer's one start function gets the synthetic host", () => {
+  const packed = "const startPools = (env) => env;\nstartPools({});\n";
+  const hosted = withHost(packed, "file:///drill/fixture-host.ts");
+  assert.match(hosted, /^const shippedStartPools = \(env\) => env;$/mu);
+  assert.match(
+    hosted,
+    /^import \{ onHost as __onHost \} from "file:\/\/\/drill\/fixture-host\.ts";$/mu
+  );
+  assert.throws(() => withHost("startPools({});", "file:///x"), /0 times/u);
+  assert.throws(() => withHost(packed + packed, "file:///x"), /2 times/u);
+  assert.ok(isInstalledEntry("/run/installed-pools/dist/index.js"));
+  assert.ok(!isInstalledEntry("workers/pools/src/index.ts"));
+  assert.ok(!isInstalledEntry("installed-pools/dist/index.js"));
+});
+
+const failedWait = async (probe: () => undefined) => {
+  try {
+    await until("pools-lease", probe, 0);
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    return error;
+  }
+  return assert.fail("the wait ended well");
+};
+
+test("a failed wait names its step, whether it ran out, its check threw or a drill wrapped it", async () => {
+  assert.equal(failedStep(await failedWait(constUndefined)), "pools-lease");
+  const stopped = await failedWait(() => {
+    throw new Error("writer exited");
+  });
+  assert.equal(stopped.message, "writer exited (waiting for Pools lease)");
+  assert.equal(
+    failedStep(new Error("drill failed", { cause: stopped })),
+    "pools-lease"
+  );
+  assert.equal(failedStep(new Error("no wait")), undefined);
 });
 
 test("canary scan reports source and field without disclosing the value", () => {

@@ -219,7 +219,12 @@ const liveSwap = async (
   ]);
   if (!drainResult.ok || !duringResult.ok || !pausedResult.ok) {
     rmSync(pauseFile, { force: true });
-    throw new Error("credential swap evidence could not be read");
+    const failed = [drainResult, pausedResult, duringResult].find(
+      (result) => !result.ok
+    );
+    throw new Error("credential swap evidence could not be read", {
+      cause: failed?.error,
+    });
   }
   const pausedAt = pausedResult.value;
   const pending = await query<{ phase: string; outcome: string | null }>(
@@ -245,7 +250,7 @@ const liveSwap = async (
   rmSync(pauseFile, { force: true });
   const swapResult = await swap;
   if (!swapResult.ok) {
-    throw new Error("credential swap failed");
+    throw new Error("credential swap failed", { cause: swapResult.error });
   }
   const answer = swapResult.value;
   const final = await query<{ phase: string; outcome: string | null }>(

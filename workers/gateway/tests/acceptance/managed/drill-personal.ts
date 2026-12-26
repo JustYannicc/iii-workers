@@ -164,7 +164,7 @@ const startGateway = async (
     }
   );
   await until(
-    `gateway ${label} listening`,
+    "gateway-listening",
     () => {
       if (!gateway.running()) {
         throw new Error("Gateway exited before listening");
@@ -313,7 +313,7 @@ export const personalDrill = async (run: Run) => {
     run.log(`cliproxy pid ${proxy.pid} on ${proxyPort}`);
     const origin = `http://127.0.0.1:${proxyPort}`;
     await until(
-      "cliproxy listening",
+      "cliproxy-listening",
       async () =>
         (await fetch(`${origin}/v1/models`, {
           headers: { authorization: `Bearer ${personalKey}` },
