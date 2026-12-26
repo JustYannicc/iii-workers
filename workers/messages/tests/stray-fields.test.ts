@@ -84,6 +84,8 @@ test("a write refuses a field it does not take, and says which", () => {
       takesMore: {
         "messages::backends::deliver":
           "A backend is released apart from the hub, and a newer one may say more of a message, which has to arrive all the same.",
+        "messages::notes::send":
+          "Other workers tell the person something through it and are installed apart from the hub: a lost note is worse than a lost field.",
       },
     }),
     []
