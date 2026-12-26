@@ -2,12 +2,14 @@
 // one function: each by its label and what it is for, and the question before one is deleted.
 import { Dialog } from "console-blocks/dialog";
 import { Button } from "console-blocks/ui/button";
+import { usePrivateQuestion } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { inputName, stopsWithout } from "../asked-words.ts";
+import { inQuestion } from "../called.ts";
 import { useSettledPress } from "../double-press.ts";
-import { nameOnRow } from "../look.ts";
+import { calledIn } from "../look.ts";
 import type { Manage } from "../manage.ts";
 import { useOneSend } from "../one-send.ts";
 import type { AccountRow, InputRow, SuiteRow } from "../suites.ts";
@@ -58,6 +60,65 @@ export const SavedInputs = ({
         ))}
       </ul>
     </div>
+  );
+};
+
+const DeleteQuestion = ({
+  busy,
+  input,
+  logo,
+  onClose,
+  onYes,
+  problem,
+  row,
+  suite,
+}: {
+  readonly busy: boolean;
+  readonly input: InputRow;
+  readonly logo: ReactNode;
+  readonly onClose: () => void;
+  readonly onYes: () => void;
+  /** Why it stayed. */
+  readonly problem: string | undefined;
+  readonly row: AccountRow;
+  readonly suite: SuiteRow;
+}) => {
+  const { live, wasRead } = usePrivateQuestion();
+  return (
+    <Dialog
+      description={inQuestion(calledIn(suite, row), live)}
+      footer={
+        <>
+          <Button disabled={busy} onClick={onClose} variant="ghost">
+            Cancel
+          </Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              if (wasRead()) {
+                onYes();
+              }
+            }}
+            variant="destructive"
+          >
+            Delete
+          </Button>
+        </>
+      }
+      logo={logo}
+      onClose={onClose}
+      open
+      title={`Delete “${inputName(suite, input)}”?`}
+    >
+      <p className="text-pretty">{stopsWithout(input)}</p>
+      {input.purpose !== undefined && (
+        <p className="text-muted-foreground text-pretty">{input.purpose}</p>
+      )}
+      <p className="text-pretty">
+        The account stays. If something needs this again, iii asks you for it.
+      </p>
+      <Said said={problem} />
+    </Dialog>
   );
 };
 
@@ -125,38 +186,18 @@ export const useDeleteInput = ({
     });
   };
   const question = (
-    <Dialog
-      description={nameOnRow(row)}
-      footer={
-        <>
-          <Button disabled={busy} onClick={close} variant="ghost">
-            Cancel
-          </Button>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              void agree();
-            }}
-            variant="destructive"
-          >
-            Delete
-          </Button>
-        </>
-      }
+    <DeleteQuestion
+      busy={busy}
+      input={input}
       logo={logo}
       onClose={close}
-      open
-      title={`Delete “${inputName(suite, input)}”?`}
-    >
-      <p className="text-pretty">{stopsWithout(input)}</p>
-      {input.purpose !== undefined && (
-        <p className="text-muted-foreground text-pretty">{input.purpose}</p>
-      )}
-      <p className="text-pretty">
-        The account stays. If something needs this again, iii asks you for it.
-      </p>
-      <Said said={problem?.of === asked ? problem.why : undefined} />
-    </Dialog>
+      onYes={() => {
+        void agree();
+      }}
+      problem={problem?.of === asked ? problem.why : undefined}
+      row={row}
+      suite={suite}
+    />
   );
   return { onDelete, question };
 };

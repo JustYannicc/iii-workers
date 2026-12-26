@@ -4,6 +4,8 @@
 import { logoOf } from "service-logos";
 
 import { accountWords } from "./account-words.ts";
+import { aloud, calledAmong, openly } from "./called.ts";
+import type { Called } from "./called.ts";
 import {
   canReconnect,
   cantCheck,
@@ -34,19 +36,38 @@ export const unconfirmedAt = (suite: SuiteRow, row: AccountRow) =>
         account: row.account,
         service: row.unconfirmed.service,
         suite,
-        who: accountTitle(row).title,
+        who: whoAloud(suite, row),
       };
 
+/** What an account's name is worked out from. */
+export type NamedRow = Pick<
+  AccountRow,
+  | "account"
+  | "appNames"
+  | "connectedAt"
+  | "displayName"
+  | "named"
+  | "nameless"
+  | "serviceName"
+  | "title"
+  | "who"
+  | "whoUnknown"
+>;
+interface NamedRows {
+  readonly accounts: readonly NamedRow[];
+}
+
 /**
- * How an account is titled on its row: the name the person gave it, with who it is at the service
- * under it; until it has one, who it is at the service.
+ * An account's name as its lists have it: the one the person gave it, with who it is at the service;
+ * until it has one, who it is at the service. It may be an email or a phone number, so the page
+ * compares and searches it, and shows what calledIn says.
  */
 export interface AccountTitle {
   readonly title: string;
   readonly who?: string;
 }
 
-export const accountTitle = (row: AccountRow): AccountTitle => {
+export const accountTitle = (row: NamedRow): AccountTitle => {
   const who = knownWho(row);
   if (row.title !== undefined) {
     return who === undefined ? { title: row.title } : { title: row.title, who };
@@ -60,31 +81,69 @@ export const accountTitle = (row: AccountRow): AccountTitle => {
 };
 
 /** Whether an account has no name but its service's. */
-export const isNameless = (row: AccountRow): boolean =>
+export const isNameless = (row: NamedRow): boolean =>
   row.title === undefined && row.nameless !== undefined;
 
-/** What an account is called on its service's row, where the service is named already. */
-export const nameOnRow = (row: AccountRow): string =>
-  row.title ?? row.nameless?.name ?? accountTitle(row).title;
+/** Each list's names, worked out once: every row of a service asks for its own. */
+const known = new WeakMap<
+  readonly NamedRow[],
+  ReturnType<typeof calledAmong>
+>();
 
-/** What an account already on the suite's row is titled; undefined for a new one. */
-export const rowTitle = (
+const calledOn = (accounts: readonly NamedRow[]) => {
+  const called = calledAmong(
+    accounts
+      .toSorted(
+        (a, b) =>
+          a.connectedAt.localeCompare(b.connectedAt) ||
+          a.account.localeCompare(b.account)
+      )
+      .map((row) => {
+        const { title, who } = accountTitle(row);
+        return {
+          id: row.account,
+          name: isNameless(row) ? (row.nameless?.name ?? title) : title,
+          who,
+          appNames: row.appNames,
+        };
+      })
+  );
+  known.set(accounts, called);
+  return called;
+};
+
+/** What an account goes by on its service's row, where the service is named already. */
+export const calledIn = (
+  { accounts }: NamedRows,
+  { account }: Pick<NamedRow, "account">
+): Called =>
+  (known.get(accounts) ?? calledOn(accounts)).get(account) ?? openly("Account");
+
+/**
+ * An account as the page's messages name it, beside its service's name; empty for the service's only
+ * one while its name is covered.
+ */
+export const whoAloud = (suite: NamedRows, row: NamedRow): string => {
+  const called = calledIn(suite, row);
+  return called.hidden === true ? aloud(called, "") : accountTitle(row).title;
+};
+
+/** An account already on the suite's row; undefined for a new one. */
+export const rowOf = (
   suite: SuiteRow,
   account: string | undefined
-): string | undefined => {
-  const row = suite.accounts.find((each) => each.account === account);
-  return row === undefined ? undefined : accountTitle(row).title;
-};
+): AccountRow | undefined =>
+  suite.accounts.find((each) => each.account === account);
 
 export const renameInput = (suite: SuiteRow, row: AccountRow, to: string) => ({
   account: row.account,
   suite,
   to,
-  who: accountTitle(row).title,
+  who: whoAloud(suite, row),
 });
 
 export const accountAt = (suite: SuiteRow, row: AccountRow): string =>
-  `${accountTitle(row).title} at ${suite.name}`;
+  `${calledIn(suite, row).tag} at ${suite.name}`;
 
 export const removalWords = (suite: SuiteRow): string => {
   if (suite.removalEnds === true && suite.accounts.length > 1) {
@@ -112,7 +171,7 @@ export const renameWords = (
 ): string =>
   title === undefined || takes === "web"
     ? `Only the name shown here changes. Everything set to use this account keeps working, under its fixed name ${account}.`
-    : `Anything set to its fixed name ${account} keeps working. Anything set to the name ${title} has to change.`;
+    : `Anything set to the name ${title} has to change. It still goes by its fixed name ${account}.`;
 
 /** An account not known to work whose sign-in is open: that, before any check of what it had. */
 export const waits = (row: AccountRow) =>

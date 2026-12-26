@@ -13,7 +13,7 @@ import type {
 } from "../../src/contracts.ts";
 import { IDENTITY_CENTER_REGIONS } from "../../src/identity-center-regions.ts";
 import { freeName } from "../../src/own-label.ts";
-import { accountNames, readable } from "./account-name.ts";
+import { accountNames, appNamesOf, readable } from "./account-name.ts";
 import type { AccountEnd } from "./ends-words.ts";
 import { appOf } from "./oauth-client-rows.ts";
 import type { Installation, ToolInUse } from "./page-lists.ts";
@@ -170,6 +170,8 @@ export interface AccountRow {
    */
   readonly nameless?: { readonly addedAt: string; readonly name: string };
   readonly account: string;
+  /** For a website that belongs to an app: who the app's accounts are (account-name.ts). */
+  readonly appNames?: readonly string[];
   /** When it was first connected, which no other account of the name shares. */
   readonly connectedAt: string;
   /** connect says that its removal goes on. */
@@ -301,7 +303,9 @@ export interface SwitchStops {
 }
 
 /** Who an account is at the service, when the service said: never connect's placeholder. */
-export const knownWho = (row: AccountRow): string | undefined =>
+export const knownWho = (
+  row: Pick<AccountRow, "who" | "whoUnknown">
+): string | undefined =>
   row.whoUnknown === true ? undefined : readable(row.who);
 
 /** One secret of the person's a service's requests may carry, for one account. */
@@ -1370,6 +1374,7 @@ export const signInsOf = (
         return undefined;
       }
       const peers = regular.filter((account) => account.service === id);
+      const appNames = appNamesOf(sorted, services, regular);
       const row: Mutable<SuiteRow> = {
         accounts: peers
           .toSorted(
@@ -1378,7 +1383,10 @@ export const signInsOf = (
               a.account.localeCompare(b.account)
           )
           .map((account) =>
-            withOpenSignIn(accountRow(account, sorted, peers), account)
+            withOpenSignIn(
+              { ...accountRow(account, sorted, peers), ...appNames },
+              account
+            )
           ),
         ...appsOf(id, first, own),
         connect: actionFor(first),

@@ -6,6 +6,8 @@ import { constVoid } from "effect/Function";
 import type { ReactNode } from "react";
 
 import type { McpAgents } from "../../../src/contracts.ts";
+import type { Called } from "../called.ts";
+import { AccountName } from "./covered.tsx";
 import { MENU_WORDS } from "./flow.ts";
 import type { Service } from "./service.ts";
 import { UsesList } from "./uses-list.tsx";
@@ -28,15 +30,15 @@ const ALWAYS_BLOCK = "#/configuration/workers/agent-guard/deny";
 
 export const AccountUses = ({
   agents,
+  called,
   logo,
-  name,
   onClose,
   service,
 }: {
   /** None for an account this page does not say it of: a server set up by hand, or no MCP service's. */
   readonly agents?: AgentsShown;
+  readonly called: Called;
   readonly logo: ReactNode;
-  readonly name: string;
   readonly onClose: () => void;
   readonly service: Service;
 }) => {
@@ -44,7 +46,7 @@ export const AccountUses = ({
   const uses = [{ fixed: "on" as const, id: service.id, name: service.name }];
   return (
     <Dialog
-      description={name}
+      description={<AccountName called={called} />}
       footer={<Button onClick={onClose}>Done</Button>}
       logo={logo}
       onClose={onClose}

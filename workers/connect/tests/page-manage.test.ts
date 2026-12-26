@@ -68,12 +68,12 @@ test("an account's actions call connect's own functions with exactly what was as
   const registry = console.registry();
   const suite = google();
   // What is sent is connect's name for the account; what is said is who the row shows it is.
-  const who = "ada.work@example.com";
+  const who = "Account 2";
   registry.set(makeDefault, { account: "work", suite, who });
   await settled(registry, makeDefault);
   assert.equal(
     registry.get(announcement)?.text,
-    "ada.work@example.com is Google's default now."
+    "Account 2 is Google's default now."
   );
   registry.set(renameHere, { account: "work", suite, to: "office", who });
   await settled(registry, renameHere);
@@ -85,7 +85,7 @@ test("an account's actions call connect's own functions with exactly what was as
   await settled(registry, removeHere);
   assert.equal(
     registry.get(announcement)?.text,
-    "Google (ada.work@example.com) is removed."
+    "Google (Account 2) is removed."
   );
   // The lists are read once more after a removal, and nothing else is called.
   const writes = asked.filter(

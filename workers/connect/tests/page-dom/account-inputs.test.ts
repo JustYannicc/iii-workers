@@ -85,7 +85,7 @@ const page = async (service: ServiceEntry, first: Account) => {
   const drawn = await mountConnections(client);
   const text = () => drawn.container.textContent ?? "";
   const menu = async () => {
-    const trigger = drawn.button("More for ada@example.com");
+    const trigger = drawn.button("More for Account at Notes");
     await act(async () => {
       trigger.click();
       await Promise.resolve();
@@ -127,7 +127,7 @@ const dialog = () => document.querySelector('[role="dialog"]');
 
 test("a connected account shows no input and no warning, on its row or in its menu", async () => {
   const { choose, container, text } = await page(mail(), ada);
-  assert.match(text(), /ada@example\.comConnected/u);
+  assert.match(text(), /AccountConnected/u);
   assert.doesNotMatch(text(), /certificate|Its password|Not given/u);
   assert.equal(container.querySelectorAll("form").length, 0);
   await choose("What it may do");
@@ -145,15 +145,15 @@ test("an open page asks once a request was refused, saying what was tried; Not n
   });
   const why =
     /Something tried to add a certificate and was stopped\. It needs this from you\./u;
-  assert.match(text(), /ada@example\.comError/u);
+  assert.match(text(), /AccountError/u);
   assert.match(text(), why);
-  await press("Give it: ada@example.com");
+  await press("Give it: Account at Notes");
   const said = dialog()?.textContent ?? "";
   assert.match(said, why);
   assert.match(said, /Your certificate/u);
   assert.doesNotMatch(said, /Its password/u);
   const later = document.querySelector<HTMLElement>(
-    '[aria-label="Not now: stop asking ada@example.com for this"]'
+    '[aria-label="Not now: stop asking Account for this"]'
   );
   assert.ok(later);
   await act(async () => {
@@ -183,7 +183,7 @@ const wanted = (doing: string): Account => ({
 
 test("what is typed stays when another refused request changes why it is asked", async () => {
   const { change, press } = await page(mail(), wanted("add a user"));
-  await press("Give it: ada@example.com");
+  await press("Give it: Account at Notes");
   const field = () => dialog()?.querySelector("input[type=password]");
   const before = field();
   assert.ok(before instanceof HTMLInputElement);
@@ -211,8 +211,8 @@ test("an input the service cannot work without is asked for at once, until it is
   const needed = mail([{ ...password, needed: "always" }]);
   const { change, press, text } = await page(needed, ada);
   assert.match(text(), /Notes can't work without this\./u);
-  assert.match(text(), /ada@example\.comError/u);
-  await press("Give it: ada@example.com");
+  assert.match(text(), /AccountError/u);
+  await press("Give it: Account at Notes");
   assert.doesNotMatch(dialog()?.textContent ?? "", /Not now/u);
   await change({ ...ada, inputs: ["notes:password"] });
   assert.equal(dialog(), null);
@@ -223,7 +223,7 @@ test("a key is replaced through Sign in again, on its own account", async () => 
   const { calls, choose } = await page(mail(), ada);
   await choose("Sign in again");
   const open = dialog();
-  assert.match(open?.textContent ?? "", /ada@example\.com/u);
+  assert.match(open?.textContent ?? "", /Account/u);
   const field = open?.querySelector("input[type=password]");
   assert.ok(field instanceof HTMLInputElement);
   field.value = "new-key";
@@ -349,7 +349,7 @@ test("what is saved is listed with what it is for, each with a Delete of its own
     ],
     services: [mail([signing, password, other])],
   });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   assert.deepEqual(saved(), [
     "Your certificateOnly for signed mail.Delete",
     "Its passwordDelete",
@@ -367,7 +367,7 @@ test("what is saved is listed with what it is for, each with a Delete of its own
 
 test("an account with nothing saved has no such list", async () => {
   const { uses } = await kept({ accounts: [ada], services: [mail()] });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   assert.doesNotMatch(said(), /Saved for this account|Delete/u);
 });
 
@@ -376,7 +376,7 @@ test("the question says what stops, and Cancel deletes nothing", async () => {
     accounts: [holding],
     services: [mail([signing, password])],
   });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   await asks(DELETE);
   assert.match(said(), QUESTION);
   assert.match(said(), /ada@example\.com/u);
@@ -397,7 +397,7 @@ test("the question says so when the service can't work without it, or says nothi
     accounts: [holding],
     services: [mail([{ ...signing, needed: "always" }, password])],
   });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   await asks(DELETE);
   assert.match(said(), /Notes can't work without this\./u);
   await pressIn(opened(), "Cancel");
@@ -412,7 +412,7 @@ test("yes deletes exactly that one, once, with the button off until connect answ
     remove: async () => await answer.promise,
     services: [mail([signing, password])],
   });
-  await drawn.uses("ada@example.com");
+  await drawn.uses("Account at Notes");
   await asks(DELETE);
   await pressIn(opened(), "Delete");
   assert.equal(buttonIn(opened(), "Delete").disabled, true);
@@ -435,7 +435,7 @@ test("the second click of a double press on Delete does not agree to the questio
     accounts: [holding],
     services: [mail([signing, password])],
   });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   await pressIn(opened(), DELETE);
   // The question's own Delete can lie right under the pointer.
   await pressIn(opened(), "Delete");
@@ -451,7 +451,7 @@ for (const refused of [true, false]) {
       remove: async () => await answer.promise,
       services: [mail([signing, password])],
     });
-    await drawn.uses("ada@example.com");
+    await drawn.uses("Account at Notes");
     await asks(DELETE);
     await pressIn(opened(), "Delete");
     // Connect's event takes it off the list before the call itself is answered.
@@ -494,7 +494,7 @@ test("a refused delete says why in the page's words, and it stays listed", async
     },
     services: [mail([signing, password])],
   });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   await asks(DELETE);
   await pressIn(opened(), "Delete");
   await vi.waitFor(() => {
@@ -518,7 +518,7 @@ test("one deleted in another window goes from the list, and its question with it
     accounts: [holding],
     services: [mail([signing, password])],
   });
-  await uses("ada@example.com");
+  await uses("Account at Notes");
   await asks(DELETE);
   await gone([{ ...ada, inputs: ["notes:password"] }]);
   await vi.waitFor(() => {
@@ -557,7 +557,7 @@ test("of several services and accounts, only the one pressed is deleted, a servi
     accounts: [main, work],
     services: [office("notes", "Notes"), office("files", "Files")],
   });
-  await uses("bo@example.com");
+  await uses("Account 2 at Office");
   assert.equal(saved().length, 2);
   await asks(`${DELETE} · Files`);
   assert.match(said(), /bo@example\.com/u);

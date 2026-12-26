@@ -3,6 +3,7 @@ import { Button } from "console-blocks/ui/button";
 
 import type { Flow, Happened } from "./flow.ts";
 import { useLate } from "./late.ts";
+import { PageButton } from "./page-button.tsx";
 import type { Service } from "./service.ts";
 import { FIX_WORDS } from "./status.ts";
 import type { PageFix } from "./status.ts";
@@ -147,21 +148,15 @@ export const Footer = ({
             Done
           </Button>
           {page !== undefined && (
-            <Button
-              nativeButton={false}
-              render={
-                <a
-                  href={page.url}
-                  onClick={() => {
-                    onPage?.(page);
-                  }}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  {FIX_WORDS[page.does]}
-                </a>
-              }
-            />
+            <PageButton
+              called={flow.step.called}
+              onOpen={() => {
+                onPage?.(page);
+              }}
+              url={page.url}
+            >
+              {FIX_WORDS[page.does]}
+            </PageButton>
           )}
         </>
       );

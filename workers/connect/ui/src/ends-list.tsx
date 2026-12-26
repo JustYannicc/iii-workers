@@ -11,6 +11,7 @@ import {
 
 import { endsLines } from "./ends-words.ts";
 import type { EndsAccount, EndsLine } from "./ends-words.ts";
+import { AccountDetails } from "./one-flow/covered.tsx";
 
 /** The button of a line: a link where it leads to a page of the provider's. */
 const LineButton = ({
@@ -82,18 +83,25 @@ export const EndsList = ({
               className="flex flex-wrap items-center justify-between gap-2"
               key={JSON.stringify([line.account.service, line.account.account])}
             >
-              <p className="min-w-0 flex-1 basis-48 text-sm text-pretty wrap-anywhere">
-                <button
-                  className="cursor-pointer text-left font-medium underline-offset-4 hover:underline"
-                  onClick={() => {
-                    onShow(line.account);
-                  }}
-                  type="button"
-                >
-                  {line.who}
-                </button>
-                {line.text}
-              </p>
+              <div className="flex min-w-0 flex-1 basis-48 flex-col items-start gap-0.5 text-sm">
+                <p className="text-pretty wrap-anywhere">
+                  <button
+                    className="cursor-pointer text-left font-medium underline-offset-4 hover:underline"
+                    onClick={() => {
+                      onShow(line.account);
+                    }}
+                    type="button"
+                  >
+                    {line.who}
+                  </button>
+                  {line.text}
+                </p>
+                {line.covered !== undefined && (
+                  <span className="text-muted-foreground flex max-w-full flex-col">
+                    <AccountDetails called={line.covered} />
+                  </span>
+                )}
+              </div>
               <LineButton
                 line={line}
                 onPress={() => {

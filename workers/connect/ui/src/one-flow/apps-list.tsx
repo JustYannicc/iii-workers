@@ -3,14 +3,28 @@
 import { Button } from "console-blocks/ui/button";
 import type { ReactNode } from "react";
 
+import { AccountName } from "./covered.tsx";
 import type { App, Service } from "./service.ts";
 
-export const usedBy = ({ accounts, inUse }: App): string => {
-  if (accounts.length > 0) {
-    return accounts.join(", ");
-  }
-  return inUse === true ? "In use" : "No accounts yet";
-};
+const noneNamed = ({ inUse }: App): string =>
+  inUse === true ? "In use" : "No accounts yet";
+
+/** Where there is only room for words, such as an option: what its accounts go by. */
+export const usedBy = (app: App): string =>
+  app.accounts.length > 0
+    ? app.accounts.map(({ tag }) => tag).join(", ")
+    : noneNamed(app);
+
+const UsedBy = ({ app }: { readonly app: App }) =>
+  app.accounts.some(({ details }) => details.length > 0) ? (
+    <span className="flex flex-col items-start">
+      {app.accounts.map((called) => (
+        <AccountName called={called} key={called.id} />
+      ))}
+    </span>
+  ) : (
+    usedBy(app)
+  );
 
 /** What tells an app from the others, in one line. */
 const detailsOf = (app: App): string =>
@@ -81,7 +95,7 @@ export const AppsList = ({
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="truncate font-medium">{app.name}</span>
                       <span className="text-muted-foreground break-words">
-                        {usedBy(app)}
+                        <UsedBy app={app} />
                       </span>
                       <span className="text-muted-foreground text-xs [overflow-wrap:anywhere]">
                         {detailsOf(app)}

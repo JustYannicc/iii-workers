@@ -105,7 +105,8 @@ test("an account whose service says nobody's name is titled by its name, with no
     exaSuite(knownAs(exaAccount("work", { named: true }), "ada@example.com"))
   );
   assert.equal(shown?.name, "work");
-  assert.deepEqual(shown.about, ["ada@example.com"]);
+  assert.deepEqual(shown.called?.details, ["ada@example.com"]);
+  assert.equal(shown.about, undefined);
 });
 
 test("a key nothing can check has no state, says what changes that, and is not counted connected", () => {
@@ -176,7 +177,7 @@ test("Rename says what keeps working: everything the first time, and never what 
   const titled = only(exaSuite(exaAccount("main", { title: "work" })));
   assert.equal(
     renameWords(exaSuite(), titled),
-    "Anything set to its fixed name main keeps working. Anything set to the name work has to change."
+    "Anything set to the name work has to change. It still goes by its fixed name main."
   );
   // Nothing could be set to a website account's title.
   assert.match(renameWords({ takes: "web" }, titled), /^Only the name shown/u);

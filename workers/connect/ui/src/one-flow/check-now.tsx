@@ -3,7 +3,7 @@
 import { Button } from "console-blocks/ui/button";
 import { useAtomSet } from "iii-effect-ui/react";
 
-import { accountTitle } from "../look.ts";
+import { whoAloud } from "../look.ts";
 import { useOneSend } from "../one-send.ts";
 import { checkMcpAccount, checkNow } from "../state.ts";
 import { checkStepAccount } from "../steps-state.ts";
@@ -66,7 +66,7 @@ const CheckAccount = ({
     <CheckButton
       {...drawn}
       onCheck={async () => {
-        await ask({ suite, who: accountTitle(row).title });
+        await ask({ suite, who: whoAloud(suite, row) });
       }}
     />
   );

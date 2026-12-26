@@ -2,6 +2,8 @@
 // asks what a service has or how it signs in, never which one it is.
 import { toolLines } from "../account-tools.ts";
 import { vaultLine } from "../account-vault.ts";
+import { withCalled } from "../called.ts";
+import type { Called } from "../called.ts";
 import {
   dayOf,
   declaredAccountLine,
@@ -10,9 +12,9 @@ import {
 } from "../declared.ts";
 import {
   accountTitle,
+  calledIn,
   canCheckNow,
   isNameless,
-  nameOnRow,
   NOTHING_TO_RENEW,
   noteOf,
   renews,
@@ -372,7 +374,7 @@ const appFrom = (suite: SuiteRow, client: OAuthApp): App => {
   const app: Mutable<App> = {
     accounts: suite.accounts
       .filter(({ account }) => client.accounts.includes(account))
-      .map(nameOnRow),
+      .map((row) => ({ ...calledIn(suite, row), id: row.account })),
     clientId: client.clientId,
     name: client.name,
     redirect: client.redirects.redirect,
@@ -413,12 +415,16 @@ const KEY_ON_SERVER = "Only whoever runs this server can change this now.";
 const aboutOf = (
   suite: SuiteRow,
   row: AccountRow,
+  called: Called,
   { state }: Status
 ): readonly string[] =>
   [
-    accountTitle(row).who,
+    // An email or a phone number stands covered above these.
+    called.details.includes(accountTitle(row).who ?? "")
+      ? undefined
+      : accountTitle(row).who,
     // Of several, the person has to know which one an approval means.
-    suite.accounts.length > 1 && nameOnRow(row) !== row.account
+    suite.accounts.length > 1 && called.tag !== row.account
       ? `Approvals may call it ${row.account}.`
       : undefined,
     // With no name to tell it by, the day it was added does.
@@ -442,18 +448,20 @@ const aboutOf = (
 
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
+    const called = calledIn(suite, row);
     const account: Mutable<Account> = {
       id: row.account,
-      name: nameOnRow(row),
+      name: called.tag,
       status: statusFrom(suite, row),
+      ...withCalled(called),
     };
-    if (isNameless(row)) {
+    if (isNameless(row) || called.hidden === true) {
       account.nameless = true;
     }
     if (canCheckNow(suite, row)) {
       account.checks = true;
     }
-    const about = aboutOf(suite, row, account.status);
+    const about = aboutOf(suite, row, called, account.status);
     if (about.length > 0) {
       account.about = about;
     }

@@ -7,10 +7,11 @@ import type { ReactNode } from "react";
 import { OneInput } from "../account-inputs.tsx";
 import type { Give } from "../actions.ts";
 import { whyAsked } from "../asked-words.ts";
-import { nameOnRow } from "../look.ts";
+import { calledIn } from "../look.ts";
 import { wantedNow } from "../suites.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { Said } from "./app-form.tsx";
+import { AccountName } from "./covered.tsx";
 
 export const NeedsDialog = ({
   give,
@@ -29,14 +30,14 @@ export const NeedsDialog = ({
 }) => {
   const wanted = row.inputs.filter(wantedNow);
   const asked = wanted.filter((input) => input.asked !== undefined);
-  const title = nameOnRow(row);
+  const called = calledIn(suite, row);
   return (
     <Dialog
-      description={title}
+      description={<AccountName called={called} />}
       footer={
         asked.length > 0 && (
           <Button
-            aria-label={`Not now: stop asking ${title} for this`}
+            aria-label={`Not now: stop asking ${called.tag} for this`}
             onClick={() => {
               give.putAwayInputs(suite, row, asked);
               onClose();

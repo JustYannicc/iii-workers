@@ -5,13 +5,15 @@ import { Button } from "console-blocks/ui/button";
 import { Field, FieldLabel } from "console-blocks/ui/field";
 import { Input } from "console-blocks/ui/input";
 import type * as Atom from "effect/reactivity/Atom";
-import { useAtomValue } from "iii-effect-ui/react";
+import { useAtomValue, usePrivateQuestion } from "iii-effect-ui/react";
 import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
+import { inQuestion } from "../called.ts";
+import type { Called } from "../called.ts";
 import { lostBySwitch } from "../declared.ts";
 import { AccountLimits } from "../limits.tsx";
-import { nameOnRow, removalWords, renameWords } from "../look.ts";
+import { calledIn, removalWords, renameWords } from "../look.ts";
 import { whyNotRename } from "../manage.ts";
 import type { Manage } from "../manage.ts";
 import { goesWith, nothingElse } from "../removal.ts";
@@ -19,6 +21,7 @@ import type { GoesToo } from "../removal.ts";
 import type { AccountRow, SuiteRow } from "../suites.ts";
 import { tidyName } from "../suites.ts";
 import { Said } from "./app-form.tsx";
+import { AccountName, Covered } from "./covered.tsx";
 import { MENU_WORDS } from "./flow.ts";
 import type { MenuEntry } from "./flow.ts";
 import { GoesTooLine } from "./goes-too.tsx";
@@ -43,18 +46,18 @@ export interface ShownRow extends Shown {
 }
 
 const Rename = ({
+  called,
   logo,
-  name,
   onClose,
   onRename,
   renames,
   unnamed,
 }: Shown & {
-  /** What the account is called. */
-  readonly name: string;
+  /** What the account goes by. */
+  readonly called: Called;
   /** What a new name changes besides the page. */
   readonly renames: string | undefined;
-  /** Whether nobody named it: its field starts empty, with what it is called as the hint. */
+  /** Whether nobody named it: its field starts empty, with what it goes by as the hint. */
   readonly unnamed: boolean;
   /** Gives it the name typed, or says why it cannot have it. */
   readonly onRename: (typed: string) => string | null;
@@ -63,6 +66,11 @@ const Rename = ({
   const [problem, setProblem] = useState<string>();
   return (
     <Dialog
+      description={
+        called.details.length === 0 ? undefined : (
+          <AccountName called={called} />
+        )
+      }
       footer={
         <>
           <Button onClick={onClose} variant="ghost">
@@ -96,13 +104,15 @@ const Rename = ({
           <FieldLabel htmlFor={id}>Name</FieldLabel>
           <Input
             autoComplete="off"
-            defaultValue={unnamed ? "" : name}
+            defaultValue={unnamed || called.hidden === true ? "" : called.tag}
             id={id}
             name="name"
-            placeholder={name}
+            placeholder={called.tag}
           />
           {renames !== undefined && (
-            <p className="text-muted-foreground text-pretty">{renames}</p>
+            <p className="text-muted-foreground text-pretty">
+              <Covered called={called} text={renames} />
+            </p>
           )}
           <Said said={problem} />
         </Field>
@@ -119,9 +129,13 @@ export interface Instead {
   readonly said: string;
 }
 
-/** A question with one thing to do, said before it is done. */
+/**
+ * A question with one thing to do, said before it is done. Nobody should have to guess which account
+ * it is about, so it names it with its email; on a stream or a shared screen it doesn't, and a press
+ * meant for the text from before that changed does nothing.
+ */
 const Ask = ({
-  children,
+  called,
   does,
   goes = nothingElse,
   instead,
@@ -129,9 +143,10 @@ const Ask = ({
   onClose,
   onYes,
   risky = false,
+  says,
   title,
 }: {
-  readonly children: ReactNode;
+  readonly called: Called;
   readonly does: string;
   /** What else comes of it, asked while the dialog is open. */
   readonly goes?: Atom.Atom<GoesToo> | undefined;
@@ -141,9 +156,19 @@ const Ask = ({
   readonly onClose: () => void;
   readonly onYes: () => void;
   readonly risky?: boolean;
-  readonly title: string;
+  /** Both given how the question names the account. */
+  readonly says: (name: string) => string | undefined;
+  readonly title: (name: string) => string;
 }) => {
   const goesToo = useAtomValue(goes);
+  const { live, wasRead } = usePrivateQuestion();
+  const name = inQuestion(called, live);
+  const agree = (press: () => void) => () => {
+    if (wasRead()) {
+      press();
+      onClose();
+    }
+  };
   return (
     <Dialog
       footer={
@@ -152,22 +177,13 @@ const Ask = ({
             Cancel
           </Button>
           {instead !== undefined && (
-            <Button
-              onClick={() => {
-                instead.onPress();
-                onClose();
-              }}
-              variant="outline"
-            >
+            <Button onClick={agree(instead.onPress)} variant="outline">
               {instead.does}
             </Button>
           )}
           <Button
             disabled={goesToo.asking}
-            onClick={() => {
-              onYes();
-              onClose();
-            }}
+            onClick={agree(onYes)}
             variant={risky ? "destructive" : "default"}
           >
             {does}
@@ -177,9 +193,9 @@ const Ask = ({
       logo={logo}
       onClose={onClose}
       open
-      title={title}
+      title={title(name)}
     >
-      <p className="text-pretty">{children}</p>
+      <p className="text-pretty">{says(name)}</p>
       <GoesTooLine {...goesToo} />
       {instead !== undefined && (
         <p className="text-muted-foreground text-pretty">{instead.said}</p>
@@ -194,7 +210,8 @@ export interface Removal {
   readonly goes?: Atom.Atom<GoesToo>;
   readonly instead?: Instead | undefined;
   readonly onRemove: () => void;
-  readonly says: string;
+  /** Given how the question names the account. */
+  readonly says: (name: string) => string;
 }
 
 /** What the limits say of a service that has not reported any. */
@@ -203,10 +220,10 @@ export const noLimits = (service: string): string =>
 
 /** The dialogs every account's menu opens, from what its service gives for each. */
 export const AccountMenu = ({
+  called,
   entry,
   limits,
   logo,
-  name,
   onClose,
   onRename,
   removal: { goes, instead, onRemove: handleRemove, says },
@@ -214,11 +231,11 @@ export const AccountMenu = ({
   unnamed = false,
   uses,
 }: Shown & {
+  /** What the account goes by. */
+  readonly called: Called;
   readonly entry: AccountMenuEntry;
   /** What is known of its limits. */
   readonly limits: ReactNode;
-  /** What the account is called. */
-  readonly name: string;
   readonly onRename: (typed: string) => string | null;
   readonly removal: Removal;
   /** What a new name changes besides the page. */
@@ -232,7 +249,7 @@ export const AccountMenu = ({
     case "limits": {
       return (
         <Dialog
-          description={name}
+          description={<AccountName called={called} />}
           footer={<Button onClick={onClose}>Done</Button>}
           logo={logo}
           onClose={onClose}
@@ -246,6 +263,7 @@ export const AccountMenu = ({
     case "remove": {
       return (
         <Ask
+          called={called}
           does={MENU_WORDS.remove}
           goes={goes}
           instead={instead}
@@ -253,17 +271,16 @@ export const AccountMenu = ({
           onClose={onClose}
           onYes={handleRemove}
           risky
-          title={`Remove ${name}?`}
-        >
-          {says}
-        </Ask>
+          says={says}
+          title={(name) => `Remove ${name}?`}
+        />
       );
     }
     case "rename": {
       return (
         <Rename
+          called={called}
           logo={logo}
-          name={name}
           onClose={onClose}
           onRename={onRename}
           renames={renames}
@@ -293,30 +310,30 @@ export const MenuDialog = ({
   readonly onTurnOn: (given: Given, reviewed: Reviewed) => void;
 }) => {
   const { logo, manage, onClose, row, suite } = shown;
-  const title = nameOnRow(row);
+  const called = calledIn(suite, row);
   if (entry === "default") {
     return (
       <Ask
+        called={called}
         does={MENU_WORDS.default}
         logo={logo}
         onClose={onClose}
         onYes={() => {
           manage.makeDefault(suite, row);
         }}
-        title={`Make ${title} the default?`}
-      >
-        {lostBySwitch(suite, row)}
-      </Ask>
+        says={() => lostBySwitch(suite, row)}
+        title={(name) => `Make ${name} the default?`}
+      />
     );
   }
   return (
     <AccountMenu
+      called={called}
       entry={entry}
       limits={
         <AccountLimits none={noLimits(suite.name)} row={row} suite={suite} />
       }
       logo={logo}
-      name={title}
       onClose={onClose}
       onRename={(given) => {
         const to = tidyName(given);
@@ -341,7 +358,7 @@ export const MenuDialog = ({
         onRemove: () => {
           manage.remove(suite, row);
         },
-        says: removalWords(suite),
+        says: () => removalWords(suite),
       }}
       renames={renameWords(suite, row)}
       unnamed={!row.named && row.title === undefined}

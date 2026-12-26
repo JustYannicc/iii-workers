@@ -15,7 +15,7 @@ import {
   choose,
   dialog,
   dialogIsOpen,
-  findButton,
+  findOwn,
   fix,
   isOff,
   lineOf,
@@ -23,6 +23,9 @@ import {
   send,
 } from "./flow-dom.ts";
 import { drawFlow as draw, PAGE, settled, suite } from "./flow-row.ts";
+
+/** What the only account goes by while its email is covered. */
+const ADA = "Account";
 
 const press = (within: ParentNode, name: string) => {
   const button = [...within.querySelectorAll("button")].find(
@@ -48,12 +51,13 @@ test.for(["google", "todoist", "zendesk", "notes"])(
   (id) => {
     const row = suite(id);
     const { container } = draw(row);
-    // Besides the one thing to press on an account that does not work, and its menu.
-    const words = [...container.querySelectorAll("button")].flatMap(
-      ({ textContent }) =>
-        ["", "Check now", "Sign in again"].includes(textContent.trim())
-          ? []
-          : [textContent.trim()]
+    // Besides the covers, the one thing to press on an account that does not work, and its menu.
+    const words = [
+      ...container.querySelectorAll("button:not([data-private])"),
+    ].flatMap(({ textContent }) =>
+      ["", "Check now", "Sign in again"].includes(textContent.trim())
+        ? []
+        : [textContent.trim()]
     );
     assert.deepEqual(words, ["Add account"]);
   }
@@ -162,7 +166,7 @@ test("the row says nothing of an app where the service makes one by itself", asy
 
 test("a sign-in refused for a right leads to the app, and its sentence is not said twice", () => {
   const google = withAppPage("google");
-  for (const account of [undefined, "ada@example.com"]) {
+  for (const account of [undefined, "Account 2"]) {
     const shown = endedWith(
       google,
       attemptWords(APP_LACKS_RIGHTS, "Google", account)
@@ -203,7 +207,7 @@ test("an app the page can't name is hinted at only where the service makes none 
 
 test("a sign-in through the person's own app that ran out says to look at the app first, with its page", () => {
   const google = withAppPage("google");
-  for (const account of [undefined, "ada@example.com"]) {
+  for (const account of [undefined, "Account 2"]) {
     const shown = endedWith(
       google,
       attemptWords("sign-in.expired", "Google", account)
@@ -460,7 +464,7 @@ test("a sign-in that replaces a key starts in the click, and asks for its consen
       readers: "owner",
     },
   });
-  await choose(container, ada.who, "Sign in again");
+  await choose(container, ADA, "Sign in again");
   submit();
   const [start] = starts;
   assert.ok(start?.consent);
@@ -520,7 +524,7 @@ test("an account with nothing to sign in again is never signed in with a service
     ...google,
     accounts: [{ ...ada, again: undefined, needsPerson: true }],
   });
-  const entries = await menuOf(container, ada.who);
+  const entries = await menuOf(container, ADA);
   const again = entries.find(({ name }) => name === "Sign in again");
   assert.deepEqual(
     [again?.off, again?.why],
@@ -544,11 +548,11 @@ test("a sign-in pressed while another of the service is being opened leaves that
     clients: [],
   });
   render({ opening: true });
-  await fix(container, "bob@example.com", "Sign in again");
+  await fix(container, "Account 1", "Sign in again");
   assert.deepEqual(starts, []);
   assert.equal(dialogIsOpen(), false);
   render({ opening: false });
-  await fix(container, "bob@example.com", "Sign in again");
+  await fix(container, "Account 1", "Sign in again");
   assert.equal(starts.length, 1);
 });
 
@@ -618,7 +622,7 @@ test("nothing is offered for a row connect cannot keep current, and it says why"
   });
   assert.equal(buttonIn(container, "Add account for Notes").disabled, true);
   assert.match(container.textContent, /nothing to do for it on this page/u);
-  assert.equal(findButton(container, `Sign in again: ${ada.who}`), undefined);
+  assert.equal(findOwn(container, "Sign in again:", ada.who), undefined);
   assert.equal(await isOff(container, ada.who, "Sign in again"), true);
 });
 
@@ -637,9 +641,9 @@ test("an account whose app is gone gets the app's form, then its own sign-in", a
     accounts: [{ ...ada, again: undefined, needsPerson: true, turnOn: [] }],
     needsApp,
   });
-  await fix(container, ada.who, "Sign in again");
+  await fix(container, ADA, "Sign in again");
   assert.match(dialog().textContent, /Client ID.*Client Secret/u);
-  assert.ok(findButton(dialog(), "Save and continue"));
+  buttonIn(dialog(), "Save and continue");
 });
 
 test("a renamed account says who it is, and only one of several says it is the default", () => {
@@ -651,15 +655,12 @@ test("a renamed account says who it is, and only one of several says it is the d
     accounts: [{ ...first, named: true }, second],
   });
   const line = lineOf(container, first.account);
-  assert.ok(line.textContent.includes(first.who));
+  buttonIn(line, `Show email of ${first.account}`);
   assert.match(line.textContent, /Default/u);
   assert.doesNotMatch(
     lineOf(container, accountTitle(second).title).textContent,
     /Default/u
   );
   render({ suite: { ...google, accounts: [first] } });
-  assert.doesNotMatch(
-    lineOf(container, accountTitle(first).title).textContent,
-    /Default/u
-  );
+  assert.doesNotMatch(lineOf(container, ADA).textContent, /Default/u);
 });

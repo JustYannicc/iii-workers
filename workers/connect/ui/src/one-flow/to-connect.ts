@@ -248,15 +248,23 @@ export const endedAs = (name: string, mine: Account | undefined): Happened => {
   }
   switch (mine.status.state) {
     case "connected": {
-      return mine.off === undefined
-        ? { account: mine.name, type: "connected" }
-        : { account: mine.name, off: mine.off, type: "connected" };
+      return {
+        account: mine.name,
+        type: "connected",
+        ...(mine.called !== undefined && { called: mine.called }),
+        ...(mine.off !== undefined && { off: mine.off }),
+      };
     }
     case "error": {
       if (mine.status.saved === true) {
         const { fix, said } = mine.status;
         const page = fix !== undefined && "url" in fix ? fix : undefined;
-        return { page, said, type: "kept" };
+        return {
+          page,
+          said,
+          type: "kept",
+          ...(mine.called !== undefined && { called: mine.called }),
+        };
       }
       return {
         said:

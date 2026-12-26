@@ -36,6 +36,7 @@ import {
 } from "./failure-words.ts";
 import { keepingOnly, stepsForNextVisit } from "./last-visit.ts";
 import { stepsForPage, withStepNames } from "./page-lists.ts";
+import { isPersonal } from "./personal.ts";
 import { announcement } from "./state.ts";
 import { IDLE, keepsAsking, phaseOf, signInOf } from "./steps.ts";
 import type { Phase, StepRow } from "./steps.ts";
@@ -334,7 +335,10 @@ const askOnce = (service: string, ask: StepInput) =>
     if (signedIn !== undefined) {
       registry.set(announcement, {
         seq: (registry.get(announcement)?.seq ?? 0) + 1,
-        text: signedIn === "" ? "Connected." : `Connected as ${signedIn}.`,
+        text:
+          signedIn === "" || isPersonal(signedIn)
+            ? "Connected."
+            : `Connected as ${signedIn}.`,
         urgency: "polite",
       });
       registry.refresh(stepRows);

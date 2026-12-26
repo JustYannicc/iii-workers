@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { appSend, keySend } from "../actions.ts";
 import type { Give, Start } from "../actions.ts";
 import { KEPT_ELSEWHERE, lostBySwitch } from "../declared.ts";
-import { nameOnRow } from "../look.ts";
+import { calledIn } from "../look.ts";
 import type { Manage } from "../manage.ts";
 import { askedLast, serviceLimits } from "../state.ts";
 import { startsWithApp } from "../suites.ts";
@@ -416,7 +416,7 @@ export const SuiteFlow = ({
       {flow !== undefined && !beside && (
         <AccountDialog
           about={about}
-          account={own && nameOnRow(own)}
+          account={own && calledIn(suite, own)}
           apps={apps}
           attempt={attemptOf(entrance)}
           before={open?.given?.asked}

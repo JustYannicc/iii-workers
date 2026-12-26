@@ -85,7 +85,7 @@ const openUses = async (costs: (asked: Asked) => Costs | Promise<Costs>) => {
     }
   });
   const page = await mountConnections(client);
-  await pressInMenu(page.press, "ada@example.com", "What it may do");
+  await pressInMenu(page.press, "Account at Google", "What it may do");
   return {
     asked,
     /** What was saved: the services left out, each time. */

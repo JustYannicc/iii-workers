@@ -11,6 +11,7 @@ import { onTestFinished, test, vi } from "vitest";
 import { accountAttempt, signInTab } from "../../src/contracts.ts";
 import { sample } from "../../ui/fixtures/sample.ts";
 import { openProvider } from "../../ui/src/provider-tab.ts";
+import type { ConfirmProvider } from "../../ui/src/provider-tab.ts";
 import type { Opener } from "../../ui/src/sign-in-tab.ts";
 import { answers, withReadiness } from "../service-answers.ts";
 import { mountConnections, searchList } from "./connections-page.ts";
@@ -299,7 +300,8 @@ test("a sign-in confirmed on the checklist opens one tab with no further questio
         url: consent.href,
       });
     },
-    confirm: async ({ title }: { title: string }) => {
+    confirm: async (words: Parameters<ConfirmProvider>[0]) => {
+      const { title } = words(false);
       asked.push(title);
       return await Promise.resolve(false);
     },

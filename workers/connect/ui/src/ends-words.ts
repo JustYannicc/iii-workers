@@ -1,4 +1,5 @@
 // What the page says of an account that ends. Plain data, so its tests need no browser.
+import type { Called } from "./called.ts";
 import { dayOf } from "./declared.ts";
 
 /** An account's `ends`, as connect answers it. */
@@ -90,8 +91,12 @@ export interface EndsAccount {
   readonly signingIn?: boolean | undefined;
   /** It is being removed right now. */
   readonly leaving?: boolean | undefined;
-  /** What its row calls it. */
+  /** What its row calls it, readable. */
   readonly title: string;
+  /** What it goes by, where its name is covered: the title stands for that name. */
+  readonly covered?: Called | undefined;
+  /** Its stored name was made from an email or a phone number, so no line says it. */
+  readonly made?: true | undefined;
   readonly wants?: Wants | undefined;
 }
 
@@ -104,6 +109,8 @@ export interface EndsLine {
   readonly url?: string;
   readonly text: string;
   readonly who: string;
+  /** What is drawn covered beside who it is. */
+  readonly covered?: Called;
 }
 
 /** What an account that stopped working needs, after who it is. */
@@ -200,20 +207,21 @@ const lineOf = (account: EndsAccount, who: string, now: Date): EndsLine => {
 
 /** The account beside its service, where that tells more than the service alone. */
 const whoIs = (
-  { account, named, service, serviceName, title }: EndsAccount,
-  accounts: readonly EndsAccount[]
+  { account, covered, made, named, serviceName, title }: EndsAccount,
+  others: readonly EndsAccount[]
 ): string => {
-  const others = accounts.filter(
-    (each) => each.service === service && each.account !== account
-  );
+  if (covered !== undefined && others.length === 0) {
+    // Its service's only one: "Account" would say nothing.
+    return serviceName;
+  }
   const alike = others.some((each) => each.title === title);
   if (title === "" || (title === serviceName && !alike)) {
     return serviceName;
   }
   if (alike) {
-    return title === serviceName
-      ? `${serviceName} (${account})`
-      : `${serviceName} (${title}, ${account})`;
+    const names = [title === serviceName ? [] : title, made ? [] : account];
+    const told = names.flat().join(", ");
+    return told === "" ? serviceName : `${serviceName} (${told})`;
   }
   if (!named && others.length === 0) {
     return serviceName;
@@ -222,6 +230,25 @@ const whoIs = (
   return title.startsWith(`${serviceName} `)
     ? title
     : `${serviceName} (${title})`;
+};
+
+/** One account's line, with its covered name where the line would say that name. */
+const drawn = (
+  account: EndsAccount,
+  accounts: readonly EndsAccount[],
+  now: Date
+): EndsLine => {
+  const others = accounts.filter(
+    (each) =>
+      each.service === account.service && each.account !== account.account
+  );
+  const line = lineOf(account, whoIs(account, others), now);
+  const { covered, named } = account;
+  return covered === undefined ||
+    covered.details.length === 0 ||
+    (!named && others.length === 0)
+    ? line
+    : { ...line, covered };
 };
 
 /**
@@ -258,4 +285,4 @@ export const endsLines = (
         one.serviceName.localeCompare(other.serviceName) ||
         one.title.localeCompare(other.title)
     )
-    .map((account) => lineOf(account, whoIs(account, accounts), now));
+    .map((account) => drawn(account, accounts, now));

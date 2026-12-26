@@ -18,6 +18,7 @@ import { Card, CardContent } from "console-blocks/ui/card";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
+  confirmPrivate,
   PageScroll,
   useAtom,
   useAtomRefresh,
@@ -46,7 +47,7 @@ import {
   opensTab,
 } from "./here.ts";
 import type { SignInWay } from "./here.ts";
-import { accountTitle, renameInput, unconfirmedAt } from "./look.ts";
+import { renameInput, unconfirmedAt, whoAloud } from "./look.ts";
 import type { Manage } from "./manage.ts";
 import type { McpRow } from "./mcp-accounts.ts";
 import { useMcpProblems } from "./mcp-problems.tsx";
@@ -743,7 +744,7 @@ export const AccountsPage = ({
       const here = goesHere(readiness, suite, action, way);
       const inBrowser = inBrowserOf(way);
       if (suite.providerTab === true) {
-        given.confirm = confirm;
+        given.confirm = async (words) => await confirmPrivate(confirm, words);
       }
       if (here && inBrowser !== undefined) {
         given.inBrowser = inBrowser;
@@ -813,7 +814,7 @@ export const AccountsPage = ({
           label: input.label,
           service: input.service,
           suite,
-          who: accountTitle(row).title,
+          who: whoAloud(suite, row),
         };
         if (fileBase64 !== undefined) {
           given.fileBase64 = pastedOnce(fileBase64);
@@ -886,18 +887,18 @@ export const AccountsPage = ({
           account: row.account,
           leftOut: services,
           suite,
-          who: accountTitle(row).title,
+          who: whoAloud(suite, row),
         });
       },
       makeDefault: (suite, row) => {
         setDefault({
           account: row.account,
           suite,
-          who: accountTitle(row).title,
+          who: whoAloud(suite, row),
         });
       },
       remove: (suite, row) => {
-        remove({ account: row.account, suite, who: accountTitle(row).title });
+        remove({ account: row.account, suite, who: whoAloud(suite, row) });
       },
       cancelSignIn: (suite, row, wait) => {
         endSignIn({ row, suite, wait });
@@ -909,7 +910,7 @@ export const AccountsPage = ({
           label: input.label,
           service: input.service,
           suite,
-          who: accountTitle(row).title,
+          who: whoAloud(suite, row),
         }),
       finishSignIn: async (suite, row) => {
         if (row.openSignIn !== undefined) {

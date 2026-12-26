@@ -1,0 +1,94 @@
+// What on the Connections page is a personal detail: an email address or a phone number, alone or
+// inside a sentence. Everything the page covers goes by personalParts. A login, a workspace, a
+// person's name, a version, a day and an account's number are none.
+
+/** What a personal detail is, as a screen reader says it. */
+export type Personal = "email" | "name" | "phone number";
+
+/** A piece of a text: a personal detail where it says what that is, else words anybody may read. */
+export interface Part {
+  readonly text: string;
+  readonly what?: Personal;
+}
+
+/** A chat network's id of an account: its phone number, maybe the device, and where it is. */
+const CHAT_ID = /\+?\d{7,15}(?::\d+)?@[a-z]+(?:\.[a-z]+)*/u;
+// Not after an @, which starts a login such as @ada@example.com.
+const EMAIL =
+  /(?<![\p{L}\p{N}.@])[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]+@(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}/u;
+/** With its country: +41 79 000 00 01, +1 (555) 010-0199, 0041 79 000 00 01. */
+const ABROAD =
+  /(?<![\p{L}\p{N}.+-])(?:\+\d(?:[ \u00A0().\-/]{0,2}\d){7,14}|00[1-9]\d{0,2}(?:[ \u00A0().-]{1,2}\d{1,5}){2,6})(?![\p{L}\p{N}])/u;
+/**
+ * As it is written at home: 079 000 00 01, 030 1234567, 06 12345678, 02 9876 5432, 04131 12345,
+ * 06 12 34 56 78, (555) 010-0199. Bare digits, and groups without a leading zero or brackets, are as
+ * likely an account's number.
+ */
+const AT_HOME =
+  /(?<![\p{L}\p{N}.+-])(?:0\d{2,4}(?:[ \u00A0/-]\d{2,5}){2,4}|0\d{2,4}[ \u00A0/-]\d{6,8}|0[1-9]\d{3}[ \u00A0/-]\d{5}|0[1-9][ \u00A0/-](?:\d{7,8}|\d{4}[ \u00A0/-]\d{4})|0\d(?:[ \u00A0.]\d{2}){4}|\(0?\d{2,4}\) ?\d{3,4}(?:[ -]?\d{2,4}){1,2})(?![\p{L}\p{N}-])/u;
+
+const NUMBER = `${CHAT_ID.source}|${ABROAD.source}|${AT_HOME.source}`;
+const DETAIL = new RegExp(`(?<number>${NUMBER})|${EMAIL.source}`, "gu");
+
+const detailsIn = (text: string): readonly Part[] => {
+  const parts: Part[] = [];
+  let read = 0;
+  for (const found of text.matchAll(DETAIL)) {
+    const [detail] = found;
+    parts.push(
+      { text: text.slice(read, found.index) },
+      {
+        text: detail,
+        what: found.groups?.number === undefined ? "email" : "phone number",
+      }
+    );
+    read = found.index + detail.length;
+  }
+  return [...parts, { text: text.slice(read) }];
+};
+
+const NONE: readonly string[] = [];
+
+/**
+ * What of a text is personal. `made`: names made from such a detail, which the text itself doesn't
+ * show to be one (ada-example-com).
+ */
+export const personalParts = (
+  text: string,
+  made: readonly string[] = NONE
+): readonly Part[] => {
+  const [name, ...others] = made;
+  if (name === undefined || name === "") {
+    return detailsIn(text).filter((part) => part.text !== "");
+  }
+  return text
+    .split(name)
+    .flatMap((piece, index): readonly Part[] => [
+      ...(index === 0 ? [] : [{ text: name, what: "name" as const }]),
+      ...personalParts(piece, others),
+    ]);
+};
+
+/** Whether a name is, or holds, a personal detail. */
+export const isPersonal = (text: string): boolean =>
+  personalParts(text).some(({ what }) => what !== undefined);
+
+/** What a detail is; a name that holds one among other words is called by the first. */
+export const whatIs = (text: string): Personal =>
+  personalParts(text).find(({ what }) => what !== undefined)?.what ?? "name";
+
+/** Said once a name was changed: one that is covered from now on is not said back. */
+export const renamedTo = (
+  account: string,
+  name: string,
+  hidden = isPersonal(name)
+): string =>
+  hidden ? `${account} has its new name.` : `${account} is now called ${name}.`;
+
+/** A sentence that is said out loud, without what is personal in it. */
+export const withoutPersonal = (text: string): string =>
+  personalParts(text)
+    .map(({ text: part, what }) =>
+      what === undefined ? part : `a hidden ${what}`
+    )
+    .join("");

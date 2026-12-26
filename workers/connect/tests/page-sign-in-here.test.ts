@@ -786,7 +786,8 @@ test("a reload remembers only the confirmed client and callback, and a mismatch 
         input: { service: "todoist", account: "work" },
       },
       inBrowser: { private: true },
-      confirm: async ({ description }) => {
+      confirm: async (words) => {
+        const { description } = words(false);
         prompts.push(JSON.stringify(description));
         return await Promise.resolve(accepted);
       },
