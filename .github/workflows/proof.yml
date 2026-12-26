@@ -13,19 +13,19 @@ jobs:
       matrix:
         include:
           - name: "lost provider-claude-code: tests"
-            commit: 32bcddc376fd81a2b16ae711225427622d352504
+            commit: c2c19d53bb0d6207d83b3aa0d3613e61522ab444
             dir: provider-claude-code
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "lost provider-claude-code: clippy"
-            commit: 32bcddc376fd81a2b16ae711225427622d352504
+            commit: c2c19d53bb0d6207d83b3aa0d3613e61522ab444
             dir: provider-claude-code
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "lost ide: tests"
-            commit: 32bcddc376fd81a2b16ae711225427622d352504
+            commit: c2c19d53bb0d6207d83b3aa0d3613e61522ab444
             dir: ide
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "lost ide: clippy"
-            commit: 32bcddc376fd81a2b16ae711225427622d352504
+            commit: c2c19d53bb0d6207d83b3aa0d3613e61522ab444
             dir: ide
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
     runs-on: ubuntu-24.04
