@@ -1,6 +1,6 @@
 import { patternOf, relaid } from "./capture-format.ts";
 import { accountKey } from "./capture-layout.ts";
-import { balanceOf, heaviestDraws, passTime, week } from "./lost-balance.ts";
+import { balanceOf, heaviestDraws, valuesAt, week } from "./lost-balance.ts";
 import type { Balance } from "./lost-balance.ts";
 import { minute } from "./page-quarters.ts";
 import type { Reading } from "./readings.ts";
@@ -231,9 +231,7 @@ const standIn = (
       for (const slot of slots) {
         values.push(at - age, 0);
         for (const w of slot) {
-          passTime(w, at);
-          const observedAt = Math.max(at - age, w.observedAt);
-          values.push(observedAt, w.remaining, 0, w.resetAt ?? -1);
+          values.push(...valuesAt(w, at, at - age));
         }
       }
       return values;

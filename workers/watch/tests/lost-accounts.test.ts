@@ -296,6 +296,45 @@ test("without the time for both plans there is no count, only the reason", () =>
   assert.deepEqual(requiredIn(needAt10(twin, { late: true })), [4, 18]);
 });
 
+test("a start just before a loss costs no count when the account comes back", () => {
+  // Its return within the same five hours shows when the session began.
+  const from = 10_245;
+  const { history } = readPool({
+    ...lostIdle(1),
+    out: (account) => (account === 0 ? [[from, from + 90]] : []),
+  });
+  assert.equal(history[from - 1]?.routes[0]?.windows[0]?.resetAt, null);
+  for (const late of [20_000, 80_000, 140_000]) {
+    const opened = (history[from]?.at ?? 0) - late;
+    const until = opened + session;
+    const started = changed(history, [from - 3, from + 700], (route) => {
+      const [first, ...weekly] = route.windows;
+      if (!first || first.observedAt < opened) {
+        return route;
+      }
+      // An answer is half a minute old in its reading.
+      if (first.observedAt < until - minute / 2) {
+        const running = { ...first, remaining: 9000, resetAt: until };
+        return { ...route, windows: [running, ...weekly] };
+      }
+      // Whatever began meanwhile in the made-up pool did not.
+      const other = first.resetAt !== null && first.resetAt - session < until;
+      const idle = { ...first, remaining: 10_000, resetAt: null };
+      return other ? { ...route, windows: [idle, ...weekly] } : route;
+    });
+    const rows = needAt10(started);
+    assert.deepEqual(
+      rows.map((row) => row?.reason),
+      [null, null]
+    );
+    // No reading shows a session before it began.
+    for (const row of restoreLost(started).history.slice(from - 5, from + 5)) {
+      const [w] = row.routes[0]?.windows ?? [];
+      assert.ok(w && (w.resetAt ?? 0) - w.observedAt <= session + minute);
+    }
+  }
+});
+
 test("a start in the last three minutes gives every plan the same readings", () => {
   // So both plans are the same, and so is the time they take.
   const from = 10_245;

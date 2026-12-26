@@ -44,6 +44,8 @@ const referenceFor = (
     ? reference
     : undefined;
 
+const unfit = { bindingAt: null, feasible: false, peakGap: 0, weeklyGap: 0 };
+
 const usableWeeks = (prior: ProjectionProvider, named: boolean) =>
   prior.periods.length > 0 &&
   (named || !prior.unknownLimit) &&
@@ -481,18 +483,14 @@ export const prepareCapacity = (
   // nobody can know whether one had just begun, a count has to be enough for
   // both. Several such accounts all had, or none had: no mixture is planned.
   const planTwice = (current: Omit<ProjectionProvider, "periods">): Planned => {
-    const { provider: name } = current;
     const first = planWeeks(current, training, cutoff, false, everything);
     const { replay } = first;
-    if (!replay || followed?.idle(name, cutoff) !== true) {
+    if (!replay || followed?.idle(current.provider, cutoff) !== true) {
       return first;
     }
-    unbegun ??= restoreLost(punctual, { begun: false }).history;
-    const view = {
-      closed: closedIn(unbegun),
-      latest: unbegun.at(-1),
-      unread: [],
-    };
+    const rows = restoreLost(punctual, { begun: false }).history;
+    const latest = rows.at(-1);
+    const view = { ...everything, closed: closedIn(rows), latest };
     const second = planWeeks(current, training, cutoff, true, view);
     const { replay: other } = second;
     return other
@@ -500,13 +498,7 @@ export const prepareCapacity = (
           plan: first.plan,
           replay: (trial) => {
             if (late()) {
-              return {
-                bindingAt: null,
-                blocked: "time",
-                feasible: false,
-                peakGap: 0,
-                weeklyGap: 0,
-              };
+              return { ...unfit, blocked: "time" };
             }
             const result = replay(trial);
             return result.feasible ? other(trial) : result;
@@ -514,7 +506,6 @@ export const prepareCapacity = (
         }
       : second;
   };
-  let unbegun: readonly Reading[] | undefined;
   const providers = aggregate.providers.map((current): ProjectionProvider => {
     const { provider: name } = current;
     const { plan, replay } = planTwice(current);
@@ -571,12 +562,7 @@ export const prepareCapacity = (
     })),
   };
   const verify: ProjectionReplay = (trial) =>
-    checks.get(trial.provider)?.(trial) ?? {
-      feasible: false,
-      weeklyGap: 0,
-      peakGap: 0,
-      bindingAt: null,
-    };
+    checks.get(trial.provider)?.(trial) ?? unfit;
   return {
     request,
     verify,

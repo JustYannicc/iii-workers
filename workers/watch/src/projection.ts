@@ -720,7 +720,6 @@ const completedPeriods = (provider: ProjectionProvider) =>
 // Keep gaps in position. Four complete weeks separated by a missing week
 // cannot establish three consecutive increases. Plain inputs have only the
 // supplied decimal totals, while history retains the original fractions.
-//
 // Where some use is unsure, each week is a range. An increase counts if it is
 // possible, at its largest, so the rate is never below the true one.
 const growthRate = (
@@ -1089,14 +1088,11 @@ const initialForecast = (
   bindingAt: initial.bindingAt,
 });
 
-const stoppedBecause = (
-  { blocked }: ProjectionReplayResult,
-  sharedOnly: boolean
-) => {
+const stopReason = ({ blocked }: ProjectionReplayResult) => {
   if (blocked === "time") {
     return "Not enough time to plan while an account is signed out";
   }
-  return sharedOnly || blocked === "shared"
+  return blocked === "shared"
     ? "Shared quota needs a limit review"
     : "No feasible account count was verified within the replay bound";
 };
@@ -1208,7 +1204,9 @@ const makeProviderPlan = (
         provider,
         forecast: initialForecast(forecast, initial),
         quality: "review",
-        reason: stoppedBecause(result, sharedOnly),
+        reason: stopReason(
+          sharedOnly ? { ...result, blocked: "shared" } : result
+        ),
         required: null,
         replay: result,
       },

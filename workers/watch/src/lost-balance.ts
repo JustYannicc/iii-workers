@@ -24,19 +24,36 @@ export interface Balance {
   observedAt: number;
   remaining: number;
   resetAt: number | null;
+  /** Use that nobody saw, and the time over which it is spread. */
+  unseen: number;
+  readonly begins: number;
+  readonly ends: number;
 }
 
 // Nothing is used, so a limit that refills stays whole.
-export const passTime = (w: Balance, at: number) => {
+const passTime = (w: Balance, at: number) => {
   const { periodMs, resetAt } = w;
   if (resetAt !== null && resetAt <= at) {
     w.observedAt = resetAt;
     w.remaining = w.limit;
+    w.unseen = 0;
     w.resetAt =
       periodMs === undefined
         ? null
         : resetAt + periodMs * (1 + Math.floor((at - resetAt) / periodMs));
   }
+};
+
+/** What a reading at this time shows. In a single minute, the unseen use could
+ * be more than any account can take. No limit has a date before it began. */
+export const valuesAt = (w: Balance, at: number, observed: number) => {
+  passTime(w, at);
+  const { begins, ends, limit, remaining, resetAt, unseen } = w;
+  const observedAt = Math.max(observed, w.observedAt);
+  const part = Math.min(1, Math.max(0, (at - begins) / (ends - begins)));
+  const early = remaining === limit && observedAt + RESET_LEAD_MS < begins;
+  const date = early ? -1 : (resetAt ?? -1);
+  return [observedAt, remaining - Math.ceil(unseen * part), 0, date];
 };
 
 const kindOf = (w: Pick<WindowReading, "claudeWindow" | "periodMs">) =>
@@ -78,15 +95,22 @@ export const heaviestDraws = (
 const read = (row: Reading | undefined, bucket: string) =>
   row?.routes.flatMap((r) => r.windows).find((w) => w.bucket === bucket);
 
-// Somebody may have started just before the loss. Whether the last reading
-// shows it or not, the clock of a Claude limit without a date runs from there,
-// unless the return knows better.
-const cycleEnd = (
+type Fixed = WindowReading & { limit: number; periodMs: number };
+const isFixed = (w: WindowReading): w is Fixed =>
+  !w.shared && w.cadence === "fixed" && w.limit !== null && w.periodMs !== null;
+
+// Which cycle the limit stood in. Somebody may have started just before the
+// loss. Whether the last reading shows it or not, the clock of a Claude limit
+// without a date runs from there, unless the return knows better.
+const cycleOf = (
   history: readonly Reading[],
   { after, lostAt, start }: Loss,
-  { bucket, limit, observedAt }: WindowReading,
-  periodMs: number
+  { bucket, limit, observedAt, periodMs, remaining, resetAt }: Fixed,
+  begun: boolean
 ) => {
+  if (resetAt !== null) {
+    return { idle: false, opened: observedAt, resetAt };
+  }
   let first = observedAt;
   for (let i = start - 1; i >= 0; i -= 1) {
     const w = read(history[i], bucket);
@@ -97,15 +121,14 @@ const cycleEnd = (
   }
   const ends = first + periodMs;
   const shown = after && after.at < ends ? read(after, bucket) : undefined;
+  const idle = !shown && remaining === limit;
   const end = shown ? shown.resetAt : ends;
-  const latest = lostAt + periodMs + RESET_LEAD_MS;
-  const known = shown !== undefined;
-  return { known, resetAt: end !== null && end <= latest ? end : null };
+  return end === null ||
+    end > lostAt + periodMs + RESET_LEAD_MS ||
+    (idle && !begun)
+    ? { idle, opened: observedAt, resetAt: null }
+    : { idle, opened: end - periodMs, resetAt: end };
 };
-
-type Fixed = WindowReading & { limit: number; periodMs: number };
-const isFixed = (w: WindowReading): w is Fixed =>
-  !w.shared && w.cadence === "fixed" && w.limit !== null && w.periodMs !== null;
 
 // Whether unused time leads from a balance to what the return shows.
 const leadsTo = (balance: Balance, next: WindowReading, at: number) => {
@@ -117,16 +140,14 @@ const leadsTo = (balance: Balance, next: WindowReading, at: number) => {
   );
 };
 
-// What the hidden minutes show of its use. A refill starts it anew.
-const shownUse = (
-  last: WindowReading & { limit: number },
-  final?: WindowReading
-) => {
-  if (!final) {
-    return 0;
-  }
-  const same = last.resetAt === null || last.resetAt === final.resetAt;
-  return (same ? last.remaining : last.limit) - final.remaining;
+// The use before the loss: at the pool's heaviest rate, or what the hidden
+// minutes show if that is more. A refill starts it anew.
+const unseenUse = (last: Fixed, { final, lostAt }: Loss, draw: number) => {
+  const shown = read(final, last.bucket);
+  const same = last.resetAt === null || last.resetAt === shown?.resetAt;
+  const from = same ? last.remaining : last.limit;
+  const drawn = Math.ceil(draw * (lostAt - last.observedAt));
+  return Math.max(drawn, from - (shown?.remaining ?? from));
 };
 
 /** The last known balance of one limit, less `draw` for the time that nobody
@@ -139,33 +160,35 @@ export const balanceOf = (
   draw: number,
   begun: boolean
 ) => {
-  const { after, final, lostAt } = loss;
+  const { after, lostAt } = loss;
   const claude = loss.provider === "claude";
   if (!isFixed(last) || (last.resetAt === null && !claude)) {
     return;
   }
   const { limit, observedAt, periodMs, remaining } = last;
-  const cycle =
-    last.resetAt === null ? cycleEnd(history, loss, last, periodMs) : last;
-  const idle = "known" in cycle && !cycle.known && remaining === limit;
-  const resetAt = idle && !begun ? null : cycle.resetAt;
-  const clock = claude ? undefined : periodMs;
-  const balance = { limit, observedAt, periodMs: clock, remaining, resetAt };
+  const { idle, opened, resetAt } = cycleOf(history, loss, last, begun);
+  const balance = {
+    begins: Math.min(opened, lostAt - 1),
+    ends: lostAt,
+    limit,
+    observedAt,
+    periodMs: claude ? undefined : periodMs,
+    remaining,
+    resetAt,
+    unseen: 0,
+  };
   const next = read(after, last.bucket);
-  if (after && !(next && leadsTo(balance, next, after.at))) {
+  if (
+    (resetAt === null && remaining < limit) ||
+    (after && !(next && leadsTo(balance, next, after.at)))
+  ) {
     return;
-  }
-  if (resetAt === null) {
-    return remaining === limit
-      ? { balance, certain: true, idle, used: 0 }
-      : undefined;
   }
   // In the same cycle, the return shows all that was used.
   const certain = next?.resetAt === resetAt;
   const most = next && certain ? remaining - next.remaining : remaining;
-  const drawn = Math.ceil(draw * (lostAt - observedAt));
-  const shown = shownUse(last, read(final, last.bucket));
-  const unseen = Math.min(most, Math.max(drawn, shown));
-  balance.remaining -= unseen;
-  return { balance, certain, idle, used: certain ? most : unseen };
+  if (resetAt !== null) {
+    balance.unseen = Math.min(most, unseenUse(last, loss, draw));
+  }
+  return { balance, certain, idle, used: certain ? most : balance.unseen };
 };
