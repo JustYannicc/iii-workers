@@ -49,6 +49,7 @@ export const there = {
   reviewers: [user],
   sha: HEAD,
   source_project_id: 42,
+  target_project_id: 42,
 };
 export const refusal = (status: number): Answer => ({ body: {}, status });
 /** GitLab sends the request on to there. */
@@ -137,6 +138,7 @@ export const endless = (item: Schema.Json): Answer =>
 export const THEIRS = {
   "/api/v4/user": ok(user),
   "/api/v4/users": ok([user]),
+  "/api/v4/merge_requests": ok([]),
   [NAMED]: ok(mine),
   [P]: ok(mine),
   [`${P}/issues/3`]: ok({ ...issue, assignees: [user], author: user }),
@@ -165,6 +167,8 @@ export const THEIRS = {
 
 /** What it was not asked for as it has to be, it does not say. */
 const rightly = ({ path, query }: Sent) =>
+  (path !== "/api/v4/merge_requests" ||
+    (query?.state === "opened" && query.scope === "created_by_me")) &&
   (path !== `${P}/merge_requests` || query?.state === "opened") &&
   (path !== `${P}/deploy_tokens` || query?.active === "true") &&
   (path !== `${P}/environments` || query?.states === "available");

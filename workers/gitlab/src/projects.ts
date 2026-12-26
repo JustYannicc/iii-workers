@@ -19,7 +19,7 @@ import {
   unarchiveProject,
 } from "./contracts.ts";
 import { heldTo } from "./held.ts";
-import { inOwn, orUnknown } from "./own.ts";
+import { inOwn, orUnknown, wholeAt, wholeList } from "./own.ts";
 import type { Condition } from "./own.ts";
 import { below, fixedAt, get, projectAt, write } from "./requests.ts";
 import { API, note, service } from "./service.ts";
@@ -195,6 +195,38 @@ const noForks: Condition = ({ place }) =>
       : "it may have forks, and GitLab may end its links to them for good"
   );
 
+const Between = Schema.Struct({
+  source_project_id: Schema.NullOr(Schema.Int),
+  target_project_id: Schema.Int,
+});
+/**
+ * No open merge request between it and another project: archiving closes those, and GitLab tells who is in
+ * them. One can be there without a fork of its own, from a fork of a fork that is gone. GitLab lists those
+ * into it by the project, and those out of it only among the person's: nobody else is in the project.
+ * https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/services/projects/close_fork_merge_requests_service.rb
+ */
+const noForkMrs: Condition = (own) =>
+  Effect.all(
+    [
+      wholeList(own, "/merge_requests", Between, { state: "opened" }),
+      wholeAt(own.account, fixedAt(`${API}/merge_requests`), Between, {
+        scope: "created_by_me",
+        state: "opened",
+      }),
+    ],
+    { concurrency: 2 }
+  ).pipe(
+    Effect.map(([into, theirs]) => {
+      const id = Number(own.id);
+      return into?.every((mr) => mr.source_project_id === id) === true &&
+        theirs?.every(
+          (mr) => mr.source_project_id !== id || mr.target_project_id === id
+        ) === true
+        ? undefined
+        : "it may have an open merge request from or to another project, which would close and tell who is in it";
+    })
+  );
+
 const Archived = Schema.Struct({ archived: Schema.Boolean });
 
 const archiving = ({ account, project }: typeof archiveProject.input.Type) =>
@@ -208,7 +240,7 @@ const archiving = ({ account, project }: typeof archiveProject.input.Type) =>
     );
   });
 export const archiveProjectLive = implement(archiveProject, (input) =>
-  inOwn(archiveProjectAny, input, noWebsite, noForks).pipe(
+  inOwn(archiveProjectAny, input, noWebsite, noForks, noForkMrs).pipe(
     Effect.flatMap(archiving)
   )
 );
@@ -309,11 +341,14 @@ const editing = ({
     const before = yield* get(account, projectAt(project), Named);
     yield* heldTo("project", before.name === name_now);
     if (topics !== undefined) {
-      // Left out is not none: what falls out could not be said then.
-      yield* heldTo(
-        "topic",
-        isNotNullish(before.topics) && areSame(before.topics, topics_now)
-      );
+      // Left out is not none.
+      if (!isNotNullish(before.topics)) {
+        return yield* new UnexpectedAnswer({
+          reason: `GitLab does not say which topics ${before.name} has, so nobody can tell which would fall out. Nothing was changed: leave topics out, or a person sets them in GitLab`,
+          service: "GitLab",
+        });
+      }
+      yield* heldTo("topic", areSame(before.topics, topics_now));
       const made = yield* madeOf(account, topics, topics_now);
       yield* heldTo("topic", areSame(made, new_topics));
     }

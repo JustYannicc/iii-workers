@@ -218,7 +218,7 @@ What else has to hold. Those marked * can start a pipeline, so they also run onl
 | Function | Runs in the person's own project |
 | --- | --- |
 | `gitlab::project::edit` | when it makes no topic this GitLab does not have yet: anybody can read a topic's name, signed in or not, from a private project too, and only an administrator deletes one |
-| `gitlab::project::archive` | when it has no website, no domain for one and no forks: those do not come back when the project does |
+| `gitlab::project::archive` | when it has no website, no domain for one and no forks: those do not come back when the project does. Nor an open merge request from or to another project, which can outlive the fork between them: archiving closes it and tells who is in it |
 | `gitlab::mr::comment` | when it names nobody |
 | `gitlab::issue::create` | when it names nobody and has a description that is not blank: without one GitLab puts in the project's default template, which may tell people and run commands |
 | `gitlab::issue::close`, `gitlab::issue::comment` | when it names nobody and the person opened the issue: GitLab mails whoever sent one in by Service Desk |
