@@ -11,7 +11,6 @@ version: 1
 
 rules:
   - "!plex::on-config-change"
-  - "!plex::on-play"
   - "!plex::webhook"
   - "!plex::on-account-changed"
   - plex::servers::list

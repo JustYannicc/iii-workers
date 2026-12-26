@@ -11,8 +11,6 @@ version: 1
 rules:
   # iii tells the worker its settings changed; a person changes them in iii.
   - "!apps::on-config-change"
-  # The event: observed, never called; only apps raises it.
-  - "!apps::on-changed"
   # Told by the engine that something changed; only the engine should run it.
   - "!apps::on-engine-changed"
   # Where the engine delivers what automations watch.

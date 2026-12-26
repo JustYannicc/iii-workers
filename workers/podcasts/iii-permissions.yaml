@@ -12,10 +12,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!podcasts::on-config-change"
-  # The events: observed, never called; only podcasts raises them.
-  - "!podcasts::on-episode"
+  # The event's poll reads the shows' feeds on the worker's own clock.
   - "!podcasts::on-episode::poll"
-  - "!podcasts::on-feeds-change"
   # The page's own: it refuses every other caller too.
   - "!podcasts::feeds::add"
   - "!podcasts::feeds::move"

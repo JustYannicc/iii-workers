@@ -30,10 +30,8 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!gmail::on-config-change"
-  # The events: observed, never called. Their polls ask Gmail on the worker's own clock.
-  - "!gmail::on-message-received"
+  # The events' polls ask Gmail on the worker's own clock.
   - "!gmail::on-message-received::poll"
-  - "!gmail::on-message-changed"
   - "!gmail::on-message-changed::poll"
   # The durable-workflow sweep (iii-effect-workflow): the cron tick and the worker's own clocks
   # call it, never an agent.
@@ -44,8 +42,6 @@ rules:
   - "!gmail::accounts::removal-costs"
   # Puts an account's snoozed conversations back right before connect removes it; the same.
   - "!gmail::accounts::before-removal"
-  # The event: observed, never called.
-  - "!gmail::on-scheduled-not-sent"
   - gmail::cse::identities::create::describe
   - gmail::cse::identities::update::describe
   - gmail::cse::keypairs::obliterate::describe

@@ -15,8 +15,7 @@ rules:
   - "!sample-service::on-config-change"
   # Deletes what is kept about accounts removed on Connections; it runs by itself.
   - "!sample-service::on-account-removed"
-  # The item event: observed, never called. Its poll asks the service on the worker's own clock.
-  - "!sample-service::on-item-changed"
+  # The event's poll asks the service on the worker's own clock.
   - "!sample-service::on-item-changed::poll"
   - sample-service::items::list
   # Hands iii's console the worker's page; it holds nothing private.

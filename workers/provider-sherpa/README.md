@@ -93,7 +93,7 @@ The bundle is downloaded from the release, through a `.part` file a broken downl
 
 ## Permissions
 
-`speak`, `transcribe`, `voices` and `models::list` change nothing. `models::install` and `models::remove` change only this worker's model folder: disk and bandwidth on its machine, nobody else's things (`onBehalf: "nobody_else"`). The router's own calls and the event are denied to agents. See `iii-permissions.yaml`.
+`speak`, `transcribe`, `voices` and `models::list` change nothing. `models::install` and `models::remove` change only this worker's model folder: disk and bandwidth on its machine, nobody else's things (`onBehalf: "nobody_else"`). The router's own calls are denied to agents. The event is private: only the worker raises it, and a chat may observe it. See `iii-permissions.yaml`.
 
 ## Observability
 

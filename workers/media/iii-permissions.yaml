@@ -27,7 +27,6 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!media::on-config-change"
-  - "!media::on-job"
   - media::details
   - media::captions
   - media::transcript

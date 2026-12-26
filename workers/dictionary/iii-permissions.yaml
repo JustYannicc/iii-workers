@@ -10,8 +10,6 @@
 version: 1
 
 rules:
-  # The event: observed, never called; only dictionary raises it.
-  - "!dictionary::on-change"
   # The person's: what is applied to their dictation changes only by their hand.
   - "!dictionary::approve"
   - "!dictionary::remove"
