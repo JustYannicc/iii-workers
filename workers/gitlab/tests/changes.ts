@@ -742,7 +742,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeCreateInvitation,
     expected: {
       bodies: [{ access_level: 20, email: "grace@example.com" }],
-      line: 'Invite grace@example.com to team/engine as Reporter with no end. Its link lets anybody in. An account of that address gets this role and end instead of its own. Can read its code and confidential issues. May take a paid seat. As "work"',
+      line: 'Invite "grace@example.com" to team/engine as Reporter with no end. Its link lets anybody in. An account of that address gets this role and end instead of its own. Can read its code and confidential issues. May take a paid seat. As "work"',
       paths: [
         "GET /api/v4/user",
         "GET /api/v4/user/emails?per_page=100",
@@ -770,7 +770,7 @@ export const changes: readonly Change[] = [
     describe: contracts.describeDeleteInvitation,
     expected: {
       bodies: [undefined],
-      line: 'Take back the invitation for grace@example.com to GitLab team/engine as Reporter. The link in its mail stops working. GitLab does not tell them. As account "work"',
+      line: 'Take back the invitation for "grace@example.com" to GitLab team/engine as Reporter. The link in its mail stops working. GitLab does not tell them. As account "work"',
       paths: [
         `GET ${P}/invitations?query=grace%40example.com`,
         `DELETE ${P}/invitations/grace%40example.com`,
