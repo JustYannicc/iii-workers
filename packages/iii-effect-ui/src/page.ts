@@ -68,13 +68,41 @@ export type Source =
   | ObserveSource
   | typeof tabReturn;
 
+/** Whether a source is a contract that says `observable: false`: iii refuses every observer of it. */
+const isUnobservable = (
+  source: Source
+): source is { readonly id: string; readonly observable: false } =>
+  typeof source !== "string" &&
+  "observable" in source &&
+  source.observable === false;
+
+/**
+ * What pages named to be observed although nobody can observe it. A page that runs says so once for
+ * each and goes on without it; `iii-effect-ui/testing` makes `found` throw, so the page's test fails.
+ */
+export const unobservable = {
+  found: (id: string) => {
+    if (!unobservable.ids.has(id)) {
+      unobservable.ids.add(id);
+      console.warn(`[iii-ui] ${id} is observable: false, not observed`);
+    }
+  },
+  ids: new Set<string>(),
+};
+
 /** The functions among `sources`, as the console observes them. */
-const functionsOf = (sources: readonly Source[]): readonly ObserveSource[] =>
+export const functionsOf = (
+  sources: readonly Source[]
+): readonly ObserveSource[] =>
   sources.flatMap((source) => {
     if (typeof source === "string") {
       return [{ function_id: source }];
     }
     if ("tab" in source) {
+      return [];
+    }
+    if (isUnobservable(source)) {
+      unobservable.found(source.id);
       return [];
     }
     return ["function_id" in source ? source : { function_id: source.id }];
@@ -177,8 +205,10 @@ const signals = (
     readonly paced: boolean;
     readonly reconnects: boolean;
   }
-): Stream.Stream<Signal, never, IIIWorker> =>
-  Stream.callback<Signal, never, IIIWorker>((queue) =>
+): Stream.Stream<Signal, never, IIIWorker> => {
+  // Where the sources are named, so that a refusal points there.
+  const functions = functionsOf(sources);
+  return Stream.callback<Signal, never, IIIWorker>((queue) =>
     Effect.gen(function* watchSignals() {
       const worker = yield* IIIWorker;
       const clock = yield* Clock.Clock;
@@ -208,7 +238,6 @@ const signals = (
         due = true;
         tell();
       };
-      const functions = functionsOf(sources);
       const observed =
         functions.length > 0 &&
         (yield* observeCalls(functions, () => {
@@ -247,6 +276,7 @@ const signals = (
       }
     })
   );
+};
 
 /** How changes are followed. */
 export interface PaceOptions {
@@ -366,7 +396,8 @@ const kept = <A, E>(
 ): Atom.Atom<AsyncResult.AsyncResult<A, E>> => {
   const answers = makeAnswers<A>(
     functionsOf(refreshOn).map((source) => source.function_id),
-    outdatedBy.map(({ id }) => id)
+    // A call from this tab still outdates the answer where nobody can observe it.
+    [...refreshOn.filter(isUnobservable), ...outdatedBy].map(({ id }) => id)
   );
   const changed = consoleRuntime.atom((get) => {
     const memory = get(pageMemory);
