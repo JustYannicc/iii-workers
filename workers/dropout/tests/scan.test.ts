@@ -19,7 +19,15 @@ import manifest from "../package.json" with { type: "json" };
 import * as contracts from "../src/contracts.ts";
 import { web } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
-import { collectionSteps, dropout, storefront } from "../src/site.ts";
+import {
+  collectionSteps,
+  dropout,
+  episodeFields,
+  searchSteps,
+  seasonSteps,
+  seriesSteps,
+  storefront,
+} from "../src/site.ts";
 
 /** Dropout's own public website: the one host a reader may see named. */
 const SITE = "dropout.tv";
@@ -109,15 +117,21 @@ test("the names the worker publishes beyond the layer's are the ones written her
 test("the public contracts, settings, docs and refusals keep site details private", () => {
   // A selector and a path used to make the request are implementation data.
   // Match only the actual site description and read steps, never docs or errors.
-  const [, page, cards, ...counts] = collectionSteps("");
-  const siteData = new Set([
+  const steps = [
+    ...collectionSteps("a", "b", episodeFields("a")),
+    ...seriesSteps("a"),
+    ...seasonSteps("a", 1),
+    ...searchSteps("a"),
+  ];
+  const siteData = [
     storefront,
     ...dropout.site.pages,
-    cards.each,
-    ...counts.map(({ each }) => each),
-    ...Object.values(page.fields).map(({ css }) => css),
-    ...Object.values(cards.fields).map(({ css }) => css),
-  ]);
+    ...steps.flatMap((step) =>
+      step.do === "read"
+        ? [step.each, ...Object.values(step.fields).map(({ css }) => css)]
+        : []
+    ),
+  ];
   const internal = new Set([
     ...AccountStatus.literals,
     ...schemaTexts(check.output).names,
@@ -138,13 +152,21 @@ test("the public contracts, settings, docs and refusals keep site details privat
       return false;
     }
     if (where === "src/site.ts") {
-      return !siteData.has(text);
+      // A selector made for one series is written in pieces, with a space where its name goes.
+      return !text
+        .split(" ")
+        .every((piece) =>
+          siteData.some((data) => data?.includes(piece) === true)
+        );
     }
     if (
       (where === "tests/lists.test.ts" ||
         where === "tests/collection.test.ts" ||
         where === "tests/storefront.ts" ||
-        where === "tests/paging.test.ts") &&
+        where === "tests/paging.test.ts" ||
+        where === "tests/catalogue.test.ts" ||
+        where === "tests/public-pages.ts" ||
+        where === "tests/search.test.ts") &&
       (text.trimStart().startsWith("/") || text.includes("<"))
     ) {
       return false;
@@ -152,11 +174,13 @@ test("the public contracts, settings, docs and refusals keep site details privat
     return (
       ![
         "src/service.ts",
-        "src/lists.ts",
+        "src/reading.ts",
         "tests/lists.test.ts",
         "tests/collection.test.ts",
         "tests/registration.test.ts",
         "tests/storefront.ts",
+        "tests/catalogue.test.ts",
+        "tests/search.test.ts",
       ].includes(where) || !internal.has(text)
     );
   });

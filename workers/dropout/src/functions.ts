@@ -4,16 +4,13 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { implementDescription, refusing } from "person-approval";
 import { backendContracts, versionLive } from "watching/backend";
 
+import { catalogueLive } from "./catalogue.ts";
 import {
   changeMembership,
   describeMembershipChange,
-  getSeries,
-  listEpisodes,
   listProfiles,
-  listSeries,
   NotOffered,
   NotPossible,
-  searchVideos,
   watchingAddToList,
   watchingRemoveFromList,
   watchingSetProgress,
@@ -22,7 +19,7 @@ import {
 import type { ProviderFailure } from "./contracts.ts";
 import { itemsLive, listsLive } from "./lists.ts";
 import type { Refusal } from "./refusals.ts";
-import { refusals, reasonFor, routeFor, WATCHED } from "./refusals.ts";
+import { REASON, refusals, ROUTE, WATCHED } from "./refusals.ts";
 import { registered } from "./registered.ts";
 import { web } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -80,8 +77,8 @@ const refuseWith = <I, O>(
 const notOffered = (refusal: Refusal) => () =>
   new NotOffered({
     capability: refusal.capability,
-    reason: reasonFor(refusal),
-    route: routeFor(refusal),
+    reason: REASON,
+    route: ROUTE,
     service: "dropout",
   });
 
@@ -124,10 +121,7 @@ export const watchingLive = [
 
 /** What only Dropout has. */
 export const dropoutLive = [
-  refuse(listSeries, refusals.series),
-  refuse(getSeries, refusals.seriesOne),
-  refuse(listEpisodes, refusals.episodes),
-  refuse(searchVideos, refusals.search),
+  ...catalogueLive,
   refuse(listProfiles, refusals.profiles),
 ] as const;
 

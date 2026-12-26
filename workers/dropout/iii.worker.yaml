@@ -1,7 +1,7 @@
 iii: v1
 name: dropout
 language: javascript
-description: Read My List and Continue Watching for connected Dropout accounts through watching.
+description: Read Dropout's series, episodes and search, and My List and Continue Watching for connected accounts through watching.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

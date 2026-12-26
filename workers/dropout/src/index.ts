@@ -12,7 +12,7 @@ import { settings } from "./settings.ts";
 const worker = layer({
   connections: manifest.connections,
   description:
-    "Read My List and Continue Watching for connected Dropout accounts through watching.",
+    "Read Dropout's series, episodes and search, and My List and Continue Watching for connected accounts through watching.",
   name: manifest.name,
   version: manifest.version,
 });

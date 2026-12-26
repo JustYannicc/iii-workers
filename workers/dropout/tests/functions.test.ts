@@ -12,16 +12,13 @@ import { layerNames, scanForLeaks, withWatching } from "watching/testing";
 
 import manifest from "../package.json" with { type: "json" };
 import {
-  getSeries,
   listEpisodes,
   listProfiles,
-  listSeries,
   NotOffered,
   NotPossible,
-  searchVideos,
 } from "../src/contracts.ts";
 import { dropoutLive, moneyLive, watchingLive } from "../src/functions.ts";
-import { refusals, reasonFor, routeFor, WATCHED } from "../src/refusals.ts";
+import { REASON, refusals, ROUTE, WATCHED } from "../src/refusals.ts";
 import { settings } from "../src/settings.ts";
 
 const watching = backendContracts("dropout");
@@ -70,7 +67,6 @@ const asRefusal = (failure: unknown) => {
 /** What the tests send. */
 const FIXTURES = {
   episode: "an-episode-id",
-  query: "a search",
   series: "a-series",
 } as const;
 
@@ -113,13 +109,6 @@ const REFUSING = [
     refusals.setProgress,
   ],
   [call(watching.history, {}), refusals.history],
-  [call(listSeries, {}), refusals.series],
-  [call(getSeries, { series: FIXTURES.series }), refusals.seriesOne],
-  [
-    call(listEpisodes, { season: 1, series: FIXTURES.series }),
-    refusals.episodes,
-  ],
-  [call(searchVideos, { query: FIXTURES.query }), refusals.search],
   [call(listProfiles, {}), refusals.profiles],
 ] as const;
 
@@ -167,8 +156,8 @@ test("each function refuses with its own capability and reason, and the route in
     }),
     REFUSING.map(([, refusal]) => ({
       capability: refusal.capability,
-      reason: reasonFor(refusal),
-      route: routeFor(refusal),
+      reason: REASON,
+      route: ROUTE,
     }))
   );
 });

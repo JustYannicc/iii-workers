@@ -12,7 +12,7 @@ import {
   watchingLists,
   watchingListItems,
 } from "../src/contracts.ts";
-import { watchingLive } from "../src/functions.ts";
+import { dropoutLive, watchingLive } from "../src/functions.ts";
 import { web } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { dropout, myList, watching, storefront } from "../src/site.ts";
@@ -81,7 +81,7 @@ export const open = async (
 ) =>
   await withWebSessions(dropout, given, {
     accounts: ["home", "second", "disconnected"],
-    functions: serve(lookup, ...watchingLive).pipe(
+    functions: serve(lookup, ...watchingLive, ...dropoutLive).pipe(
       Layer.provide(settings.of({ profiles }))
     ),
   });

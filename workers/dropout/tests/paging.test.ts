@@ -11,11 +11,11 @@ import {
 import { myList, storefront } from "../src/site.ts";
 import { card, grid, open, pages } from "./storefront.ts";
 
-// Dropout's New Releases links can have long slugs with digits. The real
-// web-sessions stand-in applies the same withholding rules as the worker.
+// A long link that mixes letters and digits in one word is withheld. The real web-sessions
+// stand-in applies the same withholding rules as the worker.
 const hidden = card(
   "Same",
-  "/videos/very-important-people-season-4-trailer",
+  "/videos/a-very-long-video-about-some-4x4-cars",
   "video"
 );
 const numbered = hidden.replace(
@@ -118,6 +118,23 @@ test("a cursor skips withheld cards within and across pages without losing a rea
     assert.deepEqual(
       h.seen.map(({ query }) => query.page),
       [undefined, undefined, "2", "3"]
+    );
+  } finally {
+    await h.close();
+  }
+});
+
+test("a long title of whole words and numbers in a link is read like any other", async () => {
+  const path = "/videos/very-important-people-season-4-trailer";
+  const h = await open({
+    [myList]: grid("My List", card("Trailer", path, "video")),
+  });
+  try {
+    const answer = await h.run(call(watchingListItems, { list }));
+    assert.ok(answer._tag === "Success");
+    assert.deepEqual(
+      answer.success.entries.map(({ item }) => item.url),
+      [storefront + path]
     );
   } finally {
     await h.close();
