@@ -5,6 +5,7 @@
 import { Schema, Struct } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeId, NeedsPersonApproval } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 import { AccountName } from "web-sessions/contracts";
 import { Failure, UnexpectedPage } from "web-sessions/site";
 
@@ -61,13 +62,13 @@ export const saving = (id: string) => ({
   output: Changed,
 });
 
-/** A change: its preview, and its save, which takes the same input. */
+/** A change: its preview, and its save, which takes the same input and no other field. */
 export const change = <Fields extends Plain>(
   id: string,
   description: string,
   fields: Fields
 ) => {
-  const input = Schema.Struct({ account, audience, ...fields });
+  const input = takesOnly(Schema.Struct({ account, audience, ...fields }));
   return {
     preview: defineFunction({
       ...previewing(profileId(id), description),
@@ -102,12 +103,14 @@ export const editOf = <Fields extends Plain>(
   shownBack: (input: Edit<Fields>) => boolean,
   says: string
 ) => {
-  const input = Schema.Struct({
-    account,
-    audience,
-    id: EntryId,
-    ...optional(fields),
-  }).check(shownChange(shownBack, says));
+  const input = takesOnly(
+    Schema.Struct({
+      account,
+      audience,
+      id: EntryId,
+      ...optional(fields),
+    })
+  ).check(shownChange(shownBack, says));
   return {
     preview: defineFunction({
       ...previewing(profileId(id), description),

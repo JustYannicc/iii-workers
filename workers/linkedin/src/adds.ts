@@ -4,6 +4,7 @@
 // if it stands as the person approved. Each save asks for the person's approval first.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -40,7 +41,7 @@ const add = <Fields extends Plain>(
   description: string,
   fields: Fields
 ) => {
-  const input = Schema.Struct({ account, ...fields });
+  const input = takesOnly(Schema.Struct({ account, ...fields }));
   const says = `${description} The form's share switch is set as share_with_network says and read right before Save: who is told is what the person approves.`;
   return {
     preview: defineFunction({ ...previewing(profileId(id), says), input }),

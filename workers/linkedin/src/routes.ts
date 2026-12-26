@@ -10,6 +10,7 @@
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeId, NeedsPersonApproval } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 import { AccountName } from "web-sessions/contracts";
 
 import { NeedsAnotherRoute, WHY } from "./another-route.ts";
@@ -56,7 +57,7 @@ export const sendMessage = defineFunction({
     "messages::send",
     "Sends a LinkedIn message or InMail as the person."
   ),
-  input: Schema.Struct({ account, text: Text, to: Text }),
+  input: takesOnly(Schema.Struct({ account, text: Text, to: Text })),
   output: Schema.Struct({ message: Schema.String }),
 });
 
@@ -66,11 +67,13 @@ export const inviteConnection = defineFunction({
     "connections::invite",
     "Sends a connection request, or accepts one, as the person."
   ),
-  input: Schema.Struct({
-    account,
-    note: Schema.optionalKey(Text),
-    profile: Profile,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      note: Schema.optionalKey(Text),
+      profile: Profile,
+    })
+  ),
   output: Schema.Struct({ profile: Schema.String }),
 });
 
@@ -80,7 +83,7 @@ export const createPost = defineFunction({
     "posts::create",
     "Publishes a post on the person's feed."
   ),
-  input: Schema.Struct({ account, text: Text }),
+  input: takesOnly(Schema.Struct({ account, text: Text })),
   output: Schema.Struct({ post: Schema.String }),
 });
 
@@ -90,7 +93,7 @@ export const createComment = defineFunction({
     "comments::create",
     "Comments on a post as the person."
   ),
-  input: Schema.Struct({ account, post: Post, text: Text }),
+  input: takesOnly(Schema.Struct({ account, post: Post, text: Text })),
   output: Schema.Struct({ comment: Schema.String }),
 });
 
@@ -100,7 +103,7 @@ export const addReaction = defineFunction({
     "reactions::add",
     "Likes or otherwise reacts to a post."
   ),
-  input: Schema.Struct({ account, post: Post }),
+  input: takesOnly(Schema.Struct({ account, post: Post })),
   output: Schema.Struct({ post: Schema.String }),
 });
 
@@ -110,7 +113,7 @@ export const endorse = defineFunction({
     "endorsements::give",
     "Endorses another member's skill, or writes them a recommendation."
   ),
-  input: Schema.Struct({ account, profile: Profile, skill: Text }),
+  input: takesOnly(Schema.Struct({ account, profile: Profile, skill: Text })),
   output: Schema.Struct({ profile: Schema.String }),
 });
 
@@ -122,7 +125,7 @@ export const getPerson = defineFunction({
     "people::get",
     'Reads another member\'s LinkedIn profile, which shows in their "Who viewed your profile".'
   ),
-  input: Schema.Struct({ account, profile: Profile }),
+  input: takesOnly(Schema.Struct({ account, profile: Profile })),
   output: Schema.Struct({
     headline: Schema.NullOr(Schema.String),
     name: Schema.String,
@@ -136,7 +139,7 @@ export const followMember = defineFunction({
     "follows::add",
     "Follows a member, a company or a page."
   ),
-  input: Schema.Struct({ account, profile: Profile }),
+  input: takesOnly(Schema.Struct({ account, profile: Profile })),
   output: Schema.Struct({ profile: Schema.String }),
 });
 
@@ -170,7 +173,7 @@ export const applyJob = defineFunction({
     "jobs::apply",
     "Applies to a job on LinkedIn (Easy Apply) as the person, sending their details to the employer."
   ),
-  input: Schema.Struct({ account, job: Text }),
+  input: takesOnly(Schema.Struct({ account, job: Text })),
   output: Schema.Struct({ job: Schema.String }),
 });
 
@@ -180,11 +183,13 @@ export const setPhoto = defineFunction({
     "profile::photo::set",
     "Sets the profile photo or the background banner, which every visitor of the profile sees."
   ),
-  input: Schema.Struct({
-    account,
-    image: Text.annotate({ description: "Where the image is" }),
-    which: Schema.Literals(["photo", "banner"]),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      image: Text.annotate({ description: "Where the image is" }),
+      which: Schema.Literals(["photo", "banner"]),
+    })
+  ),
   output: Schema.Struct({ account: Schema.String }),
 });
 
@@ -196,10 +201,12 @@ export const changeAccount = defineFunction({
   error: Schema.Union([NeedsAnotherRoute, NotPossible]),
   guard: guardOf("write"),
   id: "linkedin::account::change",
-  input: Schema.Struct({
-    account,
-    what: Schema.Literals(["email", "password", "delete"]),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      what: Schema.Literals(["email", "password", "delete"]),
+    })
+  ),
   onBehalf: "nobody_else",
   output: Schema.Struct({ done: Schema.Boolean }),
   refuses: WHY.changeAccount.reason,
