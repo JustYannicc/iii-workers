@@ -98,9 +98,8 @@ const shopPages = () => {
     "GET /shopping-list/public/v1/lists/overview",
     "POST /checkout/public/v1/summary",
     PLACE,
-    "GET /customer/public/v1/addresses",
-    "GET /delivery/public/v1/timeslots",
-    "GET /order/public/v1/orders/ord-1",
+    "GET /delivery-timeslot/public/web/v1/delivery-timeslots",
+    "GET /ordergateway/public/web/v1/orders/ord-1",
     "POST /order/public/v1/orders/ord-1/items/preview",
     "PUT /order/public/v1/orders/ord-1/items",
     "PUT /order/public/v1/orders/ord-1/timeslot",
@@ -192,7 +191,7 @@ test("a change to an order, a move and a cancel each go once the person allows t
       const reslot = yield* call(previewReslot, {
         account: ACCOUNT,
         order,
-        slot: "d-20990603-18",
+        slot: "2099060318",
       });
       const { expires: _e, was: _w, ...move } = reslot;
       const moved = { ...move, account: ACCOUNT };
@@ -253,7 +252,7 @@ test("a bound fact that is not among the approved arguments is refused before an
   const { failure, sent } = await refusedBefore((asked) =>
     approvedRequest(spends.place(), {
       ...asked,
-      bound: { slotId: "d-20990609-18" },
+      bound: { slotId: "2099060918" },
     })
   );
   assert.ok(failure instanceof UnexpectedAnswer, String(failure));

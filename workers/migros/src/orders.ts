@@ -1,10 +1,10 @@
-// Addresses, slots and orders once placed. An order can be changed while the shop still allows
+// Orders once placed. An order can be changed while the shop still allows
 // it; each change reads the order first and refuses with OrderLocked once it is past that. A
 // change that moves money (cancelling, moving to another slot, changing the products) goes to the
 // shop as the request the person approved, its total and what it changes bound to the arguments
 // they approved (src/migros/approved.ts). Until their routes are confirmed against the shop those
 // and reorder refuse (src/functions.ts), their code waiting here as `<name>OnceConfirmed`.
-import { DateTime, Duration, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import type { PersonApproved } from "person-approval";
 
@@ -14,9 +14,7 @@ import {
   OPEN_STATES,
   Changed,
   editOrder,
-  listAddresses,
   listOrders,
-  listSlots,
   OrderLocked,
   previewEdit,
   previewReslot,
@@ -24,97 +22,54 @@ import {
   ShopRefused,
   viewOrder,
 } from "./contracts.ts";
-import type { SlotKind, SlotQuery, cancelOrder, reorder } from "./contracts.ts";
+import type { cancelOrder, Order, reorder } from "./contracts.ts";
 import { approvedRequest, askApproved } from "./migros/approved.ts";
 import { ask, noteOn } from "./migros/client.ts";
-import { routes, spends } from "./migros/routes.ts";
 import {
   booked,
-  centimes,
-  Price,
-  toAddress,
   toLine,
   toOrder,
-  toSlot,
-  WireAddress,
+  toOrderDetail,
   WireLine,
   WireOrder,
   WireOrderDetail,
-  WireSlot,
-} from "./migros/wire.ts";
+  WireOrders,
+} from "./migros/delivery.ts";
+import { routes, spends } from "./migros/routes.ts";
+import { centimes, Price } from "./migros/wire.ts";
 import { offer } from "./quotes.ts";
+import type { ShopRequest } from "./route.ts";
+import { slotsAt } from "./slots.ts";
 
 const note = noteOn("order");
 
-export const addressesOf = (account: string | undefined) =>
-  ask(routes.addresses(account), Schema.Array(WireAddress)).pipe(
-    Effect.map((addresses) => addresses.map(toAddress))
-  );
-
-export const listAddressesLive = implement(listAddresses, ({ account }) =>
-  addressesOf(account).pipe(Effect.map((addresses) => ({ addresses })))
-);
-
-const today = DateTime.now.pipe(
-  Effect.map((now) => DateTime.formatIsoDateUtc(now))
-);
-
-/** The address a delivery goes to: the one named, else the account's default. */
-export const deliveryAddress = (
-  account: string | undefined,
-  given: string | undefined
-) =>
-  given === undefined
-    ? addressesOf(account).pipe(
-        Effect.map(
-          (addresses) =>
-            (addresses.find((address) => address.default) ?? addresses[0])?.id
-        )
-      )
-    : Effect.succeed(given);
-
-export const slotsOf = (query: SlotQuery) =>
-  Effect.gen(function* findSlots() {
-    const address =
-      query.kind === "delivery"
-        ? yield* deliveryAddress(query.account, query.address)
-        : undefined;
-    const slots = yield* ask(
-      routes.slots(query.account, {
-        addressId: address,
-        days: query.days ?? 7,
-        from: query.from ?? (yield* today),
-        serviceType: query.kind === "pickup" ? "PICKUP" : "DELIVERY",
-      }),
-      Schema.Array(WireSlot)
-    );
-    return slots.map(toSlot);
-  });
-
-export const listSlotsLive = implement(listSlots, (query) =>
-  slotsOf(query).pipe(
-    Effect.tap((slots) =>
-      note({
-        free: slots.filter((slot) => slot.available).length,
-        kind: query.kind,
-      })
-    ),
-    Effect.map((slots) => ({ slots }))
-  )
-);
-
+/**
+ * The account's first `limit` orders, page by page as the shop's own page asks for them. A page that
+ * brings no order not read yet ends it, however many the shop says there are.
+ */
 export const ordersOf = (
   account: string | undefined,
   limit = 10,
   open = false
 ) =>
-  ask(routes.orders(account, { limit }), Schema.Array(WireOrder)).pipe(
-    Effect.map((orders) =>
-      orders
-        .map(toOrder)
-        .filter((order) => !open || OPEN_STATES.has(order.state))
-    )
-  );
+  Effect.gen(function* readOrders() {
+    const found = new Map<string, Order>();
+    let more = true;
+    for (let page = 0; more && found.size < limit; page += 1) {
+      const { orders, size } = yield* ask(
+        routes.orders(account, page),
+        WireOrders
+      );
+      const before = found.size;
+      for (const order of orders.map(toOrder)) {
+        found.set(order.id, order);
+      }
+      more = found.size > before && found.size < size;
+    }
+    return [...found.values()]
+      .slice(0, limit)
+      .filter((order) => !open || OPEN_STATES.has(order.state));
+  });
 
 export const listOrdersLive = implement(
   listOrders,
@@ -125,21 +80,14 @@ export const listOrdersLive = implement(
     )
 );
 
-const toOrderDetail = (wire: typeof WireOrderDetail.Type) => ({
-  ...toOrder(wire),
-  ...(wire.address === undefined
-    ? {}
-    : { address: toAddress(wire.address).label }),
-  lines: wire.lines.map(toLine),
-});
-
-const readOrder = (account: string | undefined, id: string) =>
-  ask(routes.order(account, id), WireOrderDetail, { id, what: "order" }).pipe(
-    Effect.map(toOrderDetail)
-  );
+const readOrder = (request: ShopRequest, id: string) =>
+  ask(request, WireOrderDetail, { id, what: "order" });
 
 export const viewOrderLive = implement(viewOrder, ({ account, order }) =>
-  note({ id: order }).pipe(Effect.andThen(readOrder(account, order)))
+  note({ id: order }).pipe(
+    Effect.andThen(readOrder(routes.order(account, order), order)),
+    Effect.map(toOrderDetail)
+  )
 );
 
 export const reorderOnceConfirmed = ({
@@ -147,29 +95,32 @@ export const reorderOnceConfirmed = ({
   order,
 }: typeof reorder.input.Type) =>
   Effect.gen(function* reordering() {
-    const detail = yield* readOrder(account, order);
-    yield* note({ id: order, reordered: detail.lines.length });
+    const { lines } = toOrderDetail(
+      yield* readOrder(routes.order(account, order), order)
+    );
+    yield* note({ id: order, reordered: lines.length });
     return yield* addAll(
       account,
-      detail.lines.map((line) => ({
-        product: line.product,
-        quantity: line.quantity,
-      }))
+      lines.flatMap(({ product, quantity }) =>
+        product === undefined || quantity === undefined
+          ? []
+          : [{ product, quantity }]
+      )
     );
   });
 
-/** The order, if it can still be changed; OrderLocked if not. */
+/**
+ * The order, if it can still be changed; OrderLocked if not. The shop says of an order only whether
+ * it can be cancelled, which stands here for every change.
+ */
 const changeable = (account: string | undefined, id: string) =>
   Effect.gen(function* checkChangeable() {
-    const order = yield* readOrder(account, id);
-    const now = yield* DateTime.now;
-    const passed =
-      order.changeableUntil !== undefined &&
-      DateTime.isGreaterThan(now, DateTime.makeUnsafe(order.changeableUntil));
-    if (order.state !== "placed" || passed) {
+    const wire = yield* readOrder(routes.orderToChange(account, id), id);
+    const order = toOrderDetail(wire);
+    if (!order.cancellable) {
       return yield* new OrderLocked({ order: id, state: order.state });
     }
-    return order;
+    return { ...order, zip: wire.destination?.zipCode };
   });
 
 /** A 409 the shop answers when what was asked no longer holds. */
@@ -216,41 +167,6 @@ export const cancelOrderOnceConfirmed = (
     return toOrder(answer);
   });
 
-/**
- * A free slot of the order's kind, by its id: looked for in the two weeks from a week before the
- * order's own slot, never before today.
- */
-const freeSlot = (
-  account: string | undefined,
-  current: {
-    readonly kind: SlotKind;
-    readonly slot: { readonly start: string };
-  },
-  slot: string
-) =>
-  Effect.gen(function* findSlot() {
-    const weekBefore = DateTime.subtractDuration(
-      DateTime.makeUnsafe(current.slot.start),
-      Duration.days(7)
-    );
-    const now = yield* DateTime.now;
-    const from = DateTime.isGreaterThan(weekBefore, now) ? weekBefore : now;
-    const slots = yield* slotsOf({
-      ...(account === undefined ? {} : { account }),
-      days: 14,
-      from: DateTime.formatIsoDateUtc(from),
-      kind: current.kind,
-    });
-    const found = slots.find((each) => each.id === slot);
-    if (found === undefined || !found.available) {
-      return yield* new Changed({
-        detail: `slot ${slot} is not free`,
-        what: ["slot"],
-      });
-    }
-    return found;
-  });
-
 /** Moving an order: the slot, its fee, and what the order then costs. */
 const reslotPrice = (
   account: string | undefined,
@@ -258,15 +174,29 @@ const reslotPrice = (
   slot: string
 ) =>
   Effect.gen(function* pricingReslot() {
-    const current = yield* changeable(account, order);
-    const target = yield* freeSlot(account, current, slot);
+    const { fee, total, zip } = yield* changeable(account, order);
+    const slots = zip === undefined ? [] : yield* slotsAt(account, String(zip));
+    const target = slots.find((each) => each.id === slot);
+    if (target === undefined) {
+      return yield* new Changed({
+        detail: `slot ${slot} is not free`,
+        what: ["slot"],
+      });
+    }
+    // A fee the shop does not name is not known to be none.
+    if (fee === undefined || target.fee === undefined) {
+      return yield* new Changed({
+        detail: "the shop does not name both slots' fees",
+        what: ["total"],
+      });
+    }
     return {
       currency: CHF,
       fee: target.fee,
       order,
-      slot: booked(target),
-      total: current.total - current.fee + target.fee,
-      was: current.total,
+      slot: booked(slot, target),
+      total: total - fee + target.fee,
+      was: total,
     };
   });
 

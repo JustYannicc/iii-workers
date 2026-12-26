@@ -58,13 +58,12 @@ import {
   describeReslotOrderLive,
 } from "./describe.ts";
 import {
-  listAddressesLive,
   listOrdersLive,
-  listSlotsLive,
   previewEditLive,
   previewReslotLive,
   viewOrderLive,
 } from "./orders.ts";
+import { listAddressesLive, listSlotsLive } from "./slots.ts";
 import {
   listWatchesLive,
   onCartUnavailableLive,

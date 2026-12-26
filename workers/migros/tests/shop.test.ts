@@ -694,6 +694,39 @@ test("a substitute named in an odd way is an answer in another shape", async () 
   assert.match(result.failure.message, /replacement\.productId/u);
 });
 
+test("a substitute's id as a number, or none where none is wanted, hides no list", async () => {
+  const result = await withShop(
+    () => call(viewCart, {}),
+    shopSaying("/list/details", {
+      body: {
+        categories: [
+          {
+            id: 1,
+            items: [
+              {
+                ...amountOf(100_000_001, 1),
+                replacement: { mode: "PRODUCT", productId: 100_000_002 },
+              },
+              {
+                ...amountOf(100_000_002, 1),
+                replacement: { mode: "SIMILAR", productId: null },
+              },
+            ],
+          },
+        ],
+        name: "Basket",
+        shoppingListId: "cart1",
+      },
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.lines.map(({ substitution }) => substitution),
+    [{ product: "100000002" }, "similar"]
+  );
+});
+
 test("a coupon or voucher id that could change an address is an answer in another shape", async () => {
   const coupon = await withShop(
     () => call(listCoupons, {}),

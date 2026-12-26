@@ -1,8 +1,9 @@
 // Every call this worker makes, as the shop's own web app makes it. The search, product cards,
-// details and offers are written from what the real shop answered a visitor; the lists, the cart
-// and Cumulus from the shop's own scripts, which no customer's answer has confirmed yet. The rest
-// is `guessed`: this worker's best guess, answered by the stand-in alone and never sent to the real
-// shop, and to be replaced by what the shop's own pages call.
+// details and offers are written from what the real shop answered a visitor; the lists, the cart,
+// addresses, slots, orders and Cumulus from the shop's own scripts, read on 26 December 2026,
+// which no customer's answer has confirmed yet. The rest is `guessed`: this worker's best guess,
+// answered by the stand-in alone and never sent to the real shop, and to be replaced by what the
+// shop's own pages call.
 import type { ApprovedJson } from "web-sessions/site";
 
 import { ACCOUNT_SITE } from "../route.ts";
@@ -24,8 +25,11 @@ const strings = (query: Query | undefined) =>
 const ONLINE = { storeType: "ONLINE", warehouseId: 2 } as const;
 
 const LIST = "/shopping-list/public";
-const CUMULUS = "/retentionapi/public/web/v1";
-const ORDERS = "/order/public/v1/orders";
+const CUSTOMER = "/retentionapi/public/web/v1";
+const ORDERS = "/ordergateway/public/web/v1";
+const SLOTS = "/delivery-timeslot/public/web";
+/** Where this worker guessed that an order is priced anew and changed. */
+const GUESSED_ORDERS = "/order/public/v1/orders";
 
 const as = (
   account: string | undefined,
@@ -116,43 +120,62 @@ export const routes = {
       body: { items, shoppingListId: id },
     }),
 
-  // Guessed: My products, addresses, slots, checkout, orders.
+  // Addresses, slots and orders. From the shop's own scripts.
+  /** Every address of the account, as the pages ask for them all. */
+  addresses: (account?: string) =>
+    as(account, "GET", `${CUSTOMER}/customers/addresses`, {
+      query: { billingOnly: false, deliveryOnly: false },
+    }),
+  /** The slots for a postcode; the shop takes no days. */
+  slots: (account: string | undefined, zip: string) =>
+    as(account, "GET", `${SLOTS}/v1/delivery-timeslots`, { query: { zip } }),
+  /** The same for a visitor, whom the shop names no fees. */
+  visitorSlots: (zip: string) =>
+    visitor("GET", `${SLOTS}/guest/v1/delivery-timeslots`, { query: { zip } }),
+  orders: (account: string | undefined, page: number) =>
+    as(account, "GET", `${ORDERS}/customers/customer-orders`, {
+      query: { page, status: "all" },
+    }),
+  order: (account: string | undefined, id: string) =>
+    as(account, "GET", `${ORDERS}/orders/${id}`),
+  /**
+   * The same order, read to price or make a change to it. How the shop prices a change is a guess,
+   * so nothing is read for one at the real shop: a price worked out here would be offered as a quote.
+   */
+  orderToChange: (account: string | undefined, id: string) =>
+    guessed(account, "GET", `${ORDERS}/orders/${id}`),
+
+  // Guessed: My products, checkout, an order priced with other products. The shop's scripts name an
+  // address for favourites, but none of those read says what it answers.
   favourites: (account: string | undefined, limit: number) =>
     guessed(account, "GET", "/product-display/public/v1/my-products", {
       query: { limit },
     }),
-  addresses: (account?: string) =>
-    guessed(account, "GET", "/customer/public/v1/addresses"),
-  slots: (account: string | undefined, query: Query) =>
-    guessed(account, "GET", "/delivery/public/v1/timeslots", { query }),
   summary: (account: string | undefined, body: unknown) =>
     guessed(account, "POST", "/checkout/public/v1/summary", { body }),
-  orders: (account: string | undefined, query: Query) =>
-    guessed(account, "GET", ORDERS, { query }),
-  order: (account: string | undefined, id: string) =>
-    guessed(account, "GET", `${ORDERS}/${id}`),
   previewItems: (account: string | undefined, id: string, items: unknown) =>
-    guessed(account, "POST", `${ORDERS}/${id}/items/preview`, {
+    guessed(account, "POST", `${GUESSED_ORDERS}/${id}/items/preview`, {
       body: { items },
     }),
 
   // Cumulus. From the shop's own scripts, except a receipt's lines: account.migros.ch is another
   // site, whose token nobody has seen.
   cumulus: (account?: string) =>
-    as(account, "GET", `${CUMULUS}/cumulus-profile`),
+    as(account, "GET", `${CUSTOMER}/cumulus-profile`),
   coupons: (account?: string) =>
-    as(account, "GET", `${CUMULUS}/cumulus-coupons`),
+    as(account, "GET", `${CUSTOMER}/cumulus-coupons`),
   coupon: (
     account: string | undefined,
     ean: string,
     verb: "activate" | "deactivate"
   ) =>
-    as(account, "POST", `${CUMULUS}/cumulus-coupons/${ean}/${verb}`, {
+    as(account, "POST", `${CUSTOMER}/cumulus-coupons/${ean}/${verb}`, {
       body: {},
     }),
-  vouchers: (account?: string) => as(account, "GET", `${CUMULUS}/cumulus-bons`),
+  vouchers: (account?: string) =>
+    as(account, "GET", `${CUSTOMER}/cumulus-bons`),
   receipts: (account: string | undefined, query: Query) =>
-    as(account, "GET", `${CUMULUS}/receipts`, { query }),
+    as(account, "GET", `${CUSTOMER}/receipts`, { query }),
   receiptLines: (account: string | undefined, id: string) =>
     guessed(account, "GET", `/ma/api/user/receipt/${id}/product`, {
       origin: ACCOUNT_SITE,
@@ -167,10 +190,10 @@ const write = (method: SpendWrite["method"], path: string): SpendWrite => ({
   path,
 });
 
-/** The four spends' writes, sent as the person approved them (src/migros/approved.ts). */
+/** The four spends' writes, guessed too, sent as the person approved them (src/migros/approved.ts). */
 export const spends = {
   place: () => write("POST", "/checkout/public/v1/orders"),
-  cancel: (id: string) => write("POST", `${ORDERS}/${id}/cancel`),
-  reslot: (id: string) => write("PUT", `${ORDERS}/${id}/timeslot`),
-  setItems: (id: string) => write("PUT", `${ORDERS}/${id}/items`),
+  cancel: (id: string) => write("POST", `${GUESSED_ORDERS}/${id}/cancel`),
+  reslot: (id: string) => write("PUT", `${GUESSED_ORDERS}/${id}/timeslot`),
+  setItems: (id: string) => write("PUT", `${GUESSED_ORDERS}/${id}/items`),
 };

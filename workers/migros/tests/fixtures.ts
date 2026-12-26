@@ -35,8 +35,7 @@ import type { Shop } from "../stand-in/shop.ts";
 import { onceConfirmed } from "./unconfirmed.ts";
 
 export const TODAY = "2099-06-01";
-export const SLOT = "d-20990602-14";
-export const PICKUP = "p-20990602-10";
+export const SLOT = "2099060214";
 
 export const defaults = {
   paceMillis: 2000,

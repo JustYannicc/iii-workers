@@ -72,25 +72,30 @@ export const card = (item: StandInProduct) => ({
   uid: Number(item.id),
 });
 
-/** Where an order whose slot is long gone was delivered: in the past. */
-const pastSlot = (order: StandInOrder) => ({
-  available: false,
-  fee: chf(0),
-  from: order.createdAt,
-  serviceType: "DELIVERY",
-  slotId: "past-slot",
-  to: order.createdAt,
+/** The times of an order whose slot is long gone: when it was placed. */
+const pastSlot = ({ createdAt }: StandInOrder) => ({
+  end: createdAt,
+  fee: 0,
+  start: createdAt,
 });
 
-const SLOT_ID =
-  /^(?<kind>[dp])-(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})-(?<hour>\d{2})$/u;
-const HOURS = { d: [8, 14, 18], p: [10, 17] } as const;
+/**
+ * This shop's key of a slot, its day and hour: digits alone. The real shop's holds underscores too.
+ * One with letters web-sessions would take for a credential and blank.
+ */
+const SLOT_ID = /^(?<year>\d{4})(?<month>\d{2})(?<day>\d{2})(?<hour>\d{2})$/u;
+const HOURS = [8, 14, 18];
+/** How far ahead this shop plans its slots. */
+const PLANNED_DAYS = 14;
+const FEE = 990;
 
 export const makeWorld = (options: { readonly today?: string } = {}) => {
   const goods = makeProducts();
   const person = makeAccount();
   const taken = new Set<string>();
   const state = {
+    /** The shop names no slot's fee, to a customer either. */
+    feesHidden: false,
     limitNext: 0,
     needs: undefined as string | undefined,
     orders: 0,
@@ -110,30 +115,66 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
       return null;
     }
     const day = `${parts.year}-${parts.month}-${parts.day}`;
-    const start = `${day}T${parts.hour}:00:00Z`;
-    const end = `${day}T${String(Number(parts.hour) + 2).padStart(2, "0")}:00:00Z`;
-    const pickup = parts.kind === "p";
     return {
-      available: !taken.has(id) && day >= today,
-      fee: chf(pickup ? 0 : 990),
-      from: start,
-      ...(pickup ? { pickupLocation: "Sampletown pickup point" } : {}),
-      serviceType: pickup ? "PICKUP" : "DELIVERY",
-      slotId: id,
-      to: end,
+      end: `${day}T${String(Number(parts.hour) + 2).padStart(2, "0")}:00:00`,
+      fee: FEE,
+      free: !taken.has(id) && day >= today,
+      id,
+      start: `${day}T${parts.hour}:00:00`,
     };
   };
+  type StandInSlot = NonNullable<ReturnType<typeof slotOf>>;
 
-  const slots = (type: string, from: string, days: number) => {
-    const kind = type === "PICKUP" ? "p" : "d";
-    return Array.from({ length: days }, (_, offset) => {
-      const date = new Date(`${from}T00:00:00Z`);
+  /** A slot as the shop answers one; a visitor is told no fee. The code is this stand-in's own. */
+  const wireSlot = (
+    { end, fee, id, start }: StandInSlot,
+    zip: string,
+    customer: boolean
+  ) => ({
+    customerSpecific: {
+      ...(customer && !state.feesHidden
+        ? { fee: { amount: fee / 100, cheap: false } }
+        : {}),
+      selected: false,
+    },
+    dayPeriod: "STAND_IN",
+    ecoFriendly: false,
+    longDuration: false,
+    pickingDate: start.slice(0, 10),
+    timeslot: {
+      availabilityCodes: ["STAND_IN"],
+      deliveryRequestKey: id,
+      end,
+      start,
+      warehouseId: 2,
+      zip,
+    },
+  });
+
+  /**
+   * The slots of every day it plans, for the postcodes of its account's addresses. This shop leaves
+   * a full one out; what the real one does with it has not been seen.
+   */
+  const slots = (zip: string, customer: boolean) => {
+    const served = person.addresses.some(
+      ({ postalAddress }) => postalAddress.zipCode === zip
+    );
+    const days = Array.from({ length: PLANNED_DAYS }, (_, offset) => {
+      const date = new Date(`${today}T00:00:00Z`);
       date.setUTCDate(date.getUTCDate() + offset);
-      const stamp = date.toISOString().slice(0, 10).replaceAll("-", "");
-      return HOURS[kind].map((hour) =>
-        slotOf(`${kind}-${stamp}-${String(hour).padStart(2, "0")}`)
-      );
-    }).flat();
+      return date.toISOString().slice(0, 10).replaceAll("-", "");
+    });
+    const planned = days.flatMap((day) =>
+      HOURS.map((hour) => slotOf(`${day}${String(hour).padStart(2, "0")}`))
+    );
+    return {
+      promotions: [],
+      timeslots: served
+        ? planned.flatMap((slot) =>
+            slot?.free === true ? [wireSlot(slot, zip, customer)] : []
+          )
+        : [],
+    };
   };
 
   const linesOf = (
@@ -195,15 +236,15 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
       [...list.items].map(([id, item]) => [id, item.quantity])
     );
     const subtotal = sumOf(lines);
-    const fee = Math.round(slot.fee.value * 100);
     const address =
-      slot.serviceType === "DELIVERY"
-        ? (person.addresses.find((each) => each.addressId === body.addressId) ??
-          person.addresses.find((each) => each.isDefault))
-        : undefined;
+      person.addresses.find((each) => each.uid === body.addressId) ??
+      must(
+        person.addresses.find((each) => each.delivery),
+        "address"
+      );
     return {
-      ...(address === undefined ? {} : { address }),
-      fees: chf(fee),
+      address,
+      fees: chf(slot.fee),
       lines,
       // A card number the worker must never read, beside what it may.
       paymentMethod: {
@@ -211,27 +252,61 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
         id: person.paymentId,
         type: person.payment,
       },
-      slot,
+      slot: wireSlot(slot, address.postalAddress.zipCode, true),
+      slotFree: slot.free,
       subtotal: chf(subtotal),
-      total: chf(subtotal + fee),
+      total: chf(subtotal + slot.fee),
     };
   };
 
+  /** What an order costs, in centimes: its products and its slot. */
+  const totalOf = (order: StandInOrder) =>
+    sumOf(linesOf(order.lines, order.prices)) +
+    (slotOf(order.slotId) ?? pastSlot(order)).fee;
+
+  /** An order as the list has it. */
   const wireOrder = (order: StandInOrder) => {
-    const slot = slotOf(order.slotId) ?? pastSlot(order);
-    const editableUntil = new Date(
-      Date.parse(slot.from) - 12 * 3_600_000
-    ).toISOString();
+    const { end, start } = slotOf(order.slotId) ?? pastSlot(order);
     return {
-      createdAt: order.createdAt,
-      ...(order.status === "CREATED" ? { editableUntil } : {}),
-      orderId: order.id,
-      slot,
-      status: order.status,
-      total: chf(
-        sumOf(linesOf(order.lines, order.prices)) +
-          Math.round(slot.fee.value * 100)
-      ),
+      deliveryEndDate: end,
+      deliveryStartDate: start,
+      deliveryState: order.status,
+      grandTotal: totalOf(order) / 100,
+      id: order.id,
+      newPaymentState: "PAID",
+      orderNumber: order.number,
+    };
+  };
+
+  /** An order as its own page reads it. */
+  const wireOrderDetail = (order: StandInOrder) => {
+    const address = person.addresses.find(
+      (each) => each.uid === order.addressId
+    );
+    const picked = order.status === "SENT" || order.status === "DELIVERED";
+    return {
+      ...wireOrder(order),
+      cancellable: order.status === "PLACED",
+      creationDate: order.createdAt,
+      deliveryCharges: (slotOf(order.slotId) ?? pastSlot(order)).fee / 100,
+      ...(address === undefined
+        ? {}
+        : { destination: { ...address.identity, ...address.postalAddress } }),
+      details: {
+        credits: [],
+        positions: linesOf(order.lines, order.prices).map((line) => ({
+          adjustedPrice: line.total.value,
+          brand: good(line.productId).brand ?? null,
+          deliveredQuantity: picked ? line.quantity : 0,
+          estimatedSellingOfferPrice: line.total.value / line.quantity,
+          productId: Number(line.productId),
+          productName: line.name,
+          requestedQuantity: line.quantity,
+        })),
+        promotions: [],
+      },
+      fulfilled: order.status === "DELIVERED",
+      picked,
     };
   };
 
@@ -259,9 +334,23 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
     freeSlot: (id: string) => {
       taken.delete(id);
     },
+    hideFees: () => {
+      state.feesHidden = true;
+    },
     /** The next `count` requests are answered 429. */
     limit: (count: number) => {
       state.limitNext = count;
+    },
+    /** The account ordered this many times before what it has now. */
+    pastOrders: (count: number) => {
+      const past = must(person.orders.at(-1), "past order");
+      for (let at = 1; at <= count; at += 1) {
+        person.orders.push({
+          ...past,
+          id: `ord-older${at}`,
+          number: past.number - at,
+        });
+      }
     },
     /** The session needs the person (second factor, captcha, …) until cleared with undefined. */
     needPerson: (why: string | undefined) => {
@@ -306,7 +395,9 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
     summary,
     taken,
     today,
+    totalOf,
     wireOrder,
+    wireOrderDetail,
   };
 };
 

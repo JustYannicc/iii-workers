@@ -18,15 +18,15 @@ import type { Answer, SiteRequest } from "web-sessions/testing";
 
 import { swissDay } from "../src/catalogue.ts";
 import {
-  listAddresses,
   listFavourites,
   listOffers,
   listOrders,
   listSlots,
-  listWatches,
   NeedsAnotherRoute,
   NeedsPerson,
   prepareCheckout,
+  previewEdit,
+  previewReslot,
   RateLimited,
   searchProducts,
   UnexpectedAnswer,
@@ -34,7 +34,6 @@ import {
   viewOrder,
   viewProduct,
   viewReceipt,
-  watchSlots,
 } from "../src/contracts.ts";
 import type { Failure as MigrosFailure } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
@@ -222,16 +221,19 @@ test("a read at a guessed address never reaches the real shop, and says that sig
         const cart = yield* call(viewCart, {});
         const refused = yield* Effect.all([
           Effect.flip(call(listFavourites, {})),
-          Effect.flip(call(listAddresses, {})),
-          Effect.flip(call(listSlots, { kind: "pickup" })),
-          Effect.flip(call(watchSlots, { kind: "delivery" })),
           Effect.flip(call(prepareCheckout, { slot: "s1" })),
-          Effect.flip(call(listOrders, {})),
-          Effect.flip(call(viewOrder, { order: "ord-past1" })),
+          Effect.flip(
+            call(previewReslot, { order: "ord-past1", slot: "2099060218" })
+          ),
+          Effect.flip(
+            call(previewEdit, {
+              changes: [{ product: "100000001", quantity: 1 }],
+              order: "ord-past1",
+            })
+          ),
           Effect.flip(call(viewReceipt, { receipt: "rcpt1" })),
         ]);
-        const { watches } = yield* call(listWatches, {});
-        return { cart, refused, watches };
+        return { cart, refused };
       }),
     {
       guesses: "refused",
@@ -244,12 +246,130 @@ test("a read at a guessed address never reaches the real shop, and says that sig
     assert.ok(failure instanceof NeedsAnotherRoute, String(failure));
     assert.match(failure.route, /Signing in again does not help/u);
   }
-  assert.deepEqual(result.success.watches, []);
   assert.deepEqual(
     new Set(asked.map(({ path }) => path.split("/")[1])),
     new Set(["product-display", "shopping-list"])
   );
   assert.ok(asked.every(({ path }) => !path.includes("my-products")));
+});
+
+test("orders, addresses and slots are asked for as the shop's own pages ask, at the real shop too", async () => {
+  const asked: Asked[] = [];
+  const result = await withShop(
+    () =>
+      Effect.gen(function* read() {
+        yield* call(listOrders, {});
+        yield* call(viewOrder, { order: "ord-past1" });
+        yield* call(listSlots, {});
+        yield* call(listSlots, { zip: "8001" });
+      }),
+    {
+      guesses: "refused",
+      webSessions: throughShop(makeShop({ today: TODAY }), asked),
+    }
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    asked.map(({ guest, method, path, query }) => ({
+      guest,
+      query,
+      route: `${method} ${path}`,
+    })),
+    [
+      {
+        guest: undefined,
+        query: { page: "0", status: "all" },
+        route: "GET /ordergateway/public/web/v1/customers/customer-orders",
+      },
+      {
+        guest: undefined,
+        query: undefined,
+        route: "GET /ordergateway/public/web/v1/orders/ord-past1",
+      },
+      {
+        guest: undefined,
+        query: { billingOnly: "false", deliveryOnly: "false" },
+        route: "GET /retentionapi/public/web/v1/customers/addresses",
+      },
+      {
+        guest: undefined,
+        query: { zip: "8000" },
+        route: "GET /delivery-timeslot/public/web/v1/delivery-timeslots",
+      },
+      {
+        guest: true,
+        query: { zip: "8001" },
+        route: "GET /delivery-timeslot/public/web/guest/v1/delivery-timeslots",
+      },
+    ]
+  );
+});
+
+/** A slot as the shop answers a visitor, under the key given. */
+const slot = (deliveryRequestKey: string, hour: string) => ({
+  customerSpecific: { selected: false },
+  timeslot: {
+    deliveryRequestKey,
+    end: `2099-06-02T${hour}:59:00`,
+    start: `2099-06-02T${hour}:00:00`,
+  },
+});
+
+/** What a visitor is told of the slots under these keys, through web-sessions itself. */
+const slotsUnder = async (
+  keys: readonly string[],
+  onTestFinished: (close: () => Promise<void>) => void
+) => {
+  const h = await withWebSessions(
+    site,
+    {
+      "/authentication/public/v1/api/guest": {
+        headers: { leshopch: "stand-in-visitor" },
+        json: {},
+      },
+      "/delivery-timeslot/public/web/guest/v1/delivery-timeslots": {
+        json: {
+          promotions: [],
+          timeslots: keys.map((key) => slot(key, "08")),
+        },
+      },
+    },
+    {
+      functions: functions.pipe(
+        Layer.provide(webSessions("refused")),
+        Layer.provide(settings.of(defaults))
+      ),
+    }
+  );
+  onTestFinished(h.close);
+  return await h.run(
+    call(listSlots, { days: 1, from: "2099-06-02", zip: "8001" })
+  );
+};
+
+test("a slot's key, as the shop writes it, comes through web-sessions as its id", async ({
+  onTestFinished,
+}) => {
+  const result = await slotsUnder(["12345_12345_12345_1234"], onTestFinished);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.slots, [
+    {
+      end: "2099-06-02T08:59:00",
+      id: "12345_12345_12345_1234",
+      start: "2099-06-02T08:00:00",
+    },
+  ]);
+});
+
+test("a key web-sessions blanks fails naming the field, and never becomes an id", async ({
+  onTestFinished,
+}) => {
+  const result = await slotsUnder(["a1b2c3d4e5f6a7"], onTestFinished);
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof UnexpectedAnswer,
+    JSON.stringify(result)
+  );
+  assert.match(JSON.stringify(result.failure), /deliveryRequestKey/u);
 });
 
 /** The shop as web-sessions reaches it: its sign-in host, the trade, and what each call carried. */
@@ -481,10 +601,12 @@ test("every call the worker makes is one the site's description lists", () => {
     routes.setItems(undefined, "l1", []),
     routes.favourites(undefined, 1),
     routes.addresses(),
-    routes.slots(undefined, {}),
+    routes.slots(undefined, "8000"),
+    routes.visitorSlots("8000"),
     routes.summary(undefined, {}),
-    routes.orders(undefined, {}),
+    routes.orders(undefined, 0),
     routes.order(undefined, "o1"),
+    routes.orderToChange(undefined, "o1"),
     routes.previewItems(undefined, "o1", []),
     routes.cumulus(),
     routes.coupons(),
