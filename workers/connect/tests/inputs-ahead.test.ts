@@ -274,6 +274,23 @@ test("a request before anything is given is refused unsent, and asks the person 
   assert.equal(seen.after.inputs_asked, undefined);
 });
 
+test("a value left in the store is not sent while the person is only asked", async () => {
+  const { made, run } = world();
+  const before = provider.apiCalls.length;
+  const refused = await run(
+    Effect.gen(function* left() {
+      yield* ask(BO);
+      // As one whose hour was over and that the store could not delete then.
+      made.secrets.set(KEPT, JSON.stringify({ for: BO.id, value: FOR_BO }));
+      return yield* Effect.exit(
+        send({ password: inputFor("password", BO.id) })
+      );
+    })
+  );
+  assert.match(saidNo(refused), /not given for this one: ask for it first/u);
+  assert.deepEqual(posted(before), []);
+});
+
 test("whom an input is for is said for one that is for one person, and for no other", async () => {
   const { run } = world();
   const before = provider.apiCalls.length;
@@ -282,7 +299,7 @@ test("whom an input is for is said for one that is for one person, and for no ot
       yield* ask(BO);
       yield* give(FOR_BO, BO.id);
       yield* give("the-certificate-01234", undefined, "certificate");
-      return {
+      const answers = {
         asks: [
           yield* Effect.exit(ask(undefined)),
           yield* Effect.exit(ask(BO, { input: "certificate" })),
@@ -294,14 +311,20 @@ test("whom an input is for is said for one that is for one person, and for no ot
           ),
         ],
       };
+      return { ...answers, after: yield* record };
     })
   );
   for (const refused of seen.asks) {
     assert.match(saidNo(refused), /InputRefused/u);
   }
-  for (const refused of seen.sent) {
-    assert.match(saidNo(refused), /RequestRefused/u);
-  }
+  const [unsaidOne, saidOfNobody] = seen.sent.map(saidNo);
+  assert.match(unsaidOne ?? "", /for one person, and it is not said for whom/u);
+  assert.match(
+    saidOfNobody ?? "",
+    /not for one person, and it is said for whom/u
+  );
+  // Nor is the person asked for it, since the request does not say for whom.
+  assert.equal(seen.after.inputs_asked, undefined);
   assert.deepEqual(posted(before), []);
 });
 
