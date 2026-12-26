@@ -1,6 +1,6 @@
 # dropout
 
-Read My List and Continue Watching through [watching](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching). Connect holds each account separately. [web-sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) opens the viewer's own Dropout pages in a private tab and returns the collection cards. The worker needs no Vimeo OTT owner access.
+Read Dropout's series, seasons, episodes and search without an account, and a viewer's My List and Continue Watching through [watching](https://github.com/JustYannicc/iii-workers/tree/main/workers/watching). Connect holds each account separately. [web-sessions](https://github.com/JustYannicc/iii-workers/tree/main/workers/web-sessions) opens Dropout's own pages in a private tab and returns the cards on them. The worker needs no Vimeo OTT owner access.
 
 ## Install
 
@@ -28,7 +28,16 @@ pnpm call dropout::connections
 
 ## Quickstart
 
-In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in, unless you set a viewer profile below; if it doesn't, press **I'm signed in**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Add another account on the same row for a separate sign-in.
+The public pages need no account.
+
+```sh
+iii call dropout::series::list
+iii call dropout::series::get series=game-changer
+iii call dropout::episodes::list series=game-changer season=8
+iii call dropout::videos::search query="game changer"
+```
+
+The two lists need one. In the console, open **Connections → Dropout → Connect**. Sign in on Dropout in iii's Browser. The account connects by itself once you're in, unless you set a viewer profile below; if it doesn't, press **I'm signed in**. The lists have not been read with a real account yet. The sign-in counts when Dropout's Browse page says the viewer is logged in, whatever is on their lists. Connect keeps the saved session for that account. Add another account on the same row for a separate sign-in.
 
 ```sh
 iii call watching::lists::list services='["dropout"]'
@@ -44,6 +53,23 @@ In `default-dropout` (`dropout` when started directly), `profiles` maps account 
 
 ## What it reads
 
+### The public pages
+
+`dropout::series::list`, `dropout::series::get`, `dropout::episodes::list` and `dropout::videos::search` read what anybody sees on Dropout. They always read as a visitor: they take no `account`, need no sign-in, and their items name no account.
+
+- **Series** come in Dropout's order, a page at a time. Pass `next_cursor` as `cursor` until it is null.
+- **One series** has its title, the first paragraph it says about itself, and the seasons in its season menu, the newest last.
+- **A season's videos** come in the page's order. Dropout puts behind-the-scenes and other videos among the episodes. Only a card that says which episode it is has kind `episode` and a number under `show`; those whose label is empty have kind `video` and none. A label that is missing or says anything else, or a video of another season or series, fails the read with `unexpected`.
+- **Search** gives the series and videos on Dropout's one page of results. No items means the page itself said there are no results. The words searched for stay out of events and failures.
+
+A series is named by the last part of its page's address. Dropout answers an unknown series or season with its Browse page: that fails with `not_found`, and nothing on Browse is returned. One of the pages this worker knows as something else, such as `browse`, is `not_found` too. Any other name is opened as a visitor, never as an account, so it can change nothing of a person's.
+
+`left_out` counts the cards whose link or title web-sessions withheld. In a link it does so for a part of a link that has 32 characters or more and a digit, unless it reads like a title: words and short numbers joined by hyphens. It cannot tell the rest from a credential. Such a series is missing from the list and from search, but it can be read by name: the page confirms that its links are under the name the caller gave.
+
+A page without its heading, its one grid, its footer, its one season menu or the cards asked for, a card without a link or a title, a link to more that leads anywhere but the next page, a season menu on another season, and a page of another series all fail with `unexpected`. So does a search page that shows neither results nor the word that there are none within ten seconds.
+
+### An account's lists
+
 Both lists are read-only. Entries follow the page order and carry the account, an opaque item id, a title, the kind when known and a link to Dropout. Use `limit` to cap a response and pass `next_cursor` as `cursor` on the same list and account until it is null. Cards whose links or titles web-sessions withholds are omitted, even when a numeric id is visible. The remaining items keep their order and their own links. The cursor follows source positions, so omitted cards do not count towards `limit`. Changes to the list between calls can shift items.
 
 A read advances past fully withheld pages, up to three pages per call. If every remaining card on those pages was withheld, the read returns `unavailable`. List discovery still names the collections. No item gets a substitute id or a link to its collection.
@@ -52,9 +78,13 @@ List discovery can identify a collection without counting its items. The storefr
 
 ## Known gaps
 
+The four public reads were tried on Dropout signed out on 26 December 2026: all series over two pages, five series with 1 to 32 seasons, five seasons of up to 49 videos over three pages, an unknown series and season, and a search with and without results. A few names are not laid out as a series. `dimension-20` is one and fails with `unexpected`; its series is `dimension-20-the-complete-series`.
+
+An id is made from what a card shows, so the same series can have another id in a list than from `dropout::series::get`. Its link is the same.
+
 The public login form, Browse scripts, Continue Watching page and the Series and New Releases grids informed the selectors. The sign-in check reads the `logged-in` and `logged-out` classes the storefront puts on its body: visitors' pages carry the second, and saved signed-in pages of the same platform the first. The address and the empty grid of My List come from the notes of a public browser extension for Dropout. That an empty Continue Watching looks the same to a signed-in viewer is inferred from the page a visitor gets. The same notes say Continue Watching holds progress from Dropout's Roku and Android apps, so it can be empty for someone who watches on the web. Tests use synthetic accounts. The signed-in My List page, a populated Continue Watching page, the account menu and the current profile label have not been verified with a real viewer. Different headings, including translated ones, can prevent a read.
 
-List edits, playback changes, membership changes, membership reads, releases, progress, history, series, episodes, search and profile enumeration return `NotOffered`. For example, adding an item returns the following message.
+List edits, playback changes, membership changes, membership reads, releases, progress, history and profile enumeration return `NotOffered`. For example, adding an item returns the following message.
 
 > The dropout backend does not offer adding a series or video to My List: This operation is not implemented in the Dropout worker. It needs an implementation for the signed-in site.
 
@@ -62,8 +92,8 @@ Marking watched returns `NotPossible`.
 
 ## Permissions
 
-Agents read lists through watching. The backend functions are internal. Keep `dropout::membership::change` in the approval gate's `always_ask` rules because it would spend money. It refuses before asking for approval. The description function only describes the proposed charge.
+Agents read lists through watching, and the public pages through the four functions above. The backend functions are internal. Keep `dropout::membership::change` in the approval gate's `always_ask` rules because it would spend money. It refuses before asking for approval. The description function only describes the proposed charge.
 
 ## Observability
 
-Read events record the account label, collection and counts. Titles, viewer names and page contents stay out of wide events. The worker disables trace payloads.
+Read events record the kind of list and counts, and for My List and Continue Watching the account's label. Titles, series, searches, viewer names and page contents stay out of wide events. The worker disables trace payloads.

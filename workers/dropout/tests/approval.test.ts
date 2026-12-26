@@ -29,7 +29,7 @@ import {
   moneyLive,
   spending,
 } from "../src/functions.ts";
-import { reasonFor, refusals, routeFor } from "../src/refusals.ts";
+import { REASON, refusals, ROUTE } from "../src/refusals.ts";
 import { settings } from "../src/settings.ts";
 
 type Decision = typeof decide.output.Type;
@@ -144,8 +144,8 @@ const refusesWhatever = (
       },
       {
         capability: membershipChange.capability,
-        reason: reasonFor(membershipChange),
-        route: routeFor(membershipChange),
+        reason: REASON,
+        route: ROUTE,
       }
     );
     assert.match(failure.capability, /^[a-z]/u);
