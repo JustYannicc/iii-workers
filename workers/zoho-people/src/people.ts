@@ -32,7 +32,8 @@ const formOf = (values: Values) => {
 
 /**
  * Send one request and read the answer: its bytes, so no 18-digit id loses digits, and a refusal
- * Zoho writes inside a 200 is a ServiceRefused like any other.
+ * Zoho writes inside a 200 is a ServiceRefused like any other. What a read answers is Zoho's own word:
+ * connect fetches bytes at another host too, as a file needs, so a read follows no redirect.
  */
 export const ask = (request: Ask) =>
   service
@@ -43,6 +44,7 @@ export const ask = (request: Ask) =>
       path: request.path,
       ...(request.query === undefined ? {} : { query: request.query }),
       ...(request.form === undefined ? {} : { bytes: formOf(request.form) }),
+      redirects: request.method === "GET" ? "none" : undefined,
     })
     .pipe(Effect.flatMap(readAnswer));
 
