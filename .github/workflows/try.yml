@@ -12,7 +12,7 @@ jobs:
       matrix:
         # The console that asks what changed, and the one that reads the list again: both on a session manager that can tell.
         include:
-          - commit: 4af152d61f95f3845f2473fabc99fcbda0214674
+          - commit: b3385065d02028cc65c249fad465a222ec5b2c58
             stack: "51811849644"
           - commit: c6be0e8c1656670631f972c1e6652a1a366a677c
             stack: "51811849644"
