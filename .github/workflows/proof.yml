@@ -6,12 +6,16 @@ permissions:
   contents: read
 jobs:
   test:
-    name: ${{ matrix.crate }}
+    name: part ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { crate: github, commit: c19a6fc20ccc4c6562305825ec214d2a43631225 }
+          - { crate: github, part: 1, commit: 8982c422f533b20baf020663405861496b1e0aa7 }
+          - { crate: github, part: 2, commit: 9c83615d76e7c6f0af4c9d5801c7c57cb3ca4a41 }
+          - { crate: github, part: 3, commit: 9425e943693177717c96210548678f693a431e62 }
+          - { crate: github, part: 4, commit: ea653e93fff26116b2b111e4358223951aeea3de }
+          - { crate: github, part: 5, commit: 749bc1c0e9e089143b5e1469923e48b63aa26ccb }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -62,6 +66,18 @@ jobs:
           cargo build --locked --manifest-path ../queue/Cargo.toml --bin queue
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Golden files of this part
+        if: ${{ !cancelled() }}
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast --test schemas > /tmp/goldens.out 2>&1 || tail -40 /tmp/goldens.out
+          [ ! -f tests/items_on_change.rs ] || UPDATE_GOLDENS=1 cargo test --locked --all-features --test items_on_change the_schemas >> /tmp/goldens.out 2>&1 || tail -40 /tmp/goldens.out
+          git add -A tests/golden && git diff --cached --binary > /tmp/goldens.patch
+          git diff --cached --stat
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: goldens-${{ matrix.part }}
+          path: /tmp/goldens.patch
       - name: Tests
         if: ${{ !cancelled() }}
         run: cargo test --locked --all-features --no-fail-fast 2>&1 | tee /tmp/tests.out
@@ -76,6 +92,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo clippy --keep-going --locked --all-targets --all-features -- -D warnings 2>&1 | tee /tmp/clippy.out
       # Readable over GraphQL, also when the logs are not.
+      - name: The CI scripts' own tests
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        run: cd .. && python3 -m pip install --quiet --break-system-packages pytest pyyaml && python3 -m pytest -q .github/scripts/tests
       - name: Say what failed
         if: ${{ failure() }}
         run: |
@@ -83,8 +102,3 @@ jobs:
           for part in $(ls /tmp/part.* 2>/dev/null | head -9); do
             echo "::error::$(sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g' "$part")"
           done
-      - name: Golden files as the code makes them
-        if: ${{ failure() }}
-        run: |
-          UPDATE_GOLDENS=1 cargo test --locked --all-features > /dev/null 2>&1 || true
-          git diff -- . | head -c 60000
