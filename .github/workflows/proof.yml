@@ -15,7 +15,7 @@ jobs:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: 0a6b00bad1ebc4f241e915cd64896bf46c8eff9c
@@ -31,7 +31,7 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          pages=$(ls -d harness/ui "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
+          pages=$(ls -d {harness,state,queue,session-manager}/{ui,native-ui} "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
@@ -43,6 +43,16 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the workers the gate's tests start
+        if: startsWith(matrix.run, 'cargo test')
+        run: |
+          for w in state queue session-manager harness; do
+            (cd "$w" && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin "$w")
+            [ -x "$w/target/debug/$w" ]
+            name=$(echo "$w" | tr 'a-z-' 'A-Z_')
+            echo "III_${name}_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find "$w/target/debug" -mindepth 1 -maxdepth 1 ! -name "$w" -exec rm -rf {} +
+          done
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
