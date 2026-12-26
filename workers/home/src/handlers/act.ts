@@ -17,7 +17,7 @@ import {
 import { NotFound, Refused } from "../contracts/errors.ts";
 import type { State } from "../contracts/shapes.ts";
 import { refuseRestore } from "../machine-actions.ts";
-import { countsOf, kindOfId, setWhenPresent, text } from "../model.ts";
+import { countsOf, kindOfId, setWhenPresent, text, textsOf } from "../model.ts";
 import { firstLine } from "../question.ts";
 import {
   keptCall,
@@ -26,10 +26,11 @@ import {
   store,
   TOTAL,
 } from "../quotes.ts";
-import { pageOf } from "../router.ts";
+import { join, pageOf } from "../router.ts";
 import { refuseWithheld } from "../withheld.ts";
 import { approvalWords } from "./approval-words.ts";
 import {
+  backendFor,
   everyState,
   guardSensitive,
   judge,
@@ -80,8 +81,13 @@ const TARGET_KEYS = [
   "label_id",
 ];
 
-const refuseTargetsInData = (input: ActionInput) => {
-  const found = TARGET_KEYS.filter((key) => input.data?.[key] !== undefined);
+const refuseTargetsInData = (
+  input: ActionInput,
+  allowed: readonly string[] = []
+) => {
+  const found = TARGET_KEYS.filter(
+    (key) => input.data?.[key] !== undefined && !allowed.includes(key)
+  );
   return found.length === 0
     ? Effect.void
     : Effect.fail(
@@ -108,6 +114,48 @@ export const callActionLive = implement(callAction, (input) =>
   })
 );
 
+const isStates = Schema.is(Schema.Record(Schema.String, Schema.Json));
+
+/** Refuses a group in what scene.apply sets: the question could not say what is in it. */
+const refuseGroupsApplied = ({ action, data }: ActionInput) => {
+  const states = data?.entities;
+  return action === "scene.apply" &&
+    isStates(states) &&
+    Object.keys(states).some((id) => /^\s*group\./iu.test(id))
+    ? Effect.fail(
+        new Refused({
+          reason:
+            "a group in entities: name the entities it holds, each with its state",
+        })
+      )
+    : Effect.void;
+};
+
+/**
+ * What a call that needs a person is judged on. Some actions take their device in the data alone
+ * (an appliance's programme), so a device there counts as the target, where the call names no other;
+ * any other target in the data is refused, since the question would not name what it reaches.
+ */
+const askedTargetOf = (input: ActionInput) =>
+  Effect.gen(function* asked() {
+    yield* refuseGroupsApplied(input);
+    const device = input.data?.device_id;
+    if (device === undefined || input.target !== undefined) {
+      yield* refuseTargetsInData(input);
+      return input.target;
+    }
+    yield* refuseTargetsInData(input, ["device_id"]);
+    const one = text(device);
+    const ids = one === null ? textsOf(device) : [one];
+    if (ids.length === 0) {
+      return yield* new Refused({
+        reason: "device_id in data is no device id",
+      });
+    }
+    const backend = yield* backendFor(input.backend);
+    return { devices: ids.map((id) => join(backend, id)) };
+  });
+
 // A code (a lock's, an alarm's) goes into no quote and no approval record: the backend keeps it.
 const CODE_KEY = /^(?:code|pin|passcode|password)$|_(?:code|pin)$/iu;
 
@@ -127,13 +175,12 @@ export const askActionLive = implement(askAction, (input) =>
     yield* logAction(input, true);
     yield* refuseRestore(input.action);
     yield* refuseCodes(input);
-    // A target in the data is one the question would not name.
-    yield* refuseTargetsInData(input);
+    const askedOf = yield* askedTargetOf(input);
     yield* refuseWithheld(input.target?.entities ?? []);
     // Whether it needs a person or not, the quote says what would run; nothing runs here.
     const { matched, reached } = yield* judge(
       input.action,
-      input.target,
+      askedOf,
       input.backend,
       input.data
     );
@@ -148,10 +195,12 @@ export const askActionLive = implement(askAction, (input) =>
       });
     }
     setWhenPresent(kept, "target", target);
+    const shown = { ...input };
+    setWhenPresent(shown, "target", askedOf);
     const { expires, quote, words } = yield* offerCall(
       callSensitive,
       kept,
-      yield* approvalWords(input, reached),
+      yield* approvalWords(shown, reached),
       reached
     );
     return { expires, matched, quote, words };
@@ -178,10 +227,9 @@ export const callSensitiveLive = implement(callSensitive, ({ quote, words }) =>
     });
     // A quote kept before restoring was refused may still be waiting.
     yield* refuseRestore(quoted.action);
-    yield* refuseTargetsInData(quoted);
     const answers = yield* reachOf(
       quoted.action,
-      quoted.target,
+      yield* askedTargetOf(quoted),
       quoted.backend
     );
     const reached = answers.flatMap(({ entities }) => entities);

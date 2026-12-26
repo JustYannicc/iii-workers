@@ -445,3 +445,98 @@ test("neither a key nor a name can write more of the question", async () => {
   assert.match(line, /with "\\nx" "a\\u\{202e\}b"/u);
   assert.ok(!words.includes("\u202E"));
 });
+
+test("a lamp outdoors is counted; a plug named for a door or a radiator in German is not", async () => {
+  const { run } = setup(
+    inRoom("yard", [
+      ...Array.from(
+        { length: 9 },
+        (_, index) =>
+          [`light.outdoor_${index}`, `Outdoor lamp ${index}`] as const
+      ),
+      ["media_player.clock", "Block clock"],
+      ["switch.yard_1", "Türöffner"],
+      ["switch.yard_2", "Heizlüfter"],
+      ["switch.yard_3", "Haustuer"],
+      ["switch.yard_4", "Temperatur Anzeige"],
+    ])
+  );
+  const { words } = await ask(run, everything("yard"));
+  assert.match(
+    firstLine(words),
+    /"Türöffner" \(switch\); "Heizlüfter" \(switch\); "Haustuer" \(switch\); 9 lights, 1 player, 1 switch/u
+  );
+});
+
+test("an action that knows its device by the data alone is asked about by what it reaches there, and runs as asked", async () => {
+  const { fake, gate, run } = setup();
+  const input = {
+    action: "switch.turn_on",
+    data: { device_id: "dev-oven" },
+  };
+  const seen = await ask(run, input);
+  assert.match(seen.words, /on device fake:dev-oven.*fake:switch\.oven_power/u);
+  gate.allow(callSensitive, seen, SESSION);
+  const ran = await run(call(callSensitive, seen, inSession));
+  assert.equal(ran._tag, "Success");
+  assert.deepEqual(
+    fake.acted.map(({ action, data }) => ({ action, data })),
+    [input]
+  );
+  // Beside another target it is refused, as is an area in the data.
+  const others = await Promise.all(
+    [
+      { ...input, target: { entities: ["fake:switch.desk_lamp"] } },
+      { ...input, data: { area_id: "kitchen", device_id: "dev-oven" } },
+    ].map(async (each) => await run(call(askAction, each)))
+  );
+  for (const result of others) {
+    assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
+  }
+});
+
+test("a group in what scene.apply sets is refused, and a guarded plug is named by its rule", async () => {
+  const { run } = setup(flatOf(), {
+    sensitive: { entities: ["fake:switch.kettle"] },
+  });
+  const group = await run(
+    call(askAction, {
+      action: "scene.apply",
+      backend: "fake",
+      data: { entities: { "group.entry": "unlocked" } },
+    })
+  );
+  assert.ok(group._tag === "Failure" && group.failure._tag === "Refused");
+  assert.match(group.failure.reason, /a group in entities/u);
+  const { words } = await ask(run, {
+    action: "scene.apply",
+    backend: "fake",
+    data: {
+      entities: {
+        ...Object.fromEntries(lights(14).map(([entity]) => [entity, "on"])),
+        "switch.kettle": "on",
+      },
+    },
+  });
+  assert.match(firstLine(words), /"switch\.kettle" to "on"; 14 lights/u);
+});
+
+test("a device's many sensors are counted, and a name nobody sees gives way to the id", async () => {
+  const sensors = Array.from(
+    { length: 12 },
+    (_, index) => [`sensor.meter_${index}`, `Power ${index}`] as const
+  );
+  const { fake, run } = setup(
+    inRoom("den", [...sensors, ["lock.den", "\u3164\u2800"]])
+  );
+  fake.extraReach.set("zwave_js.set_config_parameter", [
+    "lock.den",
+    ...sensors.map(([entity]) => entity),
+  ]);
+  const { words } = await ask(run, {
+    action: "zwave_js.set_config_parameter",
+    backend: "fake",
+    data: { parameter: 3 },
+  });
+  assert.match(firstLine(words), /: lock\.den; 12 sensors, with parameter 3/u);
+});

@@ -239,27 +239,33 @@ export const COUNTED: ReadonlyMap<string, readonly [string, string]> = new Map([
   ["select", ["choice", "choices"]],
   ["number", ["number", "numbers"]],
   ["text", ["text field", "text fields"]],
+  // An integration's own action can write these.
+  ["sensor", ["sensor", "sensors"]],
+  ["binary_sensor", ["on/off sensor", "on/off sensors"]],
+  ["event", ["event", "events"]],
 ]);
 
-// What a plug, a button or the like is called that opens or heats something. Only a hint: it adds
-// to what a question names, and decides nothing else.
-const OPENS_OR_HEATS = [
-  "*door*",
-  "*lock*",
-  "*opener*",
-  "*heater*",
-  "*heating*",
-  "*haustur*",
-  "*wohnungstur*",
-  "*schloss*",
-  "*heizung*",
-  "*heizkorper*",
-];
+// What a plug, a button or the like is called that opens or heats something, as whole words of an id
+// or of a name read as one. Only a hint: it adds to what a question names, and decides nothing else.
+const OPENS_OR_HEATS =
+  /(?:^|[._])(?:(?:front|back)?doors?|(?:un)?locks?|openers?|heaters?|heating|radiators?|boilers?|(?:haus|wohnungs|eingangs|garagen|balkon|keller|terrassen)?tue?r(?:en|offner|oeffner|schloss)?|schloss|heiz[a-z]*)(?=$|[._])/u;
+const HINTED = new Set([...RELAYS, "input_boolean", "remote"]);
 
-/** Whether an entity's id says it is guarded, for one that is only known by its id. */
-export const guardedId = (setting: Rules, id: string) =>
-  !COUNTED.has(id.slice(0, id.indexOf("."))) ||
-  names([...withFloor(setting).entities, ...OPENS_OR_HEATS], id);
+const soundsGuarded = (kind: string, name: string) =>
+  HINTED.has(kind) && OPENS_OR_HEATS.test(name);
+
+/** Whether an entity's id says it is guarded, for one that is only known by its backend's id. */
+export const guardedId = (setting: Rules, id: string) => {
+  const kind = id.slice(0, id.indexOf("."));
+  return (
+    !COUNTED.has(kind) ||
+    soundsGuarded(kind, id) ||
+    // A rule may name it with its backend, which the id does not say.
+    withFloor(setting).entities.some((pattern) =>
+      matches(pattern.slice(pattern.indexOf(":") + 1), id)
+    )
+  );
+};
 
 /**
  * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
@@ -273,7 +279,7 @@ export const alwaysNamed = (setting: Rules, entity: Judged) => {
     isOpaque(entity) ||
     guardedId(setting, entity.entity) ||
     [entity.deviceName, entity.name].some(
-      (name) => name !== null && matchesAny(OPENS_OR_HEATS, normalised(name))
+      (name) => name !== null && soundsGuarded(entity.kind, normalised(name))
     ) ||
     inherently(rules, entity, setting) ||
     relay(rules, entity) ||
