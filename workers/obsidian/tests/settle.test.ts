@@ -4,15 +4,18 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import nodePath from "node:path";
 
+import { Effect } from "effect";
 import { call } from "iii-effect";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import {
   ChoicesIncomplete,
   conflicts,
   hello,
+  history,
   push,
   resolve,
+  restore,
   status,
 } from "../src/contracts.ts";
 import { deviceOf } from "../src/devices.ts";
@@ -535,4 +538,75 @@ test("the change's side of a note is not taken once the folder it came with is t
     ["the change has nothing there without the files that were turned down"]
   );
   assert.equal(await at(root, "X.md"), "a note\n");
+});
+
+/** What is written next is written at this second of one minute. */
+const second = (count: number) => {
+  const time = `2026-01-01T00:00:0${count}Z`;
+  vi.stubEnv("GIT_AUTHOR_DATE", time);
+  vi.stubEnv("GIT_COMMITTER_DATE", time);
+};
+
+test("the version that was turned down is in the note's history, by its time, and can be restored from there", async () => {
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  second(1);
+  const root = await vault({ "Note.md": "title\n", "Other.md": "other\n" });
+  const base = await headOf(root);
+  second(2);
+  const { head } = await pushed(root, base, "laptop", { "Note.md": "first\n" });
+  second(3);
+  const { conflict } = await pushed(root, base, "phone", {
+    "Note.md": "phone\n",
+  });
+  // The vault goes on while the phone's change waits, with this note and with others.
+  second(4);
+  await pushed(root, head, "tablet", { "Other.md": "more\n" });
+  second(5);
+  await pushed(root, head, "laptop", { "Note.md": "second\n" });
+  second(6);
+  await ok(
+    root,
+    call(resolve, {
+      choices: [{ keep: "write", path: "Note.md" }],
+      conflict: conflict?.conflict ?? "",
+    })
+  );
+  const { entries } = await ok(root, call(history, { path: "Note" }));
+  assert.deepEqual(
+    entries.map(({ message, time }) => [
+      message.split(" ").slice(0, 3).join(" "),
+      new Date(time).getUTCSeconds(),
+    ]),
+    [
+      [`Resolve conflict ${conflict?.conflict}`, 6],
+      ["Sync from laptop", 5],
+      ["Sync from phone", 3],
+      ["Sync from laptop", 2],
+      ["Start the vault's", 1],
+    ]
+  );
+  const whole = await ok(root, call(history, {}));
+  for (const { commit, parents } of entries) {
+    const same = whole.entries.find((entry) => entry.commit === commit);
+    assert.deepEqual(parents, same?.parents, "the commit's own parents");
+  }
+  // An older page goes on where the last one ended, also where two devices wrote side by side.
+  const commits = entries.map(({ commit }) => commit);
+  const pages = await ok(
+    root,
+    Effect.all(
+      commits.map((before) => call(history, { before, limit: 1, path: "Note" }))
+    )
+  );
+  assert.deepEqual(
+    pages.flatMap((page) => page.entries.map(({ commit }) => commit)),
+    commits.slice(1)
+  );
+  await ok(
+    root,
+    call(restore, { path: "Note", revision: entries[1]?.commit ?? "" })
+  );
+  assert.equal(await at(root, "Note.md"), "second\n");
 });
