@@ -24,6 +24,7 @@ import {
   contentTypeOf,
   judgeRequest,
   kindOf,
+  kindOfOpen,
   passedOn,
   protocolHeaders,
   readCapped,
@@ -34,6 +35,7 @@ import {
   withoutWayOut,
 } from "./api.ts";
 import type { ApiRequest, ApiResponse } from "./api.ts";
+import { neverLeft } from "./check-retry.ts";
 import { AnswerTooLarge, isCenter } from "./contracts.ts";
 import type {
   RequestRefused,
@@ -45,6 +47,7 @@ import type {
 import { Credentials } from "./credentials.ts";
 import {
   fromSaid,
+  maybeMade,
   requestRefused,
   signInRequired,
   unavailable as serviceUnavailable,
@@ -52,6 +55,7 @@ import {
 import { IdentityCenter } from "./identity-center.ts";
 import type { RoleKeys } from "./identity-center.ts";
 import { namedInputs } from "./inputs.ts";
+import { asksForChange } from "./left-open.ts";
 import { observeRefusal, rateLimitObserver } from "./limits.ts";
 import type { RateLimitObserver } from "./limits.ts";
 import { nameOf, say } from "./said.ts";
@@ -411,19 +415,20 @@ export const sendSigned = Effect.fn("connect.sendSigned")(function* sendSigned(
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.catchIf(
       (failure) => failure._tag !== "AnswerTooLarge",
-      (failure) =>
+      (failure) => {
+        const isOpen = asksForChange(request) && !neverLeft(failure);
         // connect's own failure passes on its words; any other is said by its kind.
-        Effect.fail(
-          serviceUnavailable(
-            service.id,
-            failure._tag === "ServiceUnavailable"
-              ? fromSaid(failure)
-              : say("signed.not-answered", {
-                  service: nameOf(service),
-                  why: kindOf(failure),
-                })
-          )
-        )
+        const reason =
+          failure._tag === "ServiceUnavailable"
+            ? fromSaid(failure)
+            : say("signed.not-answered", {
+                service: nameOf(service),
+                why: (isOpen ? kindOfOpen : kindOf)(failure),
+              });
+        return Effect.fail(
+          (isOpen ? maybeMade : serviceUnavailable)(service.id, reason)
+        );
+      }
     ),
     Effect.withSpan(`signed ${request.method} ${origin.name}`, {
       attributes: { "connect.origin": origin.name },

@@ -122,6 +122,8 @@ const CODES = {
 const KINDS = {
   "said.kind.timeout": "it did not answer in time",
   "said.kind.transport": "it could not be reached",
+  // For a request that may have arrived.
+  "said.kind.broken-off": "the connection broke off",
   "said.kind.unreadable": "its answer could not be read",
   "said.kind.redirected": "it sent connect somewhere else",
   "said.kind.other": "it did not answer as expected",
@@ -134,6 +136,8 @@ const OWN = {
   "said.status": "HTTP {{status}}, {{meant}}",
   // Sentences joined into one: always by one space.
   "said.joined": "{{first}} {{rest}}",
+  // The same where the first has no full stop.
+  "said.then": "{{first}}. {{rest}}",
   "said.nothing": "",
   // A failure connect is handed that carries nothing it can say again as its own.
   "said.generic": "it did not go through, for a reason connect cannot repeat",

@@ -43,8 +43,8 @@ import {
 import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
 import { REDIRECTS } from "./http-redirects.ts";
 import { isNotGivenFor } from "./inputs-ahead.ts";
+import { asksForChange, leftOpen, leftOpenAfter } from "./left-open.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
-import type { Said } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { wordsOf } from "./service-choice.ts";
 import { serviceContract } from "./service-contract.ts";
@@ -52,19 +52,8 @@ import { serviceContract } from "./service-contract.ts";
 export type { Service } from "./contracts.ts";
 export { inputFor } from "./inputs-ahead.ts";
 
-/** What a write leaves open, said after `first`: whether it was done. */
-const leftOpen = (first: Said) =>
-  say("said.joined", { first, rest: say("kit.redirected-write") });
-
 /** Whether an answer says neither that a write was done nor that it was refused: any 3xx. */
 const isUndecided = (status: number) => status >= 300 && status < 400;
-
-/** Whether a request asks for a change: a POST that only reads says that it does. */
-const asksForChange = ({
-  method,
-  reads,
-}: Pick<AccountCall | ReadingPost, "method" | "reads">) =>
-  method !== "GET" && reads !== true;
 
 /** The code of a call whose function ran and whose answer could not be written. */
 const ANSWER_UNWRITTEN = "answer_unwritten";
@@ -77,7 +66,7 @@ const ANSWER_UNWRITTEN = "answer_unwritten";
  * is done; with an `origin` that failure is of a call further in.
  */
 const unanswered = (
-  input: Pick<AccountCall | ReadingPost, "method" | "reads">,
+  input: Parameters<typeof asksForChange>[0],
   failure: CallFailed,
   asked: AnySpec
 ) => {
@@ -89,14 +78,19 @@ const unanswered = (
   if (!asksForChange(input) || isUnfit) {
     return say("kit.connect-silent");
   }
-  return leftOpen(
-    say(
-      failure.code === ANSWER_UNWRITTEN
-        ? "kit.answer-lost"
-        : "kit.connect-silent-write"
-    )
-  );
+  return failure.code === ANSWER_UNWRITTEN
+    ? leftOpen(say("kit.answer-lost"))
+    : leftOpenAfter(say("kit.connect-silent"));
 };
+
+/**
+ * The same for a worker that calls `connect::request` itself: why there is no answer of connect's to a
+ * request with this `method`, in connect's words.
+ */
+export const unansweredMeant = (
+  failure: CallFailed,
+  method: ServiceCall["method"]
+): string => unanswered({ method }, failure, request).text;
 
 /** Why an answer is no 2xx, in connect's words: by its status, and for a write by what that leaves open. */
 const meantFor = (status: number, method: ServiceCall["method"]) =>
@@ -403,7 +397,8 @@ export const defineService = (service: Service) => {
   ) {
     const log = yield* EvlogLogger;
     const sent = {
-      ...given({ redirects }),
+      // Connect says for a change what a missing answer leaves open, and cannot see that a POST reads.
+      ...given({ reads: input.reads, redirects }),
       ...(account === undefined ? {} : { account }),
       ...(answer === "json" ? {} : { answer }),
       ...(input.accept === undefined ? {} : { accept: input.accept }),

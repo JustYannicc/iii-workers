@@ -3,7 +3,7 @@
 // to a target through connect's own `send`, with fetch standing in for the network.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { createLogger } from "evlog";
@@ -322,8 +322,12 @@ interface Exchange {
   readonly token: string | null;
 }
 
+const IDENTITY = { method: "GET", path: "/identity" } as const;
 /** connect's `sendToTarget` against plex.tv and servers that answer as `answer` says. */
-const world = (answer: (url: URL) => Response | "unreachable") => {
+const world = (
+  answer: (url: URL) => Response | Error | "silent" | "unreachable",
+  request: Parameters<typeof sendToTarget>[3] = IDENTITY
+) => {
   const exchanges: Exchange[] = [];
   const fetch = async (input: string | URL | Request, init?: RequestInit) => {
     await Promise.resolve();
@@ -333,8 +337,13 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
       url: url.href,
     });
     const answered = answer(url);
-    if (answered === "unreachable") {
-      throw new TypeError("fetch failed");
+    if (answered === "silent") {
+      return await Promise.withResolvers<Response>().promise;
+    }
+    if (answered === "unreachable" || answered instanceof Error) {
+      throw new TypeError("fetch failed", {
+        cause: answered instanceof Error ? answered : undefined,
+      });
     }
     return answered;
   };
@@ -385,13 +394,7 @@ const world = (answer: (url: URL) => Response | "unreachable") => {
   ) =>
     await Effect.runPromiseExit(
       effect((target, record = RECORD) =>
-        sendToTarget(
-          service,
-          PLEX,
-          record,
-          { method: "GET", path: "/identity" },
-          target
-        )
+        sendToTarget(service, PLEX, record, request, target)
       ).pipe(Effect.provide(layer))
     );
   return { exchanges, run };
@@ -460,6 +463,60 @@ test("an address that does not answer gives way to the next, and the relay comes
       `${origin("93.184.216.9")}/identity`,
     ]
   );
+});
+
+/** A server at two addresses, the first of which fails so: where a request went, and how it ended. */
+const atTwo = async (
+  first: Error | "silent",
+  request: Parameters<typeof world>[1]
+) => {
+  const { exchanges, run } = world((url) => {
+    if (url.hostname === "clients.plex.tv") {
+      return Response.json([
+        server("rented", false, [
+          address("93.184.216.7"),
+          address("93.184.216.9", OWN, { relay: true }),
+        ]),
+      ]);
+    }
+    return url.hostname.startsWith("93-184-216-7")
+      ? first
+      : Response.json({ ok: true });
+  }, request);
+  const exit = await run((send) =>
+    Effect.gen(function* sends() {
+      const sent = yield* Effect.forkChild(send("rented"));
+      yield* TestClock.adjust("31 seconds");
+      return yield* Fiber.join(sent);
+    })
+  );
+  return { exit, tried: exchanges.length - 1 };
+};
+const broke = (code: string, syscall?: string) =>
+  Object.assign(new Error(code), { code, syscall });
+const UNSURE = /Nobody can tell whether the change was made/u;
+
+test("a change that may have arrived at one address is not sent to the next", async () => {
+  const change = { method: "PUT", path: "/library" } as const;
+  const search = { method: "POST", path: "/search", reads: true } as const;
+  const open = [broke("UND_ERR_SOCKET"), "silent"] as const;
+  const changed = await Promise.all(
+    open.map(async (first) => await atTwo(first, change))
+  );
+  for (const { exit, tried } of changed) {
+    assert.equal(tried, 1);
+    assert.match(String(exit), UNSURE);
+  }
+  const others = await Promise.all([
+    ...open.map(async (first) => await atTwo(first, search)),
+    // Neither of these was ever sent there.
+    atTwo(broke("ECONNREFUSED", "connect"), change),
+    atTwo(broke("ERR_TLS_CERT_ALTNAME_INVALID"), change),
+  ]);
+  for (const { exit, tried } of others) {
+    assert.equal(tried, 2);
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
 });
 
 test("the list is kept for cache_seconds, then read again", async () => {

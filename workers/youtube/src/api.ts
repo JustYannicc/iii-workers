@@ -11,6 +11,7 @@ import { request, ServiceUnavailable } from "connect/contracts";
 import {
   refusalMeant,
   ServiceRefused,
+  unansweredMeant,
   UnexpectedAnswer,
 } from "connect/service";
 import { Effect, Predicate } from "effect";
@@ -99,10 +100,13 @@ const send = (
   ).pipe(
     Effect.catchTags({
       // Connect not answering is nothing a caller can fix, as in connect's kit.
-      CallFailed: ({ message }) =>
+      CallFailed: (failure) =>
         Effect.fail(
           new ServiceUnavailable({
-            reason: `connect did not answer: ${message}`,
+            reason:
+              input.method === "GET"
+                ? `connect did not answer: ${failure.message}`
+                : unansweredMeant(failure, input.method),
             service: through.id,
           })
         ),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 // Answers in the shapes YouTube's Data API documents, cut down to what the worker reads, with a
 // few of the extra fields YouTube sends that it drops. And the worker on connect's stand-in.
-import type { Answer, Sent } from "connect/testing";
+import type { Answer, Sent, StandInOptions } from "connect/testing";
 import { withConnect } from "connect/testing";
 import { Layer, Result } from "effect";
 import { serve } from "iii-effect";
@@ -51,11 +51,14 @@ export const standIn = (
   {
     channel = true,
     gate = true,
+    intercept,
     serve: more = Layer.empty,
   }: {
     readonly channel?: boolean;
     /** Whether approval-gate (with receipts) stands in; true unless given. */
     readonly gate?: boolean;
+    /** What each call meets on the engine, as connect's stand-in takes it. */
+    readonly intercept?: StandInOptions["intercept"];
     /** More functions served beside the worker's, such as an event's recorder. */
     readonly serve?: Layer.Layer<
       never,
@@ -86,7 +89,11 @@ export const standIn = (
     ).pipe(Layer.provide(settings.of({ ...SETTINGS, ...tuned }))),
     reply,
     // A call made from the test stands for the agent harness releasing a held call.
-    { caller: { worker: "harness" }, service: service.service }
+    {
+      caller: { worker: "harness" },
+      service: service.service,
+      ...(intercept !== undefined && { intercept }),
+    }
   );
   return { approvals, checks, run, sent };
 };

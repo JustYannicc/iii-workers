@@ -41,7 +41,7 @@ import {
   safeAddress,
 } from "./addresses.ts";
 import { AnswerNamesTrusted, readAnswerJson } from "./answer-json.ts";
-import { nextNo, offline } from "./check-retry.ts";
+import { neverLeft, nextNo, offline } from "./check-retry.ts";
 import { AnswerTooLarge } from "./contracts.ts";
 import type { RequestRefused, Service, Withheld } from "./contracts.ts";
 import { credentialOf } from "./credential-parts.ts";
@@ -49,6 +49,7 @@ import { Credentials } from "./credentials.ts";
 import { Declared, declaredFor } from "./declared-entries.ts";
 import {
   fromSaid,
+  maybeMade,
   requestRefused,
   signInRequired,
   unavailable,
@@ -57,6 +58,7 @@ import { answersFile, isSuccess } from "./file-answers.ts";
 import { isFollowed, REDIRECTS } from "./http-redirects.ts";
 import { safeIdentity } from "./identity-filter.ts";
 import { afterAnswer, fillInputs, takeOnce } from "./inputs.ts";
+import { asksForChange } from "./left-open.ts";
 import type { Answered as LimitAnswer } from "./limit-readings.ts";
 import { limitObserver } from "./limits.ts";
 import type { LimitObserver } from "./limits.ts";
@@ -107,6 +109,8 @@ export interface ApiRequest {
    * a file may lie elsewhere, an answer that is read comes from the service.
    */
   readonly redirects?: "away" | "none" | undefined;
+  /** On a POST that only reads: its failure leaves no change open. */
+  readonly reads?: true | undefined;
 }
 
 export interface ApiResponse {
@@ -378,6 +382,8 @@ export const provingRequest = (service: Service): ApiRequest | undefined => {
           method: check.method ?? "GET",
           path: check.path,
           query: check.query,
+          // Whatever its method: a check changes nothing.
+          reads: true,
         })
   );
 };
@@ -882,6 +888,14 @@ export const kindOf = (failure: { readonly _tag: string }): Said => {
     : kindSaid("transport");
 };
 
+/** The same for a request that may have arrived, of which nobody can say that it did not. */
+export const kindOfOpen = (failure: { readonly _tag: string }): Said => {
+  const kind = kindOf(failure);
+  return kind.text === kindSaid("transport").text
+    ? kindSaid("broken-off")
+    : kind;
+};
+
 const MOST_HOPS = 5;
 
 // fetch follows redirects itself unless told not to, and would take the credential along.
@@ -1070,16 +1084,11 @@ const follow = Effect.fnUntraced(function* follow(
       Effect.mapError((failure) =>
         unavailable(
           service.id,
-          say(
-            request.method === "GET"
-              ? "api.redirect-not-answered"
-              : "api.write-redirect-not-answered",
-            {
-              kind: kindOf(failure),
-              redirected: kindSaid("redirected"),
-              service: nameOf(service),
-            }
-          )
+          say("api.redirect-not-answered", {
+            kind: kindOf(failure),
+            redirected: kindSaid("redirected"),
+            service: nameOf(service),
+          })
         )
       )
     );
@@ -1633,17 +1642,24 @@ export const send = Effect.fn("connect.send")(function* send(
   // A failure's message names the URL it was sent to, a redirect's included: only the service
   // and the kind of failure are said, never an origin, a method, a path, a query or the
   // transport's text. connect's own failures are said again from the phrase they carry.
-  const shown = (failure: { readonly _tag: string }): Said => {
-    if (offline(failure)) {
-      return say("check.offline");
-    }
-    return failure._tag === "ServiceUnavailable" ||
-      failure._tag === "RequestRefused"
+  const shown = (
+    failure: { readonly _tag: string },
+    kind: (failure: { readonly _tag: string }) => Said
+  ): Said =>
+    failure._tag === "ServiceUnavailable" || failure._tag === "RequestRefused"
       ? fromSaid(failure)
       : say("api.not-answered", {
-          kind: kindOf(failure),
+          kind: kind(failure),
           service: nameOf(service),
         });
+  const failed = (failure: { readonly _tag: string }) => {
+    if (asksForChange(request) && !neverLeft(failure)) {
+      return maybeMade(service.id, shown(failure, kindOfOpen));
+    }
+    return unavailable(
+      service.id,
+      offline(failure) ? say("check.offline") : shown(failure, kindOf)
+    );
   };
   const exchanged = Effect.gen(function* exchange() {
     // Identity checks, requests carrying a person's input and those of a caller that wants no
@@ -1748,7 +1764,7 @@ export const send = Effect.fn("connect.send")(function* send(
     Effect.timeout(TIMEOUT),
     Effect.catchIf(
       (failure) => failure._tag !== "AnswerTooLarge",
-      (failure) => Effect.fail(unavailable(service.id, shown(failure)))
+      (failure) => Effect.fail(failed(failure))
     )
   );
   yield* leaving;

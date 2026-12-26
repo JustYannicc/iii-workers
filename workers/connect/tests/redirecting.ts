@@ -20,7 +20,7 @@ export const UNSURE = /Nobody can tell whether the change was made/u;
 
 /**
  * A server here: `/to/<status>` answers with that status and `leads` as its location, `/no/<status>` refuses, `/gone` drops the
- * connection, anything else answers 200 as a page.
+ * connection, `/half` does so in the middle of its answer, anything else answers 200 as a page.
  */
 const serverHere = async (leads: (path: string) => string) => {
   const seen: string[] = [];
@@ -56,6 +56,13 @@ const serverHere = async (leads: (path: string) => string) => {
         request.socket.destroy();
         return;
       }
+      if (url === "/half") {
+        response.writeHead(200, { "content-length": "100" });
+        response.write('{"id":', () => {
+          request.socket.destroy();
+        });
+        return;
+      }
       const { kind, status } =
         /^\/(?<kind>to|no)\/(?<status>\d+)/u.exec(url)?.groups ?? {};
       if (kind === undefined) {
@@ -88,6 +95,12 @@ const serverHere = async (leads: (path: string) => string) => {
     origin: `http://127.0.0.1:${port}`,
     seen,
     signed,
+    /** From then on nobody listens at its address. */
+    stop: async () => {
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    },
   };
 };
 

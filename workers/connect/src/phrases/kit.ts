@@ -9,7 +9,6 @@ export const kitPhrases = {
   "kit.connect-not-asked":
     "connect could not take the request, so nothing was sent; try again",
   "kit.connect-silent": "connect did not answer",
-  "kit.connect-silent-write": "connect did not answer.",
   "kit.exact-refused": "the exact account could not be used",
   "kit.not-a-file": "the answer to a download was not a file",
   "kit.not-expected": "the answer did not match what the function expects",
