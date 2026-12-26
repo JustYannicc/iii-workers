@@ -1,5 +1,5 @@
 // A file in which connect changed something is handed on saying so, and never uploaded again: Drive would
-// then have the changed one.
+// then have the changed one. What is uploaded again is what Drive itself answered.
 import assert from "node:assert/strict";
 
 import { given } from "connect/service";
@@ -34,19 +34,21 @@ const named = (id: string) => ({
 const base64 = (text: string) => Buffer.from(text).toString("base64");
 
 /**
- * Drive whose files come as they are, or `blanked`, each version said to be of `size`; `part` and
- * `headers` are what a download answers instead of the whole file.
+ * Drive whose files come as they are, or `blanked`, each version said to be of `size`; `part`,
+ * `headers` and `status` are what a download answers instead of the whole file.
  */
 const drive = ({
   blanked,
   headers,
   part = TEXT,
   size,
+  status = 200,
 }: {
   readonly blanked?: true;
   readonly headers?: Readonly<Record<string, string>>;
   readonly part?: string;
   readonly size?: string;
+  readonly status?: number;
 } = {}) => {
   const events: unknown[] = [];
   const gate = new GateStandIn();
@@ -58,7 +60,7 @@ const drive = ({
           ...given({ blanked, headers }),
           body: base64(part),
           content_type: TYPE,
-          status: 200,
+          status,
         };
       }
       const id = path.split("/")[4] ?? "";
@@ -150,6 +152,34 @@ test("content in which something was changed makes no new version", async () => 
   assert.deepEqual(written(sent), []);
   await said(true);
 });
+
+test.each([301, 302, 303, 307, 308])(
+  "a redirect with %i in the place of the bytes makes no new version",
+  async (status) => {
+    const { gate, run, sent } = drive({
+      headers: { location: "https://files.example.com/made-up" },
+      status,
+    });
+    const input = { file: named("report"), from: named("from") };
+    gate.allow(replaceFile, input, SESSION);
+    gate.allow(restoreRevision, RESTORE, SESSION);
+    for (const asked of [
+      call(replaceFile, input, fromSession),
+      call(restoreRevision, RESTORE, fromSession),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one gate, in order.
+      const refused = await run(asked);
+      assert.ok(refused._tag === "Failure");
+      assert.equal(refusedWith(refused.failure)?.status, status);
+    }
+    const bytes = sent.filter(({ answer }) => answer === "base64");
+    assert.deepEqual(
+      bytes.map(({ redirects }) => redirects),
+      ["none", "none"]
+    );
+    assert.deepEqual(written(sent), []);
+  }
+);
 
 test("a file and an earlier version say that something in them was changed, and only then", async () => {
   for (const blanked of [true, undefined] as const) {

@@ -62,6 +62,8 @@ export const replaceFileLive = implement(replaceFile, (input) =>
       method: "GET",
       ...fileAt(from.id),
       query: { alt: "media", supportsAllDrives: true },
+      // What becomes the new version is what Drive itself answers.
+      redirects: "none",
     });
     yield* note({
       file: { file_changed: blanked === true, from_id: from.id, id: file.id },
