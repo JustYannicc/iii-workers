@@ -49,6 +49,7 @@ import { adminJournal } from "./managed-admin-audit.ts";
 import { openOutbox } from "./outbox.ts";
 import { outsideReport } from "./outside-report.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
+import { reportedRenewals } from "./renewal-holds.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
 import { WriterSignals } from "./writer-signals.ts";
 import type { WriterCondition } from "./writer-signals.ts";
@@ -496,7 +497,12 @@ export const recover = (
       inventory: {
         read: inventory.current,
         usageCheck,
-        renewalTroubles,
+        renewals: (routes: readonly Route[]) =>
+          reportedRenewals(
+            { token, slots: config.slots },
+            fresh ?? (() => true),
+            renewalTroubles(routes)
+          ).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
         ...(signals?.availabilityEntry && {
           assess: assessInventory(
             signals.availabilityEntry,

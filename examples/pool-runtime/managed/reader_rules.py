@@ -48,6 +48,8 @@ HOST_MS = 30_000
 WATCH_MS = 120_000
 WRITER_MS = 90_000
 RENEWAL_MS = 900_000
+# A writer that read its accounts and wrote no such list for so long is one from before it.
+UNLISTED_MS = 900_000
 # Reasons of an account that is already out.
 GONE = ("lost", "unconfirmed")
 FRONT_MS = 60_000
@@ -194,6 +196,14 @@ class Rules:
             self.absent.clear()
         self.looked = now
 
+    def carry(self):
+        """Start over for the next run, except for an account that was reported: it can be out for longer."""
+        self.state["open"] = [name for name in self.state["open"] if name == "renewal"]
+
+    def still_reported(self):
+        """The new run names such an account too, so the report from before is owed its all-clear."""
+        self.state["reported"] = self.state["reported"] or "problem"
+
     def held(self, names, now, hold=None):
         for name in self.seen.keys() - names:
             del self.seen[name]
@@ -258,13 +268,15 @@ class Rules:
                 state["down"] = [outage] if down == "waiting" or down in AWAY else [*state["down"], outage]
                 state["reported"] = "outage"
                 if down in ("blocked", "exhausted", "rebooted"):
-                    state["open"] = []
+                    self.carry()
         elif view.ready is None:
             # A clean stop. What was wrong with the last run no longer matters,
-            # but a reported outage stays open until the pool serves again.
+            # but a reported outage stays open until the pool serves again. An
+            # account may still be out, which the next run has to say itself: a
+            # release from before this one forgets it.
             self.seen.clear()
             self.absent.clear()
-            state["open"] = []
+            self.carry()
             if state["reported"] == "problem":
                 state["reported"] = ""
         else:

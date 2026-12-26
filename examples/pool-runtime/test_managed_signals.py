@@ -126,7 +126,8 @@ class ManagedSignals(unittest.TestCase):
         for change in ({"position": 0}, {"position": True}, {"until": "soon"}, {"provider": "private"},
                        {"reason": "private words"}, {"reason": []}, {"account": "private"}):
             self.assertIsNone(read([{**late, **change}]))
-        for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": {}}, {"extra": 1}):
+        for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": {}}, {"accounts": None},
+                       {"extra": 1}):
             self.assertIsNone(read([late], **change))
 
     def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):

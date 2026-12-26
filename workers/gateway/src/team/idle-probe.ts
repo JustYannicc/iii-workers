@@ -28,17 +28,27 @@ export const inventorySkipped = Symbol("inventorySkipped");
 interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
-  readonly renewalTroubles?: (
+  readonly renewals?: (
     routes: A
-  ) => readonly RenewalTrouble[] | undefined;
+  ) => Effect.Effect<readonly RenewalTrouble[] | null | undefined>;
   readonly assess?: (routes: A) => Effect.Effect<TeamAvailability, unknown>;
   readonly pauses?: () => number | undefined;
 }
 
-const observationsOf = <A>(inventory: Inventory<A>, routes: A) => ({
-  renewals: inventory.renewalTroubles?.(routes),
-  usage: inventory.usageCheck?.(routes),
-});
+const observationsOf = <A>(
+  inventory: Inventory<A>,
+  result: { readonly routes: A } | false | undefined
+) =>
+  Effect.gen(function* observe() {
+    if (result === undefined || result === false) {
+      return;
+    }
+    const { routes } = result;
+    return {
+      renewals: yield* inventory.renewals?.(routes) ?? Effect.undefined,
+      usage: inventory.usageCheck?.(routes),
+    };
+  });
 
 export const idleProbe = <A>(
   runtime: Pick<
@@ -79,6 +89,9 @@ export const idleProbe = <A>(
           )
         )
         .pipe(privateSql, Effect.orElseSucceed(constUndefined));
+      const observed = stopped()
+        ? undefined
+        : yield* observationsOf(inventory, result);
       if (stopped()) {
         return;
       }
@@ -88,8 +101,6 @@ export const idleProbe = <A>(
         return;
       }
       const ok = result !== false;
-      const observed =
-        result === false ? undefined : observationsOf(inventory, result.routes);
       signals?.renewals?.(observed?.renewals);
       signals?.record(
         ok

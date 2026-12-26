@@ -547,6 +547,125 @@ class OutsideReader(unittest.TestCase):
             self.expect()
         self.end(clean=True)
 
+    def report_an_account(self, report):
+        """A pool whose reader has said that an account can't renew, and which has then lost it."""
+        self.start()
+        self.ready()
+        report["renewals"] = [{"position": 1, "provider": "codex", "reason": "provider_busy", "until": self.now}]
+        self.pass_time(300)
+        self.expect("renewal")
+        report["renewals"] = [{"position": 1, "provider": "codex", "reason": "lost", "until": self.now}]
+        self.pass_time(300)
+        self.expect()
+
+    def restart(self, how, report):
+        """Start the pool anew. Its first reports say nothing of the accounts."""
+        out, report["renewals"] = report["renewals"], None
+        if how == "replaced":
+            self.replace(60)
+        else:
+            clean = how == "stopped"
+            self.end(clean=clean, failure=None if clean else ("service_exited", "serving", "engine"))
+            self.pass_time(600)
+            self.expect(*([] if clean else ["blocked"]), service=None if clean else "engine")
+            if not clean:
+                host_control.acknowledge(PROJECT)
+                self.pass_time(60)
+            self.reader = self.fresh()
+            self.start()
+            self.ready(8)
+        self.pass_time(240)
+        self.expect(*(["recovered"] if how == "replaced" else []))
+        report["renewals"] = [{**row, "reason": "unconfirmed"} for row in out]
+
+    def test_an_account_that_was_reported_and_is_out_holds_the_all_clear_across_a_restart(self):
+        for how in ("replaced", "crashed", "stopped"):
+            with self.subTest(how=how):
+                report = {}
+                with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+                    self.report_an_account(report)
+                    self.restart(how, report)
+                    self.pass_time(1200)
+                    self.expect()
+                    # Another problem that ends is no all-clear either.
+                    self.services = {"audit": {"healthy": False}}
+                    self.pass_time(300)
+                    self.expect("audit")
+                    self.services = {}
+                    self.pass_time(600)
+                    self.expect()
+                    # Repaired, or signed out on purpose.
+                    report["renewals"] = []
+                    self.pass_time(170)
+                    self.expect()
+                    self.pass_time(30)
+                    self.expect("cleared")
+                    self.pass_time(1200)
+                    self.expect()
+                    self.end(clean=True)
+
+    def test_a_pool_from_before_the_list_gets_its_all_clear_after_a_restart(self):
+        for how, last in (("crashed", ["cleared"]), ("stopped", [])):
+            with self.subTest(how=how):
+                report = {}
+                with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+                    self.report_an_account(report)
+                    self.restart(how, report)
+                    report["renewals"] = None
+                    # It has not read its accounts yet, so it may still name them.
+                    self.pass_time(1200)
+                    self.expect()
+                    report["inventoryEvidence"] = {"state": "available"}
+                    self.pass_time(300)
+                    self.expect(*last)
+                    self.services = {"audit": {"healthy": False}}
+                    self.pass_time(300)
+                    self.services = {}
+                    self.pass_time(300)
+                    self.expect("audit", "cleared")
+                    self.end(clean=True)
+
+    def test_a_pool_that_forgets_its_accounts_at_a_planned_stop_gets_no_all_clear_for_them(self):
+        report = {}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.report_an_account(report)
+            self.restart("stopped", report)
+            # As a release from before this one says it, with the account still out.
+            report["renewals"] = []
+            self.pass_time(1200)
+            self.expect()
+
+    def test_a_journal_that_cannot_be_read_does_not_pass_for_an_older_pool(self):
+        report = {"inventoryEvidence": {"state": "available"}}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.report_an_account(report)
+            self.restart("crashed", report)
+            lost, report["renewals"] = report["renewals"], None
+            # The writer leaves its file even when it can't say.
+            (self.task / "pools-health/operator.json.renewals").write_text("{}")
+            self.pass_time(2400)
+            self.expect()
+            report["renewals"] = lost
+            self.pass_time(600)
+            self.expect()
+            report["renewals"] = []
+            self.pass_time(300)
+            self.expect("cleared")
+
+    def test_a_run_whose_folders_are_unknown_does_not_end_the_report_of_an_account(self):
+        report = {}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.report_an_account(report)
+            found = host_store.evidence
+            with patch.object(outside_reader.host_store, "evidence", lambda: (*found()[:2], None, None)):
+                self.pass_time(600)
+            self.expect("unfound")
+            self.pass_time(600)
+            self.expect()
+            report["renewals"] = []
+            self.pass_time(300)
+            self.expect("cleared")
+
     def test_short_failures_and_the_first_minutes_stay_quiet(self):
         self.start()
         self.ready()
