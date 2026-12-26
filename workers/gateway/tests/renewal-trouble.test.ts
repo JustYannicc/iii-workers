@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
-import { readTroubles } from "../src/proxy/renewal-trouble.ts";
+import { proxyClient } from "../src/proxy/client.ts";
+import { readTroubles, renewalTroubles } from "../src/proxy/renewal-trouble.ts";
 
 const slots = [
   { account: "one", provider: "codex" },
@@ -40,4 +45,25 @@ test.each([
   "v1;one=provider_busy,1;two-b=route_closed,2;one=route_closed,2",
 ])("a header not entirely understood says nothing: %s", (raw) => {
   assert.equal(readTroubles(raw, slots), undefined);
+});
+
+test("the list reaches the writer with the proxy's own answer", async () => {
+  const dir = mkdtempSync("/tmp/renewals-");
+  const socket = `${dir}/in`;
+  const server = createServer((_request, response) => {
+    // As the proxy spells it.
+    response.setHeader("X-Pool-Renewals", "v1;two-b=lost,7;one=secret_store,5");
+    response.end("[]");
+  });
+  onTestFinished(() => {
+    server.close();
+    rmSync(dir, { force: true, recursive: true });
+  });
+  server.listen(socket);
+  await once(server, "listening");
+  const client = proxyClient(socket, randomBytes(32).toString("hex"), slots);
+  assert.deepEqual(renewalTroubles(await client.inventory()), [
+    { position: 2, provider: "claude", reason: "lost", until: 7 },
+    { position: 1, provider: "codex", reason: "secret_store", until: 5 },
+  ]);
 });
