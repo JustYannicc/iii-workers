@@ -15,7 +15,7 @@ jobs:
           - { name: "harness from an address: clippy and all tests", os: ubuntu-24.04, commit: "ec9c89da7eef300423d63361208288e885e1be75", folder: harness, run: "r=0; lint || r=1; cargo fmt --all -- --check || r=1; cargo test --locked --no-fail-fast || r=1; exit $r" }
           - { name: "console adds a project: types, design rules, all tests", os: ubuntu-24.04, commit: "8c1899ae073cb506559f7896423d38ba913f0bbe", folder: ade/web, run: "console_checks" }
           - { name: "the folder watch, slowed down: main fails, the repaired test passes", os: ubuntu-24.04, commit: "e689b0335a99d937610cc3333f29cdd25bd75bb5", folder: ide, run: "slowed 125d8dcd1581071ede1e8061d44d97491d8d2b0b e689b0335a99d937610cc3333f29cdd25bd75bb5" }
-          - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "26fff05f0374d30787101d7217242c101b1805c7", folder: ide, run: "after_deletion" }
+          - { name: "edits after a big deletion: clippy, all tests, and red without the fix", os: ubuntu-24.04, commit: "59420ab3122817bd743ebb64b4bffc90149d6b2a", folder: ide, run: "after_deletion" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
@@ -106,7 +106,7 @@ jobs:
             for n in 1 2 3 4; do one $n & done | tee "$RUNNER_TEMP/red"; wait
             echo "failed $(grep -c "^RED" "$RUNNER_TEMP/red" || true) of 48"
           }
-          # Then each half of the fix taken out: its test has to fail.
+          # Then each part of the fix taken out: its test has to fail.
           after_deletion() {
             red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked --no-fail-fast || red=1
             out() {
@@ -115,7 +115,9 @@ jobs:
               git checkout -q -- src/turns.rs
             }
             out 'if by_calls >= MAX_FILES_PER_TURN' 'if by_calls >= MAX_FILES_PER_TURN || turn.files.len() >= MAX_FILES_PER_TURN' a_big_deletion_leaves_room
-            out 'if full && found_by_call' 'if false && full && found_by_call' revert_keeps_a_file_whose_rename
+            out 'if full && read_by_call' 'if false && full && read_by_call' revert_keeps_a_file_whose_rename
+            out '|before| before.revision.is_some()' '|before| !before.missing' revert_skips_a_folder
+            out 'turn.files.iter().all(|f| f.path != path)' 'false' a_full_record_adopts
             return $red
           }
           many_times() {
