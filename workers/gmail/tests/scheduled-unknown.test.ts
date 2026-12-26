@@ -19,6 +19,7 @@ import type { Options } from "./harness.ts";
 const SCOPE = "gmail.scheduled";
 const GONE = refused(404, "Requested entity was not found.");
 const BUSY = refused(503, "Backend Error");
+const MOVED = refused(302, "Found");
 
 const isSend = ({ path }: Sent) => path.endsWith("/drafts/send");
 /** What notify::send fails with, some of it messages' own. */
@@ -88,7 +89,7 @@ const scheduled = async (
 const isTold = (row: Scheduled) => row.person_told === true;
 
 test("after a lost answer it is not sent again: a draft that is gone went out", async () => {
-  for (const lost of [ok({ unexpected: true }), BUSY]) {
+  for (const lost of [ok({ unexpected: true }), BUSY, MOVED]) {
     let isAsked = false;
     // oxlint-disable-next-line no-await-in-loop -- one worker after the other.
     const { row, sends, told } = await scheduled(

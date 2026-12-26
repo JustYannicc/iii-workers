@@ -23,7 +23,7 @@ import { AT_ONCE, Draft, DraftList, ME } from "./google.ts";
 import { hiddenIn, TOO_MUCH } from "./hidden-parts.ts";
 import { readHtml } from "./html-text.ts";
 import { readOf, summaryOf } from "./messages.ts";
-import { gone, sendApproved } from "./send-approved.ts";
+import { gone, lookFirst, sendApproved } from "./send-approved.ts";
 import { sendableOf } from "./sendable-now.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -130,8 +130,11 @@ export const sendDraftLive = implement(sendDraft, (input) =>
     if (answer.result === "sent") {
       return answer.message;
     }
+    if (answer.result === "draft_gone") {
+      return yield* new DraftNotFound({ id });
+    }
     return yield* Effect.fail(
-      answer.result === "draft_gone" ? new DraftNotFound({ id }) : answer.why
+      answer.result === "may_have_gone_out" ? lookFirst(answer.why) : answer.why
     );
   })
 );

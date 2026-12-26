@@ -90,24 +90,27 @@ test("a refused change fails, since nothing changed", async () => {
   }
 });
 
-test("a change Gmail did not answer for may have been made, and says what was before", async () => {
-  const { run, sent } = mailbox(() => BUSY);
-  const result = await run(
-    call(modifyMessages, { archive: true, ids: ["m1", "m2"], trash: true })
-  );
-  assert.ok(result._tag === "Success", JSON.stringify(result));
-  assert.deepEqual(result.success.changed, []);
-  assert.deepEqual(result.success.not_changed, []);
-  assert.deepEqual(result.success.unknown, [
-    { failure: "ServiceRefused", id: "m1" },
-    { failure: "ServiceRefused", id: "m2" },
-  ]);
-  assert.deepEqual(result.success.before, [
-    { label_id: "TRASH", message_ids: [] },
-    { label_id: "INBOX", message_ids: ["m1", "m2"] },
-  ]);
-  assert.equal(sent.filter((each) => !isRead(each)).length, 1);
-});
+test.each([BUSY, refused(302, "Found")])(
+  "a change Gmail did not answer for may have been made, and says what was before: $status",
+  async (answer) => {
+    const { run, sent } = mailbox(() => answer);
+    const result = await run(
+      call(modifyMessages, { archive: true, ids: ["m1", "m2"], trash: true })
+    );
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.deepEqual(result.success.changed, []);
+    assert.deepEqual(result.success.not_changed, []);
+    assert.deepEqual(result.success.unknown, [
+      { failure: "ServiceRefused", id: "m1" },
+      { failure: "ServiceRefused", id: "m2" },
+    ]);
+    assert.deepEqual(result.success.before, [
+      { label_id: "TRASH", message_ids: [] },
+      { label_id: "INBOX", message_ids: ["m1", "m2"] },
+    ]);
+    assert.equal(sent.filter((each) => !isRead(each)).length, 1);
+  }
+);
 
 test("each conversation is changed, not changed or unknown by itself", async () => {
   const { run } = mailbox((request) => {

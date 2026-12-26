@@ -9,10 +9,13 @@ type Failure = (typeof service.Failure)["Type"];
 /** Failures before anything was asked of Gmail, which a person has to clear. */
 const NOT_ASKED = new Set(["AccountNotFound", "SignInRequired"]);
 
-/** Whether the change may have been made all the same: Gmail did not say that it refused it. */
+/**
+ * Whether the change may have been made all the same. Only a 4xx of Gmail's says that it was not, but
+ * for a 408: a redirect or an error of its own leaves it open.
+ */
 export const mayHaveChanged = (failure: Failure) =>
   failure._tag === "ServiceRefused"
-    ? failure.status >= 500 || failure.status === 408
+    ? failure.status < 400 || failure.status >= 500 || failure.status === 408
     : !NOT_ASKED.has(failure._tag);
 
 /** What came of one change. */
@@ -54,7 +57,7 @@ export const Outcomes = {
   }),
   unknown: Failed.annotate({
     description:
-      "The ids it may have been made on, all or in part: Gmail had an error of its own or its answer was lost. Read them, then call again or go back to before.",
+      "The ids it may have been made on, all or in part: Gmail had an error of its own, answered with a redirect, or its answer was lost. Read them, then call again or go back to before.",
   }),
 };
 
