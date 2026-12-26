@@ -160,7 +160,7 @@ export const everyDevice = fanOut(devicesOf).pipe(
 );
 
 /** Which backend an action with no target runs on: the one asked for, or the only one. */
-const backendFor = (asked: string | undefined) =>
+export const backendFor = (asked: string | undefined) =>
   Effect.gen(function* which() {
     const known = yield* usable;
     if (asked !== undefined) {

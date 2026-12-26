@@ -25,9 +25,11 @@ const CARD = 256;
 /** The least of an action's data the first line shows before it asks for fewer devices. */
 const DATA_START = 40;
 
-const UNSEEN = /[\s\p{C}]+/gu;
-// Characters that are not seen, or turn the text around them; the joiner in an emoji may stay.
-const MISLEADING = /(?!\u200D)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
+// Nothing of these is seen, the blank Braille pattern among them.
+const UNSEEN = /[\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
+// The same in a value, and what turns the text around it; the two signs an emoji is joined with stay.
+const MISLEADING =
+  /(?!\u200D|\uFE0F)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const PLAIN_KEY = /^[\w.-]+$/u;
 
 /**
@@ -279,6 +281,10 @@ export const questionOf = (
       named.includes(entity.id) ? [] : [says(entity, inFull(entity))]
     ),
     ...hidden,
+    // A device may take an action of which its backend reports no entity.
+    ...(affected.length === 0 && places(call.target).length > 0
+      ? ["what your home does not say"]
+      : []),
   ];
   const whole = withOutcome(
     call.action,
