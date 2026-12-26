@@ -181,11 +181,14 @@ const hiddenOf = (hidden: readonly Judged[]) =>
         `and ${hidden.length} you keep hidden${hidden.some(isOpaque) ? UNLISTED : ""}`,
       ];
 
-const countedKinds = (kinds: readonly string[]) =>
-  [...COUNTED].flatMap(([kind, [one, many]]) => {
+/** How many of each kind, as one part of the line: "9 lights, 2 players". */
+const countedKinds = (kinds: readonly string[]) => {
+  const counts = [...COUNTED].flatMap(([kind, [one, many]]) => {
     const count = kinds.filter((each) => each === kind).length;
     return count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
   });
+  return counts.length === 0 ? [] : [counts.join(", ")];
+};
 
 const isStates = Schema.is(Schema.Record(Schema.String, Schema.Json));
 

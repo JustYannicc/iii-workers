@@ -70,7 +70,10 @@ test("the layer refuses unlocking as Sensitive before anything reaches Home Assi
 });
 
 test("a room or a device reaches the same as the entities it resolved to, so what a person allowed is compared alike", async () => {
-  const { run } = home();
+  // Called as the layer, the only caller reach answers.
+  const { run } = withHomeOver(backendLayer(newFake()), providers, {
+    caller: { worker: "home" },
+  });
   const cases = [
     { action: "homeassistant.turn_off", target: { areas: ["garage"] } },
     { action: "homeassistant.turn_off", target: { areas: ["kitchen"] } },
