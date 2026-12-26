@@ -9,7 +9,14 @@ import type { Reply } from "../../src/contracts.ts";
 export const queue = query(
   list,
   { scope: "all", includeClosed: true },
-  ["inbox::on-raised", "inbox::on-settled", "inbox::refresh", answer],
+  [
+    "inbox::on-raised",
+    "inbox::on-settled",
+    "inbox::refresh",
+    // Calls from outside chats: only the gate knows them, and it tells nobody.
+    "inbox::sweep",
+    answer,
+  ],
   {
     unavailable: (failure) =>
       noAnswer(failure) ||

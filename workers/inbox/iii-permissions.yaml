@@ -12,4 +12,6 @@ rules:
   - "!inbox::notices"
   - "!inbox::get"
   - "!inbox::take"
+  # The way to the decision page after the person's own click, for the worker that handles those.
+  - "!inbox::decide-link"
   - inbox::ui-content

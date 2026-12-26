@@ -26,6 +26,12 @@ import type { Item } from "./contracts.ts";
 import { deliver } from "./delivery.ts";
 import { noticesLive } from "./notices.ts";
 import {
+  decideLinkLive,
+  deliverOutside,
+  isFromOutside,
+  onlyAtGate,
+} from "./outside.ts";
+import {
   claimOutcome,
   lapse,
   owned,
@@ -59,7 +65,11 @@ const listLive = implement(list, ({ includeClosed, scope }) =>
     const items = local
       .filter((item) => all || item.asker === caller)
       .map((item) => visible(item, now));
-    items.push(...native.items);
+    const gate = all
+      ? yield* onlyAtGate(native.items)
+      : { isWhole: true, items: [] };
+    items.push(...native.items, ...gate.items);
+    const stockAvailable = native.stockAvailable && gate.isWhole;
     const selected =
       includeClosed === true
         ? items
@@ -68,13 +78,13 @@ const listLive = implement(list, ({ includeClosed, scope }) =>
       inbox: {
         count: selected.length,
         reach: all ? reach : "own",
-        stockAvailable: native.stockAvailable,
+        stockAvailable,
         unreadable: native.unreadable,
       },
     });
     return {
       items: selected.toSorted((a, b) => a.raisedAt - b.raisedAt),
-      stockAvailable: native.stockAvailable,
+      stockAvailable,
       ...(reach === "chats" && { onlyChats: true }),
     };
   })
@@ -112,10 +122,14 @@ export const reconcile = Effect.gen(function* reconcileItems() {
   const native = yield* stock;
   const chatsTell = yield* ChatNotice;
   for (const item of native.items) {
-    if (!(chatsTell && native.chatCards.has(item.id))) {
+    if (
+      !(isFromOutside(item) || (chatsTell && native.chatCards.has(item.id)))
+    ) {
       yield* deliver(item, seen);
     }
   }
+  // Last, since a slow gate must hold up nothing that waits in a chat.
+  yield* deliverOutside(native.items);
   yield* withdrawSettled(current, seen);
   (yield* EvlogLogger).set({
     inbox: {
@@ -142,6 +156,7 @@ export const handlers = serve(
   getLive,
   answerLive,
   noticesLive,
+  decideLinkLive,
   implement(take, ({ id }) => claimOutcome(id)),
   implement(raised, (event) => Effect.succeed(event)),
   implement(settled, (event) => Effect.succeed(event)),

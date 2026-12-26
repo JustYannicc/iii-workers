@@ -332,6 +332,8 @@ test("no function of this worker decides a held call", () => {
   );
   assert.deepEqual(ids.toSorted(), [
     "inbox::answer",
+    // Only says where the person decides.
+    "inbox::decide-link",
     "inbox::get",
     "inbox::list",
     "inbox::notices",

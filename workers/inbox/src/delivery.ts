@@ -114,7 +114,15 @@ const tell = (
       (why === "OutboxUnavailable" &&
         (held === undefined || notice === REMINDER));
     if (retry) {
-      yield* mark({ key, status: "waiting" }, attempt);
+      // It names its call, so that the next try is known as one, wherever the call is read then.
+      yield* mark(
+        {
+          key,
+          status: "waiting",
+          ...(held !== undefined && { held }),
+        },
+        attempt
+      );
     }
     (yield* EvlogLogger).set({ notification: retry ? "waiting" : "unknown" });
   });
@@ -257,7 +265,8 @@ const isTold = ({ kind }: Item) =>
       })
     : Effect.succeed(true);
 
-export const deliver = (item: Item, seen: Seen) =>
+/** `key` is what the item goes by when it was told of before under another id. */
+export const deliver = (item: Item, seen: Seen, key = noticeKey(item)) =>
   Effect.gen(function* deliverItem() {
     if (item.kind === "question") {
       yield* emit(item, raised, seen);
@@ -267,7 +276,6 @@ export const deliver = (item: Item, seen: Seen) =>
       }
     }
     if (item.status === "open" && (yield* isTold(item))) {
-      const key = noticeKey(item);
       const previous = seen.get(key);
       if (yield* wasToldReadable(item)) {
         return;

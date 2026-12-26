@@ -58,6 +58,7 @@ test("the page lists pending items and outcomes, then refreshes on local and sto
       "inbox::on-raised",
       "inbox::on-settled",
       "inbox::refresh",
+      "inbox::sweep",
     ].toSorted()
   );
 

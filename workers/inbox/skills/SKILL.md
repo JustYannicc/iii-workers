@@ -28,6 +28,7 @@ Inbox saves automation questions and shows them beside the harness's questions a
 - `inbox::take` — claim one outcome as the asking worker. A repeated claim fails.
 - `inbox::notices` — the console page only: what iii's workers told the person and that is not over.
 - `inbox::answer` — the console page only. A question from an automation needs both reader and answer grants. A second or late answer fails.
+- `inbox::decide-link` — for the worker `page-calls` only: where the person decides a call their own click waits on.
 - `inbox::refresh` — internal observer of the harness index.
 - `inbox::on-raised` — observe new automation questions.
 - `inbox::on-settled` — observe answered or expired automation questions.
