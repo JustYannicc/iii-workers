@@ -107,7 +107,7 @@ test("a room too full for the card counts lights and speakers, names the rest, a
   const line = firstLine(words);
   assert.equal(
     line,
-    "homeassistant.turn_off on everything in fake:lounge: Lounge blind (cover); Lounge oven (switch); Lounge camera (camera); 9 lights, 2 players. Open the whole call for all of it."
+    'homeassistant.turn_off on everything in fake:lounge: "Lounge blind" (cover); "Lounge oven" (switch); "Lounge camera" (camera); 9 lights, 2 players. Open the whole call for all of it.'
   );
   assert.ok(shownInFull(line));
   // Nothing that was only counted is missing from the words, so they never fit the card.
@@ -195,9 +195,10 @@ test("a scene says what it may do to a lock and a heater, and names the lights",
     action: "scene.turn_on",
     target: { entities: ["fake:scene.leaving"] },
   });
+  // On the card itself, before the light.
   assert.match(
-    words,
-    /may lock or unlock (?:fake:lock\.front_door|Front door)/u
+    firstLine(words),
+    /may lock or unlock (?:fake:lock\.front_door|"Front door").*(?:light\.ceiling|1 light)/u
   );
   assert.match(words, /may change \S+living.*, now 19 °C/u);
   assert.match(words, /fake:light\.ceiling \(Ceiling light/u);
@@ -230,7 +231,7 @@ test("what a person keeps hidden is counted, never named", async () => {
   assert.doesNotMatch(words, /climate|heater|floor/iu);
 });
 
-test("a scene or a group that holds something else by the yes is refused, and nothing runs", async () => {
+test("a scene that holds something else by the yes is refused, and nothing runs", async () => {
   const flat = flatOf();
   flat.members.set("scene.leaving", ["light.ceiling"]);
   const { fake, gate, run } = setup(flat);
@@ -289,4 +290,158 @@ test("a name cannot start a line of its own", async () => {
   );
   const { words } = await ask(run, everything("den"));
   assert.ok(!words.includes("\n") && !words.includes("\u202E"));
+});
+
+test("a group that holds something else by the yes is refused, and a device's own entities still run", async () => {
+  const flat = flatOf();
+  flat.members.set("light.ceiling", ["light.desk"]);
+  const { fake, gate, run } = setup(flat);
+  const seen = await ask(run, {
+    action: "light.turn_on",
+    target: { entities: ["fake:light.ceiling"] },
+  });
+  assert.match(seen.words, /Reaches: fake:light\.desk/u);
+  flat.members.set("light.ceiling", ["light.desk", "light.porch"]);
+  gate.allow(callSensitive, seen, SESSION);
+  const ran = await run(call(callSensitive, seen, inSession));
+  assert.ok(ran._tag === "Failure" && ran.failure._tag === "QuoteRefused");
+  assert.deepEqual(fake.acted, []);
+
+  const oven = await ask(run, {
+    action: "switch.turn_on",
+    target: { devices: ["fake:dev-oven"] },
+  });
+  assert.match(oven.words, /on device fake:dev-oven.*fake:switch\.oven_power/u);
+  gate.allow(callSensitive, oven, SESSION);
+  const ovenRan = await run(call(callSensitive, oven, inSession));
+  assert.equal(ovenRan._tag, "Success");
+  assert.deepEqual(
+    fake.acted.map(({ target }) => target),
+    [{ entities: ["switch.oven_power"] }]
+  );
+});
+
+test("a target in the data is refused, where the question would not name what it reaches", async () => {
+  const { fake, gate, run } = setup();
+  const inputs = [
+    {
+      action: "homeassistant.turn_off",
+      data: { area_id: "hallway" },
+      target: { entities: ["fake:light.ceiling"] },
+    },
+    { action: "scene.turn_on", data: { entity_id: "scene.leaving" } },
+  ];
+  const asked = await Promise.all(
+    inputs.map(async (input) => await run(call(askAction, input)))
+  );
+  for (const result of asked) {
+    assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
+    assert.match(result.failure.reason, /in data: name what it acts on/u);
+  }
+  assert.equal(gate.size, 0);
+  assert.deepEqual(fake.acted, []);
+});
+
+test("two backends are asked about in one question", async () => {
+  const here = fakeBackend("fake");
+  const there = fakeBackend("cabin");
+  const { run } = withHome([...here.live, ...there.live]);
+  const { words } = await ask(run, {
+    action: "lock.unlock",
+    target: { areas: ["fake:hallway", "cabin:hallway"] },
+  });
+  assert.match(words, /fake:lock\.front_door/u);
+  assert.match(words, /cabin:lock\.front_door/u);
+});
+
+test("an integration's own action names the sensors it writes", async () => {
+  const flat = inRoom("den", [["sensor.meter", "Den meter"]]);
+  const { fake, run } = setup(flat);
+  fake.extraReach.set("utility_meter.calibrate", ["sensor.meter"]);
+  const { words } = await ask(run, {
+    action: "utility_meter.calibrate",
+    backend: "fake",
+    data: { value: "0" },
+  });
+  assert.match(words, /fake:sensor\.meter \(Den meter/u);
+});
+
+test("what a call turns off itself is not softened by a scene beside it", async () => {
+  const { run } = setup(
+    inRoom("den", [
+      ["scene.den", "Den evening"],
+      ["lock.den", "Den door"],
+    ])
+  );
+  const { words } = await ask(run, everything("den"));
+  assert.match(words, /fake:lock\.den \(Den door/u);
+  assert.doesNotMatch(words, /may lock/u);
+});
+
+test("a scene written in the call names its lock on the card, whatever stands before it", async () => {
+  const { run } = setup();
+  const entities = {
+    ...Object.fromEntries(lights(12).map(([entity]) => [entity, "on"])),
+    "lock.front_door": "unlocked",
+  };
+  const { words } = await ask(run, {
+    action: "scene.apply",
+    backend: "fake",
+    data: { entities },
+  });
+  const line = firstLine(words);
+  assert.match(line, /"lock\.front_door" to "unlocked"; 12 lights/u);
+  assert.ok(shownInFull(line), line);
+  assert.ok(words.includes(JSON.stringify(entities)));
+});
+
+test("a plug or a button named for a door or a heater is named, not counted", async () => {
+  const { run } = setup(
+    inRoom("den", [
+      ...lights(9),
+      ["button.den_1", "Unlock front door"],
+      ["switch.den_1", "Space heater"],
+      ["switch.den_2", "Desk plug"],
+    ])
+  );
+  const { words } = await ask(run, everything("den"));
+  assert.match(
+    firstLine(words),
+    /"Unlock front door" \(button\); "Space heater" \(switch\); 9 lights, 1 switch/u
+  );
+});
+
+test("a hidden script still says that it can do more", async () => {
+  const flat = flatOf();
+  flat.members.set("scene.leaving", ["light.ceiling", "script.goodnight"]);
+  const { run } = setup(flat, { withheld: ["script"] });
+  const { words } = await ask(run, {
+    action: "scene.turn_on",
+    target: { entities: ["fake:scene.leaving"] },
+  });
+  assert.match(words, /and 1 you keep hidden \(can do more than is listed/u);
+  assert.doesNotMatch(words, /goodnight/u);
+});
+
+test("neither a key nor a name can write more of the question", async () => {
+  const { run } = setup(
+    inRoom("den", [
+      ...lights(9),
+      ["cover.den", "Blind (cover); 9 lights. Open the whole call"],
+      ["lock.den", "\u200B\u2060"],
+    ])
+  );
+  const { words } = await ask(run, {
+    ...everything("den"),
+    data: { "\nx": "a\u202Eb" },
+  });
+  const line = firstLine(words);
+  assert.match(
+    line,
+    /"Blind \[cover\], 9 lights\. Open the whole call" \(cover\)/u
+  );
+  // A name of which nothing would be seen gives way to the id.
+  assert.match(line, /lock\.den/u);
+  assert.match(line, /with "\\nx" "a\\u\{202e\}b"/u);
+  assert.ok(!words.includes("\u202E"));
 });

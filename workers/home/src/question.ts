@@ -4,13 +4,19 @@
 // line, what guards, heats or can do harm is still named there, and the list follows whole. Those
 // words are longer than the card, so person-approval takes only a yes to the call shown whole.
 // Pure: no backend, no Effect.
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import { shownInFull } from "person-approval";
 
 import type { Target } from "./contracts/shapes.ts";
 import { withOutcome } from "./machine-actions.ts";
-import { numberOf } from "./model.ts";
-import { actsOn, alwaysNamed, COUNTED, isOpaque } from "./sensitive.ts";
+import { kindOfId, numberOf } from "./model.ts";
+import {
+  actsOn,
+  alwaysNamed,
+  COUNTED,
+  guardedId,
+  isOpaque,
+} from "./sensitive.ts";
 import type { Judged } from "./sensitive.ts";
 import type { Settings } from "./settings.ts";
 
@@ -20,9 +26,31 @@ const CARD = 256;
 const DATA_START = 40;
 
 const UNSEEN = /[\s\p{C}]+/gu;
+// Characters that are not seen, or turn the text around them; the joiner in an emoji may stay.
+const MISLEADING = /(?!\u200D)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu;
+const PLAIN_KEY = /^[\w.-]+$/u;
 
-/** A name on one line: the list below the first line is one entity a line. */
-const onOneLine = (name: string) => name.replaceAll(UNSEEN, " ").trim();
+/**
+ * A device's name on one line, without the signs the question itself is built from, so that no name
+ * reads as more of the question; null where nothing of it would be seen.
+ */
+const readable = (name: string) => {
+  const clean = name
+    .replaceAll(UNSEEN, " ")
+    .replaceAll(";", ",")
+    .replaceAll("(", "[")
+    .replaceAll(")", "]")
+    .replaceAll('"', "'")
+    .trim();
+  return clean === "" ? null : clean;
+};
+
+/** A value as JSON, with every character a person would not see written out. */
+const jsonOf = (value: Schema.Json) =>
+  JSON.stringify(value).replaceAll(
+    MISLEADING,
+    (sign) => `\\u{${(sign.codePointAt(0) ?? 0).toString(16)}}`
+  );
 
 // Counted in code points, as the gate counts them.
 const signsOf = (text: string) => Array.from(text, (sign) => sign);
@@ -59,11 +87,8 @@ export const degrees = (value: number | null, unit: string | null) =>
   value === null ? "unknown" : `${value} ${unit ?? "(unit unknown)"}`;
 
 const nameOf = (entity: Judged) => {
-  const name =
-    entity.name === null || entity.name === entity.entity
-      ? entity.deviceName
-      : entity.name;
-  return name === null ? null : onOneLine(name);
+  const own = entity.name === entity.entity ? null : entity.name;
+  return readable(own ?? "") ?? readable(entity.deviceName ?? "");
 };
 
 /** An entity as the person knows it: its name and area beside its id, which stays the binding part. */
@@ -81,7 +106,7 @@ const inShort = (entity: Judged) => {
   const name = nameOf(entity);
   return name === null
     ? entity.entity
-    : `${name} (${entity.kind.replaceAll("_", " ")})`;
+    : `"${name}" (${entity.kind.replaceAll("_", " ")})`;
 };
 
 // A backend says what a scene sets, not to what.
@@ -125,9 +150,12 @@ const doing =
     if (changesSetpoint(call, kind)) {
       return changeOf(call, setpoint, entity, name);
     }
-    const inScene =
-      kind !== "scene" && reached.some((each) => each.kind === "scene");
-    if (!inScene || !alwaysNamed(sensitive, entity)) {
+    // What the call acts on itself is not softened by a scene beside it.
+    const byScene =
+      !entity.targeted &&
+      kind !== "scene" &&
+      reached.some((each) => each.kind === "scene");
+    if (!byScene || !alwaysNamed(sensitive, entity)) {
       return name;
     }
     if (HEATERS.has(kind)) {
@@ -137,19 +165,48 @@ const doing =
     return `${before} ${name}${after}`;
   };
 
+const UNLISTED = " (can do more than is listed here)";
+
 const saying = (call: AskedCall, reach: Reach) => {
   const does = doing(call, reach);
   return (entity: Judged, name: string) =>
-    isOpaque(entity)
-      ? `${does(entity, name)} (can do more than is listed here)`
-      : does(entity, name);
+    isOpaque(entity) ? `${does(entity, name)}${UNLISTED}` : does(entity, name);
 };
 
-const counted = (entities: readonly Judged[]) =>
+/** How many a person keeps hidden, never which. */
+const hiddenOf = (hidden: readonly Judged[]) =>
+  hidden.length === 0
+    ? []
+    : [
+        `and ${hidden.length} you keep hidden${hidden.some(isOpaque) ? UNLISTED : ""}`,
+      ];
+
+const countedKinds = (kinds: readonly string[]) =>
   [...COUNTED].flatMap(([kind, [one, many]]) => {
-    const count = entities.filter((entity) => entity.kind === kind).length;
+    const count = kinds.filter((each) => each === kind).length;
     return count === 0 ? [] : [`${count} ${count === 1 ? one : many}`];
   });
+
+const isStates = Schema.is(Schema.Record(Schema.String, Schema.Json));
+
+/** What scene.apply sets, which stands in its data alone: what guards or heats first, by id. */
+const applied = ({ action, data }: AskedCall, setting: Reach["sensitive"]) => {
+  const states = data?.entities;
+  if (action !== "scene.apply" || !isStates(states)) {
+    return [];
+  }
+  const ids = Object.keys(states);
+  return [
+    ...ids.flatMap((id) =>
+      guardedId(setting, id)
+        ? [`${jsonOf(id)} to ${jsonOf(states[id] ?? null)}`]
+        : []
+    ),
+    ...countedKinds(
+      ids.flatMap((id) => (guardedId(setting, id) ? [] : [kindOfId(id)]))
+    ),
+  ];
+};
 
 const onTargets = (targets: readonly string[]) =>
   targets.length === 0 ? "" : ` on ${targets.join(", ")}`;
@@ -161,7 +218,8 @@ const places = (target: Target | undefined) => [
 
 const withData = ({ data }: AskedCall) => {
   const given = Object.entries(data ?? {}).map(
-    ([key, value]) => `${key} ${JSON.stringify(value)}`
+    ([key, value]) =>
+      `${PLAIN_KEY.test(key) ? key : jsonOf(key)} ${jsonOf(value)}`
   );
   return given.length === 0 ? "" : `, with ${given.join(", ")}`;
 };
@@ -204,9 +262,7 @@ export const questionOf = (
   const visible = affected.filter(({ id }) => !reach.withheld(id));
   const must = visible.filter((entity) => alwaysNamed(reach.sensitive, entity));
   const others = visible.filter((entity) => !must.includes(entity));
-  const hiddenCount = affected.length - visible.length;
-  const hidden =
-    hiddenCount === 0 ? [] : [`and ${hiddenCount} you keep hidden`];
+  const hidden = hiddenOf(affected.filter(({ id }) => reach.withheld(id)));
 
   // One the backend did not report is still named, by its id.
   const targets = named.map((id) => {
@@ -240,7 +296,8 @@ export const questionOf = (
     ...must.flatMap((entity) =>
       isHolder(entity) ? [] : [says(entity, inShort(entity))]
     ),
-    ...counted(others),
+    ...countedKinds(others.map(({ kind }) => kind)),
+    ...applied(call, reach.sensitive),
     ...hidden,
   ];
   const on = onTargets([

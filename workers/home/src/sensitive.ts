@@ -217,9 +217,14 @@ const actsOnOtherKind = (action: string, kind: string) =>
   kind !== kindOf(action) &&
   !READ_ONLY.has(kind);
 
-/** Whether an action does anything to a kind it reaches: homeassistant.turn_off passes a sensor by. */
+/**
+ * Whether an action does anything to a kind it reaches. Only the generic homeassistant actions pass
+ * a sensor by: an integration's own action can write one. A group's members stand beside it.
+ */
 export const actsOn = (action: string, kind: string) =>
-  kind === kindOf(action) || !READ_ONLY.has(kind);
+  kind === kindOf(action) ||
+  (kind !== "group" &&
+    (kindOf(action) !== "homeassistant" || !READ_ONLY.has(kind)));
 
 /** The kinds a question may count instead of naming each, as a person says one and several. */
 export const COUNTED: ReadonlyMap<string, readonly [string, string]> = new Map([
@@ -236,16 +241,40 @@ export const COUNTED: ReadonlyMap<string, readonly [string, string]> = new Map([
   ["text", ["text field", "text fields"]],
 ]);
 
+// What a plug, a button or the like is called that opens or heats something. Only a hint: it adds
+// to what a question names, and decides nothing else.
+const OPENS_OR_HEATS = [
+  "*door*",
+  "*lock*",
+  "*opener*",
+  "*heater*",
+  "*heating*",
+  "*haustur*",
+  "*wohnungstur*",
+  "*schloss*",
+  "*heizung*",
+  "*heizkorper*",
+];
+
+/** Whether an entity's id says it is guarded, for one that is only known by its id. */
+export const guardedId = (setting: Rules, id: string) =>
+  !COUNTED.has(id.slice(0, id.indexOf("."))) ||
+  names([...withFloor(setting).entities, ...OPENS_OR_HEATS], id);
+
 /**
  * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
- * alarm, a cover, a valve, a siren, a camera, a heater), what does what its author wrote, and
- * whatever the floor or the person's own always-ask rules guard.
+ * alarm, a cover, a valve, a siren, a camera, a heater), what does what its author wrote, whatever
+ * the floor or the person's own always-ask rules guard, and what is named for a door or a heater.
  */
 export const alwaysNamed = (setting: Rules, entity: Judged) => {
   const rules = withFloor(setting);
   return (
     !COUNTED.has(entity.kind) ||
     isOpaque(entity) ||
+    guardedId(setting, entity.entity) ||
+    [entity.deviceName, entity.name].some(
+      (name) => name !== null && matchesAny(OPENS_OR_HEATS, normalised(name))
+    ) ||
     inherently(rules, entity, setting) ||
     relay(rules, entity) ||
     onOpener(entity) ||

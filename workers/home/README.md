@@ -97,7 +97,7 @@ A call is judged by everything it reaches, as its backend reports it:
 - whether it is the relay of something guarded: hidden behind another entity, or on a device that also holds a lock, a valve or an alarm;
 - whether it runs actions of its author's choosing.
 
-An area or a device its backend reports nothing in needs a person: it may hold a garage door all the same. A script or an automation runs only through `turn_on`, `turn_off`, `toggle` and `trigger`; any other verb (`script.unlock_front_door`) runs the script it names, which needs trust under that name, whatever the target says. A template or an entity id the target does not name, anywhere in the data (a trusted script's `variables` included), needs a person.
+An area or a device its backend reports nothing in never runs without a person: it may hold a garage door all the same. Asked about, it is refused, since there is nothing to name. A script or an automation runs only through `turn_on`, `turn_off`, `toggle` and `trigger`; any other verb (`script.unlock_front_door`) runs the script it names, which needs trust under that name, whatever the target says. A template or an entity id the target does not name, anywhere in the data (a trusted script's `variables` included), needs a person.
 
 An entity reached from an action of another kind counts as its own action of the same name. A scene that sets a lock is as sensitive as unlocking it.
 
@@ -213,12 +213,13 @@ Switches, remotes and covers are judged by kind, never by name alone. A switch o
 The question names everything the call reaches, not only what it was asked for (`src/question.ts`): a room, a device, a scene or a group is followed by what is in it, each entity with its id, name and area. What the action passes by, such as a sensor in a room that is turned off, is left out.
 
 - **Where that is more than the 256 characters of the approval card,** the first line counts lights, players, switches, fans, helpers and the like by kind ("9 lights, 2 players"), and the whole list follows below it. Such a call runs only on a yes to the call shown whole.
-- **Always named in the first line:** locks, alarms, covers, valves, sirens, cameras, heaters, every kind not in that list, what does what its author wrote, and what the floor or `sensitive` guards, such as an oven's plug. If those alone do not fit, `ask` refuses: ask for fewer.
+- **Always named in the first line:** locks, alarms, covers, valves, sirens, cameras, heaters, every kind not in that list, what does what its author wrote, what the floor or `sensitive` guards, such as an oven's plug, and what is named for a door or a heater. If those alone do not fit, `ask` refuses: ask for fewer.
 - **A scene** says what it may do to those ("may lock or unlock Front door"), since a backend reports what a scene sets and not to what. **A script, an automation or a template** "can do more than is listed here".
+- **A target in the data** (`entity_id`, `area_id` and the like) is refused, as `home::actions::call` refuses it: name it in `target`, where the question sees it.
 - **Kinds in `withheld`** are counted, never named: "and 2 you keep hidden".
 - **What was asked is what runs.** A room or a device is fixed to the entities in it when it was asked. If a scene or a group holds something else by the time of the yes, `call-sensitive` refuses with `QuoteRefused` (`changed`) and has to be asked again. A room in which nothing takes the action is refused at `ask`.
 
-`home::actions::call` and the shortcuts look at what they reach right before they act. What is left are the moments in between, and an automation in the backend that reacts to an exempt device, which no backend reports.
+`home::actions::call` and the shortcuts look at what they reach right before they act. What is left are the moments in between, and what no backend reports: an automation that reacts to an exempt device, and the other players of a speaker group, which may follow the one named.
 
 For a temperature change of heaters alone, the question includes each device, its previous setpoint at quote time and the requested one, in its own unit. For a single temperature in the same unit on several devices, Home can show the shared ID prefix and new temperature once. Ranges and requests that also change a mode use the full description. If a temperature question exceeds 256 characters, ask for fewer targets. Heating ranges show both requested limits. Home says when a value or unit is unknown. It never substitutes the measured room temperature for a missing setpoint.
 

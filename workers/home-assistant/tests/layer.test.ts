@@ -7,6 +7,7 @@ import { withHomeOver } from "home/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
+import { reach } from "../src/contracts.ts";
 import { actLive, reachLive } from "../src/handlers/act.ts";
 import { browseLive, searchLive } from "../src/handlers/media.ts";
 import {
@@ -66,4 +67,41 @@ test("the layer refuses unlocking as Sensitive before anything reaches Home Assi
   assert.ok(result._tag === "Failure");
   assert.equal(result.failure._tag, "Sensitive");
   assert.ok(!fake.sent.some((m) => m.type === "call_service"));
+});
+
+test("a room or a device reaches the same as the entities it resolved to, so what a person allowed is compared alike", async () => {
+  const { run } = home();
+  const cases = [
+    { action: "homeassistant.turn_off", target: { areas: ["garage"] } },
+    { action: "homeassistant.turn_off", target: { areas: ["kitchen"] } },
+    { action: "cover.open_cover", target: { devices: ["dev-relay"] } },
+    { action: "light.turn_on", target: { areas: ["living_room"] } },
+    { action: "scene.turn_on", target: { entities: ["scene.movie"] } },
+    { action: "light.turn_off", target: { entities: ["group.outside"] } },
+  ];
+  const compared = await Promise.all(
+    cases.map(async (asked) => {
+      const first = await run(call(reach, asked));
+      assert.ok(first._tag === "Success");
+      const { entities } = first.success;
+      assert.ok(entities.length > 0, JSON.stringify(asked));
+      const again = await run(
+        call(reach, {
+          action: asked.action,
+          target: {
+            entities: entities.flatMap(({ entity, targeted }) =>
+              targeted ? [entity] : []
+            ),
+          },
+        })
+      );
+      assert.ok(again._tag === "Success");
+      return [entities, again.success.entities].map((each) =>
+        each.map(({ entity }) => entity).toSorted((a, b) => a.localeCompare(b))
+      );
+    })
+  );
+  for (const [first, again] of compared) {
+    assert.deepEqual(again, first);
+  }
 });

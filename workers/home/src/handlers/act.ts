@@ -127,6 +127,8 @@ export const askActionLive = implement(askAction, (input) =>
     yield* logAction(input, true);
     yield* refuseRestore(input.action);
     yield* refuseCodes(input);
+    // A target in the data is one the question would not name.
+    yield* refuseTargetsInData(input);
     yield* refuseWithheld(input.target?.entities ?? []);
     // Whether it needs a person or not, the quote says what would run; nothing runs here.
     const { matched, reached } = yield* judge(
@@ -176,6 +178,7 @@ export const callSensitiveLive = implement(callSensitive, ({ quote, words }) =>
     });
     // A quote kept before restoring was refused may still be waiting.
     yield* refuseRestore(quoted.action);
+    yield* refuseTargetsInData(quoted);
     const answers = yield* reachOf(
       quoted.action,
       quoted.target,
