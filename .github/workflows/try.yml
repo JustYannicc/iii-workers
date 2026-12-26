@@ -4,40 +4,9 @@ on:
     branches: ["proof/n21-add-try"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 673d7a243a12ac0ccc290d4d0118251c115d1a19 && git checkout -q FETCH_HEAD
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database github ide; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in harness queue iii-directory session-manager context-manager cron state database github ide ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
-          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
-          ls -la bin; tar --zstd -cf bin.tar.zst bin
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
   try:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -46,11 +15,13 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 673d7a243a12ac0ccc290d4d0118251c115d1a19 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-add.spec.ts > ade/web/e2e/zz-add.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, path: got }
+        with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+      - name: Build the page, which a debug console reads from the disk
+        run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html
       - name: A made-up host with a made-up repository
         run: |
           sudo mkdir -p /home/ada/projects /srv/git/acme && sudo chown -R "$USER" /home/ada /srv/git
