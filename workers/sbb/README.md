@@ -118,7 +118,9 @@ They fail with web-sessions' own failures (`NeedsPerson` when the person has to 
 
 1. `swiss-open-data::transit::journeys` to pick the journey, and `sbb::offers::list` for what SBB offers the person on it (it reads their travelcards, so it asks for approval too).
 2. `sbb::tickets::quote` with the journey and the offer: a quote of exactly what will be bought (journey, product, class, travellers) and the total, with when it expires. It changes nothing at SBB.
-3. `sbb::tickets::buy` with that quote's fields. The call stops at `approval-gate`, which shows the person one line from the call's describe function (what, from which account, for how much). It buys only on the person's approval of exactly this call, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); otherwise it fails with `NeedsPersonApproval` and its reason. The quote is spent once, unexpired and unchanged; otherwise `QuoteRefused` with its reason (`unknown`, `used`, `expired`, or `changed`, naming the fields).
+3. `sbb::tickets::buy` with that quote's fields, all but `expires`. The call stops at `approval-gate`, which shows the person one line from the call's describe function (what, from which account, for how much). It buys only on the person's approval of exactly this call, once ([`person-approval`](https://github.com/JustYannicc/iii-workers/tree/main/packages/person-approval)); otherwise it fails with `NeedsPersonApproval` and its reason. The quote is spent once, unexpired and unchanged; otherwise `QuoteRefused` with its reason (`unknown`, `used`, `expired`, or `changed`, naming the fields).
+
+A write refuses a call with a field it does not take, names the field and changes nothing.
 
 P+Rail parking works the same way, with `sbb::parking::quote` and `sbb::parking::buy`, and so does a refund, with `sbb::refunds::quote` (the ticket, what SBB pays back and its fee) and `sbb::tickets::refund`. A compensation claim, a lost-property report and an EasyRide check-in need the person's approval of exactly that call too, without a quote.
 

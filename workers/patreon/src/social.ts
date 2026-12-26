@@ -6,6 +6,7 @@
 // handler asks for approval.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { ChatMessage, Comment, Message } from "./reads.ts";
 import { REFUSALS } from "./refusals.ts";
@@ -38,15 +39,17 @@ export const createComment = defineFunction({
     "Comments under a post, or answers a comment, in the person's name.",
     REFUSALS.comment
   ),
-  input: Schema.Struct({
-    account,
-    body: Schema.NonEmptyString,
-    post_id: postId,
-    reply_to: optional(
-      PatreonId,
-      "The comment to answer; under the post unless given."
-    ),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      body: Schema.NonEmptyString,
+      post_id: postId,
+      reply_to: optional(
+        PatreonId,
+        "The comment to answer; under the post unless given."
+      ),
+    })
+  ),
   output: Comment,
 });
 
@@ -57,11 +60,13 @@ export const updateComment = defineFunction({
     "Changes the words of one of the person's own comments.",
     REFUSALS.commentChange
   ),
-  input: Schema.Struct({
-    account,
-    body: Schema.NonEmptyString,
-    comment_id: commentId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      body: Schema.NonEmptyString,
+      comment_id: commentId,
+    })
+  ),
   output: Comment,
 });
 
@@ -72,7 +77,7 @@ export const deleteComment = defineFunction({
     "Deletes one of the person's own comments.",
     REFUSALS.commentChange
   ),
-  input: Schema.Struct({ account, comment_id: commentId }),
+  input: takesOnly(Schema.Struct({ account, comment_id: commentId })),
   output: Schema.Struct({ comment_id: PatreonId }),
 });
 
@@ -83,14 +88,16 @@ export const setLike = defineFunction({
     "Likes a post or a comment in the person's name, or takes the like back. The creator sees it.",
     REFUSALS.like
   ),
-  input: Schema.Struct({
-    account,
-    comment_id: optional(PatreonId, "The comment; give this or post_id."),
-    liked: Schema.Boolean.annotate({
-      description: "True to like it, false to take the like back.",
-    }),
-    post_id: optional(PatreonId, "The post; give this or comment_id."),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      comment_id: optional(PatreonId, "The comment; give this or post_id."),
+      liked: Schema.Boolean.annotate({
+        description: "True to like it, false to take the like back.",
+      }),
+      post_id: optional(PatreonId, "The post; give this or comment_id."),
+    })
+  ),
   output: Schema.Struct({ liked: Schema.Boolean }),
 });
 
@@ -101,11 +108,13 @@ export const sendMessage = defineFunction({
     "Sends a creator a direct message in the person's name.",
     REFUSALS.message
   ),
-  input: Schema.Struct({
-    account,
-    body: Schema.NonEmptyString,
-    campaign_id: campaignId,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      body: Schema.NonEmptyString,
+      campaign_id: campaignId,
+    })
+  ),
   output: Message,
 });
 
@@ -116,13 +125,15 @@ export const sendChat = defineFunction({
     "Posts in a creator's community chat in the person's name.",
     REFUSALS.chat
   ),
-  input: Schema.Struct({
-    account,
-    body: Schema.NonEmptyString,
-    chat_id: PatreonId.annotate({
-      description: "The chat, from patreon::chats::list.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      body: Schema.NonEmptyString,
+      chat_id: PatreonId.annotate({
+        description: "The chat, from patreon::chats::list.",
+      }),
+    })
+  ),
   output: ChatMessage,
 });
 
@@ -157,7 +168,7 @@ export const block = defineFunction({
     "Blocks someone, so they can no longer message or reach the person.",
     REFUSALS.block
   ),
-  input: Schema.Struct({ account, user_id: userId }),
+  input: takesOnly(Schema.Struct({ account, user_id: userId })),
   output: Blocked,
 });
 
@@ -165,6 +176,6 @@ export const unblock = defineFunction({
   ...inTheirName("sends", "patreon::blocks::delete"),
   refuses: REFUSALS.block.reason,
   description: refusing("Unblocks someone the person blocked.", REFUSALS.block),
-  input: Schema.Struct({ account, user_id: userId }),
+  input: takesOnly(Schema.Struct({ account, user_id: userId })),
   output: Schema.Struct({ user_id: PatreonId }),
 });

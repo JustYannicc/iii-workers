@@ -8,6 +8,7 @@ import {
   NeedsPersonApproval,
   QuoteRefused,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { NeedsAnotherRoute } from "./errors.ts";
 import {
@@ -69,7 +70,7 @@ export const easyRideCheckIn = defineFunction({
   approvalDescribe: describeId({ id: "sbb::easyride::check-in" }),
   onBehalf: "spends",
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Schema.Struct({ trip: EasyRideTrip }),
   refuses:
     "Nothing serves this route yet: it needs the SBB app on the person's phone",
@@ -84,7 +85,7 @@ export const easyRideCheckOut = defineFunction({
     route: PHONE,
   }),
   error: NeedsAnotherRoute,
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Schema.Struct({ trip: EasyRideTrip }),
   onBehalf: "nobody_else",
   refuses:
@@ -139,7 +140,7 @@ export const buyParking = defineFunction({
   approvalDescribe: describeId({ id: "sbb::parking::buy" }),
   onBehalf: "spends",
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval, QuoteRefused]),
-  input: Schema.Struct({ account, ...ParkingQuote.fields }),
+  input: takesOnly(Schema.Struct({ account, ...ParkingQuote.fields })),
   output: Schema.Struct({ id: Schema.String, total: Money }),
   refuses: "This web operation is unavailable even after SBB sign-in",
 });
@@ -155,12 +156,14 @@ export const claimCompensation = defineFunction({
   approvalDescribe: describeId({ id: "sbb::compensation::claim" }),
   onBehalf: "sends",
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
-  input: Schema.Struct({
-    account,
-    ticket: Schema.String.annotate({
-      description: "A ticket id from sbb::tickets::list.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      ticket: Schema.String.annotate({
+        description: "A ticket id from sbb::tickets::list.",
+      }),
+    })
+  ),
   output: Schema.Struct({ claim: Schema.String, amount: Schema.NullOr(Money) }),
   refuses: "This web operation is unavailable even after SBB sign-in",
 });
@@ -176,14 +179,16 @@ export const reportLostProperty = defineFunction({
   approvalDescribe: describeId({ id: "sbb::lost-property::report" }),
   onBehalf: "sends",
   error: Schema.Union([NeedsAnotherRoute, NeedsPersonApproval]),
-  input: Schema.Struct({
-    account,
-    item: Schema.String.annotate({
-      description: "What it is and what it looks like.",
-    }),
-    where: Schema.String.annotate({ description: "The train or station." }),
-    when: Iso,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      item: Schema.String.annotate({
+        description: "What it is and what it looks like.",
+      }),
+      where: Schema.String.annotate({ description: "The train or station." }),
+      when: Iso,
+    })
+  ),
   output: Schema.Struct({ report: Schema.String }),
   refuses: "This web operation is unavailable even after SBB sign-in",
 });

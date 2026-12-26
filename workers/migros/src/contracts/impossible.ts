@@ -8,6 +8,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, writes } from "./shapes.ts";
 
@@ -44,7 +45,7 @@ export const redeemVoucher = defineFunction({
   description: `Spends a Cumulus voucher on an order. Always fails with NotPossible: ${VOUCHER.reason}`,
   error: Schema.Union([NotPossible, NeedsPersonApproval]),
   id: "migros::cumulus::redeem",
-  input: Schema.Struct({ account, voucher: Schema.NonEmptyString }),
+  input: takesOnly(Schema.Struct({ account, voucher: Schema.NonEmptyString })),
   onBehalf: "spends",
   output: Schema.Struct({ done: Schema.Boolean }),
   refuses:
@@ -59,7 +60,7 @@ export const paymentMethods = defineFunction({
   description: `Shows or changes the account's payment methods. Always fails with NotPossible: ${PAYMENT.reason}`,
   error: NotPossible,
   id: "migros::account::payment",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Schema.Struct({ done: Schema.Boolean }),
   refuses:
     "Payment methods are not possible here: payment details never pass through a function",
@@ -71,7 +72,7 @@ export const signIn = defineFunction({
   description: `Signs in to Migros, or changes the password or second factor. Always fails with NotPossible: ${SIGN_IN.reason}`,
   error: NotPossible,
   id: "migros::account::sign-in",
-  input: Schema.Struct({ account }),
+  input: takesOnly(Schema.Struct({ account })),
   output: Schema.Struct({ done: Schema.Boolean }),
   refuses: "Signing in is not possible here: it hands over the account itself",
 });

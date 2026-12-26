@@ -6,6 +6,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 import {
   backendContracts,
   Instant,
@@ -227,24 +228,26 @@ export const changeMembership = defineFunction({
     }),
   },
   id: CHANGE_MEMBERSHIP,
-  input: Schema.Struct({
-    account,
-    action: Schema.Literals(["change_plan", "cancel", "resume"]).annotate({
-      description:
-        "change_plan moves to plan; cancel stops it at the end of the period; resume undoes a cancel before then.",
-    }),
-    charge: optional(
-      Schema.Struct({
-        cents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-        currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      action: Schema.Literals(["change_plan", "cancel", "resume"]).annotate({
+        description:
+          "change_plan moves to plan; cancel stops it at the end of the period; resume undoes a cancel before then.",
       }),
-      "What the membership costs each period after the change, as Dropout shows it, in cents of its currency: required with change_plan and resume, so the person approves the amount too."
-    ),
-    plan: optional(
-      Schema.NonEmptyString,
-      "The plan to move to, by the name Dropout shows; with change_plan."
-    ),
-  }).check(
+      charge: optional(
+        Schema.Struct({
+          cents: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+          currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/u)),
+        }),
+        "What the membership costs each period after the change, as Dropout shows it, in cents of its currency: required with change_plan and resume, so the person approves the amount too."
+      ),
+      plan: optional(
+        Schema.NonEmptyString,
+        "The plan to move to, by the name Dropout shows; with change_plan."
+      ),
+    })
+  ).check(
     Schema.makeFilter(
       ({ action, charge, plan }) =>
         action === "cancel" ||

@@ -23,6 +23,7 @@ The person signs in with SwissPass from the SBB row in Connections. The reads th
 - Purchases, refunds, claims, reports and EasyRide check-in are unavailable. No approval is spent.
 - EasyRide check-in and check-out are valid only from the traveller's phone; a server cannot do them.
 - Showing a ticket at inspection is the traveller's (`NotPossible`); a ticket's PDF is valid printed, a receipt never is.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 
 ## Functions
 

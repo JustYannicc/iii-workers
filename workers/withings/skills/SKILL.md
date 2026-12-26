@@ -37,6 +37,7 @@ Only access health data when authorized. For setup, direct the person to Connect
 - `WithingsRefused` with status 601 is Withings' rate limit, shared by every account: wait a minute before trying again.
 - Lists page with `more` and `offset`: pass `offset` back to read on.
 - Data Withings imported from another app (such as Google Fit) comes back with that app's tracker as its device; do not add it to Withings' own device's numbers.
+- A write refuses a call with a field it does not take ("it takes no field …") and changes nothing: correct the name and call again.
 
 ## Functions
 

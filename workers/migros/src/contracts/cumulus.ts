@@ -3,6 +3,7 @@
 // receipts of what was bought in stores and online.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -67,7 +68,7 @@ export const activateCoupon = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::cumulus::activate",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({ account, coupon: Id }),
+  input: takesOnly(Schema.Struct({ account, coupon: Id })),
   output: Coupon,
 });
 
@@ -78,7 +79,7 @@ export const deactivateCoupon = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::cumulus::deactivate",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({ account, coupon: Id }),
+  input: takesOnly(Schema.Struct({ account, coupon: Id })),
   output: Coupon,
 });
 

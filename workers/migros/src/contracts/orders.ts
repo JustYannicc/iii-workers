@@ -13,6 +13,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   Address,
@@ -188,7 +189,9 @@ export const placeOrder = defineFunction({
   id: "migros::checkout::place",
   refuses: UNCONFIRMED,
   onBehalf: "spends",
-  input: Schema.Struct({ account: spendingAccount, ...Quote.fields }),
+  input: takesOnly(
+    Schema.Struct({ account: spendingAccount, ...Quote.fields })
+  ),
   output: Schema.Struct({ order: Id, state: OrderState, total: Money }),
 });
 
@@ -289,7 +292,7 @@ export const reorder = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::order::reorder",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({ account, order: Id }),
+  input: takesOnly(Schema.Struct({ account, order: Id })),
   output: Cart,
 });
 
@@ -324,15 +327,17 @@ export const cancelOrder = defineFunction({
   ]),
   id: "migros::order::cancel",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({
-    account: spendingAccount,
-    currency: Currency,
-    order: Id,
-    total: Money.annotate({
-      description:
-        "The order's total from migros::order::view, which the shop refunds.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account: spendingAccount,
+      currency: Currency,
+      order: Id,
+      total: Money.annotate({
+        description:
+          "The order's total from migros::order::view, which the shop refunds.",
+      }),
+    })
+  ),
   onBehalf: "spends",
   output: Order,
 });
@@ -381,15 +386,17 @@ export const reslotOrder = defineFunction({
   id: "migros::order::reslot",
   refuses: UNCONFIRMED,
   onBehalf: "spends",
-  input: Schema.Struct({
-    account: spendingAccount,
-    currency: Currency,
-    fee: Money,
-    order: Id,
-    quote: QuoteId,
-    slot: BookedSlot,
-    total: Money,
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account: spendingAccount,
+      currency: Currency,
+      fee: Money,
+      order: Id,
+      quote: QuoteId,
+      slot: BookedSlot,
+      total: Money,
+    })
+  ),
   output: Order,
 });
 
@@ -427,16 +434,18 @@ export const editOrder = defineFunction({
   id: "migros::order::edit",
   refuses: UNCONFIRMED,
   onBehalf: "spends",
-  input: Schema.Struct({
-    account: spendingAccount,
-    changes: Schema.Array(EditLine),
-    currency: Currency,
-    order: Id,
-    quote: QuoteId,
-    total: Money.annotate({
-      description: "The new total from migros::order::preview-edit.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account: spendingAccount,
+      changes: Schema.Array(EditLine),
+      currency: Currency,
+      order: Id,
+      quote: QuoteId,
+      total: Money.annotate({
+        description: "The new total from migros::order::preview-edit.",
+      }),
+    })
+  ),
   output: OrderDetail,
 });
 

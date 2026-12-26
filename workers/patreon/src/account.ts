@@ -6,6 +6,7 @@
 // Patreon's API offers none of this: each fails with NotOffered, naming the route.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import { REFUSALS } from "./refusals.ts";
 import { service } from "./service.ts";
@@ -58,15 +59,20 @@ export const updateNotificationSettings = defineFunction({
   // The person's own notification settings: it reaches nobody else.
   onBehalf: "nobody_else",
   refuses: REFUSALS.notificationSettings.reason,
-  input: Schema.Struct({
-    account,
-    campaign_id: optional(PatreonId, "Only for this creator."),
-    email: optional(Schema.Boolean, "Email on or off; unchanged unless given."),
-    push: optional(Schema.Boolean, "Push on or off; unchanged unless given."),
-    topic: Schema.NonEmptyString.annotate({
-      description: "The topic, from patreon::notification-settings::get.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      campaign_id: optional(PatreonId, "Only for this creator."),
+      email: optional(
+        Schema.Boolean,
+        "Email on or off; unchanged unless given."
+      ),
+      push: optional(Schema.Boolean, "Push on or off; unchanged unless given."),
+      topic: Schema.NonEmptyString.annotate({
+        description: "The topic, from patreon::notification-settings::get.",
+      }),
+    })
+  ),
   output: NotificationSetting,
 });
 
@@ -104,15 +110,17 @@ export const choosePaymentMethod = defineFunction({
     "Makes a saved payment method the one that pays, for every membership or for one. Moves money.",
     REFUSALS.paymentMethod
   ),
-  input: Schema.Struct({
-    account,
-    campaign_id: optional(
-      campaignId,
-      "Only this membership; every membership when left out."
-    ),
-    payment_method_id: PatreonId.annotate({
-      description: "The method, from patreon::payment-methods::list.",
-    }),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      campaign_id: optional(
+        campaignId,
+        "Only this membership; every membership when left out."
+      ),
+      payment_method_id: PatreonId.annotate({
+        description: "The method, from patreon::payment-methods::list.",
+      }),
+    })
+  ),
   output: PaymentMethod,
 });

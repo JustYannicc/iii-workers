@@ -3,6 +3,7 @@
 // shopping lists, and the cart with its substitution rules.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { takesOnly } from "person-approval/line";
 
 import {
   account,
@@ -194,12 +195,14 @@ export const addToCart = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::add",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({
-    account,
-    note: optional(Schema.String, "A note for whoever picks it."),
-    product: Id,
-    quantity: Schema.optionalKey(Quantity),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      note: optional(Schema.String, "A note for whoever picks it."),
+      product: Id,
+      quantity: Schema.optionalKey(Quantity),
+    })
+  ),
   output: Cart,
 });
 
@@ -212,11 +215,13 @@ export const setInCart = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::set",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({
-    account,
-    product: Id,
-    quantity: Schema.Int.check(Schema.isBetween({ maximum: 99, minimum: 0 })),
-  }),
+  input: takesOnly(
+    Schema.Struct({
+      account,
+      product: Id,
+      quantity: Schema.Int.check(Schema.isBetween({ maximum: 99, minimum: 0 })),
+    })
+  ),
   output: Cart,
 });
 
@@ -230,7 +235,7 @@ export const removeFromCart = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::remove",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({ account, product: Id }),
+  input: takesOnly(Schema.Struct({ account, product: Id })),
   output: Cart,
 });
 
@@ -243,7 +248,9 @@ export const substituteInCart = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::cart::substitute",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({ account, product: Id, substitution: Substitution }),
+  input: takesOnly(
+    Schema.Struct({ account, product: Id, substitution: Substitution })
+  ),
   output: Cart,
 });
 
@@ -256,6 +263,6 @@ export const listToCart = defineFunction({
   error: Schema.Union([Failure, NotOffered]),
   id: "migros::list::to-cart",
   refuses: UNCONFIRMED,
-  input: Schema.Struct({ account, list: Id }),
+  input: takesOnly(Schema.Struct({ account, list: Id })),
   output: Cart,
 });
