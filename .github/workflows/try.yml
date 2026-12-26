@@ -1,0 +1,64 @@
+name: Drafts and their files against a real engine
+on:
+  push:
+    branches: ["proof/n18-draft-files"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2897fd07269dd67ce28c6a5ab37797213bf2e1db && git checkout -q FETCH_HEAD
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/ui build
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in harness queue iii-directory session-manager context-manager cron state database ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
+          # A debug build of the console reads its pages from ade/web/dist, so that folder goes along.
+          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+          ls -la bin; tar --zstd -cf bin.tar.zst bin ade/web/dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: bin, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
+  try:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2897fd07269dd67ce28c6a5ab37797213bf2e1db && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin ade/web/dist/index.html
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && pnpm exec playwright install --with-deps chromium
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/draft-files.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: results, path: "target/console-e2e/", retention-days: 3, if-no-files-found: ignore }
