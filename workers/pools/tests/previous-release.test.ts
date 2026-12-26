@@ -14,6 +14,7 @@ import { everyColumnRead } from "./previous-release/pool.ts";
 import { current, previous } from "./previous-release/release.ts";
 import { renewalAcross, stopsOf } from "./previous-release/renewals.ts";
 import { sameSchema } from "./previous-release/schema.ts";
+import { overlapAcross } from "./previous-release/settlements.ts";
 import {
   figuresAcross,
   toolWeeksAcross,
@@ -31,6 +32,10 @@ describe.each([
 
   test.each(stopsOf(writes))("a renewal that stopped $at", async (stop) => {
     await renewalAcross(stop, writes, reads);
+  });
+
+  test("overlapping answers count until a reading covers them, and never too little", async () => {
+    await overlapAcross(writes, reads);
   });
 
   test("every request is counted once", async () => {

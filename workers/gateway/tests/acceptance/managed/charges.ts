@@ -35,10 +35,8 @@ export const chargeChecks = (run: Run) => {
     const actual = new Map<string, number>();
     for (const entry of state.settled) {
       if (entry.unit === "requests") {
-        actual.set(
-          entry.bucket,
-          (actual.get(entry.bucket) ?? 0) + entry.amount
-        );
+        // Running totals, oldest first, so the last one is the whole amount.
+        actual.set(entry.bucket, entry.amount);
       }
     }
     run.check(

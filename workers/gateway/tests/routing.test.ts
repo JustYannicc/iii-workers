@@ -355,7 +355,7 @@ it("compares warm and cold synthetic turns, charging quota independently from ca
   expect(cold.lost.map((w) => w.unused)).toEqual([60, 70]);
 });
 
-it("folds debits by bucket, retains estimates on interruption and bounds invalid cooldowns", () => {
+it("totals debits by bucket, retains estimates on interruption and bounds invalid cooldowns", () => {
   const hold: Hold = {
     ...model,
     id: "turn",
@@ -403,18 +403,19 @@ it("folds debits by bucket, retains estimates on interruption and bounds invalid
     1000
   );
   expect(interrupted.active).toEqual([]);
+  const entry = {
+    bucket: "b",
+    unit: "tokens",
+    metered: false,
+    meter: null,
+    provider: model.provider,
+    observedAt: now - 100,
+    resetAt: now + 5000,
+  };
   expect(interrupted.settled).toEqual([
-    {
-      bucket: "b",
-      unit: "tokens",
-      metered: false,
-      meter: null,
-      provider: model.provider,
-      observedAt: now - 100,
-      resetAt: now + 5000,
-      settledAt: now + 1,
-      amount: 35,
-    },
+    { ...entry, settledAt: now, amount: 15 },
+    // The running total, which an earlier release takes for the whole.
+    { ...entry, settledAt: now + 1, amount: 35 },
   ]);
   const long = finish(
     state,

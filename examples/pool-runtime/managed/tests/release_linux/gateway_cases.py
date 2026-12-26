@@ -68,14 +68,17 @@ def direct_login(host, cluster):
 
 def quota(cluster, state):
     # A charge is per window, not per request. Keep admissions, turns, active
-    # tickets and the sum of local basis-point adjustments separate.
+    # tickets and the sum of local basis-point adjustments separate. A bucket's
+    # entries are running totals, so its largest is the whole amount.
     row = cluster.admin("""
         SELECT (SELECT count(*) FROM (SELECT delivery FROM public.ledger_attempts
                       UNION SELECT delivery FROM public.gateway_outbox) attempts),
                jsonb_array_length(body::jsonb->'active'),
-               (SELECT coalesce(sum((charge->>'amount')::bigint),0)
+               (SELECT coalesce(sum(amount),0) FROM (
+                SELECT max((charge->>'amount')::bigint) AS amount
                 FROM jsonb_array_elements(body::jsonb->'settled') charge
-                WHERE charge->>'unit'='basis_points'),
+                WHERE charge->>'unit'='basis_points'
+                GROUP BY charge->>'provider', charge->>'bucket') buckets),
                (SELECT coalesce(max((charge->>'settledAt')::bigint),0)
                 FROM jsonb_array_elements(body::jsonb->'settled') charge
                 WHERE charge->>'unit'='basis_points' AND (charge->>'amount')::bigint > 0)
