@@ -1,6 +1,6 @@
 // The catalogue, read signed out as any visitor would: a search gives product ids, and the shop's
 // product cards give their online price, size, offer and availability.
-import { Clock, Effect, Schema } from "effect";
+import { Array as Arr, Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
@@ -52,6 +52,33 @@ const readable = <S extends Schema.Top & { readonly DecodingServices: never }>(
 
 const Anything = Schema.Array(Schema.Unknown);
 
+/** How many products the shop's own pages ask for the cards of at once. */
+const CARDS_AT_ONCE = 200;
+
+/**
+ * The products with these uids as the online shop has them for a visitor, in the shop's order: one
+ * it no longer sells is missing.
+ */
+export const productsWith = (ids: readonly number[]) =>
+  Effect.gen(function* cardsOf() {
+    const day = swissDay(yield* Clock.currentTimeMillis);
+    const answers = yield* Effect.forEach(
+      Arr.chunksOf(ids, CARDS_AT_ONCE),
+      (part) => {
+        const request = routes.cards(part, day);
+        return ask(request, Anything).pipe(
+          Effect.flatMap((cards) => readable(WireProduct, cards, request))
+        );
+      }
+    );
+    return {
+      /** Whether each part was answered with something: an empty answer may be a passing fault. */
+      answered: answers.every(({ read, unread }) => read.length + unread > 0),
+      read: answers.flatMap(({ read }) => read),
+      unread: answers.reduce((sum, { unread }) => sum + unread, 0),
+    };
+  });
+
 /** The products a list of the shop's names, best first: the ids in its answer, then their cards. */
 const productsOf = (
   list: ShopRequest,
@@ -67,12 +94,7 @@ const productsOf = (
       yield* found({ results: 0, unread: hits.unread });
       return [];
     }
-    const request = routes.cards(ids, swissDay(yield* Clock.currentTimeMillis));
-    const cards = yield* readable(
-      WireProduct,
-      yield* ask(request, Anything),
-      request
-    );
+    const cards = yield* productsWith(ids);
     const unknown = unknownBadges(cards.read);
     yield* found({
       results: cards.read.length,

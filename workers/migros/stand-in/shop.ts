@@ -177,11 +177,11 @@ const setItems: Handler = ({ world, body }) => {
     return refuse(404, "list.not_found", "no such list");
   }
   const items = recs(body.items);
-  if (items.some((item) => world.product(text(item.id)) === undefined)) {
+  if (items.some((item) => world.product(String(num(item.id))) === undefined)) {
     return refuse(400, "items.invalid_id", "unknown product");
   }
   for (const item of items) {
-    const id = text(item.id);
+    const id = String(num(item.id));
     const quantity = num(item.quantity);
     const kept = list.items.get(id);
     if (quantity === 0) {
@@ -264,9 +264,7 @@ const signedIn: Record<string, Handler> = {
     ),
   [`GET ${CUMULUS}/cumulus-profile`]: () =>
     ok({
-      cumulusCardOwner: "Sample Person",
       cumulusNumber: "0000000000000",
-      members: [],
       memberships: [],
       periodToDatePointsBalance: 1234,
     }),
@@ -294,7 +292,7 @@ const signedIn: Record<string, Handler> = {
     ok(
       world.person.lists.map((each) => ({
         collaborators: each.collaborators,
-        isActive: each.active,
+        createdAt: each.createdAt,
         isOwner: true,
         itemsCount: each.items.size,
         shoppingListId: each.id,

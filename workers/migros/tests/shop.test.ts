@@ -5,13 +5,17 @@ import type { Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
+import type { json } from "web-sessions/contracts";
 
 import {
   addToCart,
+  listCoupons,
   listFavourites,
   listLists,
   listOffers,
+  listReceipts,
   listToCart,
+  listVouchers,
   NeedsPerson,
   NotFound,
   RateLimited,
@@ -22,6 +26,7 @@ import {
   substituteInCart,
   UnexpectedAnswer,
   viewCart,
+  viewCumulus,
   viewList,
   viewProduct,
 } from "../src/contracts.ts";
@@ -31,7 +36,8 @@ import {
   unknownBadges,
 } from "../src/migros/wire.ts";
 import { paced, Route } from "../src/route.ts";
-import { eventOf, withShop } from "./fixtures.ts";
+import { makeShop } from "../stand-in/shop.ts";
+import { eventOf, throughShop, TODAY, withShop } from "./fixtures.ts";
 
 test("search finds products with price in centimes, offer and availability", async () => {
   const result = await withShop(() =>
@@ -64,7 +70,13 @@ test("a wide event names the route and status, never a body", async () => {
     )
   );
   const text = JSON.stringify(seen);
-  assert.ok(text.includes("GET /shopping-list/public/v2/list/details"));
+  for (const route of [
+    "GET /shopping-list/public/v1/lists/overview",
+    "GET /shopping-list/public/v2/list/details",
+    "POST /product-display/public/v4/product-cards",
+  ]) {
+    assert.ok(text.includes(`"${route}":200`), route);
+  }
   assert.equal(text.includes("Oat drink"), false);
 });
 
@@ -460,5 +472,324 @@ test("the usual: a shopping list goes into the cart in one call", async () => {
       ["100000006", 1],
       ["100000010", 4],
     ]
+  );
+});
+
+test("the cart is the newest list, named, with what is no product and what is no longer sold", async () => {
+  const result = await withShop(({ shop }) =>
+    Effect.sync(() => {
+      // Not the first the shop gives: the one made last.
+      shop.control.dateList("usual1", "2026-12-24T10:00:00Z");
+      shop.control.putInList("usual1", "100000099", 1);
+      shop.control.saves(15);
+    }).pipe(Effect.andThen(call(viewCart, {})))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { lines, name, others, total, unavailable } = result.success;
+  assert.equal(name, "The usual");
+  assert.deepEqual(
+    lines.map((line) => [line.product.id, line.quantity]),
+    [
+      ["100000004", 1],
+      ["100000006", 1],
+      ["100000010", 4],
+    ]
+  );
+  assert.equal(others, 1);
+  assert.deepEqual(unavailable, ["100000099"]);
+  // The shop's own estimate, not the lines' sum.
+  assert.equal(
+    lines.reduce((sum, line) => sum + line.total, 0),
+    1015
+  );
+  assert.equal(total, 1000);
+});
+
+test("an account without a list has no cart, and says so", async () => {
+  const result = await withShop(({ shop }) =>
+    Effect.sync(() => {
+      shop.control.dropLists();
+    }).pipe(Effect.andThen(call(viewCart, {})))
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof UnexpectedAnswer);
+  assert.match(result.failure.message, /no shopping list/u);
+});
+
+test("an answer in another shape names the fields that do not fit, never what they hold", async () => {
+  const result = await withShop(() => call(viewCart, {}), {
+    webSessions: () =>
+      Effect.succeed({
+        account: "default",
+        body: [{ itemsCount: "a private word", shoppingListName: 7 }],
+        status: 200,
+      }),
+  });
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof UnexpectedAnswer);
+  assert.match(
+    result.failure.message,
+    /at \*\.itemsCount, \*\.shoppingListId, \*\.shoppingListName/u
+  );
+  assert.ok(!result.failure.message.includes("private"));
+});
+
+/** The shop, with its answer to one address replaced. */
+const shopSaying = (
+  path: string,
+  answer: { body: Schema.Json; status: number }
+) => {
+  const shop = makeShop({ today: TODAY });
+  return {
+    shop,
+    webSessions: (input: typeof json.input.Type) =>
+      throughShop(
+        shop,
+        []
+      )(input).pipe(
+        Effect.map((given) =>
+          input.path.endsWith(path) ? { ...given, ...answer } : given
+        )
+      ),
+  };
+};
+
+test("several lists without a date are no guess at which one is the cart", async () => {
+  const list = { itemsCount: 0, shoppingListName: "Some list" };
+  const result = await withShop(
+    () => call(viewCart, {}),
+    shopSaying("/lists/overview", {
+      body: [
+        { ...list, shoppingListId: "a" },
+        { ...list, createdAt: null, shoppingListId: "b" },
+      ],
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof UnexpectedAnswer);
+  assert.match(result.failure.message, /cannot be told from the others/u);
+});
+
+/** An entry of a list of another type than a product. */
+const item = (type: string) => ({ id: type, quantity: 1, type });
+
+test("a promotion in no category is left out as in the shop; other entries are counted", async () => {
+  const result = await withShop(
+    () => call(viewCart, {}),
+    shopSaying("/list/details", {
+      body: {
+        categories: [
+          { id: 0, items: [item("GROUPED_PROMOTION"), item("INGREDIENT")] },
+          { id: 3, items: [item("GROUPED_PROMOTION")] },
+        ],
+        name: "Basket",
+        shoppingListId: "cart1",
+      },
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success, {
+    lines: [],
+    name: "Basket",
+    others: 2,
+    total: 0,
+    unavailable: [],
+  });
+});
+
+test("a cart without an estimate, and with more of a product than one may add, is still read", async () => {
+  const result = await withShop(
+    () => call(viewCart, {}),
+    shopSaying("/list/details", {
+      body: {
+        categories: [
+          {
+            id: 1,
+            items: [{ id: 100_000_001, quantity: 120, type: "PRODUCT" }],
+          },
+        ],
+        name: "Basket",
+        shoppingListId: "cart1",
+        totals: { onlineTotal: { limitedCategories: [] } },
+      },
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.lines[0]?.quantity, 120);
+  assert.equal(result.success.total, 120 * 195);
+});
+
+/** An entry of a list that names a product, so many of it. */
+const amountOf = (id: number, quantity: number) => ({
+  id,
+  quantity,
+  type: "PRODUCT",
+});
+
+test("without the shop's estimate the total leaves out what cannot be delivered, and an entry of none is no line", async () => {
+  const saying = shopSaying("/list/details", {
+    body: {
+      categories: [
+        {
+          id: 1,
+          items: [
+            amountOf(100_000_001, 1),
+            amountOf(100_000_002, 1),
+            amountOf(100_000_004, 0),
+          ],
+        },
+      ],
+      name: "Basket",
+      shoppingListId: "cart1",
+    },
+    status: 200,
+  });
+  saying.shop.control.setAvailable("100000002", false);
+  const result = await withShop(() => call(viewCart, {}), saying);
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.total, 195);
+  assert.deepEqual(result.success.unavailable, ["100000002"]);
+  assert.equal(result.success.lines.length, 2);
+});
+
+test("a list names what cannot be bought online, with a card that says so or without one", async () => {
+  const result = await withShop(({ shop }) =>
+    Effect.sync(() => {
+      shop.control.setAvailable("100000004", false);
+      shop.control.putInList("usual1", "100000099", 1);
+    }).pipe(Effect.andThen(call(viewList, { list: "usual1" })))
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(result.success.unavailable, ["100000004", "100000099"]);
+  assert.equal(result.success.items.length, 3);
+});
+
+test("a substitute named in an odd way is an answer in another shape", async () => {
+  const result = await withShop(
+    () => call(viewCart, {}),
+    shopSaying("/list/details", {
+      body: {
+        categories: [
+          {
+            id: 1,
+            items: [
+              {
+                ...amountOf(100_000_001, 1),
+                replacement: { mode: "PRODUCT", productId: "1/2" },
+              },
+            ],
+          },
+        ],
+        name: "Basket",
+        shoppingListId: "cart1",
+      },
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof UnexpectedAnswer);
+  assert.match(result.failure.message, /replacement\.productId/u);
+});
+
+test("a coupon or voucher id that could change an address is an answer in another shape", async () => {
+  const coupon = await withShop(
+    () => call(listCoupons, {}),
+    shopSaying("/cumulus-coupons", {
+      body: [
+        {
+          discountType: "FREE_ITEM",
+          ean: "1/2",
+          name: "A treat",
+          status: "AVAILABLE",
+        },
+      ],
+      status: 200,
+    })
+  );
+  assert.ok(coupon._tag === "Failure");
+  assert.ok(coupon.failure instanceof UnexpectedAnswer);
+  assert.match(coupon.failure.message, /\*\.ean/u);
+  const voucher = await withShop(
+    () => call(listVouchers, {}),
+    shopSaying("/cumulus-bons", {
+      body: [{ balance: 5, id: "1/2" }],
+      status: 200,
+    })
+  );
+  assert.ok(voucher._tag === "Failure");
+  assert.ok(voucher.failure instanceof UnexpectedAnswer);
+});
+
+test("a receipt whose id could change the address it goes into is an answer in another shape", async () => {
+  const receipt = {
+    amount: 1,
+    cumulusPoints: 0,
+    date: "2026-12-01",
+    storeName: "Sampletown",
+  };
+  const result = await withShop(
+    () => call(listReceipts, {}),
+    shopSaying("/receipts", {
+      body: [{ ...receipt, transactionId: "../2026/12" }],
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof UnexpectedAnswer);
+  assert.match(result.failure.message, /\*\.transactionId/u);
+});
+
+test("a list is shared when somebody besides its owner is on it", async () => {
+  const result = await withShop(() => call(listLists, {}));
+  assert.ok(result._tag === "Success");
+  assert.deepEqual(
+    result.success.lists.map(({ name, shared }) => [name, shared]),
+    [
+      ["Basket", false],
+      ["The usual", true],
+    ]
+  );
+});
+
+test("the cart's own list put in the cart leaves it as it is", async () => {
+  const result = await withShop(() => call(listToCart, { list: "cart1" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.lines[0]?.quantity, 2);
+});
+
+test("a customer without a Cumulus card or receipts is told so, not that the shop refused", async () => {
+  const none = await withShop(
+    () => call(viewCumulus, {}),
+    shopSaying("/cumulus-profile", { body: null, status: 404 })
+  );
+  assert.ok(none._tag === "Failure" && none.failure instanceof NotFound);
+  assert.equal(none.failure.message, "No Cumulus card on this account.");
+  const receipts = await withShop(
+    () => call(listReceipts, {}),
+    shopSaying("/receipts", { body: null, status: 404 })
+  );
+  assert.ok(receipts._tag === "Success", JSON.stringify(receipts));
+  assert.deepEqual(receipts.success.receipts, []);
+});
+
+test("a coupon that names no amount is described by its name", async () => {
+  const coupon = { ean: "1", name: "A treat", status: "AVAILABLE" };
+  const result = await withShop(
+    () => call(listCoupons, {}),
+    shopSaying("/cumulus-coupons", {
+      body: [
+        { ...coupon, discountType: "FIXED_AMOUNT" },
+        { ...coupon, discountType: "FREE_ITEM" },
+      ],
+      status: 200,
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.deepEqual(
+    result.success.coupons.map(({ discount }) => discount),
+    ["A treat", "free item"]
   );
 });

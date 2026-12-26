@@ -1,9 +1,8 @@
 // Every call this worker makes, as the shop's own web app makes it. The search, product cards,
-// details and offers are written from what the real shop answered a visitor. The lists, basket and
-// Cumulus routes were read from the site's JavaScript by open-source clients; the others are this
-// worker's best guess, served the same way by the stand-in, and are to be confirmed against what the shop's
-// own pages call before the worker is used for real. Nothing here is a route the site's pages
-// never call.
+// details and offers are written from what the real shop answered a visitor; the lists, the cart
+// and Cumulus from the shop's own scripts, which no customer's answer has confirmed yet. The rest
+// is `guessed`: this worker's best guess, answered by the stand-in alone and never sent to the real
+// shop, and to be replaced by what the shop's own pages call.
 import type { ApprovedJson } from "web-sessions/site";
 
 import { ACCOUNT_SITE } from "../route.ts";
@@ -40,6 +39,16 @@ const as = (
   path,
   ...extra,
   query: strings(extra.query),
+});
+
+/**
+ * A read at an address nobody has seen the shop's pages call. The real shop is never asked: one
+ * that answered it with a 401 would have the account taken for signed out, and every read that
+ * works would stop with it.
+ */
+const guessed = (...asked: Parameters<typeof as>): ShopRequest => ({
+  ...as(...asked),
+  guess: true,
 });
 
 const visitor = (
@@ -91,13 +100,13 @@ export const routes = {
       }
     ),
 
-  // Shopping lists, and the cart, which is the list the shop has active. Known, except isActive.
+  // Shopping lists, and the cart, which is one of them (src/cart.ts). From the shop's own scripts.
   lists: (account?: string) => as(account, "GET", `${LIST}/v1/lists/overview`),
   list: (account: string | undefined, id: string) =>
     as(account, "GET", `${LIST}/v2/list/details`, {
       query: { shoppingListId: id },
     }),
-  // The items' `id` is sent as search gives it, a `uid`: which number the shop takes is not seen yet.
+  // The items' `id` is the `uid` a search gives.
   setItems: (
     account: string | undefined,
     id: string,
@@ -107,25 +116,28 @@ export const routes = {
       body: { items, shoppingListId: id },
     }),
 
-  // Assumed: My products, addresses, slots, checkout, orders.
+  // Guessed: My products, addresses, slots, checkout, orders.
   favourites: (account: string | undefined, limit: number) =>
-    as(account, "GET", "/product-display/public/v1/my-products", {
+    guessed(account, "GET", "/product-display/public/v1/my-products", {
       query: { limit },
     }),
   addresses: (account?: string) =>
-    as(account, "GET", "/customer/public/v1/addresses"),
+    guessed(account, "GET", "/customer/public/v1/addresses"),
   slots: (account: string | undefined, query: Query) =>
-    as(account, "GET", "/delivery/public/v1/timeslots", { query }),
+    guessed(account, "GET", "/delivery/public/v1/timeslots", { query }),
   summary: (account: string | undefined, body: unknown) =>
-    as(account, "POST", "/checkout/public/v1/summary", { body }),
+    guessed(account, "POST", "/checkout/public/v1/summary", { body }),
   orders: (account: string | undefined, query: Query) =>
-    as(account, "GET", ORDERS, { query }),
+    guessed(account, "GET", ORDERS, { query }),
   order: (account: string | undefined, id: string) =>
-    as(account, "GET", `${ORDERS}/${id}`),
+    guessed(account, "GET", `${ORDERS}/${id}`),
   previewItems: (account: string | undefined, id: string, items: unknown) =>
-    as(account, "POST", `${ORDERS}/${id}/items/preview`, { body: { items } }),
+    guessed(account, "POST", `${ORDERS}/${id}/items/preview`, {
+      body: { items },
+    }),
 
-  // Cumulus. Known, except the receipt's lines (account.migros.ch, known path, assumed shape).
+  // Cumulus. From the shop's own scripts, except a receipt's lines: account.migros.ch is another
+  // site, whose token nobody has seen.
   cumulus: (account?: string) =>
     as(account, "GET", `${CUMULUS}/cumulus-profile`),
   coupons: (account?: string) =>
@@ -142,7 +154,7 @@ export const routes = {
   receipts: (account: string | undefined, query: Query) =>
     as(account, "GET", `${CUMULUS}/receipts`, { query }),
   receiptLines: (account: string | undefined, id: string) =>
-    as(account, "GET", `/ma/api/user/receipt/${id}/product`, {
+    guessed(account, "GET", `/ma/api/user/receipt/${id}/product`, {
       origin: ACCOUNT_SITE,
     }),
 };

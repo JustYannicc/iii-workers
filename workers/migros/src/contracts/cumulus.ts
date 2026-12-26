@@ -25,7 +25,7 @@ export const viewCumulus = defineFunction({
   id: "migros::cumulus::view",
   input: Schema.Struct({ account }),
   output: Schema.Struct({
-    holder: Schema.String,
+    holder: Schema.optionalKey(Schema.String),
     number: Schema.String,
     points: Schema.Int,
   }),
@@ -34,12 +34,17 @@ export const viewCumulus = defineFunction({
 export const Coupon = Schema.Struct({
   canActivate: Schema.Boolean,
   description: Schema.optionalKey(Schema.String),
-  discount: Schema.String.annotate({ description: "Such as 20% or CHF 5.-." }),
+  discount: Schema.String.annotate({
+    description: "Such as 20%, CHF 5.00, 10x points, 500 points or free item.",
+  }),
   expires: Schema.optionalKey(Schema.String),
   id: Id,
   minimumPurchase: Schema.optionalKey(Money),
   name: Schema.String,
-  state: Schema.Literals(["available", "active", "used"]),
+  state: Schema.Literals(["available", "active", "preview"]).annotate({
+    description:
+      "active is loaded onto the card; preview is announced and cannot be loaded yet.",
+  }),
 });
 export type Coupon = typeof Coupon.Type;
 
@@ -98,7 +103,7 @@ export const listVouchers = defineFunction({
 export const Receipt = Schema.Struct({
   date: Schema.String,
   id: Id,
-  points: Schema.Int,
+  points: Schema.Finite,
   store: Schema.String,
   total: Money,
 });

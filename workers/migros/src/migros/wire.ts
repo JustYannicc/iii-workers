@@ -17,6 +17,7 @@ import type {
   Slot,
   Substitution,
 } from "../contracts.ts";
+import { Id } from "../contracts/shapes.ts";
 
 /** CHF as Migros sends it, such as { value: 2.95 }. */
 export const Price = Schema.Struct({ value: Schema.Finite });
@@ -24,7 +25,7 @@ export const centimes = (price: { readonly value: number }) =>
   Math.round(price.value * 100);
 
 /** A field the shop leaves out, or may say null for. */
-const maybe = <S extends Schema.Top>(schema: S) =>
+export const maybe = <S extends Schema.Top>(schema: S) =>
   Schema.optionalKey(Schema.NullOr(schema));
 
 /** A product's price: what the shop shows and charges for the size on its card. */
@@ -59,7 +60,8 @@ export const WireProduct = Schema.Struct({
 });
 export type WireProduct = typeof WireProduct.Type;
 
-const given = <K extends string, V>(
+/** A field with its value, or nothing when the shop gave none. */
+export const given = <K extends string, V>(
   key: K,
   value: V | null | undefined
 ): Partial<Record<K, V>> => {
@@ -196,43 +198,61 @@ export const readEach = <
   return { read, unread: items.length - read.length };
 };
 
+/** The person's lists. `createdAt` is missing for a visitor's. */
 export const ListOverview = Schema.Array(
   Schema.Struct({
-    collaborators: Schema.optionalKey(Schema.Array(Schema.Unknown)),
-    isActive: Schema.optionalKey(Schema.Boolean),
+    collaborators: maybe(Schema.Array(Schema.Unknown)),
+    createdAt: maybe(Schema.String),
     itemsCount: Schema.Int,
-    shoppingListId: Schema.String,
+    shoppingListId: Id,
     shoppingListName: Schema.String,
   })
 );
 
 export const WireReplacement = Schema.Struct({
   mode: Schema.Literals(["SIMILAR", "NONE", "PRODUCT"]),
-  productId: Schema.optionalKey(Schema.String),
+  productId: Schema.optionalKey(Id),
 });
 
-// Whether `id` here is a product's `uid`, as `toProduct` gives it, or its Migros article number has
-// not been seen; the cart compares and sends it as the same (README, "Confirming a route").
+// One entry of a list. A product's `id` is its `uid`, by which its card is read: the shop's pages
+// match the two. Entries of other types are the person's own words or a group of products.
 export const WireItem = Schema.Struct({
-  id: Schema.String,
-  note: Schema.optionalKey(Schema.String),
-  product: WireProduct,
-  quantity: Schema.Int,
-  replacement: Schema.optionalKey(WireReplacement),
+  id: Schema.Union([Schema.String, Schema.Int]),
+  note: maybe(Schema.String),
+  quantity: maybe(Schema.Int),
+  replacement: maybe(WireReplacement),
   type: Schema.String,
 });
 export type WireItem = typeof WireItem.Type;
 
 export const ListDetails = Schema.Struct({
-  categories: Schema.Array(Schema.Struct({ items: Schema.Array(WireItem) })),
+  categories: Schema.Array(
+    Schema.Struct({ id: maybe(Schema.Int), items: Schema.Array(WireItem) })
+  ),
   name: Schema.String,
-  shoppingListId: Schema.String,
-  totals: Schema.Struct({ price: Price }),
+  shoppingListId: Id,
+  // The products' total as the online shop estimates it, in francs.
+  totals: maybe(
+    Schema.Struct({
+      onlineTotal: maybe(
+        Schema.Struct({ estimatedTotal: maybe(Schema.Finite) })
+      ),
+    })
+  ),
 });
 export type ListDetails = typeof ListDetails.Type;
 
+/**
+ * A list's entries as the shop's pages show them, which leave out promotions in no category; none
+ * of an amount of zero.
+ */
 export const itemsOf = (list: ListDetails) =>
-  list.categories.flatMap((category) => category.items);
+  list.categories.flatMap(({ id, items }) =>
+    items.filter(
+      ({ quantity, type }) =>
+        (quantity ?? 1) > 0 && (id !== 0 || type !== "GROUPED_PROMOTION")
+    )
+  );
 
 export const toSubstitution = (
   replacement: typeof WireReplacement.Type | undefined
@@ -251,14 +271,14 @@ export const fromSubstitution = (substitution: Substitution) =>
     ? { mode: substitution === "none" ? "NONE" : "SIMILAR" }
     : { mode: "PRODUCT", productId: substitution.product };
 
-export const toCartLine = (item: WireItem): CartLine => {
-  const product = toProduct(item.product);
+export const toCartLine = (item: WireItem, product: Product): CartLine => {
+  const quantity = item.quantity ?? 1;
   return {
     ...given("note", item.note),
     product,
-    quantity: item.quantity,
-    substitution: toSubstitution(item.replacement),
-    total: (product.offer?.price ?? product.price) * item.quantity,
+    quantity,
+    substitution: toSubstitution(item.replacement ?? undefined),
+    total: (product.offer?.price ?? product.price) * quantity,
   };
 };
 
@@ -304,7 +324,7 @@ export const booked = (slot: Slot) => ({
   start: slot.start,
 });
 
-// `productId`: the same question as WireItem's `id`.
+// Whether `productId` is a product's `uid` or another of its numbers has not been seen.
 export const WireLine = Schema.Struct({
   name: Schema.String,
   productId: Schema.String,

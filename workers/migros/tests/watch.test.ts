@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
+import type { json } from "web-sessions/contracts";
 
 import {
   addToCart,
@@ -16,12 +17,15 @@ import {
   watchCheck,
   watchSlots,
 } from "../src/contracts.ts";
+import { makeShop } from "../stand-in/shop.ts";
 import {
   ACCOUNT,
   eventOf,
   placeApproved,
   lookNow,
   SLOT,
+  throughShop,
+  TODAY,
   withShop,
 } from "./fixtures.ts";
 
@@ -66,6 +70,167 @@ test("a product newly out of stock in the cart is raised once", async () => {
     })
   );
   assert.equal(out, 1);
+});
+
+test("a product the shop stops selling is raised once too, though it has no name any more", async () => {
+  let out = 0;
+  await withShop((world) =>
+    Effect.gen(function* events() {
+      yield* lookNow;
+      world.shop.control.putInList("cart1", "100000099", 1);
+      yield* lookNow;
+      yield* lookNow;
+      out = raised(world, "cart-unavailable");
+    })
+  );
+  assert.equal(out, 1);
+});
+
+for (const [what, cards] of [
+  ["a card in an odd shape", [{ uid: "not a number" }]],
+  ["no card at all", []],
+] as const) {
+  test(`${what} says nothing of what the shop still sells`, async () => {
+    let odd = false;
+    let during = -1;
+    let after = -1;
+    const shop = makeShop({ today: TODAY });
+    await withShop(
+      (world) =>
+        Effect.gen(function* events() {
+          yield* lookNow;
+          odd = true;
+          yield* lookNow;
+          during = raised(world, "cart-unavailable");
+          // Really gone at the next look, it is still told.
+          odd = false;
+          shop.control.putInList("cart1", "100000099", 1);
+          yield* lookNow;
+          after = raised(world, "cart-unavailable");
+        }),
+      {
+        shop,
+        webSessions: (input) =>
+          throughShop(
+            shop,
+            []
+          )(input).pipe(
+            Effect.map((answer) =>
+              odd && input.path.endsWith("/product-cards")
+                ? { ...answer, body: cards }
+                : answer
+            )
+          ),
+      }
+    );
+    assert.deepEqual([during, after], [0, 1]);
+  });
+}
+
+const cardsOf = Schema.decodeUnknownSync(Schema.Array(Schema.Json));
+
+/** The shop with two products in the cart, whose first card can be made one nobody can read. */
+const withOddCard = () => {
+  const state = { odd: false };
+  const shop = makeShop({ today: TODAY });
+  shop.control.putInList("cart1", "100000002", 1);
+  const webSessions = (input: typeof json.input.Type) =>
+    throughShop(
+      shop,
+      []
+    )(input).pipe(
+      Effect.map((answer) =>
+        state.odd && input.path.endsWith("/product-cards")
+          ? {
+              ...answer,
+              body: [{ uid: "not a number" }, ...cardsOf(answer.body).slice(1)],
+            }
+          : answer
+      )
+    );
+  return { options: { shop, webSessions }, shop, state };
+};
+
+test("one unreadable card among others says nothing of its product, and hides no other", async () => {
+  const { options, shop, state } = withOddCard();
+  const told: number[] = [];
+  await withShop(
+    (world) =>
+      Effect.gen(function* events() {
+        yield* lookNow;
+        state.odd = true;
+        yield* lookNow;
+        told.push(raised(world, "cart-unavailable"));
+        // Gone while the look is unsure: told at the next sure one, once.
+        shop.control.putInList("cart1", "100000099", 1);
+        yield* lookNow;
+        told.push(raised(world, "cart-unavailable"));
+        // Another whose card can be read and says so: told at once.
+        shop.control.setAvailable("100000002", false);
+        yield* lookNow;
+        told.push(raised(world, "cart-unavailable"));
+        state.odd = false;
+        yield* lookNow;
+        yield* lookNow;
+        told.push(raised(world, "cart-unavailable"));
+      }),
+    options
+  );
+  assert.deepEqual(told, [0, 0, 1, 2]);
+});
+
+test("a cart so long that its cards come in parts is sure only when each part says something", async () => {
+  let told = -1;
+  await withShop((world) =>
+    Effect.gen(function* events() {
+      // The first 200 hold one product the shop sells; the rest are answered with nothing.
+      for (let more = 0; more < 205; more += 1) {
+        world.shop.control.putInList("cart1", String(300_000_000 + more), 1);
+      }
+      yield* lookNow;
+      told = raised(world, "cart-unavailable");
+    })
+  );
+  assert.equal(told, 0);
+});
+
+test("a product told as gone is not told again after an unsure look", async () => {
+  const { options, shop, state } = withOddCard();
+  const told: number[] = [];
+  await withShop(
+    (world) =>
+      Effect.gen(function* events() {
+        shop.control.putInList("cart1", "100000099", 1);
+        yield* lookNow;
+        told.push(raised(world, "cart-unavailable"));
+        state.odd = true;
+        yield* lookNow;
+        state.odd = false;
+        yield* lookNow;
+        told.push(raised(world, "cart-unavailable"));
+      }),
+    options
+  );
+  assert.deepEqual(told, [1, 1]);
+});
+
+test("without the guessed addresses the watch still looks at the cart, and asks for nothing else", async () => {
+  let out = 0;
+  const asked: (typeof json.input.Type)[] = [];
+  const shop = makeShop({ today: TODAY });
+  await withShop(
+    (world) =>
+      Effect.gen(function* events() {
+        yield* lookNow;
+        shop.control.setAvailable("100000001", false);
+        yield* lookNow;
+        out = raised(world, "cart-unavailable");
+      }),
+    { guesses: "refused", shop, webSessions: throughShop(shop, asked) }
+  );
+  assert.equal(out, 1);
+  assert.ok(asked.length > 0);
+  assert.ok(asked.every(({ path }) => !path.startsWith("/order/")));
 });
 
 test("a watched slot that opens is raised; the watch can be listed and ended", async () => {

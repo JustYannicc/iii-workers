@@ -264,7 +264,15 @@ test("Cumulus: card, coupons on and off, vouchers, receipts and a receipt's line
     [
       ["20%", "available", true],
       ["CHF 5.00", "active", false],
+      ["10x points", "preview", false],
+      ["500 points", "preview", false],
+      ["free item", "preview", false],
+      ["Something in January", "preview", false],
     ]
+  );
+  assert.deepEqual(
+    before.coupons.map((coupon) => coupon.minimumPurchase),
+    [undefined, 5000, undefined, undefined, undefined, undefined]
   );
   assert.equal(activated.state, "active");
   assert.deepEqual(vouchers.vouchers, [

@@ -30,6 +30,8 @@ export interface ShopRequest {
   readonly account?: string | undefined;
   /** As any visitor, signed out (the catalogue), rather than as the account. */
   readonly guest: boolean;
+  /** At an address this worker guessed: never sent to the real shop (src/migros/web-sessions.ts). */
+  readonly guess?: true;
   /** The origin the endpoint lives on, when it is not the site's first. */
   readonly origin?: string | undefined;
   readonly method: "GET" | "POST" | "PUT" | "DELETE";

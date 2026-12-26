@@ -35,7 +35,7 @@ import { webSessions } from "../src/migros/web-sessions.ts";
 import { ACCOUNT_SITE } from "../src/route.ts";
 import { settings } from "../src/settings.ts";
 import { makeShop } from "../stand-in/shop.ts";
-import { ACCOUNT, defaults, SLOT, TODAY } from "./fixtures.ts";
+import { ACCOUNT, customerToken, defaults, SLOT, TODAY } from "./fixtures.ts";
 import { onceConfirmed } from "./unconfirmed.ts";
 
 const SESSION = "s_1";
@@ -106,7 +106,10 @@ const shopPages = () => {
     "PUT /order/public/v1/orders/ord-1/timeslot",
     "POST /order/public/v1/orders/ord-1/cancel",
   ];
-  return Object.fromEntries(paths.map((key) => [key, forward]));
+  return {
+    ...customerToken(),
+    ...Object.fromEntries(paths.map((key) => [key, forward])),
+  };
 };
 
 /** web-sessions serving the site, the worker's functions beside it, calls from the harness. */
@@ -121,7 +124,7 @@ const onWebSessions = async <A, E>(
       onceConfirmed,
       serve(tryPlaceLive(build), gate.consume)
     ).pipe(
-      Layer.provide(webSessions("account")),
+      Layer.provide(webSessions("sent")),
       Layer.provide(settings.of(defaults))
     ),
   });

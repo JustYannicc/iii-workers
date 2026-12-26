@@ -20,8 +20,8 @@ import { originOf, site } from "./site.ts";
 const NOT_RUNNING =
   "web-sessions, which makes the shop's own calls from a browser session it holds for the account; it is not answering on this engine.";
 
-const NO_TOKEN =
-  "the token the shop's pages fetch for a signed-in customer, which web-sessions cannot fetch yet. Signing in again does not help.";
+const GUESSED =
+  "the address the shop's own pages use for this, which this worker does not know yet. Signing in again does not help.";
 
 type Asked = Omit<typeof json.input.Type, "site">;
 
@@ -94,28 +94,27 @@ export const failureOf = (
   );
 
 /**
- * The route, for a visitor's calls alone or for the account's too. A call as the account that the
- * shop would answer as signed out is refused here, with nothing sent: sent, it would mark an
- * account that is signed in as needing its person.
+ * The route: each request made by web-sessions, as the account or as a visitor. A read at a
+ * guessed address is `refused` with nothing sent, or `sent` to a stand-in, which answers it.
  */
-export const webSessions = (calls: "visitor" | "account") =>
+export const webSessions = (guesses: "refused" | "sent") =>
   Layer.effect(
     Route,
     Effect.gen(function* webSessionsRoute() {
       const context = yield* Effect.context<IIIWorker>();
       return {
         send: (request) =>
-          request.guest || calls === "account"
-            ? site.json(asked(request)).pipe(
+          request.guess === true && guesses === "refused"
+            ? Effect.fail(
+                new NeedsAnotherRoute({
+                  capability: "Reading this in Migros's online shop",
+                  route: GUESSED,
+                })
+              )
+            : site.json(asked(request)).pipe(
                 Effect.map(({ body, status }) => ({ body, status })),
                 Effect.mapError(failureOf(request)),
                 Effect.provide(context)
-              )
-            : Effect.fail(
-                new NeedsAnotherRoute({
-                  capability: "Acting as the account in Migros's online shop",
-                  route: NO_TOKEN,
-                })
               ),
       };
     })

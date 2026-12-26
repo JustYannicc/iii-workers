@@ -96,6 +96,8 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
     orders: 0,
     paymentConfirmation: false,
     requests: [] as string[],
+    /** What the shop's own estimate of a list is below its lines. */
+    saves: 0,
   };
   const today = options.today ?? new Date().toISOString().slice(0, 10);
 
@@ -150,9 +152,8 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
 
   const listDetails = (list: StandInList) => {
     const items = [...list.items].map(([id, item]) => ({
-      id,
+      id: Number(id),
       ...(item.note === undefined ? {} : { note: item.note }),
-      product: card(good(id)),
       quantity: item.quantity,
       ...(item.replacement === undefined
         ? {}
@@ -160,13 +161,27 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
       type: "PRODUCT",
     }));
     const lines = linesOf(
-      [...list.items].map(([id, item]) => [id, item.quantity])
+      [...list.items].flatMap(([id, item]) =>
+        product(id) === undefined ? [] : [[id, item.quantity] as const]
+      )
     );
     return {
-      categories: [{ items }],
+      categories: [
+        { id: 1, items },
+        {
+          id: 0,
+          items: list.words.map((word) => ({
+            id: word,
+            quantity: 1,
+            type: "UNCATEGORISED_TERM",
+          })),
+        },
+      ],
       name: list.name,
       shoppingListId: list.id,
-      totals: { price: chf(sumOf(lines)) },
+      totals: {
+        onlineTotal: { estimatedTotal: (sumOf(lines) - state.saves) / 100 },
+      },
     };
   };
 
@@ -221,6 +236,23 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
   };
 
   const control = {
+    /** The account has no list, as one that never used the shop. */
+    dropLists: () => {
+      person.lists.length = 0;
+    },
+    /** When the person made a list: the shop opens the newest as the cart. */
+    dateList: (id: string, createdAt: string) => {
+      const list = person.lists.find((each) => each.id === id);
+      if (list !== undefined) {
+        list.createdAt = createdAt;
+      }
+    },
+    /** Puts a product in a list, also one the shop does not sell. */
+    putInList: (id: string, productId: string, quantity: number) => {
+      person.lists
+        .find((each) => each.id === id)
+        ?.items.set(productId, { quantity });
+    },
     fillSlot: (id: string) => {
       taken.add(id);
     },
@@ -237,6 +269,10 @@ export const makeWorld = (options: { readonly today?: string } = {}) => {
     },
     paymentConfirmation: (needed: boolean) => {
       state.paymentConfirmation = needed;
+    },
+    /** The shop estimates every list this much below its lines, as with a promotion over several. */
+    saves: (centimes: number) => {
+      state.saves = centimes;
     },
     setAvailable: (id: string, available: boolean) => {
       good(id).available = available;
