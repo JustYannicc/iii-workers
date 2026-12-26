@@ -134,7 +134,7 @@ export const listAccountsLive = implement(
               ...publicState(a),
               ...shownMissed(a, missed.get(key)),
               ...shownLooks(a, described.get(a.site), missed.get(key), s),
-              ...shownKept(a, kept.get(key)),
+              ...shownKept(kept.get(key)),
             };
             const listed =
               results === undefined ? state : { ...state, sign_ins: results };
@@ -166,25 +166,17 @@ const originsOf = (site: Site): SiteOrigins =>
     ? { origins: site.origins, site: site.id }
     : { origins: site.origins, sign_in_at: site.sign_in_at, site: site.id };
 
-/** What the site said of an account's kept sign-in, or that nothing was asked. */
-type KeptAnswer = Effect.Success<ReturnType<typeof checkByHand>>;
-
-/** An account that waits on its kept sign-in, once that was checked and is not `none`. */
-const afterKept = (registered: Site, rec: Account, again: KeptAnswer) =>
+/**
+ * An account that needs its person, once its kept sign-in was checked without a yes: its own session
+ * can still work, since one check that met a captcha is no sign-out.
+ */
+const afterKept = (registered: Site, rec: Account, answer: "no" | "unknown") =>
   Effect.gen(function* after() {
-    if (again.answer === "yes") {
-      return { until: expiryOf(again.site, again.saved) };
-    }
-    if (again.answer === "running") {
-      // The check that runs says what becomes of the account.
-      return "needs_person" as const;
-    }
-    // An older session can still work: one check that met a captcha is no sign-out.
     const own = yield* ownSession(registered, rec);
     if (own.works) {
       return { until: expiryOf(own.site, own.saved) };
     }
-    if (again.answer === "unknown") {
+    if (answer === "unknown") {
       yield* needs(rec, "not_confirmed");
     } else if (own.why === "never_signed_in") {
       yield* needs(rec, "signed_out");
@@ -236,21 +228,38 @@ const KEPT_CHECK = {
 /** A check somebody asked for: of the kept sign-in where that is what they mean, else the account's. */
 const checkAsked = (site: Site, rec: Account, keptToo: boolean) =>
   Effect.gen(function* asked() {
-    if (rec.why !== "not_confirmed" && !keptToo) {
-      return { checked: yield* checkOne(site, rec) };
-    }
-    const again = yield* checkByHand(site, rec);
+    const again =
+      keptToo || rec.why === "not_confirmed"
+        ? yield* checkByHand(site, rec)
+        : { answer: "none" as const };
     if (again.answer === "none") {
-      return { checked: yield* checkOne(site, rec) };
+      const checked = yield* checkOne(site, rec).pipe(
+        countingMisses(rec, "hand")
+      );
+      return { checked };
     }
     const kept_check = KEPT_CHECK[again.answer];
-    if (rec.why === "not_confirmed") {
-      return { checked: yield* afterKept(site, rec, again), kept_check };
+    if (again.answer === "yes") {
+      const until = expiryOf(again.site, again.saved);
+      return { checked: { until }, kept_check };
     }
-    // The account goes on with its own session, whatever became of this one but a yes.
-    return again.answer === "yes"
-      ? { checked: { until: expiryOf(again.site, again.saved) }, kept_check }
-      : { checked: "needs_person" as const, kept_check };
+    // The check that runs says what becomes of the account.
+    const nothing = { checked: "needs_person" as const, kept_check };
+    if (again.answer === "running") {
+      return nothing;
+    }
+    // As it stands now: its own session can have ended while the kept sign-in was checked. One that
+    // works goes on with it, and nothing was asked of the site about that one.
+    const now = Option.getOrUndefined(
+      yield* findAccount(rec.site, rec.account)
+    );
+    if (now?.state !== "needs_person" || activeSignIn(now)) {
+      return nothing;
+    }
+    const checked = yield* afterKept(site, now, again.answer).pipe(
+      countingMisses(now, "hand")
+    );
+    return { checked, kept_check };
   });
 
 export const checkLive = implement(check, ({ account, kept, site: id }) =>
@@ -274,12 +283,7 @@ export const checkLive = implement(check, ({ account, kept, site: id }) =>
     if (activeSignIn(base)) {
       return yield* publicWithMissed(base);
     }
-    const asked = checkAsked(site, base, kept === true);
-    // A check of the kept one says nothing of the session a connected account works with.
-    const { checked, ...said } = yield* kept === true &&
-    base.state === "connected"
-      ? asked
-      : asked.pipe(countingMisses(base, "hand"));
+    const { checked, ...said } = yield* checkAsked(site, base, kept === true);
     log.set({ web: said });
     if (checked !== "needs_person" && checked.until !== undefined) {
       log.set({ web: { fresh_until: checked.until } });

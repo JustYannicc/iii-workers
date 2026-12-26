@@ -20,7 +20,7 @@ import { webAccountsList } from "./callees.ts";
 import { webAccountChanged } from "./contracts.ts";
 import { applyWebState, webMembers, webSites } from "./web-accounts.ts";
 import { servedByKeeper } from "./web-keepers.ts";
-import { keepKept } from "./web-kept.ts";
+import { keepKept, nextList } from "./web-kept.ts";
 import { keepOpen, openBeforeRead } from "./web-open.ts";
 import { keepWebReaders } from "./web-session-custody.ts";
 import { pendingBeforeRead } from "./web-waits.ts";
@@ -58,6 +58,7 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
     const before = yield* accountsOf();
     const pending = pendingBeforeRead(before);
     const open = openBeforeRead(before);
+    const list = yield* nextList;
     const { accounts } = yield* call(
       webAccountsList,
       site === undefined
@@ -67,7 +68,7 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
     );
     yield* Effect.forEach(
       accounts,
-      (state) => applyWebState(state, pending, open),
+      (state) => applyWebState(state, pending, open, list),
       { discard: true }
     );
     // A connected account web-sessions no longer lists (forgotten there, or its record lost) is
@@ -98,7 +99,7 @@ export const reconcileWebAccounts = Effect.fn("connect.reconcileWebAccounts")(
               };
               return Effect.andThen(
                 keepOpen(record, nothing, open),
-                keepKept(record, nothing)
+                keepKept(record, nothing, list)
               );
             },
             { discard: true }

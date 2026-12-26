@@ -45,14 +45,11 @@ export const allKept = call(stateList, { scope: SCOPE }).pipe(
   )
 );
 
+/** The ids of the kept sign-ins this process is checking now. */
 const checking = new Set<string>();
 
-/** Whether this process is checking the account's kept sign-in now. */
-export const isBeingChecked = ({
-  account,
-  site,
-}: Pick<Account, "account" | "site">) =>
-  checking.has(accountKey(site, account));
+/** Whether this process is checking this very sign-in now: a newer one in its place is not. */
+export const isBeingChecked = (id: string) => checking.has(id);
 
 type Shown = Pick<
   (typeof listed.output.Type)["accounts"][number],
@@ -60,13 +57,13 @@ type Shown = Pick<
 >;
 
 /** What a list says of it. */
-export const shownKept = (rec: Account, kept: Kept | undefined): Shown => {
+export const shownKept = (kept: Kept | undefined): Shown => {
   if (kept === undefined) {
     return {};
   }
-  const { since } = kept;
+  const { id, since } = kept;
   return {
-    kept_sign_in: isBeingChecked(rec) ? { checking: true, since } : { since },
+    kept_sign_in: isBeingChecked(id) ? { checking: true, since } : { since },
   };
 };
 
@@ -120,9 +117,9 @@ export const noteKept = (
   );
 
 /** Marks the check of a kept sign-in as running. Called under the account's lock. */
-export const beginCheck = ({ account, site }: Account) =>
+export const beginCheck = (id: string) =>
   Effect.sync(() => {
-    checking.add(accountKey(site, account));
+    checking.add(id);
   });
 
 /** Has observers read the account again; never fails the check it is told of. */
@@ -133,9 +130,9 @@ export const told = ({ account, site }: Account) =>
   );
 
 /** Its end, whatever became of the check: observers hear of it even when nothing else changed. */
-export const endCheck = (rec: Account) =>
+export const endCheck = (rec: Account, id: string) =>
   Effect.sync(() => {
-    checking.delete(accountKey(rec.site, rec.account));
+    checking.delete(id);
   }).pipe(Effect.andThen(told(rec)));
 
 /** Has observers read every account with a kept sign-in again. */

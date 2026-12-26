@@ -11,7 +11,7 @@ import { test } from "vitest";
 
 import { check, discard, signOut } from "../src/contracts.ts";
 import { startNow } from "./harness.ts";
-import { ok, told } from "./hours-pass.ts";
+import { goesAway, ok, told } from "./hours-pass.ts";
 import type { World } from "./hours-pass.ts";
 import { key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
 
@@ -46,13 +46,14 @@ const own = (w: World) => w.h.kept.get(key)?.cookies[0]?.value;
 const held = (w: World) => {
   const gate = Promise.withResolvers<boolean>();
   let reached = false;
+  // Only the first to ask waits: whoever comes meanwhile is answered.
   w.hooks.onAccount = async () => {
+    w.hooks.onAccount = async () => {};
     reached = true;
     await gate.promise;
   };
   return {
     go: () => {
-      w.hooks.onAccount = async () => {};
       gate.resolve(true);
     },
     reached: w.wait(
@@ -352,4 +353,112 @@ test("a check that cannot tell, on a page for visitors, never puts that page's s
   );
   assert.equal(sessions.checked.kept_check, "unclear");
   assert.deepEqual(sessions.after, sessions.before);
+});
+
+test("a no to the kept sign-in, after the account's own session ended meanwhile, asks for a new sign-in", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* ended() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        const gate = held(w);
+        const running = yield* Effect.forkChild(
+          call(check, { ...who, kept: true })
+        );
+        yield* gate.reached;
+        // A check of the account finds its session over, while the kept one may still be good.
+        w.expired.add("first");
+        w.site.shows = SHOWS.form;
+        const during = yield* w.passing("the other check", call(check, who));
+        gate.go();
+        const checked = yield* w.passing("the check", Fiber.join(running));
+        return { checked, during, row: yield* w.row };
+      })
+    )
+  );
+  assert.equal(result.during.why, "not_confirmed");
+  assert.equal(result.checked.kept_check, "dropped");
+  assert.equal(result.checked.state, "needs_person");
+  assert.equal(result.checked.why, "signed_out");
+  assert.equal(result.row?.why, "signed_out");
+  assert.equal(result.row.kept_sign_in, undefined);
+});
+
+test("without a kept sign-in a check that cannot finish is a missed one, as for any check", async () => {
+  const w = world();
+  const row = ok(
+    await w.h.run(
+      Effect.gen(function* away() {
+        w.site.shows = SHOWS.member;
+        yield* w.registered;
+        yield* w.signedInOnce();
+        yield* TestClock.adjust("1 minute");
+        goesAway(w);
+        yield* Effect.exit(checkKept(w));
+        return yield* w.row;
+      })
+    )
+  );
+  assert.equal(row?.state, "connected");
+  assert.notEqual(row.check_missed, undefined);
+});
+
+test("an account that waits for another reason is tried on its own session when the kept sign-in is no good", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* passed() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.captcha;
+        const met = yield* w.passing("a check", call(check, who));
+        yield* TestClock.adjust("1 minute");
+        w.site.shows = SHOWS.member;
+        w.expired.add("second");
+        return { checked: yield* checkKept(w), met, row: yield* w.row };
+      })
+    )
+  );
+  assert.equal(result.met.why, "captcha");
+  assert.equal(result.checked.kept_check, "dropped");
+  assert.equal(result.checked.state, "connected");
+  assert.equal(result.row?.state, "connected");
+  assert.equal(own(w), "first");
+});
+
+test("a sign-in kept while an older one is checked is not said to be checked", async () => {
+  const w = world();
+  const result = ok(
+    await w.h.run(
+      Effect.gen(function* newer() {
+        yield* both(w);
+        yield* TestClock.adjust("1 minute");
+        const gate = held(w);
+        const running = yield* Effect.forkChild(
+          call(check, { ...who, kept: true })
+        );
+        yield* gate.reached;
+        const before = yield* w.row;
+        w.site.sid = "third";
+        yield* w.signedInOnce(true);
+        const during = yield* w.row;
+        gate.go();
+        yield* w.passing("the check", Effect.exit(Fiber.join(running)));
+        return { after: yield* w.row, before, during };
+      })
+    )
+  );
+  assert.equal(result.before?.kept_sign_in?.checking, true);
+  assert.notEqual(
+    result.during?.kept_sign_in?.since,
+    result.before.kept_sign_in.since
+  );
+  assert.equal(result.during?.kept_sign_in?.checking, undefined);
+  assert.deepEqual(result.after?.kept_sign_in, result.during?.kept_sign_in);
+  assert.equal(
+    w.h.unconfirmed.get(key)?.session.cookies[0]?.value,
+    "third",
+    "the older check changes nothing about it"
+  );
 });
