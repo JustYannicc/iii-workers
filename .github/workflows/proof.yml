@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        commit: [2a1ec2cbe19a21ef7cca9de682e53baf0cf4a682, 2f7e7bc657972e0b12683250071837c791d4c3b7]
+        commit: [2a1ec2cbe19a21ef7cca9de682e53baf0cf4a682, 5fd555493e4b89d605dc2ca761d0195a9f32c85d]
         run:
           - cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
@@ -65,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         # The page's part alone, and with results that arrive live.
-        console: [40ceed4981b84a32e0527e130b5779703ac0d0eb, 1934198109e96404e34e6eb03216d51d712947ae]
+        console: [2885aecd2848fe62745d54987e7d36e9367053fe, a6a3d337e0e244fe9cd8ec279ff1afb8b8ce105f]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
