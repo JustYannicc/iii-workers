@@ -4,6 +4,7 @@
 // chat as its backend reports it, so chats::get gives it out and every write is checked against it
 // again before anything is sent.
 import { recipientLabel } from "./approval-labels.ts";
+import { generatedName } from "./contact-names.ts";
 import { clipped, displayName, shortReference } from "./display.ts";
 import type { Chat, Person } from "./model.ts";
 
@@ -30,20 +31,35 @@ const fitHandle = (raw: string, handle: string, limit: number) => {
   return clipped(handle, limit - suffix.length) + suffix;
 };
 
+/** Somebody the network gives no name, by a handle that fits. */
+const unnamed = (
+  raw: string,
+  handle: string,
+  network: string,
+  limit: number
+) => {
+  const label = `a ${network} contact`;
+  return `${label} (${fitHandle(raw, handle, limit - codePoints(label) - 3)})`;
+};
+
 const named = (person: Person, network: string, group: boolean) => {
   const raw = handleOf(person);
   const handle = recipientLabel(network, raw);
   const name =
-    displayName(person.name, person.id) ??
+    // An agent that copies it may drop the space around it.
+    displayName(person.name, person.id)?.trim() ??
     (raw === person.id ? `a ${network} contact` : undefined);
   if (raw === handle) {
     const full =
       name === undefined || name === handle ? handle : `${name} (${handle})`;
-    return { adjusted: false, label: clipped(full, LONGEST_ONE) };
+    if (codePoints(full) <= LONGEST_ONE) {
+      return { adjusted: false, label: full };
+    }
   }
 
-  // Keep the group boundary for names that fit before masking. For long
-  // names leave space for the separator beside another full-length member.
+  // The name is cut, never the handle, which alone tells two people of one name apart. Keep the
+  // group boundary for names that fit before masking. For long names leave space for the separator
+  // beside another full-length member.
   const limit = group ? LONGEST_ONE - 2 : LONGEST_ONE;
   if (name === undefined || name === handle) {
     const label = fitHandle(raw, handle, limit);
@@ -59,11 +75,32 @@ const named = (person: Person, network: string, group: boolean) => {
   }
   const suffix = ` (${handle})`;
   const room = limit - codePoints(suffix);
+  if (generatedName(name)) {
+    // It keeps how such a label begins, by which a write tells one copied as a name.
+    return { adjusted: true, label: unnamed(raw, handle, network, limit) };
+  }
   return {
     adjusted: true,
     label:
       room < 2 ? fitHandle(raw, handle, limit) : clipped(name, room) + suffix,
   };
+};
+
+/** What a direct chat's label must not begin with: its line would then read as another chat's. */
+const READS_AS_ANOTHER =
+  /^\s*(?:a group of \d+ besides the account|nobody but the account)/iu;
+
+/** The other person of a direct chat, whose name is their own to choose. */
+const directWith = (person: Person, network: string) => {
+  const { label } = named(person, network, false);
+  if (!READS_AS_ANOTHER.test(label)) {
+    return label;
+  }
+  const raw = handleOf(person);
+  const handle = recipientLabel(network, raw);
+  return READS_AS_ANOTHER.test(handle)
+    ? `a ${network} contact (${shortReference(raw)})`
+    : unnamed(raw, handle, network, LONGEST_ONE);
 };
 
 /** Who a write in the chat reaches, as one line. */
@@ -73,7 +110,7 @@ export const recipientsOf = (chat: Chat) => {
     const [other] = others;
     return other === undefined
       ? "nobody but the account"
-      : named(other, chat.network, false).label;
+      : directWith(other, chat.network);
   }
   const total = Math.max(chat.participant_count - 1, others.length);
   const names: string[] = [];

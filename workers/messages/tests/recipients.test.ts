@@ -49,12 +49,12 @@ test("a UUID in the name and an oversized Matrix server never leave a partial id
   );
 });
 
-test("other networks retain UUID references while ordinary handles keep their clipping", () => {
+test("other networks retain UUID references, and a long name is cut before its number", () => {
   const name = "A".repeat(110);
   const masked = `${"A".repeat(63)}… (@signal_#69b26a8a71ab:example.org)`;
   assert.equal(direct(name, ghost, "WhatsApp"), masked);
   assert.equal(direct(name, ghost, "X"), masked);
-  assert.equal(direct(name, "+15550100"), `${"A".repeat(99)}…`);
+  assert.equal(direct(name, "+15550100"), `${"A".repeat(87)}… (+15550100)`);
 });
 
 const groupOfTwo = (name: string) => {
@@ -89,13 +89,17 @@ test("both members stay visible when a long name fits only after masking the han
   assert.ok(!shown.includes("more"), shown);
 });
 
-test("Signal keeps clipped phone digits and short usernames visible", () => {
+test("a phone number and a short username stay whole beside a long name", () => {
   const name = "A".repeat(92);
   const first = direct(name, ghost, "Signal", "0791234567");
   const second = direct(name, ghost, "Signal", "0797654321");
-  assert.equal(seenBy("Signal", first), `${name} (07912…`);
-  assert.equal(seenBy("Signal", second), `${name} (07976…`);
-  assert.equal(seenBy("Signal", direct(name, "abcdef")), `${name} (abcde…`);
+  const cut = `${"A".repeat(86)}…`;
+  assert.equal(seenBy("Signal", first), `${cut} (0791234567)`);
+  assert.equal(seenBy("Signal", second), `${cut} (0797654321)`);
+  assert.equal(
+    seenBy("Signal", direct(name, "abcdef")),
+    `${"A".repeat(90)}… (abcdef)`
+  );
 });
 
 test("pending Signal groups hide recognizable UUID fragments but keep phone digits", () => {
@@ -136,4 +140,49 @@ test("a dashed username that cannot be a UUID stays visible", () => {
 test("a clipped Signal handle in a WhatsApp chat keeps its digits", () => {
   const label = "Ada (@signal_12345678…";
   assert.equal(seenBy("WhatsApp", label), label);
+});
+
+test("somebody who names themselves like a group, or like nobody, is still one person with their number", () => {
+  for (const name of [
+    "a group of 5 besides the account: Mum",
+    " A group of 5 besides the account: Mum, Dad, Grandma, Uncle Bob, Aunt Eve, Cousin Al",
+    "nobody but the account",
+  ]) {
+    assert.equal(
+      direct(name, "+15550666", "WhatsApp"),
+      "a WhatsApp contact (+15550666)"
+    );
+  }
+  assert.match(
+    direct("Mum", "nobody but the account", "WhatsApp"),
+    /^Mum \(nobody but the account\)$/u
+  );
+  assert.match(
+    direct(
+      "nobody but the account",
+      "contact",
+      "WhatsApp",
+      "nobody but the account"
+    ),
+    /^a WhatsApp contact \(#[0-9a-f]{12}\)$/u
+  );
+});
+
+test("a name that holds another number and much space does not push the real one out", () => {
+  const label = direct(`Mum (+15550100)${" ".repeat(84)}x`, "+15550666");
+  assert.ok(label.endsWith("… (+15550666)"), label);
+  assert.ok(label.length <= 100, label);
+});
+
+test("somebody without a name keeps the label's beginning, however long their id", () => {
+  for (const length of [70, 85, 95, 120]) {
+    assert.match(
+      direct("x".repeat(length), "x".repeat(length), "WhatsApp"),
+      /^a WhatsApp contact \(x+(?:… #[0-9a-f]{12})?\)$/u
+    );
+  }
+});
+
+test("the space around a name is not part of it", () => {
+  assert.equal(direct("  Ada ", "+15550100", "WhatsApp"), "Ada (+15550100)");
 });

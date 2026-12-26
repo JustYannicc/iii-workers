@@ -2,6 +2,7 @@
 import { descriptions } from "./describe.ts";
 import { elsewhere } from "./elsewhere.ts";
 import { deliverLive, onMessageLive } from "./events.ts";
+import { notCarried } from "./not-carried.ts";
 import { notesSendLive } from "./notes.ts";
 import {
   accountsListLive,
@@ -35,6 +36,7 @@ export const functions = [
   onMessageLive,
   deliverLive,
   ...writes,
+  ...notCarried,
   notesSendLive,
   ...elsewhere,
   ...descriptions,

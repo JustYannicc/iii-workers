@@ -251,7 +251,7 @@ It runs Matrix `GET /_matrix/client/v3/account/whoami` with the worker's own tok
 | Archive, mute, pin a chat, mark unread, rename a group, start a chat, make a group, add or remove people, leave, block, show typing, pin a message, polls, profile, calls, share a location, forward, admins, report | the functions of those rows | route |
 | Post a story | `messages::stories::post` | — |
 
-"route" answers `NotSupported` with `needs another route: the network's own app does it; this backend does not carry it`; "—" answers `not possible`.
+The hub refuses these before it asks the person, all but archiving, muting, pinning a chat and marking unread, which reach this worker: "route" then answers `NotSupported` with `needs another route: the network's own app does it; this backend does not carry it`; "—" answers `not possible`.
 
 ## Joining the bridges' rooms
 

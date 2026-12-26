@@ -25,12 +25,13 @@ import { backendContracts } from "../../src/backend.ts";
 import { listFunctions } from "../../src/backends.ts";
 import { backfill } from "../../src/backfill.ts";
 import { backendsList } from "../../src/contracts.ts";
-import { hub } from "../../src/hub.ts";
+import { hubServing } from "../../src/hub.ts";
 import { notSupported, Refused } from "../../src/model.ts";
 import type { Chat, Message, Person } from "../../src/model.ts";
 import { settings } from "../../src/settings.ts";
 import type { Settings } from "../../src/settings.ts";
 import { getObject, headObject, putObject } from "../../src/storage.ts";
+import { asBuiltFunctions } from "./as-built.ts";
 import { postgresInMemory } from "./postgres.ts";
 
 /** Anything of a Telegram chat: its ids, title, people, words and files. */
@@ -423,7 +424,10 @@ export const twoNetworks = (options: Options = {}) => {
     ),
     database === undefined ? Layer.empty : database.layer
   );
-  const live = Layer.mergeAll(hub, others).pipe(
+  const live = Layer.mergeAll(
+    hubServing(serve(...asBuiltFunctions)),
+    others
+  ).pipe(
     Layer.provide(settings.layer),
     Layer.provideMerge(
       testLayer({

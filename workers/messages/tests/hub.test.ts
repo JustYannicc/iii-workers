@@ -87,6 +87,7 @@ import { historyLayer, historyReady } from "../src/history-state.ts";
 import { ROUTE_LEAD } from "../src/model.ts";
 import type { Chat, Message, Person } from "../src/model.ts";
 import { knownLayer } from "../src/networks.ts";
+import { notCarried } from "../src/not-carried.ts";
 import { OwnChats } from "../src/own.ts";
 import { recipientsOf } from "../src/recipients.ts";
 import { settings } from "../src/settings.ts";
@@ -98,6 +99,7 @@ import {
   putObject,
 } from "../src/storage.ts";
 import { sweep } from "../src/sweep.ts";
+import { asBuiltFunctions } from "./support/as-built.ts";
 import { postgresInMemory } from "./support/postgres.ts";
 
 // Two stand-in backends, `alpha` and `beta`, served beside the hub, and the engine's function
@@ -528,6 +530,8 @@ const run = async <A, E>(
     readonly ownChats?: readonly string[];
     /** Agents may read every network, so the hub looks none up; the shipped defaults otherwise. */
     readonly everyNetwork?: boolean;
+    /** The hub as it ships, which refuses the writes no backend carries yet; as built otherwise. */
+    readonly shipped?: boolean;
     /** Counts the pace in iii's state, as the hub does, rather than in memory. */
     readonly paceInState?: boolean;
   } = {}
@@ -563,7 +567,7 @@ const run = async <A, E>(
     },
   };
   const served = serve(
-    ...functions,
+    ...(options.shipped === true ? functions : asBuiltFunctions),
     ...backend("alpha", false, options.contacts),
     ...backend("beta"),
     ...backend("gamma", true),
@@ -937,6 +941,25 @@ test("a write that shows another recipient or network than the chat's is refused
   assert.ok(!asked.some((each) => each.id.endsWith("::send")));
 });
 
+test("recipients that only look like the chat's, by space or capitals, are refused, and nothing is sent", async () => {
+  for (const recipients of [
+    `${" ".repeat(110)}${ada.recipients}`,
+    ada.recipients.toUpperCase(),
+  ]) {
+    gate.clear();
+    const input = { ...toAda, recipients };
+    gate.allow(send, input, "s_1");
+    // oxlint-disable-next-line no-await-in-loop -- they share one gate.
+    const { result } = await run(call(send, input, fromSession), asHarness);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof NotWhatWasShown,
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.field, "recipients");
+    assert.ok(wroteNothing());
+  }
+});
+
 test("writes to people keep a person's pace, whoever calls: the third in a minute is TooFast", async () => {
   gate.clear();
   // Three sends the person allowed, each once: the pace holds even what was approved.
@@ -1085,11 +1108,11 @@ test("a send's approval line names which of the person's accounts sends it, for 
   assert.deepEqual(result.success, [
     {
       summary:
-        'Send "hello", in chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100))',
+        'Send "hello" in "Ada" on WhatsApp, seen by "Ada (+15550100)", chat alpha:room. As "+15550199 (alpha:acc)"',
     },
     {
       summary:
-        'Send "hello", in chat alpha:room-acc2 (Ada, WhatsApp, from +15550177 (alpha:acc2), seen by Ada (+15550100))',
+        'Send "hello" in "Ada" on WhatsApp, seen by "Ada (+15550100)", chat alpha:room-acc2. As "+15550177 (alpha:acc2)"',
     },
   ]);
 });
@@ -1638,8 +1661,8 @@ test("Signal approval labels a phone-less recipient but checks the original reci
   const { summary } = line.result.success;
   assert.ok(!summary.includes(signalId), summary);
   assert.ok(
-    summary.endsWith(
-      "seen by a Signal contact (Signal user #69b26a8a71ab on example.org))"
+    summary.includes(
+      'seen by "a Signal contact (Signal user #69b26a8a71ab on example.org)", '
     ),
     summary
   );
@@ -1683,8 +1706,14 @@ test("long identical Signal names keep distinct handles through read-back and ap
   gate.clear();
   const first = await signalApproval("alpha:signal-long");
   const second = await signalApproval("alpha:signal-long-other");
-  assert.ok(first.summary.endsWith(`… (${firstLabel}))`), first.summary);
-  assert.ok(second.summary.endsWith(`… (${secondLabel}))`), second.summary);
+  assert.ok(
+    first.summary.includes(`…" ("${firstLabel}"), chat `),
+    first.summary
+  );
+  assert.ok(
+    second.summary.includes(`…" ("${secondLabel}"), chat `),
+    second.summary
+  );
   assert.equal(
     first.input.recipients,
     `${"🦊".repeat(96 - firstLabel.length)}… (${firstLabel})`
@@ -1709,21 +1738,19 @@ test("long identical Signal names keep distinct handles through read-back and ap
   ]);
 });
 
-test("long Signal group names keep both references and count unlisted members", async () => {
+test("the line of a group with long names says how many it reaches; the call holds both references", async () => {
   const { input, summary } = await signalApproval("alpha:signal-long-group");
-  assert.ok(
-    summary.includes(`seen by a group of 3 besides the account: 🦊`),
-    summary
-  );
-  assert.ok(summary.includes(`… (${firstLabel}), 🦊`), summary);
-  assert.ok(summary.endsWith(`… (${secondLabel}), and 1 more)`), summary);
+  assert.ok(summary.includes(`seen by a group of 3 others: "🦊`), summary);
+  const { recipients } = input;
+  assert.ok(recipients.includes(`… (${firstLabel}), 🦊`), recipients);
+  assert.ok(recipients.endsWith(`… (${secondLabel}), and 1 more`), recipients);
   assert.ok((input.recipients.match(/./gsu) ?? []).length <= 256);
 });
 
 test("a pending approval with a clipped Signal recipient cannot authorize a fresh read", async () => {
   gate.clear();
   const { input } = await signalApproval("alpha:signal-long");
-  const pending = { ...input, recipients: `${"🦊".repeat(99)}…` };
+  const pending = { ...input, recipients: `${"🦊".repeat(60)}…` };
   gate.allow(send, pending, "s_1");
   const changed = await run(call(send, input, fromSession), asHarness);
   assert.equal(reasonOf(changed.result), "arguments_changed");
@@ -1737,25 +1764,26 @@ test("a pending approval with a clipped Signal recipient cannot authorize a fres
   assert.ok(wroteNothing());
 });
 
-for (const [network, id, visible] of [
-  ["WhatsApp", "@whatsapp_12025550123:example.org", "@whatsapp_1202"],
-  ["Telegram", "@telegram_123456789:example.org", "@telegram_1234"],
-  ["Telegram", "@telegram_deadbeef:example.org", "@telegram_dead"],
+for (const [network, id] of [
+  ["WhatsApp", "@whatsapp_12025550123:example.org"],
+  ["Telegram", "@telegram_123456789:example.org"],
+  ["Telegram", "@telegram_deadbeef:example.org"],
 ] as const) {
-  test(`${network} approval keeps the clipped handle ${visible} visible`, async () => {
+  test(`${network} approval keeps the whole handle ${id} beside a long name`, async () => {
     const name = "B".repeat(83);
     const recipients = recipientsOf({
       ...chatAt("room"),
       network,
       participants: [me, { id, name }],
     });
-    assert.equal(recipients, `${name} (${visible}…`);
+    assert.ok(recipients.endsWith(`B… (${id})`), recipients);
+    assert.equal(recipients.length, 100);
     const line = await run(
       call(describeSend, { arguments: { ...toAda, network, recipients } })
     );
     assert.ok(line.result._tag === "Success");
     assert.ok(
-      line.result.success.summary.endsWith(`seen by ${recipients})`),
+      line.result.success.summary.includes(`(${id})", chat `),
       line.result.success.summary
     );
   });
@@ -1769,8 +1797,8 @@ test("a non-Signal approval hides clipped UUIDs after ordinary and underscored b
   );
   assert.ok(line.result._tag === "Success");
   assert.ok(
-    line.result.success.summary.endsWith(
-      "seen by Ada (incomplete WhatsApp id), Bea (incomplete WhatsApp id), Cal (incomplete WhatsApp id))"
+    line.result.success.summary.includes(
+      'seen by "Ada (incomplete WhatsApp id), Bea (incomplete WhatsApp id), Cal (incomplete WhatsApp id)", '
     ),
     line.result.success.summary
   );
@@ -1783,8 +1811,8 @@ test("a pending Signal summary never prints a clipped UUID or invents its refere
   const line = await run(call(describeSend, { arguments: input }));
   assert.ok(line.result._tag === "Success");
   assert.ok(
-    line.result.success.summary.endsWith(
-      `seen by ${prefix} (incomplete Signal id))`
+    line.result.success.summary.includes(
+      `seen by "${prefix} (incomplete Signal id)", `
     )
   );
 });
@@ -1834,7 +1862,7 @@ test("UUID labels distinguish recipients on every network and leave quoted conte
   assert.ok(!signal.summary.includes(signalId), signal.summary);
   assert.equal(
     whatsapp.summary,
-    `Send "hello", in chat alpha:room (a WhatsApp contact, WhatsApp, from ${FROM}, seen by @signal_#69b26a8a71ab:example.org)`
+    `Send "hello" in a WhatsApp contact on WhatsApp, seen by "@signal_#69b26a8a71ab:example.org", chat alpha:room. As "${FROM}"`
   );
   assert.equal(x.summary, whatsapp.summary.replaceAll("WhatsApp", "X"));
   assert.ok(
@@ -1946,10 +1974,73 @@ test("WhatsApp numbers and X handles stay visible in send approvals", async () =
   assert.deepEqual(
     result.success.map(({ summary }) => summary),
     [
-      'Send "hello", in chat alpha:room (+15550100, WhatsApp, from +15550199 (alpha:acc), seen by +15550100)',
-      'Send "hello", in chat alpha:room (Ada, X, from @me (alpha:acc), seen by Ada (@ada))',
+      'Send "hello" in "+15550100" on WhatsApp, seen by "+15550100", chat alpha:room. As "+15550199 (alpha:acc)"',
+      'Send "hello" in "Ada" on X, seen by "Ada (@ada)", chat alpha:room. As "@me (alpha:acc)"',
     ]
   );
+});
+
+test("the hub as it ships refuses a write no backend carries before anybody is asked, and its line says so first", async () => {
+  // Of each such write, a call the hub would run once one does.
+  const cases = sending.filter((each) =>
+    notCarried.some(({ spec }) => spec.id === each.id)
+  );
+  assert.equal(new Set(cases.map((each) => each.id)).size, notCarried.length);
+  assert.equal(notCarried.length, 16);
+  gate.clear();
+  for (const each of cases) {
+    each.allow();
+  }
+  const all = await run(
+    Effect.all(cases.map((each) => Effect.result(each.write))),
+    { ...asHarness, shipped: true }
+  );
+  assert.ok(all.result._tag === "Success");
+  assert.deepEqual(
+    all.result.success.map((each) =>
+      each._tag === "Failure" &&
+      each.failure instanceof contracts.NeedsAnotherRoute &&
+      each.failure.reason.endsWith("in the network's own app")
+        ? `messages::${each.failure.operation}`
+        : each
+    ),
+    cases.map((each) => each.id)
+  );
+  assert.deepEqual(gate.asked, []);
+  assert.deepEqual(asked, []);
+  const left = { arguments: ada };
+  const { result } = await run(call(contracts.describeLeave, left), {
+    shipped: true,
+  });
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.match(result.success.refused ?? "", /no backend of messages does/u);
+  assert.match(
+    result.success.summary,
+    /^This will be refused: no backend of messages does this yet; .* own app\. Leave the group/u
+  );
+});
+
+test("deleting only the person's own copy, and a message without anything in it, are refused before anybody is asked", async () => {
+  for (const [sent, why] of [
+    [
+      call(remove, { ...ada, for_everyone: false, message: "m1" }, fromSession),
+      /own app deletes it for the person alone/u,
+    ],
+    [call(send, ada, fromSession), /needs a text or a file/u],
+    [call(send, { ...ada, text: "" }, fromSession), /needs a text or a file/u],
+  ] as const) {
+    gate.clear();
+    // oxlint-disable-next-line no-await-in-loop -- they share one gate.
+    const { result } = await run<unknown, unknown>(sent, asHarness);
+    assert.ok(
+      result._tag === "Failure" && result.failure instanceof CallFailed,
+      JSON.stringify(result)
+    );
+    assert.equal(result.failure.code, "invalid_input");
+    assert.match(result.failure.message, why);
+    assert.deepEqual(gate.asked, []);
+    assert.deepEqual(asked, []);
+  }
 });
 
 test("the describe line says what a held write would do and who receives it, from its arguments alone", async () => {
@@ -2002,14 +2093,16 @@ test("the describe line says what a held write would do and who receives it, fro
     ])
   );
   assert.ok(lines.result._tag === "Success", JSON.stringify(lines.result));
+  const toAdaLine =
+    'in "Ada" on WhatsApp, seen by "Ada (+15550100)", chat alpha:room. As "+15550199 (alpha:acc)"';
   const inAda =
     "in chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100))";
   assert.deepEqual(
     lines.result.success.map((each) => each.summary),
     [
-      `Send "hello", ${inAda}`,
-      `Send the file "a.png" (image/png, 3 bytes), captioned "look\\nhere", replying to message m1, ${inAda}`,
-      `Delete message m1 ${inAda}, for everyone`,
+      `Send "hello" ${toAdaLine}`,
+      `Send the file "a.png" ("image/png", 3 bytes) with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
+      `Delete message "m1" for everyone ${toAdaLine}`,
       'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc (+15550199) on WhatsApp, sending "welcome"',
@@ -2176,7 +2269,7 @@ for (const handle of [
 test("a clipped recipient label leaves the block receipt untouched", async () => {
   const id = "x".repeat(110);
   const name = recipientsOf({ ...chatAt("room"), participants: [{ id }] });
-  assert.ok(name.endsWith("…"));
+  assert.match(name, /^a WhatsApp contact \(x+… #[0-9a-f]{12}\)$/u);
   await refusesLabel(peopleBlock, {
     ...asAda,
     blocked: true,
@@ -2437,7 +2530,7 @@ const sending: readonly WriteCase[] = [
     "an unsend",
     remove,
     { ...ada, message: "m1" },
-    { ...ada, for_everyone: false, message: "m1" }
+    { ...ada, message: "m2" }
   ),
   writeCase(
     "a reaction",

@@ -1,0 +1,160 @@
+// The lines a person approves a write by, for the five writes the backends carry (contracts.ts
+// makes them with `asked`, which refuses a call whose line has no room for all that decides it).
+// First what happens, then whom it reaches, then the chat and the account. Only words the card
+// shows beside the line are ever cut, and it says so: a text, a chat's title, a group's names.
+import {
+  bare,
+  count,
+  cut,
+  cutSized,
+  exact,
+  line,
+  nothing,
+  own,
+  shorter,
+} from "person-approval/line";
+import type { Said } from "person-approval/line";
+
+import { fromParts, seenBy, senderLabel } from "./approval-labels.ts";
+import { displayName, reference, shortReference } from "./display.ts";
+
+interface InChat {
+  readonly chat: string;
+  readonly from: string;
+  readonly network: string;
+  readonly recipients?: string;
+  readonly to: string;
+}
+
+const NETWORKS: ReadonlyMap<string, Said> = new Map([
+  ["signal", own("Signal")],
+  ["telegram", own("Telegram")],
+  ["whatsapp", own("WhatsApp")],
+  ["x", own("X")],
+]);
+const networkSaid = (network: string) =>
+  NETWORKS.get(network.toLowerCase()) ?? exact(network);
+
+/** An id, or, where room is short, its reference, a digest that tells it from any other. */
+const idSaid = (id: string) =>
+  shorter(bare(reference(id)), bare(shortReference(id)));
+
+/** How recipients.ts begins a group's, then its first members, which it may have cut itself. */
+const GROUP =
+  /^a group of (?<many>\d+) besides the account(?:: (?<names>.*))?$/su;
+
+/** Somebody by name, and the number or handle that tells them from anybody of that name. */
+const PERSON = /^(?<name>.+) \((?<handle>[^()]+)\)$/su;
+/** One person. Where room is short their name is cut, never what tells them apart. */
+const personSaid = (words: string) => {
+  const person = PERSON.exec(words)?.groups;
+  return person?.name === undefined || person.handle === undefined
+    ? exact(words)
+    : shorter(
+        exact(words),
+        line`${cut(person.name)} (${exact(person.handle)})`
+      );
+};
+
+/** Whom it reaches: one person, or how many a group has, then its first names. */
+const seenSaid = ({ network, recipients }: InChat) => {
+  if (recipients === undefined || recipients === "nobody but the account") {
+    // The hub refuses such a call anywhere but in the person's own chat (shown.ts).
+    return own("seen by nobody else");
+  }
+  const group = GROUP.exec(recipients)?.groups;
+  if (group?.many === undefined) {
+    return line`seen by ${personSaid(seenBy(network, recipients))}`;
+  }
+  const many = line`seen by a group of ${Number(group.many)} others`;
+  return group.names === undefined
+    ? many
+    : line`${many}: ${cut(seenBy(network, group.names))}`;
+};
+
+/** Where it happens, whom it reaches, and as which of the person's accounts. */
+const inChat = (input: InChat) => {
+  // The hub compares title and network without the space around them, so none may fill the line.
+  const { chat } = input;
+  const [from, network, to] = [
+    input.from.trim(),
+    input.network.trim(),
+    input.to.trim(),
+  ];
+  const native = chat.slice(chat.indexOf(":") + 1);
+  const title = displayName(to, chat, native);
+  return line`in ${title === undefined ? line`a ${networkSaid(network)} contact` : cut(reference(title))} on ${networkSaid(network)}, ${seenSaid(input)}, chat ${idSaid(chat)}. As ${shorter(exact(senderLabel(from)), exact(senderLabel(fromParts(from).id)))}`;
+};
+
+/** What follows the length of a text that was cut. */
+const CHARACTERS = shorter(own(" characters"), nothing);
+
+const KILO = 1000;
+const MEGA = 1_000_000;
+/** A size as a person reads it. */
+const sizeSaid = (bytes: number) => {
+  if (bytes < KILO) {
+    return count(bytes, "byte");
+  }
+  return bytes < MEGA
+    ? line`${Number((bytes / KILO).toFixed(1))} kB`
+    : line`${Number((bytes / MEGA).toFixed(1))} MB`;
+};
+
+interface Send extends InChat {
+  readonly attachment?: {
+    readonly file_name: string;
+    readonly mime_type: string;
+    readonly size_bytes: number;
+  };
+  readonly reply_to?: string;
+  readonly text?: string;
+}
+export const sendLine = (input: Send) => {
+  const { attachment, reply_to, text = "" } = input;
+  const caption =
+    text === ""
+      ? own(" without a caption")
+      : shorter(own(" with the caption "), own(", saying "));
+  // The hub compares its type and size with what storage holds; its name is the caller's to choose.
+  const file =
+    attachment === undefined
+      ? nothing
+      : line`the file ${exact(attachment.file_name)} (${cut(attachment.mime_type)}, ${sizeSaid(attachment.size_bytes)})${caption}`;
+  const answers =
+    reply_to === undefined
+      ? nothing
+      : line`${shorter(own(" as an answer to message "), own(", answering "))}${idSaid(reply_to)}`;
+  return line`Send ${file}${text === "" ? nothing : cutSized(text, CHARACTERS)}${answers} ${inChat(input)}`;
+};
+export const sendWrong = ({ attachment, text = "" }: Send) =>
+  attachment === undefined && text === ""
+    ? "a message needs a text or a file"
+    : undefined;
+
+interface OnMessage extends InChat {
+  readonly message: string;
+}
+export const editLine = (input: OnMessage & { readonly text: string }) =>
+  line`Change message ${idSaid(input.message)} to say ${cutSized(input.text, CHARACTERS)} ${inChat(input)}`;
+
+export const removeLine = (input: OnMessage) =>
+  line`Delete message ${idSaid(input.message)} for everyone ${inChat(input)}`;
+export const removeWrong = ({
+  for_everyone,
+}: {
+  readonly for_everyone?: boolean;
+}) =>
+  for_everyone === false
+    ? "here a message is deleted for everyone; the network's own app deletes it for the person alone"
+    : undefined;
+
+export const reactLine = (
+  input: OnMessage & { readonly reaction: string; readonly remove?: boolean }
+) =>
+  input.remove === true
+    ? line`Take away the reaction ${exact(input.reaction)} from message ${idSaid(input.message)} ${inChat(input)}`
+    : line`React with ${exact(input.reaction)} to message ${idSaid(input.message)} ${inChat(input)}`;
+
+export const markReadLine = (input: InChat & { readonly message?: string }) =>
+  line`Mark read, which the others may see, ${input.message === undefined ? own("up to the newest message") : line`up to message ${idSaid(input.message)}`} ${inChat(input)}`;

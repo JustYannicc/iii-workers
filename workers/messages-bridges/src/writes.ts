@@ -198,6 +198,13 @@ export const reactLive = implement(react, (input) =>
       const own = found.chunk.filter(
         (each) => each.sender === user && relation(each).key === input.reaction
       );
+      if (own.length === 0) {
+        return yield* new Refused({
+          backend: BACKEND,
+          reason:
+            "no such reaction of this account's was found on the message here, so none was taken away; one set in the network's own app is taken away there",
+        });
+      }
       yield* Effect.forEach(
         own,
         (each) => writeAs(input, redact(input.chat, each.event_id)),

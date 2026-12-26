@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Effect, Predicate } from "effect";
 
 import { hidingFrom } from "./agents.ts";
+import { fromParts } from "./approval-labels.ts";
 import { ask } from "./backends.ts";
 import type { NamedContact } from "./contracts.ts";
 import { directoryEntry, titleOf } from "./display.ts";
@@ -32,15 +33,6 @@ export const fromOf = (account: Account | undefined, id: string) => {
   return name === undefined || name === "" || name === id
     ? id
     : `${name} (${id})`;
-};
-
-/** What a call's `from` says: the account's id, and the name shown beside it, if any. */
-export const fromParts = (from: string) => {
-  const said = from.trim();
-  const at = said.lastIndexOf(" (");
-  return said.endsWith(")") && at > 0
-    ? { id: said.slice(at + 2, -1), name: said.slice(0, at) }
-    : { id: said, name: undefined };
 };
 
 const same = (a: string, b: string) =>
@@ -161,7 +153,8 @@ export const checkedChat = (input: {
       yield* checkedFrom(input.chat, input.from, backend, chat.account);
       // Who receives it may go unsaid only where nobody but the person does.
       if (input.recipients !== undefined || !alone) {
-        yield* differs(
+        // Exactly: the line reads its form, so one that only looks like it is refused.
+        yield* differsExactly(
           input.chat,
           "recipients",
           input.recipients ?? "",

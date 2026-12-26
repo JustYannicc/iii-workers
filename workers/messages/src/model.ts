@@ -250,6 +250,20 @@ export const notSupported = ({
     : new NotSupported({ ...fields, network, reason });
 };
 
+/** Why a write that no backend carries yet is refused, and who does it instead. */
+export const NOT_CARRIED =
+  "no backend of messages does this yet; the person does it in the network's own app";
+
+/** A write no backend carries yet: refused before the person is asked, and nothing was sent. */
+export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(
+  "NeedsAnotherRoute",
+  { operation: Schema.String, reason: Schema.String }
+) {
+  override get message() {
+    return `${this.operation} needs another route: ${this.reason}`;
+  }
+}
+
 export class BackendUnavailable extends Schema.TaggedError<BackendUnavailable>()(
   "BackendUnavailable",
   { backend: Schema.String, reason: Schema.String }

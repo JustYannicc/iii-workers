@@ -1741,7 +1741,7 @@
           },
           "for_everyone": {
             "type": "boolean",
-            "description": "true (the default) unsends it for everyone; false deletes only the owner's copy."
+            "description": "true (the default) unsends it for everyone. false, only the owner's copy, is refused: the network's own app does that."
           },
           "message": {
             "type": "string",

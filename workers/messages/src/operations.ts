@@ -360,7 +360,7 @@ export const DeleteInput = Schema.Struct({
   for_everyone: optional(
     Schema.Boolean.annotate({
       description:
-        "true (the default) unsends it for everyone; false deletes only the owner's copy.",
+        "true (the default) unsends it for everyone. false, only the owner's copy, is refused: the network's own app does that.",
     })
   ),
   message,

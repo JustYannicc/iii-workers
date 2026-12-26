@@ -67,13 +67,15 @@ interface NamedPerson {
 }
 
 export const named = (network: string, person: NamedPerson) => {
-  const handle =
-    person.id ?? person.phone ?? person.email ?? person.username ?? "";
+  // Every one the call names: a phone beside an email may be somebody else's.
+  const handles = [person.id, person.phone, person.email, person.username]
+    .filter((each) => each !== undefined && each !== "")
+    .join(", ");
   const label =
     displayName(person.name, person.id ?? "") ?? `a ${network} contact`;
-  return handle === ""
+  return handles === ""
     ? label
-    : `${label} (${recipientLabel(network, handle)})`;
+    : `${label} (${recipientLabel(network, handles)})`;
 };
 
 export const namesOf = (
@@ -81,3 +83,12 @@ export const namesOf = (
   people: readonly NamedPerson[] = [],
   empty = "nobody"
 ) => people.map((person) => named(network, person)).join(", ") || empty;
+
+/** What a call's `from` says: the account's id, and the name shown beside it, if any. */
+export const fromParts = (from: string) => {
+  const said = from.trim();
+  const at = said.lastIndexOf(" (");
+  return said.endsWith(")") && at > 0
+    ? { id: said.slice(at + 2, -1), name: said.slice(0, at) }
+    : { id: said, name: undefined };
+};
