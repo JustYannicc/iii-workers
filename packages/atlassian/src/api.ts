@@ -6,7 +6,7 @@
 // describe it, and its documented shapes are too loose for this worker to stand behind field by
 // field, so a function that read them strictly would refuse real answers. One in another form than
 // documented is passed on as it came, and the wide event says that it was.
-import type { ServiceCall } from "connect/service";
+import type { ReadingPost, ServiceCall } from "connect/service";
 import { Schema } from "effect";
 import type { Effect, JsonSchema } from "effect";
 import { defineFunction, implement } from "iii-effect";
@@ -81,7 +81,7 @@ export interface Sender<F, R> {
   readonly account?: string | undefined;
   /** One request as the account the site was chosen for. */
   readonly send: (
-    request: Omit<ServiceCall, "account">
+    request: Omit<ServiceCall, "account"> | Omit<ReadingPost, "account">
   ) => Effect.Effect<unknown, F, R>;
   /** One download as that account: a file's bytes, for an operation that answers one. */
   readonly download?: (request: Omit<ServiceCall, "account">) => Effect.Effect<

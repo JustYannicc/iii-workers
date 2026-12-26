@@ -93,6 +93,27 @@ const run = async <A, E>(
     )
   );
 
+/** Calls one of Jira's functions, which has to go through. */
+const asks = async (name: string, input: Schema.JsonObject) => {
+  const made = byName(tables.jira, name);
+  const result = await run(made, call(made.spec, input));
+  assert.equal(result._tag, "Success", name);
+};
+test("a read Atlassian takes as a POST says that it only reads, and no other call does", async () => {
+  sent.length = 0;
+  await asks("get-comments-by-ids", { body: { ids: [1] } });
+  await asks("get-issue", { issueIdOrKey: "A-1" });
+  await asks("add-comment", { body: {}, issueIdOrKey: "A-1" });
+  const Asked = Schema.Struct({
+    method: Schema.String,
+    reads: Schema.optionalKey(Schema.Boolean),
+  });
+  assert.deepEqual(
+    sent.map((each) => Schema.decodeUnknownSync(Asked)(each)),
+    [{ method: "POST", reads: true }, { method: "GET" }, { method: "POST" }]
+  );
+});
+
 test("a call fills the path, repeats list queries and sends the body as documented", async () => {
   sent.length = 0;
   const getIssue = byName(tables.jira, "get-issue");

@@ -15,6 +15,17 @@ import { scopeRefusal } from "./scopes.ts";
 import { beginsTask, callBeginning } from "./tasks.ts";
 import { bodyRefusal } from "./withheld.ts";
 
+/** A search or a check Atlassian takes as a POST changes nothing: connect's kit is told so. */
+const asRead = (
+  { effect }: Operation,
+  request: ReturnType<typeof requestOf>
+): Parameters<Sender<never, never>["send"]>[0] => {
+  const { method } = request;
+  return effect === "read" && method === "POST"
+    ? { ...request, method, reads: true }
+    : request;
+};
+
 /** What every function of a table is built on; `failure` is the product's failure schema. */
 export interface Calling<S extends Sender<F, R>, F, R> {
   readonly failure: Schema.Codec<F, unknown>;
@@ -170,7 +181,7 @@ export const callOperation = <
     if (beginsTask(table, operation) !== undefined && at.begin !== undefined) {
       return yield* callBeginning(table, operation, at, at.begin, request);
     }
-    const answer = yield* at.send(request);
+    const answer = yield* at.send(asRead(operation, request));
     if (answersNothing(operation)) {
       return null;
     }
