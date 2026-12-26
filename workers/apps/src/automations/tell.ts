@@ -4,7 +4,7 @@
 // again from its definition and what its steps answered.
 import { createHash } from "node:crypto";
 
-import { Clock, Effect, Option, Predicate, Schedule, Schema } from "effect";
+import { Clock, Effect, Option, Predicate, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
 import { notify } from "notify/contracts";
 import type { Failure } from "notify/contracts";
@@ -19,6 +19,7 @@ import type { NextCall } from "./next.ts";
 import { wasStopped } from "./runs.ts";
 import { MOST_TOLD, Store } from "./store.ts";
 import type { Run } from "./store.ts";
+import { triedAgain } from "./tried.ts";
 import { isToSayAgain } from "./triggers.ts";
 import { stepUnderWay } from "./under-way.ts";
 import type { UnderWay } from "./under-way.ts";
@@ -139,33 +140,16 @@ const stillOn = (run: Run) =>
     Effect.flatMap((isOff) => (isOff ? Effect.fail(nobody()) : Effect.void))
   );
 
-/** How long after its first try a message may be tried once more. */
-const TRIED_FOR = 10_000;
-
 /**
  * Tried again while surely nothing was sent, as when notify starts again. Not when the chat was written
- * to too often: that takes longer than a run should stand still. It ends by the clock and not by a
- * count, since a try may itself wait long, and repeat, before it fails.
+ * to too often: that takes longer than a run should stand still.
  */
-export const untilThere = <A, R>(
-  sent: Effect.Effect<A, NotTold | typeof Failure.Type, R>
-) =>
-  Effect.gen(function* trying() {
-    const began = yield* Clock.currentTimeMillis;
-    return yield* sent.pipe(
-      Effect.retry({
-        schedule: Schedule.spaced("1 second"),
-        while: (failed) =>
-          failed._tag !== "NotTold" &&
-          failed._tag !== "TooFast" &&
-          isToSayAgain(failed)
-            ? Clock.currentTimeMillis.pipe(
-                Effect.map((now) => now - began < TRIED_FOR)
-              )
-            : Effect.succeed(false),
-      })
-    );
-  });
+export const untilThere = triedAgain(
+  (failed: NotTold | typeof Failure.Type) =>
+    failed._tag !== "NotTold" &&
+    failed._tag !== "TooFast" &&
+    isToSayAgain(failed)
+);
 
 export const tellLive = implement(tell, () =>
   Effect.gen(function* tellOnce() {
@@ -175,7 +159,6 @@ export const tellLive = implement(tell, () =>
       return yield* nobody();
     }
     const { next, run } = step.value;
-    log.set({ automation: { id: run.automation, run: run.id } });
     const message = Option.getOrUndefined(readMessage(next.shown));
     if (message === undefined) {
       return yield* new NotTold({

@@ -449,6 +449,35 @@ test("a run switched off while the harness is away is never said to work again",
   assert.match(said[0] ?? "", /^Warn: /u);
 });
 
+test("a run asked for its next step while a call is being made is not ended", async () => {
+  const world = makeWorld();
+  await onWorld(
+    world,
+    Effect.gen(function* asking() {
+      const { chat, id } = yield* running(world);
+      const made: Message = {
+        content: [{ id: "mail", type: "function_call" }],
+        role: "assistant",
+      };
+      world.caller = "llm-router";
+      world.messages.set(chat, [made]);
+      const { written } = yield* nextMessage(chat);
+      assert.match(JSON.stringify(written), /"transient"/u);
+      assert.doesNotMatch(JSON.stringify(written), /function_call/u);
+      const { runs } = yield* call(getAutomation, { id });
+      assert.equal(runs[0]?.endedAt, undefined);
+      world.messages.set(chat, [
+        made,
+        answered("mail", "mail::read", { subject: "invoice" }),
+      ]);
+      const after = yield* nextMessage(chat);
+      assert.match(JSON.stringify(after.written), /"Done\."/u);
+      const over = yield* call(getAutomation, { id });
+      assert.equal(over.runs[0]?.state, "done");
+    })
+  );
+});
+
 test("a run that waits for the person says so", async () => {
   const world = makeWorld();
   await onWorld(
@@ -1390,6 +1419,26 @@ test("a thinking step asks what the automation has written, whatever its caller 
   assert.equal(world.prompts.length, 1);
   assert.match(world.prompts[0] ?? "", /What about m1\?/u);
   assert.doesNotMatch(world.prompts[0] ?? "", /Something else/u);
+});
+
+test("a thinking step waits out a short time in which its run cannot be read", async () => {
+  const world = withModel();
+  world.modelSays = { a: "Pay it" };
+  let away = 2;
+  world.whileReading = Effect.suspend(() => {
+    away -= 1;
+    return away < 0 ? Effect.void : Effect.die(new Error("starting again"));
+  });
+  await onWorld(
+    world,
+    Effect.gen(function* thinkingOnce() {
+      const { ask, chat } = yield* atThinking;
+      away = 2;
+      world.messages.set(chat, [thinking()]);
+      assert.deepEqual(yield* ask, { a: "Pay it" });
+    })
+  );
+  assert.equal(world.prompts.length, 1);
 });
 
 test("the model is asked only for the open call of a run that iii's own harness has", async () => {

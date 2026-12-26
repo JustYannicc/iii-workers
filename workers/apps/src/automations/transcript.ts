@@ -156,6 +156,8 @@ export interface Read {
    * an answer is lost, and the run went on past it.
    */
   readonly open: ReadonlySet<string>;
+  /** Whether that call is still being made: nothing has told the run to go on since. */
+  readonly isCalling: boolean;
 }
 
 const callsIn = (message: Message): readonly string[] =>
@@ -194,5 +196,11 @@ export const readRun = (messages: readonly Message[]): Read => {
       }
     }
   }
-  return { open, question, results };
+  const lastCall = messages.findLastIndex(
+    (message) => callsIn(message).length > 0
+  );
+  const isCalling =
+    open.size > 0 &&
+    !messages.slice(lastCall + 1).some((later) => textOf(later) === GO_ON);
+  return { isCalling, open, question, results };
 };

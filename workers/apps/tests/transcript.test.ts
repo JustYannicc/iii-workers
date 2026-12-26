@@ -197,6 +197,19 @@ test("a call whose answer was lost is failed, never taken as not made", () => {
   assert.match(results.get("pay")?.message ?? "", /may have run/u);
 });
 
+test("a call is being made until it has its answer, or the run was told to go on without it", () => {
+  const made: Message = {
+    content: [{ id: "pay", type: "function_call" }],
+    role: "assistant",
+  };
+  assert.equal(readRun([user("go")]).isCalling, false);
+  assert.equal(readRun([user("go"), made]).isCalling, true);
+  // What the person writes meanwhile changes nothing about it.
+  assert.equal(readRun([user("go"), made, user("hello")]).isCalling, true);
+  assert.equal(readRun([made, answered("pay", {})]).isCalling, false);
+  assert.equal(readRun([made, user("(This run goes on.)")]).isCalling, false);
+});
+
 test("an answer that says denied of its own accord is an answer", () => {
   const { results } = readRun([answered("claim", { status: "denied" })]);
   assert.deepEqual(results.get("claim"), {
