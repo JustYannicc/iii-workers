@@ -53,6 +53,13 @@ const missingIn = ({ entries }: Pattern) =>
 // Nobody may see from the page that somebody had just started when an account
 // was lost. Its last minutes count as unseen, whatever they show.
 const hidden = 3 * minute;
+// A balance that refills before the next reading has nowhere to show its use.
+const refillsBy = (row: Reading, key: string, at: number) =>
+  row.routes.some(
+    (r) =>
+      accountKey(r) === key &&
+      r.windows.some((w) => w.resetAt !== null && w.resetAt <= at)
+  );
 const lastReadings = (
   history: readonly Reading[],
   from: number,
@@ -61,21 +68,23 @@ const lastReadings = (
   const lostAt = history[from]?.at ?? 0;
   let start = from;
   let before: Reading | undefined;
-  let final: Reading | undefined;
   for (let i = from - 1; i >= 0; i -= 1) {
     const row = history[i];
+    if (
+      before &&
+      before.at <= lostAt - hidden &&
+      !refillsBy(before, key, history[start]?.at ?? 0)
+    ) {
+      break;
+    }
     if (row && readIn(row, key)) {
       start = i + 1;
       before = row;
-      final ??= row;
     } else if (before && row?.unavailable !== true) {
       break;
     }
-    if (before && before.at <= lostAt - hidden) {
-      break;
-    }
   }
-  return { before, final, lostAt, start };
+  return { before, lostAt, start };
 };
 
 const spellsIn = (history: readonly Reading[]) => {
@@ -279,7 +288,10 @@ export const restoreLost = (
     /** Whether the plan follows a lost account of a provider until then. */
     follows: (provider: string, until: number) =>
       spells.some(
-        (s) => s.kind === "lost" && s.provider === provider && s.lostAt < until
+        (s) =>
+          s.kind === "lost" &&
+          s.provider === provider &&
+          (s.before?.at ?? until) < until
       ),
     out,
   };

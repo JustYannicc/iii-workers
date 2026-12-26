@@ -576,33 +576,48 @@ test("a minimum holds no estimate for a five-hour limit either", () => {
   assert.deepEqual(minimaAt22(pool), minimaAt22({ ...pool, idle: true }));
 });
 
-// The weekly limits refill here, at a different time before each loss.
-test.each([1, 2, 3])(
-  "use beside a refill %i minutes before the loss is not lost",
-  (after) => {
-    const from = minutes + after;
-    const { history } = readPool({
+// The week's limits refill as it ends. A session of the first account ends in
+// the minute given for the five-hour limit.
+test.each([
+  { after: 1, limit: "weekly", refilled: minutes },
+  { after: 2, limit: "weekly", refilled: minutes },
+  { after: 3, limit: "weekly", refilled: minutes },
+  { after: 1, limit: "five-hour", refilled: 11_002 },
+  { after: 2, limit: "five-hour", refilled: 11_002 },
+  { after: 3, limit: "five-hour", refilled: 11_002 },
+])(
+  "a $limit refill $after minutes before the loss costs no use and no count",
+  ({ after, limit, refilled }) => {
+    const from = refilled + after;
+    const pool: Pool = {
       ...base,
       out: (account) => (account === 0 ? [[from, never]] : []),
       seed: 3,
-    });
-    const rows = bridgeReadings(history);
-    const total = (own: readonly Reading[]) => {
+    };
+    const rows = bridgeReadings(readPool(pool).history);
+    // Unread when it refills between the answer and the capture.
+    const spent = (row: Reading | undefined) => {
+      const w = row?.routes[0]?.windows[limit === "weekly" ? 1 : 0];
+      return w && (w.limit ?? 0) - w.remaining;
+    };
+    const usedIn = (own: readonly Reading[]) => {
       let sum = 0;
-      let last = 0;
+      let last = spent(own[from - 11]) ?? 0;
       for (const row of own.slice(from - 10, from + 5)) {
-        const w = row.routes[0]?.windows[1];
-        const used = w ? (w.limit ?? 0) - w.remaining : last;
-        sum += used < last ? used : used - last;
-        last = used;
+        const now = spent(row) ?? last;
+        sum += now < last ? now : now - last;
+        last = now;
       }
       return sum;
     };
-    assert.ok(total(restoreLost(rows).history) >= total(rows));
-    // Its old balance shows until then, and no more use of it afterwards.
-    const [own] = restoreLost(rows).history[from + 2]?.routes ?? [];
-    const w = own?.windows[1];
-    assert.ok(w && w.remaining < 10_000 && w.remaining > 9900);
+    assert.ok(usedIn(restoreLost(rows).history) >= usedIn(rows));
+    const lost = forecastOf(evidenceOf(pool));
+    // Two pools without a loss, since the idle one has no count of its own
+    // when its use ends three minutes into the week.
+    const idle = forecastOf(evidenceOf({ ...pool, idle: true }));
+    const full = forecastOf(evidenceOf({ ...pool, out: () => [] }));
+    assert.equal(lost.quality, "ready");
+    assert.equal(lost.required, idle.required ?? full.required);
   }
 );
 
