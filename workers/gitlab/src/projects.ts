@@ -6,6 +6,7 @@ import { isNotNullish } from "effect/Predicate";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import { isSameAddress, leadsTo } from "./addresses.ts";
 import {
   archiveProject,
   archiveProjectAny,
@@ -85,17 +86,6 @@ const namespaceOf = (account: string | undefined, path: string) =>
     Namespace
   );
 
-/**
- * The project an address leads to: one that is there, or one that was moved from it, whose old address
- * GitLab leads on until a new project takes it. Null where GitLab has nothing, or nothing it shows.
- */
-const leadsTo = (account: string | undefined, address: string) =>
-  orNull(
-    account,
-    projectAt(address),
-    Schema.Struct({ path_with_namespace: Schema.String })
-  ).pipe(Effect.map((found) => found?.path_with_namespace));
-
 export const createProjectLive = implement(createProject, (input) =>
   Effect.gen(function* create() {
     // By its name from here on: the default account can be another one a moment later.
@@ -118,10 +108,9 @@ export const createProjectLive = implement(createProject, (input) =>
     const there = yield* leadsTo(account, address);
     if (there !== undefined) {
       return yield* new ServiceRefused({
-        reason:
-          there.toLowerCase() === address.toLowerCase()
-            ? `${address} is a project already, and nothing was made.`
-            : `${address} is the old address of ${there}, and nothing was made: a new project there would end for good that links, clones and pushes to it are led on. Take another path.`,
+        reason: isSameAddress(there, address)
+          ? `${address} is a project already, and nothing was made.`
+          : `${address} is the old address of ${there}, and nothing was made: a new project there would end for good that links, clones and pushes to it are led on. Take another path.`,
         service: "GitLab",
         status: 409,
       });

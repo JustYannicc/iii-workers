@@ -956,6 +956,19 @@ export const changes: readonly Change[] = [
     input: at,
   }),
   change({
+    answers: { ...project, path_with_namespace: "team/engine-2027" },
+    contract: contracts.changeAddress,
+    describe: contracts.describeChangeAddress,
+    expected: {
+      bodies: [{ path: "engine-2027" }],
+      line: "Change the address of team/engine to …/engine-2027. Now breaks others' CI and images, maybe website links, cloud logins. Old links and clones work till another project takes it. Tells its owners, maintainers. As work",
+      paths: [`GET ${P}`, `GET ${P}-2027`, "PUT /api/v4/projects/42"],
+    },
+    has: ({ path }) => (path === P ? ok(project) : { body: {}, status: 404 }),
+    input: { ...at, path: "engine-2027" },
+    other: () => ok({ ...project, path_with_namespace: "team/motor" }),
+  }),
+  change({
     answers: { message: "202 Accepted" },
     contract: contracts.deleteProject,
     describe: contracts.describeDeleteProject,

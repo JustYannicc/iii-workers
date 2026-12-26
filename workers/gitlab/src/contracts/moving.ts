@@ -1,0 +1,65 @@
+// A project's address: the last part of it, which its links, clones and images go by.
+import { Schema } from "effect";
+
+import { BREAKS_BY_PATH, LED_ON, TELLS_MAINTAINERS } from "../phrases.ts";
+import { ending, GITLAB } from "../said.ts";
+import { fitted } from "../words.ts";
+import type { Phrase, Say } from "../words.ts";
+import { asking, AskFailure } from "./asking.ts";
+import { Part } from "./projects.ts";
+import { Project } from "./repos.ts";
+import { account, NamedProject, optional } from "./shapes.ts";
+
+/** What the new address ends where another project was moved from it: GitLab never leads on to that again. */
+const endsLinks = (project: string): Phrase => ({
+  brief: `ENDS OLD LINKS TO ${project} FOR GOOD`,
+  full: `The new one is the old address of ${project}: links, clones and pushes to that stop for good`,
+  small: `Old links to ${project} end for good`,
+  spare: `Links and pushes to ${project} by its old address stop for good`,
+});
+/** The whole new address; short of room only what changes, since it stays in its place. */
+const newAddress = (say: Say, project: string, path: string) =>
+  say({
+    brief: `…/${path}`,
+    full: project.replace(/[^/]+$/u, path),
+    small: `…/${path}`,
+  });
+
+export const { contract: changeAddress, describe: describeChangeAddress } =
+  asking({
+    description:
+      "Changes the last part of a project's address, in the same group or namespace. Links, clones and pushes are led on from the old address until another project takes it. What goes by the address breaks at once: CI files other projects include from it, images pulled from it, API calls that name it by its path, a website without a domain of its own, and trust that a cloud or a vault puts in its jobs by the path. Tell the person. gitlab::project::edit changes its name, not this. A project the account cannot see at the new address is not noticed.",
+    error: AskFailure,
+    id: "gitlab::project::change-address",
+    input: Schema.Struct({
+      account,
+      leads_to_now: optional(
+        NamedProject,
+        "The project the new address leads to now, since that one was moved or renamed: gitlab::repo::view of the new address answers with another path_with_namespace. Left out when nothing is there, or this project itself. The person reads it, and nothing changes when it is otherwise."
+      ),
+      path: Part.annotate({
+        description:
+          "The new last part, such as engine-2027 for team/engine-2027.",
+      }),
+      project: NamedProject,
+    }),
+    line: ({ account: as, leads_to_now, path, project }) =>
+      fitted(
+        (_, say) =>
+          `Change the address of ${say(GITLAB)}${project} to ${newAddress(say, project, path)}${ending(say, leads_to_now !== undefined && endsLinks(leads_to_now), BREAKS_BY_PATH, LED_ON, TELLS_MAINTAINERS)}`,
+        as
+      ),
+    output: Schema.Struct({
+      ...Project.fields,
+      address_before: Schema.String.annotate({
+        description:
+          "What it was: giving it back works while no other project has it.",
+      }),
+    }),
+    shorter: () =>
+      "the project's path leaves no room: a person does it in GitLab, under Settings, General, Advanced",
+    wrong: ({ path, project }) =>
+      project.endsWith(`/${path}`)
+        ? "it changes nothing: that is its address already"
+        : undefined,
+  });

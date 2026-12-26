@@ -593,6 +593,16 @@ const HELD: readonly Held[] = [
   ),
   held(contracts.unarchiveProject, contracts.describeUnarchiveProject, at, to),
   held(
+    contracts.changeAddress,
+    contracts.describeChangeAddress,
+    { ...at, path: "engine-2027" },
+    {
+      ...to,
+      leads_to_now: [{ leads_to_now: "team/moved" }],
+      path: [{ path: "else" }],
+    }
+  ),
+  held(
     contracts.deleteProject,
     contracts.describeDeleteProject,
     { ...at, name_now: "Engine" },

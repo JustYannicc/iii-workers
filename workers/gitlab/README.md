@@ -104,6 +104,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::project::create` | Make a private, empty project in the person's own namespace. Runs without asking |
 | `gitlab::project::create-in-group`, `gitlab::project::unarchive` | Make one in a group; bring an archived one back. Both ask |
 | `gitlab::project::delete`, `gitlab::project::restore` | Mark one for deletion; bring it back while GitLab keeps it ([below](#deleting-a-project)). Both ask |
+| `gitlab::project::change-address` | Change the last part of its address ([below](#a-new-address)). Asks |
 | `gitlab::project::archive`, `gitlab::project::edit` | Put one away; change its name, description or topics ([below](#a-project-itself)). [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
 | `gitlab::branch::rules` | What protects a branch or a pattern: the project's own rule, and every other that matches some of the same branches |
 | `gitlab::branch::protect` | Say who may push to a branch and merge into it ([below](#protected-branches)). [Runs in the person's own](#what-runs-in-the-persons-own-projects) |
@@ -301,6 +302,7 @@ GitLab is where a team works, so a change that may give anybody a notice, show t
 | `gitlab::branch::protect-any`, `gitlab::branch::change-protection`, `gitlab::branch::unprotect` | Somebody can push or merge who could not, or no longer, and which pipelines get the protected CI/CD variables changes |
 | `gitlab::project::create-in-group`, `gitlab::project::edit-any` | Everybody who can open the project sees it, and anybody a new topic |
 | `gitlab::project::archive-any`, `gitlab::project::unarchive` | Nobody can work in it any more, or everybody again, and its schedules start pipelines by themselves |
+| `gitlab::project::change-address` | What others have that goes by its path breaks at once |
 | `gitlab::project::delete`, `gitlab::project::restore` | Everybody loses it, or can work in it again, and its schedules start pipelines by themselves |
 | `gitlab::upload::create` | Others can open the file: in a public project anyone with its address, else everyone who sees the project, whatever issue it hangs on |
 | `gitlab::member::add`, `gitlab::member::update`, `gitlab::member::remove`, `gitlab::invitation::create`, `gitlab::invitation::delete`, `gitlab::access-request::approve`, `gitlab::access-request::deny` | Somebody sees or may do what they could not before, or no longer; a new member can take a seat somebody pays for |
@@ -389,6 +391,9 @@ At the very end a commit leaves out how its files begin, then its message, and s
 | `NOW READ-ONLY`, `NO SCHEDULES`, `NEW PATH BREAKS OTHERS' CI+IMAGES` | What marking it does at once: CI files other projects include from it, and images they pull from it, are not found at the old address |
 | `OLD ADDRESS`, `OR LONGER IF TAKEN` | A project brought back has its old address, or that with five more characters where another project has it |
 | `ALL CAN CHANGE IT`, `SCHEDULES+MIRRORS RUN`, `WEBSITE+DOMAINS STAY GONE` | What bringing a project back does |
+| `BREAKS OTHERS' CI+IMAGES`, `MAYBE WEBSITE LINKS+CLOUD LOGINS` | What a new address breaks at once, since it goes by the project's path |
+| `OLD LINKS+CLONES WORK TILL IT IS TAKEN` | GitLab leads links, clones and pushes on from the old address until another project takes that |
+| `ENDS OLD LINKS TO team/motor FOR GOOD` | That project was moved from the new address, and GitLab led the links to it on until now |
 | `SAME ADDRESS` | A new name leaves the project's address as it is |
 | `MAKES TOPIC "x" FOR ANYBODY TO READ`, `FOR GOOD` | GitLab does not have that topic yet, or does not say. Its name can be read without signing in too, and only an administrator deletes one |
 | `OLD ADDRESS OF team/engine ENDS FOR GOOD` | That project was moved from here, and GitLab leads the old address on until a new project takes it |
@@ -444,7 +449,19 @@ A commit can hold more files than a line has room for. The person then reads how
 - **A moved project's old address is left alone.** GitLab leads links, clones and pushes on from it until a new project takes that address, and then never again. So the address is looked at first: `gitlab::project::create` refuses with status 409 when a project is there or was moved from there, and names it. In a group `leads_to_now` says so, and the person reads that it ends. GitLab also answers that nothing is there for a project the account may not see: that one cannot be told. Nor can a group that was moved away from the address, whose projects' old addresses a new project there ends too.
 - **Archiving can be undone, but not all of it.** GitLab takes the website away with its domains, and closes merge requests from and to forks. On a GitLab without the flag `keep_fork_relationship_on_archive` the link to forks ends for good. Pipeline schedules and pull mirrors stop, and go on by themselves once the project is back.
 - **Bringing one back always asks,** in the person's own project too: GitLab does not show an archived project's integrations, so whether it reaches anybody cannot be told, and its schedules start pipelines.
-- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them, anybody can read their names, whoever sees the project (signed in or not, unless an administrator of that GitLab turned that off), and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. The address, who sees it, how it merges and its features are none of these: a person changes them in GitLab.
+- **`gitlab::project::edit` changes the name, the description and the topics.** `name_now` has to be what it is called now. New topics take the place of all it has, so `topics_now` goes with them, and the line says which fall out. `new_topics` names those this GitLab does not have yet or does not tell about: it makes them, anybody can read their names, whoever sees the project (signed in or not, unless an administrator of that GitLab turned that off), and nobody but an administrator deletes one. The answer's `before` has all three as they were; keep it, since the old description is nowhere else. Its address is changed [by itself](#a-new-address). Who sees it, how it merges and its features are none of these: a person changes them in GitLab.
+
+### A new address
+
+`gitlab::project::change-address` changes the last part of a project's address: `team/engine` becomes `team/engine-2027`. It stays in its group or namespace; a person moves it to another one in GitLab. It always asks.
+
+- **Links, clones and pushes are led on** from the old address until another project takes it. The answer's `address_before` has it, and giving it back works until then.
+- **What goes by the path breaks at once:** CI files other projects include from it, whose pipelines then fail; images pulled from it; API calls and `CODEOWNERS` files that name it; and its website, where it has no address of its own.
+- **A cloud or a vault that trusts the project's jobs by its path** no longer does: the `sub` of [GitLab's ID tokens](https://docs.gitlab.com/ci/secrets/id_token_authentication/) has the path in it, unless the project is set up otherwise. The worker cannot see such a trust, so the line says "maybe".
+- **An address another project was moved from** leads there until this one takes it, and then never again. `leads_to_now` names that project, and the person reads that it ends. Where a project is at the address, it refuses with status 409.
+- **GitLab mails the project's owners and maintainers** that it moved.
+- **Container images** go along where GitLab can rename them. Where it cannot, it refuses the change, and nothing happens.
+- **Too long for the line** is a project with a path from about 60 characters on, or from about 40 where the new address ends old links to another one. A person changes it in GitLab, under Settings, General, Advanced.
 
 ### Deleting a project
 
@@ -472,7 +489,7 @@ iii call gitlab::branch::rules account=work project=team/engine name=main
 - **`push` and `merge` are `nobody`, `administrators`, `maintainers` or `developers`,** each with the roles above it. Who may push may merge too. Administrators are for a GitLab of one's own.
 - **A name with `*` is a pattern,** and holds for branches made later. `has_branches` of `gitlab::branch::rules` says whether any branch matches it today: one with a slip in it protects nothing.
 - **Protecting also gives something:** the branch's pipelines get the CI/CD variables that are only for protected branches, and may run on the runners kept for those. So `gitlab::branch::protect` asks where a pipeline can run.
-- **A rule stays for what comes later.** A schedule, a trigger, a runner or a protected variable that is set up afterwards finds the branch protected. With `push: "nobody"` on a wide pattern such as `*` the person's own pushes stop too, and so do those of deploy keys and jobs. Taking a rule off asks.
+- **A rule stays for what comes later.** A schedule, a trigger, a runner or a protected variable that is set up or turned on afterwards, CI/CD itself too, finds the branch protected. With `push: "nobody"` on a wide pattern such as `*` the person's own pushes stop too, and so do those of deploy keys and jobs. Taking a rule off asks.
 - **A role is changed in its place,** so the rule is never taken off in between. Some GitLabs change it only on their own page and pass over it here, but take the rest of the call. So force pushes are turned on in a second request, once GitLab has the roles that were approved. `changed` is true only when all of it is as asked; otherwise `why_not` says what is not, and what did change.
 - **Only a simple rule is changed or taken off** (`is_plain`): one role for pushing, one for merging. `gitlab::branch::protect` brings back those two and force push. What else hangs on a rule goes with it for good: that approval rules and status checks name it, and its own squash and approval settings, none of which GitLab shows here. One that names people, groups or keys, asks code owners, or says who may take it off refuses with `NotOffered`; a person does it under Settings, Repository, Branch rules. So does a group's rule, which holds for every project in it.
 - **Unprotected,** a branch no other rule matches can be pushed to, force pushed and deleted by every Developer and up; the default branch nobody can delete. Where another rule matches some of a pattern's branches, the line says that those stay protected. An approval rule or a status check that named only this branch counts for every branch from then on.

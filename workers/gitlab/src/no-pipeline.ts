@@ -97,11 +97,14 @@ export const noneRunsOn =
             const names = new Set(
               branches?.flatMap(({ name }) => (isOne(name) ? [name] : []))
             );
+            if (names.size > LOOKED) {
+              return Effect.succeed(
+                `more than ${LOOKED} branches match, and no more are looked at for whether a pipeline may run`
+              );
+            }
             return noPipeline(
               own,
-              branches === undefined ||
-                main === undefined ||
-                names.size > LOOKED
+              branches === undefined || main === undefined
                 ? undefined
                 : [...names.add(main)].map(branchAt)
             );

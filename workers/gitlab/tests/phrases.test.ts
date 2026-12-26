@@ -42,6 +42,22 @@ const FACTS = {
   GROUP_OPENS: [/group/iu, /can open it/iu],
   MOVES_AGAIN: [/chang/iu, /schedules/iu, /mirrors/iu, /run/iu],
   NOT_BACK: [/website/iu, /domains/iu, /stays? gone/iu],
+  BREAKS_BY_PATH: [
+    /breaks/iu,
+    /others/iu,
+    /CI/u,
+    /images/iu,
+    /maybe/iu,
+    /website/iu,
+    /cloud/iu,
+    /logins/iu,
+  ],
+  LED_ON: [
+    /links/iu,
+    /clones/iu,
+    /(?:until|till) (?:another project takes|it is taken)/iu,
+    /old/iu,
+  ],
   GONE_LATER: [
     /30/u,
     /1 to 90|1-90/iu,

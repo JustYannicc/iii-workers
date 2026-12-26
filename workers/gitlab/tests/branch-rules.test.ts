@@ -895,6 +895,13 @@ test("with CI/CD off no pipeline is trusted with more, whatever is there", async
     [`${OWN}/pipelines`]: ok([{ id: 900 }]),
   });
 });
+test("with more branches than are looked at the refusal says so", async () => {
+  const names21 = Array.from({ length: 21 }, (_, at) => `release/${at}`);
+  const { refused } = await protectOwn.run({
+    [BRANCHES]: ok(names21.map((name) => ({ name }))),
+  });
+  assert.match(refused?.reason ?? "", /more than 20 branches match/u);
+});
 test("twenty branches it matches are all looked at", async () => {
   const twenty = Array.from({ length: 20 }, (_, at) => `release/${at}`);
   const there = { [BRANCHES]: ok(twenty.map((name) => ({ name }))) };

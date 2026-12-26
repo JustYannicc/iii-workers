@@ -184,6 +184,10 @@ export const describeCreateInGroupLive = implementDescription(
   contracts.describeCreateInGroup,
   contracts.describeCreateInGroup.line
 );
+export const describeChangeAddressLive = implementDescription(
+  contracts.describeChangeAddress,
+  contracts.describeChangeAddress.line
+);
 export const describeDeleteProjectLive = implementDescription(
   contracts.describeDeleteProject,
   contracts.describeDeleteProject.line

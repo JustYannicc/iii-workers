@@ -5,12 +5,12 @@ import { Effect, Option, Schema } from "effect";
 import { implement } from "iii-effect";
 import { requirePersonApproval } from "person-approval";
 
+import { isThere, nothingDone } from "./addresses.ts";
 import {
   deleteProject,
   NotOffered,
   Project,
   restoreProject,
-  ServiceRefused,
 } from "./contracts.ts";
 import { heldTo } from "./held.ts";
 import { orUnknown } from "./own.ts";
@@ -64,22 +64,6 @@ const isKept = (account: string) =>
 /** The day a project was marked for deletion, or undefined for one that is not. */
 const markedOn = (one: typeof Project.Type | undefined) =>
   one?.marked_for_deletion_on ?? undefined;
-
-/** The project of exactly this address: GitLab leads an old one on to wherever its project went. */
-const isThere = Effect.fnUntraced(function* isThere(
-  account: string,
-  address: string
-) {
-  const found = yield* get(account, projectAt(address), Project);
-  yield* heldTo(
-    "project",
-    found.path_with_namespace.toLowerCase() === address.toLowerCase()
-  );
-  return found;
-});
-
-const nothingDone = (reason: string) =>
-  new ServiceRefused({ reason, service: "GitLab", status: 409 });
 
 const NOT_DELETED =
   "GitLab did not mark it for deletion. It does not where its container images keep it from being renamed (a person deletes their tags first), where it holds a group's security policies, or where it is being deleted already.";
