@@ -16,9 +16,9 @@ jobs:
           - { name: "cards types and pictures", commit: befaadda74a892149ae949da870f3c371940b2b0, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after cards'" }
           - { name: "pictures before", commit: 804d403ef44304a73e4edc5e3790481fbcccd362, run: "pictures before cards" }
           - { name: "whatsapp page", commit: cc1debb10b8027e62bde6a933ba484836fea8b90, run: "pnpm --dir whatsapp/ui build && pnpm --dir whatsapp/ui test" }
-          - { name: "folders tests 1", commit: c8dbbce3c4cbdf227c60b2d4ab4451438fb29a5e, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "folders tests 2", commit: c8dbbce3c4cbdf227c60b2d4ab4451438fb29a5e, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "folders types and pictures", commit: c8dbbce3c4cbdf227c60b2d4ab4451438fb29a5e, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after folders'" }
+          - { name: "folders tests 1", commit: cbad8972506775a1299c23a4145fa146b2180f7d, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "folders tests 2", commit: cbad8972506775a1299c23a4145fa146b2180f7d, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "folders types and pictures", commit: cbad8972506775a1299c23a4145fa146b2180f7d, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after folders'" }
           - { name: "folders pictures before", commit: f442c17101910580fb2455bf51070d26dde4e4ae, run: "pictures before folders" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
