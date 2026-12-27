@@ -1,0 +1,121 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  worker:
+    name: worker ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        of:
+          - {name: opencode, commit: 847da15fb0b2182cb2a151f33db9a3c3a25303b6}
+          - {name: pi, commit: 8bef131dc175a0e51b81aa4d83b3f9887a2d2c65}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Format
+        working-directory: acp-client
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: acp-client
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  pages:
+    name: pages ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: console, commit: 55c74148908f6d75705080141cab5816aee6f9c1, tests: "src/pages/Configuration/tabs src/components/agent-registry src/lib/backend", style: "src/pages/Configuration/tabs/RegistryAgentsSection.test.tsx src/components/agent-registry src/lib/backend/acp-registry.ts"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Tests
+        working-directory: ade/web
+        run: node_modules/.bin/vitest run ${{ matrix.of.tests }}
+      - name: Types
+        if: always()
+        working-directory: ade/web
+        run: node_modules/.bin/tsc -b --noEmit
+      - name: Style
+        if: always()
+        working-directory: ade/web
+        run: node_modules/.bin/biome check ${{ matrix.of.style }}
+  real:
+    name: real ${{ matrix.of.name }} with a made-up model
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: opencode-1, agent: opencode, npm: "opencode-ai@1.3.15"}
+          - {name: opencode-2, agent: opencode, npm: "opencode-ai@latest"}
+          - {name: pi, agent: pi, npm: "@earendil-works/pi-coding-agent@1.12.0 pi-acp@0.0.36"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 8bef131dc175a0e51b81aa4d83b3f9887a2d2c65
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      REAL_AGENT: ${{ matrix.of.agent }}
+      MODEL_LOG: /tmp/model.jsonl
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: proof}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          cp ../proof/try/real.rs acp-client/tests/real.rs
+          sed -i 's/Duration::from_secs(5);/Duration::from_secs(90);/' acp-client/tests/support/mod.rs
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Get the agent
+        run: |
+          npm install -g ${{ matrix.of.npm }}
+          if [ "$REAL_AGENT" = pi ]; then
+            mkdir -p ~/.pi/agent
+            echo '{"providers":{"fake":{"baseUrl":"http://127.0.0.1:18080/v1","api":"openai-completions","apiKey":"x","models":[{"id":"m","name":"m"}]}}}' > ~/.pi/agent/models.json
+            echo '{"defaultProvider":"fake","defaultModel":"m","quietStartup":true}' > ~/.pi/agent/settings.json
+            pi --version
+          else
+            opencode --version; opencode agent list | head -40 || true; opencode debug agents --standalone | head -60 || true
+          fi
+      - name: Try it
+        working-directory: code/acp-client
+        run: |
+          node ../../proof/try/model.mjs & sleep 1
+          cargo test --locked --all-features --test real -- --nocapture
+      - name: What the model was asked
+        if: always()
+        run: cut -c1-700 "$MODEL_LOG" | tail -30
