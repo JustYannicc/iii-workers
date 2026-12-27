@@ -1,0 +1,52 @@
+# Hosted machines and made-up pools only. Not for main.
+name: Forecast drill
+on:
+  push:
+    branches: ["proof/release-pass-drill-*"]
+permissions:
+  contents: read
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        half: [0, 1]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Random pools with lost accounts against the same pools without a loss
+        env:
+          HALF: ${{ matrix.half }}
+          PARTS: "8"
+          NOW: ${{ github.workspace }}/workers/watch
+        run: |
+          mkdir "$RUNNER_TEMP/drill"
+          for f in drill rand; do cp ".github/drill/$f.ts.in" "$RUNNER_TEMP/drill/$f.ts"; done
+          # The code before the fix, inside the package so that it finds what it imports.
+          mkdir "$NOW/.before"
+          git archive HEAD~2 workers/watch/src workers/watch/tests workers/watch/package.json | tar x -C "$NOW/.before" --strip-components=2
+          pids=()
+          for i in 0 1 2 3; do
+            (
+              set -e
+              export PART=$((HALF * 4 + i))
+              AIM=1 CODE=after WATCH="$NOW" node "$RUNNER_TEMP/drill/drill.ts" 1 600
+              AIM=1 CODE=before WATCH="$NOW/.before" node "$RUNNER_TEMP/drill/drill.ts" 1 600
+              TOUCHED=1 CODE=after WATCH="$NOW" node "$RUNNER_TEMP/drill/drill.ts" 1 1850
+            ) &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"

@@ -1,0 +1,122 @@
+// node drill.ts <first seed> <last seed> [seconds]: one line per pool, resumable.
+import { makePool } from "./rand.ts";
+
+const root = process.env.WATCH!;
+const { gaugeView } = await import(`${root}/src/gauge-projection.ts`);
+const { prepareCapacity } = await import(`${root}/src/prepare-capacity.ts`);
+const { projectCapacity } = await import(`${root}/src/projection.ts`);
+const { bridgeReadings } = await import(`${root}/src/bridged-readings.ts`);
+const { recapture } = await import(`${root}/src/capture-format.ts`);
+const { restoreLost } = await import(`${root}/src/lost-accounts.ts`);
+const { evidenceFor } = await import(`${root}/tests/session-pools.ts`);
+
+const [from, to, seconds = 1e9] = process.argv.slice(2).map(Number) as [number, number, number?];
+const until = Date.now() + seconds * 1000;
+
+const sized = (request: any, verify: any, teamSizes: number[]) =>
+  projectCapacity({ ...request, teamSizes }, verify, "exhausted").stages.at(-1).providers[0];
+const read = (history: unknown[], people: number, provider: string, dial: boolean, larger?: boolean) => {
+  const evidence = evidenceFor(history, people, provider);
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const now = sized(request, verify, []);
+  // Sizing a large pool account by account takes half a minute.
+  const wider = larger ?? (now.required !== null && now.required <= 15);
+  const stages = wider ? [now, sized(request, verify, [Math.ceil(people / 2)])] : [now];
+  const gauge: any = dial ? gaugeView(prepareCapacity(evidence, [], true)).providers[0] : undefined;
+  return {
+    burn: request.providers[0].periods.map((p: any) => p.burn),
+    unsure: request.providers[0].unsure?.map((u: any) => [u.less, u.more]),
+    ...(gauge && { dial: [gauge.state, gauge.sparePercent, gauge.additional, gauge.additionalAtZero, gauge.upperBound === true] }),
+    min: stages.map((s: any) => s.minimumAccounts ?? null),
+    need: stages.map((s: any) => s.required),
+    reason: now.reason,
+    wider,
+  };
+};
+
+let tuned: number[] | undefined;
+let seed = from;
+for (; seed <= to && Date.now() < until; seed += 1) {
+  // Every part takes each n-th pool, so all of them last about as long.
+  if (seed % Number(process.env.PARTS ?? 1) !== Number(process.env.PART ?? 0)) continue;
+  if (process.env.ONLY && (seed % 5 < 3 ? "codex" : "claude") !== process.env.ONLY) continue;
+  const pool = makePool(seed);
+  if (process.env.AIM && !pool.aim()) { console.log("NOT AIMED", seed); continue; }
+  if (pool.shape === "near") {
+    tuned = undefined;
+    const before = read(pool.run(false).history, pool.people, pool.provider, false, false).burn;
+    if (before.length === 4) pool.tune((tuned = before.map(Math.round)));
+  }
+  const seen = pool.run(true);
+  const late = restoreLost(bridgeReadings(seen.history)).doubts.filter((d: any) => d.missing !== undefined);
+  if (process.env.TOUCHED && late.length === 0) { console.log("UNTOUCHED", seed); continue; }
+  const twin = pool.run(false);
+  const dial = pool.provider === "claude" && seed % 3 === 0;
+  const b = read(twin.history, pool.people, pool.provider, dial);
+  const a = read(seen.history, pool.people, pool.provider, dial, b.wider);
+  const estimated = pool.losses.flatMap((l, i) => (l.from < pool.closed ? [i] : []));
+  const lower = a.need.flatMap((n: number | null, i: number) => (n !== null && b.need[i] !== null && n < b.need[i] ? [i] : []));
+  // A lower count has to show in the twin as well, with no more extra use than
+  // the estimate really added.
+  let reached: number[] | undefined;
+  const how: number[] = [];
+  // What the estimate added to each account's week when it was lost.
+  // Compared with the twin just after the loss.
+  const added = (() => {
+    if (lower.length === 0) return [];
+    const { history } = restoreLost(bridgeReadings(seen.history));
+    const other: any[] = bridgeReadings(twin.history);
+    return pool.losses.map((l) => {
+      const at = history.findIndex((r: any) => r.at >= l.from) + 1;
+      const used = (h: any[]) => { const w = h[at]?.routes[l.account]?.windows[1]; return w ? w.limit - w.remaining : 0; };
+      return Math.max(0, used(history) - used(other));
+    });
+  })();
+  // Does a session that opens just before a loss move the twin's own count?
+  const start = (() => {
+    if (pool.provider !== "claude" || b.need[0] === null) return undefined;
+    const lost: any[] = restoreLost(bridgeReadings(seen.history), { estimated: false }).history;
+    const other: any[] = bridgeReadings(twin.history);
+    let any = false;
+    const begun = other.map((row, i) => {
+      if (row.at >= pool.closed) return row;
+      let hit = false;
+      const routes = row.routes.map((r: any, a: number) => ({ ...r, windows: r.windows.map((w: any, j: number) => {
+        const y = lost[i].routes[a].windows[j];
+        if (j > 0 || w.resetAt !== null || !y || y.resetAt === null) return w;
+        hit = true; return { ...w, resetAt: y.resetAt };
+      }) }));
+      any ||= hit;
+      return hit ? recapture(row, routes, new Map()) : row;
+    });
+    if (!any) return undefined;
+    const { request, verify } = prepareCapacity(evidenceFor(begun, pool.people, pool.provider), [], false, true, false);
+    const now = sized(request, verify, []).required;
+    return now === null ? null : now - b.need[0];
+  })();
+  if (lower.length > 0 && b.need[0] !== null) {
+    const left = new Set<number>(lower);
+    // The twin with a part of the plan's own extra use, below all of it: at
+    // all of it, the readings are the plan's by construction.
+    const plans = [true, false].map((begun) => restoreLost(bridgeReadings(seen.history), { begun }).history as any[]);
+    const other: any[] = bridgeReadings(twin.history);
+    search: for (const plan of plans) for (const part of [0.99, 0.97, 0.95, 0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.05, 0]) {
+      const rows = other.map((row, k) => {
+        let hit = false;
+        const routes = row.routes.map((r: any, a: number) => ({ ...r, windows: r.windows.map((w: any, n: number) => {
+          const y = plan[k].routes[a].windows[n];
+          if (!y || (w.resetAt !== y.resetAt && w.resetAt !== null) || (w.resetAt === y.resetAt && w.remaining <= y.remaining)) return w;
+          hit = true; return { ...w, remaining: w.remaining - Math.round(part * Math.max(0, w.remaining - y.remaining)), resetAt: y.resetAt };
+        }) }));
+        return hit ? recapture(row, routes, new Map()) : row;
+      });
+      let need: any; try { need = read(rows, pool.people, pool.provider, false, b.wider).need; } catch { continue; }
+      for (const n of left) if (need[n] !== null && need[n] <= a.need[n]) { left.delete(n); how.push(part); }
+      if (left.size === 0) break search;
+    }
+    reached = [...left];
+  }
+  if (process.env.QUIET === undefined && lower.length > 0) console.log("lower", seed, a.need, b.need, reached);
+  console.log(`POOL ${JSON.stringify({ code: process.env.CODE, aim: process.env.AIM !== undefined, late: late.map((d: any) => [d.used, d.missing]), accounts: pool.accounts, dropped: seen.dropped, estimated: estimated.length, out: pool.losses.filter((l) => !Number.isFinite(l.to) || l.to >= (seen.history.at(-1) as any).at).length, losses: pool.losses.map((l) => [l.account, l.kind, Number.isFinite(l.to) ? Math.round((l.to - l.from) / 60_000) : "gone", l.edge]), people: pool.people, provider: pool.provider, shape: pool.shape, seed, seen: a, rare: pool.losses.some((l) => l.edge > 3 || l.swap === true), how, start, step: pool.step / 1000, added, twin: b, unexplained: reached })}`);
+}
+console.log("next", seed);
