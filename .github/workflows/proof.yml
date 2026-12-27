@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 1b9cf5d901afceed547ba2c38c0961b2fa8a9694
+      COMMIT: 6a41e099cdf5d666acf0dfc76ab8af27f6e2d869
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       GITHUB_TOKEN: ${{ github.token }} # read-only, for the installer's download limit
