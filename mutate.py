@@ -13,6 +13,7 @@ IDE = [
     ("a crash service may get the program", "src/exec/secret_env.rs", "hard == 0 && !raise()", "hard == 9 && !raise()"),
     ("a reserved job can't be stopped", "src/jobs.rs", "    let stop = reserved.get_mut(id)?;\n", "    let stop = reserved.get_mut(id).filter(|_| id.is_empty())?;\n"),
     ("the command isn't named to the secrets worker", "src/exec/secret_env.rs", 'json!({ "ref": self.reference, "for": self.identity })', 'json!({ "ref": self.reference, "for": self.identity["var"] })'),
+    ("an unreadable core pattern is fine", "src/exec/secret_env.rs", "Some('@') | None => true,", "None => false,\n        Some('@') => true,"),
     ("env and stdin may be added", "src/exec/secret_env.rs", "if self.has_stdin || self.env.is_some_and(|env| !env.is_empty()) {", "if self.has_stdin && self.env.is_some_and(|env| env.is_empty()) {"),
     ("an open value counts as hidden", "src/exec/secret_env.rs", 'let open = is("open");', 'let open = is("open") && !is("once");'),
 ]
@@ -23,6 +24,9 @@ SECRETS = [
     ("any worker may read it", "src/once/file.rs", "let refusal = if !admitted {", "let refusal = if !admitted && forgotten {"),
     ("time never runs out", "src/once/file.rs", "        now >= self.expires_at\n", "        now < 0 && now >= self.expires_at\n"),
     ("a one-use value looks like a saved one", "src/functions.rs", "        once: true,\n", "        once: false,\n"),
+    ("a failed save wakes nobody", "src/store/once.rs", "        self.once_changed.notify_one();\n        written?;\n", "        written?;\n        self.once_changed.notify_one();\n"),
+    ("the first value pins no key", "src/store/once.rs", "        state.pin_key()?;\n", ""),
+    ("a request is known for ever", "src/once/file.rs", "        now < self.expires_at.saturating_add(KNOWN_AFTER_MS)\n", "        now < self.expires_at.saturating_add(KNOWN_AFTER_MS * 9)\n"),
     ("a forgotten request can still be saved", "src/store/once.rs", "        file.admit(&request.request_id, now)?;\n", ""),
 ]
 name = sys.argv[1]
