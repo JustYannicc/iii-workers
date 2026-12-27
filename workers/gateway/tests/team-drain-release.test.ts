@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 
 import { PgClient } from "@effect/sql-pg";
-import { PGlite } from "@electric-sql/pglite";
 import { Deferred, Effect, Fiber } from "effect";
 import { SqlClient } from "effect/sql";
 import { waitFor } from "iii-effect";
@@ -9,12 +8,17 @@ import { acquire, check, lookup } from "iii-effect-adapters/generation";
 import { test } from "vitest";
 
 import { start } from "./team-pause-fixture.ts";
-import { postgres, postgresWire, postgresWithFaults } from "./team-postgres.ts";
+import {
+  freshDatabase,
+  postgres,
+  postgresWire,
+  postgresWithFaults,
+} from "./team-postgres.ts";
 
 test.for(["due", "queued"] as const)(
   "a renewal %s at release cannot fault the writer or restore the lease",
   async (timing, t) => {
-    const db = await PGlite.create();
+    const db = await freshDatabase();
     t.onTestFinished(async () => {
       await db.close();
     });

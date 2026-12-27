@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:net";
 
-import { PGlite } from "@electric-sql/pglite";
 import { Effect, Layer, Redacted, Schema } from "effect";
 import { testLayer } from "iii-effect";
 import { WriterLeaseUnavailable } from "iii-effect-adapters/pool-runtime";
@@ -14,6 +13,7 @@ import {
   statusHolder,
   TeamUnavailable,
 } from "../src/team/runtime.ts";
+import { freshDatabase } from "./team-postgres.ts";
 import { configFor } from "./team-vault-fixture.ts";
 
 const start = async (read: () => ReturnType<typeof configFor>) =>
@@ -41,7 +41,7 @@ test("a non-database startup refusal stays TeamUnavailable", async () => {
 test.each(["create_lease_table", "acquire", "takeover"] as const)(
   "managed startup identifies a refused %s without echoing driver details",
   async (step) => {
-    const db = await PGlite.create();
+    const db = await freshDatabase();
     let connections = 0;
     const server = createServer((socket) => {
       connections += 1;
