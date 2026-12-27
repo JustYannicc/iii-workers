@@ -21,6 +21,7 @@ jobs:
           - { name: background-picture, commit: 3176e859760af4025b1d7b3cfd28d50570c38bc3, spec: chat-picture.spec.ts }
           - { name: text-direction, commit: e887ad8c45f84da801ad85fe01d1a40d7047792f }
           - { name: effort-as-bars, commit: cb742909c0fcf617129eddf2adc503ae34f048f4 }
+          - { name: maths, commit: a415f3008365b10c22ded2f9a0412160aa67f531 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
