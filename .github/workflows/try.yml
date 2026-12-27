@@ -15,7 +15,7 @@ jobs:
           - { what: taps, commit: df23c5bcf22be92f311be621e241ea32d95150fa, voice: "" }
           # iii's main, where the same taps are to be lost: green when they are.
           - { what: taps, commit: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2, voice: "", lost: "1" }
-          - { what: settings, commit: ac8897de88002b743a94fd8c963ff3c324662b10, voice: "" }
+          - { what: settings, commit: 3e327038bcd094416fdfbe2aa1287bebfecf92e1, voice: "" }
           - { what: mic, commit: 60378098fc34905549b9d90401ea9014251d7b76, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -61,6 +61,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: light, commit: bb025a1db79acfdebcc08a649bb73f3e64fa9452 }
+          - { name: button, commit: 66dcff7c66c6255a283586282db0ef923356df5e }
+          - { name: player, commit: 95616a65e51eb678cea00b4fe407581da99d425e }
+          - { name: settings and switches, commit: 3e327038bcd094416fdfbe2aa1287bebfecf92e1 }
           - { name: escape, commit: df23c5bcf22be92f311be621e241ea32d95150fa }
           - { name: kept dictation, commit: 3275fcb248734753a88cf42a6fa42eedb9b9a651 }
           - { name: speak and send, commit: 0efce13bc9277d84d7318a35d0b950780e9924fc }
