@@ -187,6 +187,25 @@ test("GitLab working out whether it can be merged is no news", async () => {
   assert.deepEqual(there.told(), [NEWS]);
 });
 
+test("a list that was read while it was not known is told once it is, also when it is as before", async () => {
+  const there = world(LISTS);
+  await there.list();
+  await there.later(10);
+  there.now.mr = { detailedMergeStatus: "CHECKING" };
+  await there.later(130);
+  const { items } = await there.list();
+  assert.equal(items[0]?.merge?.state, "unknown");
+  await there.later(130);
+  assert.deepEqual(there.told(), []);
+  there.now.mr = {};
+  await there.later(130);
+  assert.deepEqual(there.told(), [NEWS]);
+  const known = await there.list();
+  assert.equal(known.items[0]?.merge?.state, "ready");
+  await there.later(130);
+  assert.deepEqual(there.told(), []);
+});
+
 test("a list opened again much later is compared with how it is then", async () => {
   const there = world(LISTS);
   await there.list();
