@@ -87,7 +87,7 @@ const LOSING: readonly (readonly [
   ],
   // The picture is shown by the text that stays.
   [PICTURED, { attachments: [] }, [2], [PLANS], []],
-  [PICTURED, { body: "New", drop_formatting: true }, [1], [], [SHOWN]],
+  [PICTURED, { html: "<p>New</p>", attachments: [SAME] }, [1], [], [SHOWN]],
   [PICTURED, { attachments: [], html: "<p>New</p>" }, [1, 2], [PLANS], [SHOWN]],
   // One that no HTML shows is a file like any other.
   [

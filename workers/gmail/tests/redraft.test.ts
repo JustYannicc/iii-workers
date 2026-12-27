@@ -36,15 +36,18 @@ import {
 } from "./written-drafts.ts";
 
 type Change = Omit<typeof updateDraft.input.Type, "id">;
+const alone = async (content: string, input: Change) =>
+  await runs(updateDraft, { ...input, id: "r1" }, gmailWith(draftOf(content)));
 /** A change, by the function that asks the person where the other one leaves it to that. */
 const change = async (content: string, input: Change) => {
   const gmail = gmailWith(draftOf(content));
-  const alone = await runs(updateDraft, { ...input, id: "r1" }, gmail);
-  if (!(alone.failure instanceof AsksFirst)) {
-    return alone;
+  const first = await alone(content, input);
+  const { failure } = first;
+  if (!(failure instanceof AsksFirst || failure instanceof FormattingGoes)) {
+    return first;
   }
-  assert.deepEqual(alone.changes, []);
-  const named = await goingOf(gmail, alone.failure);
+  assert.deepEqual(first.changes, []);
+  const named = await goingOf(gmail, failure);
   return await allowed(updateAnyDraft, { ...input, ...named, id: "r1" }, gmail);
 };
 
@@ -194,19 +197,16 @@ const LOSING = [
 test("a new text alone is refused where it would take more than lines out, and names what", async () => {
   for (const [inner, goes] of LOSING) {
     // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
-    const { changes, failure } = await change(html(inner), { body: "New" });
+    const { changes, failure } = await alone(html(inner), { body: "New" });
     assert.ok(failure instanceof FormattingGoes, `${inner} ${String(failure)}`);
     assert.deepEqual(failure.goes, goes, inner);
     assert.match(
       failure.message,
-      /Nothing was changed.*html.*drop_formatting/u
+      /Nothing was changed.*html.*gmail::drafts::update-any/u
     );
     assert.deepEqual(changes, []);
     // oxlint-disable-next-line no-await-in-loop -- one draft after the other.
-    const dropped = await changed(html(inner), {
-      body: "New",
-      drop_formatting: true,
-    });
+    const dropped = await changed(html(inner), { body: "New" });
     assert.equal(readOf(leaves(dropped.tree)[1]), '<div dir="ltr">New</div>');
     assert.match(dropped.before.html ?? "", /Hi|<li>|<td>/u);
     // With its own HTML, or another subject alone, a call says all there is to say.
@@ -259,14 +259,14 @@ test("a picture in the text stays where the new HTML shows it, and is refused wh
   assert.deepEqual(failure.fields, ["attachments"]);
   assert.match(failure.message, /Nothing was changed/u);
   assert.deepEqual(changes, []);
-  const alone = await change(content, { body: "Done" });
-  assert.ok(alone.failure instanceof FormattingGoes);
-  assert.deepEqual(alone.failure.goes, ["a picture"]);
+  const left = await alone(content, { body: "Done" });
+  assert.ok(left.failure instanceof FormattingGoes);
+  assert.deepEqual(
+    [left.failure.goes, left.failure.files],
+    [["a picture"], [1]]
+  );
   // The picture may go with the formatting; the file beside the text stays.
-  const without = await changed(content, {
-    body: "Done",
-    drop_formatting: true,
-  });
+  const without = await changed(content, { body: "Done" });
   assert.deepEqual(typesOf(without.tree), [
     "text/plain",
     "text/html",
@@ -275,7 +275,6 @@ test("a picture in the text stays where the new HTML shows it, and is refused wh
   // A picture the old HTML did not show either was in nobody's word.
   const hidden = await change(content.replace("cid:pic1", "cid:pic2"), {
     body: "Done",
-    drop_formatting: true,
   });
   assert.ok(hidden.failure instanceof NotKept);
 });

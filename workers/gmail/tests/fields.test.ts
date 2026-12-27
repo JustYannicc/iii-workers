@@ -216,12 +216,19 @@ const cases: readonly Case[] = [
       bcc: [{ bcc: ["cy@example.com"] }],
       body: [{ body: "New" }],
       cc: [{ cc: ["cy@example.com"] }],
-      // It lets go only what files_gone and pictures_gone name, and looks that come back as before.
+      // It goes with formatting_gone, which the line says, or the call is refused.
       drop_formatting: [],
       files_gone: [
         { files_gone: ["plan.pdf (9 bytes)"] },
         { files_gone: ["plan.pdf (8 bytes)", "text/calendar"] },
       ],
+      formatting_gone: [["a signature"], ["a signature", "2 links"]].map(
+        (formatting_gone) => ({
+          body: "New",
+          drop_formatting: true,
+          formatting_gone,
+        })
+      ),
       forward_message_id: [{ forward_message_id: "m1" }],
       from: [{ from: "team@example.com" }],
       html: [{ html: "<p>New</p>" }],

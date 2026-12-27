@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import type { Sent } from "connect/testing";
 import { Schema } from "effect";
 
-import { getDraft } from "../src/contracts.ts";
+import { getDraft, FormattingGoes } from "../src/contracts.ts";
 import type { AsksFirst } from "../src/contracts.ts";
 import { fieldOf, treeOf } from "../src/mime-tree.ts";
 import type { Node } from "../src/mime-tree.ts";
@@ -184,16 +184,25 @@ export const leaves = (node: Node): readonly Node[] =>
   node.parts?.flatMap(leaves) ?? [node];
 export const typesOf = (tree: Node) => leaves(tree).map(({ type }) => type);
 
-/** What a caller names of a draft it read, once gmail::drafts::update said which files would go. */
-export const goingOf = async (gmail: Route, { goes = [] }: AsksFirst) => {
+/** What a caller names of a draft it read, once gmail::drafts::update said what would go. */
+export const goingOf = async (
+  gmail: Route,
+  failure: AsksFirst | FormattingGoes
+) => {
+  const isFormatted = failure instanceof FormattingGoes;
+  const places = isFormatted ? failure.files : (failure.goes ?? []);
   const { result } = await runs(getDraft, { id: "r1" }, gmail);
   assert.ok(result._tag === "Success", JSON.stringify(result));
   const { deletable, files, message } = result.success;
-  const going = files.filter((_, at) => goes.includes(at + 1));
+  const going = files.filter((_, at) => places.includes(at + 1));
   return {
     files_gone: going.flatMap((file) => (file.in_text ? [] : [file.name])),
     message_id: message.id,
     pictures_gone: going.flatMap((file) => (file.in_text ? [file.name] : [])),
     subject_now: deletable?.subject ?? null,
+    ...(isFormatted && {
+      drop_formatting: true,
+      formatting_gone: failure.goes,
+    }),
   };
 };

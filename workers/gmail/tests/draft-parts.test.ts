@@ -7,6 +7,7 @@ import { test } from "vitest";
 
 import {
   AsksFirst,
+  FormattingGoes,
   NotHandedBack,
   updateAnyDraft,
   updateDraft,
@@ -189,12 +190,11 @@ const FILE = { data: "aGk=", filename: "b.txt", mime_type: "text/plain" };
 type Change = Omit<typeof updateDraft.input.Type, "id">;
 const CHANGES: readonly Change[] = [
   { body: "New" },
-  { body: "New", drop_formatting: true },
   { html: "<p>New</p>" },
   { html: '<p>New</p><img src="cid:c2">' },
   { attachments: [] },
   { attachments: [FILE] },
-  { attachments: [], body: "New", drop_formatting: true },
+  { attachments: [], body: "New" },
   { attachments: [], html: '<p>New</p><img src="cid:c2">' },
   { subject: "New" },
 ];
@@ -218,12 +218,13 @@ const endOf = async (pick: Pick, tried: Set<string>) => {
   const input = { ...change, id: "r1" };
   const alone = await runs(updateDraft, input, gmail);
   const { failure } = alone;
-  if (failure !== undefined && !(failure instanceof AsksFirst)) {
+  const isLeft =
+    failure instanceof AsksFirst || failure instanceof FormattingGoes;
+  if (failure !== undefined && !isLeft) {
     assert.deepEqual(alone.changes, []);
     return failure._tag;
   }
-  const named =
-    failure === undefined ? undefined : await goingOf(gmail, failure);
+  const named = isLeft ? await goingOf(gmail, failure) : undefined;
   const asked = { ...input, ...named };
   if (named !== undefined && !hasRoom(asked)) {
     return "too much for a line";
