@@ -21,7 +21,7 @@ jobs:
                 sed 's/\x1b\[[0-9;]*m//g' /tmp/o > /tmp/p; grep -E 'Tests |FAIL' /tmp/p | sort -u
                 for t in "$@"; do grep FAIL /tmp/p | grep -qF "$t" || { echo "NOT RED: $t"; bad=1; }; done
               }
-              red 672b3ba968a2f94d3248d782e641d6602f0db129 'typed on after another tab' "the session's: undefined" "the session's: older words" 'adds the file that only the record names' 'while the browser cannot read them' 'while the draft does not name its files'
+              red 672b3ba968a2f94d3248d782e641d6602f0db129 'typed on after another tab' "the session's: undefined" "the session's: older words" 'adds the file that only the record names' 'while the browser cannot read them' 'while the draft does not name its files' "a file that only the session's draft has"
               red 19a83c430023b67b063fa3386c0ae399b5f69ab8 'takes up the record again' 'typed on after another tab' 'typed meanwhile: "with files!"' 'typed meanwhile: ""'
               [ -z "$bad" ]
     name: "2740: ${{ matrix.what }}"
@@ -30,7 +30,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f2fa1aed83809c2d63158b2c87508c3bc34bea84 && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5eca7a093f31afe605df2f45fd2a5a845141b28 && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         working-directory: ade/web
