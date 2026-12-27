@@ -1,0 +1,197 @@
+// What a Codex pool with five-hour limits shows: the least its week needs, a dial
+// without a number of accounts, and an alarm that names none either.
+import assert from "node:assert/strict";
+
+import { Effect } from "effect";
+import { largeRequests, notVerified } from "health-contract/forecast-view";
+import { forGaugeReader } from "health-contract/gauges";
+import { test } from "vitest";
+
+import { alerts, pausedRecoveries } from "../src/alarms.ts";
+import { published } from "../src/capacity-forecast.ts";
+import { recapture } from "../src/capture-format.ts";
+import type { LayoutCache } from "../src/capture-layout.ts";
+import { session, week } from "../src/claude-inventory.ts";
+import { gaugeView } from "../src/gauge-projection.ts";
+import type { Evidence } from "../src/planning.ts";
+import { prepareCapacity } from "../src/prepare-capacity.ts";
+import { growthBreach, projectCapacity } from "../src/projection.ts";
+import type { Reading } from "../src/readings.ts";
+import { bookedPool } from "./booked-pools.ts";
+import type { BookedPool } from "./booked-pools.ts";
+import { minute, sample, start } from "./claude-data.ts";
+import { codex, people } from "./codex-pools.ts";
+import { evidenceFor } from "./session-pools.ts";
+
+const hour = 60 * minute;
+const day = 24 * hour;
+const pool = {
+  accounts: 4,
+  ages: [26_000, 71_000],
+  booked: 0,
+  busy: 0.25,
+  provider: "codex",
+  real: 20,
+  weeks: 2,
+} as const satisfies BookedPool;
+
+const read = (evidence: Evidence) => {
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const projection = projectCapacity(request, verify, "exhausted");
+  const row = (provider: string) =>
+    projection.stages[0]?.providers.find((p) => p.provider === provider);
+  const dials = gaugeView(prepareCapacity(evidence, [], true));
+  return { dials, projection, request, row, verify };
+};
+
+// The alarm is checked without a request for minimums.
+const warningOf = (evidence: Evidence) => {
+  const { request, verify } = prepareCapacity(evidence, [], false);
+  const projection = projectCapacity(request, verify);
+  const breach = growthBreach(request, "codex", verify)?.breach === true;
+  const signals = {
+    annualLimit: null,
+    breaches: new Set(breach ? ["codex"] : []),
+    failures: new Map(),
+    missing: false,
+    projection,
+    status: {
+      asOf: evidence.now,
+      incidents: [],
+      providers: [
+        {
+          deficit: null,
+          exhaustionAt: null,
+          healthy: 1,
+          nextResetAt: null,
+          paid: 1,
+          provider: "codex",
+          state: "healthy" as const,
+          unit: null,
+        },
+      ],
+    },
+  };
+  const own = alerts(signals).find((signal) => signal.kind === "reserve");
+  return {
+    details: own?.details,
+    held: pausedRecoveries(signals).get("codex")?.has("reserve"),
+  };
+};
+
+// Two accounts. Each one loses `five` of its five hours every morning, and an
+// eighteenth of that from its week.
+const mornings = (five: number): readonly Reading[] =>
+  Array.from({ length: (14 * day) / minute + 5 }, (_, i) => {
+    const at = start + i * minute;
+    const today = Math.floor((at - start) / day);
+    const from = start + today * day + 10 * hour;
+    const used = at >= from && at < from + session ? five : 0;
+    const past = Math.floor((at - start) / week) * 7;
+    const worked = today - past + (at >= from ? 1 : 0);
+    const ends = [
+      used > 0 ? from + session : at + session,
+      start + (past / 7 + 1) * week,
+    ] as const;
+    return sample(
+      at,
+      ["a", "b"].map((account) =>
+        codex(at, account, [used, (worked * five) / 18], ends)
+      )
+    );
+  });
+
+test("the row names the least the week needs, and no exact number", () => {
+  const { projection, row } = read(
+    evidenceFor(bookedPool(pool), people, "codex", "slot-0")
+  );
+  const own = row("codex");
+  assert.equal(own?.reason, largeRequests);
+  assert.equal(own.quality, "review");
+  assert.deepEqual(
+    [own.required, own.additional, own.monthlyUsd],
+    [null, null, null]
+  );
+  assert.equal(own.minimumAccounts, 2);
+  const shown = (large: boolean) =>
+    Effect.runSync(published(projection, true, true, large)).stages[0]
+      ?.providers[0];
+  assert.equal(shown(true)?.minimumAccounts, 2);
+  // A page from before the reason gets words that it knows, and no number.
+  assert.equal(shown(false)?.reason, notVerified);
+  assert.equal(shown(false)?.minimumAccounts, undefined);
+});
+
+test("two people get the reason without a number", () => {
+  const { row } = read(evidenceFor(bookedPool(pool), 2, "codex", "slot-0"));
+  assert.equal(row("codex")?.reason, largeRequests);
+  assert.equal(row("codex")?.minimumAccounts, undefined);
+});
+
+const dialOf = (history: readonly Reading[]) => {
+  const account = history[0]?.routes[0]?.account;
+  const { dials } = read(evidenceFor(history, people, "codex", account));
+  const [dial] = dials.providers;
+  assert.ok(dial && "sparePercent" in dial, JSON.stringify(dial));
+  assert.equal(dial.largeRequests, true);
+  const [older] = forGaugeReader(dials, { bounds: true }).providers;
+  assert.equal(older?.state, "unavailable");
+  return dial;
+};
+
+test("the dial says that accounts are missing, never how many", () => {
+  const enough = dialOf(bookedPool(pool));
+  assert.deepEqual([enough.additional, enough.additionalAtZero], [0, 0]);
+  const reserve = dialOf(mornings(9000));
+  assert.equal(reserve.sparePercent, 10);
+  assert.deepEqual([reserve.additional, reserve.additionalAtZero], [1, 0]);
+});
+
+test("the alarm warns although the week needs fewer accounts than there are", () => {
+  const history = mornings(9000);
+  const evidence = evidenceFor(history, people, "codex", "a");
+  assert.equal(read(evidence).row("codex")?.minimumAccounts, 1);
+  const { details, held } = warningOf(evidence);
+  assert.match(details ?? "", /probably running short/u);
+  assert.match(details ?? "", /counts only the week/u);
+  assert.doesNotMatch(details ?? "", /\d/u);
+  // Once it is over, the warning may end.
+  assert.equal(held, false);
+  const calm = evidenceFor(mornings(3000), people, "codex", "a");
+  assert.equal(warningOf(calm).details, undefined);
+});
+
+test("the alarm also warns when the week alone runs short", () => {
+  // Every five hours have room, but one account can't carry the week.
+  const recorded = { ...pool, accounts: 1, busy: 0.9 };
+  const evidence = evidenceFor(bookedPool(recorded), people, "codex", "slot-0");
+  const least = read(evidence).row("codex")?.minimumAccounts ?? 0;
+  assert.ok(least > 1, `${least}`);
+  assert.match(warningOf(evidence).details ?? "", /probably running short/u);
+});
+
+test("Claude keeps its exact number beside such a pool", () => {
+  const own = bookedPool({
+    ...pool,
+    ages: [26_000, 58_000],
+    provider: "claude",
+  });
+  const other = bookedPool(pool);
+  const cache: LayoutCache = new Map();
+  const both = own.map((row, i) =>
+    recapture(row, [...row.routes, ...(other[i]?.routes ?? [])], cache)
+  );
+  const alone = read(evidenceFor(own, people, "claude", "slot-0"));
+  const mixed = read(evidenceFor(both, people, "claude", "slot-0"));
+  assert.equal(mixed.row("claude")?.quality, "ready");
+  assert.equal(mixed.row("claude")?.required, alone.row("claude")?.required);
+  assert.equal(mixed.row("codex")?.reason, largeRequests);
+  const claude = mixed.dials.providers.find((r) => r.provider === "claude");
+  assert.deepEqual(
+    claude && "sparePercent" in claude && claude.sparePercent,
+    alone.dials.providers[0] &&
+      "sparePercent" in alone.dials.providers[0] &&
+      alone.dials.providers[0].sparePercent
+  );
+  assert.ok(claude && !("largeRequests" in claude));
+});
