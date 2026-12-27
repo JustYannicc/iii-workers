@@ -16,13 +16,11 @@ jobs:
         part:
           - { name: built-in-themes, commit: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
           - { name: own-themes, commit: 51d380cf1bc73cd3d619d45fa9d9120fbc019629 }
-          - { name: themes-from-agents, commit: 3a24f8030db720ab48a135b2e62653533e24efe4 }
-          - { name: own-css, commit: 87895f07c2dbb4dbd302cf22a119ec3c502302ae, spec: own-css.spec.ts }
-          - { name: background-picture, commit: bb780eacf1c6bad660290be1c28b7ebe9b9826db, spec: chat-picture.spec.ts }
+          - { name: themes-from-agents, commit: 6ba5c0e2ce31054d4be96fbe8aa9a660a841faa4 }
+          - { name: own-css, commit: 39f6a7551d1f447bac02527a98df7c8d0b0dde03, spec: own-css.spec.ts }
+          - { name: background-picture, commit: 3176e859760af4025b1d7b3cfd28d50570c38bc3, spec: chat-picture.spec.ts }
           - { name: text-direction, commit: e887ad8c45f84da801ad85fe01d1a40d7047792f }
-          - { name: effort-as-bars, commit: c675a5c19a1dd7d31a40461c4f39bb21acee3832 }
-          - { name: one-panel-width, commit: 1cea1b9cf2361887b6f83ecbae72f4cb70b06f05 }
-          - { name: maths, commit: ecfe9a6bf72d186686bef9f858a1a62f22518aff }
+          - { name: effort-as-bars, commit: cb742909c0fcf617129eddf2adc503ae34f048f4 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -69,7 +67,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 3a24f8030db720ab48a135b2e62653533e24efe4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 6ba5c0e2ce31054d4be96fbe8aa9a660a841faa4 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
