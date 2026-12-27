@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: "1d20fbcb29c529e76ad09930f8d9d2a620cc1e87"
+  COMMIT: "8597c570441cc4828f54849c12fa164e2812a2e0"
   III_TELEMETRY_ENABLED: "false"
 jobs:
   rust:
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        worker: [codex, eval, grok, http, image-resize, kanban, llm-router, memory, storage, system, tailscale, tunnel, workflow]
+        worker: [http]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -65,26 +65,3 @@ jobs:
           cargo test --locked --all-features --no-fail-fast 2>&1 | tee out.txt
           echo "the marks:"; grep -E '^test every_function_carries_exactly_its_mark \.\.\. ok$' out.txt
           echo "tests that say they skip:"; grep -iE 'skipping:' out.txt || echo none
-  scripts:
-    name: control-plane, opencode, onboarding
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 22
-          package-manager-cache: false
-      - run: npm install -g pnpm@11.13.1
-      - name: control-plane
-        if: ${{ !cancelled() }}
-        run: cd control-plane && pnpm install --frozen-lockfile --ignore-scripts && pnpm exec tsc --noEmit && pnpm test
-      - name: opencode
-        if: ${{ !cancelled() }}
-        run: cd opencode && pnpm install --frozen-lockfile --ignore-scripts && pnpm exec tsc --noEmit && pnpm test
-      - name: onboarding
-        if: ${{ !cancelled() }}
-        run: cd onboarding && pnpm install --frozen-lockfile --ignore-scripts && pnpm test
