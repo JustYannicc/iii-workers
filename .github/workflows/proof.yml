@@ -11,10 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "files by name in the rich box, tests", commit: cc3186b044b2220cbf5affbb44b61cd0707f5a51, base: e612f25a11142eae34c6259341e511a0967e1605, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/components/chat/Composer.insert.test.tsx src/components/chat/lexical/AttachmentNode.test.ts" }
-          - { name: "files by name in the rich box, types and lint", commit: cc3186b044b2220cbf5affbb44b61cd0707f5a51, base: e612f25a11142eae34c6259341e511a0967e1605, run: "lint" }
-          - { name: "files by name in our build's box, tests", commit: e73e6657938a0ef98701dbeb00f70cda0ddac329, base: e2807a8a919b05b29ba562dfd3975da0a0deb80a, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/lib/backend src/components/chat/Composer.insert.test.tsx" }
-          - { name: "files by name in our build's box, types and lint", commit: e73e6657938a0ef98701dbeb00f70cda0ddac329, base: e2807a8a919b05b29ba562dfd3975da0a0deb80a, run: "lint" }
+          - { name: "files by name in the rich box, tests", commit: fddd03bf22059c9158087ce27227224f763c8eda, base: ca94aa1c3f67d0420f25ea345a767e215d36efc1, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/components/chat/Composer.insert.test.tsx src/components/chat/lexical/AttachmentNode.test.ts" }
+          - { name: "files by name in the rich box, types and lint", commit: fddd03bf22059c9158087ce27227224f763c8eda, base: ca94aa1c3f67d0420f25ea345a767e215d36efc1, run: "lint" }
+          - { name: "files by name in our build's box, tests", commit: e503a24303940225bff81baf2b03ce9fad1ee8e1, base: e2807a8a919b05b29ba562dfd3975da0a0deb80a, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/lib/backend src/components/chat/Composer.insert.test.tsx src/components/chat/stop-queued.test.ts" }
+          - { name: "files by name in our build's box, types and lint", commit: e503a24303940225bff81baf2b03ce9fad1ee8e1, base: e2807a8a919b05b29ba562dfd3975da0a0deb80a, run: "lint" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
