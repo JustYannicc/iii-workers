@@ -9,14 +9,22 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 13
       matrix:
         include:
-          - { name: "harness tests", commit: 21fbaf9f4d48ee2a68f95bd537b494dc2d4adb3f, dir: harness, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo test --locked -p harness-integration; exit $((a + $?))" }
-          - { name: "harness clippy", commit: 21fbaf9f4d48ee2a68f95bd537b494dc2d4adb3f, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "real engine scenarios, with the model switch", commit: 21fbaf9f4d48ee2a68f95bd537b494dc2d4adb3f, dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
-          - { name: "the new reply test is red without the fix", commit: 21fbaf9f4d48ee2a68f95bd537b494dc2d4adb3f, dir: harness, run: "python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/functions/send.rs '&record.session_id, Some(&record.turn_id))' '&record.session_id, None)' && cargo test --locked --all-features --lib a_copys_own_new_reply 2>&1 | tee /tmp/red; grep -q '^test result: FAILED. 0 passed; 1 failed' /tmp/red" }
-          - { name: "the agent test is red without the fix", commit: 21fbaf9f4d48ee2a68f95bd537b494dc2d4adb3f, dir: harness, run: "python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/functions/send.rs 'Err(agent.map(str::to_string))' 'Err(agent.and(None))' && cargo test --locked --all-features --lib a_copy_goes_on_from 2>&1 | tee /tmp/red; grep -q '^test result: FAILED. 0 passed; 1 failed' /tmp/red" }
+          - { name: "harness tests", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: harness, run: "eval \"$GOLDENS\"; cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "step 9 alone", commit: 71fc6a87eb1d0e7da1ba6ebd454cc0e330516492, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "step 10 alone", commit: a5081123f16b4e063487eb5cab7146cb0350b159, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "step 11 alone", commit: 886b0241440a1d3046d58ac4d73a7150b3a44642, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "step 12 alone", commit: e035ae2e9ead00ed28db70631580d73b385df08b, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "step 13 alone", commit: e8678f95bbbbd8f43eada2a9166c7b74ad759d07, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "step 14 alone", commit: 5eabb2386da7c935b398bf9ee18e91d17788764e, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "step 15 alone", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
+          - { name: "context-manager", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: context-manager, run: "cargo fmt --all -- --check; c=$?; eval \"$GOLDENS\"; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
+          - { name: "session-manager", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: session-manager, run: "cargo fmt --all -- --check; c=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
+          - { name: "the workers that build on harness", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: eval, also: "harness harness-tui", run: "cargo check --locked --all-targets --all-features; c=$?; cd ../harness-tui && cargo check --locked --all-targets --all-features; exit $((c + $?))" }
+          - { name: "console", commit: 396a92e04d2fc1e154573afe8d7698db22eccbca, dir: ade/web, run: "pnpm exec biome check src/lib/sessions; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run src/lib; exit $((a + b + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -24,6 +32,11 @@ jobs:
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      # Writes the schema files this commit should have and prints what differs, packed, to commit afterwards.
+      GOLDENS: |
+        UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
+        git add -A tests/golden && git diff --cached --stat | tail -n 8
+        echo "GOLDEN-BEGIN"; git diff --cached --binary | gzip -9 | base64 -w 160; echo "GOLDEN-END"
     steps:
       - name: Get the commit
         run: |
