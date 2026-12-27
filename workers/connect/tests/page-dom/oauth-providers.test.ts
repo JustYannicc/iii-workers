@@ -244,6 +244,8 @@ for (const { service, more, site } of providers) {
     );
     await click(container, `Remove ${name} app`);
     assert.ok(container.textContent.includes("Work-id"), "asked first");
+    // None was saved, so none stays.
+    assert.ok(dialog().textContent.includes(`The app stays at ${name}.`));
     await click(dialog(), "Remove");
     assert.ok(!container.textContent.includes("Work-id"));
     assert.deepEqual(prompts, []);
