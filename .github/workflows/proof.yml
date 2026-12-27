@@ -1,0 +1,72 @@
+name: Proof of public commits of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  HARNESS: 6b9f86c03597b579352fbc6c5d7c6d955b4d68e8
+jobs:
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { name: "integration package tests, clippy and format", kind: harness, commit: none, red: "", of: "", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets --all-features -- -D warnings; b=$?; cargo test --locked -p harness-integration; exit $((a + b + $?))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "${{ matrix.kind == 'page' && matrix.commit || env.HARNESS }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install the packages and build the pages the workers embed
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          if [ "${{ matrix.kind }}" = harness ]; then
+            for w in harness ${{ matrix.also }}; do
+              for page in ui native-ui; do
+                if [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
+              done
+            done
+          fi
+      - name: The page
+        if: matrix.kind == 'page'
+        working-directory: ade/web
+        shell: bash {0}
+        run: |
+          pnpm exec vitest run; a=$?
+          pnpm exec tsc -b --noEmit; b=$?
+          pnpm exec biome check src/lib/attachments src/components/chat/Composer.tsx; c=$?
+          pnpm exec eslint src/lib/attachments src/components/chat/Composer.tsx; d=$?
+          e=0
+          if [ -n "${{ matrix.red }}" ]; then
+            git checkout -q HEAD~1 -- ${{ matrix.red }}
+            pnpm exec vitest run ${{ matrix.of }} 2>&1 | tee /tmp/red
+            grep -q 'Tests .*failed' /tmp/red; e=$?
+          fi
+          echo "tests $a, types $b, format $c, lint $d, red without the change $e"
+          exit $((a + b + c + d + e))
+      - name: Get the engine the tests start
+        if: matrix.kind == 'harness'
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.kind == 'harness'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Run it
+        if: matrix.kind == 'harness'
+        working-directory: harness
+        shell: bash {0}
+        run: ${{ matrix.run }}
