@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 4cff5604f61df975f2b9ede3ffb19e0f7cc1cc36 # the full hash, pushed to the fork
+      COMMIT: 3d6158596a998ce6f2fc83c947b6f491b98ac08d # the full hash, pushed to the fork
       FOLDER: harness # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -58,7 +58,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4cff5604f61df975f2b9ede3ffb19e0f7cc1cc36 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3d6158596a998ce6f2fc83c947b6f491b98ac08d && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the harness and the suite
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
