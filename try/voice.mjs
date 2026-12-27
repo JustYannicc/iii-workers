@@ -44,14 +44,17 @@ const open = async (scheme, phone, page = url) => {
   const step = async (label, f) => { try { const s = await f(); console.log(`ok    ${scheme}${phone ? ' phone' : ''}: ${label}${s ? ` (${s})` : ''}`) } catch (e) { bad++; console.log(`FAIL  ${scheme}${phone ? ' phone' : ''}: ${label}: ${e.message.split('\n')[0].slice(0, 300)}`) } await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-${label.replace(/\W+/g, '-')}.png` }).catch(() => {}) }
   const press = (pt) => (phone ? p.touchscreen.tap(pt.x, pt.y) : p.mouse.click(pt.x, pt.y))
   const send = async (text) => { await p.locator('[data-lexical-editor="true"]').locator('visible=true').first().click(); await p.keyboard.type(text); await p.waitForTimeout(200); for (let i = 0; i < 5; i++) { await p.getByRole('button', { name: 'send message' }).locator('visible=true').first().click(); if (await p.locator('[data-message-role="user"]', { hasText: text }).first().waitFor({ timeout: 3000 }).then(() => true, () => false)) return } throw new Error('not sent') }
-  return { p, ctx, lit, where, until, at, step, press, send }
+  /** The word is in the chat's view, and stays there. */
+  const along = async () => { const seen = async () => p.evaluate(() => { const r = [...(CSS.highlights.get('voice-read-word') ?? [])][0]; const l = document.querySelector('[data-message-list]')?.getBoundingClientRect(); if (!r || !l) return false; const b = r.getBoundingClientRect(); return b.top >= l.top && b.bottom <= l.bottom }); await until(seen, 'the chat did not go along', 4000); await p.waitForTimeout(1500); need(await seen(), 'it was pulled away again') }
+  return { p, ctx, along, lit, where, until, at, step, press, send }
 }
 const button = (p, name) => p.getByRole('button', { name, exact: true }).locator('visible=true').first()
 
 async function words(scheme, phone) {
-  const { p, ctx, lit, where, until, at, step, press, send } = await open(scheme, phone)
+  const { p, ctx, along, lit, where, until, at, step, press, send } = await open(scheme, phone)
   await step('a reply', async () => { await send('Tell me about the garden'); await p.locator('[data-message-role="assistant"]', { hasText: 'That is the whole garden.' }).waitFor({ timeout: 20000 }); await button(p, 'Read aloud').waitFor() })
   await step('words light up one after another', async () => { await button(p, 'Read aloud').click(); const seen = []; const end = Date.now() + 4500; while (Date.now() < end) { const w = await lit(); if (w && seen.at(-1) !== w) seen.push(w); await p.waitForTimeout(30) } need(seen.join(' ').startsWith('The garden The garden has a red'), seen.join(' ')); need(seen.includes('https://example.com/plans/garden-2026'), 'the address is not lit'); return seen.join(' ') })
+  await step('the chat goes along from the first word', along)
   await step('a click reads on from there, in sound that is there', async () => { const calls = said.length; const pt = await at('plants'); await press(pt); await until(async () => (await lit()) === 'plants.', 'not at the word', 1500); return `${said.length - calls} new calls` })
   await step('a click further down', async () => { await press(await at('apple', 1)); await until(async () => (await lit()) === 'apple', 'not at the word', 1500); await until(async () => (await lit()) === 'tree', 'it does not go on') })
   if (!phone) await step('the word under the mouse', async () => { const pt = await at('pear', 1); await p.mouse.move(pt.x, pt.y); await until(async () => (await lit('hover')) === 'pear', 'not marked') })
@@ -72,11 +75,12 @@ async function words(scheme, phone) {
 }
 
 async function player(scheme, phone) {
-  const { p, ctx, lit, until, at, step, press, send } = await open(scheme, phone)
+  const { along, p, ctx, lit, until, at, step, press, send } = await open(scheme, phone)
   const audio = () => p.evaluate(() => window.__audio && { rate: window.__audio.playbackRate, volume: window.__audio.volume, paused: window.__audio.paused, at: window.__audio.currentTime })
   await p.evaluate(() => { const Real = window.Audio; window.Audio = function (...a) { return (window.__audio = new Real(...a)) } })
   const bar = p.locator('.voice-player').locator('visible=true').first()
   await step('the player stands above the box', async () => { await send('Tell me about the garden'); await p.locator('[data-message-role="assistant"]', { hasText: 'That is the whole garden.' }).waitFor({ timeout: 20000 }); await button(p, 'Read aloud').click(); await bar.waitFor(); await until(async () => await lit(), 'no light'); await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-player.png` }) })
+  await step('the chat goes along from the first word', async () => { await along(); await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-player-reads.png` }) })
   await step('pause and go on', async () => { await button(p, 'Pause reading').click(); await p.waitForTimeout(200); const a = await audio(); await p.waitForTimeout(600); const b = await audio(); need(b.paused && a.at === b.at, JSON.stringify([a, b])); need(await lit(), 'the word went out'); await button(p, 'Go on reading').click(); await until(async () => !(await audio()).paused, 'it stands') })
   await step('faster at once, without new sound', async () => { const calls = said.length; await bar.getByRole('combobox', { name: 'Speed' }).click(); await p.getByRole('option', { name: /1[.,]5×/ }).click(); await until(async () => (await audio()).rate === 1.5, 'the same speed'); need(said.length <= calls + 1, 'it made the sound again') })
   if (!phone) await step('quieter', async () => { await bar.getByRole('slider', { name: 'Volume' }).fill('0.4'); await until(async () => (await audio()).volume === 0.4, 'as loud') })
@@ -164,9 +168,9 @@ async function rec(scheme, phone) {
 }
 /** The button under a reply (`registerReplyAction`) and the entry over marked text (`registerSelectionAction`), each in a console that has the place. */
 async function under(scheme, phone) {
-  const { p, ctx, lit, until, step, send, at, press } = await open(scheme, phone, recUrl)
+  const { p, ctx, along, lit, until, step, send, at, press } = await open(scheme, phone, recUrl)
   const mine = p.locator('.voice-reply-action').locator('visible=true').first()
-  await step('a button under the reply reads it, and stops', async () => { await send('Tell me about the garden'); await p.locator('[data-message-role="assistant"]', { hasText: 'That is the whole garden.' }).waitFor({ timeout: 20000 }); await mine.waitFor(); need(await mine.getAttribute('aria-label') === 'Read aloud', await mine.getAttribute('aria-label')); await mine.scrollIntoViewIfNeeded(); await mine.click(); await until(async () => await lit(), 'no light'); await p.waitForTimeout(600); await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-under.png` }) })
+  await step('a button under the reply reads it, and stops', async () => { await send('Tell me about the garden'); await p.locator('[data-message-role="assistant"]', { hasText: 'That is the whole garden.' }).waitFor({ timeout: 20000 }); await mine.waitFor(); need(await mine.getAttribute('aria-label') === 'Read aloud', await mine.getAttribute('aria-label')); await mine.scrollIntoViewIfNeeded(); await mine.click(); await until(async () => await lit(), 'no light'); await along(); await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-under.png` }) })
   await step('it still says Stop after the reply was out of the page', async () => { await p.evaluate(() => { const l = document.querySelector('[data-message-list]'); l.scrollTo({ top: l.scrollHeight }) }); await p.waitForTimeout(700); await until(async () => await mine.getAttribute('aria-label').catch(() => '') === 'Stop reading aloud', 'it offers to read'); await mine.click(); await p.waitForTimeout(300); need(!(await lit()), 'still lit'); need(await mine.getAttribute('aria-label') === 'Read aloud', 'it still says Stop') })
   await ctx.close()
 }

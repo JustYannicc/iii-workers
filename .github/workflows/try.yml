@@ -12,11 +12,12 @@ jobs:
       matrix:
         include:
           - { what: rec, commit: cdf209e5934039bb9eab7a4717c8e17305bba281, voice: "" }
-          - { what: player, commit: f6775a6cc011338724bd95b88644a387947bc3ba, voice: "" }
+          - { what: player, commit: 41972168a8917ebc8e23652a4e69915369b50772, voice: "" }
+          - { what: words, commit: 7c7f6fcb2e37f02f5bf83267b85e3ec8ac935960, voice: "" }
           - { what: mic, commit: 439809889c6d9510bf6a5aadfb88aad7ec874c0c, voice: "" }
           # The console of one branch, with the voice page of another.
-          - { what: under, commit: 17103654e71671e48af9f15aa56bdee3c7015a2e, voice: c421f72d29aa66f9e394f4a879345bcf4e7d0e77 }
-          - { what: here, commit: 6986bcef034241cd70122a7ae6f9a7aede877d92, voice: c421f72d29aa66f9e394f4a879345bcf4e7d0e77 }
+          - { what: under, commit: 17103654e71671e48af9f15aa56bdee3c7015a2e, voice: 83bc9ea007ace541c88be19f633d77ef0a24a7e5 }
+          - { what: here, commit: 6986bcef034241cd70122a7ae6f9a7aede877d92, voice: 83bc9ea007ace541c88be19f633d77ef0a24a7e5 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -53,3 +54,25 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "pictures ${{ matrix.what }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
+  pages:
+    name: ${{ matrix.name }} page tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: light, commit: 7c7f6fcb2e37f02f5bf83267b85e3ec8ac935960 }
+          - { name: button, commit: 83bc9ea007ace541c88be19f633d77ef0a24a7e5 }
+          - { name: player, commit: 41972168a8917ebc8e23652a4e69915369b50772 }
+          - { name: escape, commit: eda35b218ae6082e366d3f323ae26ad73da0e5d7 }
+          - { name: speak and send, commit: cdf209e5934039bb9eab7a4717c8e17305bba281 }
+          - { name: mic, commit: 439809889c6d9510bf6a5aadfb88aad7ec874c0c }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir voice/ui build
+      - if: always()
+        run: pnpm --dir voice/ui test
