@@ -5,43 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
-  web:
-    name: ${{ matrix.name }}
+  box:
+    name: the rich box in ${{ matrix.browser }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
         include:
-          - name: rich box tests
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && pnpm exec vitest run src/components/chat/composer/tiptap
-          - name: other tests around the box
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/composer-choice.test.ts src/lib/attachments --exclude 'src/components/chat/composer/tiptap/**'
-          - name: chat and settings tests
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && pnpm exec vitest run src/components/chat/Composer src/components/chat/ChatView src/pages/Configuration
-          - name: build that starts on the rich box
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && VITE_ADE_COMPOSER=rich pnpm exec vite build
-          - name: types and lint
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 3c58b005a407fc579ff7aff920f1d40cb42c821f HEAD -- '*.ts' '*.tsx'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $F; b=$?; pnpm exec eslint $F; e=$?; echo "types $a biome $b eslint $e"; exit $((a + b + e))
-    runs-on: ubuntu-24.04
+          - { browser: chromium, os: ubuntu-24.04 }
+          - { browser: firefox, os: ubuntu-24.04 }
+          - { browser: webkit, os: ubuntu-24.04 }
+          - { browser: webkit, os: macos-15 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      III_ENGINE_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
+      COMMIT: a0814b1ad037b7316e64b4ccda01830b942426b4
     steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} ${{ matrix.base }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1
+        run: git init -q iii && cd iii && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Test, types and lint
-        shell: bash {0}
-        run: ${{ matrix.run }}
+        run: npm install -g pnpm@11.13.1 && cd iii && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Type into the box
+        run: cd iii/ade/web && bash ../../../proof/try/run.sh ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: "shots-${{ matrix.browser }}-${{ matrix.os }}", path: iii/ade/web/try-shots, retention-days: 2, if-no-files-found: ignore }
