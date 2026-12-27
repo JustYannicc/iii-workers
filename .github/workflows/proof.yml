@@ -8,7 +8,7 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 7
       matrix:
         run:
           - >-
@@ -21,11 +21,15 @@ jobs:
             cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
           - >-
             cd provider-claude-code && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --test schemas && cd ../code-runner && cargo test --locked --test agent_dispatch && cd ../approval-gate && cargo test --locked --test repository_permissions
+          - >-
+            cd harness-tui && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
+          - >-
+            npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm run typecheck && pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib && pnpm -w exec biome check ade/web/src/components/chat/go-back.tsx ade/web/src/components/chat/go-back.test.tsx ade/web/src/components/chat/ChatView.tsx ade/web/src/components/chat/Message.tsx ade/web/src/hooks/use-conversations.ts ade/web/src/lib/sessions/entry-mapper.ts ade/web/src/lib/backend/real.ts
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e4f363c691bebad268a80f195f3fedf4d05a6527 # the full hash, pushed to the fork
+      COMMIT: 1f44a9b953b98e9011844f2584de500c00ce00d9 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
