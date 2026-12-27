@@ -37,8 +37,6 @@ export interface BookedPool {
   /** Every midnight the gateway starts anew. It books this until it has seen 50
    * answers on an account. */
   readonly untilLearned?: number;
-  /** How many models share the limits of an account. */
-  readonly models?: number;
   /** Requests that still run at each capture of the working day, or while `load`
    * is at least half of `busy`. */
   readonly running?: number;
@@ -49,8 +47,16 @@ export interface BookedPool {
   readonly weekOnly?: true;
   /** The local time at which a week ends, after Monday midnight. */
   readonly weekEnds?: number;
-  /** How long after a full hour the five hours of Codex end. */
+  /** How long after a full hour the joined five hours of Codex end. */
   readonly sessionEnds?: number;
+  /** Codex dates an unused limit one whole period ahead of each answer, and its
+   * clock starts with the first use. Joined periods follow each other whatever
+   * happens. */
+  readonly joined?: true;
+  /** How many models share the limits of an account. */
+  readonly models?: number;
+  /** No request ends this close to a refill of joined periods. */
+  readonly pause?: number;
   /** Requests that end on an account in the minute from this time, at most four
    * times `busy`. Without it, the working day decides. */
   readonly load?: (at: number, account: number) => number;
@@ -83,10 +89,30 @@ interface Turn {
   readonly booked: number;
 }
 
-const turnsOf = (
-  { accounts, booked, busy, load, seed = 1, untilLearned = booked }: BookedPool,
-  count: number
-) => {
+const nearRefill = (
+  { pause = 0, sessionEnds = 0, weekEnds = 0 }: BookedPool,
+  at: number
+) =>
+  (
+    [
+      [sessionEnds, session],
+      [weekEnds, week],
+      [0, week],
+    ] as const
+  ).some(([ends, period]) => {
+    const past = (((at - start - ends) % period) + period) % period;
+    return Math.min(past, period - past) < pause;
+  });
+
+const turnsOf = (pool: BookedPool, count: number) => {
+  const {
+    accounts,
+    booked,
+    busy,
+    load,
+    seed = 1,
+    untilLearned = booked,
+  } = pool;
   const draw = random(seed * 7919);
   const turns: Omit<Turn, "booked">[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -105,6 +131,7 @@ const turnsOf = (
   }
   const answers = new Map<string, number>();
   return turns
+    .filter((turn) => !nearRefill(pool, turn.at))
     .toSorted((a, b) => a.at - b.at)
     .map((turn): Turn => {
       const key = `${turn.account} ${Math.floor((turn.at - start) / (24 * hour))}`;
@@ -118,33 +145,59 @@ const turnsOf = (
 const left = (used: number) =>
   limit - Math.min(limit, Math.round(used / 100) * 100);
 
+// Codex dates in whole seconds.
+const second = (at: number) => Math.floor(at / 1000) * 1000;
+
+/** Where the periods of one limit begin. */
+const makeClock = (length: number, byUse: boolean, first?: number) => {
+  let opened = first;
+  return {
+    end: () => (opened === undefined ? null : opened + length),
+    /** Whether the last period is over by now. */
+    pass: (at: number) => {
+      if (opened === undefined || at < opened + length) {
+        return false;
+      }
+      opened = byUse
+        ? undefined
+        : opened + length * Math.floor((at - opened) / length);
+      return true;
+    },
+    use: (at: number) => {
+      opened ??= at;
+    },
+  };
+};
+
 /** The provider's side of one account. */
 const makeAccount = (pool: BookedPool, index: number) => {
   const name = `slot-${index}`;
   const { provider, real, sessionEnds = 0, weekEnds = 0 } = pool;
-  const [short, long] =
-    provider === "claude"
-      ? ["five_hour", "seven_day"]
-      : ["primary", "secondary"];
-  let opened = provider === "codex" ? start - session + sessionEnds : undefined;
+  const codex = provider === "codex";
+  const [short, long] = codex
+    ? ["primary", "secondary"]
+    : ["five_hour", "seven_day"];
+  const moves = codex && pool.joined !== true;
+  const five = makeClock(
+    session,
+    !codex || moves,
+    codex && !moves ? start - session + sessionEnds : undefined
+  );
+  const seven = makeClock(
+    week,
+    moves,
+    moves ? undefined : start - week + weekEnds
+  );
   let spent = 0;
-  let weekly = 0;
-  let period: number | undefined;
+  let weekly = pool.weekUsed?.(index) ?? 0;
   const fable = pool.fableUsed?.(index);
   const pass = (at: number) => {
-    if (opened !== undefined && at >= opened + session) {
-      opened =
-        provider === "codex"
-          ? opened + session * Math.floor((at - opened) / session)
-          : undefined;
-      spent = 0;
-    }
-    const current = Math.floor((at - start - weekEnds) / week);
-    if (current !== period) {
-      weekly = period === undefined ? (pool.weekUsed?.(index) ?? 0) : 0;
-      period = current;
-    }
+    spent = five.pass(at) ? 0 : spent;
+    weekly = seven.pass(at) ? 0 : weekly;
   };
+  // An unused limit of Codex gets another date with every answer.
+  const dated = (end: number | null, at: number, length: number) =>
+    end === null && moves ? second(at) + length : end;
   return {
     name,
     buckets: [
@@ -154,7 +207,9 @@ const makeAccount = (pool: BookedPool, index: number) => {
     ],
     spend(at: number) {
       pass(at);
-      opened ??= at;
+      const from = moves ? second(at) : at;
+      five.use(from);
+      seven.use(from);
       spent += real;
       weekly += real / 8;
     },
@@ -173,7 +228,7 @@ const makeAccount = (pool: BookedPool, index: number) => {
         bucket: `${name}-${long}`,
         periodMs: week,
         remaining: left(weekly),
-        resetAt: start + weekEnds + ((period ?? 0) + 1) * week,
+        resetAt: dated(seven.end(), at, week),
       };
       const weeks =
         fable === undefined
@@ -194,7 +249,7 @@ const makeAccount = (pool: BookedPool, index: number) => {
               bucket: `${name}-${short}`,
               periodMs: session,
               remaining: left(spent),
-              resetAt: opened === undefined ? null : opened + session,
+              resetAt: dated(five.end(), at, session),
             },
             ...weeks,
           ];
@@ -244,16 +299,22 @@ const minutesOf = (pool: BookedPool) => {
     makeAccount(pool, i)
   );
   let covered = 0;
+  let last = 0;
   const minuteAt = (index: number) => {
     const at = start + (index - 1) * minute + 1000;
-    const seen = at - least - Math.floor(draw() * (most - least));
-    for (; (turns[covered]?.at ?? Infinity) < seen; covered += 1) {
-      const turn = turns[covered];
-      accounts[turn?.account ?? -1]?.spend(turn?.at ?? seen);
+    // A later capture never holds an older answer.
+    const seen = Math.max(
+      last,
+      at - least - Math.floor(draw() * (most - least))
+    );
+    last = seen;
+    const first = turns.findIndex((turn, i) => i >= covered && turn.at >= seen);
+    const next = first === -1 ? turns.length : first;
+    for (const turn of turns.slice(covered, next)) {
+      accounts[turn.account]?.spend(turn.at);
     }
-    const ended = turns
-      .slice(covered, covered + 2000)
-      .filter((turn) => turn.at <= at);
+    covered = next;
+    const ended = turns.slice(next, next + 2000).filter((turn) => turn.at <= at);
     const works =
       load === undefined
         ? byDay(at)
@@ -297,6 +358,11 @@ const minutesOf = (pool: BookedPool) => {
 const current = (route: Route, at: number) =>
   route.windows.every((w) => w.resetAt === null || w.resetAt > at);
 
+// All models of an account share its limits and its state.
+const slotsOf = <T extends { readonly account: string }>(
+  routes: readonly T[]
+) => [...new Map(routes.map((route) => [route.account, route])).values()];
+
 /** The first minutes of the pool, stored by the real capture. */
 export const capturedPool = async (pool: BookedPool, first = Infinity) => {
   const folder = await mkdtemp(path.join(tmpdir(), "watch-booked-"));
@@ -320,20 +386,18 @@ export const capturedPool = async (pool: BookedPool, first = Infinity) => {
           const { at, charges, routes, seen, streams } = minuteAt(i);
           through = at;
           yield* TestClock.setTime(at);
-          const { length: models } = modelsOf(pool);
-          const accounts = routes.filter((_row, index) => index % models === 0);
           yield* capture(
             routes,
             {
               charges,
-              streams: accounts.map(({ account, provider }) => ({
+              streams: slotsOf(routes).map(({ account, provider }) => ({
                 account,
                 count: streams,
                 provider,
                 retryAt: 0,
               })),
             },
-            accounts.map(({ account, provider }, index) => ({
+            slotsOf(routes).map(({ account, provider }, index) => ({
               account,
               observedAt: seen,
               provider,
@@ -421,9 +485,8 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
     if (!("v" in raw)) {
       throw new Error("Not a compact capture");
     }
-    // A capture stores what the models of an account share once.
-    const { length: models } = modelsOf(pool);
-    const slots = rows.filter((_row, index) => index % models === 0);
+    // A capture stores an account's models once.
+    const slots = slotsOf(rows);
     const stamps = slots.flatMap((r) => [r, ...r.windows]);
     history.push(
       openCapture(

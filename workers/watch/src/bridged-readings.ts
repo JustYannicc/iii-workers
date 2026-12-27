@@ -1,50 +1,66 @@
 import { recapture } from "./capture-format.ts";
 import type { LayoutCache } from "./capture-layout.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { unreadAccounts } from "./unread-accounts.ts";
 
-const provider = "claude";
+/** What the last capture that read an account stored for it, by model. */
+interface Kept {
+  readonly routes: ReadonlyMap<string, RouteReading>;
+  /** How many captures ago. */
+  missed: number;
+}
+
+const ended = (w: WindowReading, at: number) =>
+  w.resetAt !== null && w.resetAt <= at;
 
 // Once the date has passed, the limit is whole and no clock runs until the
-// next use.
+// next use. A limit that still runs keeps the time of its real answer, since
+// the plan estimates what nobody saw from there.
 const carried = (w: WindowReading, at: number): WindowReading =>
-  w.resetAt !== null && w.resetAt <= at
+  ended(w, at)
     ? {
         ...w,
-        observedAt: w.resetAt,
+        observedAt: w.resetAt ?? w.observedAt,
         remaining: w.limit ?? w.remaining,
         reserved: 0,
         resetAt: null,
       }
     : w;
 
-const current = (observedAt: number, at: number) =>
-  observedAt <= at && at - observedAt < DEFAULT_MAX_SAMPLE_GAP_MS;
+const current = (observedAt: number, at: number, longest: number) =>
+  observedAt <= at && at - observedAt < longest;
+
+// The provider did answer, and only a limit that ended after its answer kept
+// the balances out of the capture.
+const endedSince = (route: RouteReading, prior: RouteReading, at: number) =>
+  route.connected &&
+  current(route.observedAt, at, DEFAULT_MAX_SAMPLE_GAP_MS) &&
+  prior.windows.some(
+    (w) => ended(w, at) && (w.resetAt ?? 0) > route.observedAt
+  );
 
 const bridgeRoute = (
   route: RouteReading,
-  before: readonly RouteReading[],
+  kept: Kept,
   at: number
 ): RouteReading | undefined => {
-  const prior = before.find(
-    (r) =>
-      r.provider === provider &&
-      r.account === route.account &&
-      r.model === route.model
-  );
+  const prior = kept.routes.get(route.model);
   if (
     prior === undefined ||
     prior.windows.length === 0 ||
     route.unavailableReason !== undefined ||
-    prior.windows.some((w) => !current(w.observedAt, at))
+    // One missing minute can have any reason. Two in a row take the end of a
+    // second limit to explain, or the account can't be read any more.
+    (kept.missed > 1 && (kept.missed > 2 || !endedSince(route, prior, at))) ||
+    prior.windows.some((w) => !current(w.observedAt, at, LONGEST_CARRIED_MS))
   ) {
     return;
   }
   return {
     ...prior,
     // The account itself was still seen, only its balance was not.
-    observedAt: current(route.observedAt, at)
+    observedAt: current(route.observedAt, at, DEFAULT_MAX_SAMPLE_GAP_MS)
       ? Math.max(route.observedAt, prior.observedAt)
       : prior.observedAt,
     streams: route.streams,
@@ -52,42 +68,77 @@ const bridgeRoute = (
   };
 };
 
-/** A stored minute lacks a Claude account whose session ended between the
- * provider's answer and the capture. Its last answer stays current for two
- * minutes, as every reading does. Fill in the account for planning until
- * then. What is stored does not change. */
-export const bridgeReadings = (
-  history: readonly Reading[]
-): readonly Reading[] => {
+const keep = (row: Reading, provider: string, account: string): Kept => ({
+  missed: 0,
+  routes: new Map(
+    row.routes.flatMap((r) =>
+      r.provider === provider && r.account === account ? [[r.model, r]] : []
+    )
+  ),
+});
+
+const bridgeProvider = (history: readonly Reading[], provider: string) => {
   const cache: LayoutCache = new Map();
-  let previous: Reading | undefined;
+  // Only what a capture stored counts. A minute that was filled in here never
+  // carries the next one.
+  let before: Reading | undefined;
+  const kept = new Map<string, Kept>();
   return history.map((row) => {
-    const before = previous;
-    previous = row;
+    const stored = before;
+    before = row;
     const unread = unreadAccounts(row, provider);
-    if (!before || row.unavailable === true || unread.size === 0) {
+    if (row.unavailable === true || !stored) {
+      kept.clear();
       return row;
     }
-    // An account that was missing before has nothing to carry.
-    const missing = unreadAccounts(before, provider);
-    if ([...unread].every((account) => missing.has(account))) {
+    for (const account of kept.keys()) {
+      if (!unread.has(account)) {
+        kept.delete(account);
+      }
+    }
+    if (unread.size === 0) {
       return row;
     }
-    const prior = before.routes;
-    const bridged = row.routes.map((route) =>
-      route.provider === provider && unread.has(route.account)
-        ? bridgeRoute(route, prior, row.at)
-        : undefined
-    );
+    const absent = unreadAccounts(stored, provider);
+    for (const account of unread) {
+      if (!absent.has(account) && stored.unavailable !== true) {
+        kept.set(account, keep(stored, provider, account));
+      }
+      const last = kept.get(account);
+      if (last) {
+        last.missed += 1;
+      }
+    }
+    const bridged = row.routes.map((route) => {
+      const last =
+        route.provider === provider ? kept.get(route.account) : undefined;
+      return last && bridgeRoute(route, last, row.at);
+    });
     // Every model of the account, or none.
     const incomplete = new Set(
       row.routes.flatMap((r, i) => (bridged[i] ? [] : [r.account]))
     );
+    if (bridged.every((r) => r === undefined || incomplete.has(r.account))) {
+      return row;
+    }
     const routes = row.routes.map((route, i) => {
       const filled = bridged[i];
       return filled && !incomplete.has(route.account) ? filled : route;
     });
-    previous = recapture(row, routes, cache);
-    return previous;
+    return recapture(row, routes, cache);
   });
+};
+
+/** A stored minute lacks an account when one of its limits ended between the
+ * provider's answer and the capture. Fill in that minute for planning from the
+ * last one that has the account. What is stored does not change. */
+export const bridgeReadings = (
+  history: readonly Reading[],
+  providers: readonly string[] = ["claude"]
+): readonly Reading[] => {
+  let rows = history;
+  for (const provider of providers) {
+    rows = bridgeProvider(rows, provider);
+  }
+  return rows;
 };

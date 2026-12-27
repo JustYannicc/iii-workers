@@ -8,6 +8,11 @@ import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { keepApart } from "./apart-accounts.ts";
 import { bridgeReadings } from "./bridged-readings.ts";
+import {
+  countsCodexLimits,
+  countsEachLimit,
+  undatedCodex,
+} from "./codex-limits.ts";
 import { observation } from "./gauge-projection.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { addLocalDays, weekStart } from "./history.ts";
@@ -55,9 +60,10 @@ const terms = ({ roster, policy, now }: Context) =>
     ]),
   ]);
 
-// Claude's replay takes only the terms of today's limits, not their clocks.
-// A replay made anew for each session would show when one starts or ends.
-const clockless = (provider: string) => provider === "claude";
+// A replay that counts each limit takes only the terms of today's limits, not
+// their clocks. One made anew for each session would show when it starts or
+// ends.
+const clockless = countsEachLimit;
 
 const inventory = (row: Reading) =>
   digest([
@@ -75,7 +81,8 @@ const inventory = (row: Reading) =>
             reserved: _held,
             resetAt,
             ...window
-          }) => (clockless(entry.provider) ? window : { ...window, resetAt })
+          }) =>
+            clockless(entry.provider, row) ? window : { ...window, resetAt }
         ),
       ];
     }),
@@ -101,7 +108,7 @@ export const gaugePlan = (
     at + quarter,
     addLocalDays(week, 7, policy.zone),
     ...row.routes.flatMap((r) =>
-      projected.has(r.provider) && !clockless(r.provider)
+      projected.has(r.provider) && !clockless(r.provider, row)
         ? r.windows.map((w) => w.resetAt ?? at)
         : []
     )
@@ -169,7 +176,10 @@ export const reuseGauges = (
 ): Gauges | undefined => {
   const { stamp, view } = plan;
   const { now, roster, policy } = context;
-  const live = bridgeReadings(recorded);
+  const codex = recorded.every(countsCodexLimits);
+  const live = codex
+    ? bridgeReadings(undatedCodex(recorded).rows, ["claude", "codex"])
+    : bridgeReadings(recorded);
   // The stamp holds every account, the figures only those not kept apart.
   const latest = keepApart(live).rows.at(-1);
   if (

@@ -11,6 +11,7 @@ import {
   includesProvider,
 } from "./capture-format.ts";
 import { trackFirstReset } from "./claude-first-reset.ts";
+import { countsEachLimit } from "./codex-limits.ts";
 import { deltaHistory } from "./delta-history.ts";
 import type { WindowDelta } from "./delta-history.ts";
 import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
@@ -25,7 +26,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
-  planBalanceAt,
+  planBalance,
   weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -1188,7 +1189,12 @@ const latestRoutes = (
             latest.at,
             now,
             maxSampleGapMs,
-            planBalanceAt(provider, latest.at, now)
+            ...planBalance(
+              countsEachLimit(provider, latest),
+              latest.at,
+              now,
+              maxSampleGapMs
+            )
           )
       ),
     routes,
@@ -1385,13 +1391,18 @@ const sampleFresh = (
   if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
     return false;
   }
-  const balanceAt = planBalanceAt(provider, reading.at, referenceAt);
+  const balance = planBalance(
+    countsEachLimit(provider, reading),
+    reading.at,
+    referenceAt,
+    maxSampleGapMs
+  );
   const fresh = compactFresh(
     reading,
     provider,
     referenceAt,
     maxSampleGapMs,
-    balanceAt
+    ...balance
   );
   if (fresh !== undefined) {
     return fresh;
@@ -1412,7 +1423,7 @@ const sampleFresh = (
           reading.at,
           referenceAt,
           maxSampleGapMs,
-          balanceAt
+          ...balance
         )
     )
   );
