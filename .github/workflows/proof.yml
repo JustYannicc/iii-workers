@@ -11,12 +11,26 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { os: ubuntu-24.04, run: "ok=0; cargo fmt --all -- --check || ok=1; cargo clippy --locked --all-targets --all-features -- -D warnings || ok=1; cargo test --locked --all-features --no-fail-fast || ok=1; exit $ok" }
-          - { os: macos-latest, run: "cargo test --locked --lib cli::link -- --test-threads=4" }
-    runs-on: ${{ matrix.os }}
+          - name: retry
+            commit: f35db2cc016268347cc66ce90b51d33478cfdfb3
+            file: src/cli/stream.rs
+            tests: cli::stream
+            undo: "s/if std::mem::take\\(&mut self.again\\)/if std::mem::take(\\&mut self.again) \\&\\& false/"
+            fails: the_next_try_replaces_a_reply_that_broke_off
+            undo2: "s/if std::mem::take\\(&mut self.again\\)/if std::mem::take(\\&mut self.again) || true/"
+            fails2: a_reply_nobody_asks_for_again_stays
+          - name: connections
+            commit: 84868625d99059f2b8165825f41ebc8cdf13cb2e
+            file: src/cli/proxy.rs
+            tests: cli::proxy
+            undo: "/u128::from.idle. < REUSE_WITHIN/d"
+            fails: a_connection_idle_for_long_gets_no_request
+            undo2: "s/tokio::time::timeout.CONNECT_TIMEOUT, connected..await[?][?]/connected.await?/"
+            fails2: a_server_that_never_answers_the_handshake_is_given_up
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 5ac0aa0871cdbe3b814c1b39da0f45b36e168da8
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -24,7 +38,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Build the pages the crates carry
         run: |
@@ -32,8 +46,27 @@ jobs:
           for pages in llm-router/ui provider-claude-code/ui; do
             if [ -f "$pages/package.json" ]; then pnpm --dir "$pages" build; fi
           done
-      - name: Run it
+      - name: Format, Clippy and every test
         working-directory: provider-claude-code
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          ok=0
+          cargo fmt --all -- --check || ok=1
+          cargo clippy --locked --all-targets --all-features -- -D warnings || ok=1
+          cargo test --locked --all-features --no-fail-fast || ok=1
+          exit $ok
+      - name: Without the fix its tests fail
+        if: ${{ !cancelled() }}
+        working-directory: provider-claude-code
+        run: |
+          without() {
+            sed -i -E "$1" "${{ matrix.file }}"
+            if git diff --quiet; then echo "nothing undone"; exit 1; fi
+            git diff | grep '^[+-]'
+            cargo test --locked --all-features --lib ${{ matrix.tests }} > out.txt 2>&1 || true
+            grep -E "^test result|FAILED|^error" out.txt
+            grep -q "$2 ... FAILED" out.txt || exit 1
+            git checkout -q -- "${{ matrix.file }}"
+          }
+          without '${{ matrix.undo }}' '${{ matrix.fails }}'
+          without '${{ matrix.undo2 }}' '${{ matrix.fails2 }}'
