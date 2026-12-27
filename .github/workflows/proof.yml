@@ -1,5 +1,5 @@
 # The template for proof-runs.md. Change COMMIT, FOLDER and the lines under "run".
-name: Terms for a recogniser
+name: Terms, the router's tests on a real engine
 on:
   push:
     branches: ["proof/**"]
@@ -12,16 +12,15 @@ jobs:
       max-parallel: 3
       matrix:
         run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings
-        folder: [llm-router, provider-elevenlabs, provider-sarvam]
+          - cargo test --locked --all-features --test integration -- --nocapture 2>&1 | tee out.txt; test ${PIPESTATUS[0]} -eq 0 && ! grep -q '^skipping' out.txt
+        folder: [llm-router]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: 407a0fdf7b5c6621ffbad5d37953127e258db2fc
       FOLDER: ${{ matrix.folder }}
-      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      ALSO: "state" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -58,7 +57,7 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Run it
+      - name: Run it, and fail where a test only skipped
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
