@@ -1,0 +1,212 @@
+// An app whose login at its provider ends together with its token: a check that comes shortly before
+// that end lets the app fetch a new token, and one that fails leaves the session that still works.
+import assert from "node:assert/strict";
+
+import { Clock, Effect, Fiber, Predicate } from "effect";
+import { TestClock } from "effect/testing";
+import { call } from "iii-effect";
+import { test } from "vitest";
+
+import { check, CONTRACT, listAccounts, register } from "../src/contracts.ts";
+import { saveAccount } from "../src/records.ts";
+import { fakeBrowser } from "../src/testing/fake-browser.ts";
+import { harness, missing, sweepNow, until } from "./harness.ts";
+
+const app = "https://app.example.com";
+const login = "https://login.example.com";
+const who = { account: "personal", site: "stand-in" };
+const key = "stand-in/personal";
+const HOUR = 3_600_000;
+
+const description = {
+  apis: [
+    {
+      auth: [{ header: "authorization", origin: app, storage: "token" }],
+      origin: app,
+    },
+    { origin: login },
+  ],
+  contract: CONTRACT,
+  endpoints: [],
+  id: who.site,
+  name: "Members",
+  origins: [app],
+  pages: [],
+  signed_in: {
+    endpoint: "/check",
+    renew_before_end_minutes: 120,
+    signed_out: "button.login",
+  },
+  trouble: { captcha: ["#puzzle"] },
+} as const;
+
+/** A token of the app's that says when it ends. */
+const tokenUntil = (ms: number) =>
+  [{ alg: "none" }, { exp: Math.floor(ms / 1000) }, "sign"]
+    .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+    .join(".");
+
+/** What the provider does once the app has no token. */
+type Provider =
+  /** It still holds the login: the app comes back with a new token. */
+  | "held"
+  /** Its login is over: it shows the login choice. */
+  | "over"
+  /** It wants the person to solve a puzzle. */
+  | "puzzle"
+  /** The app comes back and never writes a token. */
+  | "silent"
+  /** The app writes a token its own API refuses. */
+  | "refused";
+
+interface Scenario {
+  readonly hoursLeft: number;
+  readonly operation?: "check" | "sweep";
+  readonly provider?: Provider;
+  readonly site?: typeof register.input.Type;
+}
+
+const run = async ({
+  hoursLeft,
+  operation = "check",
+  provider = "held",
+  site = description,
+}: Scenario) => {
+  let old = "";
+  let fresh = "";
+  let asked = 0;
+  const checks: string[] = [];
+  const browser = fakeBrowser({
+    beforeProbe: async (url, tab) => {
+      if (url.origin !== app) {
+        return;
+      }
+      const local = await Effect.runPromise(tab.storage("local", app));
+      // Only the restored app: a blank page of its origin holds nothing yet.
+      if (local?.theme !== "dark" || local.token !== undefined) {
+        return;
+      }
+      asked += 1;
+      if (provider === "held" || provider === "refused") {
+        await Effect.runPromise(tab.setStorage("local", { token: fresh }, app));
+      }
+      return provider === "over" || provider === "puzzle"
+        ? `${login}/${provider}`
+        : undefined;
+    },
+    send: async (url, init) => {
+      await Promise.resolve();
+      if (url.pathname === "/check") {
+        const sent = new Headers(init.headers).get("authorization") ?? "";
+        checks.push(sent === old ? "old" : "new");
+        const works = sent === old || provider !== "refused";
+        return Response.json({}, { status: works ? 200 : 401 });
+      }
+      if (url.pathname === "/over") {
+        return new Response('<button class="login">Sign in</button>');
+      }
+      if (url.pathname === "/puzzle") {
+        return new Response('<div id="puzzle">Which are cats?</div>');
+      }
+      return new Response("App");
+    },
+  });
+  const h = harness({ browser, settings: { pace_ms: 250 }, testClock: true });
+  const result = await h.run(
+    Effect.gen(function* exercise() {
+      const now = yield* Clock.currentTimeMillis;
+      old = tokenUntil(now + hoursLeft * HOUR);
+      fresh = tokenUntil(now + 12 * HOUR);
+      yield* call(register, site);
+      h.kept.set(key, {
+        cookies: [],
+        hosts: [app, login],
+        saved_at: "",
+        storage: { [app]: { theme: "dark", token: old } },
+      });
+      yield* saveAccount({
+        ...who,
+        // Just looked at: only the token's end can make the hourly job look again.
+        checked_at: new Date(now).toISOString(),
+        state: "connected",
+      });
+      const action =
+        operation === "sweep"
+          ? call(sweepNow, {}).pipe(Effect.asVoid)
+          : call(check, who).pipe(Effect.asVoid);
+      const task = yield* Effect.forkChild(Effect.result(action));
+      yield* until(
+        "the account check",
+        TestClock.adjust(250).pipe(Effect.map(() => task.pollUnsafe())),
+        (exit) => exit !== undefined
+      );
+      const outcome = yield* Fiber.join(task);
+      const { accounts } = yield* call(listAccounts, {});
+      return { account: accounts[0], outcome };
+    })
+  );
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  assert.equal(result.success.outcome._tag, "Success");
+  const said = h.events.flatMap(({ web }) =>
+    Predicate.hasProperty(web, "renewed_early") ? [web.renewed_early] : []
+  );
+  assert.ok(!JSON.stringify(h.events).includes(old));
+  assert.ok(!JSON.stringify(h.events).includes(fresh));
+  const token = h.kept.get(key)?.storage[app]?.token;
+  return {
+    asked,
+    checks,
+    said,
+    state: missing(result.success.account)?.state,
+    token: new Map([
+      [old, "old"],
+      [fresh, "new"],
+    ]).get(token ?? ""),
+  };
+};
+
+for (const operation of ["check", "sweep"] as const) {
+  test(`${operation}: a token that ends within the site's time is renewed while the login lasts`, async () => {
+    assert.deepEqual(await run({ hoursLeft: 1, operation }), {
+      asked: 1,
+      checks: ["old", "new"],
+      said: [true],
+      state: "connected",
+      token: "new",
+    });
+  });
+}
+
+test("a check long before the end leaves the token, and the hourly job does not look", async () => {
+  const kept = { asked: 0, said: [], state: "connected", token: "old" };
+  assert.deepEqual(await run({ hoursLeft: 3 }), { ...kept, checks: ["old"] });
+  assert.deepEqual(await run({ hoursLeft: 3, operation: "sweep" }), {
+    ...kept,
+    checks: [],
+  });
+});
+
+test("a site that does not ask for it keeps its token to the end", async () => {
+  const { endpoint, signed_out } = description.signed_in;
+  const site = { ...description, signed_in: { endpoint, signed_out } };
+  const kept = { asked: 0, said: [], state: "connected", token: "old" };
+  assert.deepEqual(await run({ hoursLeft: 1, site }), {
+    ...kept,
+    checks: ["old"],
+  });
+  assert.deepEqual(await run({ hoursLeft: 1, operation: "sweep", site }), {
+    ...kept,
+    checks: [],
+  });
+});
+
+for (const provider of ["over", "puzzle", "silent", "refused"] as const) {
+  test(`a renewal that fails (${provider}) leaves the account connected on the token that still works`, async () => {
+    const r = await run({ hoursLeft: 1, provider });
+    assert.ok(r.asked > 0);
+    assert.deepEqual(
+      { said: r.said, state: r.state, token: r.token },
+      { said: [false], state: "connected", token: "old" }
+    );
+  });
+}

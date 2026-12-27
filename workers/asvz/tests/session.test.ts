@@ -617,6 +617,7 @@ test("the worker registers the site on a fresh engine with no route", async () =
   );
   assert.deepEqual(site?.signed_in, {
     endpoint: "/tn-api/api/MemberPerson",
+    renew_before_end_minutes: 120,
     signed_out: "app-login-provider-selector app-switch-edu-button button",
   });
   // A check ends at the first of these pages that does not load: the one a renewal needs is first.

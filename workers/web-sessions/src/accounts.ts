@@ -1,7 +1,7 @@
 // A tab signed in as an account: restored from the store, handed to the work, and read back into
 // the store afterwards; and signing in again, from the vault or by revisiting the site's pages.
 // Which account a call means and whether it may run is account-of.ts.
-import { Cause, Effect, Exit, Option, Predicate } from "effect";
+import { Cause, Clock, Effect, Exit, Option, Predicate } from "effect";
 
 import {
   GUEST,
@@ -12,10 +12,11 @@ import {
 } from "./account-of.ts";
 import { renewalWindow } from "./app-check.ts";
 import type { RenewalWindow } from "./app-check.ts";
-import { storageKeys } from "./auth.ts";
+import { freshUntil, storageKeys } from "./auth.ts";
 import type { Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site } from "./contracts.ts";
+import { endsSoon } from "./expiry.ts";
 import { openTab } from "./gate.ts";
 import { noteKept } from "./kept.ts";
 import { loginAllowed } from "./logins.ts";
@@ -132,7 +133,12 @@ const inTab = <A, E, R>(
       const take = pace.turn(site.id, rec.account, turn.gapMs, turn.mostWaitMs);
       yield* boundTo(site, rec.account, saved);
       yield* restore(tab, saved, take, site);
-      const renewal = checking ? renewalWindow(site) : undefined;
+      const soon = endsSoon(
+        site,
+        freshUntil(site, saved),
+        yield* Clock.currentTimeMillis
+      );
+      const renewal = checking ? renewalWindow(site, soon) : undefined;
       const result = yield* Effect.exit(use(tab, renewal));
       // Saved whether the work succeeded or not (a site that rotated its token during the run has
       // spent the old one), except when it ended needing a person, after a write's commit too:
@@ -142,7 +148,8 @@ const inTab = <A, E, R>(
       const failedCheck =
         checking && (Exit.isFailure(result) || result.value === false);
       let after = Option.none<Saved>();
-      if (!ended && !failedCheck) {
+      // A renewal before the end that failed left the tab without the credential that still works.
+      if (!ended && !failedCheck && renewal?.early.failed !== true) {
         const read = capture(
           tab,
           saved,
