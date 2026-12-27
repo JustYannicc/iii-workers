@@ -321,10 +321,16 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if errors.Is(err, unsure) || errors.Is(err, unanswered) {
 		return "", credential{}, err
 	}
-	if err == nil && vacant(raw) {
-		return raw, credential{}, unavailable
+	if err == nil && (c.Access == "" || c.Refresh == "") {
+		err = unusable{a.useless.why}
 	}
-	if err != nil || c.Access == "" || c.Refresh == "" {
+	if _, answered := errors.AsType[unusable](err); answered {
+		if !vacant(raw) {
+			raw = ""
+		}
+		return raw, credential{}, err
+	}
+	if err != nil {
 		return "", credential{}, unavailable
 	}
 	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
