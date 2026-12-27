@@ -32,7 +32,7 @@ import {
   valueFor,
   withoutAhead,
 } from "./inputs-ahead.ts";
-import { letGo } from "./inputs-kept.ts";
+import { letGo, noteAgain } from "./inputs-kept.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -627,6 +627,11 @@ const keepCaptured = Effect.fnUntraced(function* keepCaptured(
     .pipe(
       Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
     );
+  yield* noteAgain({
+    input: givenKey(service.id, name),
+    isForOne: false,
+    record: account,
+  });
   const written = yield* store
     .write(kept, Redacted.make(value), before)
     .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));

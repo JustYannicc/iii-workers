@@ -26,7 +26,7 @@ import {
   withAhead,
   withoutAhead,
 } from "./inputs-ahead.ts";
-import { deleteKept, letGo, noteKept } from "./inputs-kept.ts";
+import { deleteKept, letGo, noteAgain, noteKept } from "./inputs-kept.ts";
 import {
   givenKey,
   tellInput,
@@ -111,9 +111,7 @@ export const setInputLive = implement(setInput, (input) =>
     const name = secretOf(service.id, record.account, declared.name, isForOne);
     const store = yield* TokenStore;
     const kept = { input: key, isForOne, record };
-    if (isForOne) {
-      yield* noteKept(kept);
-    }
+    yield* isForOne ? noteKept(kept) : noteAgain(kept);
     // One kept for other workers only cannot be read, so it goes before the new one is written.
     const before = yield* Effect.gen(function* before() {
       if ((yield* store.access(name)) !== "forbidden") {
