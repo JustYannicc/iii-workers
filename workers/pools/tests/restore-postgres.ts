@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import {
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -24,6 +17,11 @@ import { inactiveSampling } from "../../watch/src/sampling-mode.ts";
 import { catalog } from "../src/restore/inventory.ts";
 import { layout } from "../src/restore/layout.ts";
 import { writeSamplingMode } from "../src/sampling-mode.ts";
+import {
+  enableReader as enable,
+  readerGrants,
+  restoreCommand,
+} from "./restore-command.ts";
 import { checkCutoffs } from "./restore-cutoffs.ts";
 import { legacyEnrollment, startSource } from "./restore-source.ts";
 import { writerStates } from "./restore-writer.ts";
@@ -31,21 +29,13 @@ import { passwords, prepare } from "./setup-logins.ts";
 import { restartRestoredWriter } from "./setup-reader.ts";
 
 const dir = mkdtempSync(path.join(tmpdir(), "restore-"));
-const file = (name: string) => path.join(dir, name);
-const save = (name: string, value: string | Buffer) => {
-  writeFileSync(file(name), value, { mode: 0o600 });
-};
 const readerPassword = randomBytes(32).toString("hex");
-const policyKey = (name: string) => {
-  const keys = generateKeyPairSync("ed25519");
-  save(name, keys.privateKey.export({ format: "der", type: "pkcs8" }));
-  return keys.publicKey.export({ format: "der", type: "spki" }).toString("hex");
-};
-const keys = {
-  accessKey: policyKey("ACCESS"),
-  telemetryKey: policyKey("TELEMETRY"),
-  manifestKey: policyKey("MANIFEST"),
-};
+const {
+  file,
+  save,
+  policy,
+  run: command,
+} = restoreCommand(dir, readerPassword);
 const quarter = 900_000;
 const drill = async (cluster: Cluster) => {
   await using cleanup = new AsyncDisposableStack();
@@ -87,105 +77,13 @@ const drill = async (cluster: Cluster) => {
       );
     })
   );
-  const grant = readFileSync(
-    new URL(
-      "../../../packages/pool-restore/examples/reader.sql",
-      import.meta.url
-    ),
-    "utf-8"
-  );
-  const grants = grant.slice(
-    grant.indexOf("DO $reader$"),
-    grant.indexOf("COMMIT;")
-  );
-  const enable = readFileSync(
-    new URL(
-      "../../../packages/pool-restore/examples/enable-reader.sql",
-      import.meta.url
-    ),
-    "utf-8"
+  const grants = readerGrants.slice(
+    readerGrants.indexOf("DO $reader$"),
+    readerGrants.indexOf("COMMIT;")
   );
   let fencedAtMs = Date.now();
-  const policy = (
-    firstBucket: number,
-    restartFrom?: number,
-    toolWeeks?: true
-  ) => {
-    save(
-      "POLICY",
-      JSON.stringify({
-        ...keys,
-        maxAgeMs: 600_000,
-        coverage: {
-          pool: "example",
-          firstBucket,
-          intervalDays: 181,
-          restartFrom,
-          toolWeeks,
-        },
-      })
-    );
-  };
   const run = (operation: string, database: string, expected?: string) => {
-    save(
-      "FENCE",
-      JSON.stringify({ database, fencedAtMs, isolated: true, operation })
-    );
-    save(
-      "dsn",
-      `postgresql://pool_restore:${readerPassword}@127.0.0.1:${cluster.port}/${database}`
-    );
-    const inputs = [
-      "FENCE",
-      "POLICY",
-      "EVIDENCE",
-      ...(operation === "capture"
-        ? ["ACCESS", "TELEMETRY", "MANIFEST", "TRANSFER"]
-        : ["PIN"]),
-    ];
-    const result = spawnSync(
-      process.execPath,
-      [path.join(import.meta.dirname, "../src/restore/command.ts"), operation],
-      {
-        env: {
-          POOL_DATABASE_URL_FILE: file("dsn"),
-          ...Object.fromEntries(
-            inputs.map((name) => [`POOL_RESTORE_${name}_FILE`, file(name)])
-          ),
-        },
-        encoding: "utf-8",
-        timeout: 30_000,
-      }
-    );
-    assert.equal(
-      result.status,
-      expected === undefined ? 0 : 1,
-      `${operation} unexpected status, expected ${expected ?? "match"}`
-    );
-    if (expected === undefined) {
-      assert.equal(result.stderr, "");
-      if (operation === "capture") {
-        assert.equal(result.stdout, "captured\n");
-        assert.equal(statSync(file("EVIDENCE")).mode % 0o1000, 0o600);
-        assert.equal(statSync(file("TRANSFER")).mode % 0o1000, 0o600);
-        const transfer = readFileSync(file("TRANSFER"), "utf-8");
-        assert.ok(/^[a-f0-9]{64}$/u.test(transfer));
-        save("PIN", transfer);
-        rmSync(file("TRANSFER"));
-      } else {
-        assert.equal(
-          result.stdout,
-          operation === "check"
-            ? "managed evidence_matches\n"
-            : "telemetry evidence_matches\n"
-        );
-      }
-    } else {
-      assert.equal(result.stdout, "");
-      assert.equal(result.stderr.includes("private_marker"), false);
-      assert.equal(result.stderr, `hold ${expected}\n`);
-    }
-    console.log(operation, expected ?? "passed");
+    command(operation, { port: cluster.port, database, fencedAtMs }, expected);
   };
   await writerStates({
     db,
@@ -445,7 +343,7 @@ const drill = async (cluster: Cluster) => {
     ["DROP TABLE pool_leases CASCADE", "missing_table"],
     [
       "GRANT UPDATE(generation) ON pool_leases TO pool_restore",
-      "unsafe_reader_or_database",
+      "unsafe_reader_or_database\nreader failed=rights",
     ],
     [
       "CREATE TABLE pool_admin_audit(id int)",

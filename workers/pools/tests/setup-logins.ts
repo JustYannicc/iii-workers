@@ -77,6 +77,15 @@ export const prepare = async (
           { mode: 0o600 }
         );
       }
+      // The one statement database.md asks of an administrator who is no
+      // superuser. A superuser needs none of it.
+      const [login] = yield* sql<{ superuser: boolean }>`SELECT
+        rolsuper AS superuser FROM pg_roles WHERE rolname=current_user`;
+      if (login?.superuser === false) {
+        yield* sql.unsafe(
+          `GRANT ${roles.join(", ")} TO CURRENT_USER WITH INHERIT TRUE, SET TRUE`
+        );
+      }
       yield* sql`CREATE DATABASE managed OWNER pool_owner`;
       cleanup.defer(async () => {
         await query(username, "DROP DATABASE managed WITH (FORCE)");

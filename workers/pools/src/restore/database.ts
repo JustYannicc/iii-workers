@@ -11,7 +11,8 @@ import type { Restart } from "pool-restore/telemetry";
 import { address } from "../setup/address.ts";
 import { privatePath } from "./files.ts";
 import { inventory } from "./inventory.ts";
-import { isolated, IsolationHold, reader } from "./session.ts";
+import { reader, ReaderHold } from "./reader.ts";
+import { isolated, IsolationHold } from "./session.ts";
 
 // Share the library's projections verbatim. The surrounding transaction
 // belongs to this command, across all reads and both isolation checks.
@@ -127,7 +128,6 @@ const failures = Schema.is(
     "missing_access_history",
     "after_cutoff",
     "unclassified_schema",
-    "unsafe_reader_or_database",
     "unexpected_table_or_permissions",
     "coverage_policy",
     "missing_table",
@@ -170,6 +170,9 @@ export const snapshot = async (
   const reason = Option.getOrUndefined(Cause.findErrorOption(result.cause));
   if (reason instanceof IsolationHold) {
     return { hold: `database_not_isolated\n${reason.line()}` };
+  }
+  if (reason instanceof ReaderHold) {
+    return { hold: `unsafe_reader_or_database\n${reason.line()}` };
   }
   return { hold: failures(reason) ? reason : "database_read_failed" };
 };
