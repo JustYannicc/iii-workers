@@ -8,6 +8,7 @@ import type { ServiceCall } from "connect/service";
 import { Effect, pipe, Record, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
 import { call, implement } from "iii-effect";
+import { isRefusal } from "item-pages";
 import { requirePersonApproval } from "person-approval";
 
 import type { Named } from "./api-table.ts";
@@ -17,7 +18,7 @@ import { api, apiGet, NotOffered, NotWhatWasApproved } from "./contracts.ts";
 import { credentialRefusal } from "./credentials.ts";
 import { ALREADY_SO } from "./ending.ts";
 import { heldTo } from "./held.ts";
-import { isRefusal, tellingIfOpen, wrote } from "./items/news.ts";
+import { tellingIfOpen, wrote } from "./items/news.ts";
 import { isFields } from "./json.ts";
 import type { Json } from "./json.ts";
 import { MOST_REDIRECTS, redirectedRead } from "./redirects.ts";

@@ -2,8 +2,8 @@
 // The changes of a merge request for a page, file by file, one whole file of it, and names to choose from.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { ItemsFailed, Kind, Problem, age } from "item-pages/format";
 
-import { age, ItemsFailed, Kind, Problem } from "./items-format.ts";
 import { Id, Talk } from "./items-read.ts";
 import { Places } from "./items.ts";
 import { FilePath, optional, Sha } from "./shapes.ts";

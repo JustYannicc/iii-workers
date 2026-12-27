@@ -1,7 +1,8 @@
 // What an item is called on every page: `kind:host/scope#key`, in lower case.
-import type { Kind } from "../contracts/items-format.ts";
+import { invalid } from "item-pages";
+import type { Kind } from "item-pages/format";
+
 import { isNamedProject } from "../paths.ts";
-import { invalid } from "./problems.ts";
 
 export interface Address {
   readonly host: string;

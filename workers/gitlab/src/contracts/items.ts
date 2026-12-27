@@ -3,8 +3,8 @@
 // their projects.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { Item, ItemsFailed, Kind, Problem, age } from "item-pages/format";
 
-import { age, Item, ItemsFailed, Kind, Problem } from "./items-format.ts";
 import { Labels, optional, Username } from "./shapes.ts";
 
 export const FILTERS = [

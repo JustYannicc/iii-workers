@@ -3,11 +3,11 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import type { Who } from "item-pages";
+import type { Action, Item } from "item-pages/format";
 
 import { viewMr } from "../contracts.ts";
 import type { mergeMr } from "../contracts.ts";
-import type { Item } from "../contracts/items-format.ts";
-import type { Action } from "../contracts/items-read.ts";
 import { mergesAlone } from "../own-merge.ts";
 import type { Own } from "../own.ts";
 import { standsInTheWay } from "../refusals.ts";
@@ -17,7 +17,6 @@ import type { Address } from "./address.ts";
 import { holds } from "./free.ts";
 import type { MrDetail } from "./item-query.ts";
 import type { Place } from "./place.ts";
-import type { Who } from "./problems.ts";
 
 type Merge = typeof mergeMr.input.Type;
 

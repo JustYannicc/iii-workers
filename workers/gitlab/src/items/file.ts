@@ -2,6 +2,7 @@
 import { AnswerTooLarge, ServiceRefused } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { invalid } from "item-pages";
 
 import { maybe } from "../contracts.ts";
 import { itemFile } from "../contracts/items-files.ts";
@@ -12,7 +13,7 @@ import type { Account } from "./accounts.ts";
 import type { Address } from "./address.ts";
 import { asked } from "./asked.ts";
 import { changesOf, headMoved, newestFor } from "./diffs.ts";
-import { asPage, invalid } from "./problems.ts";
+import { asPage } from "./problems.ts";
 
 const MOST = 1_000_000;
 const NOT_FOUND = 404;

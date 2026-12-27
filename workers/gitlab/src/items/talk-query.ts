@@ -4,15 +4,15 @@
 // https://docs.gitlab.com/api/graphql/reference/objects/#mergerequest (discussions)
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
+import type { Who } from "item-pages";
+import type { Kind } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
-import type { Kind } from "../contracts/items-format.ts";
 import { ifReadable, UtcTime } from "../service-time.ts";
 import type { Address } from "./address.ts";
 import { deskOf } from "./desk.ts";
 import { graph } from "./graph.ts";
 import type { Part } from "./graph.ts";
-import type { Who } from "./problems.ts";
 import { MrNode, PERSON } from "./rows.ts";
 
 /** Threads and comments in one part, and answers read of each; less where GitLab finds that too costly. */

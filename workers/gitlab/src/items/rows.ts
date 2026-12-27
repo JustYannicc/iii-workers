@@ -3,10 +3,7 @@
 // have to be there: a row without one of the others is a row without it, never a page that fails.
 import { given } from "connect/service";
 import { Option, Schema } from "effect";
-import { titleLine } from "linked-items";
-
-import { OF_RESULT } from "../checks.ts";
-import { maybe } from "../contracts.ts";
+import type { Who } from "item-pages";
 import type {
   Checks,
   Item,
@@ -14,12 +11,15 @@ import type {
   Merge,
   Person,
   Review,
-} from "../contracts/items-format.ts";
+} from "item-pages/format";
+import { titleLine } from "linked-items";
+
+import { OF_RESULT } from "../checks.ts";
+import { maybe } from "../contracts.ts";
 import { categoryOf, checksOf, Jobs, nodesOf } from "../linked.ts";
 import { ifReadable, UtcTime } from "../service-time.ts";
 import { idOf, labelOf } from "./address.ts";
 import type { Part } from "./graph.ts";
-import type { Who } from "./problems.ts";
 
 const PEOPLE = 10;
 const LABELS = 20;

@@ -1,12 +1,29 @@
 // Several lists as one, a page at a time. Pure.
-import type { Item } from "../contracts/items-format.ts";
-import type { ListInput } from "../contracts/items.ts";
 import { cursorOf } from "./cursor.ts";
-import type { Place } from "./cursor.ts";
-import { isBefore, limitOf } from "./list-asked.ts";
-import type { Row, Rows } from "./list-read.ts";
+import type { Listing, Place } from "./cursor.ts";
+import type { Item } from "./format.ts";
 
-/** GitLab gives a time to the second. */
+const DEFAULT = 50;
+export const limitOf = ({ limit }: Listing) => limit ?? DEFAULT;
+/** The time a list goes by. */
+export const timeOf = ({ sort = "updated" }: Listing, item: Item) =>
+  sort === "updated" ? item.updated_at : item.created_at;
+export const isBefore = ({ sort }: Listing, a: string, b: string) =>
+  sort === "oldest" ? a < b : a > b;
+
+/** One of a list, at the time the list goes by. Without an item it is one that can't be shown. */
+export interface Row {
+  readonly at: string;
+  readonly id: string;
+  readonly item: Item | undefined;
+}
+/** The rows of one list, and whether the service has more after them. */
+export interface Rows {
+  readonly more: boolean;
+  readonly rows: readonly Row[];
+}
+
+/** Rows of the same second are told apart by their ids: some services give no more of a time. */
 const second = (time: string) => time.slice(0, "2026-12-20T10:00:00".length);
 const isFirst = (is: boolean) => (is ? -1 : 1);
 
@@ -36,7 +53,7 @@ const placeAfter = (rows: readonly Row[], before: Place | undefined) => {
  * that can't be shown takes its place in the order all the same, so that it keeps no other one back.
  */
 export const merged = (
-  input: ListInput,
+  input: Listing,
   place: Place | undefined,
   streams: readonly Rows[]
 ): Page => {
@@ -87,7 +104,7 @@ export const merged = (
 };
 
 /** Where the page after this one goes on; undefined at the end. */
-export const nextOf = (input: ListInput, { items, more, place }: Page) =>
+export const nextOf = (input: Listing, { items, more, place }: Page) =>
   !more || items.length === 0 || place === undefined
     ? undefined
     : cursorOf(input, place.at, place.seen);

@@ -204,12 +204,7 @@ export {
   listTodos,
   listVariables,
 } from "./contracts/inbox.ts";
-export {
-  Item,
-  ItemsFailed,
-  Problem,
-  type Kind,
-} from "./contracts/items-format.ts";
+export { Item, ItemsFailed, Problem, type Kind } from "item-pages/format";
 export {
   itemsChanged,
   ItemsChanged,

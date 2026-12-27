@@ -1,8 +1,8 @@
 // The conversation in the format's words: comments, threads, and what GitLab itself wrote down.
 import { given } from "connect/service";
+import type { Action, Item, Kind } from "item-pages/format";
 
-import type { Item, Kind } from "../contracts/items-format.ts";
-import type { Action, Talk } from "../contracts/items-read.ts";
+import type { Talk } from "../contracts/items-read.ts";
 import { nodesOf } from "../linked.ts";
 import { mayName } from "../texts.ts";
 import { commandIn, need, onIssue, onMr } from "./actions.ts";

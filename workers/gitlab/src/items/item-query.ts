@@ -2,15 +2,15 @@
 // Everything about one item but its conversation, in one GraphQL query.
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
+import type { Who } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
-import { ItemsFailed } from "../contracts/items-format.ts";
 import { ifReadable } from "../service-time.ts";
 import { labelOf } from "./address.ts";
 import type { Address } from "./address.ts";
 import { graph } from "./graph.ts";
 import type { Part, Refusal } from "./graph.ts";
-import type { Who } from "./problems.ts";
 import { ISSUE_FIELDS, IssueNode, mrFields, MrNode, PERSON } from "./rows.ts";
 
 const JOBS = 100;

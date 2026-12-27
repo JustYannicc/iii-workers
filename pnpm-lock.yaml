@@ -638,6 +638,25 @@ importers:
         specifier: 7.1.2
         version: 7.1.2
 
+  packages/item-pages:
+    dependencies:
+      connect:
+        specifier: workspace:*
+        version: link:../../workers/connect
+      effect:
+        specifier: 4.2.1
+        version: 4.2.1
+      iii-effect:
+        specifier: workspace:*
+        version: link:../iii-effect
+    devDependencies:
+      '@types/node':
+        specifier: ^24.10.0
+        version: 24.19.4
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+
   packages/linked-items:
     dependencies:
       effect:
@@ -1866,6 +1885,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      item-pages:
+        specifier: workspace:*
+        version: link:../../packages/item-pages
       linked-items:
         specifier: workspace:*
         version: link:../../packages/linked-items
