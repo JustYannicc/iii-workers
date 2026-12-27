@@ -1,13 +1,14 @@
 """Count the rehearsal's journal queries on a made-up clock, without a pool or a database."""
 import contextlib
 import io
+import json
 from pathlib import Path
 import tempfile
 import time
 import unittest
 from unittest.mock import Mock, patch
 
-from managed.tests.release_linux import check
+from managed.tests.release_linux import check, snapshot
 
 observe, renewals = check.observe, check.renewals
 MINUTE = 60
@@ -91,6 +92,13 @@ class ReleaseRenewals(unittest.TestCase):
         look, since = self.begin(10, [(11, "available"), (56, "available"), (96, "available")])
         self.assertEqual(since, 100)
         look.assert_not_called()
+        # One that ends within the count's own window only moves its beginning.
+        look, since = self.begin(10, [(11, "available"), (45, "available")])
+        self.assertEqual(since, 45)
+        look.assert_not_called()
+        # And a pool that is always too slow says so.
+        with self.assertRaisesRegex(TimeoutError, "in time to begin"):
+            self.begin(10, [(11, "available"), *((minute * MINUTE + 56, "available") for minute in range(9))])
 
     def test_a_missed_inventory_right_before_the_count_is_not_overlooked(self):
         # Over at once, or only after the 21 seconds an inventory has.
@@ -153,6 +161,39 @@ class ReleaseRenewals(unittest.TestCase):
             look, said = self.confirm(["skipped", "available"], 3)
             look.assert_not_called()
             self.assertNotIn("::warning", said)
+
+    def test_a_missed_inventory_is_named_when_the_writer_was_at_that_word_before(self):
+        # The one at the writer's start was good and spanned second 35, so that slot was skipped too.
+        state = observe.Inventories(1_000, 1_000, 1, "skipped")
+        look = Mock()
+        with patch.object(renewals, "missed", set()), patch.object(renewals, "counts", lambda _: (1, 1, 9, 3)), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            renewals.confirm(None, (0, 0, 7, 3, state), 2, lambda: state._replace(missed=1_001), True, look)
+        look.assert_called_once()
+        self.assertIn("::warning", said.getvalue())
+
+    def test_the_reading_of_an_account_on_hold_from_the_start_is_left_out(self):
+        now = time.time_ns() // 1_000_000
+
+        def reply(status, observed):
+            healthy = status == "connected"
+            return json.dumps({
+                "inventory": [{"account": "a1", "connected": True, "healthy": True, "windows": [1, 2]},
+                              {"account": "a2", "connected": healthy, "healthy": healthy, "windows": [1, 2] * healthy}],
+                "capabilities": [{"account": "a1", "status": "connected", "observedAt": observed},
+                                 {"account": "a2", "status": status, "observedAt": now}]}).encode()
+
+        with tempfile.NamedTemporaryFile("w") as key, patch.object(snapshot.socket, "socket"), \
+                patch.dict(snapshot.os.environ, POOL_PROXY_SOCKET="unused", POOL_PROXY_KEY_FILE=key.name), \
+                patch.object(snapshot.http.client, "HTTPConnection") as client:
+            response = client.return_value.getresponse.return_value
+            response.status = 200
+            for status, observed, expected, found in (
+                    ("connected", now, "complete", True), ("unavailable", now, "complete", False),
+                    ("unavailable", now, "held", True), ("unavailable", now - 60_000, "held", False)):
+                with self.subTest(status=status, observed=observed - now, expected=expected):
+                    response.read.return_value = reply(status, observed)
+                    self.assertIs(snapshot.published(expected, now - 20_000, now), found)
 
     def test_a_second_missed_inventory_fails(self):
         for first, second in ((["skipped"], ["skipped", "skipped"]), (["skipped"], ["skipped", "unavailable"]),

@@ -105,7 +105,7 @@ class ReleaseModes(unittest.TestCase):
             stub(check.sampling, name)
         for name in ("counts", "reports_lost", "confirm", "verify_override"):
             stub(check.renewals, name)
-        stub(check.renewals, "begin_pair", return_value=(1, 2))
+        begins = stub(check.renewals, "begin_pair", return_value=(1, 2))
         reader = stub(check.host_observer, "HostObserver").return_value
         reader.terminal.return_value = {"launchOrdinal": 0, "launches": 0, "recovered": 2, "history": []}
         stub(check.replacements, "retained", return_value=nullcontext())
@@ -169,6 +169,9 @@ class ReleaseModes(unittest.TestCase):
         self.assertEqual([call.args[2:] for call in installs.call_args_list],
                          [(approvals[n - 1], n, step) for step, n in enumerate(revisions, 1)])
         self.assertEqual(restart.call_count, int(mode == "--host-restarts"))
+        # Only the rollback with restarts begins with an account on hold.
+        self.assertEqual([call.args[3].args[1] for call in begins.call_args_list if call.args[3].args[1] != "complete"],
+                         ["held"] * (mode == "--host-restarts"))
         if mode.startswith("--host-watch-"):
             watch.assert_called_once()
             revision, = revisions
