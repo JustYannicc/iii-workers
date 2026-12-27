@@ -1,0 +1,1387 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..931ee6367c 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -70,6 +70,12 @@
+ 
+ ### Fixed
+ 
++- **A finished call keeps its row when a later one has the same id.** Some models use the ids of an
++  earlier turn again. The later call then took the earlier one's row away and showed its result.
++- **A call that waits for your approval stands in the chat once.** It could stand there twice: under
++  the agent's own words with a spinner, and below that under the function's name with the buttons.
++  It happened when a chat was opened or read again while the call waited, and live when the reply
++  and the approval gate's word came within one redraw.
+ - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
+   ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
+   page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/web/src/components/chat/ChatView.held-call.test.tsx b/ade/web/src/components/chat/ChatView.held-call.test.tsx
+new file mode 100644
+index 0000000000..deea43064f
+--- /dev/null
++++ b/ade/web/src/components/chat/ChatView.held-call.test.tsx
+@@ -0,0 +1,297 @@
++// @vitest-environment jsdom
++import { act, useState } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import {
++  appendMessageToConversation,
++  mergeHydratedConversation,
++} from '@/hooks/use-conversations'
++import type { ChatBackend } from '@/lib/backend'
++import type { ApprovalStreamEvent } from '@/lib/backend/types'
++import {
++  applyEntryUpsert,
++  transcriptToMessages,
++} from '@/lib/sessions/entry-mapper'
++import type { TranscriptItem } from '@/lib/sessions/types'
++import type { Conversation, Message } from '@/types/chat'
++
++vi.mock('@/lib/iii-client', () => ({
++  getIiiClient: async () => ({ call: async () => null }),
++}))
++vi.mock('@/lib/conversations-context', async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  useConversationsCtxOptional: () => ({
++    conversations: [],
++    connectionState: 'connected',
++    harnessStatus: {
++      present: true,
++      loading: false,
++      installing: false,
++      error: null,
++    },
++    getDraftText: () => undefined,
++    getDraftAttachments: () => undefined,
++    setDraftText: vi.fn(),
++    setDraftAttachments: vi.fn(),
++    saveDetails: vi.fn(),
++    shellAvailable: false,
++    worktreeAvailable: false,
++    memoryAvailable: false,
++    approvalGateAvailable: true,
++  }),
++}))
++vi.mock('./Composer', () => ({ Composer: () => <textarea /> }))
++vi.mock('./ChatAside', async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  ChatAside: () => null,
++}))
++vi.mock('./MessageList', async (importOriginal) => ({
++  ...(await importOriginal<object>()),
++  MessageList: () => null,
++}))
++
++import { ChatView } from './ChatView'
++
++const CHAT = 'console-1'
++
++const reply: TranscriptItem = {
++  entry_id: 'e_1',
++  message: {
++    role: 'assistant',
++    content: [
++      {
++        type: 'function_call',
++        id: 'fc_1',
++        function_id: 'shell::exec',
++        arguments: { command: 'npm run build' },
++      },
++    ],
++    stop_reason: 'function_call',
++    model: 'm',
++    provider: 'p',
++    timestamp: 2,
++  },
++}
++
++/** What the gate holds, and the chat's ear for what it says. */
++let held: ApprovalStreamEvent[] = []
++let say: (event: ApprovalStreamEvent) => void = () => {}
++/** Like the real one: whoever starts to listen first hears what is held. */
++const watchApprovals: ChatBackend['watchApprovals'] = (_opts, onEvent) => {
++  say = onEvent
++  for (const event of held) onEvent(event)
++  return () => {}
++}
++const waits: ApprovalStreamEvent = {
++  kind: 'fcall-start',
++  functionId: 'shell::exec',
++  input: { command: 'npm run build' },
++  pendingApproval: true,
++  functionCallId: 'fc_1',
++  sessionId: CHAT,
++  pendingAt: 5,
++}
++
++let chat: Conversation
++let change: (next: (c: Conversation) => Conversation) => void
++const backend = {
++  id: 'real',
++  stream: vi.fn(),
++  watchApprovals,
++} as unknown as ChatBackend
++
++/** The chat over the same state changes the page makes. */
++function Page({ start }: { start: Conversation }) {
++  const [c, set] = useState(start)
++  chat = c
++  change = set
++  return (
++    <ChatView
++      conversation={c}
++      backend={backend}
++      modelOptions={[]}
++      catalogLoading={false}
++      onUpdateModel={vi.fn()}
++      onUpdateThinkingLevel={vi.fn()}
++      onUpdateWorkingDir={vi.fn()}
++      onAppendMessage={(_id, m) =>
++        set((now) => appendMessageToConversation(now, m))
++      }
++      onPatchMessage={(_id, messageId, patch) =>
++        set((now) => ({
++          ...now,
++          messages: now.messages.map((m) =>
++            m.id === messageId ? ({ ...m, ...patch } as Message) : m,
++          ),
++        }))
++      }
++      onCompactConversation={vi.fn()}
++    />
++  )
++}
++
++const read = () =>
++  change((c) =>
++    mergeHydratedConversation(c, [reply], [], {
++      hasMore: false,
++      oldestEntryId: 'e_1',
++    }),
++  )
++const calls = () =>
++  chat.messages.flatMap((m) =>
++    m.role === 'function-call'
++      ? [{ id: m.id, waits: m.pendingApproval === true }]
++      : [],
++  )
++
++let root: Root
++let host: HTMLDivElement
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal('matchMedia', (query: string) => ({
++    matches: query.includes('min-width'),
++    addEventListener: vi.fn(),
++    removeEventListener: vi.fn(),
++  }))
++  held = [waits]
++  host = document.createElement('div')
++  document.body.append(host)
++  root = createRoot(host)
++})
++
++afterEach(async () => {
++  await act(async () => root.unmount())
++  host.remove()
++  vi.unstubAllGlobals()
++})
++
++const open = (over: Partial<Conversation> = {}) =>
++  act(async () =>
++    root.render(
++      <TooltipProvider>
++        <Page
++          start={{
++            id: CHAT,
++            title: 'a chat',
++            model: 'm',
++            messages: [],
++            status: 'working',
++            hydrated: false,
++            started: true,
++            createdAt: 1,
++            updatedAt: 1,
++            ...over,
++          }}
++        />
++      </TooltipProvider>,
++    ),
++  )
++
++it('asks once, also after the chat was read, and read again', async () => {
++  await open()
++  expect(calls()).toHaveLength(1)
++  await act(async () => read())
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: true }])
++  await act(async () => change((c) => ({ ...c, hydrated: false })))
++  await act(async () => read())
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: true }])
++})
++
++it('stops asking when the call was decided out of sight', async () => {
++  await open()
++  await act(async () => read())
++  held = []
++  await act(async () => change((c) => ({ ...c, hydrated: false })))
++  await act(async () => read())
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: false }])
++})
++
++it('asks once when reply and gate come within one redraw', async () => {
++  held = []
++  await open({ hydrated: true })
++  await act(async () => {
++    change((c) => ({
++      ...c,
++      messages: applyEntryUpsert(c.messages, reply, {
++        sessionId: CHAT,
++        working: true,
++      }),
++    }))
++    say(waits)
++  })
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: true }])
++})
++
++it('asks although a finished call of an earlier turn had the same id', async () => {
++  const items: TranscriptItem[] = [
++    reply,
++    {
++      entry_id: 'e_2',
++      message: {
++        role: 'function_result',
++        function_call_id: 'fc_1',
++        function_id: 'shell::exec',
++        content: [{ type: 'text', text: 'done' }],
++        details: null,
++        is_error: false,
++        timestamp: 3,
++      },
++    },
++    {
++      entry_id: 'e_3',
++      message: {
++        role: 'user',
++        content: [{ type: 'text', text: 'again' }],
++        timestamp: 4,
++      },
++    },
++  ]
++  held = []
++  await open({ hydrated: true, messages: transcriptToMessages(items, CHAT) })
++  // The gate's word is here first, then the reply it is about.
++  await act(async () => say(waits))
++  expect(calls().map((c) => c.waits)).toEqual([false, true])
++  await act(async () =>
++    change((c) => ({
++      ...c,
++      messages: applyEntryUpsert(
++        c.messages,
++        { ...reply, entry_id: 'e_4' },
++        { sessionId: CHAT, working: true },
++      ),
++    })),
++  )
++  expect(calls()).toEqual([
++    { id: 'e_1:0', waits: false },
++    { id: 'e_4:0', waits: true },
++  ])
++  await act(async () =>
++    say({
++      kind: 'fcall-approval-cleared',
++      functionCallId: 'fc_1',
++      sessionId: CHAT,
++      running: true,
++    }),
++  )
++  expect(calls().map((c) => c.waits)).toEqual([false, false])
++  // And the other way round: the reply is here already.
++  await act(async () => say(waits))
++  expect(calls()).toEqual([
++    { id: 'e_1:0', waits: false },
++    { id: 'e_4:0', waits: true },
++  ])
++})
++
++it('does not ask again when the word comes after the result', async () => {
++  held = []
++  await open({
++    hydrated: true,
++    messages: transcriptToMessages([reply], CHAT).map((m) =>
++      m.role === 'function-call' ? { ...m, output: { ok: true } } : m,
++    ),
++  })
++  await act(async () => say(waits))
++  expect(calls()).toEqual([{ id: 'e_1:0', waits: false }])
++})
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index aa9db9d43a..f08f9b2394 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -177,6 +177,7 @@ import { ProviderAccountsProvider } from '@/lib/provider-accounts'
+ import { withScreenWakeLock } from '@/lib/screen-wake-lock'
+ import { newMessageId } from '@/lib/session-id'
+ import { belongsToEntry, isCallSettled } from '@/lib/sessions/entry-mapper'
++import { placeOfWaitingCall } from '@/lib/sessions/held-calls'
+ import {
+   expandSlashInvocations,
+   loadedSkillIds,
+@@ -2236,21 +2237,33 @@ export function ChatView({
+   const handleApprovalEvent = useCallback(
+     (event: ApprovalStreamEvent) => {
+       if (event.kind === 'fcall-start') {
+-        const existing = event.functionCallId
+-          ? messagesRef.current.find(
+-              (message): message is FunctionCallMessage =>
+-                message.role === 'function-call' &&
+-                message.functionCallId === event.functionCallId,
+-            )
+-          : undefined
+-        const announcementId = event.functionCallId ?? existing?.id
+-        if (
+-          !announcementId ||
+-          !announcedApprovalIdsRef.current.has(announcementId)
+-        ) {
+-          if (announcementId) {
+-            announcedApprovalIdsRef.current.add(announcementId)
+-          }
++        const message: FunctionCallMessage = {
++          id: uid(),
++          role: 'function-call',
++          functionId: event.functionId,
++          input: event.input,
++          running: false,
++          pendingApproval: true,
++          functionCallId: event.functionCallId,
++          sessionId: event.sessionId,
++          namespace: event.namespace,
++          filesystemAccess: event.filesystemAccess,
++          turnId: event.turnId,
++          createdAt: event.pendingAt ?? Date.now(),
++        }
++        // Delivered after the call already ran (unordered against the
++        // transcript's events): the prompt must not reopen.
++        const place = placeOfWaitingCall(
++          messagesRef.current,
++          message,
++          sessionId,
++        )
++        if (place === 'over') return
++        const announcementId = event.functionCallId
++          ? `${event.sessionId}:${event.functionCallId}`
++          : message.id
++        if (!announcedApprovalIdsRef.current.has(announcementId)) {
++          announcedApprovalIdsRef.current.add(announcementId)
+           announcer.announceAssertive(
+             actionRequiredText(
+               event.functionId,
+@@ -2259,43 +2272,34 @@ export function ChatView({
+             ),
+           )
+         }
+-        if (existing) {
+-          // Delivered after the call already ran (unordered against the
+-          // transcript's events): the prompt must not reopen.
+-          if (isCallSettled(existing)) return
+-          onPatchMessage(conversation.id, existing.id, {
+-            pendingApproval: true,
+-            running: false,
+-            functionCallId: event.functionCallId,
+-            sessionId: event.sessionId,
+-            namespace: event.namespace,
+-            filesystemAccess: event.filesystemAccess,
+-          })
++        if (place === 'new') {
++          // Lands on the call's row should it have one by then.
++          onAppendMessage(conversation.id, message)
+           return
+         }
+-        const message: FunctionCallMessage = {
+-          id: uid(),
+-          role: 'function-call',
+-          functionId: event.functionId,
+-          input: event.input,
+-          running: false,
++        onPatchMessage(conversation.id, messagesRef.current[place].id, {
+           pendingApproval: true,
++          running: false,
+           functionCallId: event.functionCallId,
+           sessionId: event.sessionId,
+           namespace: event.namespace,
+           filesystemAccess: event.filesystemAccess,
+-          createdAt: Date.now(),
+-        }
+-        onAppendMessage(conversation.id, message)
++        })
+         return
+       }
+ 
+-      const existing = messagesRef.current.find(
++      // The last row with this id, one that waits before any other.
++      const rows = messagesRef.current.filter(
+         (message): message is FunctionCallMessage =>
+           message.role === 'function-call' &&
+-          message.functionCallId === event.functionCallId,
++          message.functionCallId === event.functionCallId &&
++          (message.sessionId ?? sessionId) === (event.sessionId ?? sessionId),
++      )
++      const existing =
++        rows.filter((row) => row.pendingApproval).at(-1) ?? rows.at(-1)
++      announcedApprovalIdsRef.current.delete(
++        `${event.sessionId}:${event.functionCallId}`,
+       )
+-      announcedApprovalIdsRef.current.delete(event.functionCallId)
+       if (existing) {
+         onPatchMessage(conversation.id, existing.id, {
+           pendingApproval: false,
+@@ -2312,12 +2316,15 @@ export function ChatView({
+       conversation.id,
+       onAppendMessage,
+       onPatchMessage,
++      sessionId,
+     ],
+   )
+ 
+   // Subagent approvals may arrive after the parent `harness::spawn` turn has
+   // completed. Keep this watcher alive for the selected conversation, with a
+-  // catch-up read whenever its child-session tree changes.
++  // catch-up read whenever its child-session tree changes. A read transcript
++  // doesn't say which calls wait, so the gate is asked again after each read.
++  const approvalRefreshKey = `${conversation.hydrated !== false}|${approvalTreeRevision}`
+   useEffect(() => {
+     const watchApprovals = backend.watchApprovals
+     if (!approvalEnabled || !watchApprovals) return
+@@ -2326,14 +2333,14 @@ export function ChatView({
+         sessionId,
+         approvalGateAvailable: approvalEnabled,
+         approvalSessionMatcher,
+-        refreshKey: approvalTreeRevision,
++        refreshKey: approvalRefreshKey,
+       },
+       handleApprovalEvent,
+     )
+   }, [
+     approvalEnabled,
+     approvalSessionMatcher,
+-    approvalTreeRevision,
++    approvalRefreshKey,
+     backend.watchApprovals,
+     handleApprovalEvent,
+     sessionId,
+@@ -2519,7 +2526,10 @@ export function ChatView({
+     ) => {
+       const requestedRoot = messagesRef.current.find(
+         (m): m is FunctionCallMessage =>
+-          m.role === 'function-call' && m.functionCallId === functionCallId,
++          m.role === 'function-call' &&
++          m.functionCallId === functionCallId &&
++          m.pendingApproval === true &&
++          (m.sessionId ?? sId) === sId,
+       )?.filesystemAccess?.requestedRoot
+ 
+       if (action === 'deny') {
+diff --git a/ade/web/src/hooks/use-conversations.ts b/ade/web/src/hooks/use-conversations.ts
+index f1a9c5ee3b..9cafbe23c4 100644
+--- a/ade/web/src/hooks/use-conversations.ts
++++ b/ade/web/src/hooks/use-conversations.ts
+@@ -119,6 +119,7 @@ import {
+   subscribeSessionDirectory,
+   subscribeSessionTranscript,
+ } from '@/lib/sessions/events'
++import { appendWaitingCall, joinGateRows } from '@/lib/sessions/held-calls'
+ import type {
+   MessageAddedEvent,
+   MessageUpdatedEvent,
+@@ -1797,7 +1798,9 @@ export function appendMessageToConversation(
+     existing.provisional !== true
+   const messages =
+     existingIndex === -1
+-      ? [...c.messages, message]
++      ? message.role === 'function-call' && message.pendingApproval
++        ? appendWaitingCall(c.messages, message, c.id)
++        : [...c.messages, message]
+       : preservesDurableNotice
+         ? c.messages
+         : c.messages.map((item, index) =>
+@@ -2063,7 +2066,9 @@ export function cancelHydrationRunsForSessions(
+     each is inserted right after the row it followed in the window (`order`,
+     default `live`), or before the row it preceded. Appending them used to
+     pull every such row down to the bottom again on each re-hydration, so an
+-    old failure card and compaction notice sat under all newer messages. */
++    old failure card and compaction notice sat under all newer messages.
++
++    A call that waits for a person is one row: see `joinGateRows`. */
+ export function mergeHydratedTranscript(
+   fetched: Message[],
+   live: Message[],
+@@ -2086,8 +2091,11 @@ export function mergeHydratedTranscript(
+       parents,
+     )
+   }
++  const gate = joinGateRows(messages, live, opts.sessionId)
++  messages = gate.messages
+   const liveByEntry = new Map<string, Message[]>()
+   for (const m of live) {
++    if (gate.joined.has(m.id)) continue
+     const entryId = entryIdOfMessage(m.id)
+     const rows = liveByEntry.get(entryId)
+     if (rows) rows.push(m)
+diff --git a/ade/web/src/lib/backend/translate.test.ts b/ade/web/src/lib/backend/translate.test.ts
+index 922aafbceb..416875727d 100644
+--- a/ade/web/src/lib/backend/translate.test.ts
++++ b/ade/web/src/lib/backend/translate.test.ts
+@@ -41,6 +41,8 @@ describe('translateTurnSource — approvals', () => {
+         pendingApproval: true,
+         functionCallId: 'fc-1',
+         sessionId: 'sess-a',
++        turnId: 't-1',
++        pendingAt: 0,
+       },
+     ])
+   })
+@@ -70,6 +72,8 @@ describe('translateTurnSource — approvals', () => {
+         pendingApproval: true,
+         functionCallId: 'fc-1',
+         sessionId: 'sess-a',
++        turnId: 't-1',
++        pendingAt: 0,
+       },
+     ])
+   })
+@@ -95,6 +99,8 @@ describe('translateTurnSource — approvals', () => {
+         pendingApproval: true,
+         functionCallId: 'fc-1',
+         sessionId: 'sess-a',
++        turnId: 't-1',
++        pendingAt: 0,
+         filesystemAccess: {
+           requestedRoot: '/abs/existing/dir',
+           attemptedPath: '/abs/existing/dir/secret.txt',
+@@ -170,6 +176,7 @@ describe('translateTurnSource — approvals', () => {
+       {
+         kind: 'fcall-approval-cleared',
+         functionCallId: 'fc-1',
++        sessionId: 'sess-a',
+         running: true,
+       },
+     ])
+@@ -192,6 +199,7 @@ describe('translateTurnSource — approvals', () => {
+       {
+         kind: 'fcall-approval-cleared',
+         functionCallId: 'fc-1',
++        sessionId: 'sess-a',
+         running: false,
+       },
+     ])
+diff --git a/ade/web/src/lib/backend/translate.ts b/ade/web/src/lib/backend/translate.ts
+index a5708831a8..e312d529ed 100644
+--- a/ade/web/src/lib/backend/translate.ts
++++ b/ade/web/src/lib/backend/translate.ts
+@@ -61,6 +61,8 @@ export function translateTurnSource(event: TurnSourceEvent): StreamEvent[] {
+           pendingApproval: true,
+           functionCallId: record.function_call_id,
+           sessionId: record.session_id,
++          turnId: record.turn_id,
++          pendingAt: record.pending_at,
+           ...(record.namespace ? { namespace: record.namespace } : {}),
+           ...(accessRequest
+             ? {
+@@ -88,6 +90,7 @@ export function translateTurnSource(event: TurnSourceEvent): StreamEvent[] {
+         {
+           kind: 'fcall-approval-cleared',
+           functionCallId: event.event.function_call_id,
++          sessionId: event.event.session_id,
+           running: event.event.outcome === 'allow',
+         },
+       ]
+diff --git a/ade/web/src/lib/backend/types.ts b/ade/web/src/lib/backend/types.ts
+index 549b831044..b4c905240e 100644
+--- a/ade/web/src/lib/backend/types.ts
++++ b/ade/web/src/lib/backend/types.ts
+@@ -33,6 +33,10 @@ export type StreamEvent =
+       functionCallId?: string
+       /** iii session_id owning this call — needed to resolve approval. */
+       sessionId?: string
++      /** The turn the held call belongs to. */
++      turnId?: string
++      /** When the gate began to hold the call, epoch ms. */
++      pendingAt?: number
+       /**
+        * Present when the pending approval is a filesystem-access request
+        * (`PendingApprovalRecord.kind === 'filesystem_access'`) rather than a
+@@ -67,6 +71,8 @@ export type StreamEvent =
+        */
+       kind: 'fcall-approval-cleared'
+       functionCallId: string
++      /** iii session_id owning this call. */
++      sessionId?: string
+       /**
+        * True when the approval was allowed: the released call is now
+        * executing, so the card flips to the running state until its result
+@@ -264,7 +270,8 @@ export interface ApprovalWatchOptions {
+   approvalGateAvailable?: boolean
+   /** Filters global approval events to this conversation and its descendants. */
+   approvalSessionMatcher?: ChatStreamOptions['approvalSessionMatcher']
+-  /** Changes when the visible child-session tree changes, forcing a catch-up. */
++  /** Changes when the visible child-session tree changes or the transcript was
++   * read, forcing a catch-up. */
+   refreshKey?: string
+ }
+ 
+diff --git a/ade/web/src/lib/sessions/entry-mapper.test.ts b/ade/web/src/lib/sessions/entry-mapper.test.ts
+index 390913b298..6d31a4b021 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.test.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.test.ts
+@@ -2072,6 +2072,136 @@ describe('applyEntryUpsert', () => {
+     })
+   })
+ 
++  // Some models use the ids of an earlier turn again.
++  describe('a call id that is used again', () => {
++    const runs = (entry: string, command: string) =>
++      assistantItem(entry, [
++        {
++          type: 'function_call',
++          id: 'call_1',
++          function_id: 'shell::run',
++          arguments: { command },
++        },
++      ])
++    const twoTurns = [
++      runs('e-a', 'one'),
++      resultItem('fr-a', 'call_1', 'first'),
++      userItem('e-u', 'again'),
++      runs('e-b', 'two'),
++    ]
++    const text = (out: string) => ({
++      content: [{ type: 'text', text: out }],
++      details: {},
++    })
++    const calls = (messages: Message[]) =>
++      messages.flatMap((m) =>
++        m.role === 'function-call'
++          ? [{ id: m.id, input: m.input, output: m.output, running: m.running }]
++          : [],
++      )
++
++    it('leaves the finished call its row, and the new one runs', () => {
++      const messages = transcriptToMessages(twoTurns, 's', { working: true })
++      expect(messages.map((m) => m.id)).toEqual(['e-a:0', 'e-u', 'e-b:0'])
++      expect(calls(messages)).toEqual([
++        {
++          id: 'e-a:0',
++          input: { command: 'one' },
++          output: text('first'),
++          running: false,
++        },
++        {
++          id: 'e-b:0',
++          input: { command: 'two' },
++          output: undefined,
++          running: true,
++        },
++      ])
++    })
++
++    it('gives each call its own result', () => {
++      const messages = transcriptToMessages(
++        [...twoTurns, resultItem('fr-b', 'call_1', 'second')],
++        's',
++      )
++      expect(calls(messages).map((c) => c.output)).toEqual([
++        text('first'),
++        text('second'),
++      ])
++      // The first one's result, delivered once more.
++      const again = applyEntryUpsert(
++        messages,
++        resultItem('fr-a', 'call_1', 'first'),
++      )
++      expect(calls(again)).toEqual(calls(messages))
++    })
++
++    it('pairs a result that comes before its call', () => {
++      const messages = [
++        resultItem('fr-b', 'call_1', 'second'),
++        runs('e-b', 'two'),
++      ].reduce(
++        (held, item) => applyEntryUpsert(held, item),
++        transcriptToMessages(twoTurns.slice(0, 3)),
++      )
++      expect(calls(messages).map((c) => c.output)).toEqual([
++        text('first'),
++        text('second'),
++      ])
++    })
++
++    it('does not take a result whose own call is on an older page', () => {
++      const messages = transcriptToMessages(twoTurns.slice(1), 's', {
++        working: true,
++      })
++      expect(calls(messages).map((c) => [c.output, c.running])).toEqual([
++        [text('first'), undefined],
++        [undefined, true],
++      ])
++    })
++
++    it('stays when the later call is one the chat does not show', () => {
++      const messages = applyEntryUpsert(
++        transcriptToMessages([runs('e-a', 'one'), userItem('e-u', 'again')]),
++        {
++          entry_id: 'fr-b',
++          message: {
++            role: 'function_result',
++            function_call_id: 'call_1',
++            function_id: 'harness::set-description',
++            content: [],
++            details: {},
++            is_error: false,
++            timestamp: 3,
++          },
++        },
++      )
++      expect(calls(messages).map((c) => c.id)).toEqual(['e-a:0'])
++    })
++
++    it("leaves a sub-agent's waiting call alone", () => {
++      const child: Message = {
++        id: 'local-1',
++        role: 'function-call',
++        functionId: 'shell::run',
++        input: { command: 'child' },
++        pendingApproval: true,
++        functionCallId: 'call_1',
++        sessionId: 'child',
++        createdAt: 0,
++      }
++      const messages = [
++        runs('e-a', 'one'),
++        resultItem('fr-a', 'call_1', 'first'),
++      ].reduce(
++        (held, item) => applyEntryUpsert(held, item, { sessionId: 's' }),
++        [child] as Message[],
++      )
++      expect(messages[0]).toEqual(child)
++      expect(calls(messages)[1]).toMatchObject({ output: text('first') })
++    })
++  })
++
+   it('carries filesystemAccess through a snapshot re-derivation while pending', () => {
+     const local: Message = {
+       id: 'local-1',
+diff --git a/ade/web/src/lib/sessions/entry-mapper.ts b/ade/web/src/lib/sessions/entry-mapper.ts
+index a37e4d9135..2542ebe467 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.ts
+@@ -1323,6 +1323,51 @@ export function isCallSettled(row: FunctionCallMessage): boolean {
+   return row.output !== undefined || row.resultEntryId !== undefined
+ }
+ 
++/**
++ * A call id is unique within a turn only: some models use the same ones again
++ * in the next. So an id is looked up among the rows of one session, and a row
++ * made by another transcript entry (`<entry>:<block>`) is another call.
++ */
++function rowsOfCallId(
++  messages: Message[],
++  functionCallId: string,
++  sessionId: string | undefined,
++): FunctionCallMessage[] {
++  return messages.filter(
++    (m): m is FunctionCallMessage =>
++      m.role === 'function-call' &&
++      m.functionCallId === functionCallId &&
++      (!sessionId || !m.sessionId || m.sessionId === sessionId),
++  )
++}
++
++export const isEntryRow = (m: Message) => m.id.includes(':')
++
++/** Finished, and somebody wrote since: a call of an earlier turn. */
++const isFromBefore = (messages: Message[], row: FunctionCallMessage) =>
++  isCallSettled(row) &&
++  messages.slice(messages.indexOf(row)).some((m) => m.role === 'user')
++
++/**
++ * The rows a result belongs to: the one that has it already, or the last call
++ * with its id and what the page made for that call. A call of an earlier turn
++ * is not it; then the result came ahead of its own call.
++ */
++function rowsOfResult(
++  messages: Message[],
++  functionCallId: string,
++  resultEntryId: string,
++  sessionId: string | undefined,
++): Set<Message> {
++  const rows = rowsOfCallId(messages, functionCallId, sessionId)
++  const known = rows.filter((row) => row.resultEntryId === resultEntryId)
++  if (known.length > 0) return new Set(known)
++  const last = rows.filter(isEntryRow).at(-1)
++  const own = rows.filter((row) => !isEntryRow(row) && !isCallSettled(row))
++  if (!last || isFromBefore(messages, last)) return new Set(own)
++  return new Set([last, ...own])
++}
++
+ /**
+  * Patch the function-call row matching `functionCallId`. Returns the same
+  * array when no row matched (caller may then append a fallback row).
+@@ -1331,11 +1376,13 @@ export function applyFcallPatch(
+   messages: Message[],
+   functionCallId: string,
+   patch: FcallPatch | ((row: FunctionCallMessage) => FcallPatch),
++  only: ReadonlySet<Message> | null = null,
+ ): { messages: Message[]; found: boolean } {
+   let found = false
+   const next = messages.map((m) => {
+     if (m.role !== 'function-call' || m.functionCallId !== functionCallId)
+       return m
++    if (only && !only.has(m)) return m
+     found = true
+     return {
+       ...m,
+@@ -1373,12 +1420,19 @@ export function applyEntryUpsert(
+     // still a placeholder (the output rides along until the call lands).
+     const elided = item.elided === true
+     const result = item.message
++    const rows = rowsOfResult(
++      messages,
++      result.function_call_id,
++      item.entry_id,
++      opts?.sessionId,
++    )
+     // A hidden call's result has no row to fill and gets none of its own.
+     if (isHiddenFunctionId(result.function_id)) {
+       const kept = messages.filter(
+         (m) =>
+-          m.role !== 'function-call' ||
+-          m.functionCallId !== result.function_call_id,
++          !rows.has(m) ||
++          // A call of its own, cut off with the same id.
++          (m.role === 'function-call' && isEntryRow(m) && !m.unresolvedTarget),
+       )
+       return kept.length === messages.length ? messages : kept
+     }
+@@ -1412,6 +1466,7 @@ export function applyEntryUpsert(
+       messages,
+       result.function_call_id,
+       patch,
++      rows,
+     )
+     if (found) return patched
+     // Fallback (assistant snapshot lost): standalone row carrying the result.
+@@ -1440,11 +1495,12 @@ export function applyEntryUpsert(
+   segments = segments.map((segment) => {
+     if (segment.role !== 'function-call' || !segment.functionCallId)
+       return segment
+-    const existing = messages.find(
+-      (m): m is FunctionCallMessage =>
+-        m.role === 'function-call' &&
+-        m.functionCallId === segment.functionCallId,
+-    )
++    const rows = rowsOfCallId(messages, segment.functionCallId, opts?.sessionId)
++    const existing =
++      rows.find((row) => belongsToEntry(row.id, item.entry_id)) ??
++      rows
++        .filter((row) => !isEntryRow(row) && !isFromBefore(messages, row))
++        .at(-1)
+     if (!existing) return segment
+     if (!belongsToEntry(existing.id, item.entry_id))
+       absorbedLocalIds.add(existing.id)
+diff --git a/ade/web/src/lib/sessions/held-calls.test.ts b/ade/web/src/lib/sessions/held-calls.test.ts
+new file mode 100644
+index 0000000000..c0a0bd14ec
+--- /dev/null
++++ b/ade/web/src/lib/sessions/held-calls.test.ts
+@@ -0,0 +1,337 @@
++import { describe, expect, it } from 'vitest'
++import {
++  appendMessageToConversation,
++  mergeHydratedConversation,
++} from '@/hooks/use-conversations'
++import type { Conversation, FunctionCallMessage } from '@/types/chat'
++import { applyEntryUpsert, transcriptToMessages } from './entry-mapper'
++import type { TranscriptItem } from './types'
++
++const CHAT = 'console-1'
++
++const chat = (over: Partial<Conversation> = {}): Conversation => ({
++  id: CHAT,
++  title: 'a chat',
++  model: 'm',
++  messages: [],
++  status: 'working',
++  hydrated: false,
++  createdAt: 1,
++  updatedAt: 1,
++  ...over,
++})
++
++const call = (entry: string, callId = 'fc_1'): TranscriptItem => ({
++  entry_id: entry,
++  message: {
++    role: 'assistant',
++    content: [
++      {
++        type: 'function_call',
++        id: callId,
++        function_id: 'agent_call',
++        arguments: {
++          function: 'shell::exec',
++          description: 'Run the build again',
++          payload: { command: 'npm run build' },
++        },
++      },
++    ],
++    stop_reason: 'function_call',
++    model: 'm',
++    provider: 'p',
++    timestamp: 2,
++  },
++})
++
++const result = (entry: string, callId = 'fc_1'): TranscriptItem => ({
++  entry_id: entry,
++  message: {
++    role: 'function_result',
++    function_call_id: callId,
++    function_id: 'shell::exec',
++    content: [{ type: 'text', text: 'done' }],
++    details: null,
++    is_error: false,
++    timestamp: 3,
++  },
++})
++
++const said = (entry: string, timestamp = 3): TranscriptItem => ({
++  entry_id: entry,
++  message: {
++    role: 'user',
++    content: [{ type: 'text', text: 'and now?' }],
++    timestamp,
++  },
++})
++
++/** The row the page makes when the gate says that a call waits. */
++const gateRow = (
++  over: Partial<FunctionCallMessage> = {},
++): FunctionCallMessage => ({
++  id: 'k3j2h1',
++  role: 'function-call',
++  functionId: 'shell::exec',
++  input: { command: 'npm run build' },
++  running: false,
++  pendingApproval: true,
++  functionCallId: 'fc_1',
++  sessionId: CHAT,
++  createdAt: 4,
++  ...over,
++})
++
++const rows = (c: Conversation) =>
++  c.messages
++    .filter((m): m is FunctionCallMessage => m.role === 'function-call')
++    .map((m) => ({ id: m.id, waits: m.pendingApproval === true }))
++
++const page = { hasMore: false, oldestEntryId: 'e_1' }
++
++describe('a chat that is opened or read again while a call waits', () => {
++  it('shows the call once, waiting, under its own words', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++    expect(c.messages[0]).toMatchObject({
++      description: 'Run the build again',
++      running: false,
++    })
++  })
++
++  it('takes over what the gate says about a folder', () => {
++    const filesystemAccess = { requestedRoot: '/work' }
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ filesystemAccess, namespace: 'lab' })] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    expect(c.messages[0]).toMatchObject({ filesystemAccess, namespace: 'lab' })
++  })
++
++  it('keeps the row of a call the page does not have yet', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1', 'fc_0')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('keeps it when a call of the turn before had the same id', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1'), result('e_2'), said('e_3')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('keeps it when another call with the same id was cut off before', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ input: { command: 'npm publish' } })] }),
++      [call('e_1'), said('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('goes by the turn the gate names, whatever the clocks say', () => {
++    const first = [call('e_t_1_0_assistant'), result('e_t_1_fc_1')]
++    const read = (row: FunctionCallMessage, items: TranscriptItem[]) =>
++      rows(
++        mergeHydratedConversation(chat({ messages: [row] }), items, [], {
++          hasMore: false,
++          oldestEntryId: 'e_t_1_0_assistant',
++        }),
++      )
++    // The browser that wrote is ahead of the gate.
++    expect(
++      read(gateRow({ turnId: 't_2' }), [...first, said('e_idem_u', 99)]),
++    ).toEqual([
++      { id: 'e_t_1_0_assistant:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++    // The gate cuts long arguments short.
++    expect(
++      read(gateRow({ turnId: 't_1', input: { command: 'npm ru…' } }), [
++        first[0],
++        said('e_idem_u'),
++      ]),
++    ).toEqual([{ id: 'e_t_1_0_assistant:0', waits: true }])
++  })
++
++  it('shows the call once when somebody wrote while it waited', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ createdAt: 2 })] }),
++      [call('e_1'), said('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it('shows it once when somebody wrote just before it was held', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1'), said('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it('does not ask for a call that has its result', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1'), result('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++
++  it('does not ask for a call that was decided elsewhere', () => {
++    const waiting = mergeHydratedConversation(
++      chat({ messages: [gateRow()] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    const c = mergeHydratedConversation(waiting, [call('e_1')], [], page)
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++
++  it("keeps a sub-agent's, though a call of this chat has the same id", () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ sessionId: 'child-1' })] }),
++      [call('e_1')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++
++  it('drops the row of a call that was decided and has its result', () => {
++    const c = mergeHydratedConversation(
++      chat({ messages: [gateRow({ pendingApproval: false, running: true })] }),
++      [call('e_1'), result('e_2')],
++      [],
++      page,
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++})
++
++describe("the gate's word about a call, live", () => {
++  /** The reply is in, but the chat hasn't drawn it when the gate speaks. */
++  it('lands on the row the reply has made meanwhile', () => {
++    const c = appendMessageToConversation(
++      chat({
++        messages: applyEntryUpsert([], call('e_1'), {
++          sessionId: CHAT,
++          working: true,
++        }),
++      }),
++      gateRow(),
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++    expect(c.messages[0]).toMatchObject({ running: false })
++  })
++
++  it('makes one row when it comes twice, and the reply takes it over', () => {
++    let c = appendMessageToConversation(chat(), gateRow())
++    c = appendMessageToConversation(c, gateRow({ id: 'k3j2h2' }))
++    expect(rows(c)).toEqual([{ id: 'k3j2h1', waits: true }])
++    c = {
++      ...c,
++      messages: applyEntryUpsert(c.messages, call('e_1'), { sessionId: CHAT }),
++    }
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: true }])
++  })
++
++  it("does not land on a sub-agent's older call that was decided", () => {
++    const child = { sessionId: 'child-1', input: { command: 'one' } }
++    const c = chat({
++      messages: [gateRow({ ...child, pendingApproval: false, running: true })],
++    })
++    const next = (command: string) =>
++      rows(
++        appendMessageToConversation(
++          c,
++          gateRow({ ...child, id: 'k3j2h2', input: { command } }),
++        ),
++      )
++    expect(next('two')).toEqual([
++      { id: 'k3j2h1', waits: false },
++      { id: 'k3j2h2', waits: true },
++    ])
++    // The same call, asking for a folder now.
++    expect(next('one')).toEqual([{ id: 'k3j2h1', waits: true }])
++  })
++
++  it("does not land on a sub-agent's call of an earlier turn that still asks", () => {
++    const child = { sessionId: 'child-1', turnId: 't_1' }
++    const c = appendMessageToConversation(
++      chat({ messages: [gateRow(child)] }),
++      gateRow({
++        ...child,
++        id: 'k3j2h2',
++        turnId: 't_2',
++        input: { command: 'npm publish' },
++      }),
++    )
++    expect(rows(c)).toEqual([
++      { id: 'k3j2h1', waits: true },
++      { id: 'k3j2h2', waits: true },
++    ])
++    expect(c.messages[1]).toMatchObject({ input: { command: 'npm publish' } })
++  })
++
++  it('comes too late when the call has its result', () => {
++    const c = appendMessageToConversation(
++      chat({
++        messages: transcriptToMessages([call('e_1'), result('e_2')], CHAT),
++      }),
++      gateRow(),
++    )
++    expect(rows(c)).toEqual([{ id: 'e_1:0', waits: false }])
++  })
++
++  it('gets a row of its own beside a finished call with the same id', () => {
++    const c = appendMessageToConversation(
++      chat({
++        messages: transcriptToMessages(
++          [call('e_1'), result('e_2'), said('e_3')],
++          CHAT,
++        ),
++      }),
++      gateRow(),
++    )
++    expect(rows(c)).toEqual([
++      { id: 'e_1:0', waits: false },
++      { id: 'k3j2h1', waits: true },
++    ])
++  })
++})
+diff --git a/ade/web/src/lib/sessions/held-calls.ts b/ade/web/src/lib/sessions/held-calls.ts
+new file mode 100644
+index 0000000000..1ca7ef136d
+--- /dev/null
++++ b/ade/web/src/lib/sessions/held-calls.ts
+@@ -0,0 +1,132 @@
++/**
++ * A call that waits for a person reaches the page twice: from the transcript,
++ * as part of the reply that makes it, and from the approval gate, which says
++ * that it waits. Whichever comes second has to find the row of the first, or
++ * the call stands there twice.
++ *
++ * A call id alone doesn't say which call it is: some models use the same ids
++ * again in the next turn, and a chat shows its sub-agents' waiting calls too.
++ * Where it isn't certain, the gate's row stays a row of its own: better two
++ * rows than a question nobody sees.
++ */
++
++import type { FunctionCallMessage, Message } from '@/types/chat'
++import { isCallSettled, isEntryRow } from './entry-mapper'
++
++const isCall = (m: Message): m is FunctionCallMessage =>
++  m.role === 'function-call'
++
++const isWaiting = (row: FunctionCallMessage) =>
++  row.pendingApproval === true && !isCallSettled(row)
++
++/** Whether a row is of the turn the gate names. Undefined where the row
++ * doesn't say: the gate's own rows keep the turn, and the entries of a turn
++ * carry it in their id (the harness's and acp-client's). */
++const ofTurn = (row: FunctionCallMessage, turnId: string | undefined) => {
++  if (!turnId) return undefined
++  if (row.turnId) return row.turnId === turnId
++  return row.id.startsWith('e_t_')
++    ? row.id.startsWith(`e_${turnId}_`)
++    : undefined
++}
++
++const sameWork = (row: FunctionCallMessage, call: FunctionCallMessage) =>
++  row.functionId === call.functionId &&
++  JSON.stringify(row.input) === JSON.stringify(call.input)
++
++/**
++ * What the messages already have for a waiting call, whose `createdAt` is the
++ * time the gate began to hold it:
++ * - the index of its row;
++ * - `over`: it has its result, the gate's word came late;
++ * - `new`: no row yet. An id is unique within a turn, so a call of another
++ *   turn is another call. Where a row doesn't tell its turn, a finished call
++ *   from before a message that is older than the question counts as one. So
++ *   does an unfinished one from there that did something else: it was cut off.
++ */
++export function placeOfWaitingCall(
++  messages: Message[],
++  call: FunctionCallMessage,
++  sessionId: string,
++): number | 'over' | 'new' {
++  if (!call.functionCallId) return 'new'
++  const session = call.sessionId ?? sessionId
++  const turnId = call.turnId
++  let earlier = false
++  for (let i = messages.length - 1; i >= 0; i--) {
++    const m = messages[i]
++    if (m.role === 'user' && m.createdAt <= call.createdAt) earlier = true
++    if (
++      !isCall(m) ||
++      m.functionCallId !== call.functionCallId ||
++      (m.sessionId ?? sessionId) !== session
++    )
++      continue
++    const sameTurn = ofTurn(m, turnId)
++    if (sameTurn === false) return 'new'
++    if (isCallSettled(m)) return earlier && !sameTurn ? 'new' : 'over'
++    if (sameTurn || m.pendingApproval) return i
++    // A row of the gate's own that was decided, as a sub-agent's call in its
++    // parent's chat, never hears of its result.
++    const decided = !isEntryRow(m)
++    return (earlier || decided) && !sameWork(m, call) ? 'new' : i
++  }
++  return 'new'
++}
++
++/** Append the gate's row for a waiting call, or put its question on the row
++ * the call has already. */
++export function appendWaitingCall(
++  messages: Message[],
++  call: FunctionCallMessage,
++  sessionId: string,
++): Message[] {
++  const place = placeOfWaitingCall(messages, call, sessionId)
++  if (place === 'over') return messages
++  if (place === 'new') return [...messages, call]
++  return messages.map((m, i) =>
++    i === place && isCall(m)
++      ? {
++          ...m,
++          running: false,
++          pendingApproval: true,
++          sessionId: call.sessionId ?? m.sessionId,
++          namespace: call.namespace,
++          filesystemAccess: call.filesystemAccess,
++        }
++      : m,
++  )
++}
++
++/**
++ * A transcript was read while the window held rows of the gate's own. They go
++ * where the read has the call, a waiting one only when a row has taken over
++ * its question. Whether an entry's row still waits is not kept: it may have
++ * been decided elsewhere, and the chat asks the gate again after each read.
++ */
++export function joinGateRows(
++  read: Message[],
++  window: Message[],
++  sessionId: string,
++): { messages: Message[]; joined: ReadonlySet<string> } {
++  const joined = new Set<string>()
++  let messages = read
++  for (const row of window) {
++    if (!isCall(row) || !row.functionCallId) continue
++    if (isEntryRow(row) || row.id === row.resultEntryId) continue
++    if (isWaiting(row)) {
++      if (placeOfWaitingCall(messages, row, sessionId) === 'new') continue
++      messages = appendWaitingCall(messages, row, sessionId)
++    } else if (
++      !messages.some(
++        (m) =>
++          isCall(m) &&
++          m.functionCallId === row.functionCallId &&
++          (m.sessionId ?? sessionId) === (row.sessionId ?? sessionId),
++      )
++    )
++      continue
++    joined.add(row.id)
++  }
++  return { messages, joined }
++}
+diff --git a/ade/web/src/types/chat.ts b/ade/web/src/types/chat.ts
+index 04dd1e1967..4925fa2585 100644
+--- a/ade/web/src/types/chat.ts
++++ b/ade/web/src/types/chat.ts
+@@ -292,6 +292,8 @@ export interface FunctionCallMessage extends BaseMessage {
+   functionCallId?: string
+   /** iii session_id owning this call — paired with functionCallId for approval::resolve. */
+   sessionId?: string
++  /** The turn a held call belongs to, as the gate names it. Only on rows the page made for the gate. */
++  turnId?: string
+   /** Engine namespace of a held call — shown in the prompt and echoed on approval::resolve. */
+   namespace?: string
+   /**

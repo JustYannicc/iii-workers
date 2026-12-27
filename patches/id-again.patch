@@ -1,0 +1,272 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..a17db5d464 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -70,6 +70,8 @@
+ 
+ ### Fixed
+ 
++- **A finished call keeps its row when a later one has the same id.** Some models use the ids of an
++  earlier turn again. The later call then took the earlier one's row away and showed its result.
+ - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
+   ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
+   page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/web/src/lib/sessions/entry-mapper.test.ts b/ade/web/src/lib/sessions/entry-mapper.test.ts
+index 390913b298..6d31a4b021 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.test.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.test.ts
+@@ -2072,6 +2072,136 @@ describe('applyEntryUpsert', () => {
+     })
+   })
+ 
++  // Some models use the ids of an earlier turn again.
++  describe('a call id that is used again', () => {
++    const runs = (entry: string, command: string) =>
++      assistantItem(entry, [
++        {
++          type: 'function_call',
++          id: 'call_1',
++          function_id: 'shell::run',
++          arguments: { command },
++        },
++      ])
++    const twoTurns = [
++      runs('e-a', 'one'),
++      resultItem('fr-a', 'call_1', 'first'),
++      userItem('e-u', 'again'),
++      runs('e-b', 'two'),
++    ]
++    const text = (out: string) => ({
++      content: [{ type: 'text', text: out }],
++      details: {},
++    })
++    const calls = (messages: Message[]) =>
++      messages.flatMap((m) =>
++        m.role === 'function-call'
++          ? [{ id: m.id, input: m.input, output: m.output, running: m.running }]
++          : [],
++      )
++
++    it('leaves the finished call its row, and the new one runs', () => {
++      const messages = transcriptToMessages(twoTurns, 's', { working: true })
++      expect(messages.map((m) => m.id)).toEqual(['e-a:0', 'e-u', 'e-b:0'])
++      expect(calls(messages)).toEqual([
++        {
++          id: 'e-a:0',
++          input: { command: 'one' },
++          output: text('first'),
++          running: false,
++        },
++        {
++          id: 'e-b:0',
++          input: { command: 'two' },
++          output: undefined,
++          running: true,
++        },
++      ])
++    })
++
++    it('gives each call its own result', () => {
++      const messages = transcriptToMessages(
++        [...twoTurns, resultItem('fr-b', 'call_1', 'second')],
++        's',
++      )
++      expect(calls(messages).map((c) => c.output)).toEqual([
++        text('first'),
++        text('second'),
++      ])
++      // The first one's result, delivered once more.
++      const again = applyEntryUpsert(
++        messages,
++        resultItem('fr-a', 'call_1', 'first'),
++      )
++      expect(calls(again)).toEqual(calls(messages))
++    })
++
++    it('pairs a result that comes before its call', () => {
++      const messages = [
++        resultItem('fr-b', 'call_1', 'second'),
++        runs('e-b', 'two'),
++      ].reduce(
++        (held, item) => applyEntryUpsert(held, item),
++        transcriptToMessages(twoTurns.slice(0, 3)),
++      )
++      expect(calls(messages).map((c) => c.output)).toEqual([
++        text('first'),
++        text('second'),
++      ])
++    })
++
++    it('does not take a result whose own call is on an older page', () => {
++      const messages = transcriptToMessages(twoTurns.slice(1), 's', {
++        working: true,
++      })
++      expect(calls(messages).map((c) => [c.output, c.running])).toEqual([
++        [text('first'), undefined],
++        [undefined, true],
++      ])
++    })
++
++    it('stays when the later call is one the chat does not show', () => {
++      const messages = applyEntryUpsert(
++        transcriptToMessages([runs('e-a', 'one'), userItem('e-u', 'again')]),
++        {
++          entry_id: 'fr-b',
++          message: {
++            role: 'function_result',
++            function_call_id: 'call_1',
++            function_id: 'harness::set-description',
++            content: [],
++            details: {},
++            is_error: false,
++            timestamp: 3,
++          },
++        },
++      )
++      expect(calls(messages).map((c) => c.id)).toEqual(['e-a:0'])
++    })
++
++    it("leaves a sub-agent's waiting call alone", () => {
++      const child: Message = {
++        id: 'local-1',
++        role: 'function-call',
++        functionId: 'shell::run',
++        input: { command: 'child' },
++        pendingApproval: true,
++        functionCallId: 'call_1',
++        sessionId: 'child',
++        createdAt: 0,
++      }
++      const messages = [
++        runs('e-a', 'one'),
++        resultItem('fr-a', 'call_1', 'first'),
++      ].reduce(
++        (held, item) => applyEntryUpsert(held, item, { sessionId: 's' }),
++        [child] as Message[],
++      )
++      expect(messages[0]).toEqual(child)
++      expect(calls(messages)[1]).toMatchObject({ output: text('first') })
++    })
++  })
++
+   it('carries filesystemAccess through a snapshot re-derivation while pending', () => {
+     const local: Message = {
+       id: 'local-1',
+diff --git a/ade/web/src/lib/sessions/entry-mapper.ts b/ade/web/src/lib/sessions/entry-mapper.ts
+index a37e4d9135..e689bfc1d9 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.ts
+@@ -1323,6 +1323,51 @@ export function isCallSettled(row: FunctionCallMessage): boolean {
+   return row.output !== undefined || row.resultEntryId !== undefined
+ }
+ 
++/**
++ * A call id is unique within a turn only: some models use the same ones again
++ * in the next. So an id is looked up among the rows of one session, and a row
++ * made by another transcript entry (`<entry>:<block>`) is another call.
++ */
++function rowsOfCallId(
++  messages: Message[],
++  functionCallId: string,
++  sessionId: string | undefined,
++): FunctionCallMessage[] {
++  return messages.filter(
++    (m): m is FunctionCallMessage =>
++      m.role === 'function-call' &&
++      m.functionCallId === functionCallId &&
++      (!sessionId || !m.sessionId || m.sessionId === sessionId),
++  )
++}
++
++const isEntryRow = (m: Message) => m.id.includes(':')
++
++/** Finished, and somebody wrote since: a call of an earlier turn. */
++const isFromBefore = (messages: Message[], row: FunctionCallMessage) =>
++  isCallSettled(row) &&
++  messages.slice(messages.indexOf(row)).some((m) => m.role === 'user')
++
++/**
++ * The rows a result belongs to: the one that has it already, or the last call
++ * with its id and what the page made for that call. A call of an earlier turn
++ * is not it; then the result came ahead of its own call.
++ */
++function rowsOfResult(
++  messages: Message[],
++  functionCallId: string,
++  resultEntryId: string,
++  sessionId: string | undefined,
++): Set<Message> {
++  const rows = rowsOfCallId(messages, functionCallId, sessionId)
++  const known = rows.filter((row) => row.resultEntryId === resultEntryId)
++  if (known.length > 0) return new Set(known)
++  const last = rows.filter(isEntryRow).at(-1)
++  const own = rows.filter((row) => !isEntryRow(row) && !isCallSettled(row))
++  if (!last || isFromBefore(messages, last)) return new Set(own)
++  return new Set([last, ...own])
++}
++
+ /**
+  * Patch the function-call row matching `functionCallId`. Returns the same
+  * array when no row matched (caller may then append a fallback row).
+@@ -1331,11 +1376,13 @@ export function applyFcallPatch(
+   messages: Message[],
+   functionCallId: string,
+   patch: FcallPatch | ((row: FunctionCallMessage) => FcallPatch),
++  only: ReadonlySet<Message> | null = null,
+ ): { messages: Message[]; found: boolean } {
+   let found = false
+   const next = messages.map((m) => {
+     if (m.role !== 'function-call' || m.functionCallId !== functionCallId)
+       return m
++    if (only && !only.has(m)) return m
+     found = true
+     return {
+       ...m,
+@@ -1373,12 +1420,19 @@ export function applyEntryUpsert(
+     // still a placeholder (the output rides along until the call lands).
+     const elided = item.elided === true
+     const result = item.message
++    const rows = rowsOfResult(
++      messages,
++      result.function_call_id,
++      item.entry_id,
++      opts?.sessionId,
++    )
+     // A hidden call's result has no row to fill and gets none of its own.
+     if (isHiddenFunctionId(result.function_id)) {
+       const kept = messages.filter(
+         (m) =>
+-          m.role !== 'function-call' ||
+-          m.functionCallId !== result.function_call_id,
++          !rows.has(m) ||
++          // A call of its own, cut off with the same id.
++          (m.role === 'function-call' && isEntryRow(m) && !m.unresolvedTarget),
+       )
+       return kept.length === messages.length ? messages : kept
+     }
+@@ -1412,6 +1466,7 @@ export function applyEntryUpsert(
+       messages,
+       result.function_call_id,
+       patch,
++      rows,
+     )
+     if (found) return patched
+     // Fallback (assistant snapshot lost): standalone row carrying the result.
+@@ -1440,11 +1495,12 @@ export function applyEntryUpsert(
+   segments = segments.map((segment) => {
+     if (segment.role !== 'function-call' || !segment.functionCallId)
+       return segment
+-    const existing = messages.find(
+-      (m): m is FunctionCallMessage =>
+-        m.role === 'function-call' &&
+-        m.functionCallId === segment.functionCallId,
+-    )
++    const rows = rowsOfCallId(messages, segment.functionCallId, opts?.sessionId)
++    const existing =
++      rows.find((row) => belongsToEntry(row.id, item.entry_id)) ??
++      rows
++        .filter((row) => !isEntryRow(row) && !isFromBefore(messages, row))
++        .at(-1)
+     if (!existing) return segment
+     if (!belongsToEntry(existing.id, item.entry_id))
+       absorbedLocalIds.add(existing.id)
