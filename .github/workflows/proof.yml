@@ -16,7 +16,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      COMMIT: 065fa368a8651fcece3987216888dd533125d5fb
+      COMMIT: bb81e722309e0c0310d3ee7962317c15f7f1a775
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
