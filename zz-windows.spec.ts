@@ -1,12 +1,15 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { CDPSession, Page } from '@playwright/test'
+import { chromium, type CDPSession, type Page } from '@playwright/test'
 import { expect, openSession, test } from './harness-stack'
 
 // What does one console window cost the others? N windows on one engine, then
 // one thing at a time in the first window or on the engine.
 const N = Number(process.env.WINDOWS ?? '1')
 const BACKGROUND = process.env.BACKGROUND === '1'
+const TRACES = process.env.TRACES !== '0'
+const PROFILE = process.env.PROFILE === '1'
 const LABEL = process.env.LABEL ?? 'main'
 const OUT = process.env.TRY_PICS as string
 
@@ -15,7 +18,6 @@ test.use({
   viewport: { width: 1280, height: 900 },
   trace: 'off',
   video: 'off',
-  headless: !BACKGROUND,
 })
 test.setTimeout(900_000)
 
@@ -58,6 +60,67 @@ function cpu(): Metrics {
 async function metrics(win: Win): Promise<Metrics> {
   const { metrics } = await win.cdp.send('Performance.getMetrics')
   return Object.fromEntries(metrics.map((m) => [m.name, m.value]))
+}
+
+/** Tabs of one real browser window, all behind an empty one: hidden for the page. */
+class HiddenTabs {
+  private next = 0
+  private readonly answers = new Map<number, (value: unknown) => void>()
+  readonly sessions: string[] = []
+  private constructor(
+    private readonly browser: ChildProcess,
+    private readonly socket: WebSocket,
+  ) {
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(String(data))
+      this.answers.get(message.id)?.(message.result ?? message.error)
+      this.answers.delete(message.id)
+    })
+  }
+  static async open(url: string, count: number): Promise<HiddenTabs> {
+    const browser = spawn(chromium.executablePath(), [
+      '--remote-debugging-port=0', `--user-data-dir=${mkdtempSync('/tmp/tabs-')}`,
+      '--no-first-run', '--no-sandbox', '--disable-gpu', 'about:blank',
+    ])
+    const address = await new Promise<string>((resolve) => {
+      let text = ''
+      browser.stderr?.on('data', (chunk) => {
+        text += chunk
+        const found = /DevTools listening on (ws:\S+)/.exec(text)?.[1]
+        if (found) resolve(found)
+      })
+    })
+    const socket = new WebSocket(address)
+    await new Promise((resolve) => socket.addEventListener('open', resolve))
+    const tabs = new HiddenTabs(browser, socket)
+    for (let i = 0; i < count; i++) {
+      const { targetId } = await tabs.send('Target.createTarget', { url, background: true })
+      const { sessionId } = await tabs.send('Target.attachToTarget', { targetId, flatten: true })
+      await tabs.send('Performance.enable', {}, sessionId)
+      tabs.sessions.push(sessionId)
+      if (i % 5 === 4) await new Promise((resolve) => setTimeout(resolve, 2_000))
+    }
+    return tabs
+  }
+  // biome-ignore lint/suspicious/noExplicitAny: whatever the protocol answers.
+  send(method: string, params: unknown = {}, sessionId?: string): Promise<any> {
+    const id = ++this.next
+    this.socket.send(JSON.stringify({ id, method, params, sessionId }))
+    return new Promise((resolve) => this.answers.set(id, resolve))
+  }
+  async evaluate(expression: string): Promise<unknown[]> {
+    return Promise.all(this.sessions.map(async (session) =>
+      (await this.send('Runtime.evaluate', { expression, returnByValue: true }, session)).result?.value))
+  }
+  async metrics(): Promise<Metrics[]> {
+    return Promise.all(this.sessions.map(async (session) => {
+      const { metrics } = await this.send('Performance.getMetrics', {}, session)
+      return Object.fromEntries(metrics.map((m: { name: string; value: number }) => [m.name, m.value]))
+    }))
+  }
+  close() {
+    this.browser.kill()
+  }
 }
 
 /** The function a frame delivers or answers, without this window's own id. */
@@ -113,8 +176,14 @@ test(`${N} windows`, async ({ page, context, stack }) => {
   const first = await watch(page)
   await openSession(page, stack)
   const windows: Win[] = [first]
+  let hidden: HiddenTabs | null = null
+  if (!TRACES) {
+    await stack.invoke('ade::workspace::close', { screen: 'traces' })
+    await expect(page.locator('section[aria-label="traces"]')).toHaveCount(0)
+  }
   const openedAt = Date.now()
-  while (windows.length < N) {
+  if (BACKGROUND && N > 1) hidden = await HiddenTabs.open(stack.consoleUrl, N - 1)
+  while (!BACKGROUND && windows.length < N) {
     const batch = await Promise.all(
       Array.from({ length: Math.min(5, N - windows.length) }, async () => {
         const win = await watch(await context.newPage())
@@ -126,12 +195,15 @@ test(`${N} windows`, async ({ page, context, stack }) => {
     windows.push(...batch)
   }
   report.opening_ms = Date.now() - openedAt
-  if (BACKGROUND)
-    for (const win of windows)
-      await win.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false })
   await page.bringToFront()
-  await page.waitForTimeout(4_000)
-
+  // Opening is over when the engine has had nothing to do for a while.
+  const quietFrom = Date.now()
+  for (let calm = 0; calm < 3 && Date.now() - quietFrom < 60_000; ) {
+    const before = cpu().iii ?? 0
+    await page.waitForTimeout(1_500)
+    calm = (cpu().iii ?? 0) - before < 0.12 ? calm + 1 : 0
+  }
+  report.quiet_after_ms = Date.now() - quietFrom
   const seen = await Promise.all(
     windows.map((win) =>
       win.page.evaluate(() => ({
@@ -141,11 +213,22 @@ test(`${N} windows`, async ({ page, context, stack }) => {
       })),
     ),
   )
-  report.hidden = seen.filter((s) => s.visibility === 'hidden').length
+  const states = hidden ? await hidden.evaluate('document.visibilityState + " " + document.querySelectorAll("[data-chat-session-id]").length') : []
+  report.hidden = states.filter((s) => String(s).startsWith('hidden')).length
+  report.hidden_with_a_chat = states.filter((s) => s === 'hidden 1').length
+  report.traces = TRACES
+  report.moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => {
+    const effect = a.effect as KeyframeEffect | null
+    return `${(a as CSSAnimation).animationName ?? 'script'} on ${effect?.target?.tagName} ${String(effect?.target?.getAttribute('class')).slice(0, 80)}`
+  }))
   report.showing_the_chat = seen.filter((s) => s.chat === stack.ready.session.id).length
 
   const phase = async (name: string, act: () => Promise<Record<string, unknown> | void>) => {
-    const before = await Promise.all(windows.map(metrics))
+    const before = [...(await Promise.all(windows.map(metrics))), ...((await hidden?.metrics()) ?? [])]
+    if (PROFILE) {
+      await first.cdp.send('Profiler.enable')
+      await first.cdp.send('Profiler.start')
+    }
     const cpuBefore = cpu()
     for (const win of windows) {
       win.frames = {}
@@ -162,12 +245,16 @@ test(`${N} windows`, async ({ page, context, stack }) => {
     await page.waitForTimeout(1_500)
     const took = Date.now() - began
     const cpuAfter = cpu()
-    const after = await Promise.all(windows.map(metrics))
+    const after = [...(await Promise.all(windows.map(metrics))), ...((await hidden?.metrics()) ?? [])]
+    if (PROFILE) {
+      const { profile } = await first.cdp.send('Profiler.stop')
+      writeFileSync(path.join(OUT, `${name.replace(/\W+/g, '-')}.cpuprofile`), JSON.stringify(profile))
+    }
     const own = await page.evaluate(() => {
       const w = window as unknown as { __long: number[]; __keys: number[] }
       return { long: w.__long, keys: w.__keys }
     })
-    const cost = windows.map((_, i) =>
+    const cost = after.map((_, i) =>
       Object.fromEntries(KEYS.map((k) => [k, (after[i][k] - before[i][k]) * 1000])),
     )
     const others = cost.slice(1)
@@ -188,7 +275,7 @@ test(`${N} windows`, async ({ page, context, stack }) => {
         Object.keys(cpuAfter).map((k) => [k, round((cpuAfter[k] - (cpuBefore[k] ?? 0)) * 1000)]),
       ),
     }
-    console.log('PHASE', LABEL, N, BACKGROUND ? 'background' : 'visible', name, JSON.stringify(phases[name]))
+    console.log('PHASE', LABEL, N, BACKGROUND ? 'hidden' : 'visible', TRACES ? 'traces' : 'chat only', name, JSON.stringify(phases[name]))
   }
 
   await phase('nothing', async () => page.waitForTimeout(5_000))
@@ -289,8 +376,9 @@ test(`${N} windows`, async ({ page, context, stack }) => {
     windows.slice(1, 4).map((w) => w.page.locator('[role=tablist][aria-label="Workspace tabs"] [role=tab]').count()),
   )
   report.phases = phases
-  writeFileSync(path.join(OUT, `windows-${LABEL}-${N}${BACKGROUND ? '-background' : ''}.json`), JSON.stringify(report, null, 2))
+  writeFileSync(path.join(OUT, `windows-${LABEL}-${N}${BACKGROUND ? '-hidden' : ''}${TRACES ? '' : '-chat-only'}.json`), JSON.stringify(report, null, 2))
   await page.screenshot({ path: path.join(OUT, `first-${LABEL}-${N}.png`) })
   if (windows[1]) await windows[1].page.screenshot({ path: path.join(OUT, `second-${LABEL}-${N}.png`), timeout: 10_000 }).catch(() => undefined)
+  hidden?.close()
   console.log('REPORT', JSON.stringify({ ...report, phases: undefined }))
 })
