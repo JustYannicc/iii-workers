@@ -19,6 +19,7 @@ import type { MemoryState } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { callTool } from "../src/contracts.ts";
+import { ServiceRefused, ServiceUnavailable } from "../src/service-contract.ts";
 import { whyNot } from "../src/services.ts";
 import { toolReply } from "../src/testing/tool-server.ts";
 import type { ToolReply } from "../src/testing/tool-server.ts";
@@ -645,6 +646,50 @@ test("a renewal after a 401 that comes too late leaves nothing done", async () =
   assert.match(failure.message, /too long, and nothing was done/u);
   assert.equal(failure.may_have_run, undefined);
   assert.equal(made.server.seen.length, 1);
+});
+
+test("a call that is held up before it has its service ends in time too, with nothing done", async () => {
+  let isLooking = false;
+  const made = world({
+    lookingUp: Effect.sync(() => {
+      isLooking = true;
+    }).pipe(Effect.andThen(Effect.never)),
+  });
+  const exit = await Effect.runPromise(
+    Effect.gen(function* late() {
+      const asked = yield* made
+        .provided(made.ask("send", SENT))
+        .pipe(Effect.exit, Effect.forkChild);
+      yield* waitFor("the call to begin", () => isLooking);
+      yield* TestClock.adjust(CALL_DEADLINE);
+      return yield* Fiber.join(asked);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  const failure = failureOf(exit);
+  assert.ok(failure._tag === "ServiceUnavailable");
+  assert.match(failure.message, /too long, and nothing was done/u);
+  assert.equal(failure.may_have_run, undefined);
+  assert.deepEqual(made.server.seen, []);
+});
+
+test("what may have been done is said in whole sentences, whatever the reason ends with", () => {
+  const may = { may_have_run: true, service: "Notes" } as const;
+  for (const reason of ["connect did not answer", "connect did not answer."]) {
+    assert.equal(
+      new ServiceUnavailable({ ...may, reason }).message,
+      "Notes gave no clear answer, so it may have been done all the same: connect did not answer. Look before trying again."
+    );
+    const refused = { ...may, reason, status: 302 };
+    assert.equal(
+      new ServiceRefused(refused).message,
+      "Notes answered HTTP 302: connect did not answer. It may have been done all the same: look before trying again."
+    );
+    assert.equal(
+      new ServiceRefused({ ...refused, redirected_to: "id.example.com" })
+        .message,
+      "Notes answered HTTP 302: connect did not answer. It leads to id.example.com. It may have been done all the same: look before trying again."
+    );
+  }
 });
 
 test("the kit waits longer than the wait for the caller's name and the call together", () => {

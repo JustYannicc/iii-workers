@@ -237,38 +237,36 @@ const stillThere = Effect.fnUntraced(function* stillThere(
 export const callToolLive = implement(callTool, (input) =>
   Effect.gen(function* callToolHandler() {
     const log = yield* EvlogLogger;
-    // Who may ask, exactly as for connect::request, before any account is read.
-    const service = yield* serviceForRequest(input.service, false);
-    const { tools } = service.api;
-    // Compared with the list before it is written anywhere: until then it is the caller's word.
-    if (tools === undefined || !tools.names.includes(input.tool)) {
-      return yield* new ToolNotListed({ service: service.name });
-    }
-    log.set({ connect: { tool: input.tool } });
     const going: Going = { out: false };
-    const answered = yield* findAccount(
-      suiteOf(service),
-      input.account,
-      service.id,
-      service
-    ).pipe(
-      Effect.flatMap((record) =>
-        callAs(
-          service,
-          tools,
-          { again: stillThere(record), record },
-          input,
-          going
-        )
-      ),
-      Effect.timeoutOption(CALL_DEADLINE)
-    );
+    const answered = yield* Effect.gen(function* called() {
+      // Who may ask, exactly as for connect::request, before any account is read.
+      const service = yield* serviceForRequest(input.service, false);
+      const { tools } = service.api;
+      // Compared with the list before it is written anywhere: until then it is the caller's word.
+      if (tools === undefined || !tools.names.includes(input.tool)) {
+        return yield* new ToolNotListed({ service: service.name });
+      }
+      log.set({ connect: { tool: input.tool } });
+      const record = yield* findAccount(
+        suiteOf(service),
+        input.account,
+        service.id,
+        service
+      );
+      return yield* callAs(
+        service,
+        tools,
+        { again: stillThere(record), record },
+        input,
+        going
+      );
+    }).pipe(Effect.timeoutOption(CALL_DEADLINE));
     if (Option.isSome(answered)) {
       return answered.value;
     }
     const late = say("tools.unclear", { kind: kindSaid("timeout") });
     return yield* going.out
-      ? noClearAnswer(service.id, late)
-      : unavailable(service.id, say("tools.too-late"));
+      ? noClearAnswer(input.service, late)
+      : unavailable(input.service, say("tools.too-late"));
   })
 );
