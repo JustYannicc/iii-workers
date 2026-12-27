@@ -39,6 +39,9 @@ MCP_CASES = [
  ('leaves the renderer behind', Q, '    stop()\n    off()\n', '    stop()\n', MCP),
 ]
 if sys.argv[1:] == ['mcp']: CASES = MCP_CASES
+for folder, tests in {(f, tuple(t)) for _, _, _, _, (f, t), *_ in CASES}:
+    # Red without a break, they'd "catch" everything.
+    if subprocess.run(['node', 'node_modules/vitest/vitest.mjs', 'run', *tests], cwd=folder).returncode: sys.exit('red before anything was broken')
 survived = []
 for name, path, a, b, (folder, tests), *more in CASES:
     whole = open(path).read(); s = whole; pairs = [(a, b)] + ([tuple(more)] if more else [])
