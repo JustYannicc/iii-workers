@@ -62,6 +62,7 @@ export const twitch = {
   connecting: {
     app_from: {
       how: "Register Your Application: OAuth Redirect URLs the address shown here, Client Type Confidential. Then Manage, New Secret.",
+      redirect_in: "Applications, then Manage, then its redirect URLs",
       url: "https://dev.twitch.tv/console/apps",
     },
   },

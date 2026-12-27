@@ -82,7 +82,9 @@ export const atlassian = (product: {
   // Where whoever runs the engine registers the one Atlassian app, for the Connections page.
   connecting: {
     app_from: {
-      how: "Create, then OAuth 2.0 integration. Under Permissions add the User identity, Jira, Jira Service Management and Confluence APIs, with every scope their READMEs list: a sign-in can ask for no other. Under Authorization set the callback address shown here. Client ID and secret are under Settings.",
+      how: "Create, then OAuth 2.0 integration. Permissions: add the User identity, Jira, Jira Service Management and Confluence APIs, with every scope their READMEs list. Authorization, Configure next to OAuth 2.0 (3LO): set the address shown here as Callback URL. Client ID and secret are under Settings.",
+      redirect_in:
+        "Authorization, then Configure next to OAuth 2.0 (3LO), then Callback URL",
       url: "https://developer.atlassian.com/console/myapps/",
     },
   },

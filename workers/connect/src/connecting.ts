@@ -2,7 +2,8 @@
 // it asks for comes from, why it cannot be connected yet, whether each account needs an OAuth app of
 // its own, or the service whose row it is drawn on.
 // Checked at registration: an address is an https page with no user in it, words are words with no
-// address in them, and a field named is one the key asks for.
+// address in them (the way to a redirect address goes on in a sentence, so it has no full stop), and
+// a field named is one the key asks for.
 import type { Service } from "./contracts.ts";
 import { newAppProblem } from "./new-app-link.ts";
 import { say } from "./said.ts";
@@ -44,8 +45,18 @@ const whyNotGetIt = (
     : undefined;
 };
 
-/** Why a prefilled page for a new app cannot be taken, if it cannot. */
-const whyNotNewApp = ({ connecting }: Service): Said | undefined => {
+/**
+ * Why the way to an app's redirect address, or a prefilled page for a new app, cannot be taken, if
+ * one cannot.
+ */
+const whyNotAppFrom = ({ connecting }: Service): Said | undefined => {
+  const way = connecting?.app_from?.redirect_in;
+  if (
+    way !== undefined &&
+    (HOLDS_ADDRESS.test(way) || way.trimEnd().endsWith("."))
+  ) {
+    return say("connecting.redirect-in-words");
+  }
   const given = connecting?.app_from?.new_app;
   if (given === undefined) {
     return undefined;
@@ -114,5 +125,5 @@ export const whyNotConnecting = (service: Service): Said | undefined => {
       return why;
     }
   }
-  return whyNotNewApp(service);
+  return whyNotAppFrom(service);
 };

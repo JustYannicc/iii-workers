@@ -101,7 +101,7 @@ const APP_HINT = /said something about permissions \("scopes"\) or the app/u;
 
 const APPS = "https://example.com/apps";
 const APP_PAGE = {
-  from: { url: APPS },
+  from: { redirectIn: "Authorization, then Callback URL", url: APPS },
   redirect: "https://example.com/callback",
 };
 /** A service whose description says where its app is registered. */
@@ -135,6 +135,11 @@ test("a sign-in through the person's own app nobody comes back from says to look
   });
   assert.match(dialog().textContent, APP_HINT);
   assert.deepEqual(linksOf(dialog()), [["Where to get the app", APPS]]);
+  // A service that lacks the address says so on its own page and sends nobody back.
+  assert.match(
+    dialog().textContent,
+    /the app lacks this one\. In the app at Google: Authorization, then Callback URL\.https:\/\/example\.com\/callback/u
+  );
 });
 
 test("the row says it too once the page was drawn anew", async () => {
@@ -219,6 +224,26 @@ test("a sign-in through the person's own app that ran out says to look at the ap
   // Refused, it says so itself.
   const refused = attemptWords("sign-in.not-completed", "Google");
   assert.doesNotMatch(endedWith(google, refused).textContent, APP_HINT);
+});
+
+test("one that ran out says the address once, where the form says already what an app without an account must allow", () => {
+  const google = withAppPage("google");
+  const clients = (google.clients ?? []).map(
+    ({ knowsAddress: _known, ...app }) => ({
+      ...app,
+      accounts: [],
+      redirects: APP_PAGE,
+    })
+  );
+  assert.ok(clients.length > 0);
+  const shown = endedWith(
+    { ...google, clients },
+    attemptWords("sign-in.expired", "Google")
+  );
+  assert.match(shown.textContent, APP_HINT);
+  assert.match(shown.textContent, /the app lacks the one above\./u);
+  assert.equal(shown.textContent.split(APP_PAGE.redirect).length, 2);
+  assert.equal(shown.textContent.split("In the app at Google:").length, 2);
 });
 
 test("one that ran out through the app a service registers by itself says nothing of an app", () => {
