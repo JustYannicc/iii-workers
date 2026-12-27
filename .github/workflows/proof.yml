@@ -1,0 +1,33 @@
+name: A stored file that turns up later gets its bytes
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - what: "types, design lint, and the new test red on the code before"
+            run: |
+              pnpm exec tsc -b --noEmit && node --run lint:design
+              git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e5eca7a093f31afe605df2f45fd2a5a845141b28
+              git checkout -q FETCH_HEAD -- src/components/chat/ChatView.tsx
+              pnpm exec vitest run src/components/chat/ChatView.not-sent.test.tsx > /tmp/o 2>&1 || true
+              sed 's/\x1b\[[0-9;]*m//g' /tmp/o > /tmp/p; grep -E 'Tests |FAIL' /tmp/p | sort -u
+              grep FAIL /tmp/p | grep -q 'gets its stored copy later'
+    name: "2740: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 63eed58694e2c2842e4160b39b3584c6d65c4376 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
