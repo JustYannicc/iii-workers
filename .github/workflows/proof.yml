@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "ide tests", commit: f3ec628969089f708dba6927e5d2a8d401132588, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ide clippy", commit: f3ec628969089f708dba6927e5d2a8d401132588, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "harness tests", commit: 5632579a9dd032b032f896b1e906565c278a9f0d, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 5632579a9dd032b032f896b1e906565c278a9f0d, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ide tests", commit: c15ce84570735744050a64e80fa7e09b63bf0ea1, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ide clippy", commit: c15ce84570735744050a64e80fa7e09b63bf0ea1, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness tests", commit: 347e66a8087b04f11f437a11c913d0928eae238f, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 347e66a8087b04f11f437a11c913d0928eae238f, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -61,7 +61,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 5632579a9dd032b032f896b1e906565c278a9f0d && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 347e66a8087b04f11f437a11c913d0928eae238f && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Engine
         run: |
@@ -87,9 +87,9 @@ jobs:
       - name: Get the test and both commits
         run: |
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" proof
-          for c in 32682003a4352eb76aac16705532ff967f17f179 f3ec628969089f708dba6927e5d2a8d401132588; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
+          for c in 32682003a4352eb76aac16705532ff967f17f179 c15ce84570735744050a64e80fa7e09b63bf0ea1; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
           mkdir -p "$RUNNER_TEMP/person" run/workers/secrets run/workers/ide && cp proof/worker-compose.yaml run/
-          mkdir -p f3ec628969089f708dba6927e5d2a8d401132588/ide/ui/dist && touch f3ec628969089f708dba6927e5d2a8d401132588/ide/ui/dist/page.js f3ec628969089f708dba6927e5d2a8d401132588/ide/ui/dist/styles.css f3ec628969089f708dba6927e5d2a8d401132588/ide/ui/dist/xterm.js
+          mkdir -p c15ce84570735744050a64e80fa7e09b63bf0ea1/ide/ui/dist && touch c15ce84570735744050a64e80fa7e09b63bf0ea1/ide/ui/dist/page.js c15ce84570735744050a64e80fa7e09b63bf0ea1/ide/ui/dist/styles.css c15ce84570735744050a64e80fa7e09b63bf0ea1/ide/ui/dist/xterm.js
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -108,9 +108,9 @@ jobs:
           SKIP_UI_BUILD: "1"
         run: |
           (cd 32682003a4352eb76aac16705532ff967f17f179/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
-          (cd f3ec628969089f708dba6927e5d2a8d401132588/ide && cargo build --locked)
+          (cd c15ce84570735744050a64e80fa7e09b63bf0ea1/ide && cargo build --locked)
           cp 32682003a4352eb76aac16705532ff967f17f179/secrets/target/debug/secrets run/workers/secrets/ && cp 32682003a4352eb76aac16705532ff967f17f179/secrets/iii.worker.yaml run/workers/secrets/
-          cp f3ec628969089f708dba6927e5d2a8d401132588/ide/target/debug/ide run/workers/ide/ && cp f3ec628969089f708dba6927e5d2a8d401132588/ide/iii.worker.yaml run/workers/ide/
+          cp c15ce84570735744050a64e80fa7e09b63bf0ea1/ide/target/debug/ide run/workers/ide/ && cp c15ce84570735744050a64e80fa7e09b63bf0ea1/ide/iii.worker.yaml run/workers/ide/
       - name: Save, use, look for it everywhere
         run: |
           cd run
@@ -123,7 +123,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the card", commit: 5632579a9dd032b032f896b1e906565c278a9f0d, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "the card", commit: 347e66a8087b04f11f437a11c913d0928eae238f, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
