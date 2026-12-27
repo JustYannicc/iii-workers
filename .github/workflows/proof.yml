@@ -20,6 +20,8 @@ jobs:
           - { name: "pages 1", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 1 4" }
           - { name: "pages 2", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 2 4" }
           - { name: "pages 3", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 3 4" }
+          - { name: "add engine", commit: 26fb8aab3bcdf7f45b00b1d0f9ba7c1e4cc2ad6c, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/engine src/components/ui src/pages/Configuration'" }
+          - { name: "limit cards", commit: 2b58af79833bb536a46adb36a55de210773e548d, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/chat src/components/ui'" }
           - { name: "page check", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/lib/console-ui src/lib/risky' && for f in packages/console-ui/*.test.mjs; do node --test $f || exit 1; done; node packages/console-ui/lint-worker-ui.mjs --all" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
