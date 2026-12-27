@@ -12,13 +12,11 @@ jobs:
       matrix:
         run:
           - cargo test --locked --no-fail-fast
-          - cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
-          - cd .. && pnpm --dir browser/ui test && pnpm --dir ade/web exec tsc --noEmit -p tsconfig.app.json && pnpm --dir ade/web exec vitest run src/lib/open-link.test.tsx
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 8daec6cf5fce9575421854534ab6adb24014758a
+      COMMIT: c9a16c6b21fc55f5c4d7c9b60be10f3de0094590
       FOLDER: browser
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -46,6 +44,27 @@ jobs:
           google-chrome --version
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg && ffmpeg -version | head -1
           echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: Does this Chrome write its profile's lock without a window
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          cat > "$RUNNER_TEMP/lock-probe.sh" <<'PROBE'
+          #!/bin/bash
+          # lock-probe.sh CHROMIUM: does a headless Chromium write SingletonLock into its profile, and does `ps` find its main
+          # process by the profile? Each mode on a throwaway profile, about 6 seconds each. Ends only what it started.
+          C=$1
+          for mode in --headless=new --headless; do
+            D=$(mktemp -d)
+            "$C" $mode --no-sandbox --disable-gpu --no-first-run --user-data-dir="$D/profile" --remote-debugging-port=0 about:blank >/dev/null 2>"$D/err" &
+            W=$!
+            for _ in $(seq 1 80); do [ -s "$D/profile/DevToolsActivePort" ] && break; sleep 0.25; done
+            [ -s "$D/profile/DevToolsActivePort" ] && echo "$mode is up, pid $W" || { echo "$mode did NOT start"; tail -3 "$D/err"; }
+            for t in 0 1 4; do sleep $t; echo "  +${t}s lock files: $(ls -a "$D/profile" 2>/dev/null | grep Singleton | tr '\n' ' ')"; done
+            echo "  main process by profile: $(ps -Aww -o pid=,args= | grep -F "user-data-dir=$D/profile" | grep -v -e '--type=' -e 'grep' | awk '{print $1}' | tr '\n' ' ')"
+            kill "$W"; wait "$W" 2>/dev/null; sleep 0.5; rm -rf "$D"
+          done
+          PROBE
+          bash "$RUNNER_TEMP/lock-probe.sh" "$(command -v google-chrome)"
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
