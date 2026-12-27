@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# Only acp-client at L11, after a change to one of its tests. The rest is green in runs 52012333519 and 52017169926.
+# L5 is a branch of its own on #2686: older models are marked in every harness's list.
 # iii's main (L0) is merged in at L5: what it changed beside this stack is run again.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
@@ -13,7 +13,7 @@ env:
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
   L4: 23b4c2e2487218df3c88d2b7cdb522618f09d928
-  L5: 6827d6104518a930dbec402ed2cf6851b87eda72
+  L5: fc452bd9b1a18d9c0f542d7a7a934c58f60c8e05
   L6: f790d77ceb7fcad9f0a7f6a3c5a61da86d26776c
   L7: 0822863b30c86e9895c1e8da5e8ca5ba83b5193d
   L8: 18807d6603650855296ba2fa157315e196f7d860
@@ -31,7 +31,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: acp-client, layers: "11", kind: merged, crates: acp-client, pages: "llm-router acp-client", engine: true }
+          - { name: llm-router, layers: "5", kind: router, pages: llm-router, engine: true }
+          - { name: harness, layers: "5", kind: harness, pages: harness, engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -47,7 +48,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L11" "$L12" "$L13"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L5" "$L12" "$L13"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12"; git log --oneline "$L9..$L13"
       - name: Build the pages the crates carry
