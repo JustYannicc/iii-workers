@@ -1,0 +1,58 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: "green with the rule", commit: 3417f93713451ef4975efed51a23521c8b5c5a2c, dir: cron, run: "cargo test --locked --all-features --lib a_run_whose_sub_agents_worked_is_not_quiet 2>&1 | tee /tmp/ok; grep -q '^test result: ok. 1 passed; 0 failed' /tmp/ok" }
+          - { name: "red without the time of the last change", commit: 3417f93713451ef4975efed51a23521c8b5c5a2c, dir: cron, run: "python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/fire.rs ' && chat[\"updated_at\"].as_i64().is_some_and(|at| at < began)' '' && cargo test --locked --all-features --lib a_run_whose_sub_agents_worked_is_not_quiet 2>&1 | tee /tmp/red; grep -q '^test result: FAILED. 0 passed; 1 failed' /tmp/red && grep -q 'panicked at src/fire.rs' /tmp/red" }
+          - { name: "red without the whole rule", commit: 3417f93713451ef4975efed51a23521c8b5c5a2c, dir: cron, run: "python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/fire.rs '&& nobody_below_worked(bus, session_id, began).await' '' && cargo test --locked --all-features --lib a_run_whose_sub_agents_worked_is_not_quiet 2>&1 | tee /tmp/red; grep -q '^test result: FAILED. 0 passed; 1 failed' /tmp/red && grep -q 'panicked at src/fire.rs' /tmp/red" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
+      - name: Install the packages and build the pages the worker embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }} ${{ matrix.also }}; do
+            for page in ui native-ui; do
+              if [ "$w" != ade/web ] && [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
+            done
+          done
+      - name: Get the engine the tests start
+        if: matrix.dir != 'ade/web'
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.dir != 'ade/web'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Build the State worker the gate's tests start beside the engine
+        if: matrix.dir == 'approval-gate'
+        run: |
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        shell: bash {0}
+        run: ${{ matrix.run }}
