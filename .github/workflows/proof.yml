@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 8b701ea23a134d9c63ab99c0cdf5b84e5760cb85
+  COMMIT: 96161a417b87fbfd1b7dd408c11138685069371b
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -23,7 +23,7 @@ jobs:
           - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
           - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
           - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
-          - { name: "built with the switcher off", run: "node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off pnpm exec vite build | tail -2 && grep -F '<meta name=\"ade-engine-switcher\" content=\"off\"' dist/index.html" }
+          - { name: "built as our server builds it", run: "node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -2 && grep -F '<meta name=\"ade-engine-switcher\" content=\"off\"' dist/index.html && grep -F '<meta name=\"ade-composer\" content=\"rich\"' dist/index.html" }
     name: ${{ matrix.part.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
@@ -46,7 +46,7 @@ jobs:
       - if: "!contains(matrix.run, 'fmt')"
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off pnpm exec vite build | tail -1 && test -f dist/index.html
+          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
       - working-directory: ade
         run: |
           rustup show active-toolchain || rustup toolchain install
@@ -71,13 +71,13 @@ jobs:
       fail-fast: false
       matrix:
         console:
-          - { name: new, commit: 8b701ea23a134d9c63ab99c0cdf5b84e5760cb85 }
+          - { name: new, commit: 96161a417b87fbfd1b7dd408c11138685069371b }
           - { name: today, commit: 062317242c4ebdff2fac7b3c6679cf208c031d5c }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
       - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off pnpm exec vite build | tail -1 && test -f dist/index.html
+          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
       - working-directory: ade
         run: |
           rustup show active-toolchain || rustup toolchain install
