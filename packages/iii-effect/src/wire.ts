@@ -241,6 +241,26 @@ export const encodedDeclaredFailure = (
   );
 };
 
+/**
+ * The sentence of a declared failure, for a caller that does not know its class: an agent, or a page
+ * of iii's console. It is the message of the failure as its caller decodes it, so it says nothing
+ * that the fields beside it do not. Undefined when the failure has none.
+ */
+const sentenceOf = (
+  spec: AnySpec,
+  encoded: Schema.Json
+): string | undefined => {
+  if (spec.json.error === undefined) {
+    return undefined;
+  }
+  const decoded = Schema.decodeUnknownOption(spec.json.error)(encoded);
+  if (Option.isNone(decoded) || !(decoded.value instanceof Error)) {
+    return undefined;
+  }
+  const message = messageOf(decoded.value);
+  return message === "" ? undefined : message;
+};
+
 /** The event, span and legacy wire share this boundary. With payloads off, read no fields. */
 export const defectOf = (defect: unknown): Error => {
   if (payloadsOffTraces()) {
@@ -331,7 +351,11 @@ export const wireError = (
           options.reference
         );
       }
-      return envelope(at, { failure: encoded }, nameOfFields(fields));
+      return envelope(
+        at,
+        { failure: encoded, message: sentenceOf(spec, encoded) },
+        nameOfFields(fields)
+      );
     }
     if (format === "redacted") {
       return unknownFailure(at);

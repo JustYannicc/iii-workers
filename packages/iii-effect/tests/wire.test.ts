@@ -262,6 +262,50 @@ test("three hops: a failure C declares and passes on arrives typed, as C's", () 
   assert.equal(passed.functionId, d.id);
 });
 
+class TitleLocked extends Schema.TaggedError<TitleLocked>()("TitleLocked", {
+  who: Schema.String,
+}) {
+  /** Known in this process alone: no field of the contract. */
+  unsent = "";
+  override get message() {
+    return `forbidden: ${this.who} may not change this title.${this.unsent}`;
+  }
+}
+
+const bodyOf = (error: Error) =>
+  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+    JSON.parse(error.message)
+  );
+
+test("a declared failure's sentence crosses beside its fields, and says no more than they do", () => {
+  const rename = defineFunction({
+    ...greet,
+    error: Schema.Union([NameTooLong, TitleLocked]),
+    id: "test::rename",
+  });
+  const locked = new TitleLocked({ who: "ada" });
+  locked.unsent = " Token abc.";
+  const thrown = wireError(rename, Cause.fail(locked));
+  assert.deepEqual(bodyOf(thrown), {
+    "iii-effect": 1,
+    failure: { _tag: "TitleLocked", who: "ada" },
+    message: "forbidden: ada may not change this title.",
+    origin: rename.id,
+  });
+  // A caller that knows the contract still gets the class.
+  const failure = failureOf(callFailure(rename, received(thrown)));
+  assert.ok(failure instanceof TitleLocked);
+  assert.equal(failure.who, "ada");
+
+  // One without a sentence has none, and the redacted form never carries it.
+  const plain = wireError(rename, Cause.fail(new NameTooLong({ max: 1 })));
+  assert.equal("message" in bodyOf(plain), false);
+  const redacted = wireError(rename, Cause.fail(locked), {
+    format: "redacted",
+  });
+  assert.doesNotMatch(redacted.message, /ada|title/u);
+});
+
 test("a defect whose message is a valid envelope of the called function is still a defect", () => {
   const forged = JSON.stringify({
     "iii-effect": 1,
