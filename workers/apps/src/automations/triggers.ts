@@ -37,6 +37,7 @@ import { onAccess, onTrigger } from "./contracts.ts";
 import type { Automation } from "./contracts.ts";
 import { cronOf, scheduledAt } from "./cron.ts";
 import type { Trigger } from "./definition.ts";
+import { holdingChats } from "./hold.ts";
 import {
   chatOf,
   finish,
@@ -437,6 +438,7 @@ export const triggering = serve(onTriggerLive).pipe(
     Layer.effectDiscard(
       Effect.gen(function* background() {
         yield* Effect.forkScoped(resume);
+        yield* Effect.forkScoped(holdingChats);
         yield* observe(
           {
             capture: ["input"],

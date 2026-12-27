@@ -45,8 +45,16 @@ export interface Starting {
   /** How many the run started before this one. */
   readonly before: number;
   readonly id: string;
-  readonly most: { readonly day: number; readonly run: number };
+  /** `all` is for every automation together, within a day. */
+  readonly most: {
+    readonly all: number;
+    readonly day: number;
+    readonly run: number;
+  };
 }
+
+/** The record of all automations together: no automation's id has a bracket. */
+const ALL = "(all)";
 
 /** What is kept from now on, and what is answered; nothing is written where it stays as it is. */
 type Changed<A> = readonly [answer: A, next?: Chats];
@@ -176,7 +184,27 @@ export const chatCountsLayer: Layer.Layer<ChatCounts, never, IIIWorker> =
         }).pipe((changes) => changing.withPermit(changes));
       return ChatCounts.of({
         begin: (starting, now) =>
-          change(starting.automation, (was) => begun(was, starting, now)),
+          Effect.gen(function* beginOne() {
+            const { all } = starting.most;
+            // Asked first and counted last, so that one its own automation leaves out takes no place of all.
+            const isOwn = yield* change(starting.automation, (was) => [
+              begun(was, starting, now)[0],
+            ]);
+            const together = { ...starting, before: 0 };
+            return (
+              isOwn &&
+              (yield* change(ALL, (was) =>
+                begun(
+                  was,
+                  { ...together, most: { all, day: all, run: 1 } },
+                  now
+                )
+              )) &&
+              (yield* change(starting.automation, (was) =>
+                begun(was, starting, now)
+              ))
+            );
+          }),
         due: (automation, now) => change(automation, (was) => due(was, now)),
         leaveOut: (automation, now, run) =>
           change(automation, (was) => [undefined, leaving(was, now, run)]),

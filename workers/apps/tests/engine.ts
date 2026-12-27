@@ -82,6 +82,8 @@ export interface World {
   /** The lines written into conversations. */
   readonly lined: (typeof appendEntry.input.Type)[];
   readonly observed: { source: ObserveSource; id: string }[];
+  /** The harness's hooks it asked for. */
+  readonly hooks: ObserveSource[];
   /** Each conversation's messages, as `session::messages` answers them. */
   readonly messages: Map<string, readonly Message[]>;
   /** What `harness::status` says of every conversation; null for one that is gone. */
@@ -157,6 +159,7 @@ export const makeWorld = (state = withJournalScopes(memoryState())): World => ({
   held: [],
   messages: new Map(),
   observed: [],
+  hooks: [],
   providers: [],
   retried: [],
   stopAway: false,
@@ -388,6 +391,7 @@ export const SETTINGS = {
   chatTokens: 200_000,
   keepDays: 30,
   model: "",
+  mostChatsOfAll: 6,
   mostChatsPerDay: 4,
   mostChatsPerRun: 3,
   mostRunsPerHour: 3,
@@ -442,6 +446,10 @@ export const onWorld = async <A, E>(
           }),
         name: "apps",
         onObserve: ({ options, source }) => {
+          if (source.function_id.startsWith("harness::hook::")) {
+            world.hooks.push(source);
+            return;
+          }
           world.observed.push({ id: options.id ?? "", source });
         },
         state: world.state,

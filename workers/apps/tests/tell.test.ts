@@ -346,6 +346,9 @@ const answerTo = (world: World, failure: World["notifyFails"]) =>
     return yield* tellIn(chat);
   });
 
+const unanswered = (code: string, functionId = "notify::send") =>
+  new CallFailed({ code, functionId, message: "no answer" });
+
 test("what notify may have sent is over; what it could not send fails the step and says why", async () => {
   const world = fromHarness();
   await onWorld(
@@ -361,14 +364,9 @@ test("what notify may have sent is over; what it could not send fails the step a
           reason: "the server answered 502",
         })
       );
-      const lost = yield* answerTo(
-        world,
-        new CallFailed({
-          code: "TIMEOUT",
-          functionId: "notify::send",
-          message: "no answer",
-        })
-      );
+      const lost = yield* answerTo(world, unanswered("TIMEOUT"));
+      const cut = yield* answerTo(world, unanswered("interrupted"));
+      assert.equal(cut.told, true);
       const expired = yield* answerTo(world, new DeliveryExpired({}));
       assert.deepEqual(
         [pending.told, unknown.told, unsure.told, lost.told, expired.told],
@@ -377,6 +375,10 @@ test("what notify may have sent is over; what it could not send fails the step a
       assert.match(unknown.note ?? "", /not sent again/u);
       assert.match(unsure.note ?? "", /not sent again/u);
       assert.match(lost.note ?? "", /not sent again/u);
+      // Lost further in: notify had not sent anything yet, as far as anybody knows.
+      const further = unanswered("TIMEOUT", "state::get");
+      const early = yield* Effect.flip(answerTo(world, further));
+      assert.equal(early._tag, "CallFailed");
       const nowhere = new NowhereToTell({ reason: "no chat" });
       const failed = yield* Effect.flip(answerTo(world, nowhere));
       assert.match(failed.message, /NowhereToTell.*no chat/u);

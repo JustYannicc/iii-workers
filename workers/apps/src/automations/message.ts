@@ -16,6 +16,8 @@ export const MessageSchema = Schema.Struct({
   function_call_id: Schema.optionalKey(Schema.String),
   function_id: Schema.optionalKey(Schema.String),
   is_error: Schema.optionalKey(Schema.Boolean),
+  /** Of an answer: whose model gave it. */
+  provider: Schema.optionalKey(Schema.String),
   role: Schema.String,
 });
 export type Message = typeof MessageSchema.Type & {

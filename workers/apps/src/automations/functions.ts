@@ -27,6 +27,7 @@ import type { Automation } from "./contracts.ts";
 import { scheduledAt } from "./cron.ts";
 import { startsChats } from "./definition.ts";
 import { diagramOf } from "./diagram.ts";
+import { holdChatLive } from "./hold.ts";
 import { withoutLinks } from "./links.ts";
 import { thinkingModel } from "./model.ts";
 import { THINK } from "./next.ts";
@@ -255,5 +256,5 @@ export const automationFunctions = Layer.mergeAll(
   serve(saveLive, describeSaveLive, listLive, getLive, checkLive),
   serve(describeSwitchLive, describeRunLive),
   serve(switchLive, runLive, thinkLive, tellLive),
-  serve(startChatLive, onAccessLive)
+  serve(startChatLive, onAccessLive, holdChatLive)
 );
