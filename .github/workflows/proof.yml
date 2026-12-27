@@ -1,0 +1,90 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: "1d20fbcb29c529e76ad09930f8d9d2a620cc1e87"
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  rust:
+    name: ${{ matrix.worker }}
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: [codex, eval, grok, http, image-resize, kanban, llm-router, memory, storage, system, tailscale, tunnel, workflow]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep zsh
+      - name: Build the pages of everything that is compiled
+        env:
+          FOLDER: ${{ matrix.worker }}
+        run: |
+          need="$FOLDER"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Formatting and Clippy
+        if: ${{ !cancelled() }}
+        working-directory: ${{ matrix.worker }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: ${{ matrix.worker }}
+        run: |
+          set -o pipefail
+          cargo test --locked --all-features --no-fail-fast 2>&1 | tee out.txt
+          echo "the marks:"; grep -E '^test every_function_carries_exactly_its_mark \.\.\. ok$' out.txt
+          echo "tests that say they skip:"; grep -iE 'skipping:' out.txt || echo none
+  scripts:
+    name: control-plane, opencode, onboarding
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm install -g pnpm@11.13.1
+      - name: control-plane
+        if: ${{ !cancelled() }}
+        run: cd control-plane && pnpm install --frozen-lockfile --ignore-scripts && pnpm exec tsc --noEmit && pnpm test
+      - name: opencode
+        if: ${{ !cancelled() }}
+        run: cd opencode && pnpm install --frozen-lockfile --ignore-scripts && pnpm exec tsc --noEmit && pnpm test
+      - name: onboarding
+        if: ${{ !cancelled() }}
+        run: cd onboarding && pnpm install --frozen-lockfile --ignore-scripts && pnpm test
