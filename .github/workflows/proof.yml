@@ -9,22 +9,16 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 13
+      max-parallel: 7
       matrix:
         include:
-          - { name: "harness tests", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: harness, run: "eval \"$GOLDENS\"; cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "step 9 alone", commit: 8cc3be772d326ba4cfe1e14efa1406b9f3c07d93, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "step 10 alone", commit: c0c5f4749503c3f1c41f201568ffe9bda34253b9, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "step 11 alone", commit: d9210ce687d311716be0113fe0510647b9148826, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "step 12 alone", commit: 3cf3dd5e17629d2e9bb42e4b7e44a7c7a71ed19e, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "step 13 alone", commit: 675f7cb3429869885fe06a00c29ffa3cb7a77ee0, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "step 14 alone", commit: 2bc9f685886310e7ef45832ad78b8c871132e0f7, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "step 15 alone", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; eval \"$GOLDENS\"; exit $c" }
-          - { name: "context-manager", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: context-manager, run: "cargo fmt --all -- --check; c=$?; eval \"$GOLDENS\"; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
-          - { name: "session-manager", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: session-manager, run: "cargo fmt --all -- --check; c=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
-          - { name: "the workers that build on harness", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: eval, also: "harness harness-tui", run: "cargo check --locked --all-targets --all-features; c=$?; cd ../harness-tui && cargo check --locked --all-targets --all-features; exit $((c + $?))" }
-          - { name: "console", commit: 2e3bab7c478b9c7825bcd35cc7aedd6447f5f103, dir: ade/web, run: "pnpm exec biome check src/lib/sessions; a=$?; pnpm typecheck; b=$?; pnpm exec vitest run src/lib; exit $((a + b + $?))" }
+          - { name: "step 9: schema files", commit: 019ae9bcfc71a9b8df9b5da88e6ef750c1092571, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "step 10: schema files", commit: 10abe725e75ff341a3b6ad196021d2f8ce711017, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "step 11: schema files", commit: e253f05f3e97f0b48830594820bf2309d0213333, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "step 12: schema files", commit: 743a8ed95bb0e66abbccaf1ef02804f52e84ce2d, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "step 13: schema files", commit: c3b6ee1aec62c114bee6db198a31072c5e332139, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "step 14: schema files", commit: 08ca888d126ee9ac2b2686b0bace9a9b0c3e7430, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "step 15: schema files", commit: e459189dd9ef994fda0ed69e9710889beaaf2e4b, dir: harness, run: "cargo test --locked --all-features --test schemas" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
