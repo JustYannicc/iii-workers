@@ -12,16 +12,12 @@ jobs:
       matrix:
         run:
           - >-
-            cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
-          - >-
-            cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration --lib
-          - >-
-            npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm run typecheck; T=$?; pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib; V=$?; pnpm exec biome check src/components/chat/go-back.tsx src/components/chat/go-back.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/hooks/use-conversations.ts src/lib/sessions/entry-mapper.ts src/lib/backend/real.ts; [ "$T$V$?" = 000 ]
+            npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm run typecheck; T=$?; pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib; V=$?; pnpm exec biome check src/components/chat/ChatView.fork-words.test.tsx src/components/chat/ChatView.fork.test.tsx src/components/chat/ChatView.tsx src/components/chat/Composer.tsx src/components/chat/Composer.worst.stories.tsx src/components/chat/LexicalShell.tsx src/components/chat/Message.tsx src/components/chat/fork/ForkReplyButton.tsx src/components/chat/fork/ForkRows.tsx src/components/chat/fork/fork-links.ts src/components/chat/fork/fork-runs.ts src/components/chat/fork/fork.test.tsx src/components/chat/fork/use-fork-chat.ts src/components/chat/lexical/SlashCommandsPlugin.tsx src/components/chat/mentions/WorkerMentionPill.tsx src/components/sidebar/ConversationRow.test.tsx src/components/sidebar/ConversationSidebar.stories.tsx src/hooks/use-conversations.announced.test.tsx src/hooks/use-conversations.ts src/lib/backend/fork-chat.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/composer-refills.ts src/lib/harnesses.test.ts src/lib/harnesses.ts src/lib/sessions/types.ts src/lib/slash-commands.test.ts src/lib/slash-commands.ts src/lib/viewport-breakpoint-conformance.test.ts src/types/chat.ts ; [ "$T$V$?" = 000 ]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c0a0133b4656291cb9a1c1a28840291c108b4d53 # the full hash, pushed to the fork
+      COMMIT: 159a8611e0be8ee35ae13c4afcd2dd55ae57d42d # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
