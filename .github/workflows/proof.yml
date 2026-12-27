@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b0c6367040ab85874f7c7e01902e188b8b2df429
+      COMMIT: 846d733d7e43d214832806ff98d3395ba6cd24cf
       FOLDER: ${{ matrix.folder }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
@@ -71,7 +71,7 @@ jobs:
       - name: Build the tests with a count over folders that are named when it runs
         env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_TEST_DEBUG: "0" }
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b0c6367040ab85874f7c7e01902e188b8b2df429 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 846d733d7e43d214832806ff98d3395ba6cd24cf && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:count.rs.txt >> ide/src/functions/workspace_icon/wider/tests.rs
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           rustup show active-toolchain || rustup toolchain install
@@ -84,7 +84,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b0c6367040ab85874f7c7e01902e188b8b2df429 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 846d733d7e43d214832806ff98d3395ba6cd24cf && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-wider.spec.ts > ade/web/e2e/zz-wider.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
