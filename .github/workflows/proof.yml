@@ -15,7 +15,8 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { pr: '2656', commit: b96765563de81dede5547ad0cfd1c8da87e1d6bf, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: 'day count', commit: b23637b50719da3d7b03cd53ed7958e595df05f2, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: 'day count', commit: b23637b50719da3d7b03cd53ed7958e595df05f2, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -46,3 +47,24 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  pages:
+    name: "day count harness page and settings form"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMMIT: b23637b50719da3d7b03cd53ed7958e595df05f2
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22 }
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The harness's page
+        working-directory: harness/ui
+        run: pnpm build && pnpm test
+      - name: The settings form
+        working-directory: ade/ui
+        run: pnpm build && pnpm test
