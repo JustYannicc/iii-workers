@@ -21,6 +21,7 @@ import { openOutbox } from "../src/team/outbox.ts";
 import { proveBookingRestarts } from "./live-booking-restart.ts";
 import { proveDatabaseRestarts } from "./live-database-restart.ts";
 import { proveLeaseLook } from "./live-lease-look.ts";
+import { proveLedgerPause } from "./live-ledger-pause.ts";
 import { proveQuarterCloses } from "./live-quarter-close.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
@@ -286,4 +287,5 @@ await Promise.all([
   proveDatabaseRestarts(),
   proveBookingRestarts(),
   proveQuarterCloses(),
+  proveLedgerPause(),
 ]);
