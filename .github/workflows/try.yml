@@ -1,4 +1,4 @@
-name: What one console window costs the others
+name: Each console window has its own layout
 on:
   push:
     branches: ["proof/own-windows-1"]
@@ -7,21 +7,25 @@ permissions:
   actions: read
 jobs:
   measure:
+    name: "${{ matrix.label }}, ${{ matrix.windows }} windows, background ${{ matrix.background }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { windows: 1, background: "0" }
-          - { windows: 10, background: "0" }
-          - { windows: 30, background: "0" }
-          - { windows: 30, background: "1" }
+          - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 1, background: "0" }
+          - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 10, background: "0" }
+          - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 30, background: "0" }
+          - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 30, background: "1" }
+          - { label: own, commit: 8960a079faa6d0f6aee58331371ce8a93b372db8, windows: 1, background: "0" }
+          - { label: own, commit: 8960a079faa6d0f6aee58331371ce8a93b372db8, windows: 30, background: "0" }
+          - { label: own, commit: 8960a079faa6d0f6aee58331371ce8a93b372db8, windows: 30, background: "1" }
     steps:
-      - name: Get iii's main and the script
+      - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/iii-hq/workers.git 804d403ef44304a73e4edc5e3790481fbcccd362 && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > ade/web/e2e/zz-windows.spec.ts
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
       # Engine and workers from an earlier public run; the pages are built here from the commit above.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52051151288, github-token: "${{ github.token }}", path: got }
@@ -35,16 +39,97 @@ jobs:
           for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
           starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
           wait $build
+      - name: Where the programs are
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          for p in III_BIN=iii HARNESS_INTEGRATION_BIN=harness-integration HARNESS_BIN=harness CONSOLE_BIN=ade QUEUE_BIN=queue III_DIRECTORY_BIN=iii-directory SESSION_MANAGER_BIN=session-manager CONTEXT_MANAGER_BIN=context-manager CRON_BIN=cron STATE_BIN=state DATABASE_BIN=database; do echo "${p%%=*}=$B/${p#*=}"; done >> "$GITHUB_ENV"
+          echo "CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e" >> "$GITHUB_ENV"
+          echo "TRY_PICS=$GITHUB_WORKSPACE/pics" >> "$GITHUB_ENV"; echo "III_TELEMETRY_ENABLED=false" >> "$GITHUB_ENV"
       - name: Measure
         timeout-minutes: 12
         working-directory: ade/web
-        env: { WINDOWS: "${{ matrix.windows }}", BACKGROUND: "${{ matrix.background }}", LABEL: main }
+        env: { WINDOWS: "${{ matrix.windows }}", BACKGROUND: "${{ matrix.background }}", LABEL: "${{ matrix.label }}" }
         run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          nproc
+          cp /tmp/zz-windows.spec.ts e2e/ && nproc
           xvfb-run -a pnpm exec playwright test e2e/zz-windows.spec.ts --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.windows }}-${{ matrix.background }}", path: pics/, retention-days: 7, if-no-files-found: ignore }
+        with: { name: "measured-${{ matrix.label }}-${{ matrix.windows }}-${{ matrix.background }}", path: "pics/\ntarget/console-e2e/", retention-days: 7, if-no-files-found: ignore }
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8960a079faa6d0f6aee58331371ce8a93b372db8 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
+      # Engine and workers from an earlier public run; the pages are built here from the commit above.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52051151288, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst bin && chmod +x bin/* && ls bin
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The browser and the console's pages
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          (node scripts/generate-vendor-shims.mjs && pnpm exec vite build > /tmp/vite.log 2>&1 && ls dist/index.html || { tail -40 /tmp/vite.log; exit 1; }) & build=$!
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+          wait $build
+      - name: Where the programs are
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          for p in III_BIN=iii HARNESS_INTEGRATION_BIN=harness-integration HARNESS_BIN=harness CONSOLE_BIN=ade QUEUE_BIN=queue III_DIRECTORY_BIN=iii-directory SESSION_MANAGER_BIN=session-manager CONTEXT_MANAGER_BIN=context-manager CRON_BIN=cron STATE_BIN=state DATABASE_BIN=database; do echo "${p%%=*}=$B/${p#*=}"; done >> "$GITHUB_ENV"
+          echo "CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e" >> "$GITHUB_ENV"
+          echo "TRY_PICS=$GITHUB_WORKSPACE/pics" >> "$GITHUB_ENV"; echo "III_TELEMETRY_ENABLED=false" >> "$GITHUB_ENV"
+      - name: Tabs, keys and chats in a real console
+        working-directory: ade/web
+        run: pnpm exec playwright test e2e/workspace-tabs.spec.ts e2e/keyboard-first.spec.ts e2e/side-chat.spec.ts e2e/context-pane-toggle.spec.ts e2e/durable-hydration.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "browser", path: "pics/\ntarget/console-e2e/", retention-days: 7, if-no-files-found: ignore }
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { part: ["1/3", "2/3", "3/3"] }
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8960a079faa6d0f6aee58331371ce8a93b372db8 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The console's tests
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=${{ matrix.part }}
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8960a079faa6d0f6aee58331371ce8a93b372db8 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, format and design rules
+        working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm typecheck && pnpm typecheck:e2e && pnpm exec biome check src e2e && pnpm lint:design
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8960a079faa6d0f6aee58331371ce8a93b372db8 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
+      - name: The ADE worker
+        working-directory: ade
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features
