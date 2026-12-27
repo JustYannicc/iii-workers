@@ -14,19 +14,19 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: find, commit: d4d8696c07e09f1d6eba877480d3fc10a09ac076, tests: "src/pages/Items/list" }
-          - { name: read-one, commit: d23e67546a606f35bd4608b7c14985bb303804e2, tests: "src/pages/Items/list" }
-          - { name: read-code, commit: 6fd8007b5567a8ec15f8da115e4c0d6ee425fafe, tests: "src/pages/Items/list" }
-          - { name: act, commit: 687d0ba3b50261bc0f3122864b2bc36842be185d, tests: "src/pages/Items/list" }
-          - { name: comment-on-lines, commit: 7e6a8c56cd0b883328334ce69d53b3a0d0c40387, tests: "src/pages/Items/list" }
-          - { name: jira-read, commit: 7ce84df1bf4c093101ad10f8378c208bd7fb6c01, tests: "src/pages src/lib src/components" }
-          - { name: no-clock, commit: a4fcc261c7acccf6379fed988c2dca989f0f7a79, tests: "src/pages/Items/list" }
-          - { name: start-folded, commit: bb424ee4c310052e8bd78b45018582dc4f844738, tests: "src/pages/Items/list" }
-          - { name: linked-words, commit: 3f3ee0ce3748ff7f714cb61083fd629a08d8c7c2, tests: "src/pages/Items/list" }
-          - { name: keep-order, commit: 73327e762451a12b5fdfbca09541318949b907bb, tests: "src/pages/Items/list" }
-          - { name: beside, commit: d70d3a9d7c10669ce265376906cf8aa4c22cbe6e, tests: "src/pages src/lib src/components" }
-          - { name: hide-tests, commit: 364c77408354b93daf9b1d18a47e7ec64ee4914b, tests: "src/pages src/lib src/components" }
-          - { name: artifacts, commit: 2e6be64119e3ba269d209accf8f56f76ee5f399d, tests: "src/pages src/lib src/components" }
+          - { name: find, commit: cd5b74c7ddd25833fd672a5c16ab45fa7d664529, tests: "src/pages/Items/list" }
+          - { name: read-one, commit: 485ec28c3d052a2409540522d34c4531cf3ff85d, tests: "src/pages/Items/list" }
+          - { name: read-code, commit: f8c24b59a8f881f3e60a027717dd981894b505d4, tests: "src/pages/Items/list" }
+          - { name: act, commit: af54eda9b5939c79afb8ce63750b056db114d0e3, tests: "src/pages/Items/list" }
+          - { name: comment-on-lines, commit: 82098f40c1562f24fea459cb499f5468d2749eb9, tests: "src/pages/Items/list" }
+          - { name: jira-read, commit: 4dc739b280b0edb115df3822089f8bb60ac72f2a, tests: "src/pages src/lib src/components" }
+          - { name: no-clock, commit: fad640c7a1395a1ef9184518adc72d960b705124, tests: "src/pages/Items/list" }
+          - { name: start-folded, commit: 6293584e0be9366ce14bbd5fac4e7975888ce01a, tests: "src/pages/Items/list" }
+          - { name: linked-words, commit: 95a83a04c7529522b0447b54377ee1ab0cf1bcdd, tests: "src/pages/Items/list" }
+          - { name: keep-order, commit: 12464fe31e3f62f4d96280b7b5beeba3f5083117, tests: "src/pages/Items/list" }
+          - { name: beside, commit: a43259a953ec15b216ccd4c8eb3ce708a907cdf8, tests: "src/pages src/lib src/components" }
+          - { name: hide-tests, commit: 2609b20155b6511df6fd6a3d1fb8f9fd47964fc9, tests: "src/pages src/lib src/components" }
+          - { name: artifacts, commit: c23ab21cf893cb1e0f47745ffe1c14e4a1c8b92d, tests: "src/pages src/lib src/components" }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
@@ -47,3 +47,15 @@ jobs:
         if: always()
         run: echo "PAGES $([ -d src/pages/Items ] && pnpm exec vitest list src/pages/Items | grep -c ' > ')"
         working-directory: ade/web
+  fp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [cd5b74c7ddd25833fd672a5c16ab45fa7d664529, 1ea0ca6a6292d4b31b540cb180c826fe8aa92879]
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: cd fp && cargo test --locked pipe
