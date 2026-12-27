@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   BEFORE: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6
-  AFTER: 4e1d25000bf287cc6814d339d8dc895a713b073e
+  AFTER: 3e22499989b4c5740053d8a83d8ae3f833d3426b
 jobs:
   check:
     runs-on: ubuntu-24.04
