@@ -9,7 +9,7 @@ jobs:
     name: worker ${{ matrix.of.name }}
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 6
       matrix:
         of:
           - {name: more-agents, commit: b1035d646cb4a071715b8da34b2b76430f8e834f}
@@ -17,6 +17,7 @@ jobs:
           - {name: kiro, commit: 02ffb926eaa3d69acd6eea13a01d217e6c6455c2}
           - {name: antigravity, commit: cdaca430d853ff446c87489101966c3c3b3465e9}
           - {name: opencode, commit: 5488468a2419855be240cdeb861cf383ed5ba237}
+          - {name: pi, commit: 593dda0c780213a2302d2e322f0350a2ce9ef4cf}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -73,3 +74,53 @@ jobs:
         if: always()
         working-directory: ade/web
         run: node_modules/.bin/biome check src/lib src/components/chat
+  real:
+    name: real ${{ matrix.of.name }} with a made-up model
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: opencode-1, agent: opencode, npm: "opencode-ai@1.3.15"}
+          - {name: opencode-2, agent: opencode, npm: "opencode-ai@latest"}
+          - {name: pi, agent: pi, npm: "@earendil-works/pi-coding-agent@1.12.0 pi-acp@0.0.36"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 593dda0c780213a2302d2e322f0350a2ce9ef4cf
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      REAL_AGENT: ${{ matrix.of.agent }}
+      MODEL_LOG: ${{ runner.temp }}/model.jsonl
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: proof}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          cp ../proof/try/real.rs acp-client/tests/real.rs
+          sed -i 's/Duration::from_secs(5);/Duration::from_secs(90);/' acp-client/tests/support/mod.rs
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Get the agent
+        run: |
+          npm install -g ${{ matrix.of.npm }}
+          if [ "$REAL_AGENT" = pi ]; then
+            mkdir -p ~/.pi/agent
+            echo '{"providers":{"fake":{"baseUrl":"http://127.0.0.1:18080/v1","api":"openai-completions","apiKey":"x","models":[{"id":"m","name":"m"}]}}}' > ~/.pi/agent/models.json
+            echo '{"defaultProvider":"fake","defaultModel":"m","quietStartup":true}' > ~/.pi/agent/settings.json
+            pi --version
+          else
+            opencode --version; opencode agent list | head -40 || true; opencode debug agents --standalone | head -60 || true
+          fi
+      - name: Try it
+        working-directory: code/acp-client
+        run: |
+          node ../../proof/try/model.mjs & sleep 1
+          cargo test --locked --all-features --test real -- --nocapture
+      - name: What the model was asked
+        if: always()
+        run: cut -c1-700 "$MODEL_LOG" | tail -30
