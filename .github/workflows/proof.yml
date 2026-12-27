@@ -12,11 +12,11 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "page, chips in the sentence", commit: 0a5afd03cb3fcfd6e20c1d4bc0bda4ce255a0c85, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
+          - { name: "page, chips in the sentence", commit: 07b0ace704e6340d712006a2e454cab4dd518286, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
           - { name: "Claude Code tests", commit: 9d46c9c6efabc9cfde1ede0b1f0c79353e7c5b8b, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "Claude Code clippy", commit: 9d46c9c6efabc9cfde1ede0b1f0c79353e7c5b8b, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "ACP tests", commit: 4b047adc1ba177ddc3d56687a7b9e5e69f93a1be, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ACP clippy", commit: 4b047adc1ba177ddc3d56687a7b9e5e69f93a1be, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "ACP tests", commit: 64c6b7617e637367e69ebeb4ea852636320c9b65, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ACP clippy", commit: 64c6b7617e637367e69ebeb4ea852636320c9b65, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
