@@ -11,13 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: cdf209e5934039bb9eab7a4717c8e17305bba281, voice: "" }
-          - { what: player, commit: 41972168a8917ebc8e23652a4e69915369b50772, voice: "" }
-          - { what: words, commit: 7c7f6fcb2e37f02f5bf83267b85e3ec8ac935960, voice: "" }
-          - { what: mic, commit: 439809889c6d9510bf6a5aadfb88aad7ec874c0c, voice: "" }
-          # The console of one branch, with the voice page of another.
-          - { what: under, commit: 17103654e71671e48af9f15aa56bdee3c7015a2e, voice: 83bc9ea007ace541c88be19f633d77ef0a24a7e5 }
-          - { what: here, commit: 6986bcef034241cd70122a7ae6f9a7aede877d92, voice: 83bc9ea007ace541c88be19f633d77ef0a24a7e5 }
+          - { what: rec, commit: 1a142f852fc8435e1009e2bf1916d6d211044c2e, voice: "" }
+          - { what: mic, commit: 9043ebc500fd2095cb99177d5fd9f79446172468, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -60,12 +55,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: light, commit: 7c7f6fcb2e37f02f5bf83267b85e3ec8ac935960 }
-          - { name: button, commit: 83bc9ea007ace541c88be19f633d77ef0a24a7e5 }
-          - { name: player, commit: 41972168a8917ebc8e23652a4e69915369b50772 }
-          - { name: escape, commit: eda35b218ae6082e366d3f323ae26ad73da0e5d7 }
-          - { name: speak and send, commit: cdf209e5934039bb9eab7a4717c8e17305bba281 }
-          - { name: mic, commit: 439809889c6d9510bf6a5aadfb88aad7ec874c0c }
+          - { name: escape, commit: e56991b104555aae38683e4a9613c443832f9990 }
+          - { name: kept dictation, commit: 4000e840bb60ea45898aa4084e0bd63df270e29a }
+          - { name: speak and send, commit: 1a142f852fc8435e1009e2bf1916d6d211044c2e }
+          - { name: mic, commit: 9043ebc500fd2095cb99177d5fd9f79446172468 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
