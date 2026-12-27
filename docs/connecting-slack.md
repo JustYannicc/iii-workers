@@ -142,6 +142,7 @@ Slack takes user scopes in `user_scope` and returns the user token and granted s
 
 ### Before anyone signs in
 
+- Check that the person is a member of the workspace, not a guest. Slack lets [neither kind of guest](https://slack.com/help/articles/202518103-Understand-guest-roles-in-Slack) install an app or authorize their account for one; its pages for apps then fail with `user_is_ultra_restricted` for a single-channel guest. See [Guests](#guests).
 - Set Connect's `public_url` to the https address your browser reaches the engine at. The link below puts it into the app as its redirect address, and Slack accepts only https there.
 - Check the Slack entry in `connect::declared::status` for `outcome: "accepted"`.
 - Give each workspace its own `user_token` reference in the `slack` settings. Connect gives each account a number for `{PLACE}` when it first writes a copy: 1 for the first, then the lowest one free. The account keeps it until you remove it, whatever it is called, so these settings stay as they are:
@@ -227,6 +228,13 @@ Some copies are deleted without a new one, as with any change of the name:
 - **An account last signed in somewhere other than the Connections page**, or whose copy comes from a delivery allowed before the service was declared, needs a sign-in on that page.
 
 If accounts are called by numbers, such as `1` and `2`, don't go back: each may want the name the other's token has.
+
+## Guests
+
+A guest cannot connect that workspace. What they can ask for:
+
+- **To become a member.** An owner or admin of the workspace [changes the role](https://slack.com/help/articles/218124397-Change-a-members-role) under **People**, the three dots beside the name, **Change account type**, **Regular Member**. Multi-Channel Guest is not enough. A member sees the workspace's public channels too. Then connect it as above: members may install apps without approval [unless an owner turned approval on](https://slack.com/help/articles/222386767-Manage-app-approval-for-your-workspace).
+- **Slack Connect, from a workspace where they are a member.** The two workspaces [share a channel](https://slack.com/help/articles/115004151203-Slack-Connect-guide--work-with-external-organizations), which needs a paid plan on both sides, or two people share a direct message, which any plan allows. The person then connects their own workspace here. How a person's token behaves in such a shared conversation has not been tried with this setup.
 
 ## Ask before handing over the token
 
