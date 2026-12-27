@@ -4,24 +4,25 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# L5 is a branch of its own on #2686: older models are marked in every harness's list.
-# iii's main (L0) is merged in at L5: what it changed beside this stack is run again.
+# iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
-  L0: 2b0b1f5fe25af64ffecdeccc836584fbd863b206
+  L0: 804d403ef44304a73e4edc5e3790481fbcccd362
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
   L4: 23b4c2e2487218df3c88d2b7cdb522618f09d928
-  L5: 069c353c3d2c9fec845cc93b881ed4d917579e71
-  L6: f790d77ceb7fcad9f0a7f6a3c5a61da86d26776c
-  L7: 0822863b30c86e9895c1e8da5e8ca5ba83b5193d
-  L8: 18807d6603650855296ba2fa157315e196f7d860
-  L9: 8f3e7e7f68a538d23f3fd61d8ac8b924727614e6
-  L10: 357aac6bb5ac6ae93ec9d1b63ca3ddfa1aa290d0
-  L11: 8dc97c1ed8de41676ee854ce8fa76fee392a69a0
-  L12: 24d62a06d994aa0e274d35032ea6fe7afb5d342a
-  L13: 14f1f0509ce96fc12d12d389b6e8cefb9a82a075
+  L5: 1c9b80257f45b02f28ef67390265c4f16086f401
+  L6: ab3f9e4a1e1b8798b895c9434c79cdecedab22e6
+  L7: 66b6026d65e63b23df5cacfe2a479e44de314248
+  L8: 0a2d453a13e25c8ef8b2b315792492002c7d5113
+  L9: 39e87d6587ca61ec681d89f6619cdad3255f84f4
+  L10: 98e6c17446cfa956c892da36fd796b2b3979152c
+  L11: 4a89c963fd0e72b09f861984933cd709583d967f
+  L12: f33913ad23a2200013ab64230f2fe03e238c226b
+  L13: 0f684f8f94f648240b1e75f1a41bf890d426e3a8
+  L14: 2bc67080795f64c101f8cad8ca0129c2cbf7b928
+  L15: 8c22c854d2fba5db5c2e256d5c210038e68855bd
 
 jobs:
   test:
@@ -31,8 +32,12 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: llm-router, layers: "5", kind: router, pages: llm-router, engine: true }
-          - { name: harness, layers: "5", kind: harness, pages: harness, engine: true }
+          - { name: harness, layers: "12 13", kind: harness, pages: harness, engine: true }
+          - { name: harness-5-14, layers: "5 14", kind: units, pages: harness }
+          - { name: claude-code, layers: "6 7", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: claude-code-top, layers: "11 15", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: acp-client, layers: "9 11", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: checks, layers: "5 7 9 10 12 13", kind: checks }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -48,9 +53,9 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L5" "$L12" "$L13"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13" "$L14" "$L15"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
-          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12"; git log --oneline "$L9..$L13"
+          git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12" | wc -l
       - name: Build the pages the crates carry
         if: matrix.pages
         run: |
@@ -217,7 +222,7 @@ jobs:
             curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
           fi
           for n in $LAYERS; do
-            this="L$n"; prev="L$((n - 1))"; [ "$n" = 13 ] && prev=L9; before="${!prev}"
+            this="L$n"; prev="L$((n - 1))"; case $n in 5) prev=L0 ;; 13|15) prev=L9 ;; 14) prev=L5 ;; esac; before="${!prev}"
             git checkout -q -f --detach "${!this}"
             "$KIND"
           done
