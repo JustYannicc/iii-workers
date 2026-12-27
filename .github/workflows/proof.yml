@@ -27,6 +27,9 @@ jobs:
           - name: mark
             commit: f0e2f6ce1d7002104906fb6c59e40b16513fbfac
             run: (cd ade/web && pnpm exec vitest run src/components/chat/SelectionToolbar.test.tsx src/lib/chat-aside.dom.test.ts src/lib/chat-aside.test.ts src/lib/ui-loader.test.tsx src/lib/ui-slots.test.ts src/lib/console-ui-conformance.test.ts src/components/chat/Message.test.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatView.aside.test.tsx); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
+          - name: box
+            commit: 1ef8f47a92a2267343abfc5286b06415d99e99b7
+            run: (cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/components/chat/Composer.insert.test.tsx); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -34,7 +37,7 @@ jobs:
       III_CONSOLE_URL: http://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb && git branch -q -f x FETCH_HEAD && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Test, types and lint
