@@ -81,10 +81,11 @@ def begin_pair(cluster, startup, inventories, reading):
         # startup challenge but count lookups only across two future ticks.
         # The previous tick can start through second 6 and run for 30 seconds.
         phase = time.time() % 60
-        if phase < 40 or phase >= 55:
+        # Each look takes a moment, so begin none that could end after second 55.
+        if phase < 40 or phase >= 53:
             time.sleep((40 - phase) % 60)
         slot = int(time.time() // 60)
-        while inventories().good != slot and time.time() % 60 < 53:
+        while inventories().good != slot and time.time() % 60 < 52:
             time.sleep(1)
         start = time.time_ns() // 1_000_000
         lookups = settled(cluster, inventories)[2:]
