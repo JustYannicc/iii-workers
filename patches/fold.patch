@@ -1,3 +1,47 @@
+diff --git a/.github/scripts/discover_changed_workers.py b/.github/scripts/discover_changed_workers.py
+index f603456456..7cdb61db88 100644
+--- a/.github/scripts/discover_changed_workers.py
++++ b/.github/scripts/discover_changed_workers.py
+@@ -156,6 +156,15 @@ SHARED_TEST_SUPPORT = {
+     # iii-directory bundles the base kit's Default as its built-in `default`.
+     "kits/base/agents/default.md": ("iii-directory",),
+     "fp/src/": ("workflow",),
++    # The entry ids the ADE reads: the workers that make them test against the file.
++    "harness/contracts/entry-ids.json": (
++        "acp-client",
++        "ade",
++        "claude-code",
++        "devin",
++        "provider-claude-code",
++        "session-manager",
++    ),
+ }
+ 
+ # Shared JS packages (packages/<dir>/) whose code ends up INSIDE a worker's
+diff --git a/.github/scripts/tests/test_discover_changed_workers.py b/.github/scripts/tests/test_discover_changed_workers.py
+index da3ec65944..8052bc3d1f 100644
+--- a/.github/scripts/tests/test_discover_changed_workers.py
++++ b/.github/scripts/tests/test_discover_changed_workers.py
+@@ -116,6 +116,19 @@ def test_the_shared_case_tables_run_memory_consolidate(
+     assert "memory-consolidate" not in payload["source_changed"]
+ 
+ 
++def test_the_contract_for_entry_ids_runs_who_makes_and_reads_them(
++    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
++) -> None:
++    monkeypatch.chdir(SCRIPTS.parents[1])
++    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
++    monkeypatch.setattr(discover, "changed_files", lambda base, head: ["harness/contracts/entry-ids.json"])
++    assert discover.main(["--base", "main"]) == 0
++    payload = json.loads(capsys.readouterr().out)
++    contract = json.loads((SCRIPTS.parents[1] / "harness/contracts/entry-ids.json").read_text())
++    makers = {line["maker"] for lines in contract.values() if isinstance(lines, list) for line in lines}
++    assert makers <= set(payload["changed_workers"])
++
++
+ @pytest.mark.parametrize(
+     "path", ["iii-permissions.yaml", "approval-gate/Cargo.toml", "approval-gate/src/decision.rs"]
+ )
 diff --git a/acp-client/src/transcript.rs b/acp-client/src/transcript.rs
 index 436798f253..4f22f00abf 100644
 --- a/acp-client/src/transcript.rs
@@ -341,7 +385,7 @@ index a7b3fa196c..104fbed64d 100644
        // A step anywhere in it that says so, also one that comes later.
        const told = [step('note', 21), call('c2'), say('three', 29)]
 diff --git a/ade/web/src/components/chat/turn-folds.ts b/ade/web/src/components/chat/turn-folds.ts
-index 12bad68eaf..bc210118df 100644
+index 12bad68eaf..ed0a7185dc 100644
 --- a/ade/web/src/components/chat/turn-folds.ts
 +++ b/ade/web/src/components/chat/turn-folds.ts
 @@ -204,15 +204,20 @@ function holdsMore({
@@ -349,8 +393,8 @@ index 12bad68eaf..bc210118df 100644
  const entryOf = (message: Message) => message.id.replace(/:\d+$/, '')
  
 +/** Replies whose steps can say `end` too: the claude-code worker's, and those
-+ *  imported from another app or copied into a fork
-+ *  (`harness/contracts/entry-ids.json`). Any other one is believed. */
++ *  written without an id (the pi worker), imported from another app or copied
++ *  into a fork (`harness/contracts/entry-ids.json`). Any other one is believed. */
 +const SAYS_END_ALWAYS = /^(?:cc-|e_[0-9a-f]{32}(?::|$))/
 +
  /**
@@ -423,12 +467,22 @@ index 3d318b9381..11ff48bf83 100644
  
 diff --git a/harness/contracts/entry-ids.json b/harness/contracts/entry-ids.json
 new file mode 100644
-index 0000000000..eb44d36bd7
+index 0000000000..22f38134ca
 --- /dev/null
 +++ b/harness/contracts/entry-ids.json
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,139 @@
 +{
-+  "description": "What the ADE reads from a transcript entry's id when it puts the steps of a finished turn behind one line, \"Worked for 9s\" (ade/web/src/components/chat/turn-folds.ts). An answer it took for a step would be hidden without a word, so whoever writes these ids and whoever reads them are held to the same lines. `sent`: a notice with such an id was sent to the agent, so it begins a turn, and what stands above it is answered. `replies`: a message of the model. `turn` is the turn its id names, null where it names none. `tells_its_end` says whether a reply with `stop_reason` `end` is believed to be an answer although a call comes right after it; where it is false, the reader looks for another reply in the chat that says `function_call`. `stopped`: the notice that the turn `turn` was stopped. `neither`: ids that must not be read as sent or as a stop. One entry holds one message of the model, its words and its calls: the ADE takes a call of the same entry for the reply's own step. `maker` is the worker that makes the id, and its tests hold the function that makes it to its lines; the ADE's test holds the reader to all of them. An id of a new form names no turn, sends nothing and stops nothing, and a reply with one is believed: its words stay in sight. Add a line before you write one.",
++  "description": "What the ADE reads from the id of a transcript entry when it puts the steps of a finished turn behind one line, \"Worked for 9s\" (ade/web/src/components/chat/turn-folds.ts). An answer that it took for a step would be hidden without a word. So the workers that write these ids and the ADE that reads them test against the same lines.",
++  "fields": {
++    "maker": "The worker that makes the id. Its tests hold the function that makes it to its lines here, and the ADE's test holds the reader to all of them.",
++    "sent": "A notice with such an id was sent to the agent. It begins a new turn, so the reply above it is the answer of the turn before, and stays in sight.",
++    "replies": "A message of the model. One entry holds its words and its calls: a call of the same entry is the reply's own step.",
++    "turn": "The turn that the id names, null where it names none.",
++    "tells_its_end": "What a reply with `stop_reason` `end` is, if a call comes right after it. True: an answer. False: this worker's steps say `end` too. Then the ADE looks for a reply in the same chat that says `function_call`. If there is one, every `end` in the chat is believed. If not, the reply is a step.",
++    "stopped": "The notice that the turn `turn` was stopped.",
++    "neither": "Examples of ids that must not be read as sent or as a stop.",
++    "new forms": "An id of another form names no turn and sends nothing, and a reply with one is believed: its words stay in sight. Only a notice whose id ends in `_stopped` is always read as a stop. Add a line here before you write a new form."
++  },
 +  "decision": "The id carries this, and not a field of its own, because the chats that exist already have no such field, and an answer in them must not be hidden either. A copy in a fork gets a new id and loses what the old one said: a copied notice reads as sent, which hides no answer.",
 +  "sent": [
 +    {
@@ -511,7 +565,7 @@ index 0000000000..eb44d36bd7
 +    },
 +    {
 +      "maker": "session-manager",
-+      "what": "imported from another app, whose steps can say `end` too, or copied into a fork",
++      "what": "appended without an id, as the pi worker does, imported from another app, or copied into a fork",
 +      "entry_id": "e_00000000000000000000000000000000",
 +      "turn": null,
 +      "tells_its_end": false
@@ -659,10 +713,10 @@ index a1ac3dbc26..23f9e4f3f2 100644
      async fn a_retired_report_disposes_its_observer() {
          let stack = Stack::new().await;
 diff --git a/harness/src/ids.rs b/harness/src/ids.rs
-index 71f15b5a8f..2a00c320fd 100644
+index 71f15b5a8f..58a078db7d 100644
 --- a/harness/src/ids.rs
 +++ b/harness/src/ids.rs
-@@ -215,6 +215,45 @@ fn sanitize(s: &str) -> String {
+@@ -215,6 +215,46 @@ fn sanitize(s: &str) -> String {
      encoded
  }
  
@@ -697,7 +751,8 @@ index 71f15b5a8f..2a00c320fd 100644
 +
 +    /// The id of the notice that `turn` was stopped.
 +    pub(crate) fn stopped(turn: &str) -> String {
-+        let [line] = &lines("stopped")[..] else {
++        let lines = lines("stopped");
++        let [line] = &lines[..] else {
 +            panic!("one form of a stop")
 +        };
 +        let own = line["turn"].as_str().unwrap();
@@ -708,7 +763,7 @@ index 71f15b5a8f..2a00c320fd 100644
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -267,6 +306,30 @@ mod tests {
+@@ -267,6 +307,30 @@ mod tests {
          }
      }
  

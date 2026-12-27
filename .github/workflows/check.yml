@@ -132,3 +132,15 @@ jobs:
           git show FETCH_HEAD:patches/fold.patch > /tmp/p.patch && git apply --index /tmp/p.patch
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: cd claude-code && pnpm exec vitest run tests/session-transcript.test.ts
+  ci-list:
+    name: iii's CI list
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Get the commit and its patch
+        run: |
+          git init -q . && git config --global user.email a@b.c && git config --global user.name proof
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e9dc0e562ec311292f3c8a32a0db7a718ddd0add && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git ${{ github.sha }}
+          git show FETCH_HEAD:patches/fold.patch > /tmp/p.patch && git apply --index /tmp/p.patch
+      - run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pyyaml pytest && /tmp/v/bin/python -m pytest -q .github/scripts/tests/test_discover_changed_workers.py
