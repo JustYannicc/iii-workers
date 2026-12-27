@@ -1,0 +1,128 @@
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 9d8e74957d..99414568ae 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -19,6 +19,7 @@ import {
+   useState,
+   type WheelEvent,
+ } from 'react'
++import { flushSync } from 'react-dom'
+ import {
+   isErrorOutput,
+   resultEnvelope,
+@@ -864,6 +865,23 @@ export function MessageList({
+         pinned: pinnedRowIndexes,
+       }),
+   })
++  const correctedRef = useRef(false)
++  /** The list has just been put in its place with the drawn rows as they are
++   *  now. Without this, one that changed right before would be reported after
++   *  it, and corrected for a second time. */
++  const takeHeights = useCallback(() => {
++    correctedRef.current = true
++    for (const node of virtualizer.elementsCache.values()) {
++      // None in a pane that isn't shown: what is known of the row stays.
++      const { height } = node.getBoundingClientRect()
++      if (!node.isConnected || height === 0) continue
++      virtualizer.resizeItem(
++        virtualizer.indexFromElement(node),
++        rowSlot(node, height),
++      )
++    }
++    correctedRef.current = false
++  }, [virtualizer])
+   // Keep what a paused reader sees still when a row above them changes height.
+   // While following, the tail loop owns the offset. Live rects, because
+   // `item.start` is stale until the next render while each correction in this
+@@ -876,6 +894,7 @@ export function MessageList({
+     instance,
+   ) => {
+     if (tailStateRef.current !== 'paused') return false
++    if (correctedRef.current) return false
+     const rect = instance.elementsCache.get(item.key)?.getBoundingClientRect()
+     const top = instance.scrollElement?.getBoundingClientRect().top
+     if (!rect || top === undefined) return false
+@@ -978,7 +997,7 @@ export function MessageList({
+ 
+   /** Whether the write moved the window, so a commit with new rows is coming. */
+   const writeScrollTop = useCallback(
+-    (container: HTMLElement, scrollTop: number) => {
++    (container: HTMLElement, scrollTop: number, drawNow = false) => {
+       container.scrollTop = scrollTop
+       // Programmatic scroll events arrive later. Recording the clamped value
+       // now keeps them from looking like manual upward movement.
+@@ -992,7 +1011,7 @@ export function MessageList({
+       const moved =
+         after?.startIndex !== before?.startIndex ||
+         after?.endIndex !== before?.endIndex
+-      if (moved) virtualizer.options.onChange?.(virtualizer, false)
++      if (moved) virtualizer.options.onChange?.(virtualizer, drawNow)
+       return moved
+     },
+     [virtualizer],
+@@ -1036,7 +1055,11 @@ export function MessageList({
+     const node = landingRowRef.current
+     const container = containerRef.current
+     landingRowRef.current = null
+-    if (node && container) scrollRowToCenter(container, node, true)
++    if (!node || !container) return
++    scrollRowToCenter(container, node, true)
++    // While the list still scrolls, those rows report their height only after
++    // this, and each one above would move the target away again.
++    takeHeights()
+   })
+   /** A call that is gone to in a batch that opens for it: the list grows under
+    *  the view, and takes the call along. */
+@@ -1085,7 +1108,7 @@ export function MessageList({
+       ) {
+         glideOverriddenRef.current = true
+         lastGlideWriteRef.current = null
+-        writeScrollTop(currentContainer, nextTarget)
++        writeScrollTop(currentContainer, nextTarget, true)
+         lastAnimationTimeRef.current = null
+         return
+       }
+@@ -1099,10 +1122,18 @@ export function MessageList({
+       const previousTime = lastAnimationTimeRef.current
+       const elapsed = previousTime === null ? 1000 / 60 : time - previousTime
+       lastAnimationTimeRef.current = time
++      // Many rows at once make a step longer than the spare rows reach. Drawn a
++      // moment later, the rows there would miss this frame and it would be empty.
+       writeScrollTop(
+         currentContainer,
+         nextTailScrollTop(current, nextTarget, elapsed),
++        true,
+       )
++      // Drawing runs the list's effects, and one of them can stop the glide.
++      if (tailStateRef.current !== 'following') {
++        lastAnimationTimeRef.current = null
++        return
++      }
+       // The browser rounds the offset, so a step under a pixel lands nowhere:
+       // the glide would spin short of the tail, every frame, until new content.
+       if (currentContainer.scrollTop === current) {
+@@ -1262,7 +1293,9 @@ export function MessageList({
+         transitionTailState('paused')
+         return
+       }
+-      scheduleTailFollow()
++      // Without a glide this goes to the end at once: the rows there are drawn
++      // before the frame is shown.
++      flushSync(scheduleTailFollow)
+     })
+     observer.observe(container)
+     observer.observe(content)
+@@ -1380,9 +1413,12 @@ export function MessageList({
+           container.scrollHeight,
+         ),
+       )
++      // Also a row that changed with the page: the first reply hands its
++      // agent's name to an older one.
++      takeHeights()
+     }
+     recordScrollMetrics(container)
+-  }, [rawMessages, recordScrollMetrics, writeScrollTop])
++  }, [rawMessages, recordScrollMetrics, takeHeights, writeScrollTop])
+   useEffect(() => {
+     if (typeof ResizeObserver === 'undefined') return
+     const container = containerRef.current
