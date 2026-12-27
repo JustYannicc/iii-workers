@@ -190,7 +190,7 @@ const registering = call(register, {
 const webService = defineService({
   api: { base_url: WEBSITES.us.audible },
   auth: { site: SITE, type: "web_session" },
-  connecting: { part_of: app.id },
+  connecting: { adds: "the credit balance and returns", part_of: app.id },
   id: SITE,
   name: website.site.name,
 });

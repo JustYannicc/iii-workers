@@ -150,6 +150,11 @@ const AppFromShown = Schema.Struct({
  * for comes from, that it cannot be connected yet and why, or the service whose row it belongs on.
  */
 export const Connecting = Schema.Struct({
+  adds: Schema.optionalKey(
+    ConnectingText(
+      'Beside part_of: what this sign-in is for beside that one, in a few words that follow "For", without a full stop, such as: the credit balance and returns. The page says it on the account it belongs to.'
+    )
+  ),
   plans_url: Schema.optionalKey(
     Schema.String.check(
       Schema.isMaxLength(MOST_CONNECTING_TEXT),
@@ -2959,6 +2964,12 @@ export const KeptSignIn = Schema.Struct({
 /** An account in a list, with whether the suite's fixed-name copies hold its credential. */
 const ServiceAccountRow = Schema.Struct({
   ...Account.fields,
+  app_account: Schema.optionalKey(
+    AccountLabel.annotate({
+      description:
+        "For connect's own page: the app account this website account was signed in for. Both are one account to a person. Left out when no link says so, never taken from a name.",
+    })
+  ),
   signing_in: Schema.optionalKey(
     OpenSignIn.annotate({
       description:

@@ -358,6 +358,9 @@ export const serviceFrom = (
   if (suite.appPerAccount === true && row === undefined) {
     service.appPerAccount = true;
   }
+  if (suite.adds !== undefined) {
+    service.adds = `For ${suite.adds}.`;
+  }
   if (suite.checkCosts !== undefined) {
     service.checkCosts = suite.checkCosts;
   }
@@ -430,7 +433,8 @@ const aboutOf = (
   { state }: Status
 ): readonly string[] =>
   [
-    // An email or a phone number stands covered above these.
+    // An email or a phone number stands covered above these. A website is its app account's.
+    row.appAccount !== undefined ||
     called.details.includes(accountTitle(row).who ?? "")
       ? undefined
       : accountTitle(row).who,
@@ -439,7 +443,9 @@ const aboutOf = (
       ? `Approvals may call it ${row.account}.`
       : undefined,
     // With no name to tell it by, the day it was added does.
-    row.nameless !== undefined && isNameless(row)
+    row.nameless !== undefined &&
+    isNameless(row) &&
+    row.appAccount === undefined
       ? `Added on ${dayOf(row.nameless.addedAt)}`
       : undefined,
     ...row.details.map(({ label, value }) => `${label}: ${value}`),
@@ -509,6 +515,9 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     }
     if (row.isDefault) {
       account.isDefault = true;
+    }
+    if (row.appAccount !== undefined) {
+      account.partOf = row.appAccount;
     }
     const [app, another] = appsOf(suite, row);
     if (app !== undefined && another === undefined) {

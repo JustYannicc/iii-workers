@@ -76,10 +76,13 @@ const linesOf = (all: readonly (string | undefined)[]): readonly string[] => [
 const AccountLines = ({
   account: { about = NO_LINES, called, ends, left, off, status },
   checkNow,
+  isPart,
   now,
 }: {
   readonly account: Account;
   readonly checkNow: ReactNode;
+  /** Whether it stands on another account's line, which says who it is. */
+  readonly isPart: boolean;
   readonly now: number;
 }) => {
   const known = linesOf(about);
@@ -94,7 +97,7 @@ const AccountLines = ({
   );
   return (
     <>
-      {called !== undefined && (
+      {called !== undefined && !isPart && (
         <span className={`${LINE} flex flex-col items-start gap-0.5`}>
           <AccountDetails called={called} />
         </span>
@@ -329,21 +332,129 @@ const calledOf = (account: Account, service: Service): string =>
     ? account.name
     : `${account.name} at ${(account.through ?? service).name}`;
 
+/** A website the account could be signed in to: what it is for, and the one press it takes. */
+const OfferLine = ({
+  called,
+  locked,
+  onOffer,
+  website: { adds, name },
+}: {
+  readonly called: string;
+  readonly locked: boolean;
+  readonly onOffer: () => void;
+  readonly website: Service;
+}) => (
+  <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t py-2">
+    <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
+      <span className="font-medium">{name}</span>
+      {adds !== undefined && <span className={LINE}>{adds}</span>}
+    </div>
+    <Button
+      aria-label={`Sign in to ${name}: ${called}`}
+      disabled={locked}
+      onClick={onOffer}
+      size="sm"
+      variant="outline"
+    >
+      Sign in
+    </Button>
+  </li>
+);
+
+const NO_OFFERS: readonly Service[] = [];
+
+/** The websites of an account: those signed in for it, and those it could be signed in to. */
+const Websites = ({
+  called,
+  children,
+  locked,
+  offers = NO_OFFERS,
+  onOffer,
+}: {
+  readonly called: string;
+  readonly children: ReactNode;
+  readonly locked: boolean;
+  readonly offers: Account["offers"];
+  readonly onOffer: (website: Service) => void;
+}) =>
+  children === undefined && offers.length === 0 ? null : (
+    <ul aria-label={`Websites of ${called}`} className="pl-4">
+      {children}
+      {offers.map((website) => (
+        <OfferLine
+          called={called}
+          key={website.id}
+          locked={locked}
+          onOffer={() => {
+            onOffer(website);
+          }}
+          website={website}
+        />
+      ))}
+    </ul>
+  );
+
+/** What a line starts with: whose it is, or for a website of an account which and what for. */
+const AccountHead = ({
+  account: {
+    name,
+    status: { state },
+    through,
+  },
+  isPart,
+  showsDefault,
+  showsWay,
+}: {
+  readonly account: Account;
+  readonly isPart: boolean;
+  readonly showsDefault: boolean;
+  readonly showsWay: boolean;
+}) => {
+  const website = isPart ? through : undefined;
+  return (
+    <>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 truncate font-medium">
+          {website?.name ?? name}
+        </span>
+        {state !== undefined && <StateLabel state={state} />}
+        {showsDefault && (
+          <span className="text-muted-foreground text-sm">Default</span>
+        )}
+      </span>
+      {website === undefined && through !== undefined && showsWay && (
+        <span className="text-muted-foreground text-sm">{through.name}</span>
+      )}
+      {website?.adds !== undefined && (
+        <span className={LINE}>{website.adds}</span>
+      )}
+    </>
+  );
+};
+
 export const AccountLine = ({
   account,
   check,
+  children,
+  isPart = false,
   locked = false,
   movesDefault,
   now,
   onFix,
   onKept,
   onMenu,
+  onOffer,
   service,
   showsDefault,
+  showsWay,
 }: {
   readonly account: Account;
   /** What Check now asks, where its service or its worker can be asked. */
   readonly check: Check | undefined;
+  /** The websites signed in for it, each a line of its own. */
+  readonly children?: ReactNode;
+  /** Whether it is a website on the line of the account it was signed in for. */
+  readonly isPart?: boolean;
   /** Whether its list is not this visit's yet: only what changes nothing can be pressed. */
   readonly locked?: boolean;
   /** Whether it can be made the default: another account is. */
@@ -353,11 +464,15 @@ export const AccountLine = ({
   /** Asks about the sign-in kept beside it. */
   readonly onKept: () => void;
   readonly onMenu: (entry: MenuEntry) => void;
+  /** Signs in to a website for it. */
+  readonly onOffer: (website: Service) => void;
   readonly service: Service;
   /** Whether it is the default among several. */
   readonly showsDefault: boolean;
+  /** Whether the way in it uses has to be said: the row's other accounts use another. */
+  readonly showsWay: boolean;
 }) => {
-  const { fix, state } = account.status;
+  const { fix } = account.status;
   const called = calledOf(account, service);
   const entries = menuOf(account.through ?? service, movesDefault);
   const cannot = account.cannot ?? [];
@@ -375,23 +490,17 @@ export const AccountLine = ({
     account.id,
     canPress(account, fixes, locked) ? signIn : undefined
   );
-  return (
-    <li className="flex items-center gap-3 border-t py-2 first:border-t-0">
+  const line = (
+    <div className="flex items-center gap-3 py-2">
       {/* On a phone the button goes under what is said of the account, which keeps its width. */}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-40 flex-col gap-0.5">
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0 truncate font-medium">{account.name}</span>
-            {state !== undefined && <StateLabel state={state} />}
-            {showsDefault && (
-              <span className="text-muted-foreground text-sm">Default</span>
-            )}
-          </span>
-          {account.through !== undefined && (
-            <span className="text-muted-foreground text-sm">
-              {account.through.name}
-            </span>
-          )}
+          <AccountHead
+            account={account}
+            isPart={isPart}
+            showsDefault={showsDefault}
+            showsWay={showsWay}
+          />
           <AccountLines
             account={account}
             checkNow={
@@ -404,6 +513,7 @@ export const AccountLine = ({
                 />
               ) : null
             }
+            isPart={isPart}
             now={now}
           />
           <KeptLine account={account} called={called} onCheck={onKept} />
@@ -426,6 +536,19 @@ export const AccountLine = ({
           whyNot={account.whyNot}
         />
       )}
+    </div>
+  );
+  return (
+    <li className="border-t first:border-t-0">
+      {line}
+      <Websites
+        called={called}
+        locked={locked}
+        offers={account.offers}
+        onOffer={onOffer}
+      >
+        {children}
+      </Websites>
     </li>
   );
 };

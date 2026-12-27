@@ -32,7 +32,7 @@ const APP: ServiceEntry = {
 };
 const SITE: ServiceEntry = {
   ...service("shop", "Shop website", "web"),
-  connecting: { part_of: "shop-app" },
+  connecting: { adds: "refunds", part_of: "shop-app" },
 };
 const KEY: ServiceEntry = {
   ...service("shop-key", "Shop calendar feed", "key"),
@@ -156,6 +156,85 @@ test("the ways are one row with one button, and their accounts one list that say
   assert.equal(lines.length, 2);
   assert.match(lines[0] ?? "", /^homeConnectedShopCheck now$/u);
   assert.match(lines[1] ?? "", /^homeNeeds sign-inShop website/u);
+});
+
+test("a website signed in for an account is one entry with it, which says what it is for", async () => {
+  const { calledWith, list, page } = await draw({
+    accounts: [
+      account("shop-app", "home"),
+      {
+        ...account("shop", "home", "needs_sign_in"),
+        app_account: "home",
+        default: true,
+      },
+    ],
+    ready: { apps: [{ account: "home", website: "home" }], ready: true },
+  });
+  const entries = [
+    ...(list()?.querySelectorAll(
+      "li > section > div > ul > li, section ul > li"
+    ) ?? []),
+  ].filter((line) => line.parentElement?.closest("li li") === null);
+  assert.equal(entries.length, 1);
+  const text = entries[0]?.textContent ?? "";
+  // The account's name once, and no way in beside it: the row says Shop already.
+  assert.match(
+    text,
+    /^homeConnectedCheck nowShop websiteNeeds sign-inFor refunds\./u
+  );
+  assert.equal(text.split("home").length, 2);
+  await page.press("Sign in again: home at Shop website");
+  assert.deepEqual(calledWith("connect::accounts::web-sign-in"), [
+    { account: "home", again: true, service: "shop" },
+  ]);
+  const entriesOf = await menuOf(page.press, "home at Shop website");
+  assert.ok(entriesOf.includes("Remove"));
+});
+
+test("an account without its website offers it on its own line, for that account alone", async () => {
+  const { calledWith, list, page } = await draw({
+    accounts: [account("shop-app", "home"), account("shop-app", "work")],
+    ready: { apps: [{ account: "home" }, { account: "work" }], ready: true },
+  });
+  assert.match(list()?.textContent ?? "", /Shop websiteFor refunds\.Sign in/u);
+  await page.press("Sign in to Shop website: work at Shop");
+  assert.deepEqual(calledWith("connect::accounts::web-sign-in"), [
+    { app_account: "work", service: "shop" },
+  ]);
+});
+
+test("a website of an account with several addresses asks for that alone", async () => {
+  const { calledWith, page } = await draw({
+    accounts: [account("shop-app", "home")],
+    ready: {
+      apps: [{ account: "home" }],
+      homes: ["https://shop.example.com", "https://shop.example.org"],
+      ready: true,
+    },
+  });
+  await page.press("Sign in to Shop website: home at Shop");
+  assert.doesNotMatch(dialogText(), /How to connect|Account in the app/u);
+  await pick("Website", "https://shop.example.org");
+  await pressInDialog("Sign in");
+  assert.deepEqual(calledWith("connect::accounts::web-sign-in"), [
+    {
+      app_account: "home",
+      origin: "https://shop.example.org",
+      service: "shop",
+    },
+  ]);
+});
+
+test("a website no link ties to an account keeps a line of its own, whatever its name", async () => {
+  const { list } = await draw({
+    accounts: [
+      account("shop-app", "home"),
+      account("shop", "home"),
+      { ...account("shop", "old"), app_account: "gone" },
+    ],
+    ready: { apps: [{ account: "home", website: "x" }], ready: true },
+  });
+  assert.equal(list()?.querySelectorAll("li li").length, 3);
 });
 
 test("the choice comes first, and nothing starts before the person picked", async () => {

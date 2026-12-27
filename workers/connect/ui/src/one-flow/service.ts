@@ -95,6 +95,8 @@ export interface Service {
   readonly redirect?: string;
   /** It registers an app by itself, so nobody has to make one. */
   readonly automatic?: true;
+  /** What it is for beside the service it belongs to: one sentence. */
+  readonly adds?: string;
   /** What stands on its row where no account says it, such as when a key without one was given. */
   readonly note?: string;
   /** Its apps belong to a site each: what the site is, asked before the app. */
@@ -199,6 +201,12 @@ export interface Account {
   readonly off?: string;
   /** The way in it uses, where its service has several. */
   readonly through?: Service;
+  /** For a website: the account of its app it was signed in for, which its line is part of. */
+  readonly partOf?: string;
+  /** The websites signed in for it: one account to a person, so they stand on its line. */
+  readonly parts?: readonly Account[];
+  /** The websites it could be signed in to and is not. */
+  readonly offers?: readonly Service[];
   /** What its row says under its name besides its state, such as who it is once it was renamed. */
   readonly about?: readonly string[];
   /** The entries of its menu that cannot work now. With all of them it has neither menu nor button. */

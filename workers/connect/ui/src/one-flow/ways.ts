@@ -90,6 +90,13 @@ export const forNew = (
   return suites.length > 1 ? { ...offered, ways: waysOf(suites) } : offered;
 };
 
+/** A website's sign-in for an account of its app that is known: nothing asks which. */
+export const forAccount = (service: Service): Service => {
+  const { asks, ways: _ways, ...rest } = service;
+  const left = asks?.filter(({ name }) => name !== "app_account") ?? [];
+  return left.length === 0 ? rest : { ...rest, asks: left };
+};
+
 /** Asking the service again about an account's sign-in it had not confirmed, and what it said. */
 export interface Asking {
   readonly busy: boolean;
@@ -197,6 +204,59 @@ export const accountsThrough = (
         }),
     ...through,
   }));
+};
+
+/**
+ * One entry for each account of the service: a website signed in for one stands on that account's
+ * line, and so does one it could be signed in to. A website no link ties to an account keeps a line
+ * of its own, since a name alone says nothing of whose it is.
+ */
+export const asEntries = (
+  accounts: readonly Account[],
+  [main, ...others]: readonly SuiteRow[],
+  waiting: ReadonlyMap<string, Waiting | undefined>
+): readonly Account[] => {
+  if (main === undefined) {
+    return accounts;
+  }
+  const isMain = ({ through }: Account) => through?.id === main.id;
+  const names = new Set(
+    accounts.flatMap((account) => (isMain(account) ? [account.id] : []))
+  );
+  const isPart = (account: Account) =>
+    !isMain(account) &&
+    account.partOf !== undefined &&
+    names.has(account.partOf);
+  const free = others.filter(
+    (suite) =>
+      suite.takes === "web" &&
+      suite.cannotStart === undefined &&
+      noNewAccount(suite, waiting.get(suite.id)) === undefined
+  );
+  return accounts.flatMap((account) => {
+    if (isPart(account)) {
+      return [];
+    }
+    if (!isMain(account)) {
+      return [account];
+    }
+    const parts = accounts.filter(
+      (each) => isPart(each) && each.partOf === account.id
+    );
+    const offers = free.flatMap((suite) =>
+      freeApps(suite.webOptions)?.includes(account.id) === true
+        ? [serviceFrom(suite)]
+        : []
+    );
+    const entry: Mutable<Account> = { ...account };
+    if (parts.length > 0) {
+      entry.parts = parts;
+    }
+    if (offers.length > 0 && account.status.state === "connected") {
+      entry.offers = offers;
+    }
+    return [entry];
+  });
 };
 
 /** Whether a problem ends with what an account's line says already. */
