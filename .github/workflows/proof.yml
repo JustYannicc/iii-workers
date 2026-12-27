@@ -14,13 +14,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [turns in traces, app server]
+        what: [turns in traces, connection, app server]
         check: [tests, clippy]
         include:
           - what: turns in traces
             commit: 2be3d104c96f3ea7cca54b86e82e188e2f9cf2a5
+          - what: connection
+            commit: 84ab5788c085e432c82f4ba550ec4d117ea351d3
           - what: app server
-            commit: 26f5dd6eec8c40d35da70dccc071feb73a023ce9
+            commit: 6a3ca2c6442b12198e89200d9cd288da359d5a41
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -54,7 +56,7 @@ jobs:
       SKIP_UI_BUILD: "1"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git af2c2c6ced5bf3ad01a15fdc6d714d9df8149e91 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 299cff79d7ca9d22d8e8eba7c08d02e4b0f0d447 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install Codex
         run: |
           for version in 0.156.0 0.180.0 latest; do
