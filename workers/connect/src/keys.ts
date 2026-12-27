@@ -50,6 +50,7 @@ import {
 import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
+import { holdsTakenOver } from "./declared-permission.ts";
 import { besideTakeOver } from "./declared-takeover-alone.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
@@ -835,10 +836,9 @@ export const linkKeyLive = implement(linkKey, (input) =>
       Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
       Effect.andThen(() => link(input, { onPage: true })),
       Effect.tap((account) => endOf(input.service, account.account)),
-      Effect.tap((account) => reconcileReviews(account.service)),
-      Effect.tap(() => deliverAll().pipe(Effect.ignore))
+      Effect.tap((account) => reconcileReviews(account.service))
     )
-  )
+  ).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );
 
 /**
@@ -1130,20 +1130,37 @@ const copyPaste = Effect.fnUntraced(function* copyPaste(
   }
 });
 
+/**
+ * The account whose key a paste replaces, by its stored name from here on. One the person did not
+ * name is the account a round made of the kept key, when they had just said to replace that key.
+ */
+const forAccount = Effect.fnUntraced(function* forAccount(
+  service: Service,
+  given: typeof linkNewKey.input.Type,
+  takesKept: boolean
+) {
+  if (given.account !== undefined) {
+    const account = yield* accountFor(suiteOf(service), given.account);
+    return { ...given, account };
+  }
+  const made =
+    takesKept && given.replace !== undefined
+      ? (yield* accountsOf(suiteOf(service))).find(holdsTakenOver)
+      : undefined;
+  return made === undefined ? given : { ...given, account: made.account };
+});
+
 export const linkNewKeyLive = implement(linkNewKey, (given) =>
   besideTakeOver(
     given.service,
     Effect.gen(function* linkNewKeyHandler() {
       const service = yield* findForStart(given.service);
-      // The account whose key it replaces, by its stored name from here on.
-      const input =
-        given.account === undefined
-          ? given
-          : {
-              ...given,
-              account: yield* accountFor(suiteOf(service), given.account),
-            };
       const declared = yield* acceptedFor(service.id);
+      const input = yield* forAccount(
+        service,
+        given,
+        declared?.entry.takes_kept === true
+      );
       // A one_time key is no account's, so nothing of an account decides about it.
       const isOff =
         declared?.entry.kind !== "one_time" &&

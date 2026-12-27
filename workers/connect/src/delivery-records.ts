@@ -269,10 +269,15 @@ export const keepCurrent = Effect.fn("connect.keepCurrent")(
       (yield* (yield* TokenStore).write(kept.secret, token, current, [
         kept.worker,
       ]));
-    if (isNew || kept.account_id !== still.value.account_id) {
+    // One from before connect recorded when it wrote: known to be there from now on.
+    const seen =
+      Option.isSome(current) &&
+      kept.written === written &&
+      kept.written_at === undefined;
+    if (isNew || seen || kept.account_id !== still.value.account_id) {
       yield* deliveries.set(
         kept.key,
-        isNew ? { ...kept, written, written_at: yield* now } : kept
+        isNew || seen ? { ...kept, written, written_at: yield* now } : kept
       );
     }
     if (isNew) {
