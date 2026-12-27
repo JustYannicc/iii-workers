@@ -40,8 +40,8 @@ async function start(page: Page, stack: HarnessStack) {
     providers: [{ id: model.provider, available: true, configured: true, credential_env_var: null, default_model: model.id }],
   }))
   router.registerFunction(`provider::${model.provider}::refresh_models`, async () => ({}))
-  router.registerFunction('github::pending', async (payload: unknown) => {
-    asked.push(payload)
+  router.registerFunction('github::pending', async ({ repos, before }: { repos?: unknown; before?: unknown }) => {
+    asked.push(before ? { repos, before } : { repos })
     return { host: 'github.com', repos: [{ repo: 'acme/shop', items: pulls }], refresh_ms: 120_000 }
   })
   await expect
