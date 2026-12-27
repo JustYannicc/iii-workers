@@ -13,8 +13,8 @@ jobs:
         include:
           - { what: rec, commit: db7ad6ad921e0905ab9849a32161d27dc35c9855 }
           - { what: words, commit: db65f70a963d91b63ca075534c39f7789fd63933 }
-          - { what: player, commit: 1f8abb06d90c997805cd2c60ad79961ec54fa88d }
-          - { what: settings, commit: 6e9a547fb8cace559b47f5f7a8ace0aedab5f725 }
+          - { what: player, commit: 666b99039f6dcc13fb8494de491057603902925f }
+          - { what: settings, commit: b480465ad5e4248e02edc8ffc859f84ba4cc98ba }
           - { what: mic, commit: 8d172ba82c045f721a3bd04869888b70c5c5583b }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
