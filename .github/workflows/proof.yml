@@ -14,8 +14,8 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: "page, pictures in place: tests, types, lint, and red without the change", kind: page, commit: e656da0a070787db7371f4ef8bc88123b79f0d5a, red: "src/lib/attachments/placement.ts src/lib/attachments/images.ts src/lib/attachments/index.ts src/lib/backend/real.ts src/components/chat/Composer.tsx", of: "src/lib/backend/real-message-input.test.ts" }
-          - { name: "page, chips in the sentence: tests, types, lint, and red without the change", kind: page, commit: 45ce0c4effe317d68aaa9d1ffd692c50d582ecb9, red: "src/components/chat/Message.tsx", of: "src/components/chat/Message.test.tsx" }
+          - { name: "page, pictures in place: tests, types, lint, and red without the change", kind: page, commit: 1fa1c5e95c1c72b40b1e2467bbe534acbe157ffc, red: "src/lib/attachments/placement.ts src/lib/attachments/images.ts src/lib/attachments/index.ts src/lib/backend/real.ts src/components/chat/Composer.tsx src/lib/attachments/from-files.ts", of: "src/lib/backend/real-message-input.test.ts" }
+          - { name: "page, chips in the sentence: tests, types, lint, and red without the change", kind: page, commit: d009c1e1900404d15b171d6e1f1801836c677637, red: "src/components/chat/Message.tsx", of: "src/components/chat/Message.test.tsx" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
