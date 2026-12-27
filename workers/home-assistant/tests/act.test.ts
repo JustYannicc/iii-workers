@@ -116,6 +116,7 @@ test("a script named as an action is reached, opaque, with no target", async () 
       area: null,
       deviceClass: null,
       deviceName: null,
+      dimmable: false,
       entity: "script.open_gate",
       hidden: false,
       kind: "script",

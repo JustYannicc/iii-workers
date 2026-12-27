@@ -288,6 +288,15 @@ const calledGuarded = (entity: Judged) => {
   );
 };
 
+/** The rules for a radiator's own switches: one about its valve opens no water. It asks all the same. */
+const withoutValves = (rules: Rules, setting: Rules): Rules => ({
+  ...rules,
+  entities: [
+    ...FLOOR_ENTITIES.filter((pattern) => pattern !== "switch.*valve*"),
+    ...setting.entities,
+  ],
+});
+
 /**
  * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
  * alarm, a cover, a valve, a siren, a camera, a heater), what does what its author wrote, whatever
@@ -301,7 +310,11 @@ export const alwaysNamed = (setting: Rules, entity: Judged) => {
     isOpaque(entity) ||
     (!isLamp(entity) && (calledGuarded(entity) || onOpener(entity))) ||
     (entity.kind === "number" && entity.deviceClass === "temperature") ||
-    inherently(rules, entity, setting) ||
+    inherently(
+      onHeater(entity) ? withoutValves(rules, setting) : rules,
+      entity,
+      setting
+    ) ||
     relay(rules, entity) ||
     misreported(entity)
   );
