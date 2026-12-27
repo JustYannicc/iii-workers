@@ -11,8 +11,6 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        run:
-          - cargo test --locked --all-features --test integration -- --nocapture 2>&1 | tee out.txt; test ${PIPESTATUS[0]} -eq 0 && ! grep -q 'skipping: ' out.txt
         folder: [llm-router]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -59,6 +57,8 @@ jobs:
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Run it, and fail where a test only skipped
         working-directory: ${{ env.FOLDER }}
+        shell: bash # with pipefail
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          cargo test --locked --all-features --test integration -- --nocapture 2>&1 | tee out.txt
+          ! grep 'skipping: ' out.txt
