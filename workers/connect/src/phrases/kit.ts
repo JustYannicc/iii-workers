@@ -15,6 +15,8 @@ export const kitPhrases = {
   "kit.redirected": "answered with a redirect that was not followed.",
   "kit.redirected-write":
     "Nobody can tell whether the change was made: look before sending it again.",
+  "kit.request-unfit":
+    "the request is not one connect takes, so nothing was sent",
   "kit.undecided": "answered without saying whether it did what was asked.",
   "kit.redirect-unknown":
     "connect is older than this worker and may have followed a redirect, so its answer is not passed on. The request may have been carried out. Update connect",
