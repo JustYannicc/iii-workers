@@ -24,16 +24,13 @@ jobs:
               M=[('gate','src/egress/gate.rs',' && now.closings == self.closings','','--lib','a_connection_ends_with_a_close_even_when_the_gate_opens_again_at_once'),
                ('lapse','src/egress/gate.rs','if open.until.is_some() && !open.is_open() {','if false {','--lib','an_unrenewed_lease_closes_the_gate'),
                ('streak','src/egress/mod.rs','runtime.probe.streak = 0;','','--test egress','failed_probes_of_one_exit_node_do_not_count_for_the_next'),
-               ('hold','src/egress/mod.rs','(node, Instant::now() + hold)','(node, from + hold)','--test egress','an_exit_node_chosen_by_hand_is_held_from_when_it_takes_effect'),
+               ('hold','src/egress/mod.rs','            until: None,\n','            until: Some(Instant::now() + hold),\n','--test egress','an_exit_node_chosen_by_hand_is_held_from_when_it_takes_effect'),
                ('alias','src/egress/decide.rs','&& same(other, name)','&& other == name','--lib','a_probe_failure_takes_a_node_out_until_the_hold_passes'),
                ('outage','src/egress/decide.rs','        online_since.clear();\n','','--lib','a_time_without_status_starts_the_hold_again'),
                ('verify','src/egress/functions.rs','let unchanged = admission.holds()\n','let unchanged = true || admission.holds()\n','--test egress','verify_fails_when_the_route_goes_down_during_the_fetch_without_it')]
               wrong=0
               for name,p,a,b,sel,test in M:
                   old=open(p).read(); assert old.count(a)==1,(name,old.count(a)); s=old.replace(a,b)
-                  if name=='hold':
-                      c=') -> Result<(), String> {\n        let mut runtimes = self.runtimes.lock().await;\n'; assert s.count(c)==1
-                      s=s.replace(c,c.replace('let mut','let from = Instant::now();\n        let mut'))
                   open(p,'w').write(s)
                   if '--dry' not in sys.argv:
                       out=subprocess.run(f'cargo test --locked {sel} egress' if sel=='--lib' else f'cargo test --locked {sel} {test}',shell=True,capture_output=True,text=True)
@@ -51,7 +48,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: d55e82a8b16ab192a2e6833d176b9ac4b9b2ab5e
+      COMMIT: 5625aa4010dd1d65c7f63036c0ebacd7bcb759d3
       FOLDER: tailscale
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
