@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 93b465c8b96d0068aa78da21473e5b9e58e8d006, scenarios: "INT-046 INT-067 INT-071", more: "" }
-          - { commit: f324bf6e4bd0bc1476fd0fce9cc194931ee325a7, scenarios: "INT-046 INT-070", more: "acp-client" }
+          - { commit: 9caf1414782a4ebee759acbedfb240c3cb8630d5, scenarios: "INT-046 INT-067 INT-071", more: "" }
+          - { commit: 196d8d0271d5d2cfc7cb5506d610543ce8a1a337, scenarios: "INT-046 INT-070", more: "acp-client" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -42,8 +42,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 93b465c8b96d0068aa78da21473e5b9e58e8d006, scenarios: "INT-046 INT-067 INT-071", more: "" }
-          - { commit: f324bf6e4bd0bc1476fd0fce9cc194931ee325a7, scenarios: "INT-046 INT-070", more: "acp-client" }
+          - { commit: 9caf1414782a4ebee759acbedfb240c3cb8630d5, scenarios: "INT-046 INT-067 INT-071", more: "" }
+          - { commit: 196d8d0271d5d2cfc7cb5506d610543ce8a1a337, scenarios: "INT-046 INT-070", more: "acp-client" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
