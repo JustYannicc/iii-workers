@@ -15,11 +15,27 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git db752f64f4fdbcf4102b3df3c2094f0df43d30e0 && git checkout -q FETCH_HEAD
-      # Every program as run 52033723629 built it, github at 9fde094bc3 too. With another worker: n36-web/try-with-rust.yml.
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 928d7fc1620a167036aae6f3b2a177f3ef99b7bf && git checkout -q FETCH_HEAD
+      # Every program but github as run 52033723629 built it; their code is the same.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: 52033723629, github-token: "${{ github.token }}" }
-      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && ls bin
+      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist bin/github && ls bin
+      - name: The github worker
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          # The pages of everything it compiles, what it uses by path too: SKIP_UI_BUILD stops at any that is missing.
+          need="github"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null || true; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          for p in $pages; do pnpm --dir "$p" build; done
+          cargo build --locked --manifest-path github/Cargo.toml && cp target/all/debug/github bin/
       - name: The console's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -34,7 +50,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git db752f64f4fdbcf4102b3df3c2094f0df43d30e0 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 928d7fc1620a167036aae6f3b2a177f3ef99b7bf && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got }
@@ -57,7 +73,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git db752f64f4fdbcf4102b3df3c2094f0df43d30e0 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 928d7fc1620a167036aae6f3b2a177f3ef99b7bf && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b
