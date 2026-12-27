@@ -68,10 +68,10 @@ def excuse(slot, word, reading):
     # It is rare. A fixed line, so that it can be counted.
     print(f"::warning title=Scheduled inventory missed::The scheduled inventory of {at} gave nothing ({word}).", flush=True)
     assert len(missed) == 1, "A second scheduled inventory was missed in this rehearsal"
-    # It reads an account once its last reading is 75 seconds old, so about 15 seconds after the slot.
-    start = slot * 60_000 + 35_000
-    reading(since=start, until=start + 20_000, once=True)
-    print("The proxy's own reader replaced it within 20 seconds")
+    # It reads an account once its last reading is 75 seconds old. That is about 15 seconds after the slot,
+    # or later in the first minute of a pool, whose last reading is the one at its start.
+    reading(since=slot * 60_000 + 35_000, aged=True)
+    print("The proxy's own reader replaced it before any reading was 80 seconds old")
 
 
 def begin_pair(cluster, startup, inventories, reading):

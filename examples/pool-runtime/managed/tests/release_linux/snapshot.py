@@ -8,7 +8,12 @@ import sys
 import time
 
 
-def published(expected, since=0, until=0):
+# The proxy's own reader reads an account again after 75 seconds and looks once a second.
+OLDEST_MS = 80_000
+
+
+def fetch():
+    """The proxy's passive snapshot, or None while it has none."""
     client = http.client.HTTPConnection("localhost")
     client.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.sock.settimeout(3)
@@ -18,11 +23,26 @@ def published(expected, since=0, until=0):
         client.request("POST", "/snapshot", b"", {"Authorization": "Bearer " + key})
         response = client.getresponse()
         if response.status == 503:
-            return False
+            return None
         assert response.status == 200
-        snapshot = json.loads(response.read(8 << 20))
+        return json.loads(response.read(8 << 20))
     finally:
         client.close()
+
+
+def current(expected):
+    """Whether no reading the pool goes by is older than its own reader allows."""
+    snapshot = fetch()
+    now = time.time_ns() // 1_000_000
+    return snapshot is not None and all(
+        now - cap["observedAt"] < OLDEST_MS for cap in snapshot["capabilities"]
+        if not (expected == "held" and cap["account"] == "a2"))
+
+
+def published(expected, since=0, until=0):
+    snapshot = fetch()
+    if snapshot is None:
+        return False
     routes = {r["account"]: r for r in snapshot["inventory"]}
     caps = {c["account"]: c for c in snapshot["capabilities"]}
     assert len(snapshot["inventory"]) == len(snapshot["capabilities"]) == 2
@@ -44,12 +64,17 @@ def published(expected, since=0, until=0):
     return True
 
 
-if __name__ == "__main__":
+def main():
     deadline = time.monotonic() + 95
     expected, since, until, mode = sys.argv[1:]
     while not published(expected, int(since), int(until)):
         assert mode != "once"
+        assert mode != "aged" or current(expected)
         assert not int(until) or time.time_ns() // 1_000_000 < int(until)
         assert time.monotonic() < deadline
         time.sleep(0.5)
     print("Snapshot verified")
+
+
+if __name__ == "__main__":
+    main()
