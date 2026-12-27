@@ -50,41 +50,44 @@ def record(name, *args):
 
 
 def questions(s, w, h, form, fields):
-    """Two fingers, other letters, the recorder's file and a protected window. Answers only, no checks."""
-    def ask(name, *args): out = record("q-" + name, *s, *args); print(f"      ? {name}: {(out.stdout + out.stderr)[:200]!r}", flush=True); return out
+    """A turned screen, every letter with an accent, the recorder's file, and a protected window. Answers only, no checks."""
+    def ask(name, *args): out = record("q-" + name, *s, *args); print(f"      ? {name}: {(out.stdout + out.stderr)[:600]!r}", flush=True); return out
     def shell(name, line): return ask(name, "shell", line)
     def shot(name): (OUT / f"{name}.png").write_bytes(subprocess.run([ADB, *s, "exec-out", "screencap", "-p"], capture_output=True, env=OURS, timeout=90).stdout)
-    # letters a US keyboard doesn't have
-    for name, line in (("alt-letters", "input keycombination 57 49; input keyevent 49; input keycombination 57 33; input keyevent 33; input keycombination 57 47"),):
-        form(); shell(name, line); time.sleep(3); print(f"      ? {name}, the fields: {fields()}", flush=True)
-    form(); ask("event-text", "emu", "event", "text", "gr\u00fc\u00dfe \u65e5"); time.sleep(3); print(f"      ? event-text, the fields: {fields()}", flush=True)
-    call("button", button="home", **me); time.sleep(3)
-    # two fingers: held until Android had time to see them, with its own counter on the screen
-    shell("overlay", "settings put system pointer_location 1"); time.sleep(6)
-    def fingers(*points):
-        out = []
-        for slot, (x, y, down) in enumerate(points):
-            out += [f"EV_ABS:ABS_MT_SLOT:{slot}", f"EV_ABS:ABS_MT_TRACKING_ID:{slot + 1 if down else -1}"]
-            if down: out += [f"EV_ABS:ABS_MT_POSITION_X:{round(x * 32767 / w)}", f"EV_ABS:ABS_MT_POSITION_Y:{round(y * 32767 / h)}", "EV_ABS:ABS_MT_PRESSURE:1024"]
-        return out + ["EV_SYN:0:0"]
-    ask("one-down", "emu", "event", "send", *fingers((w * .4, h * .5, True))); time.sleep(4); shot("one-finger"); ask("one-up", "emu", "event", "send", *fingers((0, 0, False))); time.sleep(2)
-    ask("two-down", "emu", "event", "send", *fingers((w * .4, h * .5, True), (w * .6, h * .5, True))); time.sleep(4); shot("two-fingers-down")
-    shell("two-input", "dumpsys input | grep -iE -A12 'TouchStatesByDisplay|Touched windows' | head -40"); shell("which-screen", "dumpsys input | grep -iE 'virtio_input_multi_touch_1$|AssociatedDisplay|Viewport INTERNAL' | head")
-    for d in (.15, .2, .3): ask("two-move", "emu", "event", "send", *fingers((w * (.5 - d), h * .5, True), (w * (.5 + d), h * .5, True))); time.sleep(.3)
-    time.sleep(4); shot("two-fingers-apart"); ask("two-up", "emu", "event", "send", *fingers((0, 0, False), (0, 0, False))); time.sleep(3); shot("two-fingers-up")
-    shell("overlay-off", "settings put system pointer_location 0")
-    # the emulator's own recorder: does the file play, and how long is it
-    film = (OUT / "emulator.webm").resolve(); ask("record-start", "emu", "screenrecord", "start", "--time-limit", "600", str(film)); began = time.time()
-    for i in range(4): call("gesture", kind="swipe", x=w / 2, y=h * .7, to_x=w / 2, to_y=h * .3, **me); time.sleep(1)
-    ask("record-again", "emu", "screenrecord", "start", str(film.with_name("second.webm"))); ask("record-stop", "emu", "screenrecord", "stop"); took = time.time() - began; time.sleep(4); ask("record-stop-again", "emu", "screenrecord", "stop")
-    probe = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=codec_name,width,height,nb_read_frames:format=duration", "-of", "json", str(film)], capture_output=True, text=True)
-    print(f"      ? film of {took:.0f}s: {' '.join((probe.stdout + probe.stderr).split())}", flush=True)
+    # accents: Alt and a key, then the letter; Shift for a capital
+    keys = {**{c: 29 + ord(c) - 97 for c in map(chr, range(97, 123))}, "`": 68}
+    for mark, key, letters in (("acute", "e", "aeiouyAEIOUY"), ("diaeresis", "u", "aeiouyAEIOU"), ("circumflex", "i", "aeiouAEIOU"), ("tilde", "n", "anoANO"), ("grave", "`", "aeiouAEIOU")):
+        form(); line = "; ".join(f"input keycombination 57 {keys[key]}; input {'keycombination 59' if c.isupper() else 'keyevent'} {keys[c.lower()]}" for c in letters)
+        shell("letters-" + mark, line); time.sleep(3); print(f"      ? {mark} of {letters}: {fields()[:1]}", flush=True)
+    form(); shell("letters-alone", "; ".join(f"input keycombination 57 {k}" for k in range(7, 55) if k not in (19, 20, 21, 22, 23, 24, 25, 26, 27, 28))); time.sleep(3); print(f"      ? Alt and 0-9, a-z alone: {fields()[:1]}", flush=True)
+    form(); shell("letters-shift-alt", "; ".join(f"input keycombination 57 59 {k}" for k in range(29, 55))); time.sleep(3); print(f"      ? Alt, Shift and a-z: {fields()[:1]}", flush=True)
+    # a turned screen: one finger at a known place of the upright one, and what Android makes of it
+    turned = "wm size; dumpsys window displays | grep -oE 'mCurrentRotation=[A-Z_0-9]*|mRotation=[A-Z_0-9]*|cur=[0-9x]*' | sort | uniq -c; dumpsys input | grep -E 'Viewport [A-Z]+: displayId=0,' | head -3; dumpsys input | grep -m3 -E 'SurfaceOrientation|InputDeviceOrientation'"
+    shell("overlay", "settings put system pointer_location 1; settings put system accelerometer_rotation 0")
+    for turn in (0, 1, 3):
+        shell("turn", f"settings put system user_rotation {turn}; am start -W -a android.settings.SETTINGS"); time.sleep(6); shell(f"turned-{turn}", turned)
+        ask("finger", "emu", "event", "send", "EV_ABS:ABS_MT_SLOT:0", "EV_ABS:ABS_MT_TRACKING_ID:1", f"EV_ABS:ABS_MT_POSITION_X:{round(.25 * 32767)}", f"EV_ABS:ABS_MT_POSITION_Y:{round(.4 * 32767)}", "EV_ABS:ABS_MT_PRESSURE:1024", "EV_SYN:0:0"); time.sleep(3)
+        shot(f"turned-{turn}"); ask("finger-up", "emu", "event", "send", "EV_ABS:ABS_MT_SLOT:0", "EV_ABS:ABS_MT_TRACKING_ID:-1", "EV_SYN:0:0"); time.sleep(1)
+    shell("turn-back", "settings put system user_rotation 0; settings put system pointer_location 0"); time.sleep(3)
+    began = time.time()
+    for i in range(20): subprocess.run([ADB, *s, "emu", "event", "send", "EV_SYN:0:0"], env=OURS, capture_output=True)
+    print(f"      ? one console command takes {(time.time() - began) * 50:.0f} ms", flush=True)
+    # the recorder: when is its file whole, what ends it, and where may it lie
+    probe = lambda f: " ".join((lambda d: d.stdout + d.stderr)(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True)).split())
+    film = (OUT / "whole.webm").resolve(); ask("whole-start", "emu", "screenrecord", "start", "--time-limit", "600", str(film)); time.sleep(8)
+    ask("whole-stop", "emu", "screenrecord", "stop"); began = time.time(); sizes = []
+    for i in range(40): sizes.append((round(time.time() - began, 2), film.stat().st_size if film.exists() else None)); time.sleep(.1)
+    changes = [a for a, b in zip(sizes, [(0, -1)] + sizes) if a[1] != b[1]]; print(f"      ? its size after stop, when it changed: {changes}, ffprobe: {probe(film)}", flush=True)
+    film = (OUT / "limit.webm").resolve(); ask("limit-start", "emu", "screenrecord", "start", "--time-limit", "5", str(film)); time.sleep(11); print(f"      ? with a limit of 5s: {film.exists() and film.stat().st_size}, ffprobe: {probe(film)}", flush=True); ask("limit-stop", "emu", "screenrecord", "stop")
+    spaced = (OUT / "with space.webm").resolve(); ask("space-start", "emu", "screenrecord", "start", str(spaced)); time.sleep(3); ask("space-stop", "emu", "screenrecord", "stop"); time.sleep(3); print(f"      ? a path with a space: {spaced.exists()}, files: {sorted(f.name for f in OUT.glob('*with*'))}", flush=True)
+    ask("nowhere", "emu", "screenrecord", "start", "/nowhere/x.webm"); ask("nowhere-stop", "emu", "screenrecord", "stop")
     # a window that forbids pictures: choosing a PIN
-    shell("secure-start", "am start -W -a android.app.action.SET_NEW_PASSWORD 2>&1"); time.sleep(8); shell("wait", "input keyevent 0"); shot("secure-list")
+    shell("secure-start", "am start -W -a android.app.action.SET_NEW_PASSWORD 2>&1"); time.sleep(8)
     xml = shell("secure-dump", "uiautomator dump /data/local/tmp/q.xml >/dev/null 2>&1; cat /data/local/tmp/q.xml").stdout.decode(errors="replace")
     pin = re.search(r'<node [^>]*text="PIN[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
     if pin: x1, y1, x2, y2 = map(int, pin.groups()); call("gesture", kind="tap", x=(x1 + x2) / 2, y=(y1 + y2) / 2, **me); time.sleep(8)
-    shell("secure-window", "dumpsys window windows | grep -E 'Window #|SECURE' | head -30"); shell("secure-focus", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"); shot("secure")
+    shell("secure-focus", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'"); shell("secure-picture", "screencap 2>&1 | head -c 300; echo; screencap -p 2>/dev/null | wc -c")
+    print(f"      ? what the worker says of it: {str(call('screenshot', include_image=False, **me)[1])[:300]}", flush=True)
     call("button", button="home", **me); time.sleep(2)
 
 
