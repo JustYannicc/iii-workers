@@ -50,3 +50,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: pics/, retention-days: 3, if-no-files-found: ignore }
+      # What the stack's own workers wrote down.
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: logs, path: "target/console-e2e/*/logs/", retention-days: 3, if-no-files-found: warn }

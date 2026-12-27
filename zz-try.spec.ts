@@ -505,6 +505,27 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
     return harnesses.find((entry) => entry.id === id)
   }
 
+  /** Registers a made-up agent and sees whether the harness lists it. */
+  let probes = 0
+  const deaf: string[] = []
+  const hears = async (after: string) => {
+    probes += 1
+    const id = `probe-${probes}`
+    const probe = modelWorker.registerFunction(
+      `${id}::harness::describe`,
+      async () => ({ id, name: `Probe ${probes}`, state: 'soon' }),
+      { metadata: { internal: true } },
+    )
+    const began = Date.now()
+    const heard = await until('it is listed', () => harness(id), 8_000).then(
+      () => true,
+      () => false,
+    )
+    say('PROBE', `after ${after}:`, heard ? `listed after ${Date.now() - began} ms` : 'NOT LISTED')
+    if (!heard) deaf.push(after)
+    probe.unregister()
+  }
+
   // Each step stands on its own, so that one run shows everything that is wrong.
   const failed: string[] = []
   /** `goOn`: whoever is at work stays so, for the next step. */
@@ -521,6 +542,7 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
       await shot(page, `failed-${name.split('.')[0]}`).catch(() => undefined)
     }
     if (!(ok && goOn)) held.clear()
+    await hears(`step ${name.split('.')[0]}`)
     await resize(page, WIDE).catch(() => undefined)
     await scheme(page, 'dark').catch(() => undefined)
   }
@@ -550,6 +572,11 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
           () => false,
         ),
     )
+
+    const work = path.join(dir, 'notes')
+    mkdirSync(work)
+    await startAgents(work)
+    await hears('the start')
 
     // ── Count ───────────────────────────────────────────────────────────────
     const count = await newChat('count', 'Tidy the parser')
@@ -765,8 +792,6 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
     )
 
     // ── Codex ───────────────────────────────────────────────────────────────
-    const work = path.join(dir, 'notes')
-    mkdirSync(work)
     const elsewhere = await newChat('elsewhere', 'Write the notes')
     replies.set('Let the careful one write', {
       said: 'It is writing.',
@@ -789,7 +814,6 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
         },
       ],
     })
-    await startAgents(work)
     /** When an agent never gets ready: what each of the three says. */
     const whyNot = async () => {
       const { harnesses } = (await stack.invoke(
@@ -1063,7 +1087,9 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
     } else say('step 11 waits for the fifth part')
 
     say('failed steps', failed)
+    say('the harness did not hear of a new agent after', deaf)
     expect(failed).toEqual([])
+    expect(deaf).toEqual([])
     say('ALL STEPS DONE')
   } catch (error) {
     await shot(page, 'failed').catch(() => undefined)
