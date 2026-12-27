@@ -7,15 +7,12 @@ permissions:
 jobs:
   test:
     name: real Quill and Lexical take the text at the end
-    defaults:
-      run:
-        shell: bash
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
         run:
-          - git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:editors.rs >> tests/integration.rs && cargo test --locked --test integration real_editors -- --nocapture 2>&1 | tee out && grep -q "^quill (0).*first|secondX and more" out && grep -q "^quill (other.*first|secondX and more" out && grep -q "^lexical (0).*first|secondX and more" out && grep -q "^lexical (other.*first|secondX and more" out
+          - set -o pipefail; git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:editors.rs >> tests/integration.rs && cargo test --locked --test integration real_editors -- --nocapture 2>&1 | tee out && grep -q "^quill (0).*first|secondX and more" out && grep -q "^quill (other.*first|secondX and more" out && grep -q "^lexical (0).*first|secondX and more" out && grep -q "^lexical (other.*first|secondX and more" out
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
