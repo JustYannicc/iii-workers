@@ -153,6 +153,15 @@ interface OwnMessage extends OnMessage {
   readonly message_text?: string;
   readonly sent_at: string;
 }
+/** From how many characters on a caller may give only the start of a message's text. */
+const START_LENGTH = 30;
+/**
+ * Whether what a call gives of a message's text may be only its start. A shorter one is all of it,
+ * or the hub refuses the call (own-message.ts). Blanks in front of it do not count.
+ */
+export const isStart = (text: string) =>
+  text.trimStart().length >= START_LENGTH;
+
 /**
  * One of the person's own messages, by how it begins and when it was sent, which the hub holds to
  * the message of that id (own-message.ts); the id says nothing to a person, and stands on the card.
@@ -160,11 +169,12 @@ interface OwnMessage extends OnMessage {
 const messageSaid = ({ message_text, sent_at }: OwnMessage) => {
   const sent = line`sent ${moment(sent_at)}`;
   if (message_text === undefined) {
-    return line`a message ${sent} (its text is not given here)`;
+    return line`a message ${sent} ${shorter(own("(its text is not given here)"), own("(text not given)"))}`;
   }
-  return message_text.trim() === ""
+  const text = message_text.trim();
+  return text === ""
     ? line`the message without text ${sent}`
-    : line`the message ${shorter(own("beginning "), nothing)}${cut(message_text)}, ${sent},`;
+    : line`the message ${isStart(message_text) ? own("beginning ") : nothing}${cut(text)}, ${sent},`;
 };
 
 export const editLine = (input: OwnMessage & { readonly text: string }) =>

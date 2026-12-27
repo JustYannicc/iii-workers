@@ -7,18 +7,16 @@ import { Effect } from "effect";
 import { hidingFrom, reader } from "./agents.ts";
 import { ask } from "./backends.ts";
 import { split } from "./ids.ts";
+import { isStart } from "./lines.ts";
 import { NotWhatWasShown } from "./model.ts";
 
-/** A text up to this long is shown whole; of a longer one at least this much. */
-const ENOUGH = 30;
 /** What a refusal says of a text: enough to pass on as it is, never half a character. */
 const START = /^.{0,60}/su;
 
-/** Whether `shown` is how `text` begins, and enough of it to tell the message by. */
-const begins = (text: string, shown: string) => {
-  const [whole, start] = [text.trim(), shown.trim()];
-  return whole === start || (start.length >= ENOUGH && whole.startsWith(start));
-};
+/** Whether `shown` is all of `text`, or a start of it that the line says is one (lines.ts). */
+const begins = (text: string, shown: string) =>
+  text.trim() === shown.trim() ||
+  (isStart(shown) && text.trimStart().startsWith(shown.trimStart()));
 
 /** The message a write changes, after checking that it is the person's own and the one shown. */
 export const checkedMessage = (input: {
@@ -36,11 +34,15 @@ export const checkedMessage = (input: {
     });
     const differs = (field: string, shown: string, actual: string) =>
       new NotWhatWasShown({ actual, field, id: input.message, shown });
-    if (!message.from_me) {
-      return yield* differs("message", "the person's own", "somebody else's");
-    }
-    if (message.deleted === true) {
-      return yield* differs("message", "one that is there", "a deleted one");
+    // One answer for both to a caller who may not know which of them it is.
+    if (!message.from_me || message.deleted === true) {
+      return yield* differs(
+        "message",
+        "one the person sent that is still there",
+        message.from_me
+          ? "a deleted one"
+          : "not the person's own, as far as the network says"
+      );
     }
     if (message.sent_at !== input.sent_at) {
       return yield* differs("sent_at", input.sent_at, message.sent_at);
@@ -55,6 +57,10 @@ export const checkedMessage = (input: {
     const { message_text: shown = "" } = input;
     const { text = "" } = message;
     if (!begins(text, shown)) {
-      return yield* differs("message_text", shown, START.exec(text)?.[0] ?? "");
+      return yield* differs(
+        "message_text",
+        shown,
+        START.exec(text.trimStart())?.[0] ?? ""
+      );
     }
   }).pipe(hidingFrom(input.network));

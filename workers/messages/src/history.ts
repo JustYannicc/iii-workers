@@ -239,8 +239,9 @@ export const listFromStore = (input: typeof c.list.input.Type) =>
   });
 
 /**
- * messages::get from the store. A message the store lacks, or one still pending, is asked of its
- * backend and kept; when the backend cannot answer, the stored copy stands. While the history is
+ * messages::get from the store. A message the store lacks, one still pending, and one of the
+ * person's own, which an edit has to show as it reads now though not every edit is handed over, is
+ * asked of its backend and kept; when the backend cannot answer, the stored copy stands. While the history is
  * away or off, the backend answers alone and nothing is kept.
  */
 export const getFromStore = (input: typeof c.get.input.Type) =>
@@ -256,7 +257,10 @@ export const getFromStore = (input: typeof c.get.input.Type) =>
         )
       : { away: true, held: undefined };
     const { held } = found;
-    if (held !== undefined && !held.pending) {
+    const mayHaveChanged =
+      held?.pending === true ||
+      (held?.message.from_me === true && held.message.deleted !== true);
+    if (held !== undefined && !mayHaveChanged) {
       yield* note({ backend, from: "store" });
       return { message: held.message };
     }

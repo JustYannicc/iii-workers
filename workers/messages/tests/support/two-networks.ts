@@ -127,7 +127,7 @@ const messagesOf = (account: Account, room: string, minute: number) =>
 /** When the person sent their own messages, and what the one with a text says. */
 export const SENT_AT = timeAt(50);
 export const textOfMine = (account: Account) =>
-  `${WORDS[account]} is on its way, I will be there at about eight`;
+  `${WORDS[account]} is on its way, see you there at about eight`;
 
 const mineOf = (account: Account, chat: string, id: string): Message => {
   const mine: Message = {

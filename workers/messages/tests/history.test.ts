@@ -278,6 +278,23 @@ test("a delivered message is fetched once and stored before its event; reads the
   assert.equal(askedFor(b.search.id).length, 0);
 });
 
+test("one of the person's own messages is read as it is now, though nobody handed its edit over", async () => {
+  const first = { ...said("room", "m1", 5, "see you at noon"), from_me: true };
+  const room = [first];
+  const { rows, run } = setup({ room });
+  await run(call(deliver, handed("new", "m1")));
+  room[0] = { ...first, text: "see you at one" };
+  const read = await run(call(get, { chat: "alpha:room", message: "m1" }));
+  assert.equal(read.message.text, "see you at one");
+  assert.deepEqual(await rows("alpha:room"), [
+    { deleted: false, id: "m1", text: "see you at one" },
+  ]);
+  // A backend that no longer has it leaves what is stored.
+  room.length = 0;
+  const kept = await run(call(get, { chat: "alpha:room", message: "m1" }));
+  assert.equal(kept.message.text, "see you at one");
+});
+
 test("an edit replaces the stored text and its words; a deletion keeps the row without its content", async () => {
   const first = said("room", "m1", 5, "see you at noon");
   const room = [first];
