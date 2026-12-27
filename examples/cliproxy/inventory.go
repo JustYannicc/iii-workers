@@ -122,7 +122,10 @@ type reading struct {
 	notRotated bool
 	// When a complete answer said that use beyond the plan is paid. Such an
 	// account is out, and asking again at once would not change that.
-	paidAt     int64
+	paidAt int64
+	// When a complete answer showed no limit, or did not say whether there is
+	// a week. Asking again for every request would only get the reads paused.
+	unlimitedAt int64
 	Connected  bool     `json:"connected"`
 	Healthy    bool     `json:"healthy"`
 	ObservedAt int64    `json:"observedAt"`
@@ -130,6 +133,9 @@ type reading struct {
 	// The provider said in so many words that this plan has no limit shorter
 	// than a week. Never inferred from a window that is merely absent.
 	NoSession bool `json:"noSession,omitempty"`
+	// The provider said that no weekly limit covers all models, and named the
+	// ones that cover single models. Every reading has to say so again.
+	NoWeek bool `json:"noWeek,omitempty"`
 }
 type route struct {
 	modelRefused bool
@@ -265,8 +271,11 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		r.Windows = windows
 		r.ObservedAt = now
 		r.NoSession = blocked.noSession
+		r.NoWeek = blocked.noWeek
 		r.Healthy = true
 		a.usageSucceeded()
+	} else if blocked.flags&(noLimits|weekUnclear) != 0 {
+		r.unlimitedAt = now
 	}
 	return r
 }
@@ -297,7 +306,8 @@ func (r reading) fresh(now int64) bool {
 
 // Whether a probe answers with this reading instead of asking the provider.
 func (r reading) reusable(now int64) bool {
-	return now-r.ObservedAt < reuseMs && r.fresh(now) || r.paidAt != 0 && r.paidAt <= now && now-r.paidAt < reuseMs
+	left := max(r.paidAt, r.unlimitedAt)
+	return now-r.ObservedAt < reuseMs && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
 }
 
 type readingClock struct {
@@ -471,7 +481,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			r.Healthy = false
 			r.blocked.flags |= paid
 		}
-		if r.NoSession || hasUndated || mixedReset {
+		if r.NoSession || r.NoWeek || hasUndated || mixedReset {
 			r.ObservedAt = mergedAt
 		}
 		if !r.Healthy {
@@ -480,7 +490,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			r.Healthy = false
 		}
 		if len(r.Windows) == 0 {
-			r.NoSession = false
+			r.NoSession, r.NoWeek = false, false
 		}
 	}
 	return routes
@@ -574,6 +584,9 @@ func (a *slot) project(m model, r reading, at time.Time) route {
 	}
 	if len(row.Windows) == 0 || a.meter != nil || slices.ContainsFunc(row.Windows, func(w window) bool { return w.PeriodMs < weekMs }) {
 		row.NoSession = false
+	}
+	if len(row.Windows) == 0 || a.meter != nil {
+		row.NoWeek = false
 	}
 	return row
 }

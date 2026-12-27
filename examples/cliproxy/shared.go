@@ -15,6 +15,8 @@ const infiniteQuotaExpiry int64 = 1<<63 - 1
 type quotaGroup struct {
 	mu   sync.Mutex
 	view atomic.Pointer[quotaView]
+	// Under mu, by member: the weeks its answers last showed empty.
+	weeks map[int]map[string]int64
 }
 
 type quotaMember struct {
@@ -105,6 +107,7 @@ func (m *quotaMember) forget() {
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
 	m.fenced = m.begin()
+	delete(m.group.weeks, m.index)
 }
 
 // A refresh keeps the subscription. A confirmed vacancy or sign-in
@@ -123,6 +126,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	if !withdraw {
 		return
 	}
+	delete(m.group.weeks, m.index)
 	prior := (*m.group.view.Load())[m.index]
 	if len(prior.active) == 0 {
 		return

@@ -159,6 +159,7 @@ var limitNames = []string{
 	"seven_day", "limits", "kind", "group", "percent", "utilization",
 	"rate_limit", "primary_window", "secondary_window", "allowed", "limit_reached",
 	"used_percent", "limit_window_seconds", "reset_at", "resets_at",
+	"scope", "model", "display_name",
 }
 
 // The decoder keeps the last of two equal names and can ignore their case,

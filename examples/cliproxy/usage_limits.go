@@ -24,6 +24,7 @@ type usageBlocks struct {
 	all       bool
 	models    []string
 	noSession bool
+	noWeek    bool
 	session   sessionZero
 }
 
@@ -54,6 +55,8 @@ type usageWindows struct {
 	result  []window
 	blocked usageBlocks
 	listed  sessionListing
+	// The answer names a limit twice, so a null may have replaced a value.
+	repeated bool
 	// Buckets that read zero only because another one is full.
 	implied []string
 }
@@ -62,9 +65,11 @@ func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
 	u := usageWindows{slot: a, now: now}
 	var ok, repeated bool
 	u.listed, repeated = listing(a.Provider, data)
+	u.repeated = repeated
 	switch a.Provider {
 	case "claude":
 		ok = u.claude(data)
+		a.rememberWeeks(data, &u, ok)
 		slices.SortFunc(u.result, func(a, b window) int { return cmp.Compare(a.Bucket, b.Bucket) })
 	case "codex":
 		ok = u.codex(data)
@@ -213,9 +218,34 @@ func (u *usageWindows) claude(data []byte) bool {
 	if common == 2 {
 		return true
 	}
-	week := slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-seven_day" })
-	u.blocked.noSession = common == 1 && week && u.listed == sessionNull
-	return u.blocked.noSession
+	// A missing name can also mean that the answer changed.
+	if body["five_hour"] == nil || body["seven_day"] == nil || u.repeated {
+		return false
+	}
+	session, week := u.has("five_hour"), u.has("seven_day")
+	switch {
+	case week && u.listed == sessionNull:
+		u.blocked.noSession = true
+	case session && week:
+		// The list has the value of a field that is null. Take it only from
+		// a list without a fault.
+		return u.blocked.flags&invalidUsage == 0
+	case session && u.weekAbsent(body):
+		u.blocked.noWeek = true
+	case !session && !week && emptyList(body["limits"]):
+		u.blocked.flags |= noLimits
+		return false
+	case !week:
+		u.blocked.flags |= weekUnclear
+		return false
+	default:
+		return false
+	}
+	return true
+}
+
+func (u *usageWindows) has(name string) bool {
+	return slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-"+name })
 }
 
 func familyScope(name string) string {
