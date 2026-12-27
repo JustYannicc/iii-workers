@@ -1,6 +1,7 @@
 // Merge requests opened, changed, merged and reviewed. GitLab tells those who follow one of each,
 // so each is two functions: one for the person's own projects, one that asks first (split).
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { followsMerge } from "../follows-merge.ts";
 import {
@@ -218,7 +219,7 @@ export const {
         `Open ${say(GITLAB)}MR ${quoted(title, most)} in ${project}${say({ brief: ": ", full: " from " })}${refSaid(say, source_branch)}${say({ brief: " to ", full: " into " })}${target_branch === undefined ? say({ brief: "default branch", full: "its default branch" }) : refSaid(say, target_branch)}${after(
           reviewers !== undefined && `reviewers ${people(reviewers)}`,
           whom !== undefined && `assignees ${people(whom)}`,
-          text !== undefined && `description ${quoted(text, most)}`,
+          text !== undefined && `description ${quoted(text, most, quotedText)}`,
           put !== undefined && `labels ${putOn(say, put)}`,
           say(toSquash(squash)),
           say(remove_source_branch ? THEN_DELETES : THEN_KEEPS)
@@ -367,8 +368,8 @@ export const {
           whom !== undefined && `assignees now ${people(whom)}`,
           reviewers !== undefined && `reviewers now ${people(reviewers)}`,
           ...singlySaid(input),
-          text !== undefined && `description ${quoted(text, most)}`,
-          was !== undefined && `before ${quoted(was, most)}`,
+          text !== undefined && `description ${quoted(text, most, quotedText)}`,
+          was !== undefined && `before ${quoted(was, most, quotedText)}`,
           add_labels !== undefined && `label ${putOn(say, add_labels)}`,
           remove_labels !== undefined && `unlabel ${labels(remove_labels)}`,
           milestone !== undefined &&
@@ -477,7 +478,7 @@ export const {
           may_rebase === true && say(MAY_REBASE),
           say(squashed(squash)),
           merge_commit_message !== undefined &&
-            `with the message ${quoted(merge_commit_message, most)}`
+            `with the message ${quoted(merge_commit_message, most, quotedText)}`
         )}${ending(say, closing, followsMerge(merges, most, room), tells)}`,
       as
     );
@@ -622,7 +623,7 @@ export const {
     const follows = [told(who("followers"), body)];
     return fitted(
       (most, say) =>
-        `Comment ${quoted(body, most)} on ${mrOf(which, most, say)}${after(
+        `Comment ${quoted(body, most, quotedText)} on ${mrOf(which, most, say)}${after(
           path !== undefined && `at ${whole(path)}`,
           line !== undefined && `line ${line}`,
           old_line !== undefined && `line ${old_line} before`,
@@ -668,7 +669,7 @@ const answering = (
   if (body === undefined) {
     return verb === "resolve" ? "Resolve" : "Reopen";
   }
-  return `Answer ${quoted(body, most)} in${resolve === undefined ? "" : ` and ${verb}`}`;
+  return `Answer ${quoted(body, most, quotedText)} in${resolve === undefined ? "" : ` and ${verb}`}`;
 };
 
 export const {
@@ -719,7 +720,7 @@ export const {
     ];
     return fitted(
       (most, say) =>
-        `${answering(body, resolve, most)} the thread @${thread_author} began ${quoted(thread_starts_with, most)} (${discussion_id.slice(0, 8)}…) on ${mrOf(which, most, say)}${ending(say, ...follows)}`,
+        `${answering(body, resolve, most)} the thread @${thread_author} began ${quoted(thread_starts_with, most, quotedText)} (${discussion_id.slice(0, 8)}…) on ${mrOf(which, most, say)}${ending(say, ...follows)}`,
       as
     );
   },

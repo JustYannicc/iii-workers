@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 
 import * as Predicate from "effect/Predicate";
 import type * as Schema from "effect/Schema";
+import { unseenInJson } from "person-approval/line";
 
 import { everyStep, MOST_STEPS, startsChats } from "./definition.ts";
 import type { Definition, Step } from "./definition.ts";
@@ -21,34 +22,63 @@ const ID_SHOWN = 24;
 const TRIGGER_SHOWN = 48;
 const PART_SHOWN = 60;
 
-/** On one line, with nothing in it that could pass for the line's own words. */
+/**
+ * On one line, with nothing in it that could pass for the line's own words, and what nobody sees by its
+ * number. A backslash is doubled, as JSON has it, so none that was written reads as such a number.
+ */
 const plain = (text: string) =>
-  text
+  unseenInJson(text.replaceAll(/[\t\n\r]/gu, " ").replaceAll("\\", "\\\\"))
     // A thousand at most in one go: a run of millions is more than the regex engine's stack holds.
     .replaceAll(/[\s"\p{C}]{1,1000}/gu, " ")
     .replaceAll(/ {2,}/gu, " ")
     .trim();
 
-/** Half of a character, such as an emoji, that a cut went through. */
-const HALF_AT_END = /[\uD800-\uDBFF]$/u;
-const HALF_AT_START = /^[\uDC00-\uDFFF]/u;
+/** What a cut goes between: a character, one that stands by its number, or a doubled backslash. */
+const PIECES = /\\u\{[\da-f]+\}|\\u[\da-f]{4}|\\\\|./gsu;
+
+/** `\u{10ffff}` */
+const LONGEST_PIECE = 10;
+
+/** As many of the pieces as have room, one after the other. */
+const fittingIn = (pieces: readonly string[], room: number) => {
+  const fitting: string[] = [];
+  let left = room;
+  for (const piece of pieces) {
+    left -= piece.length;
+    if (left < 0) {
+      break;
+    }
+    fitting.push(piece);
+  }
+  return fitting;
+};
+
+/** The start of what `plain` wrote, and as much of its end as `end` says. */
+const cutPlain = (line: string, most: number, end: number) => {
+  if (line.length <= most) {
+    return line;
+  }
+  // A line can be millions long: without an end only its start is taken apart, no piece cut at `most`.
+  const read = end === 0 ? line.slice(0, most + LONGEST_PIECE) : line;
+  const pieces = read.match(PIECES) ?? [];
+  const last = fittingIn(pieces.toReversed(), end).toReversed();
+  return `${fittingIn(pieces, most - 1 - end).join("")}…${last.join("")}`;
+};
+
+/** How much of a text is read at its start: many times what a line shows. */
+const MOST_READ = 4000;
 
 /** Its start, and its end too: what an address leads to may stand there. */
-const cut = (text: string, most: number) => {
-  const line = plain(text);
-  const end = Math.floor((most - 1) / 2);
-  return line.length > most
-    ? `${line.slice(0, most - 1 - end).replace(HALF_AT_END, "")}…${line.slice(line.length - end).replace(HALF_AT_START, "")}`
-    : line;
-};
+const cut = (text: string, most: number) =>
+  cutPlain(plain(text), most, Math.floor((most - 1) / 2));
 
-/** Its start, on one line. */
-export const cutEnd = (text: string, most: number) => {
-  const line = plain(text);
-  return line.length > most
-    ? `${line.slice(0, most - 1).replace(HALF_AT_END, "")}…`
-    : line;
-};
+/** Its start, on one line. A long text is cut before it is written out, and then says so in any case. */
+export const cutEnd = (text: string, most: number) =>
+  cutPlain(
+    plain(text.length > MOST_READ ? `${text.slice(0, MOST_READ)}…` : text),
+    most,
+    0
+  );
 
 const SHORT = 24;
 const PLACEHOLDER = /\{\{[^{}]*\}\}/gu;
@@ -120,7 +150,7 @@ const addressAs = (address: string, most: number) => {
   const start = plain(`${before}${unmaskShort(`${scheme}//${host}`)}`);
   const room = most - start.length;
   return room < 2
-    ? `"${cut(start, most)}"`
+    ? `"${cutPlain(start, most, Math.floor((most - 1) / 2))}"`
     : `"${start}${cutEnd(unmask(path), room)}"`;
 };
 

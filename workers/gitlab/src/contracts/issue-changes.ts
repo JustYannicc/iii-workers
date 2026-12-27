@@ -1,6 +1,7 @@
 // Issues opened, changed, closed and commented on. GitLab tells those who follow an issue of each,
 // so each is two functions: one for the person's own projects, one that asks first (split).
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import {
   keepsFirst,
@@ -123,7 +124,8 @@ export const {
         `Open ${say(GITLAB)}issue ${quoted(title, most)} in ${project}${after(
           readBy(say, confidential),
           whom !== undefined && `assignees ${people(whom)}`,
-          !isBlank(description) && `description ${quoted(description, most)}`,
+          !isBlank(description) &&
+            `description ${quoted(description, most, quotedText)}`,
           put !== undefined && `labels ${putOn(say, put)}`,
           milestone !== undefined && `milestone ${whole(milestone)}`,
           due_date !== undefined && `due ${due_date}`
@@ -224,8 +226,8 @@ export const {
           whom !== undefined && `assignees now ${people(whom)}`,
           ...singlySaid(ones),
           description !== undefined &&
-            `description ${quoted(description, most)}`,
-          was !== undefined && `before ${quoted(was, most)}`,
+            `description ${quoted(description, most, quotedText)}`,
+          was !== undefined && `before ${quoted(was, most, quotedText)}`,
           add_labels !== undefined && `label ${putOn(say, add_labels)}`,
           remove_labels !== undefined && `unlabel ${labels(remove_labels)}`,
           milestone !== undefined &&
@@ -268,7 +270,7 @@ export const {
     const follows = [told(who("followers"), comment)];
     return fitted(
       (most, say) =>
-        `Close ${issueOf(which, most, say)}${comment === undefined ? "" : `, commenting ${quoted(comment, most)}`}${ending(say, ...follows)}`,
+        `Close ${issueOf(which, most, say)}${comment === undefined ? "" : `, commenting ${quoted(comment, most, quotedText)}`}${ending(say, ...follows)}`,
       as
     );
   },
@@ -294,7 +296,7 @@ export const {
     const follows = [told(who("followers"), body)];
     return fitted(
       (most, say) =>
-        `Comment ${quoted(body, most)} on ${issueOf(which, most, say)}${ending(say, ...follows)}`,
+        `Comment ${quoted(body, most, quotedText)} on ${issueOf(which, most, say)}${ending(say, ...follows)}`,
       as
     );
   },

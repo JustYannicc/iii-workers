@@ -1,4 +1,6 @@
 // What a filter matches and does, as the person approving one reads it.
+import { idAsShown } from "person-approval/line";
+
 import { addressed, quoted, whole } from "./words.ts";
 import type { Line } from "./words.ts";
 
@@ -62,7 +64,7 @@ const matchingSaid = (on: Matching, most: number) => {
     either(on.exclude_chats, "no chats", "chats too"),
     (on.size ?? null) === null
       ? said("size", on.size_comparison)
-      : `${on.size_comparison ?? "size"} ${on.size} bytes`,
+      : `${idAsShown(on.size_comparison ?? "size")} ${on.size} bytes`,
   ]);
   return parts === "" ? "EVERY mail" : `mail ${parts}`;
 };

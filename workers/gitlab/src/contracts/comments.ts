@@ -1,6 +1,7 @@
 // The account's own comments on a merge request or an issue, changed or taken away. A changed text can be
 // changed back, so it is two functions (split); a deleted comment nobody gives back, so that one asks.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { FREES_MERGE, GONE } from "../api-table.ts";
 import { ending, tells } from "../said.ts";
@@ -46,7 +47,7 @@ const commentOf = (
   most: number,
   say: Say
 ) =>
-  `comment ${quoted(was, most)} (${comment_id}) on ${(kind === "issue" ? issueOf : mrOf)(item, most, say)}`;
+  `comment ${quoted(was, most, quotedText)} (${comment_id}) on ${(kind === "issue" ? issueOf : mrOf)(item, most, say)}`;
 
 export const {
   contract: editCommentAny,
@@ -67,7 +68,7 @@ export const {
   line: ({ account: as, body, ...which }) =>
     fitted(
       (most, say) =>
-        `Change the ${commentOf(which, most, say)} to ${quoted(body, most)}${ending(say, tells(body))}`,
+        `Change the ${commentOf(which, most, say)} to ${quoted(body, most, quotedText)}${ending(say, tells(body))}`,
       as
     ),
   output: Schema.Struct({ ...answered, comment: Note }),

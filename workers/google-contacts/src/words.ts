@@ -2,48 +2,37 @@
 // long text is shortened here, where it can be seen, with its length. Nothing a call sends or loses
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
-import { ADDRESSED, addressed } from "person-approval/line";
+import {
+  ADDRESSED,
+  addressed,
+  quotedName,
+  quotedText,
+  unseenInText,
+} from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/**
- * Characters nobody sees or that look like a blank, that turn the direction of what follows them, or
- * that end its line. Those inside an emoji are part of what is seen.
- */
-const UNSEEN =
-  /(?<emoji>\p{RGI_Emoji})|[[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Z}\u2800]--[ ]]/gv;
-
-/** One of them by its number, as a program writes it. */
-const byNumber = (sign: string) => {
-  const number = sign.codePointAt(0)?.toString(16) ?? "";
-  return number.length > 4 ? `\\u{${number}}` : `\\u${number.padStart(4, "0")}`;
-};
 
 /** Below this a title says too little: the wording is cut before the texts are. */
 const READABLE = 30;
 
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    UNSEEN,
-    (sign, emoji?: string) => emoji ?? byNumber(sign)
-  );
+/** A name in quotes, whole, with all that nobody sees in it by its number (`quotedName`). */
+export const whole = quotedName;
 
 /** Whether all of a text shows in `most` characters. */
 const fits = (words: string, most: number) =>
-  words.length <= most && whole(words).length <= most;
+  words.length <= most && quotedText(words).length <= most;
 
 /** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
 const startOf = (words: string, most: number) => {
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
   for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
+    if (quotedText(`${start}${segment}…`).length > most) {
       break;
     }
     start += segment;
   }
-  return whole(`${start}…`);
+  return quotedText(`${start}…`);
 };
 
 /**
@@ -52,7 +41,7 @@ const startOf = (words: string, most: number) => {
  */
 export const beginning = (starts: string, more: number, most: number) =>
   more === 0 && fits(starts, most)
-    ? whole(starts)
+    ? quotedText(starts)
     : `${startOf(starts, most)} (${starts.length + more}${most < READABLE ? "" : " characters"})`;
 
 /** A text in quotes, or its start and how long the whole of it is. */
@@ -112,9 +101,11 @@ const fitted = (
   // Its name whole: another account of the person's may begin the same.
   const whose =
     account === undefined ? "default account" : `account ${whole(account)}`;
-  const lines = ROOMS.map(
-    (room) =>
+  const lines = ROOMS.map((room) =>
+    // Whatever is left of what nobody sees, such as in an id without quotes.
+    unseenInText(
       `${says({ ...room, people: people(room.address).join(", ") })}. As ${whose}`
+    )
   );
   return lines.find(isShown) ?? lines.at(-1) ?? "";
 };
