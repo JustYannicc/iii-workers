@@ -18,7 +18,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/integration-build
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d83e6c8f4da8e2046c518848cd9962a62232ddc8 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6708a7a8b99c80f55c411563181a701debdfb002 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -30,6 +30,10 @@ jobs:
           (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
           for w in harness ide queue iii-directory session-manager context-manager cron state database approval-gate; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
           pnpm --dir ade/ui build
+      - name: Types and format of the browser test
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm typecheck:e2e && pnpm exec biome check e2e/several-models.spec.ts e2e/harness-stack.ts
       - name: Build the stack
         run: |
           rustup show active-toolchain || rustup toolchain install
