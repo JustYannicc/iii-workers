@@ -36,6 +36,8 @@ export interface Shown {
   readonly host: string;
   readonly iid: string;
   readonly scope: string;
+  /** A page shows that GitLab is still working out whether it can be merged. */
+  readonly showsUnsettled: boolean;
   readonly source: string;
   /** Missing once pages were told that it changed: how it stands then is what the next look finds. */
   readonly standing: Standing | undefined;
@@ -95,17 +97,18 @@ export const show = (
       if (source !== undefined && standing?.state === "opened") {
         const last = shown.get(id);
         const known =
-          last === undefined || at - last.at > FORGOTTEN
-            ? undefined
-            : last.standing;
+          last === undefined || at - last.at > FORGOTTEN ? undefined : last;
         shown.delete(id);
         shown.set(id, {
           at,
           host,
           iid,
           scope,
+          // Another window may show it still, though this one does not.
+          showsUnsettled:
+            standing.merge === undefined || known?.showsUnsettled === true,
           source,
-          standing: known ?? standing,
+          standing: known?.standing ?? standing,
         });
       }
     }
@@ -196,7 +199,10 @@ const askFor = (who: Account, projects: readonly Asked[]) => {
   );
 };
 
-/** Those of the rows that stand otherwise than when they were given out, or last looked at. */
+/**
+ * Those of the rows that stand otherwise than when they were given out, or last looked at. Also those a page
+ * shows as not known yet, once it is known whether they can be merged: that it is as before it can't tell.
+ */
 export const lookAtRows = ({ ids, who }: Rows) =>
   Effect.gen(function* lookOnce() {
     const { shown } = yield* deskOf;
@@ -229,10 +235,15 @@ export const lookAtRows = ({ ids, who }: Rows) =>
       if (standing === undefined) {
         return [];
       }
+      const isKnown = standing.merge !== undefined;
+      // A page may have been given it while GitLab was asked.
+      const showsUnsettled =
+        shown.get(id)?.showsUnsettled ?? row.showsUnsettled;
       if (standing.state === "opened") {
         shown.set(id, {
           ...row,
           at,
+          showsUnsettled: showsUnsettled && !isKnown,
           standing: {
             ...standing,
             merge: standing.merge ?? row.standing?.merge,
@@ -241,8 +252,9 @@ export const lookAtRows = ({ ids, who }: Rows) =>
       } else {
         shown.delete(id);
       }
-      return row.standing !== undefined && isOther(row.standing, standing)
-        ? [{ id, scope: row.scope }]
-        : [];
+      const isNews =
+        (showsUnsettled && isKnown) ||
+        (row.standing !== undefined && isOther(row.standing, standing));
+      return isNews ? [{ id, scope: row.scope }] : [];
     });
   });

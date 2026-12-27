@@ -35,7 +35,7 @@ export const tellOf = (change: Change) =>
     const { shown } = yield* deskOf;
     for (const [id, row] of shown) {
       if (isAbout(id, change)) {
-        shown.set(id, { ...row, standing: undefined });
+        shown.set(id, { ...row, showsUnsettled: false, standing: undefined });
       }
     }
     yield* announce(itemsChanged, change);
