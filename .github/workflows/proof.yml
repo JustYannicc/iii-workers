@@ -1,10 +1,10 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/question-kept-1"]
+    branches: ["proof/question-kept-2"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1", WITH_FIX: 3f0b470d74572aa2379161e5b2e495e336ca8a26, FOR_III: 6dd0c4ca2440d5155ac14ab14d1f8d1061d7a0c0, RELEASED: d64e51ba571d11201b08ae7d08721ee7700b9cf9 }
+env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1", WITH_FIX: 3f0b470d74572aa2379161e5b2e495e336ca8a26, FOR_III: 01ab1954a5d2303f64bc7c48fa7aef3ab9961183, RELEASED: d64e51ba571d11201b08ae7d08721ee7700b9cf9 }
 jobs:
   context-manager:
     name: ${{ matrix.name }}
@@ -12,9 +12,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "1.4.2 as released: the three scenarios with a notice fail", at: RELEASED }
-          - { name: "1.4.2 with the fix: everything, and Clippy", at: WITH_FIX }
-          - { name: "for iii: context-manager", at: FOR_III }
           - { name: "for iii: harness", at: FOR_III, harness: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -49,7 +46,9 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && export III_ENGINE_BIN=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$III_ENGINE_BIN"
           export PATH="$(dirname "$III_ENGINE_BIN"):$PATH"; cd - > /dev/null
+          set -o pipefail
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features --lib compact
-          cargo test --locked --all-features --test autocompact --test compact_command
+          cargo test --locked --all-features --test autocompact --test compact_command -- --nocapture 2>&1 | tee "$RUNNER_TEMP/out"
+          ! grep -q "skipping: iii engine" "$RUNNER_TEMP/out"
