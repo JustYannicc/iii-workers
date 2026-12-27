@@ -78,9 +78,17 @@ const listing = (rows: readonly Row[], { query = {} }: Sent): Answer => {
 
 const world = (options: ChangeOptions) => {
   const made = changeEngine(options);
+  const look = async () => await made.run(call(lookForChanges, {}));
   return {
     ...made,
-    look: async () => await made.run(call(lookForChanges, {})),
+    look,
+    /** A look once every list is due again, on the test's clock. */
+    lookAgain: async () => {
+      await made.later(121);
+      const looked = look();
+      await made.later(5);
+      await looked;
+    },
   };
 };
 const MRS = ["pull_request"] as const;
@@ -93,8 +101,9 @@ test("a look tells what changed in a project since the last one, once", async ()
   const there = world({
     answer: (sent) => listing(rows, sent),
     observers: () => [observer, observer],
+    withClock: true,
   });
-  await there.look();
+  await there.lookAgain();
   // Two pages observe the same project: it is one question, and only to its own GitLab.
   assert.deepEqual(
     there.sent.map(({ account, path }) => [account, path]),
@@ -102,8 +111,8 @@ test("a look tells what changed in a project since the last one, once", async ()
   );
   assert.deepEqual(there.raised, []);
   rows[0] = row(12, T1);
-  await there.look();
-  await there.look();
+  await there.lookAgain();
+  await there.lookAgain();
   assert.deepEqual(
     there.raised.map(({ by, items, places }) => ({ by, items, places })),
     [
@@ -430,7 +439,7 @@ test("with more than fit in a round each has its turn, and how many wait is writ
   assert.match(JSON.stringify(there.events), /"lists_left_for_later":10/u);
 });
 
-test("a round begins no list after 90 seconds, and the next one comes two minutes after it is over", async () => {
+test("a round begins no list after 90 seconds, and the next one goes on with those it left", async () => {
   const there = world({
     accounts: () => [as("home", "gitlab.com")],
     answer: () => ok([]),
@@ -439,10 +448,12 @@ test("a round begins no list after 90 seconds, and the next one comes two minute
     takes: 15,
     withClock: true,
   });
-  await there.later(205);
+  await there.later(96);
   assert.equal(there.sent.length, 6);
   await there.later(10);
-  assert.equal(there.sent.length, 7);
+  const asked = there.sent.map(({ path }) => path);
+  assert.equal(new Set(asked).size, 7);
+  assert.equal(asked.length, 7);
 });
 
 test("the next account is asked once the first lost the project, and a long list is read on", async () => {
@@ -453,15 +464,16 @@ test("the next account is asked once the first lost the project, and a long list
     answer: (sent) =>
       isHomeOut && sent.account === "home" ? GONE : listing(rows, sent),
     observers: () => [{ kinds: MRS, places: [SHOP] }],
+    withClock: true,
   });
-  await there.look();
+  await there.lookAgain();
   assert.deepEqual(
     there.sent.map(({ account }) => account),
     ["home"]
   );
   isHomeOut = true;
   // The second account begins with what is there now.
-  await there.look();
+  await there.lookAgain();
   rows.push(
     ...Array.from({ length: 70 }, (_, index) =>
       row(
@@ -470,7 +482,7 @@ test("the next account is asked once the first lost the project, and a long list
       )
     ).toSorted((a, b) => (a.updated_at < b.updated_at ? -1 : 1))
   );
-  await there.look();
+  await there.lookAgain();
   assert.equal(new Set(toldOf(there)).size, 70);
 });
 

@@ -26,6 +26,7 @@ import { ownId } from "./graph.ts";
 import { issueDetail, mrDetail } from "./item-query.ts";
 import type { Job, MrDetail } from "./item-query.ts";
 import { mergingOf } from "./merging.ts";
+import { showing } from "./open.ts";
 import { placeAt } from "./place.ts";
 import { asPage, tooLate } from "./problems.ts";
 import { isOfHead, issueRow, mrRow, personOf } from "./rows.ts";
@@ -355,8 +356,8 @@ const talkPart = (
 
 export const readItemLive = implement(
   readItem,
-  ({ account, before, fresh, id }) =>
-    asked(id, account, (who, address) =>
+  ({ account, before, fresh, id }) => {
+    const read = asked(id, account, (who, address) =>
       Effect.gen(function* readWhole() {
         const [{ at, late: itemLate, value }, said] = yield* Effect.all(
           [
@@ -383,7 +384,7 @@ export const readItemLive = implement(
           talk: talk.talk.length,
           unread: missing.join(","),
         });
-        return {
+        const answer = {
           ...whole,
           ...talk,
           ...given({ late }),
@@ -391,6 +392,12 @@ export const readItemLive = implement(
           refresh_after_ms: yield* refreshAfter([who], waitOf(whole), false),
           unread: missing,
         };
+        return { answer, source: who.source };
       })
-    )
+    );
+    // An earlier part of the conversation is not what a page has open.
+    return before === undefined
+      ? showing({ ...given({ account }), id }, read)
+      : read.pipe(Effect.map(({ answer }) => answer));
+  }
 );

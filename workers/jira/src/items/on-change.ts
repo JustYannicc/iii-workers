@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { Clock, Effect, Layer, Queue, Schema } from "effect";
 import {
   call,
@@ -7,48 +5,44 @@ import {
   implement,
   isObserved,
   observerArgs,
-  raise,
   sayingChanges,
   serve,
 } from "iii-effect";
 // `jira::items::on-change`: told at once after a change through this worker, and when a look at Jira or a
 // watch finds one. It asks Jira nothing while nobody observes it.
-import { holdOf } from "item-pages";
-import { ChangeArgs } from "item-pages/change";
-import type { ItemsChanged } from "item-pages/change";
+import {
+  ACCOUNTS,
+  announce,
+  dueOf,
+  holdOf,
+  isBack,
+  lookedAt,
+  lookSooner,
+  roundsOf,
+  willPass,
+} from "item-pages";
+import type { Change } from "item-pages";
 
-import { itemsChanged, lookForItemChanges } from "../contracts/items-change.ts";
+import {
+  ChangeArgs,
+  itemsChanged,
+  lookForItemChanges,
+} from "../contracts/items-change.ts";
 import type { News } from "../contracts/items-change.ts";
+import { readItem } from "../contracts/items-read.ts";
 import { service } from "../service.ts";
 import { API } from "../site.ts";
 import { at, known } from "./accounts.ts";
 import { idOf, scopeOf } from "./address.ts";
-import { deskOf } from "./desk.ts";
+import { BEHIND, deskOf } from "./desk.ts";
 import { lookAt, watchedBy } from "./looks.ts";
+import { openClock } from "./open.ts";
 import { asPage } from "./problems.ts";
 
-/** The least between two looks. */
-const EVERY = "2 minutes";
 /** After this long a round asks no other account, in milliseconds; the one it is at may take 20 seconds. */
 const ROUND = 80_000;
 /** So a round is over before its call is given up, also when connect or Atlassian was slow with the sites. */
 const OVER_WITHIN = "2 minutes";
-
-type Change = Pick<ItemsChanged, "by" | "items" | "places">;
-
-/** Tells the pages. One that can't be told now reads again by itself. */
-const announce = ({ by, items, places }: Change) =>
-  Effect.gen(function* tellPages() {
-    const time = new Date(yield* Clock.currentTimeMillis).toISOString();
-    const event_id = createHash("sha256")
-      .update(JSON.stringify([time, by, items, places]))
-      .digest("hex")
-      .slice(0, 24);
-    yield* raise(itemsChanged, { at: time, by, event_id, items, places });
-  }).pipe(
-    sayingChanges("Telling pages of a change", { say: "kind" }),
-    Effect.ignore
-  );
 
 const NUMBER = /^\d+$/u;
 const Keyed = Schema.Struct({
@@ -107,31 +101,46 @@ const changeOf = (news: News) =>
 const lookAround = Effect.gen(function* lookAround() {
   const { looked } = yield* deskOf;
   if (!(yield* isObserved(itemsChanged))) {
-    // Whoever comes next begins with what is there then.
-    looked.clear();
     return 0;
   }
   const observers = yield* observerArgs(itemsChanged, ChangeArgs);
-  const { sources } = yield* known;
+  const { problems, sources } = yield* known;
+  if (!problems.some(willPass) && (yield* isBack([ACCOUNTS.source]))) {
+    yield* announce(itemsChanged, { by: "service", items: [], places: [] });
+  }
   const there = new Set(sources.map(({ source }) => source));
   for (const source of looked.keys()) {
     if (!there.has(source)) {
       looked.delete(source);
     }
   }
-  const watched = watchedBy(sources, observers);
+  const { due: watched } = yield* dueOf(watchedBy(sources, observers));
   (yield* EvlogLogger).set({ jira: { sites: watched.length } });
   const ends = (yield* Clock.currentTimeMillis) + ROUND;
   const told = yield* Effect.forEach(
     watched,
     (one) =>
       Effect.gen(function* lookOn() {
-        const { items, scopes } = yield* lookAt(one, looked, ends);
+        const { host, isMine, key } = one;
+        const { answered, items, scopes, wait } = yield* lookAt(
+          one,
+          looked,
+          ends
+        );
+        yield* lookedAt(key, wait);
+        // Its pages hear, too, that the site answers again.
+        if (yield* isBack(answered)) {
+          yield* announce(itemsChanged, {
+            by: "service",
+            items: [],
+            places: isMine ? [] : one.scopes.map((scope) => ({ host, scope })),
+          });
+        }
         if (items.length > 0) {
-          yield* announce({
+          yield* announce(itemsChanged, {
             by: "service",
             items,
-            places: scopes.map((scope) => ({ host: one.host, scope })),
+            places: scopes.map((scope) => ({ host, scope })),
           });
         }
         return items.length;
@@ -155,7 +164,9 @@ const lookForItemChangesLive = implement(lookForItemChanges, ({ news }) =>
       return { told: 0 };
     }
     const change = yield* changeOf(news);
-    yield* announce(change);
+    yield* announce(itemsChanged, change);
+    // The search may not know of it yet, nor a list that is read now: whoever has one is told once it does.
+    yield* lookSooner(news.host.toLowerCase(), BEHIND);
     return { told: change.items.length };
   })
 );
@@ -172,19 +183,23 @@ const telling = Effect.gen(function* tellNews() {
   yield* run({ news: yield* Queue.take(news) });
 }).pipe(Effect.forever);
 
-const looking = Effect.gen(function* lookIfObserved() {
-  if (yield* isObserved(itemsChanged)) {
-    yield* run({});
-  } else {
-    (yield* deskOf).looked.clear();
-  }
-  yield* Effect.sleep(EVERY);
-}).pipe(Effect.forever);
+const looking = roundsOf(itemsChanged, ChangeArgs, {
+  // Whoever comes next begins with what is there then.
+  idle: deskOf.pipe(
+    Effect.andThen(({ looked }) =>
+      Effect.sync(() => {
+        looked.clear();
+      })
+    )
+  ),
+  round: run({}),
+});
 
-/** The event, the function that raises it, and its clock. */
+/** The event, the function that raises it, and its clocks: for the lists, and for what somebody has open. */
 export const itemChanges = Layer.mergeAll(
   Layer.effectDiscard(Effect.forkScoped(telling)),
-  Layer.effectDiscard(Effect.forkScoped(looking))
+  Layer.effectDiscard(Effect.forkScoped(looking)),
+  Layer.effectDiscard(Effect.forkScoped(openClock(readItem, (asked) => asked)))
 ).pipe(
   Layer.provideMerge(
     serve(implement(itemsChanged, Effect.succeed), lookForItemChangesLive)

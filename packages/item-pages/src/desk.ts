@@ -2,6 +2,7 @@
 // has to wait for its limit. One desk for each connection to the engine, so that every window, and the
 // event of a change, share what was read.
 import { Clock, Effect } from "effect";
+import type { Semaphore } from "effect";
 import { IIIWorker } from "iii-effect/client";
 
 import type { ItemsFailed } from "./format.ts";
@@ -16,7 +17,47 @@ export interface Hold {
   readonly until: number;
 }
 
+/** What a page was last given of an item, as one account or as whichever can see it. */
+export interface Given {
+  readonly at: number;
+  /** Its answer, as a hash. Missing while nobody has a good one, or was told that it is old. */
+  readonly said: string | undefined;
+  /** Whose eyes it was read with. */
+  readonly source: string | undefined;
+  /** How long it is good for, in milliseconds. */
+  readonly wait: number;
+}
+
+/** An item somebody read, and may have open (open.ts). */
+export interface Open {
+  /** By the account that was asked for; none is the empty one. */
+  readonly given: Map<string, Given>;
+  isBeingRead: boolean;
+  /** The service gave no new answer: whoever has it open is told once it does. */
+  isOwed: boolean;
+}
+
+/** How far the lists that are observed were looked at (rounds.ts). */
+export interface Rounds {
+  /** No round before this time. */
+  notBefore: number;
+  /** What the observers asked for at the last one. */
+  asks: string;
+  /** By list: when it was looked at, and how long that is good for. */
+  readonly turns: Map<string, { readonly at: number; readonly wait: number }>;
+}
+
+/** What is owed a list when the accounts themselves could not be read. */
+export const ACCOUNTS: Kept = { source: "accounts" };
+
 export interface Desk {
+  /** By host: how many open items are read there at once. */
+  readonly doors: Map<string, Semaphore.Semaphore>;
+  /** By id, the one read last at the end. */
+  readonly open: Map<string, Open>;
+  /** The sources of which a list came late or not at all: its pages are told once they answer. */
+  readonly owed: Set<string>;
+  readonly rounds: Rounds;
   /** By host, and under no name for all of them: when something there was last known to have changed. */
   readonly changed: Map<string, number>;
   /** By source: the service answers nothing until then. */
@@ -36,8 +77,12 @@ export const deskOf = Effect.gen(function* findDesk() {
   }
   const desk: Desk = {
     changed: new Map(),
+    doors: new Map(),
     limited: new Map(),
     low: new Map(),
+    open: new Map(),
+    owed: new Set(),
+    rounds: { asks: "", notBefore: 0, turns: new Map() },
     shelves: new Set(),
   };
   desks.set(worker, desk);
@@ -58,7 +103,7 @@ export const changedAt = ({ changed }: Desk, host: string) =>
 /** Forgets what was read as accounts that are no longer connected. */
 export const keepOnly = (sources: ReadonlySet<string>) =>
   Effect.gen(function* forgetOthers() {
-    const { limited, low, shelves } = yield* deskOf;
+    const { limited, low, owed, shelves } = yield* deskOf;
     for (const shelf of shelves) {
       for (const [key, { source }] of shelf) {
         if (!sources.has(source)) {
@@ -66,10 +111,10 @@ export const keepOnly = (sources: ReadonlySet<string>) =>
         }
       }
     }
-    for (const holds of [limited, low]) {
-      for (const source of holds.keys()) {
-        if (!sources.has(source)) {
-          holds.delete(source);
+    for (const kept of [limited, low, owed]) {
+      for (const source of kept.keys()) {
+        if (!sources.has(source) && source !== ACCOUNTS.source) {
+          kept.delete(source);
         }
       }
     }

@@ -63,6 +63,12 @@ export const stillLate = (answers: readonly Pick<Got<unknown>, "late">[]) => {
   return { late, problems: others.map(({ problem }) => problem) };
 };
 
+/** An answer that is kept. */
+export interface Known<A> extends Kept {
+  readonly at: number;
+  readonly value: A;
+}
+
 /** A shelf for answers of one shape. */
 export const keeping = <A>() => {
   const shelves = new WeakMap<Desk, Map<string, Slot<A>>>();
@@ -166,11 +172,12 @@ export const keeping = <A>() => {
     });
 
   return Object.assign(read, {
-    /** Every answer that is kept. */
+    /** Every answer that is kept, with whose it is and when the service was asked for it. */
     kept: deskOf.pipe(
       Effect.map((desk) =>
-        [...(shelves.get(desk)?.values() ?? [])].flatMap(({ answer }) =>
-          answer === undefined ? [] : [answer.value]
+        [...(shelves.get(desk)?.values() ?? [])].flatMap(
+          ({ answer, source }): Known<A>[] =>
+            answer === undefined ? [] : [{ ...answer, source }]
         )
       )
     ),

@@ -4,10 +4,12 @@ import { given } from "connect/service";
 import { Clock, Effect } from "effect";
 import { implement } from "iii-effect";
 import {
+  ACCOUNTS,
   ANSWERS_WITHIN,
   invalid,
   merged,
   nextOf,
+  owes,
   placeOf,
   problemOf,
   refreshAfter,
@@ -23,12 +25,10 @@ import type { ListInput } from "../contracts/items.ts";
 import { note } from "../service.ts";
 import { accounts } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
-import { askAll, placesByHost } from "./list-ask.ts";
+import { askAll, placesByHost, REFRESH } from "./list-ask.ts";
 import type { Step } from "./list-ask.ts";
 import { othersIn, unsupportedIn } from "./list-asked.ts";
-
-/** When a page asks again. */
-const REFRESH = 120_000;
+import { show } from "./shown.ts";
 
 /** Which sources are asked; the failure for one that is not there. */
 const chosenFrom = (
@@ -146,6 +146,7 @@ export const listItemsLive = implement(listItems, (input) =>
     }
     const known = yield* Effect.result(accounts);
     if (known._tag === "Failure") {
+      yield* owes(ACCOUNTS);
       return { ...nothing, problems: [problemOf(known.failure)] };
     }
     const chosen = yield* chosenFrom(known.success, input.sources);
@@ -161,6 +162,13 @@ export const listItemsLive = implement(listItems, (input) =>
       asked,
       input,
       place
+    );
+    yield* show(
+      page.items,
+      ({ account, host }) =>
+        works.find((who) => who.account === account && who.host === host)
+          ?.source,
+      new Map(answers.flatMap(({ value }) => [...value.standings]))
     );
     const { late, problems: alsoLate } = stillLate(answers);
     const said = once([

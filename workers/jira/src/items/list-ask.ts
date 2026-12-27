@@ -1,6 +1,6 @@
 import { Clock, Effect } from "effect";
 import type { Result } from "effect";
-import { keeping, problemOf, willPass } from "item-pages";
+import { keeping, owing, problemOf, willPass } from "item-pages";
 import type { Got, Place } from "item-pages";
 import type { ItemsFailed, Problem } from "item-pages/format";
 
@@ -15,15 +15,19 @@ import { asPage } from "./problems.ts";
 
 /** How old a list may be: a change made here is told at once. */
 const AGE = 110_000;
+/** When a page would ask again, and how often its list is looked at while it observes. */
+export const REFRESH = 120_000;
 
 const A_MOMENT = 5000;
 
 const lists = keeping<Found>();
 
+/** The lists that were given out lately. */
+export const givenLists = lists.kept;
 /** The rows that lists were asked for lately. */
-export const knownItems = lists.kept.pipe(
+export const knownItems = givenLists.pipe(
   Effect.map((all) =>
-    all.flatMap(({ rows }) => rows.flatMap(({ item }) => item ?? []))
+    all.flatMap(({ value }) => value.rows.flatMap(({ item }) => item ?? []))
   )
 );
 
@@ -67,7 +71,7 @@ const listOnce = (
           within: ends - now,
         })
       )
-    );
+    ).pipe(owing(who));
   });
 
 /** What to say of an answer that is not all of it. */

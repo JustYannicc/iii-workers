@@ -17,12 +17,19 @@ const nameOf = ({ account, host }: Source, all: readonly Source[]) => {
   return `${isOnlySite ? "Jira" : host}${isAlone ? "" : ` (${account})`}`;
 };
 
+/** What on-change looks at by itself, so that no page has to (open.ts, looks.ts). */
+const WATCHES = ["item", "list"] as const;
+
 export const itemSourcesLive = implement(itemSources, () =>
   Effect.gen(function* listSources() {
     const found = yield* Effect.result(known);
     if (found._tag === "Failure") {
       // An answer too: a failed call has only a sentence.
-      return { problems: [problemOf(found.failure)], sources: [] };
+      return {
+        problems: [problemOf(found.failure)],
+        sources: [],
+        watches: WATCHES,
+      };
     }
     const { problems, sources } = found.success;
     const each = yield* Effect.forEach(
@@ -59,6 +66,7 @@ export const itemSourcesLive = implement(itemSources, () =>
     return {
       problems: [...problems, ...each.flatMap((one) => one.problems)],
       sources: each.map(({ listed }) => listed),
+      watches: WATCHES,
     };
   })
 );

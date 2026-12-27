@@ -2,7 +2,8 @@
 // since those of the account (events.ts) miss what others do there; the account's only for an observer
 // that names no project. Where a look goes on from is in memory: after a restart it begins with now.
 import { Effect, Schema } from "effect";
-import { changedOn, holdOf } from "item-pages";
+import { changedOn, givenSince, holdOf, refreshAfter } from "item-pages";
+import { asksLists } from "item-pages/change";
 import type { ChangeArgs } from "item-pages/change";
 import type { Kind } from "item-pages/format";
 
@@ -14,13 +15,16 @@ import { API } from "../service.ts";
 import { signedInOn } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
 import { idOf } from "./address.ts";
+import { givenLists, REFRESH } from "./list-ask.ts";
 import { asPage } from "./problems.ts";
 
 /** Lists looked at in one round: 20 projects with both kinds. */
-const MOST = 40;
+export const MOST = 40;
 const PER_PAGE = 50;
 /** How often a look goes on at once where a list has more. */
 const PAGES = 4;
+/** Until the next try where GitLab gave no answer. */
+const AGAIN = 60_000;
 
 const Item = Schema.Struct({
   iid: Schema.Int,
@@ -87,39 +91,30 @@ const ofAccount = (kind: Kind, who: Account): Watched => {
 };
 
 /** As few lists as cover what is observed, each once. */
-const watchedBy = (
+export const watchedBy = (
   all: readonly Account[],
   observers: readonly ChangeArgs[]
 ): readonly Watched[] => {
-  const lists = observers.flatMap(({ kinds = KINDS, places }) =>
-    kinds.flatMap((kind) =>
-      places === undefined
-        ? all.flatMap((who) =>
-            who.failure === undefined ? [ofAccount(kind, who)] : []
-          )
-        : places.map((place) => ofProject(all, kind, place))
-    )
-  );
+  const lists = observers
+    .filter(asksLists)
+    .flatMap(({ kinds = KINDS, places }) =>
+      kinds.flatMap((kind) =>
+        places === undefined
+          ? all.flatMap((who) =>
+              who.failure === undefined ? [ofAccount(kind, who)] : []
+            )
+          : places.map((place) => ofProject(all, kind, place))
+      )
+    );
   return [...new Map(lists.map((one) => [one.key, one])).values()];
 };
 
-/**
- * The lists of one round by the GitLab they are on, those first that were not looked at for longest: with
- * more than fit, each has its turn. `left` is how many wait for the next round.
- */
-export const roundOf = (
-  all: readonly Account[],
-  observers: readonly ChangeArgs[],
-  turns: ReadonlyMap<string, number>
-) => {
-  const lists = watchedBy(all, observers).toSorted(
-    (a, b) => (turns.get(a.key) ?? 0) - (turns.get(b.key) ?? 0)
-  );
-  return {
-    hosts: Map.groupBy(lists.slice(0, MOST), ({ host }) => host),
-    left: Math.max(0, lists.length - MOST),
-  };
-};
+/** Where a first look begins: with the list a page was just given, else with now. */
+const beginAt = (who: Account) =>
+  Effect.gen(function* findStart() {
+    const since = yield* givenSince(yield* givenLists, who);
+    return since === undefined ? undefined : { lists: {}, seen: {}, since };
+  });
 
 /** The project of an item of the account's lists: `group/shop!12`, or `#12`. */
 const scopeIn = (full: string | undefined) => full?.replace(/[!#]\d+$/u, "");
@@ -139,6 +134,7 @@ export const lookAt = (
   Effect.gen(function* lookOnce() {
     const items = new Set<string>();
     const scopes = new Set<string>();
+    const answered = new Set<string>();
     for (const who of there) {
       const at = `${key} ${who.source}`;
       let isSeen = false;
@@ -155,7 +151,7 @@ export const lookAt = (
             lists: lists(who),
             perPage: PER_PAGE,
           },
-          places.get(at)
+          places.get(at) ?? (yield* beginAt(who))
         ).pipe(
           asPage(who, { place: scope, what: scope ?? `the lists of ${host}` }),
           Effect.result
@@ -171,6 +167,7 @@ export const lookAt = (
           break;
         }
         isSeen = true;
+        answered.add(who.source);
         places.set(at, look.success.place);
         for (const { item } of look.success.changed) {
           const of = scope ?? scopeIn(item.references?.full);
@@ -191,5 +188,14 @@ export const lookAt = (
     if (items.size > 0) {
       yield* changedOn(host);
     }
-    return { items: [...items], scopes: [...scopes] };
+    return {
+      answered,
+      items: [...items],
+      scopes: [...scopes],
+      wait: yield* refreshAfter(
+        there,
+        answered.size > 0 ? REFRESH : AGAIN,
+        true
+      ),
+    };
   });

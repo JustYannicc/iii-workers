@@ -3,7 +3,8 @@
 // concerns the account is read for an observer that names no project. Where a look goes on from is in
 // memory: after a restart it begins with now.
 import { Clock, Effect, Option } from "effect";
-import { changedOn, holdOf } from "item-pages";
+import { changedOn, givenSince, holdOf, refreshAfter } from "item-pages";
+import { asksLists } from "item-pages/change";
 import type { ChangeArgs } from "item-pages/change";
 
 import { changedSince } from "../changed-issues.ts";
@@ -11,17 +12,21 @@ import type { Look, Place } from "../changed-issues.ts";
 import type { Source } from "./accounts.ts";
 import { idOf, scopeOf } from "./address.ts";
 import { CONCERNS_ME, inProjects } from "./jql.ts";
+import { givenLists, REFRESH } from "./list-ask.ts";
 import { isNotValid, validOf } from "./not-valid.ts";
 import { asPage } from "./problems.ts";
 
 /** How often a look goes on at once where a site has more. */
 const PAGES = 4;
+/** Until the next try where a site gave no answer. */
+const AGAIN = 60_000;
 /** Atlassian counts requests by the second too. */
 const BETWEEN = "250 millis";
 
 /** What is observed on one site. */
 export interface Watched {
   readonly host: string;
+  readonly key: string;
   /** Somebody observes what concerns the accounts. */
   readonly isMine: boolean;
   readonly scopes: readonly string[];
@@ -36,7 +41,8 @@ export const watchedBy = (
   observers: readonly ChangeArgs[]
 ): readonly Watched[] => {
   const ofIssues = observers.filter(
-    ({ kinds }) => kinds === undefined || kinds.includes("issue")
+    (one) =>
+      asksLists(one) && (one.kinds === undefined || one.kinds.includes("issue"))
   );
   const isMine = ofIssues.some(({ places }) => places === undefined);
   const places = ofIssues.flatMap((one) => one.places ?? []);
@@ -52,11 +58,18 @@ export const watchedBy = (
         ),
       ].toSorted();
       return isMine || scopes.length > 0
-        ? [{ host, isMine, scopes, there }]
+        ? [{ host, isMine, key: host, scopes, there }]
         : [];
     }
   );
 };
+
+/** Where a first look begins: with the list a page was just given, else with now. */
+const beginAt = (who: Source) =>
+  Effect.gen(function* findStart() {
+    const since = yield* givenSince(yield* givenLists, who);
+    return since === undefined ? undefined : { from: since, seen: {}, since };
+  });
 
 /**
  * One account's question to its site, as far as it was read before. The keys of what changed go to `keys`
@@ -73,7 +86,8 @@ const lookAs = (
       if (turn > 0) {
         yield* Effect.sleep(BETWEEN);
       }
-      const look: Look = yield* changedSince(who, looked.get(who.source), only);
+      const from = looked.get(who.source) ?? (yield* beginAt(who));
+      const look: Look = yield* changedSince(who, from, only);
       const { changed, place } = look;
       looked.set(who.source, place);
       for (const { key } of changed) {
@@ -95,6 +109,7 @@ export const lookAt = (
 ) =>
   Effect.gen(function* lookOn() {
     const keys = new Set<string>();
+    const answered = new Set<string>();
     // The next account is asked only for the projects the ones before it are not shown.
     let left = scopes;
     for (const who of there) {
@@ -136,6 +151,9 @@ export const lookAt = (
         asPage(who, { what: `the issues on ${host}` }),
         Effect.option
       );
+      if (Option.isSome(missing)) {
+        answered.add(who.source);
+      }
       left = Option.getOrElse(missing, () => asked);
     }
     if (keys.size > 0) {
@@ -143,7 +161,13 @@ export const lookAt = (
     }
     const all = [...keys];
     return {
+      answered,
       items: all.map((key) => idOf({ host, key })),
       scopes: [...new Set(all.map(scopeOf))],
+      wait: yield* refreshAfter(
+        there,
+        answered.size > 0 ? REFRESH : AGAIN,
+        true
+      ),
     };
   });
