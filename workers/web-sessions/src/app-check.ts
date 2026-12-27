@@ -5,6 +5,7 @@ import { apiOf } from "./auth.ts";
 import type { Answer, CheckStorage, Probe, Tab } from "./browser.ts";
 import { SiteUnavailable } from "./contracts.ts";
 import type { Site, TooFast } from "./contracts.ts";
+import { noteRenewedEarly } from "./expiry.ts";
 import { apiSignIn, hostsOf } from "./rules.ts";
 import { checksFor, classify, needsPerson } from "./session.ts";
 
@@ -47,8 +48,11 @@ const siteTime = (site: Site, limitMs: number) => {
     });
 };
 
-/** A single check owns this budget. Only a site with both declarations may clear a key. */
-export const renewalWindow = (site: Site) => {
+/**
+ * A single check owns this budget. Only a site with both declarations may clear a key. `soon` says
+ * that the saved credential is about to run out: a check that finds it working then renews it.
+ */
+export const renewalWindow = (site: Site, soon = false) => {
   const [origin] = site.origins;
   if (origin === undefined || apiSignIn(site)?.signed_out === undefined) {
     return;
@@ -70,6 +74,8 @@ export const renewalWindow = (site: Site) => {
       return yield* tab.go(`${origin}/`);
     });
   return {
+    /** A renewal before the end, and whether it failed: then the tab holds less than was saved. */
+    early: { due: soon, failed: false },
     keys,
     open,
     /** Whether the check took the app's key away: the page may show a visitor for that alone. */
@@ -306,6 +312,32 @@ export const checkApp = (
       yield* open();
       return yield* back;
     });
+  // The saved credential works, so whatever goes wrong here changes nothing: it stays saved, and
+  // the next check tries again. Only once it is refused can a site say that the account is over.
+  const renewEarly = (window: NonNullable<RenewalWindow>) =>
+    Effect.gen(function* beforeTheEnd() {
+      window.early.failed = true;
+      window.took.key = true;
+      const removed = yield* window.within(tab.removeCheckStorage(window.keys));
+      if (removed !== true) {
+        return;
+      }
+      yield* take;
+      yield* open();
+      if (yield* back) {
+        window.early.failed = !(yield* verdict(
+          site,
+          account,
+          yield* check,
+          true
+        ));
+      }
+    }).pipe(
+      Effect.ignore,
+      Effect.andThen(
+        Effect.suspend(() => noteRenewedEarly(!window.early.failed))
+      )
+    );
   return Effect.gen(function* checkSession() {
     yield* open();
     if (!(yield* back)) {
@@ -328,6 +360,9 @@ export const checkApp = (
       answer,
       renewal !== undefined
     );
+    if (accepted && renewal?.early.due === true) {
+      yield* renewEarly(renewal);
+    }
     if (accepted || renewal === undefined) {
       return accepted;
     }

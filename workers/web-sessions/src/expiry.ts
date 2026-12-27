@@ -1,9 +1,10 @@
 // When a session's first credential runs out, on the wide event of whatever read or renewed it.
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { EvlogLogger } from "iii-effect";
 
 import { freshUntil } from "./auth.ts";
 import type { Site } from "./contracts.ts";
+import { apiSignIn } from "./rules.ts";
 import type { Saved } from "./store.ts";
 
 // Only a representable time goes on the event. No other part of a credential leaves the session.
@@ -27,6 +28,29 @@ export const endStill = (
     ? undefined
     : endsAt;
 };
+
+/** Whether a credential that runs out at `until` is to be renewed now, before its end. */
+export const endsSoon = (
+  site: Site,
+  until: number | undefined,
+  nowMs: number
+) => {
+  const minutes = apiSignIn(site)?.renew_before_end_minutes;
+  return (
+    minutes !== undefined &&
+    until !== undefined &&
+    until - nowMs <= minutes * 60_000
+  );
+};
+
+/** Whether the app gave a new credential before the old one ran out. */
+export const noteRenewedEarly = (renewed: boolean) =>
+  Effect.gen(function* note() {
+    const log = yield* Effect.serviceOption(EvlogLogger);
+    if (Option.isSome(log)) {
+      log.value.set({ web: { renewed_early: renewed } });
+    }
+  });
 
 export const noteExpiry = (site: Site, saved: Saved) =>
   Effect.gen(function* note() {
