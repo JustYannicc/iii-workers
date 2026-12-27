@@ -86,11 +86,13 @@ test('two screenshots inside one sentence', async ({ page, stack }) => {
   await expect.poll(sentence, { timeout: 10_000 }).toBe('Make Image #1 look like Image #2')
   await page.screenshot({ path: `${PICS}/2-after-sending.png` })
 
+  // The console starts with an empty new chat, so the chat is opened again.
   await page.reload()
+  await openSession(page, stack)
   await expect.poll(sentence, { timeout: 20_000 }).toBe('Make Image #1 look like Image #2')
   await page.screenshot({ path: `${PICS}/3-after-a-reload.png` })
   await sent.getByText('Image #1').click()
-  await expect(page.getByRole('dialog').locator('img')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('dialog').locator('img').first()).toBeVisible({ timeout: 10_000 })
   await page.waitForTimeout(500)
   await page.screenshot({ path: `${PICS}/4-one-tap.png` })
 })
