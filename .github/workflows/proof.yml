@@ -12,24 +12,26 @@ jobs:
       matrix:
         include:
           - name: retry
-            commit: f10279e3999f7623e59ea4f722c82912b8e9f7a8
+            commit: 1395e17f9e8c93fa096be3d694f64486994fe5b7
             tests: "cli::stream"
             undo: |
               the_next_try_replaces_a_reply_that_broke_off src/cli/stream.rs s/self.replaced.push\(cut\);/drop(cut);/
-              the_finished_blocks_of_a_reply_that_broke_off_stay src/cli/stream.rs s/if self.written.as_ref.. != Some..cut.message. /if true /
+              the_finished_blocks_of_a_reply_that_broke_off_stay src/cli/stream.rs s/if !self.written.contains..cut.message. /if true /
               a_reply_nobody_asks_for_again_stays src/cli/stream.rs s/^        self.(broken|replaced).clear..;//
           - name: connections
-            commit: 8fd8f6b240ba68f1d76d3b1ba04f4c1353a8dc3e
+            commit: 99d7a62a2cd60590bb3e4b48eef081b9b5f28f5e
             tests: "cli::proxy"
             undo: |
               a_connection_idle_for_long_gets_no_request src/cli/proxy.rs /u128::from.idle. < REUSE_WITHIN/d
               a_server_that_never_answers_the_handshake_is_given_up src/cli/proxy.rs s/tokio::time::timeout.CONNECT_TIMEOUT, connected..await[?][?]/connected.await?/
               the_next_address_is_tried src/cli/proxy.rs s/Err.error. => failed = error,/Err(error) => return Err(error),/
           - name: model
-            commit: f8f51d234f66ab85d814b75bf8495ef83d4162d0
+            commit: 80eaf7cf65b1c02372bbda0d900449d39e80d347
             tests: "cli::"
             undo: |
-              a_turn_on_the_model_claude_code_moved_to_restarts_nothing src/cli/turns.rs s/let fits = fits_with.moved_to.as_ref... *$/let fits = fits_with(None)/
+              a_turn_on_the_model_claude_code_moved_to_restarts_nothing src/cli/turns.rs s/let fits = fits_with.now_on.as_ref... *$/let fits = fits_with(None)/
+              a_turn_on_the_model_claude_code_moved_to_restarts_nothing src/cli/moved_model.rs s/want.model = Some.went.to.;//
+              the_folder_of_each_conversation_is_saved_and_restored src/cli/worker.rs s/s.went = saved.went;//
               the_conversation_follows_the_model_claude_code_moved_to src/cli/mirror.rs s/return self.model_moved.id, &moved..await;/return;/
               fast_mode_that_does_not_run_is_said_once src/cli/mirror.rs s/if self.with.id, .s. slow_in_fast_mode.*$/if false {/
     name: ${{ matrix.name }}
