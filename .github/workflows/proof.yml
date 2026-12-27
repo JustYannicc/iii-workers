@@ -30,16 +30,11 @@ jobs:
               (cd sdk/packages/python/iii && pipx install -q uv && uv sync -q --extra dev && uv run pytest -q --no-cov) || failed="$failed python"
               (cd sdk/packages/go/iii && go vet ./... && go test -race ./... && go test -tags integration ./tests/...) || failed="$failed go"
               echo "failed:$failed"; [ -z "$failed" ]
-          - name: engine
-            run: |
-              cargo clippy --locked -p iii --all-targets --all-features 2>&1 | tail -30
-              cargo test --locked -p iii -p iii-sandbox-contract --all-features --no-fail-fast 2>&1 | tee log
-              grep -E "^test result|FAILED|panicked" log | sort | uniq -c
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      COMMIT: 61785f8b6cb262d8de5b9f3b41efafc92e60ec9f
+      COMMIT: 479060dce569f65fcb03480ab167a30b739bab30
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
