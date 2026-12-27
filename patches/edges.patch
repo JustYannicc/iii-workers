@@ -1,0 +1,1507 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index d5e6a84c49..1fd6c857b4 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -4,6 +4,9 @@
+ 
+ ### Changed
+ 
++- **What the agent did reads as quiet lines.** One call is one line without a card around it; several
++  are a line that opens to their list. A long list stays about ten lines high and scrolls by itself.
++  What waits for your approval keeps its card, so it stands out.
+ - **One set of logos.** A harness, the service behind it and its models show the same logo in the
+   same colours in the composer, the chat, the sidebar, the pickers, Settings and setup. Codex was a
+   blue cloud in one place and OpenAI's mark in another. The logos are T3 Code's, and the ACP
+diff --git a/ade/web/e2e/stress/transcript-window.spec.ts b/ade/web/e2e/stress/transcript-window.spec.ts
+index 81cde9c517..b995da3ad6 100644
+--- a/ade/web/e2e/stress/transcript-window.spec.ts
++++ b/ade/web/e2e/stress/transcript-window.spec.ts
+@@ -20,6 +20,7 @@ declare global {
+       holdForApproval: (turn: number) => void
+       setWorking: (working: boolean) => void
+       holdCall: (id: string) => void
++      failCall: (id: string, reason: string) => void
+     }
+     __sidebar?: { touch: (id: string) => void }
+     __hiddenTab?: boolean
+@@ -669,8 +670,8 @@ test.describe('transcript window', () => {
+     await open(page, 'turns=100')
+     await scrollTo(page, 0)
+     const names = await page.evaluate(() => {
+-      const icon = document.querySelector('.chat-tool-group__icon')
+-      return icon ? getComputedStyle(icon).animationName : 'missing'
++      const meta = document.querySelector('.chat-tool-row__meta')
++      return meta ? getComputedStyle(meta).animationName : 'missing'
+     })
+     expect(names).toBe('none')
+   })
+@@ -1319,3 +1320,188 @@ test.describe('sidebar window', () => {
+     expect(margin).toBe('12px')
+   })
+ })
++
++test.describe('quiet tool rows', () => {
++  const box = (page: Page, selector: string) =>
++    page.evaluate((one) => {
++      const element = document.querySelector<HTMLElement>(one)
++      if (!element) return null
++      const { backgroundColor, boxShadow } = getComputedStyle(element)
++      return { height: element.offsetHeight, backgroundColor, boxShadow }
++    }, selector)
++
++  test('a call is one line without a card', async ({ page }) => {
++    await open(page, 'turns=4')
++    const none = { backgroundColor: 'rgba(0, 0, 0, 0)', boxShadow: 'none' }
++    expect(await box(page, '.chat-tool-group')).toMatchObject(none)
++    expect(await box(page, '.chat-tool-row')).toMatchObject(none)
++    const heights = await page.evaluate(() =>
++      Array.from(
++        document.querySelectorAll<HTMLElement>('.chat-tool-row__head'),
++        (head) => head.offsetHeight,
++      ),
++    )
++    expect(new Set(heights)).toEqual(new Set([28]))
++    // One alone has no line that counts it, several do.
++    const heads = await page.evaluate(() =>
++      Array.from(
++        document.querySelectorAll<HTMLElement>('.chat-tool-group'),
++        (group) => [
++          group.dataset.functionCallCount === '1',
++          (group.querySelector('.chat-tool-group__head') as HTMLElement)
++            .offsetHeight === 0,
++        ],
++      ),
++    )
++    expect(new Set(heads.map(([alone]) => alone))).toEqual(
++      new Set([true, false]),
++    )
++    for (const [alone, hidden] of heads) expect(hidden).toBe(alone)
++  })
++
++  test('a long list scrolls by itself, then hands the wheel to the chat', async ({
++    page,
++  }) => {
++    await open(page, 'turns=6')
++    await page.evaluate(() => window.__transcript?.startBatch('long', 30))
++    await settle(page)
++    const list = '.chat-tool-group[data-live="true"] .chat-tool-group__list'
++    const at = () =>
++      page.evaluate((one) => {
++        const inner = document.querySelector(one) as HTMLElement
++        const chat = document.querySelector(
++          '[data-message-list]',
++        ) as HTMLElement
++        return {
++          height: inner.clientHeight,
++          left: Math.round(
++            inner.scrollHeight - inner.clientHeight - inner.scrollTop,
++          ),
++          top: inner.scrollTop,
++          tail: chat.dataset.tailScroll,
++        }
++      }, list)
++    const before = await at()
++    expect(before).toMatchObject({ height: 288, left: 0 })
++    await page.hover(list)
++    await page.mouse.wheel(0, -100)
++    await settle(page)
++    const inside = await at()
++    expect(inside.top).toBeLessThan(before.top)
++    expect(inside.tail).toBe(before.tail)
++    // At its own top the chat takes over.
++    for (let step = 0; step < 14; step++) await page.mouse.wheel(0, -200)
++    await settle(page)
++    expect((await at()).tail).toBe('paused')
++  })
++
++  const LONG = '.chat-tool-group[data-live="true"] .chat-tool-group__list'
++  /** Thirty calls: a list that scrolls by itself. */
++  const startLong = async (page: Page) => {
++    await open(page, 'turns=6')
++    await page.evaluate(() => {
++      window.__transcript?.setWorking(true)
++      window.__transcript?.startBatch('long', 30)
++    })
++    await settle(page)
++  }
++  const rowOf = (page: Page, id: string) =>
++    page.locator(`[data-message-row="${id}"]`)
++
++  test('calls that arrive one by one keep the list and the chat at their ends', async ({
++    page,
++  }) => {
++    await open(page, 'turns=6')
++    await page.evaluate(() => window.__transcript?.setWorking(true))
++    for (let index = 0; index < 20; index++) {
++      await page.evaluate(
++        (one) => window.__transcript?.startBatch(`one-${one}`, 1),
++        index,
++      )
++      await page.waitForTimeout(40)
++    }
++    await settle(page)
++    await expect(rowOf(page, 'one-19-0')).toBeInViewport({ ratio: 0.9 })
++    expect(await box(page, LONG)).toMatchObject({ height: 288 })
++    await expectAtTail(page)
++  })
++
++  test('a call in a long folded batch is gone to', async ({ page }) => {
++    await startLong(page)
++    await page.evaluate(() => {
++      window.__transcript?.settleBatch('long')
++      window.__transcript?.stream('That covers those calls.')
++      window.__transcript?.setWorking(false)
++    })
++    await settle(page)
++    await expect(rowOf(page, 'long-5')).toHaveCount(0)
++    await page.evaluate(() => window.__transcript?.focus('long-5'))
++    await page.waitForTimeout(900)
++    await expect(rowOf(page, 'long-5')).toBeInViewport({ ratio: 0.9 })
++  })
++
++  test('a call that waits stays in sight, and is found again', async ({
++    page,
++  }) => {
++    await startLong(page)
++    await page.evaluate(() => window.__transcript?.holdCall('long-3'))
++    await settle(page)
++    const approve = page.locator(`${LONG} [data-message-action="approve"]`)
++    await expect(approve).toBeInViewport()
++    // Scrolled away by the person, in the list and then in the chat.
++    await page.hover(LONG)
++    for (let step = 0; step < 5; step++) await page.mouse.wheel(0, 200)
++    await settle(page)
++    await expect(approve).not.toBeInViewport()
++    await scrollTo(page, (await metrics(page)).scrollTop - 60)
++    await page.getByRole('button', { name: 'jump to action required' }).click()
++    await settle(page)
++    await expect(approve).toBeInViewport()
++  })
++
++  test('a list somebody reads in does not fold', async ({ page }) => {
++    await startLong(page)
++    await page.hover(LONG)
++    await page.mouse.wheel(0, -100)
++    await settle(page)
++    await page.evaluate(() => {
++      window.__transcript?.settleBatch('long')
++      window.__transcript?.stream('That covers those calls.')
++    })
++    await settle(page)
++    await expect(
++      page.locator(`${rowSelector('fc_long-0')} [data-function-call-group]`),
++    ).toHaveAttribute('data-expanded', 'true')
++  })
++
++  for (const width of [1440, 400]) {
++    test(`a long title leaves the reason of a failure its room at ${width}px`, async ({
++      page,
++    }) => {
++      await page.setViewportSize({ width, height: 900 })
++      await open(page, 'turns=2')
++      await page.evaluate(() => {
++        window.__transcript?.startBatch('bad', 1)
++        window.__transcript?.failCall('bad-0', 'The disk is full')
++      })
++      await settle(page)
++      const cut = await page
++        .locator('[data-message-row="bad-0"] .chat-tool-row__subtitle > span')
++        .evaluate((reason) => reason.scrollWidth > reason.clientWidth)
++      expect(cut).toBe(false)
++    })
++  }
++
++  test.describe('under a finger', () => {
++    test.use({ hasTouch: true, isMobile: true })
++    test('a line is as high as a finger needs', async ({ page }) => {
++      await open(page, 'turns=4')
++      expect(await box(page, '.chat-tool-row__head')).toMatchObject({
++        height: 44,
++      })
++      await page.evaluate(() => window.__transcript?.startBatch('long', 30))
++      await settle(page)
++      expect(await box(page, LONG)).toMatchObject({ height: 288 })
++    })
++  })
++})
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a5780a2252..9d8e74957d 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -96,6 +96,7 @@ import {
+   questionCardNode,
+   useOffscreenQuestions,
+ } from './question-jump'
++import { TimelineActivityTrail } from './TimelineActivityTrail'
+ import {
+   nextTailScrollTop,
+   type PrependScrollMetrics,
+@@ -131,6 +132,13 @@ import {
+   windowedRowIndexes,
+ } from './transcript-window'
+ import type { TurnVisualPhase } from './turn-visual-state'
++import {
++  ARRIVE_MS,
++  isOpening,
++  revealInList,
++  scrollsUpInside,
++  useToolList,
++} from './use-tool-list'
+ import './chat-motion.css'
+ import './tool-group.css'
+ 
+@@ -1030,6 +1038,9 @@ export function MessageList({
+     landingRowRef.current = null
+     if (node && container) scrollRowToCenter(container, node, true)
+   })
++  /** A call that is gone to in a batch that opens for it: the list grows under
++   *  the view, and takes the call along. */
++  const arrivingRef = useRef<{ row: HTMLElement; until: number } | null>(null)
+ 
+   /**
+    * One retargetable animation follows the live tail. ResizeObserver callbacks
+@@ -1225,6 +1236,12 @@ export function MessageList({
+       const growth = Math.max(0, target - previousTarget)
+       previousTarget = target
+       noteOpeningLayout()
++      const arriving = arrivingRef.current
++      if (arriving && performance.now() < arriving.until) {
++        revealInList(arriving.row)
++        scrollRowToCenter(container, arriving.row, true)
++        return
++      }
+       if (tailStateRef.current === 'paused') return
+       if (!didInitialScrollRef.current || openingRef.current) {
+         // Hydration and the veiled settle include late layout (images, rich
+@@ -1254,6 +1271,7 @@ export function MessageList({
+     hasScrollableContent,
+     noteOpeningLayout,
+     scheduleTailFollow,
++    scrollRowToCenter,
+     transitionTailState,
+     writeScrollTop,
+   ])
+@@ -1417,12 +1435,17 @@ export function MessageList({
+ 
+   const handleWheel = useCallback(
+     (event: WheelEvent<HTMLElement>) => {
+-      if (event.deltaY < 0) pauseTailFollow()
++      arrivingRef.current = null
++      if (event.deltaY >= 0) return
++      // A list of calls that scrolls by itself: the chat doesn't move.
++      if (!scrollsUpInside(event.target, containerRef.current))
++        pauseTailFollow()
+     },
+     [pauseTailFollow],
+   )
+ 
+   const handleMouseDown = useCallback(() => {
++    arrivingRef.current = null
+     mouseHeldRef.current = true
+     window.addEventListener(
+       'mouseup',
+@@ -1434,6 +1457,7 @@ export function MessageList({
+   }, [])
+ 
+   const handleTouchStart = useCallback((event: TouchEvent<HTMLElement>) => {
++    arrivingRef.current = null
+     lastTouchYRef.current = event.touches[0]?.clientY ?? null
+   }, [])
+ 
+@@ -1441,7 +1465,12 @@ export function MessageList({
+     (event: TouchEvent<HTMLElement>) => {
+       const nextY = event.touches[0]?.clientY
+       const previousY = lastTouchYRef.current
+-      if (nextY !== undefined && previousY !== null && nextY > previousY) {
++      if (
++        nextY !== undefined &&
++        previousY !== null &&
++        nextY > previousY &&
++        !scrollsUpInside(event.target, containerRef.current)
++      ) {
+         pauseTailFollow()
+       }
+       lastTouchYRef.current = nextY ?? null
+@@ -1461,6 +1490,7 @@ export function MessageList({
+  a moment after the tail is pinned by direct writes while the rows it
+  landed on mount and their real heights move the end. */
+   const handleJumpToLatest = useCallback(() => {
++    arrivingRef.current = null
+     didInitialScrollRef.current = true
+     cancelTailAnimation()
+     transitionTailState('following')
+@@ -1498,6 +1528,7 @@ export function MessageList({
+     // no longer reads direction, so pause here. Landing on the tail (a card
+     // at the very end) re-arms following from the scroll event itself.
+     transitionTailState('paused')
++    revealInList(approval)
+     scrollRowToCenter(container, approval)
+ 
+     const action = approval.querySelector<HTMLElement>(
+@@ -1545,6 +1576,7 @@ export function MessageList({
+       }
+       cancelTailAnimation()
+       transitionTailState('paused')
++      revealInList(card)
+       scrollRowToCenter(container, card)
+       // The answer controls first: the card's own header toggle comes before
+       // them in the DOM, and landing there would not let the keyboard answer.
+@@ -1640,6 +1672,9 @@ export function MessageList({
+     transitionTailState('paused')
+     // The request is handed back below; the row must outlive it to be landed on.
+     pinRow(topLevelRowKey(node))
++    arrivingRef.current = isOpening(node)
++      ? { row: node, until: performance.now() + ARRIVE_MS }
++      : null
+     scrollRowToCenter(container, node)
+     endFlash()
+     node.dataset.flash = 'true'
+@@ -1881,6 +1916,8 @@ export function MessageList({
+           listPad,
+         )}
+         onScroll={handleScroll}
++        // A list of calls in here scrolls by itself, and can hide a question.
++        onScrollCapture={checkQuestions}
+         onClickCapture={pinInteractedRow}
+         onFocusCapture={pinInteractedRow}
+         onClick={(event) => {
+@@ -2157,12 +2194,13 @@ function useDwelledActivityKeys(
+ }
+ 
+ /**
+- * A sequence of agent calls reads as one phase: one card whose header counts
+- * the functions it called and whose rows are the calls. A batch seen live opens in full
+- * until the agent moves past it; a settled batch keeps the latest call plus any
+- * rich-display, approval, or live call visible, and the header chevron restores
+- * every call in chronological order. The assistant's intermediate prose stays normal prose
+- * after the card and doubles as the batch summary.
++ * A sequence of agent calls reads as one phase: a line that counts the functions
++ * it called, and the calls as lines under it; one call alone is its line. A
++ * batch seen live opens in full until the agent moves past it; a settled batch
++ * keeps the latest call plus any rich-display, approval, or live call visible,
++ * and the header chevron restores every call in chronological order. The
++ * assistant's intermediate prose stays normal prose after the lines and doubles
++ * as the batch summary.
+  */
+ function FunctionCallGroup({
+   row,
+@@ -2227,18 +2265,9 @@ function FunctionCallGroup({
+   const [expanded, setExpanded] = useState(
+     () => expandedGroups.get(groupKey) ?? (!!defaultOpenCalls || live),
+   )
+-  // A batch that ran live folds when it is over, as a reload would show it,
+-  // unless the reader chose or is in it. Read once, when it finishes. One that
+-  // mounted settled has nothing to fold: if open, a landing just revealed it.
+   const sectionRef = useRef<HTMLElement>(null)
+-  const over = !live && agentMovedOn
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when the batch finishes; the rest is read at that moment.
+-  useLayoutEffect(() => {
+-    if (!over || mountedSettled || defaultOpenCalls) return
+-    if (expandedGroups.has(groupKey)) return
+-    if (!readerIsIn(sectionRef.current)) setExpanded(false)
+-  }, [over])
+   const contentId = useId()
++  const listRef = useRef<HTMLDivElement>(null)
+   // A renderer that keeps its calls visible while the phase is collapsed
+   // (`metadata.display`) is decided by function id alone for a placeholder:
+   // there is nothing to `tryRender` yet, and the call must be fetched anyway
+@@ -2297,6 +2326,22 @@ function FunctionCallGroup({
+     // A landing needs the target's row on screen: the roll-up has none.
+     setExpanded(true)
+   }
++  const toolList = useToolList(
++    listRef,
++    row.items.some(ownsFocusTarget) ? (focusMessageId ?? null) : null,
++  )
++  // A batch that ran live folds when it is over, as a reload would show it,
++  // unless the reader chose or is in it. Read once, when it finishes. One that
++  // mounted settled has nothing to fold: if open, a landing just revealed it.
++  const over = !live && agentMovedOn
++  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when the batch finishes; the rest is read at that moment.
++  useLayoutEffect(() => {
++    if (!over || mountedSettled || defaultOpenCalls) return
++    if (expandedGroups.has(groupKey)) return
++    if (!toolList.isRead() && !readerIsIn(sectionRef.current)) {
++      setExpanded(false)
++    }
++  }, [over])
+   const hiddenCount = row.items.length - collapsedItems.length
+   const canCollapse = hiddenCount > 0
+   // Placeholders the collapsed view shows anyway are fetched by MessageList
+@@ -2515,6 +2560,9 @@ function FunctionCallGroup({
+         tabIndex={canCollapse ? undefined : -1}
+         className="chat-tool-group__head"
+       >
++        <TimelineActivityTrail
++          kind={observedOnly ? 'observer-fired' : 'function'}
++        />
+         <span className="chat-tool-group__label">
+           <span className="chat-call-disclosure-label">
+             <span data-active={live} aria-hidden={!live}>
+@@ -2545,8 +2593,10 @@ function FunctionCallGroup({
+         />
+       </Pressable>
+       <div
++        ref={listRef}
+         id={contentId}
+         className="chat-tool-group__list"
++        onScroll={toolList.onScroll}
+         data-function-call-group-calls=""
+       >
+         {presentedSegments.map((segment) => {
+diff --git a/ade/web/src/components/chat/conversation-design.css b/ade/web/src/components/chat/conversation-design.css
+index 42f91e951f..640e4734cb 100644
+--- a/ade/web/src/components/chat/conversation-design.css
++++ b/ade/web/src/components/chat/conversation-design.css
+@@ -722,7 +722,6 @@
+ 
+ .conversation-transcript [data-message-action="toggle"] {
+   border-radius: var(--radius-md);
+-  min-height: 32px;
+ }
+ 
+ .conversation-transcript .function-call-display-slot {
+@@ -970,10 +969,6 @@
+   .chat-prose :is(p, ul, ol) {
+     font-size: 16px;
+   }
+-
+-  .chat-tool-group__list {
+-    padding-inline: 4px;
+-  }
+ }
+ 
+ @media (prefers-reduced-motion: reduce) {
+diff --git a/ade/web/src/components/chat/question-jump.test.ts b/ade/web/src/components/chat/question-jump.test.ts
+index c2b625c830..346e8738ca 100644
+--- a/ade/web/src/components/chat/question-jump.test.ts
++++ b/ade/web/src/components/chat/question-jump.test.ts
+@@ -21,6 +21,21 @@ describe('offscreenQuestions', () => {
+     ).toBe(NO_OFFSCREEN_QUESTIONS)
+   })
+ 
++  it('counts what the card shows in its own list of calls', () => {
++    const card = { top: 180, bottom: 380 }
++    const list = { top: 370, bottom: 650 }
++    expect(
++      offscreenQuestions(['a'], () => ({ ...card, list }), viewport),
++    ).toEqual({ count: 1, target: 'a', direction: 'up' })
++    expect(
++      offscreenQuestions(
++        ['a'],
++        () => ({ ...card, list: { ...list, top: 150 } }),
++        viewport,
++      ),
++    ).toBe(NO_OFFSCREEN_QUESTIONS)
++  })
++
+   it('targets the oldest card out of view, above the viewport', () => {
+     const spans: Record<string, { top: number; bottom: number }> = {
+       old: { top: -900, bottom: -600 },
+diff --git a/ade/web/src/components/chat/question-jump.ts b/ade/web/src/components/chat/question-jump.ts
+index 5e32f67093..b928529190 100644
+--- a/ade/web/src/components/chat/question-jump.ts
++++ b/ade/web/src/components/chat/question-jump.ts
+@@ -35,12 +35,16 @@ const SEEN_PX = 64
+ interface Span {
+   top: number
+   bottom: number
++  /** The list of calls the card is in, which scrolls by itself and cuts it. */
++  list?: Span
+ }
+ 
+ function isSeen(span: Span | null, viewport: Span): boolean {
+   if (!span) return false
++  const { top, bottom } = span.list ?? viewport
+   const shown =
+-    Math.min(span.bottom, viewport.bottom) - Math.max(span.top, viewport.top)
++    Math.min(span.bottom, viewport.bottom, bottom) -
++    Math.max(span.top, viewport.top, top)
+   const needed = Math.min(SEEN_PX, span.bottom - span.top)
+   return needed > 0 && shown >= needed
+ }
+@@ -67,10 +71,11 @@ export function offscreenQuestions(
+   const from = after ? ids.indexOf(after) : -1
+   const target = from >= 0 ? ids[(from + 1) % ids.length] : hidden[0]
+   const span = spans.get(target) ?? null
++  const top = Math.max(viewport.top, span?.list?.top ?? viewport.top)
+   return {
+     count: hidden.length,
+     target,
+-    direction: span && span.top > viewport.top ? 'down' : 'up',
++    direction: span && span.top > top ? 'down' : 'up',
+   }
+ }
+ 
+@@ -127,8 +132,11 @@ export function useOffscreenQuestions(
+             (id) => {
+               const node = questionCardNode(content, id)
+               if (!node) return null
+-              const rect = node.getBoundingClientRect()
+-              return { top: rect.top, bottom: rect.bottom }
++              const { top, bottom } = node.getBoundingClientRect()
++              const list = node.closest('[data-function-call-group-calls]')
++              return list && list.scrollHeight > list.clientHeight
++                ? { top, bottom, list: list.getBoundingClientRect() }
++                : { top, bottom }
+             },
+             (() => {
+               const box = container.getBoundingClientRect()
+diff --git a/ade/web/src/components/chat/tool-group.css b/ade/web/src/components/chat/tool-group.css
+index b3b3c06003..721a264fe4 100644
+--- a/ade/web/src/components/chat/tool-group.css
++++ b/ade/web/src/components/chat/tool-group.css
+@@ -1,37 +1,48 @@
+-/* The call group: one raised card per phase of agent activity. (The
+-   `chat-tool-*` names stay: the same card renders ACP agents' tool calls and
+-   tool calls imported from Claude Code or Codex, not only iii functions.) A header
+-   names the batch ("Calling 3 functions" while live, "Called 3 functions" once settled,
+-   with a failure count when any call errored) and the rows under it are the
+-   calls themselves, each a 40px line with its status at the trailing edge.
++/* What the agent did, as quiet lines: one call is one line, several are a line
++   that says how many ("Calling 3 functions" while live, "Called 3 functions"
++   once settled, with a failure count when any call errored) and opens to their
++   list. No card and no fill: the reply is what is to be read. Height, icon
++   column, indent and the ten lines a list grows to are T3 Code's. (The
++   `chat-tool-*` names stay: the same lines render ACP agents' tool calls and
++   tool calls imported from Claude Code or Codex, not only iii functions.)
+    Everything that changes state crossfades in place; rows grow in, nothing
+    pops. */
+ 
+ .chat-tool-group {
+   --tool-row-radius: var(--radius-md);
++  --tool-row-height: 28px;
++  --tool-row-icon: 20px;
+   position: relative;
+-  /* The card radius (`rounded-xl`), shared with every card in the console. */
+-  border-radius: var(--radius-xl);
+-  background: var(--color-panel-raised);
+-  box-shadow: inset 0 0 0 1px var(--color-edge);
+   font-family: var(--font-inter);
+ }
+ 
++/* `useToolList` counts its lines by it. */
++@media (pointer: coarse) {
++  .chat-tool-group {
++    --tool-row-height: 44px;
++  }
++}
++
+ .chat-tool-group__head {
+   display: flex;
+-  width: 100%;
+-  min-height: 46px;
++  width: fit-content;
++  max-width: 100%;
++  min-height: var(--tool-row-height);
+   align-items: center;
+-  gap: 10px;
+-  padding: 8px 12px 8px 14px;
+-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
++  gap: 6px;
++  padding: 0 6px 0 0;
++  border-radius: var(--tool-row-radius);
+   font-size: 14px;
+   line-height: 20px;
+-  font-weight: var(--font-weight-medium);
+-  color: var(--color-ink);
++  color: var(--color-ink-faint);
+   text-align: left;
+   cursor: pointer;
+-  transition: background-color 160ms ease-out;
++  transition: color 160ms ease-out;
++}
++
++/* One call needs no line that counts it. */
++.chat-tool-group[data-function-call-count="1"] > .chat-tool-group__head {
++  display: none;
+ }
+ 
+ .chat-tool-group__head[aria-disabled="true"] {
+@@ -40,7 +51,7 @@
+ 
+ @media (hover: hover) {
+   .chat-tool-group__head:not([aria-disabled="true"]):hover {
+-    background: var(--color-surface-hover);
++    color: var(--color-ink);
+   }
+ }
+ 
+@@ -52,12 +63,17 @@
+ .chat-tool-group__label {
+   display: inline-flex;
+   min-width: 0;
+-  flex: 1;
+   align-items: baseline;
+   gap: 0.3em;
+   white-space: nowrap;
+ }
+ 
++/* "Calling" is wider than "Called" and would leave a hole beside it. */
++.chat-tool-group__label .chat-call-disclosure-label
++  > span:not([data-active="true"]) {
++  width: 0;
++}
++
+ .chat-tool-group__count {
+   position: relative;
+   display: inline-grid;
+@@ -97,24 +113,49 @@
+     opacity var(--motion-duration-control) var(--motion-ease-standard);
+ }
+ 
+-.chat-tool-group[data-expanded="true"] .chat-tool-group__chevron {
+-  transform: rotate(180deg);
++.chat-tool-group:not([data-expanded="true"]) .chat-tool-group__chevron {
++  transform: rotate(-90deg);
+ }
+ 
+ .chat-tool-group[data-can-collapse="false"] .chat-tool-group__chevron {
+   opacity: 0;
+ }
+ 
++/* Its height and the two marks come from `useToolList`. */
+ .chat-tool-group__list {
+   display: flex;
+   flex-direction: column;
+-  padding: 4px 6px 6px;
+-  border-top: 1px solid var(--color-edge);
++  overflow-y: auto;
++  padding-left: 16px;
++  /* The keyboard brings a call to stand clear of the fade. */
++  scroll-padding-block: 24px;
++  scrollbar-width: thin;
++}
++
++.chat-tool-group[data-function-call-count="1"] > .chat-tool-group__list {
++  padding-left: 0;
+ }
+ 
+-/* Rows stack 2px apart; the hidden-history tracks collapse to nothing. */
++.chat-tool-group__list[data-more-above] {
++  mask-image: linear-gradient(to bottom, transparent, black 24px);
++}
++
++.chat-tool-group__list[data-more-below] {
++  mask-image: linear-gradient(to top, transparent, black 24px);
++}
++
++.chat-tool-group__list[data-more-above][data-more-below] {
++  mask-image: linear-gradient(
++    to bottom,
++    transparent,
++    black 24px calc(100% - 24px),
++    transparent
++  );
++}
++
++/* Lines stand close; the hidden-history tracks collapse to nothing. */
+ .chat-tool-group__list .chat-activity-item[data-stacked="true"] {
+-  margin-top: 2px;
++  margin-top: 0;
+ }
+ 
+ /* A row appended live grows from a zero-height track; the outer row's
+@@ -127,11 +168,11 @@
+   transform: translateY(calc(var(--chat-text-distance) * -1));
+ }
+ 
+-/* A sub-agent's card inside the group sits 6px in from the group's edge, so it takes the rows' radius (nested
+-   inside the card's corners) and their surface instead of a second outline: a card-in-card with the same radius
+-   and its own ring read as two borders running into each other. */
++/* A sub-agent's card is a card among lines: it keeps its outline and a little
++   room, on the page's own surface. */
+ .chat-tool-group [data-subagent-status] {
+-  border-radius: var(--tool-row-radius);
++  margin-block: 4px;
++  border-radius: var(--radius-lg);
+   background: transparent;
+   box-shadow: inset 0 0 0 1px var(--color-edge);
+ }
+@@ -156,26 +197,30 @@
+     var(--motion-ease-standard);
+ }
+ 
+-/* The whole batch is ONE surface, the card's: an opened call is framed by
+-   a hairline, never a second fill set into the card (white, then grey,
+-   then a darker code well read as three tones). A running call keeps the
+-   card's surface too; its status glyph says it is live. */
+-.chat-tool-row[data-expanded="true"] {
++/* What waits for the person is no quiet line: it is the one thing in the list
++   with a card around it. A run of observes leaves that to the one that waits. */
++.chat-tool-row[data-function-status="pending"]:not(.chat-observe-run) {
++  margin-block: 4px;
++  border-radius: var(--radius-xl);
++  background: var(--color-panel-raised);
+   box-shadow: inset 0 0 0 1px var(--color-edge);
+ }
+ 
++.chat-tool-row[data-function-status="pending"]:not(.chat-observe-run)
++  > .chat-tool-row__head {
++  padding: 4px 6px;
++}
++
+ .chat-tool-row__head {
+   display: flex;
+   align-items: stretch;
+-  min-height: 40px;
++  min-height: var(--tool-row-height, 28px);
+   border-radius: var(--tool-row-radius);
+-  transition: background-color var(--motion-duration-control)
+-    var(--motion-ease-standard);
+ }
+ 
+ @media (hover: hover) {
+-  .chat-tool-row__head:hover {
+-    background: var(--color-surface-hover);
++  .chat-tool-row__head:hover .chat-tool-row__title {
++    color: var(--color-ink);
+   }
+ }
+ 
+@@ -184,8 +229,8 @@
+   min-width: 0;
+   flex: 1;
+   align-items: center;
+-  gap: 10px;
+-  padding: 6px 4px 6px 10px;
++  gap: 6px;
++  padding: 0 4px 0 0;
+   border-radius: var(--tool-row-radius) 0 0 var(--tool-row-radius);
+   text-align: left;
+   cursor: pointer;
+@@ -214,6 +259,19 @@
+   outline-offset: -2px;
+ }
+ 
++/* The marks at the left stand in a column, whatever they are, and the words in
++   the next: one edge for lines of one rank, and one further in for a batch's. */
++.chat-tool-group__head > [data-timeline-activity-kind],
++.chat-tool-row__main > [data-timeline-activity-kind] {
++  width: var(--tool-row-icon, 20px);
++}
++
++/* The line that counts the calls steps back behind them. */
++.chat-tool-group__head > [data-timeline-activity-kind] > * {
++  color: var(--color-ink-ghost);
++  fill: var(--color-ink-ghost);
++}
++
+ /* One line in parts, so a long name is cut and never dropped whole. */
+ .chat-tool-row__sentence {
+   display: flex;
+@@ -228,8 +286,7 @@
+ }
+ 
+ /* The shimmer paints the text through its own box, which has to hold it. */
+-.chat-tool-row__title
+-  > .function-call-shimmer:has(> .chat-tool-row__sentence) {
++.chat-tool-row__title > .function-call-shimmer:has(> .chat-tool-row__sentence) {
+   display: block;
+ }
+ 
+@@ -260,11 +317,14 @@
+   }
+ }
+ 
++/* The words and what is behind them share the line: the words keep theirs, the
++   rest is cut first. */
+ .chat-tool-row__text {
+   display: flex;
+   min-width: 0;
+   flex: 1;
+-  flex-direction: column;
++  align-items: baseline;
++  gap: 8px;
+ }
+ 
+ .chat-tool-row__title {
+@@ -272,44 +332,71 @@
+   font-family: var(--font-inter);
+   font-size: 14px;
+   line-height: 20px;
+-  color: var(--color-ink);
++  color: var(--color-ink-faint);
+   text-overflow: ellipsis;
+   white-space: nowrap;
++  transition: color var(--motion-duration-control) var(--motion-ease-standard);
++}
++
++.chat-tool-row__text > .chat-tool-row__title {
++  flex: 0 1 auto;
++  min-width: 4ch;
+ }
+ 
+-.chat-tool-row[data-function-status="running"] .chat-tool-row__title {
++/* Its own words, not those of the calls in an opened run. */
++.chat-tool-row:is(
++    [data-expanded="true"],
++    [data-function-status="running"],
++    [data-function-status="error"],
++    [data-function-status="pending"]
++  ) > :not(.chat-tool-row__body)
++  .chat-tool-row__title {
+   color: var(--color-ink);
+ }
+ 
+-/* The second line opens its own track so a failure reason can arrive
+-   under a title that was already on screen. */
++/* A failure's reason can arrive beside words that were already on screen. */
+ .chat-tool-row__subtitle {
+-  display: grid;
+-  grid-template-rows: 0fr;
++  flex: 1 1000 0;
++  min-width: 0;
+   opacity: 0;
+-  transition:
+-    grid-template-rows var(--motion-duration-panel) var(--motion-ease-enter),
+-    opacity var(--motion-duration-control) var(--motion-ease-standard);
++  transition: opacity var(--motion-duration-control) var(--motion-ease-standard);
+ }
+ 
+ .chat-tool-row__subtitle[data-visible="true"] {
+-  grid-template-rows: 1fr;
+   opacity: 1;
+ }
+ 
+ .chat-tool-row__subtitle > span {
+   display: block;
+-  min-height: 0;
+   overflow: hidden;
+   font-size: 12px;
+-  line-height: 16px;
++  line-height: 20px;
+   color: var(--color-ink-faint);
+   text-overflow: ellipsis;
+   white-space: nowrap;
+ }
+ 
+-.chat-tool-row[data-function-status="error"] .chat-tool-row__subtitle > span {
+-  color: var(--color-ink-faint);
++/* Why a call failed or what it waits for is never what a long title pushes
++   out: it has its share of the line, and in a narrow pane a line of its own. */
++.chat-tool-row__text[data-reason] > .chat-tool-row__title {
++  max-width: 60%;
++}
++
++@container (max-width: 480px) {
++  .chat-tool-row__text[data-reason] {
++    flex-direction: column;
++    align-items: stretch;
++    gap: 0;
++    padding-block: 2px;
++  }
++
++  .chat-tool-row__text[data-reason] > .chat-tool-row__title {
++    max-width: none;
++  }
++
++  .chat-tool-row__text[data-reason] > .chat-tool-row__subtitle {
++    flex: none;
++  }
+ }
+ 
+ .chat-tool-row__subtitle > span[data-mono="true"] {
+@@ -320,7 +407,7 @@
+ .chat-tool-row__meta {
+   flex-shrink: 0;
+   padding-left: 8px;
+-  font-size: 13px;
++  font-size: 12px;
+   line-height: 20px;
+   color: var(--color-ink-faint);
+   font-variant-numeric: tabular-nums;
+@@ -336,7 +423,7 @@
+ 
+ .chat-tool-row__caret {
+   display: flex;
+-  width: 32px;
++  width: 24px;
+   flex-shrink: 0;
+   align-items: center;
+   justify-content: center;
+@@ -366,9 +453,9 @@
+ 
+ /* ── the opened call ────────────────────────────────────────────────── */
+ 
+-/* An opened call is one surface: its Request / Response panes sit on the
+-   row's own fill, set off by their hairline, not on a darker code well
+-   under a lighter header (three greys stacked inside one card). */
++/* An opened call is one box under its line, set in to its words. What it holds
++   sits on the box's own fill, not on a darker code well (greys stacked inside
++   one another). */
+ .chat-tool-group .chat-tool-row .code-theme-editor,
+ .conversation-surface .chat-tool-row .code-theme-editor,
+ .chat-tool-row .code-theme-editor {
+@@ -384,11 +471,25 @@
+ }
+ 
+ .chat-tool-row__body {
+-  border-top: 1px solid var(--color-edge);
++  overflow: hidden;
++  margin: 2px 0 8px calc(var(--tool-row-icon, 20px) + 6px);
++  border-radius: var(--radius-lg);
++  box-shadow: inset 0 0 0 1px var(--color-edge);
+   animation: chat-tool-body-in var(--motion-duration-panel)
+     var(--motion-ease-enter) both;
+ }
+ 
++/* A worker's expandable display and what waits for approval are one box with
++   their head: only a line parts the two. */
++.chat-tool-row__collapsible .chat-tool-row__body,
++.chat-tool-row[data-function-status="pending"]:not(.chat-observe-run)
++  > .chat-tool-row__body {
++  margin: 0;
++  border-top: 1px solid var(--color-edge);
++  border-radius: 0;
++  box-shadow: none;
++}
++
+ @keyframes chat-tool-body-in {
+   from {
+     opacity: 0;
+@@ -533,7 +634,7 @@
+    the row itself, and the window needs the row's real slot when it unmounts. */
+ .chat-message-stack > .chat-live-row[data-after-prose]
+   > [data-function-call-group] {
+-  margin-top: calc(var(--chat-stack-gap) * -1 + 18px);
++  margin-top: calc(var(--chat-stack-gap) * -1 + 12px);
+ }
+ 
+ /* Back-to-back observer fires read as one list, not a column of separate
+@@ -559,30 +660,25 @@
+   .chat-tool-row__chevron,
+   .chat-tool-row__subtitle,
+   .chat-tool-row__raw,
+-  .chat-tool-row,
+-  .chat-tool-row__head {
++  .chat-tool-row__title {
+     transition: none;
+   }
+ }
+ 
+-/* Dark: the card on the preset edge with its lit top, its list and each
+-   row's body split off by the same line. */
+-[data-theme="dark"] .chat-tool-group {
+-  background: var(--card);
+-  box-shadow:
+-    inset 0 0 0 1px var(--color-card-edge),
+-    var(--inset-highlight);
+-}
++/* ── a run of observes ─────────────────────────────────────────────── */
+ 
+-[data-theme="dark"] .chat-tool-group__list,
+-[data-theme="dark"] .chat-tool-row__body {
+-  border-top-color: var(--border);
++/* The run names every observed function under its title. They wrap between
++   names, never inside one, so the folded rows lose nothing. */
++.chat-observe-run > .chat-tool-row__head .chat-tool-row__text {
++  flex-direction: column;
++  align-items: stretch;
++  gap: 0;
+ }
+ 
+-/* ── a run of observes ─────────────────────────────────────────────── */
++.chat-tool-row__subtitle--wrap {
++  flex: none;
++}
+ 
+-/* The run's second line names every observed function. It wraps between
+-   names, never inside one, so the folded rows lose nothing. */
+ .chat-tool-row__subtitle--wrap > span {
+   white-space: normal;
+ }
+@@ -606,18 +702,14 @@
+ 
+ .chat-observe-run > .chat-tool-row__head > .chat-tool-row__caret {
+   align-items: flex-start;
+-  padding-top: 8px;
++  padding-top: 2px;
+ }
+ 
+-/* The individual observes sit inside the run, inset under its title. */
+-.chat-observe-run__list {
++/* The individual observes are lines too, inset under the run's title. */
++.chat-observe-run > .chat-observe-run__list {
+   display: flex;
+   flex-direction: column;
+-  padding: 4px 0 4px 12px;
+-}
+-
+-/* Dark: an opened call's frame is the same preset edge as the card's. */
+-[data-theme="dark"] .chat-tool-row[data-expanded="true"],
+-[data-theme="dark"] .chat-tool-group [data-subagent-status] {
+-  box-shadow: inset 0 0 0 1px var(--border);
++  margin-block: 0;
++  border-radius: 0;
++  box-shadow: none;
+ }
+diff --git a/ade/web/src/components/chat/use-tool-list.test.tsx b/ade/web/src/components/chat/use-tool-list.test.tsx
+new file mode 100644
+index 0000000000..01fe9b2016
+--- /dev/null
++++ b/ade/web/src/components/chat/use-tool-list.test.tsx
+@@ -0,0 +1,181 @@
++// @vitest-environment jsdom
++import { act, useRef } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { revealInList, scrollsUpInside, useToolList } from './use-tool-list'
++
++let host: HTMLElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  // jsdom lays nothing out: a row is as high as it says, the list as it is cut.
++  const px = (element: Element) =>
++    Array.from(element.children).reduce(
++      (sum, one) => sum + Number((one as HTMLElement).dataset.px ?? 0),
++      0,
++    )
++  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
++    function (this: HTMLElement) {
++      return Number(this.dataset.px ?? 0)
++    },
++  )
++  vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(
++    function (this: Element) {
++      return px(this)
++    },
++  )
++  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
++    function (this: Element) {
++      const most = Number.parseFloat((this as HTMLElement).style.maxHeight)
++      return Math.min(px(this), Number.isNaN(most) ? Infinity : most)
++    },
++  )
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  vi.restoreAllMocks()
++  vi.unstubAllGlobals()
++})
++
++function Calls({ rows, target }: { rows: number[]; target?: string }) {
++  const ref = useRef<HTMLDivElement>(null)
++  const { onScroll } = useToolList(ref, target ?? null)
++  return (
++    <div
++      ref={ref}
++      data-list=""
++      data-function-call-group-calls=""
++      onScroll={onScroll}
++    >
++      {rows.map((px, index) => (
++        // biome-ignore lint/suspicious/noArrayIndexKey: the rows only grow in number.
++        <div key={index} data-px={px} data-message-row={`c${index}`} />
++      ))}
++    </div>
++  )
++}
++const show = (rows: number[], target?: string) =>
++  act(() => root.render(<Calls rows={rows} target={target} />))
++const list = () => host.querySelector('[data-list]') as HTMLElement
++const lines = (count: number) => Array.from({ length: count }, () => 28)
++const isCut = () => list().scrollHeight > list().clientHeight
++
++it('grows to about ten lines, and gives two more rather than a bar', () => {
++  show(lines(10))
++  expect(isCut()).toBe(false)
++  show(lines(12))
++  expect(isCut()).toBe(false)
++  show(lines(13))
++  expect(isCut()).toBe(true)
++  expect(list().clientHeight).toBe(288)
++})
++
++it('adds the height of what is opened in it', () => {
++  show([...lines(12), 28, 428])
++  // Thirteen other lines are cut; the opened one costs none of them.
++  expect(list().clientHeight).toBe(288 + 400)
++})
++
++it('counts by the height of a line, a finger has a higher one', () => {
++  show([])
++  list().style.setProperty('--tool-row-height', '44px')
++  show(Array.from({ length: 8 }, () => 44))
++  expect(isCut()).toBe(false)
++  show(Array.from({ length: 20 }, () => 44))
++  expect(list().clientHeight).toBe(288)
++})
++
++it('stays at its end while calls arrive, unless somebody scrolled up', () => {
++  show(lines(20))
++  expect(list().scrollTop).toBe(20 * 28 - 288)
++  show(lines(21))
++  expect(list().scrollTop).toBe(21 * 28 - 288)
++  // Also before the browser says that they did.
++  list().scrollTop = 40
++  show(lines(21))
++  expect(list().scrollTop).toBe(40)
++  act(() => list().dispatchEvent(new Event('scroll', { bubbles: true })))
++  expect(list().hasAttribute('data-more-above')).toBe(true)
++  expect(list().hasAttribute('data-more-below')).toBe(true)
++  show(lines(22))
++  expect(list().scrollTop).toBe(40)
++})
++
++it('keeps its place in a pane that is not shown', () => {
++  show(lines(40))
++  list().scrollTop = 40
++  show(lines(40).map(() => 0))
++  show(lines(40))
++  expect(list().scrollTop).toBe(40)
++})
++
++/** Where the rows are, for somebody who looks at the list. */
++const layOut = () => {
++  for (const [index, row] of Array.from(list().children).entries()) {
++    row.getBoundingClientRect = () => {
++      const above = Array.from(list().children).slice(0, index)
++      const top = above.reduce(
++        (sum, one) => sum + Number((one as HTMLElement).dataset.px),
++        0,
++      )
++      return { top: top - list().scrollTop } as DOMRect
++    }
++  }
++}
++
++it('shows a call somebody is taken to, once the hidden ones have a height', () => {
++  const folded = [...Array.from({ length: 39 }, () => 0), 28]
++  show(folded)
++  layOut()
++  show(folded, 'c20')
++  // The request is done before the rows have grown.
++  show(lines(40))
++  expect(list().scrollTop).toBe(20 * 28 - (288 - 28) / 2)
++  show(lines(41))
++  expect(list().scrollTop).toBe(20 * 28 - (288 - 28) / 2)
++})
++
++it('goes to its end, but not past a call that waits', () => {
++  show(lines(30))
++  layOut()
++  const row = list().children[5] as HTMLElement
++  row.className = 'chat-activity-item'
++  row.innerHTML = '<i class="chat-tool-row__status" data-status="pending"></i>'
++  show(lines(30), 'none of them')
++  expect(list().scrollTop).toBe(5 * 28 - 24)
++  // That is no scrolling of the person: answered, the list goes on.
++  row.innerHTML = ''
++  show(lines(30))
++  expect(list().scrollTop).toBe(30 * 28 - 288)
++})
++
++it('brings a card into view, and leaves one that is', () => {
++  show(lines(30))
++  layOut()
++  const row = list().children[5] as HTMLElement
++  revealInList(row)
++  expect(list().scrollTop).toBe(5 * 28 - (288 - 28) / 2)
++  list().scrollTop = 40
++  revealInList(row)
++  expect(list().scrollTop).toBe(40)
++})
++
++it('takes the wheel up only while it has something above', () => {
++  const chat = document.createElement('section')
++  chat.innerHTML = '<div style="overflow-y: auto"><p>a call</p></div>'
++  document.body.append(chat)
++  const inner = chat.firstElementChild as HTMLElement
++  const call = inner.firstElementChild
++  expect(scrollsUpInside(call, chat)).toBe(false)
++  inner.scrollTop = 10
++  expect(scrollsUpInside(call, chat)).toBe(true)
++  // The chat's own offset says nothing about it.
++  inner.scrollTop = 0
++  chat.scrollTop = 500
++  expect(scrollsUpInside(call, chat)).toBe(false)
++  chat.remove()
++})
+diff --git a/ade/web/src/components/chat/use-tool-list.ts b/ade/web/src/components/chat/use-tool-list.ts
+new file mode 100644
+index 0000000000..bd58f7739e
+--- /dev/null
++++ b/ade/web/src/components/chat/use-tool-list.ts
+@@ -0,0 +1,170 @@
++import { type RefObject, useLayoutEffect, useRef } from 'react'
++
++/** Ten lines, as in T3 Code; two more rather than a bar for so little. */
++const MOST_PX = 288
++/** One line, where no style says it (`--tool-row-height`: a finger's is higher). */
++const LINE_PX = 28
++/** What fades out at an edge with more behind it, as in tool-group.css. */
++const FADE_PX = 24
++/** Hidden calls take 250ms to get their height. One of them is gone to until
++ *  they have it. */
++export const ARRIVE_MS = 600
++
++const LIST = '[data-function-call-group-calls]'
++
++/** Where a list was left. */
++interface Place {
++  top: number
++  /** Whether it keeps to its end while calls arrive. */
++  follows: boolean
++  target: string | null
++  targetUntil: number
++}
++
++const topIn = (list: HTMLElement, node: Element) =>
++  node.getBoundingClientRect().top - list.getBoundingClientRect().top
++
++/** Scrolls `node` into view in its list of calls. The chat can't see that it
++ *  is scrolled away in there. */
++export function revealInList(node: HTMLElement) {
++  const list = node.closest<HTMLElement>(LIST)
++  if (!list) return
++  const top = topIn(list, node)
++  const room = list.clientHeight - node.offsetHeight
++  if (top >= FADE_PX && top <= room - FADE_PX) return
++  list.scrollTop += top - Math.max(FADE_PX, room / 2)
++}
++
++/** Whether a call was hidden until now, and is still getting its height. */
++export function isOpening(row: HTMLElement): boolean {
++  const item = row.closest<HTMLElement>('.chat-activity-item')
++  return item !== null && item.offsetHeight < row.offsetHeight
++}
++
++/** The end of the list, but never past a call that waits for the person. */
++function endOf(list: HTMLElement): number {
++  const end = list.scrollHeight - list.clientHeight
++  const waiting = list
++    .querySelector('.chat-tool-row__status[data-status="pending"]')
++    ?.closest('.chat-activity-item')
++  return waiting
++    ? Math.min(end, list.scrollTop + topIn(list, waiting) - FADE_PX)
++    : end
++}
++
++/** Somebody who scrolled up stops the following; back at the end it goes on. */
++function look(list: HTMLElement, place: Place) {
++  const { scrollTop } = list
++  const below = list.scrollHeight - list.clientHeight - scrollTop
++  place.follows = below <= 1 || (place.follows && scrollTop === place.top)
++  place.top = scrollTop
++  list.toggleAttribute('data-more-above', scrollTop > 1)
++  list.toggleAttribute('data-more-below', below > 1)
++}
++
++function measure(list: HTMLElement, place: Place) {
++  // In a pane that isn't shown nothing has a height.
++  if (list.clientHeight === 0) return
++  look(list, place)
++  const style = getComputedStyle(list)
++  const line =
++    Number.parseFloat(style.getPropertyValue('--tool-row-height')) || LINE_PX
++  let extra = 0
++  let lines = 0
++  for (const item of list.children) {
++    const { offsetHeight } = item as HTMLElement
++    extra += Math.max(0, offsetHeight - line)
++    lines += Math.min(offsetHeight, line)
++  }
++  const spare = lines > MOST_PX && lines <= MOST_PX + 2 * line ? 2 * line : 0
++  list.style.maxHeight = `${MOST_PX + spare + extra}px`
++  const target =
++    place.target !== null && performance.now() < place.targetUntil
++      ? Array.from(
++          list.querySelectorAll<HTMLElement>('[data-message-row]'),
++        ).find((row) =>
++          row.dataset.messageRow?.split(' ').includes(place.target as string),
++        )
++      : undefined
++  if (target) {
++    revealInList(target)
++    place.follows = false
++  } else if (place.follows) {
++    list.scrollTop = endOf(list)
++  }
++  place.top = list.scrollTop
++  look(list, place)
++}
++
++/**
++ * A long list of calls keeps to about ten lines and scrolls by itself. What is
++ * opened in it, or was never one line (an approval, a sub-agent's card), adds
++ * its height: opening a call never makes the reader scroll in a small box.
++ *
++ * The rows stay in the list as they are; this only sets its height, says at
++ * which edge there is more, and keeps a list that was at its end there while
++ * calls arrive.
++ */
++export function useToolList(
++  listRef: RefObject<HTMLElement | null>,
++  /** The transcript id of a call that somebody is being taken to. */
++  target: string | null,
++) {
++  const placeRef = useRef<Place>({
++    top: 0,
++    follows: true,
++    target: null,
++    targetUntil: 0,
++  })
++  const observerRef = useRef<ResizeObserver | null>(null)
++  useLayoutEffect(() => {
++    if (target === null) return
++    placeRef.current.target = target
++    placeRef.current.targetUntil = performance.now() + ARRIVE_MS
++  }, [target])
++  // After every draw: a call that arrived is one more row to watch.
++  useLayoutEffect(() => {
++    const list = listRef.current
++    if (!list) return
++    measure(list, placeRef.current)
++    if (typeof ResizeObserver === 'undefined') return
++    observerRef.current ??= new ResizeObserver(() => {
++      if (listRef.current) measure(listRef.current, placeRef.current)
++    })
++    for (const item of list.children) observerRef.current.observe(item)
++  })
++  useLayoutEffect(
++    () => () => {
++      observerRef.current?.disconnect()
++      observerRef.current = null
++    },
++    [],
++  )
++  return {
++    onScroll: () => {
++      if (listRef.current) look(listRef.current, placeRef.current)
++    },
++    /** Somebody scrolled away from the end, to read. */
++    isRead: () => !placeRef.current.follows,
++  }
++}
++
++/**
++ * Whether something between `target` and the chat's list takes a scroll up for
++ * itself. At its own top it hands the wheel on, and then the chat moves.
++ */
++export function scrollsUpInside(
++  target: EventTarget | null,
++  list: HTMLElement | null,
++): boolean {
++  for (
++    let element = target instanceof Element ? target : null;
++    element && element !== list;
++    element = element.parentElement
++  ) {
++    if (element.scrollTop <= 0) continue
++    const { overflowY } = getComputedStyle(element)
++    if (overflowY === 'auto' || overflowY === 'scroll') return true
++  }
++  return false
++}
+diff --git a/ade/web/src/components/function-call/FunctionCallCard.tsx b/ade/web/src/components/function-call/FunctionCallCard.tsx
+index 26a7530b25..a7a7cf62a8 100644
+--- a/ade/web/src/components/function-call/FunctionCallCard.tsx
++++ b/ade/web/src/components/function-call/FunctionCallCard.tsx
+@@ -429,7 +429,7 @@ interface FunctionCallRowTextProps {
+   title?: ObserveRowTitle | null
+   functionId: string
+   status: FunctionCallStatus
+-  /** The second line, and whether it is drawn mono. */
++  /** What follows the title, and whether it is drawn mono. */
+   line: string | null
+   mono: boolean
+   /** A claiming renderer's `rowSummary` title; it wins over the description. */
+@@ -446,11 +446,11 @@ interface FunctionCallRowTextProps {
+ }
+ 
+ /**
+- * The row's title and its optional second line. The title is what the worker
+- * says happened (`rowSummary`), else the agent's short description, else the
+- * function id. Under a worker's words the description is the second line,
+- * and a call that waits for approval says both. The line opens its own height
+- * track, so a failure reason can arrive under a title already on screen.
++ * The row's title and what may follow it on the line. The title is what the
++ * worker says happened (`rowSummary`), else the agent's short description, else
++ * the function id. A worker's words are followed by the description, and a call
++ * that waits for approval says both. A failure's reason fades in beside a title
++ * already on screen.
+  */
+ function FunctionCallRowText({
+   description,
+@@ -470,8 +470,15 @@ function FunctionCallRowText({
+   const worded = !title && functionId !== OBSERVE_FUNCTION_ID && !!summaryTitle
+   // The row cuts a long summary title (often a whole command): hover shows it.
+   const summaryShown = worded ? summaryTitle : undefined
++  // Why it failed or what it waits for: that is never pushed off the line.
++  const reason =
++    line !== null && (linkFailed || (status !== 'done' && status !== 'running'))
+   return (
+-    <div className="chat-tool-row__text" id={textId}>
++    <div
++      className="chat-tool-row__text"
++      id={textId}
++      data-reason={reason || undefined}
++    >
+       <div className="chat-tool-row__title">
+         <span
+           className={cn(status === 'running' && 'function-call-shimmer')}
+@@ -828,7 +835,7 @@ export function FunctionCallCard({
+         : (unloaded ? !message.resultEntryId : message.output === undefined)
+           ? 'unanswered'
+           : 'done'
+-  // The line under the title: what the row needs from the reader, or why
++  // What follows the title: what the row needs from the reader, or why
+   // it failed. A gate denial reads as a denial, not as a failed execution.
+   // A renderer's summary line replaces the error digest, never a denial. One
+   // without a line keeps the digest: a failed row always says why.
+@@ -867,11 +874,11 @@ export function FunctionCallCard({
+     (openLink || 'url' in summary.link.to)
+       ? summary.link
+       : undefined
+-  // The second line lives here, not in the row's text: the toggle that covers
+-  // a linked row shows the whole of it on hover.
++  // What follows the title lives here, not in the row's text: the toggle that
++  // covers a linked row shows the whole of it on hover.
+   const [linkFailure, setLinkFailure] = useState<string | null>(null)
+   const linkError = link ? linkFailure : null
+-  // Under a worker's words the agent's description is the second line.
++  // A worker's words are followed by the agent's description.
+   const intent =
+     message.functionId !== OBSERVE_FUNCTION_ID &&
+     summary?.title &&
+diff --git a/ade/web/src/stress/transcript-main.tsx b/ade/web/src/stress/transcript-main.tsx
+index 0007a268cb..8907f1bf48 100644
+--- a/ade/web/src/stress/transcript-main.tsx
++++ b/ade/web/src/stress/transcript-main.tsx
+@@ -42,6 +42,8 @@ interface TranscriptDriver {
+   setWorking: (working: boolean) => void
+   /** Park one call of a batch for approval. */
+   holdCall: (id: string) => void
++  /** Let one call of a batch fail, under a title as long as a command. */
++  failCall: (id: string, reason: string) => void
+ }
+ 
+ interface SidebarDriver {
+@@ -77,6 +79,7 @@ function call(
+     input: { command: id },
+     output: { ok: true },
+     functionCallId: `fc_${id}`,
++    durationMs: 1_200,
+     createdAt: 0,
+     ...extra,
+   }
+@@ -242,6 +245,13 @@ function App() {
+           output: undefined,
+         })
+       },
++      failCall(id, reason) {
++        patchCalls((message) => message.id === id, {
++          running: false,
++          description: `call ${id} ${'with a long command '.repeat(12)}`,
++          output: { error: reason },
++        })
++      },
+       holdForApproval(index) {
+         patchCalls((message) => message.id === `call-${index}-0`, {
+           pendingApproval: true,
