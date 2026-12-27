@@ -58,7 +58,7 @@ jobs:
         run:
           - pnpm --filter chat-app test
           - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && npx --yes @biomejs/biome@2.4.10 ci ade/web/src/components/workspace ade/web/src/hooks ade/web/src/lib
+          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/components/workspace src/hooks src/lib
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
