@@ -74,6 +74,27 @@ test("a change connect did not answer may have been made, and a read says nothin
   assert.doesNotMatch(String(listed.failure), /change/u);
 });
 
+/** What blocking somebody fails with when Twitch answers it so. */
+const blockingFails = async (answer: Parameters<typeof twitch>[0]) => {
+  const blocked = await twitch(answer).run(
+    call(setBlocked, { blocked: true, user_id: "66" })
+  );
+  assert.ok(blocked._tag === "Failure");
+  return String(blocked.failure);
+};
+test("a change Twitch had trouble with may have been made, unless it says when to come back", async () => {
+  const UNSURE = /Nobody can tell whether the change was made/u;
+  assert.match(
+    await blockingFails(() => ({ body: null, status: 502 })),
+    UNSURE
+  );
+  const later = { "retry-after": "30" };
+  assert.doesNotMatch(
+    await blockingFails(() => ({ body: null, headers: later, status: 503 })),
+    UNSURE
+  );
+});
+
 test("the chat colour is read for the person and set as a hex code; a colour that is neither Twitch's name nor a hex code is refused before it is sent", async () => {
   const { run, sent } = twitch((request) =>
     request.method === "GET"

@@ -107,7 +107,7 @@ export const createInviteLive = implement(
                 new ServiceRefused({
                   service: refused.service,
                   status: refused.status,
-                  reason: `${refused.reason}. ${left}`,
+                  reason: `${refused.reason.replace(/\.$/u, "")}. ${left}`,
                 }),
             })
           )

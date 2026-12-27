@@ -54,8 +54,8 @@ const changing = async (paths: readonly string[]) => {
   );
 };
 
-test("so it is through the kit: the connection broke off, the answer did, or it was redirected", async () => {
-  const failures = await changing(["/gone", "/half", "/to/302"]);
+test("so it is through the kit: the connection broke off, the answer did, or it was redirected or failed", async () => {
+  const failures = await changing(["/gone", "/half", "/to/302", "/no/502"]);
   for (const failure of failures) {
     assert.equal(looks(failure), 1, failure.message);
     assert.ok(!("may_have_run" in failure));

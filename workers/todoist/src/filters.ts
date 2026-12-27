@@ -91,7 +91,7 @@ const command = Effect.fnUntraced(function* command(
   if (status !== "ok") {
     const code = status.http_code ?? BAD_REQUEST;
     return yield* new ServiceRefused({
-      reason: statusMeant(code),
+      reason: statusMeant(code, "POST"),
       service: "Todoist",
       status: code,
     });

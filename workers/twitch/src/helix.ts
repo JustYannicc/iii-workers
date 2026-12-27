@@ -111,7 +111,7 @@ export const send = (input: Helix) =>
     }
     if (response.status < 200 || response.status >= 300) {
       return yield* new ServiceRefused({
-        reason: statusMeant(response.status, input.method),
+        reason: statusMeant(response.status, input.method, response.headers),
         service: service.service.name,
         status: response.status,
       });

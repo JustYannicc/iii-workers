@@ -1,5 +1,5 @@
 import { request, ServiceUnavailable } from "connect/contracts";
-import { ServiceRefused, statusMeant } from "connect/service";
+import { ServiceRefused, statusMeant, unansweredMeant } from "connect/service";
 // Data sources, and running a query against one as a panel would (POST /api/ds/query).
 import { Effect, Predicate, Schema } from "effect";
 import { call, EvlogLogger, implement } from "iii-effect";
@@ -108,18 +108,22 @@ const send = Effect.fn("grafana.query.send")(function* send(
     body,
     method: "POST" as const,
     path: "/api/ds/query",
-    reads: true as const,
     service: grafana.id,
   };
   const response = yield* call(
     request,
-    how === "exactly" ? { ...asked, redirects: "none" } : asked
+    how === "exactly"
+      ? { ...asked, redirects: "none" }
+      : { ...asked, reads: true }
   ).pipe(
     Effect.catchTags({
-      CallFailed: ({ message }) =>
+      CallFailed: (failure) =>
         Effect.fail(
           new ServiceUnavailable({
-            reason: `connect did not answer: ${message}`,
+            reason:
+              how === "exactly"
+                ? unansweredMeant(failure, "POST")
+                : `connect did not answer: ${failure.message}`,
             service: grafana.id,
           })
         ),
@@ -147,7 +151,11 @@ const send = Effect.fn("grafana.query.send")(function* send(
     // Grafana's own message may echo the query, so only the status is passed on, as the kit
     // passes a refusal on.
     return yield* new ServiceRefused({
-      reason: statusMeant(response.status, how === "exactly" ? "POST" : "GET"),
+      reason: statusMeant(
+        response.status,
+        how === "exactly" ? "POST" : "GET",
+        response.headers
+      ),
       service: grafana.service.name,
       status: response.status,
     });

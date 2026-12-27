@@ -15,6 +15,7 @@ import {
   identity,
   pull,
   RateLimited,
+  rollUp,
 } from "../src/contracts.ts";
 import { GOOGLE_HEALTH_NOT_SET_UP_REASON } from "../src/failures.ts";
 import { asJson, bodyOf } from "../src/points.ts";
@@ -169,6 +170,23 @@ test("a refusal by Google Health's API while it is switched off says so, with Go
   );
   assert.equal(asked.failure.code, "SERVICE_DISABLED");
   assert.match(asked.failure.reason, /API this needs switched off/u);
+});
+
+test("a roll-up only reads, so trouble at Google's end speaks of no change", async () => {
+  const { run, sent } = standIn(data, {}, () => ({ body: null, status: 502 }));
+  const asked = await run(
+    call(rollUp, {
+      data_type: "steps",
+      from: "2026-12-01",
+      to: "2026-12-02",
+    })
+  );
+  assert.ok(
+    asked._tag === "Failure" && asked.failure instanceof ServiceRefused
+  );
+  assert.equal(sent[0]?.method, "POST");
+  assert.equal(asked.failure.status, 502);
+  assert.doesNotMatch(asked.failure.message, /change/u);
 });
 
 test("Google's rate limit before anything was read refuses the pull and says how long to wait", async () => {
