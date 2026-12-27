@@ -11,7 +11,7 @@ jobs:
     env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9e20c8814d6004784525357653537ecb745fcf9d && git checkout -q FETCH_HEAD && git log --oneline -2
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git fff1688747c1c155466ea79e0b951f18fd297501 && git checkout -q FETCH_HEAD && git log --oneline -2
       - name: Get ready
         working-directory: ade/web
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node scripts/generate-vendor-shims.mjs
