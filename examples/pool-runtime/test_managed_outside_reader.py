@@ -225,6 +225,42 @@ class OutsideReader(unittest.TestCase):
         self.expect("cleared")
         self.end(clean=True)
 
+    def stumble(self, key):
+        self.observer.record(*key, short=True)
+        self.observer.record("stage", "task_ready", "serving", generation=7, short=True)
+        self.publish()
+
+    def test_short_closings_are_no_news_and_hide_none(self):
+        self.start()
+        self.ready()
+        for turn in range(120):
+            self.stumble(list(host_schema.CLOSINGS)[turn % len(host_schema.CLOSINGS)])
+            self.pass_time(60)
+        self.expect()
+        # Watch's two minutes don't start anew with each of them.
+        self.services = {"watch": {"healthy": False}}
+        for _ in range(3):
+            self.stumble(next(iter(host_schema.CLOSINGS)))
+            self.pass_time(60)
+        self.expect("unhealthy")
+        self.services = {}
+        self.pass_time(240)
+        self.expect("cleared")
+        self.end(clean=True)
+
+    def test_a_look_that_closed_the_pool_is_not_the_first_fault(self):
+        for key in host_schema.CLOSINGS:
+            for cause, service in (("database_grace_expired", None), ("service_exited", "access")):
+                with self.subTest(key=key, cause=cause):
+                    self.start()
+                    self.ready()
+                    self.observer.record(*key, short=True)
+                    self.end(clean=False, failure=(cause, "serving", service))
+                    self.pass_time(60)
+                    self.expect("blocked", service=service)
+                    host_control.acknowledge(PROJECT)
+                    self.pass_time(60)
+
     def lose(self, name):
         self.observer.record("failure", "registration_missing", *host_schema.missing_worker(name))
         self.ready()
@@ -483,6 +519,8 @@ class OutsideReader(unittest.TestCase):
     def test_exhausted_replacements_are_distinct_from_a_block(self):
         self.start()
         self.ready()
+        for key in host_schema.CLOSINGS:
+            self.observer.record(*key, short=True)
         self.observer.restart("restart_exhausted", "attempt_limit", "wait", elapsedMs=1, lastProbeCause=None)
         self.end(clean=False)
         self.pass_time(600)

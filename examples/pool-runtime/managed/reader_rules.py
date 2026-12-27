@@ -124,8 +124,10 @@ def host(control, snapshot, now):
             if row["cause"] == "task_ready":
                 # The pool served again, so what failed before is not what ended it.
                 service = None
-            # A command that failed names whom it asked, not who is at fault.
-            elif row["state"] == "failure" and row["cause"] != "command_failed":
+            # A command that failed names whom it asked, and a look that closed the pool only
+            # what it saw first. Neither says who is at fault.
+            elif (row["state"] == "failure" and row["cause"] != "command_failed"
+                  and tuple(row[part] for part in ("state", "cause", "stage", "service")) not in host_schema.CLOSINGS):
                 service = service or row["service"]
         return View(**known, service=service,
                     down="exhausted" if decisions[-1:] == ["restart_exhausted"] else "blocked")

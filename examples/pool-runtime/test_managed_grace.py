@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
-from managed import docker_task, host_signals, launch
+from managed import docker_task, host_schema, host_signals, launch, serving
 from test_managed_launch import Driver
 
 
@@ -56,7 +56,13 @@ class ServingDriver(Driver):
         if self.admitted:
             self.markers.append((self.task / "ready").exists())
             self.current = next(self.results)
-        return self.current.get("live", True)
+        return self.answer("live", True)
+
+    def answer(self, look, usual):
+        found = self.current.get(look, usual)
+        if found == "timeout":
+            raise subprocess.TimeoutExpired(look, 5)
+        return found
 
     def serving_registered(self):
         if self.current.get("registration_timeout"):
@@ -70,7 +76,7 @@ class ServingDriver(Driver):
             return super().status(name)
         defaults = {"access": {"ready": True}, "pools": {"protocol": 1, "ready": True},
                     "ledger": {"state": "ready"}}
-        return self.current.get(name, defaults[name])
+        return self.answer(name, defaults[name])
 
     def outside(self):
         return self.current.get("outside")
@@ -103,6 +109,164 @@ STARTING = {"pools": {"protocol": 1, "ready": False, "reason": "starting"}}
 AWAY = {**STARTING, "outside": "office_route"}
 # What the lease check answers when the database's name is not found: the same as for a wrong address.
 NAME_NOT_FOUND = {"generation": 1}
+
+
+class Looks:
+    """The supervisor's loop alone, over any number of closings. Each look costs what its row says."""
+    failure_cause, missing, health = None, (), None
+
+    def __init__(self, looks):
+        self.looks, self.now, self.look, self.probe_deadline = iter(looks), 0, {}, None
+        self.rows, self.opened, self.fresh = [], 0, False
+        self.observer = SimpleNamespace(record=lambda *row, **more: self.rows.append(row[1:]))
+        self.stopping = SimpleNamespace(is_set=lambda: self.look.get("stop", False), wait=self.wait)
+        self.serving = serving.Serving(self, self.stopping, 7)
+        observe = self.serving.observe
+
+        def begin():
+            self.fresh = True
+            return observe()
+
+        self.serving.observe = begin
+
+    def wait(self, seconds):
+        # Time never stands still, however little of it is left.
+        self.now += max(seconds, 0.001)
+
+    def answer(self, name, usual, limit=5):
+        left = min(limit, self.probe_deadline - self.now)
+        took = self.look.get("each", 0)
+        found = self.look.get(name, usual)
+        if left <= 0 or found == "timeout" or took >= left:
+            self.now += max(0, left if found == "timeout" else min(took, left))
+            raise TimeoutError
+        self.now += took
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    def live(self):
+        if not self.fresh:
+            # The second look at the containers, before opening or blaming the database.
+            return self.answer("recheck", True)
+        self.fresh, self.look = False, next(self.looks)
+        return self.answer("live", True)
+
+    def serving_registered(self):
+        return self.answer("registered", True)
+
+    def status(self, role):
+        return self.answer(role, {"pools": {"protocol": 1, "ready": True}, "ledger": {"state": "ready"},
+                                  "access": {"ready": True}}[role])
+
+    def generation(self):
+        return self.answer("generation", 7, 7)
+
+    def outside(self):
+        return self.look.get("outside")
+
+    def suspend_admission(self):
+        pass
+
+    def clear_failure(self):
+        pass
+
+    def admission(self, generation):
+        self.opened += 1
+
+    def check(self, errors=None):
+        """One round of the supervisor, and what the terminal says about it."""
+        said = errors or StringIO()
+        with redirect_stderr(said), patch("time.monotonic", lambda: self.now):
+            try:
+                self.serving.check()
+            except serving.Failed as error:
+                return [*said.getvalue().splitlines(), f"ended: {error}"]
+        return said.getvalue().splitlines() if errors is None else None
+
+
+LEDGER = {"ledger": {"state": "unavailable"}}
+AWAY_DATABASE = {"generation": docker_task.GenerationUnavailable(True)}
+AGAIN = "Every serving check answers again."
+
+
+class NamedLooks(unittest.TestCase):
+    def test_every_closing_is_said_anew_with_its_own_findings(self):
+        driver = Looks([LEDGER, {}, {}, LEDGER, {}, AWAY_DATABASE, {}])
+        ledger = "Admission is closed: Ledger is unavailable (this look took 0.0 s)."
+        database = "Admission is closed: the database could not be used (this look took 0.0 s)."
+        self.assertEqual([driver.check() for _ in range(4)], [[ledger, AGAIN], [], [ledger, AGAIN], [database, AGAIN]])
+        self.assertEqual(driver.opened, 3)
+        lost = ("readiness_lost", "detection", "ledger")
+        ready = ("task_ready", "serving")
+        self.assertEqual(driver.rows, [lost, ready, lost, ready, ("generation_unverified", "detection", None), ready])
+
+    def test_the_order_is_fixed_and_the_look_at_the_containers_comes_first(self):
+        driver = Looks([{**AWAY_DATABASE, **LEDGER, "recheck": "timeout"}, {}])
+        self.assertEqual(driver.check(), [
+            "Admission is closed: the look at the containers took too long, Ledger is unavailable, "
+            "the database could not be used (this look took 5.0 s).", AGAIN])
+
+    def test_a_terminal_that_is_gone_ends_no_pool(self):
+        class Gone(StringIO):
+            def write(self, text):
+                raise BrokenPipeError
+
+        missing = docker_task.NoAnswer(subprocess.CalledProcessError(1, "docker"), "serving", "ledger")
+        for look in (LEDGER, AWAY_DATABASE, {"ledger": missing}, {**STARTING, "outside": "office_route"}):
+            with self.subTest(look=look):
+                driver = Looks([look] * 8 + [{}])
+                driver.check(Gone())
+                self.assertEqual(driver.opened, 1)
+                self.assertIn(("task_ready", "serving"), driver.rows)
+
+    def test_a_check_that_had_no_time_left_is_not_blamed(self):
+        for each in (0.1, 0.2, 0.7, 1.3):
+            for look, words in ((LEDGER, "Ledger is unavailable"), (AWAY_DATABASE, "the database could not be used")):
+                with self.subTest(each=each, words=words):
+                    driver = Looks([{**look, "each": each}] * 30)
+                    said = driver.check()
+                    self.assertEqual(len(said), 2)
+                    self.assertIn(f"Admission is closed: {words} (this look", said[0])
+                    self.assertTrue(said[1].startswith("ended: "))
+                    self.assertEqual(len(driver.rows), 1)
+
+    def test_a_look_that_uses_up_all_the_time_still_has_a_name(self):
+        for look, words, row in (
+            ({"each": 3.4}, "the time ran out during the look at the lease", ("command_timeout", "database", None)),
+            ({"each": 2.9, "generation": "timeout"}, "the time ran out during the look at the lease",
+             ("command_timeout", "database", None)),
+            ({"each": 4.5}, "the time ran out during the answer from Access", ("command_timeout", "detection", "access")),
+        ):
+            with self.subTest(look=look):
+                driver = Looks([look] * 3)
+                said = driver.check()
+                self.assertEqual(len(said), 2)
+                self.assertIn(f"Admission is closed: {words} (this look took ", said[0])
+                self.assertEqual((said[1], driver.rows), ("ended: readiness grace expired", [row]))
+
+    def test_an_answer_of_the_wrong_kind_does_not_hide_what_else_was_found(self):
+        driver = Looks([{**LEDGER, "generation": ValueError()}])
+        said = StringIO()
+        with redirect_stderr(said), patch("time.monotonic", lambda: driver.now), self.assertRaises(ValueError):
+            driver.serving.check()
+        self.assertIn("Ledger is unavailable", said.getvalue())
+
+    def test_what_the_last_look_found_is_said_although_it_ends_the_pool(self):
+        for look, end in ((dict(AWAY_DATABASE, recheck=False), "a managed service exited"),
+                          (dict(LEDGER, generation=8), "lost the task generation")):
+            with self.subTest(end=end):
+                driver = Looks([look])
+                said = driver.check()
+                self.assertIn("Admission is closed: ", said[0])
+                self.assertEqual(said[1:], [f"ended: {end}"])
+
+    def test_a_stop_in_the_middle_of_a_look_says_nothing(self):
+        driver = Looks([{**LEDGER, "stop": True}])
+        self.assertEqual((driver.check(), driver.rows, driver.opened), ([], [], 0))
+        # Also when the look itself ends the pool.
+        driver = Looks([{**LEDGER, "generation": 8, "stop": True}])
+        self.assertEqual((driver.check(), driver.rows), (["ended: lost the task generation"], []))
 
 
 class ServingGrace(unittest.TestCase):
@@ -175,7 +339,14 @@ class ServingGrace(unittest.TestCase):
             {"pools": {"protocol": 1, "ready": False, "reason": "starting"}},
             {},
         ], 0)
-        self.assertEqual(errors, "")
+        # Each finding once, whatever closed the pool first.
+        self.assertEqual(errors, "Admission is closed: the database could not be used (this look took 3.0 s).\n"
+                         "Admission is closed: the look at the lease took too long (this look took 0.0 s).\n"
+                         "Admission is closed: the lease could not be read (this look took 0.0 s).\n"
+                         "Admission is closed: Ledger is unavailable (this look took 0.0 s).\n"
+                         "Admission is closed: Access is not ready (this look took 0.0 s).\n"
+                         "Admission is closed: Pools is not ready (starting) (this look took 0.0 s).\n"
+                         "Every serving check answers again.\n")
         self.assertEqual(driver.markers, [True] + [False] * 6)
         self.assertEqual(driver.trace.count("ready"), 2)
         self.assertIsNone(driver.serving_failure)
@@ -183,7 +354,8 @@ class ServingGrace(unittest.TestCase):
     def test_registration_timeout_retries_until_the_original_deadline(self):
         timeout = {"registration_timeout": True}
         driver, errors = self.exercise([timeout, {}], 0)
-        self.assertEqual(errors, "")
+        self.assertEqual(errors, "Admission is closed: the list of workers took too long (this look took 5.0 s).\n"
+                         "Every serving check answers again.\n")
         self.assertEqual(driver.markers, [True, False])
         self.assertEqual(driver.trace.count("ready"), 2)
         self.assertEqual(driver.bounds, [7])
@@ -259,7 +431,7 @@ class ServingGrace(unittest.TestCase):
 
     def test_term_during_suspension_keeps_normal_drain(self):
         driver, errors = self.exercise([{"generation": 75, "stop": True}], 0)
-        self.assertEqual(errors, "")
+        self.assertEqual(errors, "Admission is closed: the database could not be used (this look took 0.0 s).\n")
         self.assertEqual(driver.trace.count("ready"), 1)
         self.assertIsNone(driver.serving_failure)
 
@@ -302,9 +474,71 @@ class ServingGrace(unittest.TestCase):
                 times = [row["at"] for row in driver.observer.events]
                 self.assertEqual(times, sorted(times))
 
-    def test_a_short_outage_is_not_recorded(self):
+    def test_a_short_outage_is_named_and_is_no_wait(self):
         driver, errors = self.exercise([STARTING] * 5 + [AWAY] * 2 + [{}], 0)
-        self.assertEqual((errors, self.stages(driver)), ("", [("task_ready", None)]))
+        self.assertEqual(errors, "Admission is closed: Pools is not ready (starting) (this look took 0.0 s).\n"
+                         "Every serving check answers again.\n")
+        self.assertEqual(self.stages(driver), [("task_ready", None)])
+        self.assertEqual(self.closings(driver), [("readiness_lost", "detection", "pools"), ("task_ready", "serving", None)])
+
+    def closings(self, driver):
+        return [(row["cause"], row["stage"], row["service"]) for row in driver.observer.closings]
+
+    def test_every_look_that_closes_the_pool_is_named(self):
+        refused = {"pools": {"protocol": 1, "ready": False, "reason": "access_unavailable"},
+                   "ledger": {"state": "unavailable"}, "access": {"ready": False}}
+        looks = [
+            ({"pools": refused["pools"]}, "Pools is not ready (access_unavailable)", ("readiness_lost", "detection", "pools")),
+            ({"ledger": refused["ledger"]}, "Ledger is unavailable", ("readiness_lost", "detection", "ledger")),
+            ({"access": refused["access"]}, "Access is not ready", ("readiness_lost", "detection", "access")),
+            ({"generation": 75}, "the database could not be used", ("generation_unverified", "detection", None)),
+            ({"generation": 76}, "the database could not be used", ("generation_unverified", "detection", None)),
+            ({"generation": 74}, "the lease could not be read", ("generation_unverified", "detection", None)),
+            ({"live": "timeout"}, "the look at the containers took too long", ("command_timeout", "inspect", None)),
+            ({"registration_timeout": True}, "the list of workers took too long", ("command_timeout", "detection", "engine")),
+            ({"pools": "timeout"}, "the answer from Pools took too long", ("command_timeout", "detection", "pools")),
+            ({"ledger": "timeout"}, "the answer from Ledger took too long", ("command_timeout", "detection", "ledger")),
+            ({"access": "timeout"}, "the answer from Access took too long", ("command_timeout", "detection", "access")),
+            ({"generation": "timeout"}, "the look at the lease took too long", ("command_timeout", "database", None)),
+        ]
+        for change, words, row in looks:
+            with self.subTest(change=change):
+                # Three bad looks in a row are one closing.
+                driver, errors = self.exercise([change] * 3 + [{}], 0)
+                self.assertEqual(errors.count("Admission is closed: "), 1)
+                self.assertIn(f"Admission is closed: {words} (this look took ", errors)
+                self.assertEqual(errors.count("Every serving check answers again."), 1)
+                self.assertEqual(self.closings(driver), [row, ("task_ready", "serving", None)])
+                self.assertEqual(self.stages(driver), [("task_ready", None)])
+        self.assertEqual({("failure", *row) for _, _, row in looks}, set(host_schema.CLOSINGS))
+
+        # Several at once, always in the order in which the supervisor looks.
+        driver, errors = self.exercise([{"generation": 75, "access": refused["access"], "ledger": "timeout",
+                                         "pools": refused["pools"]}, {}], 0)
+        self.assertIn("Admission is closed: Pools is not ready (access_unavailable), the answer from Ledger took too long, "
+                      "Access is not ready, the database could not be used (this look took 0.0 s).\n", errors)
+        self.assertEqual(len(driver.observer.closings), 5)
+
+    def test_other_words_for_the_same_finding_add_no_row(self):
+        waiting = {"pools": {"protocol": 1, "ready": False, "reason": "access_unavailable"}}
+        driver, errors = self.exercise([STARTING, waiting, {"generation": 75}, {"generation": 74}, STARTING, {}], 0)
+        self.assertEqual(errors.count("Admission is closed: "), 4)
+        self.assertEqual(self.closings(driver), [("readiness_lost", "detection", "pools"),
+                                                 ("generation_unverified", "detection", None), ("task_ready", "serving", None)])
+        # The next closing starts anew.
+        self.assertEqual((driver.observer.failed, len(driver.observer.closings)), (False, 3))
+
+    def test_a_look_that_closed_the_pool_is_no_final_failure(self):
+        """The rows would otherwise hide who ended a pool, with the allowance and without it."""
+        for strict in (False, True):
+            for change in ({"ledger": {"state": "unavailable"}}, {"access": {"ready": False}}, STARTING, {"generation": 74},
+                           {"registration_timeout": True}, {"generation": "timeout"}, {"live": "timeout"}, {"pools": "timeout"}):
+                with self.subTest(strict=strict, change=change):
+                    driver, _ = self.exercise([change] * 30, 1, strict=strict)
+                    last = [(row["state"], row["cause"], row["stage"], row["service"]) for row in driver.observer.events
+                            if row["state"] == "failure"]
+                    self.assertTrue(last)
+                    self.assertFalse(set(last) & set(host_schema.CLOSINGS))
 
     def test_an_answer_that_flickers_never_extends_the_grace(self):
         # One good answer in every 19 seconds earns nothing, wherever it falls.

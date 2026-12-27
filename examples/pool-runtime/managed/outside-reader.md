@@ -39,7 +39,7 @@ systemctl daemon-reload
 systemctl enable --now managed-pool-reader
 ```
 
-Start it before the pool and leave it running across planned stops, replacements and upgrades. After an upgrade point `RELEASE` at the new directory, then run `systemctl daemon-reload` and `systemctl restart managed-pool-reader` before you delete the old one. To change an address run `setup` again and restart the service.
+Start it before the pool and leave it running across planned stops, replacements and upgrades. After an upgrade point `RELEASE` at the new directory, then run `systemctl daemon-reload` and `systemctl restart managed-pool-reader` before you delete the old one. Do that right after the upgrade: a reader from before [short closings](supervisor.md#3-start-one-task) were recorded can name a service as the first fault that had only stumbled, and one from before the pool could pause for seconds can miss an unhealthy Watch while it stumbles. To change an address run `setup` again and restart the service.
 
 ## What it says
 
