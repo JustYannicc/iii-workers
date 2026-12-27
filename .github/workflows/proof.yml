@@ -13,17 +13,15 @@ jobs:
         include:
           - folder: browser
             run: |
+              cargo fmt --all -- --check; format=$?
               cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings; lint=$?
-              UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff > ../schemas.diff; cat ../schemas.diff
-              cargo test --locked --all-features --lib --no-fail-fast -- --test-threads=1; lib=$?
-              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --test render_app -- --test-threads=1 --nocapture; app=$?
-              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --test render_html -- --test-threads=1; html=$?
-              echo "RESULT lint $lint lib $lib app $app html $html"; [ "$lint$lib$app$html" = 0000 ]
+              BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-targets --all-features --no-fail-fast -- --test-threads=1; tests=$?
+              echo "RESULT format $format lint $lint tests $tests"; [ "$format$lint$tests" = 000 ]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 09d81569f8f7ea2e4315120b5fc08d145a2c1aea
+      COMMIT: f2f9bc9a44acb4f58c368e9d4cb4d4f62cc5b938
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -81,6 +79,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "schemas-${{ matrix.folder }}", path: schemas.diff, retention-days: 3, if-no-files-found: ignore }
