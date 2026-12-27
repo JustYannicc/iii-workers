@@ -17,6 +17,8 @@ const pool: BookedPool = {
   accounts: 4,
   booked: 0,
   busy: 0.5,
+  // The balances below are set by hand, on dates that stay where they are.
+  joined: true,
   provider: "codex",
   real: 20,
   weekEnds: 11 * hour + 2000,

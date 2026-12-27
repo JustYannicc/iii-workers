@@ -98,10 +98,21 @@ test.each([
   const history = bookedPool(recorded);
   const used = heaviestWeek(history);
   const { dial, required } = figuresOf(history);
-  // Five hours are never short here, so the week alone decides. What nobody saw
-  // at the end of a period is estimated, so a point less may be left.
-  const left = Math.floor(100 - (100 * used) / (pool.accounts * limit));
-  assert.ok(dial === left || dial === left - 1, `${dial} for ${left}`);
+  // Five hours are never short here, so the week alone decides. The balances are
+  // whole percents, and an account's week ends once in every calendar week. So
+  // two periods can each hide up to one percent more. What nobody saw at the end
+  // of a period is estimated, so a point less may be left.
+  const leftAfter = (units: number) =>
+    Math.floor(100 - (100 * units) / (pool.accounts * limit));
+  const [most, least] = [
+    leftAfter(used),
+    leftAfter(used + 2 * pool.accounts * (limit / 100)) - 1,
+  ];
+  const points = Number(dial);
+  assert.ok(
+    points <= most && points >= least,
+    `${dial}, not ${least} to ${most}`
+  );
   assert.equal(
     required,
     Math.max(pool.accounts, Math.ceil(used / (limit * (1 - reserve))))
@@ -116,7 +127,8 @@ test.each([
   const recorded = { ...pool, ...plan, ages: [26_000, 71_000] } as const;
   const one = figuresOf(bookedPool(recorded));
   assert.equal(one.required, pool.accounts);
-  assert.equal(one.dial, 71);
+  // 71 % as the balances read, and two points for what whole percents can hide.
+  assert.equal(one.dial, 69);
   assert.deepEqual(figuresOf(bookedPool({ ...recorded, models: 3 })), one);
 });
 

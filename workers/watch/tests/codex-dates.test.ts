@@ -11,6 +11,7 @@ import { planReadings } from "../src/plan-readings.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
 import { bookedPool } from "./booked-pools.ts";
+import type { BookedPool } from "./booked-pools.ts";
 import { minute, sample, start } from "./claude-data.ts";
 import {
   codex,
@@ -150,6 +151,14 @@ test.each(["always", "once", "never"] as const)(
   }
 );
 
+// Weeks that end inside a calendar week. A date a little later moves none of them
+// into another one.
+const joinedWeeks = {
+  ...pool,
+  ages: [26_000, 71_000],
+  weekEnds: 30 * 60 * minute,
+} as const satisfies BookedPool;
+
 test.each([
   ["two seconds", () => 2000],
   ["ten seconds", () => 10_000],
@@ -165,8 +174,16 @@ test.each([
     dialOf(bookedPool(moving))
   );
   assert.equal(
-    dialOf(bookedPool({ ...pool, ages: [26_000, 71_000], late })),
-    dialOf(bookedPool({ ...pool, ages: [26_000, 71_000] }))
+    dialOf(bookedPool({ ...joinedWeeks, late })),
+    dialOf(bookedPool(joinedWeeks))
+  );
+});
+
+test("a week that ends just after the calendar week counts its hidden percent there", () => {
+  const recorded = { ...pool, ages: [26_000, 71_000] } as const;
+  assert.equal(
+    dialOf(bookedPool({ ...recorded, late: () => 2000 })),
+    dialOf(bookedPool(recorded)) - 1
   );
 });
 
@@ -176,7 +193,7 @@ const spread = (_end: number, answered: number) =>
 
 test.each([
   ["start with use", moving],
-  ["follow each other", { ...pool, ages: [26_000, 71_000] }],
+  ["follow each other", joinedWeeks],
   ["start with use in many requests", { ...moving, busy: 3, real: 10 }],
 ] as const)(
   "dates up to a minute apart keep the figures of periods that %s",
@@ -207,6 +224,73 @@ test("a limit just used keeps its date, however the next answer dates it", () =>
   );
   const real = first + 45_000 + session;
   assert.deepEqual(dates, [null, real, real, real, real]);
+});
+
+// One account uses this much of the five hours that end after 300 minutes, and
+// as much of its week. What the plan counts for both.
+const countedFor = (used: number, rounded: boolean, ends = 300) => {
+  const history = Array.from({ length: ends + 60 }, (_, i) => {
+    const at = start + i * minute;
+    const open = i < ends;
+    return sample(at, [
+      codex(
+        at,
+        "a",
+        [open && i > 10 ? used : 0, i > 10 ? used : 0],
+        [start + (open ? ends : ends + 300) * minute, start + week]
+      ),
+    ]);
+  });
+  const usage = measureUsage(
+    framesOf(history),
+    [{ from: start, to: start + (ends + 59) * minute + 1 }],
+    () => 1,
+    false,
+    undefined,
+    rounded
+  );
+  assert.ok(!("reason" in usage));
+  const [found] = usage.weeks;
+  const five = found?.peaks.find(
+    (peak) => peak.cycleEnd === start + ends * minute
+  );
+  return { five: five?.demand, week: found?.burn };
+};
+
+test("whole percents hide up to one more in each period in use", () => {
+  const plain = countedFor(700, false);
+  const more = countedFor(700, true);
+  assert.equal((more.five ?? 0) - (plain.five ?? 0), 100);
+  assert.equal((more.week ?? 0) - (plain.week ?? 0), 100);
+  // A period without any use shown hides nothing that anybody could know of.
+  assert.deepEqual(countedFor(0, true), countedFor(0, false));
+  // No more than the limit has.
+  assert.ok((countedFor(10_000, true).five ?? 0) <= limit);
+});
+
+test("a fraction in a stored balance takes nothing off that", () => {
+  const plain = countedFor(750, false);
+  const more = countedFor(750, true);
+  assert.equal((more.five ?? 0) - (plain.five ?? 0), 100);
+  assert.equal((more.week ?? 0) - (plain.week ?? 0), 100);
+});
+
+const burnOf = (provider: "claude" | "codex") => {
+  const history = bookedPool({ ...pool, provider });
+  const account = history[0]?.routes[0]?.account;
+  const { request } = prepareCapacity(
+    evidenceFor(history, people, provider, account),
+    [],
+    false
+  );
+  return request.providers[0]?.periods.map((period) => period.burn) ?? [];
+};
+
+test("Claude's percentages are counted as they are read", () => {
+  const [claude, own] = [burnOf("claude"), burnOf("codex")];
+  assert.equal(own.length, 2);
+  // Two accounts, whose week ends once in each of these weeks.
+  assert.ok(own.every((burn, i) => burn - (claude[i] ?? 0) >= 150));
 });
 
 test("an account that comes back unused proves no clock", () => {
