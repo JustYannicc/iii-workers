@@ -4,7 +4,7 @@ import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 import { compactCapture } from "./capture-format.ts";
 import type { ClaudeWindow } from "./contracts.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
-import type { Reading } from "./readings.ts";
+import type { Reading, WindowReading } from "./readings.ts";
 
 export const session = 18_000_000;
 export const week = 604_800_000;
@@ -44,6 +44,17 @@ export interface Slot {
   readonly maxStreams: number;
 }
 
+/** Which limit this is. A stored Codex limit has no name, only its length. */
+export const limitName = (
+  provider: string,
+  { claudeWindow, periodMs }: Pick<WindowReading, "claudeWindow" | "periodMs">
+) => {
+  if (provider === "claude") {
+    return claudeWindow;
+  }
+  return periodMs === session ? "five_hour" : "seven_day";
+};
+
 const countersFor = (
   { s, offset }: Pattern["entries"][number],
   aliases: Set<string>
@@ -51,7 +62,7 @@ const countersFor = (
   const counters: Counter[] = [];
   const names = new Set<string>();
   for (const [i, w] of s.windows.entries()) {
-    const name = w.claudeWindow;
+    const name = limitName(s.provider, w);
     const period = name === "five_hour" ? session : week;
     if (
       !name ||
@@ -130,12 +141,12 @@ export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
 const weeks = ({ counters }: Slot) =>
   counters.flatMap((w) => (w.name === "five_hour" ? [] : [w.name])).join(" ");
 
-const layout = (pattern: Pattern) => {
+const layout = (pattern: Pattern, provider: string) => {
   const slots: Slot[] = [];
   const aliases = new Set<string>();
   const accounts = new Set<string>();
   for (const [at, { s, offset }] of pattern.entries.entries()) {
-    if (s.provider !== "claude") {
+    if (s.provider !== provider) {
       continue;
     }
     // Only the first entry owns counters. A later model can have a
@@ -217,12 +228,12 @@ export const valueAt = (values: ArrayLike<number>, index: number) => {
 
 // Verify the layout once per distinct capture pattern. A new layout for a
 // different provider may move the columns without changing these accounts.
-export const inventory = (latest: Reading) => {
+export const inventory = (latest: Reading, provider = "claude") => {
   const current = compactCapture(latest);
   if (!current) {
     return refusal.unknown;
   }
-  const expected = layout(current.pattern);
+  const expected = layout(current.pattern, provider);
   if ("reason" in expected) {
     return expected;
   }
@@ -235,7 +246,7 @@ export const inventory = (latest: Reading) => {
     const { pattern, values, order } = capture;
     let plan = cache.get(pattern);
     if (!plan) {
-      const candidate = layout(pattern);
+      const candidate = layout(pattern, provider);
       if ("reason" in candidate) {
         return candidate;
       }

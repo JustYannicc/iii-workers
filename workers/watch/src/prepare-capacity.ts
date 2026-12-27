@@ -5,10 +5,11 @@ import {
   patternOf,
   withoutAccounts,
 } from "./capture-format.ts";
-import { refusal } from "./claude-inventory.ts";
+import { limitName, refusal } from "./claude-inventory.ts";
 import { claudePlan } from "./claude-plan.ts";
 import type { UnreadPlan } from "./claude-usage.ts";
 import { punctualCodex } from "./codex-dates.ts";
+import { countsCodexLimits, undatedCodex } from "./codex-limits.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { aggregateHistory, currentHistory } from "./history.ts";
 import type { HistoryAggregate } from "./history.ts";
@@ -82,7 +83,12 @@ const limitsOf = (row: Reading | undefined, provider: string) =>
   new Map(
     row?.routes.flatMap((r) =>
       r.provider === provider && r.windows.length > 0
-        ? [[r.account, new Set(r.windows.map((w) => `${w.claudeWindow}`))]]
+        ? [
+            [
+              r.account,
+              new Set(r.windows.map((w) => `${limitName(provider, w)}`)),
+            ],
+          ]
         : []
     )
   );
@@ -95,6 +101,12 @@ const sameAccounts = (a: Reading, b: Reading, provider: string) => {
 
 const allQuota = (row: Evidence["history"][number], provider: string) =>
   row.routes.every((r) => r.provider !== provider || r.billing === "quota");
+
+// The named reason speaks of Claude. The planner's own say it for others.
+const changedTerms = (provider: string, counted: boolean) =>
+  counted && provider === "claude"
+    ? { unavailableReason: refusal.terms.reason }
+    : {};
 
 // One run over all expected weeks means no week is missing. Whatever else
 // withheld the plan keeps its own reason.
@@ -110,18 +122,35 @@ export const prepareCapacity = (
   gauge: boolean,
   minima = false
 ) => {
-  const captured = bridgeReadings(recorded);
+  const countsCodex =
+    recorded.some((row) => includesProvider(row, "codex")) &&
+    recorded.every(
+      (row) => !includesProvider(row, "codex") || countsCodexLimits(row)
+    );
+  const codex = countsCodex
+    ? undatedCodex(recorded)
+    : { rows: recorded, startsWithUse: false };
+  const captured = bridgeReadings(codex.rows);
   const { others, rows: readings, seats } = keepApart(captured);
   const apart = seats.size;
   // Both the plan and the share of the seats rest on settled balances. The
   // speed settles its own few minutes.
   const { rows: settled } = settleBalances(captured);
   const history = punctualCodex(keepApart(settled).rows);
-  const deferClaude = history.some(
-    (row) => patternOf(row)?.providers.has("claude") === true
-  );
+  // Percentages of different ceilings share no amount. The plan counts each of
+  // these limits by itself.
+  const counted = new Set<string>();
+  if (history.some((row) => patternOf(row)?.providers.has("claude") === true)) {
+    counted.add("claude");
+  }
+  if (countsCodex) {
+    counted.add("codex");
+  }
+  // Without a limit that waited for its first use, the readings leave open
+  // when a period starts. Then the work has to fit either way.
+  const clocks = codex.startsWithUse ? [() => true] : [() => true, () => false];
   const options = {
-    deferredProvider: deferClaude ? ("claude" as const) : undefined,
+    deferred: counted,
     now,
     periodCount: 4,
     sinceLastGap: gauge,
@@ -181,7 +210,7 @@ export const prepareCapacity = (
     view: View
   ): Planned => {
     const { provider: name } = current;
-    const named = deferClaude && name === "claude";
+    const named = counted.has(name);
     const prior = weeks.providers.find((p) => p.provider === name);
     const start = prior && weeks.periods.at(-prior.periods.length)?.from;
     const { latest } = view;
@@ -225,7 +254,7 @@ export const prepareCapacity = (
         plan: {
           ...provider,
           unknownLimit: true,
-          ...(named && { unavailableReason: refusal.terms.reason }),
+          ...changedTerms(name, named),
         },
       };
     }
@@ -258,6 +287,7 @@ export const prepareCapacity = (
         template,
         readOn: to < cutoff,
         unread: view.unread,
+        clocks: name === "claude" ? undefined : clocks,
       });
       return replay ? { plan: verified(plan), replay } : { plan };
     }
@@ -308,7 +338,7 @@ export const prepareCapacity = (
       !current ||
       !row ||
       (aggregate.currentEnrolled ?? 0) < 3 ||
-      (name === "claude" && !deferClaude) ||
+      (name === "claude" && !counted.has(name)) ||
       !allQuota(row, name)
     ) {
       return [];
@@ -389,8 +419,8 @@ export const prepareCapacity = (
     const whole = missing.size ? { ...everything, latest: known } : everything;
     const bounds = known ? boundsFor(name, whole, runsOf(name)) : [];
     const absent = new Set([...missing, ...left]);
-    // Only Claude's counters are alike enough to count an account unseen.
-    if (name !== "claude" || !deferClaude || absent.size === 0) {
+    // Only limits of one size are alike enough to count an account unseen.
+    if (!counted.has(name) || absent.size === 0) {
       return bounds;
     }
     const strip = withoutAccounts(name, absent);
