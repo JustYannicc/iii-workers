@@ -20,7 +20,12 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
   const day = path.join(dir, 'day.json')
   writeFileSync(day, '{}')
   execFileSync('python3', [gh, 'auth', 'token'], { env: { ...process.env, GH_TOKEN: day } })
-  const state = (): Json => JSON.parse(readFileSync(day, 'utf8'))
+  // The made-up GitHub may be writing it at this moment: then once more.
+  const state = (): Json => {
+    for (let tries = 0; ; tries += 1)
+      try { return JSON.parse(readFileSync(day, 'utf8')) }
+      catch (error) { if (tries === 20) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50) }
+  }
   const theOne = (from: Json, number: number, repo = 'shop') => from.items.find((i: Json) => i.number === number && i.repo === repo)
   const change = (number: number, more: Json) => { const now = state(); Object.assign(theOne(now, number), more); writeFileSync(day, JSON.stringify(now)) }
   // Not in `calls`, the log of what gh was asked.
