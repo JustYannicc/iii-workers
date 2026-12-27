@@ -13,23 +13,23 @@ jobs:
       matrix:
         include:
           - name: "web: types and design lint"
-            commit: 2e6378e40322289c041ffbaafb18744c473aa1f4
+            commit: ea8adf6dc06f69e3757db3d736f6947564bd7836
             dir: ade/web
             run: "pnpm exec tsc -b --noEmit && pnpm lint:design"
           - name: "web: tests 1 of 3"
-            commit: 2e6378e40322289c041ffbaafb18744c473aa1f4
+            commit: ea8adf6dc06f69e3757db3d736f6947564bd7836
             dir: ade/web
             run: "pnpm exec vitest run --shard=1/3 --maxWorkers=4"
           - name: "web: tests 2 of 3"
-            commit: 2e6378e40322289c041ffbaafb18744c473aa1f4
+            commit: ea8adf6dc06f69e3757db3d736f6947564bd7836
             dir: ade/web
             run: "pnpm exec vitest run --shard=2/3 --maxWorkers=4"
           - name: "web: tests 3 of 3"
-            commit: 2e6378e40322289c041ffbaafb18744c473aa1f4
+            commit: ea8adf6dc06f69e3757db3d736f6947564bd7836
             dir: ade/web
             run: "pnpm exec vitest run --shard=3/3 --maxWorkers=4"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -43,7 +43,8 @@ jobs:
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for d in harness ${{ matrix.dir }}; do if [ -f $d/ui/package.json ]; then pnpm --dir $d/ui build; fi; done
+          dirs="harness ${{ matrix.dir }}"; [ "${{ matrix.dir }}" != approval-gate ] || dirs="harness approval-gate state queue session-manager"
+          for d in $dirs; do for p in $d/ui $d/native-ui; do if [ -f $p/package.json ]; then pnpm --dir $p build; fi; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -52,6 +53,15 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the workers the gate's tests start
+        if: matrix.dir == 'approval-gate' && endsWith(matrix.name, 'tests')
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          for w in state queue session-manager harness; do
+            (cd $w && cargo build --locked --bin $w) && [ -x $w/target/debug/$w ]
+            echo "III_$(echo $w | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find $w/target/debug -mindepth 1 -maxdepth 1 ! -name $w -exec rm -rf {} +
+          done
       - name: Run it
         working-directory: ${{ matrix.dir }}
         run: |
