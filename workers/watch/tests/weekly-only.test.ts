@@ -144,18 +144,14 @@ test.each(providers)(
   }
 );
 
-// Codex charges a load's larger percentage to both of its limits.
-test.each([
-  ["claude", 74],
-  ["codex", 72],
-] as const)(
+test.each(providers)(
   "a %s plan without a five-hour limit sizes beside one with both",
-  (provider, spare) => {
+  (provider) => {
     const { stages, gauge } = read(evidence(provider, [both, weekly], "b"), []);
     assert.deepEqual(sized(stages), ["ready", 2]);
     assert.ok("sparePercent" in gauge);
     assert.equal(gauge.subscriptions, 2);
-    assert.equal(gauge.sparePercent, spare);
+    assert.equal(gauge.sparePercent, 74);
   }
 );
 

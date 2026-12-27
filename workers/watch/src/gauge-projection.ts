@@ -2,6 +2,7 @@ import { quotaReasons } from "health-contract/forecast-view";
 import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { compactCapture } from "./capture-format.ts";
+import { countsEachLimit } from "./codex-limits.ts";
 import { currentCapacity } from "./projection.ts";
 import type {
   BoundRun,
@@ -10,7 +11,12 @@ import type {
   ProjectionReplay,
   ProjectionReplayResult,
 } from "./projection.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
+import {
+  DEFAULT_MAX_SAMPLE_GAP_MS,
+  LONGEST_CARRIED_MS,
+  NEXT_CAPTURE_MS,
+  observedInTime,
+} from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
 import { refusedShare } from "./refused-share.ts";
 import { knownCycle } from "./subscription-cycle.ts";
@@ -93,7 +99,9 @@ const missingAccounts = (
             r,
             capture.at,
             capture.at,
-            DEFAULT_MAX_SAMPLE_GAP_MS
+            DEFAULT_MAX_SAMPLE_GAP_MS,
+            capture.at,
+            LONGEST_CARRIED_MS
           ) &&
           r.windows.every(
             (w) =>
@@ -124,8 +132,9 @@ export const observation = (
   const routes = all.filter((r) => unread?.has(r.account) !== true);
   // Named Claude counters can be measured on a healthy sibling route.
   // The planner separately verifies the full shared layout and eligibility.
+  const counted = countsEachLimit(provider, inventoryNow);
   const active =
-    provider === "claude" && compactCapture(inventoryNow)
+    counted && compactCapture(inventoryNow)
       ? new Set(routes.filter((r) => r.healthy).map((r) => r.account))
       : undefined;
   const unsupported =
@@ -154,17 +163,18 @@ export const observation = (
       : { provider, state: "unavailable", observedAt: null };
   }
   const windows = routes.flatMap((route) => route.windows);
-  // Claude's plan takes no balance from this reading, only the account.
-  const times = (provider === "claude" ? routes : [...routes, ...windows]).map(
+  // Such a plan takes no balance from this reading, only the account.
+  const times = (counted ? routes : [...routes, ...windows]).map(
     (row) => row.observedAt
   );
   const observedAt = Math.min(...times);
   const expiresAt = Math.min(
-    observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
-    // A Claude limit that refills in between has its whole allowance then.
-    ...(provider === "claude"
-      ? []
-      : windows.flatMap((row) => row.resetAt ?? []))
+    Math.max(
+      observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
+      counted ? inventoryNow.at + NEXT_CAPTURE_MS : 0
+    ),
+    // A limit that refills in between has its whole allowance then.
+    ...(counted ? [] : windows.flatMap((row) => row.resetAt ?? []))
   );
   const unavailable = { provider, state: "unavailable", observedAt } as const;
   if (inventoryNow.at > now || times.some((time) => time > inventoryNow.at)) {
@@ -173,6 +183,7 @@ export const observation = (
   if (now >= expiresAt) {
     return { provider, state: "stale", observedAt };
   }
+  const longest = counted ? LONGEST_CARRIED_MS : DEFAULT_MAX_SAMPLE_GAP_MS;
   // A recent poll can still report an impossible reset or balance.
   // Such a route cannot supply the inventory used for the projection.
   if (
@@ -182,7 +193,7 @@ export const observation = (
           !knownCycle(r, w) ||
           (w.resetAt !== null && w.resetAt <= inventoryNow.at) ||
           w.observedAt > inventoryNow.at ||
-          inventoryNow.at - w.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS ||
+          inventoryNow.at - w.observedAt >= longest ||
           w.limit === null ||
           w.remaining > w.limit
       )

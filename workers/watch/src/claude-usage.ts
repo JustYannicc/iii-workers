@@ -12,13 +12,13 @@ import type { Counter, Frame, Refusal, Slot } from "./claude-inventory.ts";
 import type { EpochRange } from "./history.ts";
 import { minute } from "./page-quarters.ts";
 import type { ProjectionPeak } from "./projection.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import { renewed } from "./subscription-cycle.ts";
 
-// An answer is less than two minutes old in its capture, and the next capture
+// The plan carries a balance on for less than four minutes, and the next capture
 // follows in less than two. Estimate the rest of a cycle for no longer than
 // both at a known refill or the end of training.
-const longestEstimate = 2 * DEFAULT_MAX_SAMPLE_GAP_MS;
+const longestEstimate = LONGEST_CARRIED_MS + DEFAULT_MAX_SAMPLE_GAP_MS;
 export const closingDebit = (
   spent: number,
   period: number,

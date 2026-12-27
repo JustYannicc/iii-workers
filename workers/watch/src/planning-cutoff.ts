@@ -1,30 +1,42 @@
 import { resetLead } from "pool-routing/claude-windows";
 
 import { cycleStart, nextBoundary } from "./calendar.ts";
+import { countsEachLimit } from "./codex-limits.ts";
 import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
+  LONGEST_CARRIED_MS,
   consistentScopes,
   observedInTime,
-  planBalanceAt,
+  planBalance,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import { routeKey } from "./replay.ts";
 import { renewed } from "./subscription-cycle.ts";
 
 // A reset at the opening belongs to the next week. Test the last
-// millisecond before it without extending the age limit by a millisecond.
+// millisecond before it without extending the age limit by a millisecond. Where
+// the plan counts each limit, an answer only has to be current in its own
+// capture.
 export const freshAtClose = (provider: string, end: Reading, cutoff: number) =>
   cutoff - end.at < DEFAULT_MAX_SAMPLE_GAP_MS &&
   end.routes.every(
     (route) =>
       route.provider !== provider ||
-      observedInTime(
-        route,
-        end.at,
-        cutoff - 1,
-        DEFAULT_MAX_SAMPLE_GAP_MS - 1,
-        planBalanceAt(provider, end.at, cutoff - 1)
-      )
+      (countsEachLimit(provider, end)
+        ? observedInTime(
+            route,
+            end.at,
+            end.at,
+            DEFAULT_MAX_SAMPLE_GAP_MS,
+            end.at,
+            LONGEST_CARRIED_MS
+          )
+        : observedInTime(
+            route,
+            end.at,
+            cutoff - 1,
+            DEFAULT_MAX_SAMPLE_GAP_MS - 1
+          ))
   );
 
 // Account-local bucket names can differ on an equivalent subscription.
@@ -91,14 +103,15 @@ const resetAtOpening = (window: WindowReading, at: number) => {
   return nextBoundary(resetAt, cadence, timeZone);
 };
 
-// Claude runs no clock while a limit is unused, and its next cycle starts
-// with the next use, not where the last one ended.
+// Claude and Codex run no clock while a limit is unused, and the next cycle
+// starts with the next use, not where the last one ended.
 const followsUse = (
+  counted: boolean,
   route: RouteReading,
   last: WindowReading,
   window: WindowReading
 ) =>
-  route.provider === "claude" &&
+  counted &&
   resetLead(route) > 0 &&
   last.cadence === "fixed" &&
   (window.resetAt === null ||
@@ -141,11 +154,23 @@ export const compatibleInventory = (
     return false;
   }
   const openingAccounts = inventory(opening);
+  const counted = countsEachLimit(provider, opening);
   return routes.every((route) => {
     if (
       !route.connected ||
       route.unavailable === true ||
-      !observedInTime(route, opening.at, opening.at, DEFAULT_MAX_SAMPLE_GAP_MS)
+      !observedInTime(
+        route,
+        opening.at,
+        opening.at,
+        DEFAULT_MAX_SAMPLE_GAP_MS,
+        ...planBalance(
+          counted,
+          opening.at,
+          opening.at,
+          DEFAULT_MAX_SAMPLE_GAP_MS
+        )
+      )
     ) {
       return false;
     }
@@ -166,7 +191,7 @@ export const compatibleInventory = (
           last !== undefined &&
           ((window.resetAt !== null &&
             resetAtOpening(last, opening.at) === window.resetAt) ||
-            followsUse(route, last, window))
+            followsUse(counted, route, last, window))
         );
       })
     );

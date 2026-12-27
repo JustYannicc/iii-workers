@@ -3,7 +3,7 @@ import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 
 import { compactCapture } from "./capture-format.ts";
 import type { ClaudeWindow } from "./contracts.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading, WindowReading } from "./readings.ts";
 
 export const session = 18_000_000;
@@ -94,9 +94,22 @@ const countersFor = (
   return counters;
 };
 
-const modelsFor = (pattern: Pattern, at: number, count: number) => {
+const modelsFor = (
+  pattern: Pattern,
+  at: number,
+  count: number,
+  held: boolean
+) => {
   const seen = new Set<string>();
   const models = new Map<string, number>();
+  // An account can wait a moment after a refusal. What it had left and what it
+  // used is still known then, only not that it can serve now.
+  const waits =
+    held &&
+    pattern.links.every(
+      (link) =>
+        link.windowsAt !== at || pattern.entries[link.at]?.s.healthy !== true
+    );
   let active: Pattern["entries"][number] | undefined;
   for (const [i, link] of pattern.links.entries()) {
     if (link.windowsAt !== at) {
@@ -120,7 +133,7 @@ const modelsFor = (pattern: Pattern, at: number, count: number) => {
     ) {
       return refusal.unknown;
     }
-    if (route.s.healthy) {
+    if (route.s.healthy || waits) {
       // Two distinct live states cannot establish a common stream count.
       if (active && active !== route) {
         return refusal.model;
@@ -141,7 +154,7 @@ export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
 const weeks = ({ counters }: Slot) =>
   counters.flatMap((w) => (w.name === "five_hour" ? [] : [w.name])).join(" ");
 
-const layout = (pattern: Pattern, provider: string) => {
+const layout = (pattern: Pattern, provider: string, held: boolean) => {
   const slots: Slot[] = [];
   const aliases = new Set<string>();
   const accounts = new Set<string>();
@@ -162,7 +175,7 @@ const layout = (pattern: Pattern, provider: string) => {
     if ("reason" in counters) {
       return counters;
     }
-    const routes = modelsFor(pattern, at, counters.length);
+    const routes = modelsFor(pattern, at, counters.length, held);
     if ("reason" in routes) {
       return routes;
     }
@@ -233,7 +246,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
   if (!current) {
     return refusal.unknown;
   }
-  const expected = layout(current.pattern, provider);
+  const expected = layout(current.pattern, provider, false);
   if ("reason" in expected) {
     return expected;
   }
@@ -246,7 +259,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
     const { pattern, values, order } = capture;
     let plan = cache.get(pattern);
     if (!plan) {
-      const candidate = layout(pattern, provider);
+      const candidate = layout(pattern, provider, true);
       if ("reason" in candidate) {
         return candidate;
       }
@@ -272,7 +285,7 @@ export const inventory = (latest: Reading, provider = "claude") => {
         const time = valueAt(values, w.offset);
         const reset = valueAt(values, w.offset + 3);
         const remaining = valueAt(values, w.offset + 1);
-        if (time > row.at || row.at - time >= DEFAULT_MAX_SAMPLE_GAP_MS) {
+        if (time > row.at || row.at - time >= LONGEST_CARRIED_MS) {
           return refusal.stale;
         }
         if (
