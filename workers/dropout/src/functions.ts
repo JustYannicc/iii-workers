@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { implementDescription, refusing } from "person-approval";
+import { idAsShown, quotedName } from "person-approval/line";
 import { backendContracts, versionLive } from "watching/backend";
 
 import { catalogueLive } from "./catalogue.ts";
@@ -153,7 +154,7 @@ const describeChange = ({
     | undefined;
   readonly plan?: string | undefined;
 }) => {
-  const whose = `the Dropout membership of ${account === undefined ? "the default account" : `account ${account}`}`;
+  const whose = `the Dropout membership of ${account === undefined ? "the default account" : `account ${quotedName(account)}`}`;
   const cost =
     charge === undefined
       ? ""
@@ -164,7 +165,7 @@ const describeChange = ({
   if (action === "resume") {
     return `Resume ${whose}${cost}`;
   }
-  return `Change ${whose} to ${plan === undefined ? "another plan" : `the ${plan} plan`}${cost}`;
+  return `Change ${whose} to ${plan === undefined ? "another plan" : `the ${idAsShown(plan)} plan`}${cost}`;
 };
 
 /** What the person approving a membership change reads: what, which account, how much. */

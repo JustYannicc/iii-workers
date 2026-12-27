@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { implementDescription, refusing } from "person-approval";
+import { idAsShown, quotedName, quotedText } from "person-approval/line";
 
 import {
   buyParking,
@@ -65,7 +66,9 @@ const refuse = <I, O, E>(contract: FunctionSpec<I, O, E | NeedsAnotherRoute>) =>
   implement(contract, () => needsRoute(contract));
 
 const whose = (account: string | undefined) =>
-  account === undefined ? "the default SBB account" : `SBB account ${account}`;
+  account === undefined
+    ? "the default SBB account"
+    : `SBB account ${quotedName(account)}`;
 const chf = (money: { readonly amount: number }) =>
   `CHF ${money.amount.toFixed(2)}`;
 
@@ -114,27 +117,27 @@ const descriptions = [
   implementDescription(
     describeTicketPurchase,
     (input: typeof buyTicket.input.Type) =>
-      `Buy ${input.product}, ${input.class} class, ${input.journey.from} to ${input.journey.to} leaving ${input.journey.departure}${input.travellers.length > 0 ? `, for ${input.travellers.join(", ")}` : ""}, from ${whose(input.account)}, for ${chf(input.total)}`
+      `Buy ${quotedName(input.product)}, ${input.class} class, ${quotedName(input.journey.from)} to ${quotedName(input.journey.to)} leaving ${quotedName(input.journey.departure)}${input.travellers.length > 0 ? `, for ${input.travellers.map(quotedName).join(", ")}` : ""}, from ${whose(input.account)}, for ${chf(input.total)}`
   ),
   implementDescription(
     describeParking,
     (input: typeof buyParking.input.Type) =>
-      `Buy P+Rail parking at ${input.station} from ${input.from} to ${input.to} for ${input.plate}, from ${whose(input.account)}, for ${chf(input.total)}`
+      `Buy P+Rail parking at ${quotedName(input.station)} from ${input.from} to ${input.to} for ${quotedName(input.plate)}, from ${whose(input.account)}, for ${chf(input.total)}`
   ),
   implementDescription(
     describeRefund,
     (input: typeof refundTicket.input.Type) =>
-      `Refund ticket ${input.ticket} on ${whose(input.account)}: SBB pays back ${chf(input.refund)} and keeps ${chf(input.fee)}`
+      `Refund ticket ${idAsShown(input.ticket)} on ${whose(input.account)}: SBB pays back ${chf(input.refund)} and keeps ${chf(input.fee)}`
   ),
   implementDescription(
     describeClaim,
     (input: typeof claimCompensation.input.Type) =>
-      `Claim compensation from SBB for the late journey of ticket ${input.ticket}, from ${whose(input.account)}; SBB sets the amount`
+      `Claim compensation from SBB for the late journey of ticket ${idAsShown(input.ticket)}, from ${whose(input.account)}; SBB sets the amount`
   ),
   implementDescription(
     describeLostProperty,
     (input: typeof reportLostProperty.input.Type) =>
-      `Report to SBB's lost property, from ${whose(input.account)}: ${input.item}, lost ${input.where} at ${input.when}`
+      `Report to SBB's lost property, from ${whose(input.account)}: ${quotedText(input.item)}, lost ${quotedText(input.where)} at ${quotedName(input.when)}`
   ),
   implementDescription(
     describeCheckIn,

@@ -1,6 +1,7 @@
 // What the person reads when approving one of the writes that refuse here (src/refusals.ts):
 // what, to whom or where, from which account, how much. Each line changes nothing.
 import { implementDescription } from "person-approval";
+import { idAsShown, quotedName, quotedText } from "person-approval/line";
 
 import type {
   buyBits,
@@ -64,12 +65,12 @@ export const describedLive = [
       points,
       prediction_id,
     }: typeof predict.input.Type) =>
-      `Put ${points} channel points on outcome ${outcome_id} of prediction ${prediction_id} in twitch.tv/${channel_login}, from ${asAccount(account)}`
+      `Put ${points} channel points on outcome ${idAsShown(outcome_id)} of prediction ${idAsShown(prediction_id)} in twitch.tv/${channel_login}, from ${asAccount(account)}`
   ),
   implementDescription(
     describeSendWhisper,
     ({ account, message, to_user_login }: typeof sendWhisper.input.Type) =>
-      `Whisper ${JSON.stringify(message)} to ${to_user_login} on Twitch, from ${asAccount(account)}`
+      `Whisper ${quotedText(message)} to ${to_user_login} on Twitch, from ${asAccount(account)}`
   ),
   implementDescription(
     describeRedeemReward,
@@ -80,12 +81,12 @@ export const describedLive = [
       reward_id,
       text,
     }: typeof redeemReward.input.Type) =>
-      `Spend ${cost} channel points on reward ${reward_id} in twitch.tv/${channel_login}${text === undefined ? "" : `, writing ${JSON.stringify(text)}`}, from ${asAccount(account)}`
+      `Spend ${cost} channel points on reward ${idAsShown(reward_id)} in twitch.tv/${channel_login}${text === undefined ? "" : `, writing ${quotedText(text)}`}, from ${asAccount(account)}`
   ),
   implementDescription(
     describeCheer,
     ({ account, bits, channel_login, message }: typeof cheer.input.Type) =>
-      `Cheer ${bits} Bits in twitch.tv/${channel_login}'s chat${message === undefined ? "" : `, writing ${JSON.stringify(message)}`}, from ${asAccount(account)}`
+      `Cheer ${bits} Bits in twitch.tv/${channel_login}'s chat${message === undefined ? "" : `, writing ${quotedText(message)}`}, from ${asAccount(account)}`
   ),
   implementDescription(
     describeBuySubscription,
@@ -125,12 +126,12 @@ export const describedLive = [
   implementDescription(
     describeSendReport,
     ({ about, account, reason, user_login }: typeof sendReport.input.Type) =>
-      `Report twitch.tv/${user_login}${REPORTED[about]} to Twitch, saying ${JSON.stringify(reason)}, from ${asAccount(account)}`
+      `Report twitch.tv/${user_login}${REPORTED[about]} to Twitch, saying ${quotedText(reason)}, from ${asAccount(account)}`
   ),
   implementDescription(
     describeModerate,
     (input: typeof moderate.input.Type) =>
-      `${MODERATING[input.action](input)}${input.reason === undefined ? "" : `, saying ${JSON.stringify(input.reason)}`}, as a moderator, from ${asAccount(input.account)}`
+      `${MODERATING[input.action](input)}${input.reason === undefined ? "" : `, saying ${quotedText(input.reason)}`}, as a moderator, from ${asAccount(input.account)}`
   ),
   implementDescription(
     describeVotePoll,
@@ -140,12 +141,12 @@ export const describedLive = [
       choice_id,
       poll_id,
     }: typeof votePoll.input.Type) =>
-      `Vote for choice ${choice_id} in poll ${poll_id} in twitch.tv/${channel_login}, whose count everyone there sees, from ${asAccount(account)}`
+      `Vote for choice ${idAsShown(choice_id)} in poll ${idAsShown(poll_id)} in twitch.tv/${channel_login}, whose count everyone there sees, from ${asAccount(account)}`
   ),
   implementDescription(
     describeUpdateChannel,
     ({ account, category_id, title }: typeof updateChannel.input.Type) =>
-      `Change the channel of ${asAccount(account)}${title === undefined ? "" : `: title ${JSON.stringify(title)}`}${category_id === undefined ? "" : `, category ${category_id}`}, which every viewer and follower sees`
+      `Change the channel of ${asAccount(account)}${title === undefined ? "" : `: title ${quotedName(title)}`}${category_id === undefined ? "" : `, category ${idAsShown(category_id)}`}, which every viewer and follower sees`
   ),
   implementDescription(
     describeUseExtension,
@@ -154,7 +155,7 @@ export const describedLive = [
       channel_login,
       extension_id,
     }: typeof useExtension.input.Type) =>
-      `Use extension ${extension_id} in twitch.tv/${channel_login}, which can spend Bits of ${asAccount(account)}; this worker does not know how many`
+      `Use extension ${idAsShown(extension_id)} in twitch.tv/${channel_login}, which can spend Bits of ${asAccount(account)}; this worker does not know how many`
   ),
   implementDescription(
     describeChangeAccountSettings,

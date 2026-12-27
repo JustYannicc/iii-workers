@@ -2,6 +2,7 @@
 // administers (`onBehalf: "administers"`) and refuses every call for now; an earlier version also
 // prepared approvals and kept them in iii's state under PREFIX, which the scheduled check drops.
 import * as Predicate from "effect/Predicate";
+import { idAsShown, quotedText } from "person-approval/line";
 
 import type { Approval } from "./approval-contracts.ts";
 
@@ -15,15 +16,17 @@ export const PREFIX = "approval/";
  * goes.
  */
 export const summaryOf = (approval: Approval) => {
-  const where = `In AWS account ${approval.account_name} (${approval.aws_account_id}, ${approval.production ? "marked as PRODUCTION" : "not marked as production"}) as role ${approval.role}, Region ${approval.region}, through the sign-in ${approval.account}`;
+  const where = `In AWS account ${idAsShown(approval.account_name)} (${approval.aws_account_id}, ${approval.production ? "marked as PRODUCTION" : "not marked as production"}) as role ${approval.role}, Region ${approval.region}, through the sign-in ${approval.account}`;
   const { code } = approval.arguments;
   const others = Object.keys(approval.arguments).filter(
     (key) => key !== "code"
   );
   const run = Predicate.isString(code)
-    ? `run ${code}`
+    ? `run ${quotedText(code)}`
     : "run the script in the arguments shown";
   const also =
-    others.length === 0 ? "" : `, with the arguments ${others.join(", ")}`;
+    others.length === 0
+      ? ""
+      : `, with the arguments ${others.map(idAsShown).join(", ")}`;
   return `${where}: ${run}${also}. Its output returns to the caller.`;
 };
