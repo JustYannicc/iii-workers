@@ -308,7 +308,8 @@ func TestUnsharedSubscriptionsStaySeparate(t *testing.T) {
 		b.probe(t.Context())
 		time.Sleep(time.Second)
 		p.later("zero", false)
-		a.quota.veto(a.beginObservation().active, a.observe(t.Context(), a.reading.version, credential{Access: "test"}, false))
+		order := a.beginObservation().active
+		a.quota.veto(order, a.observe(t.Context(), a.reading.version, credential{Access: "test"}, false, order))
 		checkAdmission(t, a, false)
 		checkAdmission(t, b, true)
 	})

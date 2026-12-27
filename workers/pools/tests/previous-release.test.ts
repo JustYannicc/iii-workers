@@ -24,6 +24,7 @@ import {
   forecastAcross,
   paidUsageAcross,
   paidUsageEndsBetween,
+  seatAcross,
   warningsAcross,
 } from "./previous-release/watch.ts";
 
@@ -78,6 +79,10 @@ describe.each([
       await paidUsageAcross(writes, reads, sent, alone);
     }
   );
+
+  test("the reading of a Claude seat without a weekly limit is kept", async () => {
+    await seatAcross(writes, reads);
+  });
 
   test("the forecast keeps the weeks the other release measured", async () => {
     await forecastAcross(writes, reads);

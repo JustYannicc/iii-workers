@@ -72,6 +72,8 @@ const names = new Set([
   "seven_day_fable",
 ]);
 
+const families = ["seven_day_opus", "seven_day_sonnet", "seven_day_fable"];
+
 // History can lack terms that a live route must carry.
 interface Counter {
   readonly shared: boolean;
@@ -117,6 +119,7 @@ interface ReportedLimits {
   readonly billing: string;
   readonly quotaScope?: string | undefined;
   readonly noSession?: true | undefined;
+  readonly noWeek?: true | undefined;
   readonly observedAt: number;
   readonly windows: readonly (Counter & { readonly bucket: string })[];
 }
@@ -169,19 +172,33 @@ const codexWeekAlone = ({ windows, observedAt }: ReportedLimits) => {
   );
 };
 
-// Only the proxy can attest to a plan without a session limit, and only its
-// Claude reader to a balance without a reset time.
+// Which common limits a Claude reading has to hold. A plan without a week for
+// all models still has a session, and a week of at least one family.
+const completeClaudeLimits = (
+  { noSession, noWeek }: Pick<ReportedLimits, "noSession" | "noWeek">,
+  seen: ReadonlySet<string>
+) =>
+  seen.has("five_hour") === (noSession !== true) &&
+  seen.has("seven_day") === (noWeek !== true) &&
+  (noWeek !== true ||
+    (noSession !== true && families.some((name) => seen.has(name))));
+
+// Only the proxy can attest to a plan without one of the common limits, and
+// only its Claude reader to a balance without a reset time.
 // Check every counter, including those a model-specific route may omit.
 export const validUndatedLimits = (route: ReportedLimits) => {
-  const weekly = route.noSession === true;
-  if (!weekly && !route.windows.some((w) => w.resetAt === null)) {
+  if (
+    route.noSession !== true &&
+    route.noWeek !== true &&
+    !route.windows.some((w) => w.resetAt === null)
+  ) {
     return completeDatedLimits(route);
   }
   if (route.billing !== "quota" || route.quotaScope !== undefined) {
     return false;
   }
   if (route.provider === "codex") {
-    return codexWeekAlone(route);
+    return route.noWeek !== true && codexWeekAlone(route);
   }
   if (route.provider !== "claude" || route.windows.length > names.size) {
     return false;
@@ -210,7 +227,7 @@ export const validUndatedLimits = (route: ReportedLimits) => {
     }
     seen.add(name);
   }
-  return seen.has("five_hour") !== weekly && seen.has("seven_day");
+  return completeClaudeLimits(route, seen);
 };
 
 // A zero must belong exclusively to a different family. The live caller
@@ -221,6 +238,7 @@ export const positiveClaudeWindows = <W extends Counter>(
     readonly billing: string;
     readonly quotaScope?: string | undefined;
     readonly noSession?: true | undefined;
+    readonly noWeek?: true | undefined;
     readonly model: string;
     readonly observedAt: number;
     readonly windows: readonly W[];
@@ -253,10 +271,7 @@ export const positiveClaudeWindows = <W extends Counter>(
     }
     seen.add(name);
   }
-  if (
-    seen.has("five_hour") === (route.noSession === true) ||
-    !seen.has("seven_day")
-  ) {
+  if (!completeClaudeLimits(route, seen)) {
     return;
   }
   const positive = route.windows.filter((w) => w.remaining !== 0);

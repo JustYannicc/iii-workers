@@ -416,6 +416,8 @@ Each rename is atomic on its own. If interrupted between them, reconcile the two
 
 If Claude reports a separate Fable week, include `seven_day_fable` once in that account’s `claudeWindows`, whether reported directly or as a Fable row in `weekly_scoped`. Recount distinct windows and replace the reviewed inventory when membership changes. An old declaration that omits a reported window makes sampling unavailable.
 
+Some Claude seats have no weekly limit for all models, only weeks for single ones. **Declare `seven_day` for such a seat all the same,** as the draft does: `"claudeWindows": ["five_hour", "seven_day", "seven_day_fable"]`. The missing week is accepted only while the proxy finds it proven in the reading, and `withoutWeek` in the operator report then names the account. The declaration also stays right if the seat gets a week, and a release from before these seats can read it. That release leaves the seat without a reading and records all others.
+
 Keep the old task and its inputs unchanged until the new set is reviewed. Stop as in step 5, start the replacement with the new inputs, a fresh task and `--sampling-inputs`, and verify two captures. An unreadable new subscription can remain unknown while fresh peers retain their readings. Redraft and confirm after a fresh observation. If the new plan cannot be verified in advance, leave the current task unchanged until a scheduled bootstrap window and repeat steps 2–6 with fresh task paths. Changing pinned accounts requires a replacement and a minute can be missed.
 
 ### After an automatic replacement

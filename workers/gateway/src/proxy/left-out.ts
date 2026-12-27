@@ -22,6 +22,9 @@ export interface LeftOut {
   })[];
   /** Subscriptions with a reading, and whether it has something left. */
   readonly read: readonly (Place & { readonly left: boolean })[];
+  /** Places of the Claude accounts whose plan shows no weekly limit for all
+   * models. The declaration cannot tell them, since it names the week anyway. */
+  readonly withoutWeek: readonly number[];
   /** Changes with the accounts file, whose places name nobody afterwards. */
   readonly order: string;
 }
@@ -61,11 +64,16 @@ export const rememberLeftOut = (
       ? []
       : [{ left: own.some(hasLeft), position: index + 1, provider }];
   });
+  const withoutWeek = slots.flatMap(({ account }, index) =>
+    routes.some((r) => r.account === account && r.noWeek === true)
+      ? [index + 1]
+      : []
+  );
   const order = createHash("sha256")
     .update(JSON.stringify(slots.map(({ account }) => account)))
     .digest("hex")
     .slice(0, 16);
-  kept.set(routes, { accounts, order, read });
+  kept.set(routes, { accounts, order, read, withoutWeek });
 };
 /** Undefined if the proxy said nothing that could be understood. */
 export const leftOut = (routes: readonly Route[]) => kept.get(routes);

@@ -540,6 +540,62 @@ const pattern = readPool({
 }).history.map((reading) => asStored(JSON.stringify(reading)));
 
 // Written as the sampler writes them, but in bulk: `capture` would take minutes for this many.
+/** A seat without a weekly limit for all models. The previous release has none, and has to keep
+ * the reading and everything beside it all the same. */
+export const seatAcross = async (writes: Release, reads: Release) => {
+  const db = await installed();
+  await takeOver(db, writes);
+  const now = db.now();
+  const seat = route("seat", now);
+  const limits = ["five_hour", "seven_day_fable"];
+  await db.as(
+    "pool_sampler",
+    writes.collector.capture(
+      [
+        {
+          ...seat,
+          provider: "claude",
+          windows: limits.map((name) => ({
+            bucket: `seat-${name}`,
+            unit: "basis_points",
+            kind: "quota",
+            cadence: "fixed",
+            shared: false,
+            limit: 10_000,
+            remaining: 9000,
+            observedAt: now,
+            resetAt: now + 60 * minute,
+            periodMs: name === "five_hour" ? 300 * minute : week,
+          })),
+        },
+        route("other", now),
+      ],
+      { streams: [], charges: [] },
+      [
+        { account: "seat", provider: "claude" },
+        { account: "other", provider },
+      ].map((row) => ({ ...row, status: "connected", observedAt: now })),
+      "regular"
+    )
+  );
+  const seen = await history(db, writes);
+  assert.deepEqual(
+    seen
+      .at(-1)
+      ?.routes.map(({ connected, windows }) => [
+        connected,
+        windows.map(({ claudeWindow }) => claudeWindow),
+      ]),
+    [
+      [true, limits],
+      [true, [undefined]],
+    ]
+  );
+  await takeOver(db, reads);
+  assert.deepEqual(await history(db, reads), seen);
+  await checkForRestore(db, reads);
+};
+
 const record = (release: Release, rows: typeof pattern) =>
   Effect.gen(function* recordMinutes() {
     const sql = yield* SqlClient.SqlClient;

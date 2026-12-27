@@ -96,7 +96,7 @@ func (a *slot) fallbackMatches(r reading, now int64, model, proof string) bool {
 			zero = true
 		}
 	}
-	return zero && seen["five_hour"] != r.NoSession && seen["seven_day"] && a.claudeFingerprint(r, model) == proof
+	return zero && seen["five_hour"] != r.NoSession && seen["seven_day"] != r.NoWeek && a.claudeFingerprint(r, model) == proof
 }
 
 func (a *slot) admitRequest(ctx context.Context, end context.CancelCauseFunc, model string, proofs []string) (credential, func() bool, error) {

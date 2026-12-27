@@ -66,7 +66,7 @@ func TestClaudeUsageShape(t *testing.T) {
 			if !r.Connected || r.Healthy != (tc.count > 0) || len(r.Windows) != tc.count || r.blocked.all != tc.all || r.blocked.denies(fableModel) != tc.fable || r.blocked.denies(sonnetModel) != tc.all {
 				t.Errorf("healthy=%t, windows=%d, account veto=%t, model vetoes=%d", r.Healthy, len(r.Windows), r.blocked.all, len(r.blocked.models))
 			}
-			a.observe(t.Context(), "", credential{}, false)
+			a.observe(t.Context(), "", credential{}, false, 0)
 			want := ""
 			if tc.notice {
 				want = "pool-proxy: unrecognized or inconsistent usage data\n"
@@ -116,7 +116,7 @@ func TestScopedAdmission(t *testing.T) {
 			}
 		}
 		body = strings.TrimSuffix(quotaBody("claude", 10), "}") + `,"limits":[{"kind":"future","percent":100}]}`
-		r := b.observe(t.Context(), "", credential{}, false)
+		r := b.observe(t.Context(), "", credential{}, false, 0)
 		b.quota.veto(b.beginObservation().active, r)
 		if _, _, err := a.admitRequest(t.Context(), nil, sonnetModel, nil); err == nil {
 			t.Fatal("unscoped zero failed to veto older cached capacity")

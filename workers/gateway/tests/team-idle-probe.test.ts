@@ -91,6 +91,7 @@ const out = (position: number): LeftOut => ({
   accounts: [{ position, provider: "codex", reason: "credits_available" }],
   order: "0123456789abcdef",
   read: [],
+  withoutWeek: [],
 });
 
 test("a missed read says why, and the accounts left out stay with the inventory that named them", async () => {

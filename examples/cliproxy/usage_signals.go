@@ -17,6 +17,8 @@ const (
 	additionalBlocked
 	creditsAvailable
 	creditsUnclear
+	noLimits
+	weekUnclear
 )
 
 // A complete answer that keeps the account out, whatever the plan has left.
@@ -49,6 +51,7 @@ func usageHeader(rows []route) string {
 			{conflictingWindows, "conflicting_windows"}, {additionalLimit, "additional_limit"},
 			{additionalBlocked, "additional_blocked"},
 			{creditsAvailable, "credits_available"}, {creditsUnclear, "credits_unclear"},
+			{noLimits, "no_limits"}, {weekUnclear, "week_unclear"},
 		} {
 			if flags&code.flag != 0 {
 				state += "," + code.name

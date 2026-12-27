@@ -31,6 +31,7 @@ const row = Schema.Struct({
   connected: Schema.Boolean,
   healthy: Schema.Boolean,
   noSession: Schema.optionalKey(Schema.Literal(true)),
+  noWeek: Schema.optionalKey(Schema.Literal(true)),
   observedAt: Schema.Int,
   windows: Schema.Array(
     Schema.Struct({
