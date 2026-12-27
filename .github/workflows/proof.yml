@@ -1,0 +1,39 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { name: taps in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-taps --browser=webkit" }
+          - { name: taps in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-taps --browser=chromium" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: a59cbdb20f3bbba31308671e1d8282f9b058104b
+      BASE: 9e6b3437b1
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 60 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          BASE=$(git log --format=%H | grep "^$BASE"); echo "BASE=$BASE" >> "$GITHUB_ENV"; git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        if: matrix.browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps ${{ matrix.browser }}
+      - name: Run it
+        working-directory: ${{ matrix.folder || 'ade/web' }}
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.browser
+        with: { name: "${{ matrix.browser }}", path: target/console-e2e, if-no-files-found: ignore }
