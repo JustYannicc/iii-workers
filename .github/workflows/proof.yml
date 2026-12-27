@@ -11,23 +11,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "composer tests, and the tap test red without the change", run: "node node_modules/vitest/vitest.mjs run src/components/chat && node_modules/.bin/tsc -b --noEmit && node node_modules/eslint/bin/eslint.js src/components/chat/Composer.tsx src/components/chat/Composer.phone-taps.test.tsx && git checkout -q 9e6b3437b1 -- src/components/chat/Composer.tsx && (node node_modules/vitest/vitest.mjs run src/components/chat/Composer.phone-taps.test.tsx > before.log 2>&1 || true); cat before.log; sed 's/\\x1b\\[[0-9;]*m//g' before.log | grep -qE 'Tests +2 failed \\(2\\)'" }
+          - name: composer tests, types, lint
+            run: |
+              node node_modules/vitest/vitest.mjs run src/components/chat
+              node_modules/.bin/tsc -b --noEmit
+              node node_modules/eslint/bin/eslint.js src/components/chat/Composer.tsx src/components/chat/Composer.phone-taps.test.tsx
+          - name: taps in WebKit
+            browser: webkit
+            run: |
+              node node_modules/@playwright/test/cli.js test composer-taps --browser=webkit
+          - name: taps in Chromium
+            browser: chromium
+            run: |
+              node node_modules/@playwright/test/cli.js test composer-taps --browser=chromium
+          - name: the tests fail without the change, as they should
+            browser: webkit
+            run: |
+              git checkout -q HEAD~1 -- src/components/chat/Composer.tsx
+              if node node_modules/@playwright/test/cli.js test composer-taps --browser=webkit; then echo 'passes without the change'; exit 1; fi
+              (node node_modules/vitest/vitest.mjs run src/components/chat/Composer.phone-taps.test.tsx || true) 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee before.log
+              grep -qE 'Tests +2 failed \| 1 passed \(3\)' before.log
+              git checkout -q HEAD -- src/components/chat/Composer.tsx
+              sed -i 's/if (event.currentTarget.contains(event.target as Node)) event/event/' src/components/chat/Composer.tsx
+              git diff --stat; test -n "$(git diff --name-only -- src/components/chat/Composer.tsx)"
+              (node node_modules/vitest/vitest.mjs run src/components/chat/Composer.phone-taps.test.tsx || true) 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee guard.log
+              grep -qE 'Tests +1 failed \| 2 passed \(3\)' guard.log
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      COMMIT: 83e987c970ff101e010ed2000e03262ec763dced
+      COMMIT: f9f715f95edfd84f5dcb429cfff802ebd66f8cde
       III_TELEMETRY_ENABLED: "false"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Browser
         if: matrix.browser
         working-directory: ade/web
         run: node node_modules/@playwright/test/cli.js install --with-deps ${{ matrix.browser }}
-      - name: The composer as it was
-        if: matrix.before
-        run: git checkout -q HEAD~1 -- ade/web/src/components/chat/Composer.tsx && git status --short
       - name: Run it
         working-directory: ade/web
         run: ${{ matrix.run }}
