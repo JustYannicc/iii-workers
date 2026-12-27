@@ -12,8 +12,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { what: conflicts, commit: d34edf8a11cfaf4b41db591daeb0590f852c6ba4 }
-          - { what: brackets, commit: da7b709a3a0df14aea7e0a336c424f4858d676d9 }
+          - { what: conflicts, commit: f4ca46cd947a0d56faa4c814030dd0f26ca6c5e0 }
+          - { what: brackets, commit: 7daef1ce5027c4ba1e1d01a3cb8aecb33c7ddf8c }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -31,7 +31,7 @@ jobs:
       matrix:
         include:
           - { side: before, commit: ea21885890c1b3df562394b620a72c7cf10d399a }
-          - { side: after, commit: da7b709a3a0df14aea7e0a336c424f4858d676d9 }
+          - { side: after, commit: 7daef1ce5027c4ba1e1d01a3cb8aecb33c7ddf8c }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
