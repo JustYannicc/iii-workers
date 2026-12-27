@@ -61,6 +61,9 @@ func TestServiceActivation(t *testing.T) {
 	if len(rows) != 1 || rows[0].Healthy || rows[0].Connected || rows[0].QuotaScope != "shared" || len(rows[0].Windows) != 4 {
 		t.Fatal("disconnected ceilings")
 	}
+	if why, _ := rows[0].whyOut(); why != neverSignedIn {
+		t.Fatalf("a slot without an activation: %q", why)
+	}
 	setKey := func(k string) { f.store.mu.Lock(); defer f.store.mu.Unlock(); f.store.service = k }
 	ctx := t.Context()
 	if a.enroll(ctx, session) == nil {

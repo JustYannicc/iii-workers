@@ -55,12 +55,61 @@ func TestARecordWithoutASignInSaysWhy(t *testing.T) {
 			if got := toldOf(t, f, "two"); got != "" {
 				t.Fatalf("a signed-in account is out: %q", got)
 			}
-			// Without an answer from the store nobody knows what it holds now.
+			// Without an answer from the store nobody knows what it holds now, and
+			// an account that is out must not be missing from the list. The store
+			// refuses the same way for a sign-out that was not finished.
 			f.store.refuse.Store(true)
-			if got := toldOf(t, f, "one"); got != "" {
-				t.Fatalf("remembered %q without an answer", got)
+			for _, name := range []string{"one", "two"} {
+				if got := toldOf(t, f, name); got != "not_read" {
+					t.Fatalf("%s without an answer: got %q", name, got)
+				}
+			}
+			f.store.refuse.Store(false)
+			if got := toldOf(t, f, "two"); got != "" {
+				t.Fatalf("still out with an answer: %q", got)
 			}
 		})
+	}
+}
+
+func TestOnlyAnAccountThatShouldServeIsNotRead(t *testing.T) {
+	for _, tc := range []struct {
+		row  route
+		want string
+	}{
+		{route{Provider: "claude", Billing: "quota"}, "not_read"},
+		{route{Provider: "gemini-api", Billing: "metered"}, "not_read"},
+		{route{Provider: "gemini-api", Billing: "metered", Inactive: true}, ""},
+		// These slots are never read.
+		{route{Provider: "meta", Billing: "quota"}, ""},
+		{route{Provider: "codex", Billing: "quota", reading: reading{Connected: true}}, ""},
+	} {
+		if got, _ := tc.row.whyOut(); got != tc.want {
+			t.Errorf("%+v: got %q, want %q", tc.row, got, tc.want)
+		}
+	}
+}
+
+// A claim nobody answered leaves the account in doubt. Once its record was read
+// unchanged it serves, also while it waits for the others to try again.
+func TestAnAccountThatServesWhileItWaitsIsNotOut(t *testing.T) {
+	f := setup(t)
+	a := dueSlot(t, f, "one")
+	breakRoute(t, f)
+	f.store.mu.Lock()
+	f.store.drain, f.store.drainStep = "gone", "claim"
+	f.store.mu.Unlock()
+	a.probe(t.Context())
+	if got := f.troubles(); !strings.HasPrefix(got, "v1;one=unconfirmed,") {
+		t.Fatal("got", got)
+	}
+	a.renewals.undecided("other", 0)
+	a.renewals.undecided("another", 0)
+	if !a.probe(t.Context()).usable() {
+		t.Fatal("the unchanged sign-in does not serve")
+	}
+	if got := f.troubles(); !strings.HasPrefix(got, "v1;one=waits_for_others,") {
+		t.Fatal("got", got)
 	}
 }
 

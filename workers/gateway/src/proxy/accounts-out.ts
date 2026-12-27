@@ -19,6 +19,7 @@ const outReasons = [
   "denied",
   "unreadable",
   "expired",
+  "not_read",
   "empty_limit",
 ] as const;
 
@@ -63,7 +64,8 @@ export const accountsOut = (routes: readonly Route[]) => kept.get(routes);
 /** The proxy's list, completed with the accounts whose renewal took them out.
  * Null while nobody can say how the renewals are, since an account could be
  * missing then. One reason for each account: a lost renewal first, since it needs
- * a sign-out before a new sign-in, and an empty limit last. */
+ * a sign-out before a new sign-in. The end of its access explains why there was
+ * nothing to read. */
 export const withRenewals = (
   out: readonly AccountOut[] | undefined,
   renewals: readonly RenewalTrouble[] | null | undefined,
@@ -78,7 +80,10 @@ export const withRenewals = (
     const known = rows.get(position)?.reason;
     if (reason === "lost" || reason === "unconfirmed") {
       rows.set(position, { position, provider, reason });
-    } else if (until <= now && (!known || known === "empty_limit")) {
+    } else if (
+      until <= now &&
+      (!known || known === "not_read" || known === "empty_limit")
+    ) {
       rows.set(position, { position, provider, reason: "expired" });
     }
   }
