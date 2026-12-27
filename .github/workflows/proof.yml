@@ -56,6 +56,13 @@ jobs:
         run: |
           curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+      - name: It compiles
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+        run: |
+          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo check --locked -p harness-integration && cargo fmt -p harness-integration --check
+          cd .. && rm -r harness/ui/dist harness/target target 2>/dev/null || true
       - name: Build the stack
         run: |
           npm install -g pnpm@11.13.1
