@@ -12,10 +12,10 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: chip page types, commit: da6581009ff8e1dbc4d9afd0eabd092f32ccd93c, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
-          - { name: chip page chat 1, commit: da6581009ff8e1dbc4d9afd0eabd092f32ccd93c, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=1/3" }
-          - { name: chip page chat 2, commit: da6581009ff8e1dbc4d9afd0eabd092f32ccd93c, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=2/3" }
-          - { name: chip page chat 3, commit: da6581009ff8e1dbc4d9afd0eabd092f32ccd93c, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=3/3" }
+          - { name: chip page types, commit: a7a3eef8a46a2711c3212d2a85419767ad6c4b32, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: chip page chat 1, commit: a7a3eef8a46a2711c3212d2a85419767ad6c4b32, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=1/3" }
+          - { name: chip page chat 2, commit: a7a3eef8a46a2711c3212d2a85419767ad6c4b32, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=2/3" }
+          - { name: chip page chat 3, commit: a7a3eef8a46a2711c3212d2a85419767ad6c4b32, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -34,7 +34,7 @@ jobs:
       - name: Get the script
         run: git init -q script && cd script && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
       - name: Get the commit
-        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git da6581009ff8e1dbc4d9afd0eabd092f32ccd93c && git checkout -q FETCH_HEAD
+        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a7a3eef8a46a2711c3212d2a85419767ad6c4b32 && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { pattern: "program-*", path: programs, merge-multiple: true, run-id: "52108158466", github-token: "${{ github.token }}" }
       - run: cd w && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node_modules/.bin/playwright install chromium

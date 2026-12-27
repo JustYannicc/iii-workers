@@ -50,6 +50,10 @@ try {
   await page.waitForTimeout(1_500)
   await shot('1-still-cached')
   check('no chip while the provider has the chat cached', (await chip.count()) === 0)
+  for (const width of [1920, 1500, 1280]) { // the same row without the chip, to compare
+    await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(400)
+    const seen = await overlaps(); console.log(`      without the chip, window ${width}, row ${seen.width}: ${seen.hits.length} overlaps ${JSON.stringify(seen.hits)}`)
+  }
   await page.clock.fastForward(5 * 60_000 + 2_000)
   await chip.waitFor()
   await shot('2-compact-narrow')
