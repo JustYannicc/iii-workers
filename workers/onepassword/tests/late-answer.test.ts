@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
 
+import { RateLimitExceededError } from "@1password/sdk";
 import { Effect, Fiber, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { call, serve, testLayer, waitFor } from "iii-effect";
@@ -64,10 +65,16 @@ const exercise = async (
     ),
     Layer.provideMerge(
       Layer.sync(OnePassword, () => ({
-        ...storeOver(async () => {
-          await signIn;
-          return port;
-        }),
+        ...storeOver(
+          async () => {
+            await signIn;
+            return port;
+          },
+          undefined,
+          undefined,
+          undefined,
+          () => Date.now()
+        ),
         ...reached,
       }))
     ),
@@ -621,6 +628,62 @@ test("a status answers by itself while four requests hang", async () => {
       yield* TestClock.adjust(STATUS_WAIT_MS);
       assert.equal(yield* Fiber.join(fifth), "unreachable");
       assert.equal(asked.length, 4);
+    })
+  );
+});
+
+test("many reads and writes at once have the vault looked up again once, and wait for nothing", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* readTogether() {
+      const found = yield* asks(asked);
+      found.request.resolve(secrets);
+      assert.equal(yield* found.says, "ok");
+      pass(VAULT_REMEMBERED_MS - VAULT_RENEWED_MS);
+      const vaults = yield* Effect.all(
+        Array.from({ length: 14 }, () => vaultNamed("Secrets")),
+        { concurrency: "unbounded" }
+      );
+      assert.ok(vaults.every(({ id }) => id === "v1"));
+      yield* waitFor("the lookup", () => asked.length === 2);
+      asked[1]?.resolve(secrets);
+      yield* settled;
+      // Remembered from the second question on now.
+      pass(VAULT_RENEWED_MS);
+      assert.equal(yield* keeps(asked), "ok");
+    })
+  );
+});
+
+test("after a request limit the first request is the caller's, not a lookup beside", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* recoverAlone() {
+      const found = yield* asks(asked);
+      found.request.resolve(secrets);
+      assert.equal(yield* found.says, "ok");
+      pass(VAULT_REMEMBERED_MS - 3 * minute);
+      const limited = yield* asks(asked, { fresh: true });
+      limited.request.reject(new RateLimitExceededError("retry in 1 minute"));
+      assert.equal(yield* limited.says, "rate_limited");
+      pass(2 * minute);
+      assert.equal((yield* vaultNamed("Secrets")).id, "v1");
+      yield* settled;
+      assert.equal(asked.length, 2);
+      const { readLimit } = yield* OnePassword;
+      assert.equal(readLimit()?.blocked, false);
+    })
+  );
+});
+
+test("an ok that comes too late for a status is said to the next one", async () => {
+  await exercise((asked) =>
+    Effect.gen(function* hearSoon() {
+      const slow = yield* asks(asked);
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      assert.equal(yield* slow.says, "unreachable");
+      assert.equal(yield* keeps(asked), "unreachable");
+      slow.request.resolve(secrets);
+      yield* settled;
+      assert.equal(yield* keeps(asked), "ok");
     })
   );
 });
