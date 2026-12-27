@@ -139,7 +139,10 @@ export const wholeSession = (
       mode,
       take
     );
-    yield* noteCapture(site, visited);
+    yield* noteCapture(site, {
+      ...visited,
+      before: mode === "check" ? before?.held : undefined,
+    });
     const next = withLost((before ?? app).held, visited.next);
     const family = familyOf(site);
     if (!holdsKeys(site, next, (origin) => family.includes(origin))) {
