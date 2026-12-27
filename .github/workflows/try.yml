@@ -12,6 +12,7 @@ jobs:
       matrix:
         include:
           - { name: settings and switches, commit: 80ad1df5e33d96866f772332130f8eafb05723c9 }
+          - { name: reading settings alone, commit: 0a01f5947339ff919a618fda5233263589087f54 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
