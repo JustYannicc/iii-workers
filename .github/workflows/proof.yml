@@ -7,7 +7,7 @@ permissions:
 env:
   REPOSITORY: JustYannicc/workers
   COMMIT: "a9d45618c97c959309ce8011f2d8e3dd43de2879"
-  SWIPE: "858c186b8fbe1320ad7ad4fc580bbfd87f9cc46d"
+  SWIPE: "b9e6cca082257566c53dd51163be37c0d69f5a14"
   III_TELEMETRY_ENABLED: "false"
 jobs:
   web:
