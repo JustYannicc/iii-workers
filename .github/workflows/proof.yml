@@ -12,7 +12,7 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "home, and the test fails when a line moves", commit: 444de40960223127e3d2015e6357ba007168c58c, dir: home, run: "cargo fmt --all -- --check; f=$?; cargo test --locked --all-features --lib; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/chat/lines.rs '    \"harness::retry\",' '' && cargo test --locked --all-features --lib no_function_of_the_repository 2>&1 | tee /tmp/red; grep -q 'harness::retry: each time, now asks' /tmp/red; r=$?; git checkout -q -- src; sed -i 1d tests/golden/lines.txt; cargo test --locked --all-features --lib no_function_of_the_repository; exit $((f + t + c + r + $?))" }
+          - { name: "home, and the test fails when a line moves", commit: 40d974adeac41052ac6852c6eeb3536d00520768, dir: home, run: "cargo fmt --all -- --check; f=$?; cargo test --locked --all-features --lib; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/chat/lines.rs '    \"harness::retry\",' '' && cargo test --locked --all-features --lib no_function_in_the_list 2>&1 | tee /tmp/red; grep -q 'harness::retry: each time, now asks' /tmp/red; r=$?; git checkout -q -- src; sed -i 1d tests/golden/lines.txt; cargo test --locked --all-features --lib no_function_in_the_list; exit $((f + t + c + r + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
