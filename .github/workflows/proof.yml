@@ -7,10 +7,10 @@ permissions:
   actions: read
 env:
   BEFORE: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6
-  AFTER: f1be9e6ee65352fdaf77afecb37a1217ed2eea12
+  AFTER: 267ec14c036c223d2a36e218074bf98a8b331a5e
   ROW: ceacf249b174ebc1ba5bf2b7658fda5043d486c6
   SETTINGS: afe58eeda7d0da948336df4fd81f78417b3cf09f
-  PAGE: 15fa79d02b704a547a9ffd7b95691e3c3cd13813
+  PAGE: 49f592b89625757e57cb46269fa971ca1213a955
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -25,7 +25,7 @@ jobs:
           - { name: "all: every test 3/3", at: AFTER, run: "pnpm exec vitest run --shard=3/3" }
           - { name: "row alone", at: ROW, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm exec vitest run src/components/sidebar src/components/chat/ChatPanel src/lib/control-conformance.test.ts" }
           - { name: "settings alone", at: SETTINGS, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm exec vitest run src/lib/palette src/components/PaletteHost src/components/CommandPalette src/pages/Configuration" }
-          - { name: "page alone", at: PAGE, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm exec vitest run src/lib/palette src/components/projects src/components/PaletteHost src/components/CommandPalette src/components/chat/ChatPanel" }
+          - { name: "page alone", at: PAGE, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm exec vitest run src/lib/palette src/components/projects src/components/PaletteHost src/components/CommandPalette src/components/chat/ChatPanel src/components/chat/Composer src/components/chat/LexicalShell" }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ env[matrix.at] }} && git checkout -q FETCH_HEAD
