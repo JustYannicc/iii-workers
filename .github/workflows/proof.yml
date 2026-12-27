@@ -14,7 +14,7 @@ jobs:
         name: [settings]
         what: [test, clippy]
         include:
-          - { name: settings, commit: 1bb13c9ce9afe0a9f424b56671b4f01e4b152505 }
+          - { name: settings, commit: 5501b801efa075a018da549bcd795fd946b226fa }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -73,8 +73,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: player, commit: d8ff0db6aff53f81cc7bfe9ff1179b18c8f169ab }
-          - { name: settings, commit: 1bb13c9ce9afe0a9f424b56671b4f01e4b152505 }
+          - { name: player, commit: a5e63704edc91771039699185c0d52fd04ba546e }
+          - { name: settings, commit: 5501b801efa075a018da549bcd795fd946b226fa }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
