@@ -20,7 +20,7 @@ sub('archive_after_turn.rs','record.written_at.is_some() && newest.origin.is_non
 sub('archive_after_turn/look.rs','Ok(newest.map(|newest| &newest.entry_id) != wish.after_entry_id.as_ref())','Ok(false && newest.map(|newest| &newest.entry_id) != wish.after_entry_id.as_ref())')
 # a failed last call and a draft do not count
 sub('archive_after_turn/look.rs','        .unwrap_or(false)','        .unwrap_or(false) && false')
-sub('archive_after_turn/look.rs','chat.has_draft()','false && chat.has_draft()')
+sub('archive_after_turn/look.rs','} else if chat.has_draft() {','} else if false && chat.has_draft() {')
 # a gate that does not answer holds nothing
 sub('archive_after_turn/look.rs','        .filter(|held| held.complete)\n        .ok_or_else(|| HarnessError::Dependency("the held calls could not be listed".into()))?;','        .unwrap_or(approvals::Pending { records: Vec::new(), complete: true });')
 # how the turn ended does not matter
