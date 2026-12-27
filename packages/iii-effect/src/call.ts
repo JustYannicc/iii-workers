@@ -20,6 +20,7 @@ import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type {
   ObserveOptions,
   ObserverFilter,
+  ObserverRefusal,
   ObserveSource,
 } from "./service.ts";
 import {
@@ -338,6 +339,25 @@ export const isObserved = (
   Effect.gen(function* isObservedByAnyone() {
     const worker = yield* IIIWorker;
     return worker.isObserved(functionId(ref));
+  });
+
+/**
+ * Refuses every observer of `ref`, a function this worker hosts, with a code and a sentence that
+ * says why, and drops those active now with the same: for an event a person can switch off. Called
+ * without a refusal it takes observers again, but none back that it refused: whoever was refused
+ * has to observe once more. Call it before `ref` is served when it is to be refused from the start.
+ *
+ * The engine hands a restarted worker the observers that were there, and one refused by mistake then
+ * is lost to its listener: where a setting decides, serve `ref` only once the settings are `loaded`,
+ * since until then they are the defaults. An observer of a function nobody serves yet waits.
+ */
+export const refuseObservers = (
+  ref: FunctionRef,
+  refusal: ObserverRefusal | undefined
+): Effect.Effect<void, never, IIIWorker> =>
+  Effect.gen(function* refuseObserversOf() {
+    const worker = yield* IIIWorker;
+    yield* worker.refuseObservers(functionId(ref), refusal);
   });
 
 /**

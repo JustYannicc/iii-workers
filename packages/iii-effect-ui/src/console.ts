@@ -133,6 +133,8 @@ export const consoleWorker = (iii: ExtensionIii): Layer.Layer<IIIWorker> =>
     // A page offers no events of its own, and the console client does not say who observes.
     isObserved: () => false,
     observerFilters: () => [],
+    // Nor does it host one, so there is nobody to turn away.
+    refuseObservers: () => Effect.void,
     name: `console-${iii.browserId}`,
     observe: (source, target, options) =>
       observer(iii, source, target, options),

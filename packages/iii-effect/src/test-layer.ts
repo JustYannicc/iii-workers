@@ -8,8 +8,7 @@ import { initLoggerLayer, loggerLayer } from "evlog/effect";
 import type { Recognition } from "./caller-directory.ts";
 import { CallerWait } from "./caller.ts";
 import { messageOf } from "./errors.ts";
-import { CallFailed } from "./failures.ts";
-import type { ObserveFailed } from "./failures.ts";
+import { CallFailed, ObserveFailed } from "./failures.ts";
 import { namingLoggers } from "./logged-failures.ts";
 import { CurrentInvocation, IIIWorker } from "./service.ts";
 import type {
@@ -17,6 +16,7 @@ import type {
   IncomingCall,
   ObserveOptions,
   ObserverFilter,
+  ObserverRefusal,
   ObserveSource,
   Request,
 } from "./service.ts";
@@ -76,7 +76,7 @@ export interface TestLayerOptions {
   ) => ObserveFailed | undefined;
   /**
    * Whether a function this worker hosts has an observer, as `isObserved` answers it. Nobody
-   * observes anything unless this says so.
+   * observes anything unless this says so, nor what the worker refuses with `refuseObservers`.
    */
   readonly observed?: (functionId: string) => boolean;
   /**
@@ -147,6 +147,13 @@ const inMemory = (options: TestLayerOptions) =>
     const functions = new Map<string, Handler>();
     const state = options.state ?? memoryState();
     let invocations = 0;
+    const refusals = new Map<string, ObserverRefusal>();
+    const refusedNow = (id: string) => {
+      const refusal = refusals.get(id);
+      return refusal === undefined ? undefined : new ObserveFailed(refusal);
+    };
+    const isObserved = (id: string) =>
+      !refusals.has(id) && options.observed?.(id) === true;
     const intercept = options.intercept ?? ((_call, proceed) => proceed);
     const invoke = (request: Request) =>
       Effect.gen(function* invokeInMemory() {
@@ -256,15 +263,16 @@ const inMemory = (options: TestLayerOptions) =>
           },
           invoke(request)
         ),
-      isObserved: options.observed ?? (() => false),
+      isObserved,
       name,
       observerFilters:
         options.observers ??
-        ((functionId) => (options.observed?.(functionId) === true ? [{}] : [])),
+        ((functionId) => (isObserved(functionId) ? [{}] : [])),
       observerArgs: options.observerArgs ?? (() => []),
       observe: (source, target, observeOptions) =>
         Effect.suspend(() => {
-          const refused = options.refuseObserver?.(source);
+          const refused =
+            options.refuseObserver?.(source) ?? refusedNow(source.function_id);
           if (refused !== undefined) {
             return Effect.fail(refused);
           }
@@ -278,6 +286,14 @@ const inMemory = (options: TestLayerOptions) =>
             return Stream.concat(Stream.succeed("active"), Stream.never);
           })
         ),
+      refuseObservers: (functionId, refusal) =>
+        Effect.sync(() => {
+          if (refusal === undefined) {
+            refusals.delete(functionId);
+          } else {
+            refusals.set(functionId, refusal);
+          }
+        }),
       reconnects: options.reconnects ?? Stream.never,
       register: (id, handler) =>
         Effect.acquireRelease(
