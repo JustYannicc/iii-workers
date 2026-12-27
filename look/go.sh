@@ -8,6 +8,6 @@ chmod +x /tmp/look/scratch; mkdir -p /tmp/pics
 /tmp/look/scratch up || { tail -40 "$HOME/.t3/scratch/chat-scratch/$(basename "$PWD")/compose.log"; exit 1; }
 /tmp/look/scratch web || exit 1
 . "$HOME/.t3/scratch/chat-scratch/$(basename "$PWD")/ports"
-cp /tmp/look/try-folded.mjs ade/web/node_modules/.try.mjs
+cp /tmp/look/${1:-try-folded}.mjs ade/web/node_modules/.try.mjs
 PAGE_URL=http://localhost:$WEB_PORT/ SHOTS=/tmp/pics node ade/web/node_modules/.try.mjs; c=$?
 /tmp/look/scratch reset; exit $c
