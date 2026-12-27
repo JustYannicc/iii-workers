@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 8bcbe7b6de574b4466010ae075e57660e609c60d
+  COMMIT: d16e55a31048ac66ed508e8acb39804b6475fea1
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -18,6 +18,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
+          - name: cron, format, Clippy and the cases without a model
+            run: cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --test quiet_prompt
+          - name: the run with a made-up model, green when it's right, red for lost findings and for answers cut off
+            run: bash ../dry-run.sh
           - name: shellcheck of the eval's script
             run: shellcheck cron/tests/quiet_prompt/run.sh
           - name: the scenario crate with the new number
