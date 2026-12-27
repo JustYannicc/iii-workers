@@ -17,8 +17,6 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2692 with main", worker: approval-gate, commit: 348d5974504b465f282ec521a44cfe8376e4b923 }
-          - { what: "2989 with main", worker: acp-client, commit: 6808c47d3fe5c400aff4753c9c0a372209228700 }
           - { what: "questions", worker: acp-client, commit: afcda56bc1212cccfc72b1642bd927b80b4b3380 }
           - { what: "sub-agents", worker: acp-client, commit: a92e6ccaa6381c9d79a1715e68f00947b974dc47 }
           - { what: "commands", worker: acp-client, commit: b19e07fdf98dd58eb3979ba9f14136d29bf9931b }
@@ -57,7 +55,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "2989 with main", commit: 6808c47d3fe5c400aff4753c9c0a372209228700 }
           - { what: "commands", commit: b19e07fdf98dd58eb3979ba9f14136d29bf9931b }
     runs-on: ubuntu-latest
     timeout-minutes: 30
