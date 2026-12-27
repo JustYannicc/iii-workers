@@ -6,7 +6,7 @@ import { shownInFull } from "person-approval";
 
 import type { callAction } from "../contracts/act.ts";
 import { Refused } from "../contracts/errors.ts";
-import { numberOf } from "../model.ts";
+import { asNumber, numberOf } from "../model.ts";
 import {
   askedFor,
   changeOf,
@@ -15,10 +15,11 @@ import {
   questionOf,
 } from "../question.ts";
 import type { Reach } from "../question.ts";
-import { actsOn, HEATERS } from "../sensitive.ts";
+import { actsOn, HEATERS, isOpaque } from "../sensitive.ts";
 import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
 import { isWithheld } from "../withheld.ts";
+import type { Applied } from "./asked.ts";
 import { statesById } from "./home.ts";
 
 type ActionInput = typeof callAction.input.Type;
@@ -36,7 +37,7 @@ const compactQuestion = (
     !first ||
     first.unit === null ||
     !heaters.every(({ unit }) => unit === first.unit) ||
-    numberOf(input.data?.temperature) === null ||
+    asNumber(input.data?.temperature) === null ||
     Object.keys(input.data ?? {}).length !== 1
   ) {
     return;
@@ -70,7 +71,11 @@ const temperatureQuestion = (
   return compact !== undefined && shownInFull(compact) ? compact : undefined;
 };
 
-export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
+export const approvalWords = (
+  input: ActionInput,
+  reached: readonly Judged[],
+  applied: Applied
+) =>
   Effect.gen(function* describe() {
     const { sensitive, withheld } = yield* settings.get;
     const isHidden = (id: string) => isWithheld(withheld, id);
@@ -78,20 +83,17 @@ export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
     const setsTemperature = heaters.some(({ kind }) =>
       changesSetpoint(input, kind)
     );
-    const isScene = reached.some(({ kind }) => kind === "scene");
-    // A caller can name a room without knowing what is in it: a hidden heater is never read.
+    // A caller can name a room without knowing what is in it: a hidden entity is never read.
     const read = heaters.flatMap(({ id }) => (isHidden(id) ? [] : [id]));
     // A number may be a temperature, which only its unit says.
-    const numbers =
-      input.action === "number.set_value"
-        ? reached.flatMap(({ id, kind }) =>
-            kind === "number" && !isHidden(id) ? [id] : []
-          )
-        : [];
-    const wanted = [...(setsTemperature || isScene ? read : []), ...numbers];
+    const numbers = reached.flatMap(({ id, kind }) =>
+      kind === "number" && !isHidden(id) ? [id] : []
+    );
+    const wanted = [...read, ...numbers];
     const states = wanted.length > 0 ? yield* statesById(wanted) : [];
     const byId = new Map(states.map((state) => [state.entity, state]));
     const reach: Reach = {
+      applied,
       held: (id) => {
         const state = byId.get(id);
         const value = Number(state?.state);
@@ -107,6 +109,7 @@ export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
     const heatersAlone =
       setsTemperature &&
       read.length === heaters.length &&
+      !heaters.some(isOpaque) &&
       reached.every(
         ({ kind }) =>
           changesSetpoint(input, kind) || !actsOn(input.action, kind)

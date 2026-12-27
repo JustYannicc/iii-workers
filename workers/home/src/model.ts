@@ -51,6 +51,14 @@ export const text = (value: Schema.Json | undefined): string | null =>
 export const numberOf = (value: Schema.Json | undefined): number | null =>
   isNumber(value) ? value : null;
 
+/** A value a caller gives as a number, or as text that is one, as a backend reads it; else null. */
+export const asNumber = (value: Schema.Json | undefined): number | null => {
+  const written = text(value)?.trim();
+  return written === undefined || written === ""
+    ? numberOf(value)
+    : numberOf(Number(written));
+};
+
 /** An attribute's value when it is a list of text, else an empty list. */
 export const textsOf = (value: Schema.Json | undefined): readonly string[] =>
   isTexts(value) ? value : [];

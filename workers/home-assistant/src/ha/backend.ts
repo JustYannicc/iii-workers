@@ -68,6 +68,13 @@ export interface HomeAssistantApi {
   readonly request: (
     message: Message
   ) => Effect.Effect<JsonValue, HaError | Unavailable | BackendFailed>;
+  /**
+   * An action on the open connection, waiting a second at most for one: whoever asked may have given up
+   * by the time a connection is back, and a lock would open for nobody.
+   */
+  readonly act: (
+    message: Message
+  ) => Effect.Effect<JsonValue, HaError | Unavailable | BackendFailed>;
   readonly registry: Effect.Effect<Registry, Unavailable | BackendFailed>;
   readonly status: Effect.Effect<Status>;
   /** Every state change while connected. */
@@ -88,6 +95,9 @@ export class HomeAssistant extends Context.Service<
   HomeAssistant,
   HomeAssistantApi
 >()("home-assistant/HomeAssistant") {}
+
+/** The longest an action waits for a connection, in seconds. */
+const ACT_WAITS_SECONDS = 1;
 
 interface Live {
   readonly connection: Connection;
@@ -459,25 +469,34 @@ export const homeAssistantLayer = ({
         )
       );
 
-      const live = Effect.gen(function* waitForConnection() {
-        const { timeoutSeconds } = yield* settings.get;
-        const found = yield* Effect.raceFirst(connected, missingAccount).pipe(
-          Effect.timeoutOrElse({
-            duration: `${timeoutSeconds} seconds`,
-            orElse: () =>
-              Effect.gen(function* timeout() {
-                return yield* new Unavailable({
-                  reason: yield* Ref.get(reason),
-                });
-              }),
-          }),
-          Effect.ensuring(reportDrops)
-        );
-        return found;
-      }).pipe(Effect.provide(services));
+      const liveWithin = (most: number) =>
+        Effect.gen(function* waitForConnection() {
+          const { timeoutSeconds } = yield* settings.get;
+          const seconds = Math.min(timeoutSeconds, most);
+          const found = yield* Effect.raceFirst(connected, missingAccount).pipe(
+            Effect.timeoutOrElse({
+              duration: `${seconds} seconds`,
+              orElse: () =>
+                Effect.gen(function* timeout() {
+                  return yield* new Unavailable({
+                    reason: yield* Ref.get(reason),
+                  });
+                }),
+            }),
+            Effect.ensuring(reportDrops)
+          );
+          return found;
+        }).pipe(Effect.provide(services));
+
+      const live = liveWithin(Number.POSITIVE_INFINITY);
 
       const request = (message: Message) =>
         live.pipe(
+          Effect.flatMap(({ connection }) => connection.request(message))
+        );
+
+      const act = (message: Message) =>
+        liveWithin(ACT_WAITS_SECONDS).pipe(
           Effect.flatMap(({ connection }) => connection.request(message))
         );
 
@@ -514,6 +533,7 @@ export const homeAssistantLayer = ({
           : Effect.fail(new NotFound({ id: entity, kind: "entity" }));
 
       return HomeAssistant.of({
+        act,
         changes: Stream.fromQueue(changes),
         picture,
         registry,

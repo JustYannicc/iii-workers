@@ -17,7 +17,7 @@
 //   `home` is refused, so nothing reaches the home around the layer's rules. `image` receives a
 //   signed PUT address from that caller, so it must not be callable around the layer.
 // - `reach` reports every entity a call reaches, each one the call names included, with the
-//   members of groups and scenes. One whose effect the backend cannot see through (a script, an
+//   members of groups and scenes, and the other players of a speaker group. One whose effect the backend cannot see through (a script, an
 //   automation, a template entity, a scene from an integration) is `opaque`, which the layer
 //   treats as sensitive; one left out needs a person. A backend that cannot report `hidden`,
 //   `siblings` or `opaque` faithfully reports every entity `opaque`, so every call needs a person.
@@ -127,7 +127,7 @@ export const Reached = Schema.Struct({
   }),
   targeted: Schema.Boolean.annotate({
     description:
-      "Whether the call's target itself resolves to it (an entity it names, or one in an area or device it names, that the action applies to), which act is then sent by id. False for what is reported only to be judged: a group's or a scene's members, a script an action runs by name.",
+      "Whether the call's target itself resolves to it (an entity it names, or one in an area or device it names, that the action applies to), which act is then sent by id. False for what is reported only to be judged: a group's or a scene's members, the other players of a speaker group, a script an action runs by name.",
   }),
 });
 export type Reached = typeof Reached.Type;

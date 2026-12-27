@@ -16,16 +16,38 @@ const SCRIPT_SERVICES = new Set(["turn_on", "turn_off", "toggle", "reload"]);
 // What does whatever its author wrote.
 const OPAQUE = new Set(["automation", "script"]);
 
-// Entities whose template platform runs actions of the author's choosing.
-const TEMPLATED = new Set([
-  "switch",
+// Platforms whose entities run what their author wrote when they are used.
+const AUTHORED = new Set([
+  "command_line",
+  "template",
+  "universal",
+  "wake_on_lan",
+]);
+
+// Kinds such a platform makes. In YAML and without a unique id they have a state and no registry
+// entry, so nothing says which platform they are of.
+const AUTHORED_KINDS = new Set([
+  "alarm_control_panel",
   "button",
-  "select",
-  "number",
   "cover",
-  "lock",
   "fan",
   "light",
+  "lock",
+  "media_player",
+  "number",
+  "select",
+  "switch",
+  "vacuum",
+]);
+
+// Kinds that only report: an author wrote what they show, not what they do.
+const REPORTING = new Set([
+  "binary_sensor",
+  "calendar",
+  "event",
+  "image",
+  "sensor",
+  "weather",
 ]);
 
 // Entity domains from the registry and from the states: a YAML scene or automation without an
@@ -70,7 +92,7 @@ export const touchedBy = (
   ];
 };
 
-/** Members of groups and scenes among the entities, theirs too, each entity once. */
+/** Members of groups, scenes and speaker groups among the entities, theirs too, each entity once. */
 export const withMembers = (
   entities: readonly string[],
   states: readonly RawState[]
@@ -84,11 +106,14 @@ export const withMembers = (
       continue;
     }
     seen.add(entity);
-    const members = byId.get(entity)?.attributes.entity_id;
-    if (Schema.is(Schema.Array(Schema.Json))(members)) {
-      queue.push(
-        ...members.filter((member) => Schema.is(Schema.String)(member))
-      );
+    const attributes = byId.get(entity)?.attributes;
+    // Players grouped to play as one follow each other, whichever of them is told.
+    for (const members of [attributes?.entity_id, attributes?.group_members]) {
+      if (Schema.is(Schema.Array(Schema.Json))(members)) {
+        queue.push(
+          ...members.filter((member) => Schema.is(Schema.String)(member))
+        );
+      }
     }
   }
   return [...seen];
@@ -110,15 +135,17 @@ const deviceClassOf = (
   return known?.device_class ?? known?.original_device_class ?? text(fromState);
 };
 
-/** Whether using it runs actions its author chose: a script, an automation, a template entity,
- * a scene from an integration (whose scenes Home Assistant cannot see into). */
+/** Whether using it runs actions its author chose: a script, an automation, a template entity or one
+ * that may be, a scene from an integration (whose scenes Home Assistant cannot see into). */
 const isOpaque = (registry: Registry, entity: string) => {
   const domain = domainOf(entity);
-  const platform = registry.entities.get(entity)?.platform;
+  const known = registry.entities.get(entity);
+  const platform = known?.platform;
   return (
     OPAQUE.has(domain) ||
     (domain === "scene" && (platform ?? "homeassistant") !== "homeassistant") ||
-    (TEMPLATED.has(domain) && platform === "template")
+    (AUTHORED_KINDS.has(domain) && known === undefined) ||
+    (!REPORTING.has(domain) && AUTHORED.has(platform ?? ""))
   );
 };
 
