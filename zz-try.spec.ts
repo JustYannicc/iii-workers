@@ -337,7 +337,7 @@ test('windows: one chat in two windows', async ({ page, stack }) => {
     await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
     await run(page, 'echo FIRST-WINDOW')
     await shows(page, 'FIRST-WINDOW')
-    await expect(second.getByRole('button', { name: /Show it here|New terminal/ })).toBeVisible({ timeout: 20_000 })
+    await expect(second.getByRole('button', { name: 'Show it here' })).toBeVisible({ timeout: 4_000 })
     await expect(terminals(second)).toHaveCount(0)
     await other.shot('1-asks')
     // Longer than the 10 s heartbeat, which failed when somebody had taken it over.
@@ -347,9 +347,6 @@ test('windows: one chat in two windows', async ({ page, stack }) => {
   })
   await step('2 it moves when asked, output and all', async () => {
     await second.bringToFront()
-    // The page may have come before the shell was there: a reload asks again.
-    await second.reload()
-    await pick(second, stack)
     await second.getByRole('button', { name: 'Show it here' }).click({ timeout: 30_000 })
     await shows(second, 'STILL-MINE')
     await run(second, 'echo SECOND-WINDOW')
