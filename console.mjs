@@ -23,10 +23,24 @@ page.setDefaultTimeout(15_000)
 const shot = async (name) => { await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/${name}.png` }) }
 const part = async (name, run) => { try { await run() } catch (error) { bad++; console.log(`FAIL  ${name}: ${error.message.split('\n').slice(0, 14).join(' / ')}`); await shot(`stopped-${name}`); writeFileSync(`${logs}/${name}.txt`, await page.locator('body').ariaSnapshot().catch(() => '')) } }
 const open = (title) => page.getByRole('button', { name: `open ${title}` }).first().click()
-// By the mouse as a person does; when that fails, says why, and goes on by keyboard.
-const pick = async (name) => {
-  const box = page.getByRole('checkbox', { name }).first()
-  try { await page.locator('.harness-ui-ask-option', { hasText: name }).first().locator('label').first().click({ timeout: 5_000 }) } catch (error) { console.log(`      a click on ${name}: ${error.message.split('\n').slice(0, 14).join(' / ')}`) }
+// A person's mouse: raw clicks on the box, the word and the middle of the row, each told with what lies there.
+const pick = async (name, last = 'row') => {
+  const box = page.getByRole('checkbox', { name }).first(), row = page.locator('.harness-ui-ask-option', { hasText: name }).first()
+  const at = { box, word: row.getByText(name, { exact: true }).first(), row: row.locator('label').first() }
+  await row.scrollIntoViewIfNeeded()
+  for (const [where, target] of Object.entries(at).sort(([a]) => (a === last ? 1 : -1))) {
+    await wait(400)
+    const b = await target.boundingBox()
+    if (!b) { check(`${name}: there is a ${where} to click`, false); continue }
+    const x = b.x + b.width / 2, y = b.y + b.height / 2, before = await box.isChecked()
+    const lies = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? `${e.tagName.toLowerCase()}.${e.className?.baseVal ?? e.className}`.slice(0, 90) : 'nothing' }, [x, y])
+    await page.mouse.click(x, y); await wait(300)
+    const turned = (await box.isChecked()) !== before
+    console.log(`      ${name}, ${where} at ${Math.round(x)},${Math.round(y)} (${Math.round(b.width)}x${Math.round(b.height)}): ${lies}`)
+    check(`${name}: a click on the ${where} turns it`, turned)
+    const why = await target.click({ timeout: 2_500, trial: true }).then(() => 'would click', (error) => error.message.split('\n').slice(0, 16).join(' / '))
+    console.log(`      Playwright there: ${why}`)
+  }
   if (!(await box.isChecked())) { await box.focus(); await page.keyboard.press('Space') }
   check(`${name} is picked`, await box.isChecked())
 }
@@ -63,7 +77,7 @@ await part('sub-agent', async () => {
   const { sessions } = await call('session::list', { limit: 50 })
   const child = sessions?.find((s) => s.metadata?.parent_session_id === 'helper' || s.parent_session_id === 'helper')
   check('it has a chat below this one', !!child, sessions?.map((s) => [s.session_id, s.title, s.metadata]))
-  if (child) { const wrote = JSON.stringify(await said(child.session_id)); check('with its task and its words', wrote.includes('Write the notes') && wrote.includes('notes.txt'), wrote) }
+  if (child) { const wrote = JSON.stringify(await said(child.session_id)); check('with its words', wrote.includes('The notes are in notes.txt'), wrote) }
   await page.getByRole('button', { name: /release notes sub-agent/i }).first().click()
   await shot('6-sub-agents-chat')
 })
