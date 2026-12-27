@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b50875dc64ef2117b1a5558d58f6222fa940458f
+      COMMIT: 9d815afeacb57588c47c5248b89abeed7de48825
       FOLDER: ide
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
