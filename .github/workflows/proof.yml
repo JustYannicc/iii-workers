@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b55c0bf01e1117427d78d9822525d97020f1ba99
+      COMMIT: 2f54406bae4e3eef2a5ea8ba69aeb620e3d4daa8
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
