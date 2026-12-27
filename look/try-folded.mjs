@@ -40,6 +40,8 @@ for (const [name, options] of [['dark', { colorScheme: 'dark' }], ['phone', { co
   check(`${name}: "1 more" speaks for the hidden one`, open.length === 1 && /1 more/.test(open[0].of) && /Input/.test(open[0].says), open)
   await clip('open')
   for (const project of Object.keys(projects)) await p.getByRole('button', { name: new RegExp(`^${project}`) }).first().click()
+  // Off the heading: its buttons would stand where the status is.
+  if (name === 'dark') await p.mouse.move(900, 400)
   await p.waitForTimeout(700)
   const folded = await status(p)
   check(`${name}: both folded projects say it`, folded.length === 2 && folded.every((f) => /Input/.test(f.says)) && folded.every((f) => f.inside && f.name >= 40), folded)

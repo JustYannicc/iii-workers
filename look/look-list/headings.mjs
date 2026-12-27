@@ -5,7 +5,8 @@ const b = await chromium.launch(); let bad = 0
 const check = (n, ok, v) => { if (!ok) bad += 1; console.log(`${ok ? 'ok ' : 'BAD'} ${n}`.padEnd(58), JSON.stringify(v)) }
 const read = (p) => p.locator('.conversation-project-header').evaluateAll((l) => l.map((h) => {
   const box = (e) => e.getBoundingClientRect(), o = box(h), name = h.querySelector('button .truncate'), end = h.querySelector('[data-heading-end]'), mark = end?.querySelector('svg') ?? end
-  return { name: name.textContent, cut: name.scrollWidth > name.clientWidth, wide: Math.round(box(name).width), end: end && getComputedStyle(end).opacity === '1' ? { right: Math.round(o.right - box(mark).right), off: Math.round(2 * (box(mark).top + box(mark).height / 2 - o.top - o.height / 2)) / 2 } : null,
+  const pad = mark === end && end ? parseFloat(getComputedStyle(end).paddingRight) : 0
+  return { name: name.textContent, cut: name.scrollWidth > name.clientWidth, wide: Math.round(box(name).width), end: end && getComputedStyle(end).opacity === '1' ? { right: Math.round(o.right - box(mark).right + pad), off: Math.round(2 * (box(mark).top + box(mark).height / 2 - o.top - o.height / 2)) / 2 } : null,
     buttons: [...h.querySelectorAll('[data-project-new],[data-project-menu]')].filter((e) => getComputedStyle(e).opacity === '1').map((e) => Math.round(o.right - box(e).right)) }
 }))
 await Promise.all([['dark', '', 220], ['light', 'theme=light', 220], ['wide', 'width=274', 274], ['phone', 'width=390', 390]].map(async ([name, q, w]) => {
@@ -15,7 +16,8 @@ await Promise.all([['dark', '', 220], ['light', 'theme=light', 220], ['wide', 'w
   await p.screenshot({ path: `${shots}/h-${name}-open.png` })
   const opened = await read(p); check(`${name}: open, the names have the whole line`, ['Garden planner', 'harbor', 'fieldnotes', 'Tax'].every((n) => opened.some((h) => h.name === n && !h.cut)), opened.map((h) => [h.name, h.cut, h.wide]))
   const corners = await p.evaluate(() => [...document.querySelectorAll('[data-row-time], .conversation-project-more [data-heading-end]')].map((e) => Math.round(document.querySelector('.conversation-project-header').getBoundingClientRect().right - e.getBoundingClientRect().right + parseFloat(getComputedStyle(e).paddingRight))))
-  check(`${name}: "N more" ends where the rows do`, new Set(corners).size === 1, corners)
+  // A phone's rows end in their ⋯.
+  if (name !== 'phone') check(`${name}: "N more" ends where the rows do`, new Set(corners).size === 1, corners)
   await p.goto(`${page}?folded&${q}`); await p.locator('.conversation-project-header').first().waitFor(); await p.waitForTimeout(500)
   const rest = await read(p); await p.screenshot({ path: `${shots}/h-${name}-folded.png` })
   const by = (l, n) => l.find((h) => h.name.startsWith(n))
