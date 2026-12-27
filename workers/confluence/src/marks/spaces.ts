@@ -2,6 +2,7 @@
 // opens to and what goes with it.
 import {
   addressList,
+  countSaid,
   either,
   exact,
   listAt,
@@ -9,11 +10,13 @@ import {
   textAt,
   valueAt,
   whole,
+  wholeId,
   wholeList,
   words,
 } from "atlassian";
 import type { LineOf } from "atlassian";
 import { Predicate } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { rightSaid, saysWhose } from "../apart.ts";
 import { ofSpace, spaceNow, whatItIs } from "../before.ts";
@@ -169,7 +172,7 @@ export const spaces: ConfluenceMarks = {
       names: { ...bySpaceKey, pages: pagesInside },
       said: ["spaceKey"],
       says: (call) =>
-        `Delete FOR GOOD ${theSpace(call)} (${call.text("spaceKey")}) with its ${call.name("pages")} pages and all else in it. By hand in Confluence it would go to the trash first`,
+        `Delete FOR GOOD ${theSpace(call)} (${wholeId(call.text("spaceKey"))}) with its ${countSaid(call.name("pages"))} pages and all else in it. By hand in Confluence it would go to the trash first`,
     }),
     before: spaceNow,
     mark: "sends",
@@ -242,7 +245,7 @@ export const spaces: ConfluenceMarks = {
       },
       said: [...TEMPLATE, "body.templateId"],
       says: (call) =>
-        `Replace the template ${quoted(call.name("title"), call.most)} of ${theSpace(call)} by ${quoted(call.text("body.name"), call.most)}, for everyone in it${call.names("loses").length === 0 ? "" : `, OFF it the labels ${wholeList(call.names("loses"))}`}${call.name("about") === call.text("body.description") ? "" : `, no longer about ${call.name("about") === "" ? "nothing" : quoted(call.name("about"), call.most)}`}`,
+        `Replace the template ${quoted(call.name("title"), call.most)} of ${theSpace(call)} by ${quoted(call.text("body.name"), call.most)}, for everyone in it${call.names("loses").length === 0 ? "" : `, OFF it the labels ${wholeList(call.names("loses"))}`}${call.name("about") === call.text("body.description") ? "" : `, no longer about ${call.name("about") === "" ? "nothing" : quoted(call.name("about"), call.most, quotedText)}`}`,
     }),
     before: whatItIs((at, given) =>
       at.send({
@@ -276,7 +279,7 @@ export const spaces: ConfluenceMarks = {
           hasOnly(value, ["id"]) && textAt(value, "id") !== undefined
             ? `with the home page ${quoted(name("home"), most)}`
             : undefined,
-        "body.name": words("named"),
+        "body.name": words("named", whole),
         "body.status": (value) =>
           value === "archived"
             ? "ARCHIVED, so it closes for everyone"

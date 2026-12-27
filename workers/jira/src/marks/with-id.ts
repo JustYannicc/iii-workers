@@ -1,11 +1,11 @@
 // Things two can share the name of: a board, a sprint, a filter, a dashboard, a gadget, a plan. The
 // line has the id beside the name, or a Yes to one could be a Yes to the other. A long name may be
 // cut there, where it can be seen; the id never is.
-import { quoted, textAt } from "atlassian";
+import { quoted, textAt, wholeId } from "atlassian";
 import type { LineOf, Show } from "atlassian";
 
 export const named = (name: string, id: string, most: number) =>
-  `${quoted(name, most)} (id ${id})`;
+  `${quoted(name, most)} (id ${wholeId(id)})`;
 
 /** The thing the call names under `key`, by the id in `field`. */
 export const withId = <K extends string>(

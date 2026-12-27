@@ -5,7 +5,15 @@
 // A copy mails whoever it mentions. A copy or a move into another space can mail again those who had to
 // do with the pages, who watch them or have tasks on them:
 // https://jira.atlassian.com/browse/CONFCLOUD-59506, https://jira.atlassian.com/browse/CONFCLOUD-73099
-import { listAt, quoted, textAt, valueAt, whole, words } from "atlassian";
+import {
+  countSaid,
+  listAt,
+  quoted,
+  textAt,
+  valueAt,
+  whole,
+  words,
+} from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 
 import { holdsFields, only } from "../lacks.ts";
@@ -59,7 +67,7 @@ const onePage = (call: Pick<LineOf<"space" | "title">, "most" | "name">) =>
 /** A page and all that goes along with it. */
 const wholeTree = (call: LineOf<"below" | "space" | "title">) => {
   const count = call.name("below");
-  return `${onePage(call)} and ${/^\d/u.test(count) ? `all ${count}` : count} under it`;
+  return `${onePage(call)} and ${/^\d/u.test(count) ? `all ${countSaid(count)}` : countSaid(count)} under it`;
 };
 
 /** Whom going into another space can mail; said whenever it does, however little room there is. */
@@ -100,7 +108,8 @@ export const tree: ConfluenceMarks = {
       says: ({ given, most, names }) => {
         const each = names("titles").map((title, at) => {
           const under_ = names("under")[at] ?? "";
-          const left = under_ === "0" ? "" : `, ${under_} right under it`;
+          const left =
+            under_ === "0" ? "" : `, ${countSaid(under_)} right under it`;
           return `${quoted(title, most)} in ${whole(names("spaces")[at] ?? "")}${left}`;
         });
         const mails = isYes(given, "body", "suppressNotifications")
@@ -123,7 +132,7 @@ export const tree: ConfluenceMarks = {
   },
   "api-v1::copy-page": {
     asks: asks({
-      also: { "body.pageTitle": words("titled") },
+      also: { "body.pageTitle": words("titled", whole) },
       names: {
         ...titled(read("page")),
         target: placeAt("body.destination.value", copiesToSpace),

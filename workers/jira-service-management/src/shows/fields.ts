@@ -6,6 +6,7 @@ import { cut, quoted, richText, valueAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
+import type { Whole } from "person-approval/line";
 
 import { after, every, isList, isRecord } from "./parts.ts";
 
@@ -100,12 +101,16 @@ export const wrongFields = (path: string) => (given: Given) => {
 /** How Jira names a thing in a field: by a word a person knows. */
 const WORDS = new Set(["key", "name", "value"]);
 
-const plain = (value: Schema.Json, call: LineOf<string>) => {
+/** The field that holds a request's title. */
+const TITLE = "summary";
+
+/** One value of a field. A text that is one of several, such as a label, is a name. */
+const plain = (value: Schema.Json, call: LineOf<string>, inQuotes?: Whole) => {
   if (value === null) {
     return "none";
   }
   if (Predicate.isString(value)) {
-    return cut(value, call.most);
+    return cut(value, call.most, inQuotes);
   }
   if (Predicate.isNumber(value) || Predicate.isBoolean(value)) {
     return String(value);
@@ -131,17 +136,17 @@ export const requestFields: Show = (value, call) => {
   const custom = customFieldsIn(value);
   const choices = call.names("choices");
   let next = 0;
-  const one = (held: Schema.Json) => {
+  const one = (held: Schema.Json, inQuotes?: Whole) => {
     const id = idIn(held);
     if (id === undefined) {
-      return plain(held, call);
+      return plain(held, call, inQuotes);
     }
     const name = choices[next];
     next += 1;
     return name === undefined ? undefined : `${whole(name)} (${whole(id)})`;
   };
-  const said = (held: Schema.Json) =>
-    every(withChild(held).map(one))?.join(" > ");
+  const said = (held: Schema.Json, inQuotes?: Whole) =>
+    every(withChild(held).map((each) => one(each, inQuotes)))?.join(" > ");
   const called = (field: string) => {
     if (CUSTOM.test(field)) {
       const name = call.names("fields")[custom.indexOf(field)];
@@ -157,8 +162,11 @@ export const requestFields: Show = (value, call) => {
       const name = called(field);
       const values =
         isList(held) && held.length > 0
-          ? every(held.map(said))?.join(" + ")
-          : said(isList(held) ? null : held);
+          ? every(held.map((each) => said(each, whole)))?.join(" + ")
+          : said(
+              isList(held) ? null : held,
+              field === TITLE ? whole : undefined
+            );
       return name === undefined ? undefined : after(`${name} `, values);
     })
   )?.join(", ");

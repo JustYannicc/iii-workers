@@ -56,8 +56,10 @@ export {
   addressSaid,
   cut,
   listing,
+  countSaid,
   quoted,
   shownId,
   whole,
+  wholeId,
   wholeList,
 } from "./words.ts";

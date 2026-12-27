@@ -9,10 +9,12 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
   words,
 } from "atlassian";
 import type { Given, Show } from "atlassian";
 import { Effect, Predicate } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { idOf, kept, orNone } from "../before.ts";
 import { sameComment, sameLink, sameLinkOrNew, sameWork } from "../filled.ts";
@@ -121,7 +123,7 @@ const works = ({
   readonly names: (key: "works") => readonly string[];
 }) =>
   textsAt(given, "body", "ids")
-    .map((id, at) => `${names("works")[at] ?? ""} (${id})`)
+    .map((id, at) => `${whole(names("works")[at] ?? "")} (${wholeId(id)})`)
     .join(", ");
 
 const oneOf = (given: Given, ...paths: readonly string[]) =>
@@ -130,7 +132,7 @@ const oneOf = (given: Given, ...paths: readonly string[]) =>
 const link = {
   "body.globalId": exact("known as"),
   "body.object.summary": words("about"),
-  "body.object.title": words("titled"),
+  "body.object.title": words("titled", whole),
   "body.object.url": address("to"),
   "body.relationship": exact("which"),
 } satisfies Readonly<Record<string, Show>>;
@@ -270,7 +272,7 @@ export const talk: JiraMarks = {
       },
       said: ["body.ids", "body.issueIdOrKey", "issueIdOrKey"],
       says: (call) =>
-        `Move logged time from ${theIssue(call)} to ${call.text("body.issueIdOrKey")} ${quoted(call.name("target"), call.most)}, with no mail and no history${timeLeft(call)}: ${works(call)}`,
+        `Move logged time from ${theIssue(call)} to ${wholeId(call.text("body.issueIdOrKey"))} ${quoted(call.name("target"), call.most)}, with no mail and no history${timeLeft(call)}: ${works(call)}`,
     }),
     mark: "sends",
     refusedFor: (given) =>
@@ -303,7 +305,7 @@ export const talk: JiraMarks = {
       names: { author: commentAuthor, issue: issueTitle(), text: commentText },
       said: ["id", "issueIdOrKey"],
       says: (call) =>
-        `Delete for good, for everyone, the comment by ${whole(call.name("author"))} on ${theIssue(call)}: ${quoted(call.name("text"), call.most)}`,
+        `Delete for good, for everyone, the comment by ${whole(call.name("author"))} on ${theIssue(call)}: ${quoted(call.name("text"), call.most, quotedText)}`,
     }),
     mark: "sends",
     why: "Takes it from everyone, and the issue's watchers are mailed.",
@@ -347,7 +349,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Delete the logged time ${whole(call.name("work"))} (${call.text("id")}) from ${theIssue(call)} for good, ${mailing(call)}${timeLeft(call)}`,
+        `Delete the logged time ${whole(call.name("work"))} (${wholeId(call.text("id"))}) from ${theIssue(call)} for good, ${mailing(call)}${timeLeft(call)}`,
     }),
     mark: "sends",
     why: "Takes a record others see, and its watchers are mailed.",
@@ -367,7 +369,7 @@ export const talk: JiraMarks = {
       },
       said: ["body.inwardIssue.key", "body.outwardIssue.key", "body.type.name"],
       says: ({ given, most, name, text }) =>
-        `${toCustomer(given, "THE COMMENT")}Link two Jira issues as ${whole(text("body.type.name"))}: inward ${text("body.inwardIssue.key")} ${quoted(name("inward"), most)}, outward ${text("body.outwardIssue.key")} ${quoted(name("outward"), most)}`,
+        `${toCustomer(given, "THE COMMENT")}Link two Jira issues as ${whole(text("body.type.name"))}: inward ${wholeId(text("body.inwardIssue.key"))} ${quoted(name("inward"), most)}, outward ${wholeId(text("body.outwardIssue.key"))} ${quoted(name("outward"), most)}`,
     }),
     mark: "sends",
     refusedFor: (given) => {
@@ -387,7 +389,7 @@ export const talk: JiraMarks = {
       names: { file: fileName },
       said: ["id"],
       says: ({ name, text }) =>
-        `Delete the file ${whole(name("file"))} (${text("id")}) from its Jira issue for good, for everyone`,
+        `Delete the file ${whole(name("file"))} (${wholeId(text("id"))}) from its Jira issue for good, for everyone`,
     }),
     mark: "sends",
     why: "Takes a file from everyone who sees the issue.",
@@ -427,7 +429,7 @@ export const talk: JiraMarks = {
       },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"), readersFrom(call.given, call.name("seenBy")))} on ${theIssue(call)}, ${mailing(call)}, from ${quoted(call.name("text"), call.most)}`,
+        `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"), readersFrom(call.given, call.name("seenBy")))} on ${theIssue(call)}, ${mailing(call)}, from ${quoted(call.name("text"), call.most, quotedText)}`,
     }),
     before: commentNow,
     filled: sameComment,
@@ -464,7 +466,7 @@ export const talk: JiraMarks = {
       names: { issue: issueTitle(), seenBy: workSeenBy, work: workNow },
       said: ["id", "issueIdOrKey", "notifyUsers"],
       says: (call) =>
-        `Change the logged time ${whole(call.name("work"))} (${call.text("id")})${readersFrom(call.given, call.name("seenBy"))} on ${theIssue(call)}, ${mailing(call)}${timeLeft(call)}`,
+        `Change the logged time ${whole(call.name("work"))} (${wholeId(call.text("id"))})${readersFrom(call.given, call.name("seenBy"))} on ${theIssue(call)}, ${mailing(call)}${timeLeft(call)}`,
     }),
     before: worklogNow,
     filled: sameWork,

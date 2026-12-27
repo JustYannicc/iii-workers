@@ -59,7 +59,7 @@ const CHANGES = {
   storage: storageText("text", true),
   text: plainText("text", true),
   message: words("noting"),
-  title: words("titled"),
+  title: words("titled", whole),
   version: exact("made against version"),
 } satisfies Readonly<Record<string, Show>>;
 /** What a new text has: plain text nothing beside its paragraphs. */
@@ -173,7 +173,7 @@ export const renameBlogPostMark: ConfluenceAsks = {
     names: { ...titled(read("blog-post")), status: statusNow("blog-post") },
     said: ["id", "title"],
     says: (call) =>
-      `Rename ${the("blog post", call)} to ${cut(call.text("title"), call.most)}, ${MAILS}, over any open draft`,
+      `Rename ${the("blog post", call)} to ${cut(call.text("title"), call.most, whole)}, ${MAILS}, over any open draft`,
   }),
   mark: "sends",
   refusedFor: firstOf(isPublished("blogposts"), (given) => {

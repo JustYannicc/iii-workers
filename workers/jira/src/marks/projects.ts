@@ -3,6 +3,7 @@
 import {
   address,
   addressSaid,
+  countSaid,
   cut,
   either,
   exact,
@@ -12,6 +13,7 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
   wholeList,
   words,
 } from "atlassian";
@@ -51,7 +53,7 @@ import { calledWithId, withId } from "./with-id.ts";
 
 const project = projectName("projectIdOrKey");
 const theProject = ({ name, text }: Pick<LineOf<"project">, "name" | "text">) =>
-  `the Jira project ${whole(name("project"))} (${text("projectIdOrKey")})`;
+  `the Jira project ${whole(name("project"))} (${wholeId(text("projectIdOrKey"))})`;
 const inAProject = { project, role: roleName("id") };
 const theRole = ({
   name,
@@ -104,7 +106,7 @@ const putAway = one<Site, Fails, Needs>({
 const PROJECT_CHANGES = {
   ...PROJECT,
   "body.key": exact("with the key"),
-  "body.name": words("named"),
+  "body.name": words("named", whole),
 } satisfies Readonly<Record<string, Show>>;
 const roleNow = kept(
   (at, given) =>
@@ -117,7 +119,7 @@ const roleNow = kept(
 );
 
 const CATEGORY = { "body.description": words("about") };
-const CATEGORY_CHANGES = { ...CATEGORY, "body.name": words("named") };
+const CATEGORY_CHANGES = { ...CATEGORY, "body.name": words("named", whole) };
 const TEAM = {
   "body.capacity": exact("capacity"),
   "body.memberAccountIds": (value, { given, holder }) =>
@@ -146,7 +148,8 @@ const theWebhooks = ({
 }: Pick<LineOf<"webhooks">, "given" | "most" | "names">) =>
   textsAt(given, "body", "webhookIds")
     .map(
-      (id, at) => `${webhookSaid(names("webhooks")[at] ?? "", most)} (id ${id})`
+      (id, at) =>
+        `${webhookSaid(names("webhooks")[at] ?? "", most)} (id ${wholeId(id)})`
     )
     .join(", ");
 const allSaid = (given: Given, ...fields: readonly string[]) => {
@@ -205,7 +208,7 @@ export const projects: JiraMarks = {
       names: { task: taskNow },
       said: ["taskId"],
       says: ({ name, text }) =>
-        `Stop the Jira background job ${whole(name("task"))} (${text("taskId")}), which can leave it half done`,
+        `Stop the Jira background job ${whole(name("task"))} (${wholeId(text("taskId"))}), which can leave it half done`,
     }),
     mark: "sends",
     why: "It can be a colleague's, and it can stop halfway.",
@@ -324,7 +327,7 @@ export const projects: JiraMarks = {
       names: { issues: issueCount, project },
       said: ["projectIdOrKey"],
       says: (call) =>
-        `Put ${theProject(call)} with its ${call.name("issues")} issues in the bin, for everyone. Only an admin can bring it back, for 60 days; then it is gone`,
+        `Put ${theProject(call)} with its ${countSaid(call.name("issues"))} issues in the bin, for everyone. Only an admin can bring it back, for 60 days; then it is gone`,
     }),
     mark: "sends",
     why: "Takes it from everyone in it.",
@@ -335,7 +338,7 @@ export const projects: JiraMarks = {
       names: { issues: issueCount, project },
       said: ["projectIdOrKey"],
       says: (call) =>
-        `Delete ${theProject(call)} with its ${call.name("issues")} issues, for everyone, perhaps for good: Atlassian does not say that it can be brought back`,
+        `Delete ${theProject(call)} with its ${countSaid(call.name("issues"))} issues, for everyone, perhaps for good: Atlassian does not say that it can be brought back`,
     }),
     mark: "sends",
     why: "Takes it from everyone in it; whether it reaches the bin is not documented.",

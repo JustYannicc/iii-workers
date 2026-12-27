@@ -12,9 +12,11 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
   words,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
+import { quotedText } from "person-approval/line";
 
 import { idOf, kept } from "../before.ts";
 import { EMAIL, lacks } from "../lacks.ts";
@@ -40,7 +42,7 @@ import type { DeskMarks } from "./refusing.ts";
 export const theRequest = (
   { most, name }: Pick<LineOf<"request">, "most" | "name">,
   key: string
-) => `${key} ${quoted(name("request"), most)}`;
+) => `${wholeId(key)} ${quoted(name("request"), most)}`;
 
 const request = ({ most, name, text }: LineOf<"request">) =>
   theRequest({ most, name }, text("issueIdOrKey"));
@@ -166,7 +168,7 @@ export const requests: DeskMarks = {
       },
       said: ["approvalId", "body.decision", "issueIdOrKey"],
       says: (call) =>
-        `${call.text("body.decision").toUpperCase()} ${whole(call.name("approval"))} (${call.text("approvalId")}) of ${request(call)}, raised by ${whole(call.name("reporter"))}, in the person's name`,
+        `${call.text("body.decision").toUpperCase()} ${whole(call.name("approval"))} (${wholeId(call.text("approvalId"))}) of ${request(call)}, raised by ${whole(call.name("reporter"))}, in the person's name`,
     }),
     mark: "sends",
     refusedFor: lacks("body.decision", "has to say approve or decline"),
@@ -230,7 +232,7 @@ export const requests: DeskMarks = {
       names: { rating: ratingNow, request: requestSummary("requestIdOrKey") },
       said: ["requestIdOrKey"],
       says: (call) =>
-        `Delete for good the rating ${quoted(call.name("rating"), call.most)} of ${theRequest(call, call.text("requestIdOrKey"))}`,
+        `Delete for good the rating ${quoted(call.name("rating"), call.most, quotedText)} of ${theRequest(call, call.text("requestIdOrKey"))}`,
     }),
     mark: "sends",
     why: "Takes from the desk's people what a customer told them.",
@@ -259,7 +261,7 @@ export const requests: DeskMarks = {
       },
       said: ["body.id", "issueIdOrKey"],
       says: (call) =>
-        `${valueAt(call.given, "body", "additionalComment") === undefined ? "" : "THE CUSTOMER MAY READ THE COMMENT. "}Move ${request(call)} by ${whole(call.name("transition"))} (${call.text("body.id")}). The customer may be mailed`,
+        `${valueAt(call.given, "body", "additionalComment") === undefined ? "" : "THE CUSTOMER MAY READ THE COMMENT. "}Move ${request(call)} by ${whole(call.name("transition"))} (${wholeId(call.text("body.id"))}). The customer may be mailed`,
     }),
     before: statusNow("issueIdOrKey"),
     mark: "sends",

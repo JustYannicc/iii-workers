@@ -11,10 +11,12 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { lacks } from "../lacks.ts";
 import {
@@ -47,7 +49,7 @@ const projectSaid = (said: string, most: number) => {
   const { key, name } = WITH_KEY.exec(said)?.groups ?? {};
   return key === undefined || name === undefined
     ? whole(said)
-    : `${quoted(name, most)} (${key})`;
+    : `${quoted(name, most)} (${wholeId(key)})`;
 };
 
 /** The field by its name and id, two can share a name, and the projects its choices are for. */
@@ -225,7 +227,7 @@ export const choices: JiraMarks = {
     asks: asks({
       also: {
         "body.templateDescription": (value, { most }) =>
-          `about ${quoted(textAt({ value }, "value") ?? "", most)}`,
+          `about ${quoted(textAt({ value }, "value") ?? "", most, quotedText)}`,
         "body.templateFromProjectRequest.templateType": (value) =>
           TYPES.has(textAt({ value }, "value") ?? "")
             ? `${textAt({ value }, "value")}, unexplained by Atlassian`

@@ -1,5 +1,5 @@
 // A page's versions and the status it shows, both of which its history keeps as versions.
-import { exact, one, textAt, whole, words } from "atlassian";
+import { exact, one, textAt, whole, wholeId, words } from "atlassian";
 import type { Given } from "atlassian";
 import { Effect, Schema } from "effect";
 
@@ -85,7 +85,7 @@ export const history: ConfluenceMarks = {
       names: { ...titled(readAny()), day: versionDay },
       said: ["id", "versionNumber"],
       says: (call) =>
-        `Delete FOR GOOD the old version ${call.text("versionNumber")} of ${whole(call.name("day"))} from ${the("page or post", call)}`,
+        `Delete FOR GOOD the old version ${wholeId(call.text("versionNumber"))} of ${whole(call.name("day"))} from ${the("page or post", call)}`,
     }),
     mark: "sends",
     why: "Takes a part of the history from everyone, with no way back.",
@@ -113,7 +113,7 @@ export const history: ConfluenceMarks = {
         "id",
       ],
       says: (call) =>
-        `Put ${the("page or post", call)} back from version ${call.name("now")} to ${call.text("body.params.versionNumber")} of ${whole(call.name("day"))}, ${isYes(call.given, "body", "params", "restoreTitle") ? "its title too" : "keeping its title"}, ${MAILS}, and may tell whoever the old text mentions`,
+        `Put ${the("page or post", call)} back from version ${wholeId(call.name("now"))} to ${wholeId(call.text("body.params.versionNumber"))} of ${whole(call.name("day"))}, ${isYes(call.given, "body", "params", "restoreTitle") ? "its title too" : "keeping its title"}, ${MAILS}, and may tell whoever the old text mentions`,
     }),
     mark: "sends",
     refusedFor: only("body.operationKey", "restore"),

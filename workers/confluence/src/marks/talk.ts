@@ -1,8 +1,18 @@
 // What is said on pages: comments, and ticking off tasks. Whoever watches the page is mailed about a
 // comment, and so is whoever a text mentions.
-import { exact, quoted, textAt, valueAt, whole, words } from "atlassian";
+import {
+  countSaid,
+  exact,
+  quoted,
+  textAt,
+  valueAt,
+  whole,
+  wholeId,
+  words,
+} from "atlassian";
 import type { LineOf } from "atlassian";
 import { Predicate } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { kept } from "../before.ts";
 import { exactlyOne, firstOf, lacks, only } from "../lacks.ts";
@@ -33,7 +43,7 @@ export const theComment = (
   }: Pick<LineOf<"author" | "on" | "space" | "text">, "most" | "name" | "text">,
   field = "comment-id"
 ) =>
-  `the comment by ${whole(name("author"))} on ${quoted(name("on"), most)} in ${whole(name("space"))} (${text(field)}): ${quoted(name("text"), most)}`;
+  `the comment by ${whole(name("author"))} on ${quoted(name("on"), most)} in ${whole(name("space"))} (${text(field)}): ${quoted(name("text"), most, quotedText)}`;
 
 /** Whose comment it is, on what, and what it says. */
 const theirNames = (place: Comments, field?: string) => {
@@ -60,7 +70,7 @@ const commenting = (
 ) =>
   call.text(PARENT) === ""
     ? `${what} ${quoted(call.name("on"), call.most)} in ${whole(call.name("space"))}, mailing who watches it`
-    : `Reply on ${quoted(call.name("replyOn"), call.most)} in ${whole(call.name("replySpace"))} to ${whole(call.name("author"))}'s comment ${call.text(PARENT)}, ${quoted(call.name("text"), call.most)}, mailing who watches it`;
+    : `Reply on ${quoted(call.name("replyOn"), call.most)} in ${whole(call.name("replySpace"))} to ${whole(call.name("author"))}'s comment ${wholeId(call.text(PARENT))}, ${quoted(call.name("text"), call.most, quotedText)}, mailing who watches it`;
 
 const VERSION = {
   "body.version.message": words("noting"),
@@ -85,7 +95,8 @@ const deletedComment = (place: Comments) =>
       said: ["comment-id"],
       says: (call) => {
         const replies = call.name("replies");
-        const also = replies === "0" ? "" : `, which has ${replies} replies`;
+        const also =
+          replies === "0" ? "" : `, which has ${countSaid(replies)} replies`;
         return `Delete FOR GOOD, for everyone, ${theComment(call)}${also}`;
       },
     }),
@@ -209,7 +220,7 @@ export const talk: ConfluenceMarks = {
       names: taskNames,
       said: ["body.status", "id"],
       says: (call) =>
-        `${call.text("body.status") === "complete" ? "Tick off" : "Open again"} the task ${quoted(call.name("task"), call.most)} (${call.text("id")}) of ${whole(call.name("assignee"))} on ${quoted(call.name("on"), call.most)} in ${whole(call.name("space"))}`,
+        `${call.text("body.status") === "complete" ? "Tick off" : "Open again"} the task ${quoted(call.name("task"), call.most, quotedText)} (${wholeId(call.text("id"))}) of ${whole(call.name("assignee"))} on ${quoted(call.name("on"), call.most)} in ${whole(call.name("space"))}`,
     }),
     mark: "sends",
     why: "It can be a colleague's, and everyone who reads the page sees it.",

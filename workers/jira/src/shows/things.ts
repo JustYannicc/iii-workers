@@ -3,7 +3,7 @@
 // then refused.
 import { createHash } from "node:crypto";
 
-import { listAt, quoted, textAt, valueAt, whole } from "atlassian";
+import { listAt, quoted, textAt, valueAt, whole, wholeId } from "atlassian";
 import type { Given, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
@@ -104,7 +104,7 @@ export const moves: Show = (_value, { given, name, names }) => {
   );
   const titles = names("issues");
   const what = move.issues
-    .map((issue, at) => `${issue} ${whole(titles[at] ?? "")}`)
+    .map((issue, at) => `${wholeId(issue)} ${whole(titles[at] ?? "")}`)
     .join(", ");
   const under =
     move.parent === undefined
@@ -147,7 +147,7 @@ export const sources: Show = (value, { most, names }) =>
       return isRecord(source) &&
         hasOnly(source, ["type", "value"]) &&
         called !== undefined
-        ? `the ${textAt(source, "type") ?? ""} ${quoted(called, most)} (id ${textAt(source, "value") ?? ""})`
+        ? `the ${textAt(source, "type") ?? ""} ${quoted(called, most)} (id ${wholeId(textAt(source, "value") ?? "")})`
         : undefined;
     })?.join(", ")
   );

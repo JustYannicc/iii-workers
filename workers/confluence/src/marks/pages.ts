@@ -2,7 +2,16 @@
 // automation can start from it; Atlassian's API has no way to change one quietly.
 // https://support.atlassian.com/confluence-cloud/docs/watch-pages-spaces-and-blogs/
 // https://support.atlassian.com/cloud-automation/docs/triggers-in-confluence-automation/
-import { exact, listAt, one, quoted, textAt, valueAt, whole } from "atlassian";
+import {
+  countSaid,
+  exact,
+  listAt,
+  one,
+  quoted,
+  textAt,
+  valueAt,
+  whole,
+} from "atlassian";
 import type { Given, LineOf } from "atlassian";
 import { Effect } from "effect";
 
@@ -37,7 +46,7 @@ export const the = (what: string, { most, name }: Titled) =>
 export const leaving = (count: string) =>
   count === "" || count === "0"
     ? ""
-    : `. The ${count} right under it move up and lose what it hid from others`;
+    : `. The ${countSaid(count)} right under it move up and lose what it hid from others`;
 
 export const isYes = (given: Given, ...path: readonly string[]) =>
   valueAt(given, ...path) === true;
