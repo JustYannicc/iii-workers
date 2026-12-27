@@ -28,10 +28,10 @@ jobs:
           - { name: "3 picker keys, all tests 1", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: test, tests: "--shard=1/3" }
           - { name: "3 picker keys, all tests 2", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: test, tests: "--shard=2/3" }
           - { name: "3 picker keys, all tests 3", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: test, tests: "--shard=3/3" }
-          - { name: "4 rows, types and lint", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: lint }
-          - { name: "4 rows, all tests 1", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: test, tests: "--shard=1/3" }
-          - { name: "4 rows, all tests 2", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: test, tests: "--shard=2/3" }
-          - { name: "4 rows, all tests 3", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: test, tests: "--shard=3/3" }
+          - { name: "4 rows, types and lint", commit: ecd10816137a615d4b9d8c8e1ba8f96fa291781f, kind: lint }
+          - { name: "4 rows, all tests 1", commit: ecd10816137a615d4b9d8c8e1ba8f96fa291781f, kind: test, tests: "--shard=1/3" }
+          - { name: "4 rows, all tests 2", commit: ecd10816137a615d4b9d8c8e1ba8f96fa291781f, kind: test, tests: "--shard=2/3" }
+          - { name: "4 rows, all tests 3", commit: ecd10816137a615d4b9d8c8e1ba8f96fa291781f, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -59,7 +59,7 @@ jobs:
           - { kind: old, on: phone, commit: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6 }
           - { kind: new, on: desktop, commit: f92b523fff933021ec860130839dd5330a731696 }
           - { kind: new, on: phone, commit: f92b523fff933021ec860130839dd5330a731696 }
-          - { kind: rows, on: rows, commit: 2be7a32b7675a744d31472844ac2c1a08788aecd }
+          - { kind: rows, on: rows, commit: 010a28eef8658a399d9e09f2de75de349c28c1f0 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
