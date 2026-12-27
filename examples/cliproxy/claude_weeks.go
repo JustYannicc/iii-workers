@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+type claudeRow struct {
+	Kind  string          `json:"kind"`
+	Used  *float64        `json:"percent"`
+	Reset json.RawMessage `json:"resets_at"`
+	Scope struct {
+		claudeScope
+		Surface json.RawMessage `json:"surface"`
+	} `json:"scope"`
+}
+
 // A Claude seat can have no weekly limit for all models. Its answer then gives
 // that week as null and lists weeks of single models only. The same null can
 // mean that nobody used the account yet, or that every request is billed. So
@@ -19,8 +29,18 @@ func (u *usageWindows) weekAbsent(body map[string]json.RawMessage) bool {
 		if explicitNull(raw) {
 			continue
 		}
+		var value any
+		if json.Unmarshal(raw, &value) != nil {
+			return false
+		}
 		switch name {
-		case "five_hour", "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "limits", "extra_usage", "spend", "iguana_necktie", "meter", "member_dashboard_available":
+		case "five_hour", "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "limits", "extra_usage":
+			continue
+		case "spend", "iguana_necktie", "meter", "member_dashboard_available":
+			// Spending that is switched on is no longer mere metadata.
+			if !claudeMetadata(name, value) {
+				return false
+			}
 			continue
 		case "weekly_scoped_shares":
 			// Shares of a common week.
@@ -29,19 +49,11 @@ func (u *usageWindows) weekAbsent(body map[string]json.RawMessage) bool {
 			}
 			continue
 		}
-		var value any
-		if json.Unmarshal(raw, &value) != nil || measures(value) {
+		if measures(value) {
 			return false
 		}
 	}
-	var rows []struct {
-		Kind  string          `json:"kind"`
-		Reset json.RawMessage `json:"resets_at"`
-		Scope struct {
-			claudeScope
-			Surface json.RawMessage `json:"surface"`
-		} `json:"scope"`
-	}
+	var rows []claudeRow
 	if json.Unmarshal(body["limits"], &rows) != nil {
 		return false
 	}
@@ -120,12 +132,7 @@ func emptyWeeks(data []byte, now int64) map[string]int64 {
 	var rows []json.RawMessage
 	_ = json.Unmarshal(body["limits"], &rows)
 	for _, entry := range rows {
-		var row struct {
-			Kind  string          `json:"kind"`
-			Used  *float64        `json:"percent"`
-			Reset json.RawMessage `json:"resets_at"`
-			Scope claudeScope     `json:"scope"`
-		}
+		var row claudeRow
 		if json.Unmarshal(entry, &row) != nil {
 			continue
 		}

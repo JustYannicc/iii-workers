@@ -70,6 +70,8 @@ func TestClaudePlans(t *testing.T) {
 		{"null week, model on one surface", []string{five, noSeven, limits(session, row("weekly_scoped", 5, day, `{"model":{"display_name":"Fable"},"surface":"web"}`))}, "", false, false, "week_unclear"},
 		{"null week, model without a date", []string{five, noSeven, limits(session, `{"kind":"weekly_scoped","percent":0,"resets_at":null,"scope":`+model("Fable")+`}`)}, "", false, false, "week_unclear"},
 		{"null week, shares of a week", []string{five, noSeven, `"weekly_scoped_shares":[{"allowance_percent_of_weekly":50}]`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, spending on", []string{five, noSeven, `"spend":{"enabled":true,"percent":3}`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, spending off", []string{five, noSeven, `"spend":{"enabled":false,"percent":0}`, limits(session, fable)}, seat, false, true, ""},
 		{"null week, no shares", []string{five, noSeven, `"weekly_scoped_shares":[]`, limits(session, fable)}, seat, false, true, ""},
 		{"null week, model named twice", []string{five, noSeven, limits(session, `{"kind":"weekly_scoped","percent":5,"resets_at":"`+day+`","scope":{"model":null,"model":{"display_name":"Fable"}}}`)}, "", false, false, "invalid_usage"},
 		{"no session, week only in the list", []string{noFive, noSeven, limits(week)}, "seven_day=9000", true, false, ""},
