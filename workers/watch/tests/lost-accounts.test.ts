@@ -581,30 +581,23 @@ test("a minimum holds no estimate for a five-hour limit either", () => {
   assert.deepEqual(minimaAt22(pool), minimaAt22({ ...pool, idle: true }));
 });
 
-// The week's limits refill as it ends. A session of the first account ends in
-// the minute given for the five-hour limit.
-test.each([
-  { after: 1, limit: "weekly", refilled: minutes },
-  { after: 2, limit: "weekly", refilled: minutes },
-  { after: 3, limit: "weekly", refilled: minutes },
-  { after: 1, limit: "five-hour", refilled: 11_002 },
-  { after: 2, limit: "five-hour", refilled: 11_002 },
-  { after: 3, limit: "five-hour", refilled: 11_002 },
-])(
-  "a $limit refill $after minutes before the loss costs no use and no count",
-  ({ after, limit, refilled }) => {
-    const from = refilled + after;
+// Unread when it refills between the answer and the capture.
+const spent = (row: Reading | undefined) => {
+  const w = row?.routes[0]?.windows[0];
+  return w && (w.limit ?? 0) - w.remaining;
+};
+
+// A session of the first account ends in minute 11,002.
+test.each([1, 2, 3])(
+  "a five-hour refill %i minutes before the loss costs no use and no count",
+  (after) => {
+    const from = 11_002 + after;
     const pool: Pool = {
       ...base,
       out: (account) => (account === 0 ? [[from, never]] : []),
       seed: 3,
     };
     const rows = bridgeReadings(readPool(pool).history);
-    // Unread when it refills between the answer and the capture.
-    const spent = (row: Reading | undefined) => {
-      const w = row?.routes[0]?.windows[limit === "weekly" ? 1 : 0];
-      return w && (w.limit ?? 0) - w.remaining;
-    };
     const usedIn = (own: readonly Reading[]) => {
       let sum = 0;
       let last = spent(own[from - 11]) ?? 0;
@@ -626,103 +619,95 @@ test.each([
   }
 );
 
-test("use after a refill counts, though the old balance had no room for it", () => {
-  // The first account ends its week with one point left, is used again right
-  // after the refill, and is lost in the next minute.
-  const from = minutes + 3;
-  const pool: Pool = {
-    ...base,
-    out: (account) => (account === 0 ? [[from, never]] : []),
-    rate: (number, account) => [1, account === 0 ? 0 : 3][number] ?? 0,
-    seed: 3,
-  };
-  const drained = (history: readonly Reading[]) => {
-    const spentFrom = history[from - 1]?.routes[0]?.observedAt ?? 0;
-    const left = history[minutes - 2]?.routes[0]?.windows[1]?.remaining ?? 0;
-    const faster = 9999 / (10_000 - left);
-    return changed(history, [0, 2 * minutes + 2], (route) => ({
-      ...route,
-      windows: route.windows.map((w, i) => {
-        if (i === 0 || w.observedAt >= start + 2 * week) {
-          return w;
-        }
-        const first = Math.ceil(10_000 - (10_000 - w.remaining) * faster);
-        const again = w.observedAt < spentFrom ? 0 : 52;
-        const inFirst = w.observedAt < start + week;
-        return {
-          ...w,
-          remaining: inFirst ? Math.max(0, first) : w.remaining - again,
-        };
-      }),
-    }));
-  };
-  const [lost, twin] = [pool, { ...pool, out: () => [] }].map((own) => {
-    const history = drained(readPool(own).history);
-    return forecastOf(evidenceFor(history, 5, "claude", "account-1"));
-  });
-  assert.deepEqual([lost?.quality, twin?.quality], ["ready", "ready"]);
-  const [seen, all] = [lost?.demand ?? 0, twin?.demand ?? 0];
-  assert.ok(seen >= all && seen < all + 100, `${seen} for ${all}`);
-  assert.equal(lost?.required, twin?.required);
-});
-
-test("use after a refill counts in its own week, also when the account is back in the next", () => {
-  // The limits refill on Mondays, and the plan's weeks begin on Wednesdays.
-  const from = 2 * minutes + 3;
-  const pool: Pool = {
-    ...base,
-    accounts: 3,
-    out: (account) => (account === 0 ? [[from, from + 6 * 1440]] : []),
-    rate: (_week, account) => (account === 0 ? 1 : 2),
-    seed: 3,
-    weeks: 4,
-  };
-  const weeksOf = (idle: boolean) => {
-    const { history } = readPool({ ...pool, idle });
-    const spentFrom = history[from - 1]?.routes[0]?.observedAt ?? 0;
-    const left =
-      history[2 * minutes - 2]?.routes[0]?.windows[1]?.remaining ?? 0;
-    const faster = 9999 / (10_000 - left);
-    const used = changed(history, [minutes + 2, 3 * minutes + 2], (own) => ({
+// Its week refills, and the account is lost before anybody can say from when
+// the new one counts. That holds whether or not it was used again.
+test.each([1, 2, 3])(
+  "a Claude account lost %i minutes after its week refilled gives only a minimum",
+  (after) => {
+    const from = 2 * minutes + after;
+    const pool: Pool = {
+      ...base,
+      out: (account) => (account === 0 ? [[from, never]] : []),
+      seed: 3,
+      weeks: 4,
+    };
+    const { history } = readPool(pool);
+    const used = changed(history, [from - 1, from], (own) => ({
       ...own,
-      windows: own.windows.map((w, i) => {
-        if (
-          i === 0 ||
-          w.observedAt < start + week ||
-          w.observedAt >= start + 3 * week ||
-          (w.observedAt >= start + 2 * week && w.observedAt < spentFrom)
-        ) {
-          return w;
-        }
-        const first = Math.ceil(10_000 - (10_000 - w.remaining) * faster);
-        return w.observedAt < start + 2 * week
-          ? { ...w, remaining: Math.max(0, first) }
-          : { ...w, remaining: w.remaining - 52, resetAt: start + 3 * week };
-      }),
+      windows: own.windows.map((w, i) =>
+        i > 0 && w.observedAt >= start + 2 * week
+          ? { ...w, remaining: 9900, resetAt: w.observedAt + week }
+          : w
+      ),
     }));
-    const evidence = evidenceFor(used, 5, "claude", "account-1");
-    const { request } = prepareCapacity(
-      { ...evidence, policy: { ...evidence.policy, weekStartsOn: 3 } },
-      [],
-      false,
-      true
-    );
-    const [provider] = request.providers;
-    return (provider?.periods ?? []).map(({ burn }, i) => ({
-      burn,
-      ...(provider?.unsure?.[i] ?? { less: 0, more: 0 }),
-    }));
-  };
-  const [lost, stayed] = [weeksOf(false), weeksOf(true)];
-  assert.ok(lost.length >= 2);
-  assert.equal(lost.length, stayed.length);
-  for (const [i, { burn, less, more }] of lost.entries()) {
-    const real = stayed[i]?.burn ?? 0;
-    const range = `${burn} -${less} +${more} for ${real}`;
-    assert.ok(burn - less <= real && real <= burn + more, range);
-    assert.ok(more < 200, range);
+    const [plain, again, full] = [
+      history,
+      used,
+      readPool({ ...pool, out: () => [] }).history,
+    ].map((rows) => forecastOf(evidenceFor(rows, 5, "claude", "account-1")));
+    assert.equal(plain?.required, null);
+    const least = plain.minimumAccounts ?? 0;
+    assert.ok(least > 0 && least <= (full?.required ?? 0), `${least}`);
+    assert.deepEqual(again, plain);
   }
-});
+);
+
+// Both limits of the second Codex account refill in minute ten. It is lost two
+// minutes later, with one point of its old week left, and 52 of the new used.
+test.each([
+  { back: never, late: { certain: false, missing: true, used: 51 } },
+  // The return shows more than any reading before the loss.
+  { back: 30, late: { certain: true, missing: false, used: 60 } },
+])(
+  "Codex use after a refill counts from there, back in minute $back",
+  ({ back, late }) => {
+    const refill = start + 10 * minute;
+    const history = Array.from({ length: 40 }, (_, i) => {
+      const at = start + i * minute;
+      const routes = [0, 1].map((account) => {
+        const steps = [9999, 0, 52, 60] as const;
+        const step = [10, 11, back].filter((from) => i >= from).length;
+        const units = account === 0 ? 0 : (steps[step] ?? 0);
+        const origin = refill - 5 * week;
+        const own = routeAt(
+          at,
+          [0, units],
+          `account-${account}`,
+          "gpt-5",
+          origin
+        );
+        const windows = own.windows.map(({ claudeWindow: _name, ...w }) => w);
+        const out = account === 1 && i >= 12 && i < back;
+        return {
+          ...own,
+          provider: "codex",
+          ...(out
+            ? { connected: false, healthy: false, windows: [] }
+            : { windows }),
+        };
+      });
+      return sampleAt(at, routes);
+    });
+    const { doubts } = restoreLost(history);
+    assert.deepEqual(
+      doubts.map(({ certain, from, missing, used }) => ({
+        certain,
+        from,
+        missing,
+        used,
+      })),
+      [
+        {
+          certain: false,
+          from: start + 9 * minute,
+          missing: undefined,
+          used: 1,
+        },
+        { ...late, from: refill },
+      ]
+    );
+  }
+);
 
 // Two Codex accounts, whose limits refill one minute apart. The second is lost.
 const codexPool = (from: number, refilled: number, idle: boolean) => {

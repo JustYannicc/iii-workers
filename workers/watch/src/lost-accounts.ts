@@ -1,9 +1,11 @@
+import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+
 import { patternOf, relaid } from "./capture-format.ts";
 import { accountKey } from "./capture-layout.ts";
 import { balanceOf, heaviestDraws, valuesAt, week } from "./lost-balance.ts";
 import type { Balance } from "./lost-balance.ts";
 import { minute } from "./page-quarters.ts";
-import type { Reading, RouteReading } from "./readings.ts";
+import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 type Pattern = NonNullable<ReturnType<typeof patternOf>>;
 
@@ -163,6 +165,21 @@ export interface Doubt {
   readonly certain: boolean;
 }
 
+// The clock of a Claude week runs from its first use, and the plan places work
+// by it. After a refill just before the loss, that use may be unseen. Where the
+// last minutes show it, the page must not tell.
+const weekUnclear = (
+  windows: Iterable<WindowReading>,
+  { lostAt, provider }: LostSpell
+) =>
+  provider === "claude" &&
+  [...windows].some(
+    (w) =>
+      w.periodMs === week &&
+      w.resetAt !== null &&
+      w.resetAt - RESET_LEAD_MS <= lostAt
+  );
+
 const balancesOf = (
   history: readonly Reading[],
   spell: LostSpell,
@@ -178,6 +195,9 @@ const balancesOf = (
       r.account === account ? r.windows.map((w) => [w.bucket, w] as const) : []
     )
   );
+  if (weekUnclear(last.values(), spell)) {
+    return;
+  }
   const drawOf = estimated ? heaviestDraws(history, spell, spells) : undefined;
   const doubts: Doubt[] = [];
   const slots: Balance[][] = [];
