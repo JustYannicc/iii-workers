@@ -98,6 +98,11 @@ export interface PoolRuntime {
 export interface StartedPoolRuntime extends PoolRuntime {
   /** Stop before uncertain work leaves run, so even a waiting drain skips release. */
   readonly fault: Effect.Effect<void>;
+  /**
+   * `ready` for a status answer alone. It reads the lease without a lock, so it
+   * never waits for a commit, and it may not let anything through.
+   */
+  readonly look: Effect.Effect<boolean>;
   /** A planned drain closes admission before it stops the runtime. */
   readonly isStopped: () => boolean;
   /** Conservative local bound for synchronous output. It cannot authorize work. */
@@ -380,33 +385,35 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     ).pipe(Effect.onError(() => drain));
     recovered = true;
     const held = () => (gate.isClosed() ? "closed" : "lease");
-    const ready = Effect.gen(function* isReady() {
-      const refused = yield* RefusedBy;
-      if (blocked()) {
-        refused?.(held());
-        return false;
-      }
-      const healthy = yield* options.probe(token).pipe(
-        Effect.timeout(renewMs),
-        Effect.tapError((failure) =>
-          Effect.sync(() => {
-            if (Cause.isTimeoutError(failure)) {
-              refused?.("slow_check");
-            }
-          })
-        ),
-        Effect.orElseSucceed(() => false)
-      );
-      if (!healthy || blocked()) {
-        refused?.(healthy ? held() : "readiness");
-        return false;
-      }
-      const confirmed = (yield* proof.ready) && !blocked();
-      if (!confirmed) {
-        refused?.(held());
-      }
-      return confirmed;
-    }).pipe(Effect.provide(services));
+    const readyBy = (lease: typeof proof.ready) =>
+      Effect.gen(function* isReady() {
+        const refused = yield* RefusedBy;
+        if (blocked()) {
+          refused?.(held());
+          return false;
+        }
+        const healthy = yield* options.probe(token).pipe(
+          Effect.timeout(renewMs),
+          Effect.tapError((failure) =>
+            Effect.sync(() => {
+              if (Cause.isTimeoutError(failure)) {
+                refused?.("slow_check");
+              }
+            })
+          ),
+          Effect.orElseSucceed(() => false)
+        );
+        if (!healthy || blocked()) {
+          refused?.(healthy ? held() : "readiness");
+          return false;
+        }
+        const confirmed = (yield* lease) && !blocked();
+        if (!confirmed) {
+          refused?.(held());
+        }
+        return confirmed;
+      }).pipe(Effect.provide(services));
+    const ready = readyBy(proof.ready);
     const runtime: StartedPoolRuntime = {
       drain,
       fault: fault(),
@@ -417,6 +424,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
         waitForConfirmation: proof.wait,
         waitForNextConfirmation: proof.next,
       }),
+      look: readyBy(proof.look),
       ready,
       stopped: gate.end,
       token,
