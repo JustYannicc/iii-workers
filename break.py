@@ -12,13 +12,15 @@ CASES = [
  ('takes a name twice', D, 'filled && wanted !== \'\' && problem === null', "filled && wanted !== ''", ADE),
  ('loses line breaks', D, 'if (several) event.preventDefault()', '', ADE),
  ('writes the value into the page', D, "type=\"password\"\n", 'type="password"\n              value={field.current?.value ?? \'\'}\n', ADE),
- ('keeps NAME= with the value', D, '(known ?? split)?.value ?? typed', 'typed', ADE),
+ ('keeps NAME= with the value', D, 'secretIn(typed, whole).value)', 'typed)', ADE),
  ('names nothing in the message', K, "            refer([name], insert)\n", '', ADE),
  ('writes it at the end, not at the caret', K, 'refer([name], insert)', 'refer([name])', ADE),
- ('stays open for an agent that cannot ask', K, 'adding === sessionId && enabled ?', 'adding === sessionId ?', ADE),
+ ('stays open for an agent that cannot ask', K, 'adding === sessionId && enabled !== false ?', 'adding === sessionId ?', ADE, 'if (adding !== null && enabled === false) setAdding(null)', ''),
  ('leaves the value in the field', D, "      input.value = ''\n", '', ADE),
  ('cuts the spaces at its ends', D, "const typed = field.current?.value ?? ''", "const typed = field.current?.value.trim() ?? ''", ADE),
  ('takes a dropped text of several lines', D, 'onDrop={(event) => refuseLines(event, event.dataTransfer)}', '', ADE),
+ ('comes back by itself', K, 'if (adding !== null && enabled === false) setAdding(null)', '', ADE),
+ ('leaves part of a password as the name', D, 'if (!nameEdited) setName(secret.name)', 'if (!nameEdited && secret.name) setName(secret.name)', ADE),
  ('replaces without a word', D, '{replaces ? (', '{false ? (', ADE),
 ]
 MCP_CASES = [
