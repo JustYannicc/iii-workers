@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 
 import { Effect, Result } from "effect";
-import { call } from "iii-effect";
-import { test } from "vitest";
+import { call, CallFailed } from "iii-effect";
+import { afterAll, beforeEach, test, vi } from "vitest";
 
 import * as c from "../src/contracts.ts";
 import {
@@ -41,6 +41,14 @@ const CLOSED_CHAT = {
   recipients: "Quagga (+15550177)",
   to: "Zebra club 1",
 };
+
+// A minute after the message was sent, when the network still takes both.
+beforeEach(() => {
+  vi.setSystemTime(Date.parse(SENT_AT) + 60_000);
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 type Shown = typeof c.remove.input.Type;
 
@@ -100,6 +108,7 @@ test("the person's own message is changed when the call shows it, and the backen
 });
 
 test("a message somebody else sent is neither edited nor deleted, though the person said yes", async () => {
+  vi.setSystemTime("2026-12-01T10:05:00.000Z");
   const { actual } = await refusedFor(
     {
       ...OPEN,
@@ -110,6 +119,26 @@ test("a message somebody else sent is neither edited nor deleted, though the per
     "message"
   );
   assert.equal(actual, "not the person's own, as far as the network says");
+});
+
+test("a change that comes too late spends no approval, though the person said yes in time", async () => {
+  const world = twoNetworks();
+  const { gate } = world;
+  const input = { ...OPEN, text: "at nine" };
+  gate.allow(c.edit, input, "s_1");
+  vi.setSystemTime(Date.parse(SENT_AT) + 16 * 60_000);
+  const failed = await world.run(
+    Effect.flip(world.as(AGENT, (sent) => call(c.edit, input, sent)))
+  );
+  assert.ok(failed instanceof CallFailed, JSON.stringify(failed));
+  assert.equal(failed.code, "invalid_input");
+  assert.match(
+    failed.message,
+    /WhatsApp changes a message only within 15 min/u
+  );
+  assert.equal(gate.size, 1);
+  assert.deepEqual(gate.asked, []);
+  assert.deepEqual(world.asked, []);
 });
 
 test("a deleted message is not changed again", async () => {
@@ -180,14 +209,16 @@ test("a deletion that does not say what goes with the message is refused, and to
   const { message_kind: _kind, ...silent } = captioned;
   const { message_text: _caption, ...bare } = silent;
   const whole = await deleting(captioned);
-  assert.equal(whole.reached, true);
+  const words = await deleting({ ...OPEN, message_kind: "text" });
+  assert.deepEqual([whole.reached, words.reached], [true, true]);
   for (const [shown, field, actual] of [
     [silent, "message_kind", "image"],
     [{ ...captioned, message_kind: "file" }, "message_kind", "image"],
     // An agent may read this network, so the person is told both.
     [bare, "message_text", undefined],
     // Text alone.
-    [{ ...OPEN, message_kind: "image" }, "message_kind", "text alone"],
+    [{ ...OPEN, message_kind: "image" }, "message_kind", "text"],
+    [{ ...captioned, message_kind: "text" }, "message_kind", "image"],
   ] as const) {
     // oxlint-disable-next-line no-await-in-loop -- one hub at a time.
     const { failure, reached } = await deleting(shown);
@@ -203,6 +234,13 @@ test("on a closed network what goes with a message may go unsaid with its text, 
   const silent = await deleting(captioned);
   const said = await deleting({ ...captioned, message_kind: "image" });
   assert.deepEqual([silent.reached, said.reached], [true, true]);
+  // A right text without the kind is told no more than a wrong one.
+  const told = async (message_text: string) => {
+    const { failure, reached } = await deleting({ ...captioned, message_text });
+    assert.equal(reached, false);
+    return JSON.stringify(failure).replace(message_text, "");
+  };
+  assert.equal(await told(textOfMine("tg")), await told("a guess"));
   const wrong = await deleting({ ...captioned, message_kind: "voice" });
   assert.equal(wrong.reached, false);
   assert.ok(wrong.failure instanceof c.NotWhatWasShown);

@@ -24,7 +24,8 @@ import {
   NOT_KNOWN,
 } from "./approval-labels.ts";
 import { displayName, reference, shortReference } from "./display.ts";
-import type { HeldKind } from "./model.ts";
+import type { MessageKind } from "./model.ts";
+import { tooLate } from "./too-late.ts";
 
 interface InChat {
   readonly chat: string;
@@ -151,7 +152,7 @@ interface OnMessage extends InChat {
 }
 
 interface OwnMessage extends OnMessage {
-  readonly message_kind?: HeldKind;
+  readonly message_kind?: MessageKind;
   readonly message_text?: string;
   readonly sent_at: string;
 }
@@ -164,17 +165,22 @@ const START_LENGTH = 30;
 export const isStart = (text: string) =>
   text.trimStart().length >= START_LENGTH;
 
+/** Whether a message of that kind is words and nothing else, so that the line says nothing of it. */
+export const isWords = (kind: MessageKind) =>
+  kind === "text" || kind === "notice";
 /** What goes with a message beside its words, which a deletion takes too. */
-const HELD: Readonly<Record<HeldKind, Said>> = {
+const HELD: Readonly<Record<MessageKind, Said>> = {
   audio: shorter(own(", with an audio file"), own(", an audio file")),
   file: shorter(own(", with a file"), own(", a file")),
   image: shorter(own(", with a picture"), own(", a picture")),
   location: shorter(own(", with a location"), own(", a location")),
+  notice: nothing,
   other: shorter(
     own(", with something not known here"),
     own(", unknown content")
   ),
   sticker: shorter(own(", with a sticker"), own(", a sticker")),
+  text: nothing,
   video: shorter(own(", with a video"), own(", a video")),
   voice: shorter(own(", with a voice note"), own(", a voice note")),
 };
@@ -205,16 +211,16 @@ const messageSaid = ({ message_kind, message_text, sent_at }: OwnMessage) => {
 export const editLine = (input: OwnMessage & { readonly text: string }) =>
   line`Change ${messageSaid(input)} to say ${cutSized(input.text, CHARACTERS)} ${inChat(input)}`;
 
+export const editWrong = (input: OwnMessage) => tooLate("edit", input);
+
 export const removeLine = (input: OwnMessage) =>
   line`Delete ${messageSaid(input)} for everyone ${inChat(input)}`;
-export const removeWrong = ({
-  for_everyone,
-}: {
-  readonly for_everyone?: boolean;
-}) =>
-  for_everyone === false
+export const removeWrong = (
+  input: OwnMessage & { readonly for_everyone?: boolean }
+) =>
+  input.for_everyone === false
     ? "here a message is deleted for everyone; the network's own app deletes it for the person alone"
-    : undefined;
+    : tooLate("delete", input);
 
 export const reactLine = (
   input: OnMessage & { readonly reaction: string; readonly remove?: boolean }

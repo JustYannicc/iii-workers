@@ -7,9 +7,9 @@ import { Effect } from "effect";
 import { hidingFrom, reader } from "./agents.ts";
 import { ask } from "./backends.ts";
 import { split } from "./ids.ts";
-import { isStart } from "./lines.ts";
+import { isStart, isWords } from "./lines.ts";
 import { NotWhatWasShown } from "./model.ts";
-import type { HeldKind, Message } from "./model.ts";
+import type { Message, MessageKind } from "./model.ts";
 
 /** What a refusal says of a text: enough to pass on as it is, never half a character. */
 const START = /^.{0,60}/su;
@@ -67,36 +67,43 @@ export const checkedMessage = (input: {
     return message;
   }).pipe(hidingFrom(input.network));
 
-/** What a message is beside its words: a backend may call one with a file a text all the same. */
-const heldIn = ({ attachments, kind }: Message) =>
-  kind === "text" || kind === "notice" ? attachments[0]?.kind : kind;
+/** Its kind, or, of a text with an attachment, that one's: a deletion takes both. */
+const kindOf = ({ attachments, kind }: Message) =>
+  isWords(kind) ? (attachments[0]?.kind ?? "text") : kind;
 
 /**
  * Before a deletion: that the call shows what goes with the message beside its words, which is lost
  * with it. That may go unsaid only where the text may too; the line then says that it is not given.
  */
-export const checkedHeld = (
+export const checkedKind = (
   input: {
     readonly message: string;
-    readonly message_kind?: HeldKind;
+    readonly message_kind?: MessageKind;
     readonly message_text?: string;
     readonly network: string;
   },
   message: Message
 ) =>
   Effect.gen(function* comparing() {
-    const { message_kind: shown, message_text: text, network } = input;
-    const actual = heldIn(message);
-    const unsaid =
-      shown === undefined &&
-      text === undefined &&
-      (yield* reader).closed(network);
-    if (shown !== actual && !unsaid) {
+    const { message_kind, message_text: text, network } = input;
+    const { closed } = yield* reader;
+    const isClosed = closed(network);
+    if (message_kind === undefined && text === undefined && isClosed) {
+      return;
+    }
+    const shown = message_kind ?? "text";
+    const actual = kindOf(message);
+    if (shown !== actual && !(isWords(shown) && isWords(actual))) {
+      // Word for word what a wrong text gets, or a caller who may not read it learns that it is right.
+      const [field, said] =
+        isClosed && text !== undefined
+          ? ["message_text", text]
+          : ["message_kind", shown];
       return yield* new NotWhatWasShown({
-        actual: actual ?? "text alone",
-        field: "message_kind",
+        actual,
+        field,
         id: input.message,
-        shown: shown ?? "text alone",
+        shown: said,
       });
     }
   }).pipe(hidingFrom(input.network));

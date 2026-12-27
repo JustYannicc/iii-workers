@@ -37,6 +37,8 @@ export const signal: NetworkModule = {
           value !== undefined && value !== "" && value !== id && !isUuid(value)
       ) ?? "Signal account",
   relinked: SIGNAL_RELINKED,
+  // pkg/connector/handlematrix.go L333-357: a deletion names the whole message by its moment.
+  sendsAsOne: true,
   refuseField: () => ENDS.unexpected("Signal"),
   refusals: new Map([
     ["FI.MAU.SIGNAL.DEVICE_LIMIT_REACHED", ENDS.deviceLimit],

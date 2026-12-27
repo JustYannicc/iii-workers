@@ -613,6 +613,24 @@ export const homeserver = (
     return event === undefined ? MISSING : wire(event);
   };
 
+  /** The events of a room next to one, any type, as many on each side as asked for in all. */
+  const context = ({ found, query }: Asked): Answer => {
+    const events = timeline.get(found.room ?? "") ?? [];
+    const at = events.findIndex((each) => each.event_id === found.event);
+    if (at === -1) {
+      return MISSING;
+    }
+    const each = Math.floor(Number(query.limit ?? "10") / 2);
+    return {
+      event: events.slice(at, at + 1).map(wire)[0] ?? {},
+      events_after: events.slice(at + 1, at + 1 + each).map(wire),
+      events_before: events
+        .slice(Math.max(0, at - each), at)
+        .toReversed()
+        .map(wire),
+    };
+  };
+
   const reactions = ({ found }: Asked): Answer => ({
     chunk: all()
       .filter(
@@ -696,6 +714,7 @@ export const homeserver = (
     ],
     ["GET", new RegExp(`^${ROOMS}/messages$`, "u"), historyOf],
     ["GET", new RegExp(`^${ROOMS}/event/(?<event>[^/]+)$`, "u"), one],
+    ["GET", new RegExp(`^${ROOMS}/context/(?<event>[^/]+)$`, "u"), context],
     [
       "GET",
       /^\/_matrix\/client\/v1\/rooms\/(?<room>[^/]+)\/relations\/(?<event>[^/]+)\/m\.annotation\/m\.reaction$/u,
@@ -881,9 +900,26 @@ export const homeserver = (
   /** How many syncs are held now. */
   const held = () => waiting.size;
 
+  /** What a bridge writes into a room of what the network does there. */
+  const features = (room: string, content: Content) =>
+    add(
+      room,
+      {
+        content,
+        event_id: `$features${seq + 1}`,
+        origin_server_ts: seq + 1,
+        room_id: room,
+        sender: BOT,
+        state_key: `features-${seq + 1}`,
+        type: "com.beeper.room_features",
+      },
+      state
+    );
+
   return {
     account,
     afterUpload,
+    features,
     all,
     arrive,
     arriveAt,

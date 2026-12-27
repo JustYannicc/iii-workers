@@ -250,6 +250,32 @@ export const event = (roomId: string, eventId: string) =>
     ClientEvent
   );
 
+const Context = Schema.Struct({
+  events_after: Schema.Array(ClientEvent).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([]))
+  ),
+  events_before: Schema.Array(ClientEvent).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed([]))
+  ),
+});
+
+/** The events next to one in its room, up to 50 on either side. */
+export const around = (roomId: string, eventId: string) =>
+  ask(
+    {
+      method: "GET",
+      path: `${room(roomId)}/context/${part(eventId)}`,
+      query: { limit: 100 },
+      seconds: SECONDS,
+    },
+    Context
+  ).pipe(
+    Effect.map(({ events_after, events_before }) => [
+      ...events_before,
+      ...events_after,
+    ])
+  );
+
 /** The reactions to one event. */
 export const reactionsTo = (roomId: string, eventId: string) =>
   ask(
