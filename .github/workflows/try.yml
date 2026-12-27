@@ -14,7 +14,7 @@ jobs:
       matrix: { part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"] }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d200ef79d1448fe214bafa7224ab83fa93bc31a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 435904e71c949e8aa40793d2c7cec362a83d8ca6 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: All the console's tests
         working-directory: ade/web
@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d200ef79d1448fe214bafa7224ab83fa93bc31a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 435904e71c949e8aa40793d2c7cec362a83d8ca6 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, format and design rules
         working-directory: ade/web
@@ -37,7 +37,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d200ef79d1448fe214bafa7224ab83fa93bc31a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 435904e71c949e8aa40793d2c7cec362a83d8ca6 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
       - name: The ADE worker
@@ -51,7 +51,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d200ef79d1448fe214bafa7224ab83fa93bc31a && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 435904e71c949e8aa40793d2c7cec362a83d8ca6 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Engine and the other workers from an earlier public run; the ADE worker is this commit's.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
