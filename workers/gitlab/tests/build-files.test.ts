@@ -1,6 +1,6 @@
 // What a build left behind can hold a secret (a .env among its artifacts), so a deployment may keep it
 // from agents: it comes only through the functions of its own, and no other hands it out. An export, the
-// whole of a project, has one too.
+// whole of a project, has one too. What a held report has is read no other way either.
 import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
@@ -173,6 +173,63 @@ test("a job itself, its log and a file of the repository called like one are rea
     "/api/v4/projects/42/wikis/artifacts",
   ]) {
     const { run, sent } = gitlab(ok({ id: 7 }));
+    // oxlint-disable-next-line no-await-in-loop -- one world at a time
+    const result = await run(call(apiGet, { path }));
+    assert.equal(result._tag, "Success", path);
+    assert.equal(sent.length, 1);
+  }
+});
+
+const PIPELINE = "/api/v4/projects/team%2Fengine/pipelines/46";
+/** What the tests printed and what a scan found, read any other way than as a job's report. */
+const HELD_READS = [
+  [`${PIPELINE}/test_report`, /gitlab::job::log/u],
+  [`${PIPELINE}/test_report.json`, /gitlab::job::log/u],
+  [`${PIPELINE}%2Ftest_report`, /gitlab::job::log/u],
+  ["/api/v4/projects/42/vulnerability_findings", /in GitLab/u],
+  ["/api/v4/projects/42/vulnerability_findings.json", /in GitLab/u],
+  ["/api/v4/projects/team%2Fengine/vulnerabilities", /in GitLab/u],
+  ["/api/v4/vulnerabilities/5", /in GitLab/u],
+  ["/api/v4/vulnerabilities/5.json", /in GitLab/u],
+  ["/api/v4/security/vulnerability_exports/2/download", /in GitLab/u],
+  ["/api/v4/security/vulnerability_archive_exports/2/download", /in GitLab/u],
+] as const;
+
+test("what a held report has is not read from GitLab's own reading of it either", async () => {
+  for (const [path, route] of HELD_READS) {
+    const direct = gitlab(ok([{ raw_metadata: DOTENV }]));
+    const moved = gitlab(({ path: asked }) =>
+      asked === path
+        ? ok([{ raw_metadata: DOTENV }])
+        : { body: null, headers: { location: path }, status: 302 }
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one world at a time
+    const results = await Promise.all([
+      direct.run(call(apiGet, { path })),
+      moved.run(call(apiGet, { path: "/api/v4/version" })),
+    ]);
+    for (const result of results) {
+      assert.ok(
+        result._tag === "Failure" && result.failure instanceof NotOffered,
+        path
+      );
+      assert.match(result.failure.route, route);
+    }
+    assert.deepEqual([direct.sent.length, moved.sent.length], [0, 1], path);
+  }
+});
+
+test("the counts of a pipeline's tests, linked issues, packages and an export's state are read", async () => {
+  for (const path of [
+    `${PIPELINE}/test_report_summary`,
+    "/api/v4/vulnerabilities/5/issue_links",
+    "/api/v4/projects/42/dependencies",
+    "/api/v4/dependency_list_exports/3/download",
+    "/api/v4/security/vulnerability_exports/2",
+    "/api/v4/projects/42/repository/files/vulnerabilities%2Ftest_report/raw",
+    "/api/v4/projects/42/wikis/vulnerabilities",
+  ]) {
+    const { run, sent } = gitlab(ok({ total: { count: 3 } }));
     // oxlint-disable-next-line no-await-in-loop -- one world at a time
     const result = await run(call(apiGet, { path }));
     assert.equal(result._tag, "Success", path);

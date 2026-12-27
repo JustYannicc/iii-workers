@@ -17,6 +17,7 @@ import type { ApiWrite, Matched } from "./api-writes.ts";
 import { api, apiGet, NotOffered, NotWhatWasApproved } from "./contracts.ts";
 import { credentialRefusal } from "./credentials.ts";
 import { ALREADY_SO } from "./ending.ts";
+import { heldRead } from "./held-reads.ts";
 import { heldTo } from "./held.ts";
 import { tellingIfOpen, wrote } from "./items/news.ts";
 import { isFields } from "./json.ts";
@@ -142,9 +143,9 @@ const send = Effect.fnUntraced(function* send(where: Where, sending: Sending) {
 
 const isRead = Schema.is(apiGet.input);
 
-/** Fails for a REST request that would reach or carry a credential. */
+/** Fails for a read that would reach or carry a credential, or whose answer can hold one (held-reads.ts). */
 const holdsNoCredential = (sent: Parameters<typeof credentialRefusal>[0]) => {
-  const refused = credentialRefusal(sent);
+  const refused = credentialRefusal(sent) ?? heldRead(sent.path);
   return refused === undefined
     ? Effect.void
     : Effect.fail(new NotOffered(refused));

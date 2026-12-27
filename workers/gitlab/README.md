@@ -146,7 +146,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
 | `gitlab::mr::watch`, `gitlab::issue::watch`, `gitlab::pipeline::watch` | Follow one of them for this chat until it is done ([Events](#events)); each has `::unwatch`, which stops it, and `::watch-status`, which says how it stands |
-| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same. That function gets [the kinds it takes](#downloading-a-file), `gitlab::export::download` [an export](#an-export), `gitlab::job::artifacts` [what a job left behind](#what-a-build-left-behind), and anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab |
+| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; so do [a pipeline's test report and what a security scan found](#reports-that-are-held-back); one GitLab keeps at another host with `ServiceRefused`, naming the same. That function gets [the kinds it takes](#downloading-a-file), `gitlab::export::download` [an export](#an-export), `gitlab::job::artifacts` [what a job left behind](#what-a-build-left-behind), and anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
 
 ### A review sent as one
@@ -234,7 +234,7 @@ No function reads these where GitLab keeps them in an object store: a Helm chann
 
 ### Reports that are held back
 
-These can hold a secret in clear, and nobody can tell from outside whether one does. They fail with `NotOffered`, and a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query`.
+These can hold a secret in clear, and nobody can tell from outside whether one does. They fail with `NotOffered`, and a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query`, and the reads that hand out what is in them: a pipeline's `test_report` (its `test_report_summary` has only counts and is read), a project's `vulnerabilities` and `vulnerability_findings`, one vulnerability, and the download of a vulnerability export.
 
 | `file_type` | What can be a secret in it |
 | --- | --- |
@@ -260,7 +260,7 @@ Other reads can still hand on what a build made or printed, since nobody can tel
 
 - **A job's log** (`gitlab::job::log`, or `/jobs/{id}/trace` through `gitlab::api::get`) has what the build printed. GitLab replaces the variables marked as masked in it, and only in the form they have.
 - **A package or an upload** can be a build's result, or hold a secret somebody put there.
-- **A report** that is [not held back](#reports-that-are-held-back) is the file the pipeline's configuration names as one, whatever that holds. `gitlab::api::get` also reads GitLab's own summary of a pipeline's tests (`/pipelines/{id}/test_report`), with what they printed.
+- **A report** that is [not held back](#reports-that-are-held-back) is the file the pipeline's configuration names as one, whatever that holds.
 - **A release's links and Pages** come as addresses only: `gitlab::release::view` and `gitlab::api::get` read where they lead, and no function fetches it.
 
 ### What runs in the person's own projects
