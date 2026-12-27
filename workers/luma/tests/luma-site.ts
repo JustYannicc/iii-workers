@@ -94,6 +94,10 @@ const eventPage = (page: Page) => `<h1>${page.title}</h1>
   <form method="post" action="/event/${EVENT}/start"><div class="cta-wrapper"><div class="cta"><button>${page.button}</button></div></div></form>
   ${cancelling(page)}${dialog(page)}${confirmation(page)}`;
 
+/** The header of /home for a person who is signed in, their account menu closed. */
+export const MEMBER = `<nav><a href="/create">Create Event</a>
+  <button type="button" aria-expanded="false" aria-label="Account Menu" class="avatar-wrapper flex-center animated"><div class="avatar"></div></button></nav>`;
+
 /** The scripted site, what it shows, and every write a session made on it, by kind. */
 export const lumaSite = () => {
   const page: Page = {
@@ -123,7 +127,7 @@ export const lumaSite = () => {
       <div role="dialog"><span class="email">${GUEST}</span>
         <form method="post" action="/check-in/${EVENT}/done"><button type="submit">Check In</button></form></div>`,
     [`/event/${EVENT}`]: () => eventPage(page),
-    "/home": `<a href="/settings">Settings</a>`,
+    "/home": MEMBER,
     [`POST /calendar/${CALENDAR}/follow`]: () => {
       writes.push(page.following ? "unfollow" : "follow");
       page.following = !page.following;
