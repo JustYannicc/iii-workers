@@ -11,6 +11,7 @@ import {
   answerErrorMessage,
   choose,
   ready,
+  unsent,
   write,
 } from "../ui/src/answer-draft.ts";
 import { emptyStateFor, errorStateFor } from "../ui/src/list-state.ts";
@@ -165,6 +166,26 @@ test("typing and choosing stay mutually exclusive in a prompt reply", () => {
   assert.equal(ready(prompts, []), false);
 });
 
+/** The list as the page reads it, with what waits in chats among it. */
+const listed = (...items: Item[]) => ({ items, stockAvailable: true });
+
+test("an answer counts as unsent only once it was begun, and while its item waits", () => {
+  const begun = { "q-1": [{ choices: [] }, { choices: ["Keep"] }] };
+  assert.equal(unsent(begun, listed(question)), true);
+  assert.equal(unsent({ "q-1": [write("Why")] }, listed(question)), true);
+  assert.equal(unsent({ "q-1": [write(" ")] }, listed(question)), false);
+  assert.equal(
+    unsent(begun, listed({ ...question, status: "answered" })),
+    false
+  );
+  // Expired in its chat: it stays open there, and takes no answer here.
+  assert.equal(unsent(begun, listed({ ...question, prompts: [] })), false);
+  assert.equal(unsent(begun, listed()), false);
+  // The list, or what waits in chats, could not be read: the question may still be there.
+  assert.equal(unsent(begun, { items: [], stockAvailable: false }), true);
+  assert.equal(unsent(begun, undefined), true);
+});
+
 test("returning from History cannot submit a second answer while the first is pending", async () => {
   const pending = Promise.withResolvers<Item>();
   const console = fakeConsole(async () => await pending.promise);
@@ -215,6 +236,8 @@ test("returning from History cannot submit a second answer while the first is pe
     AtomRegistry.getResult(registry, answerItem(id), { suspendOnWaiting: true })
   );
   assert.equal(saved.status, "answered");
+  // What was sent is no draft any more.
+  assert.deepEqual(registry.get(drafts), {});
   registry.dispose();
 });
 

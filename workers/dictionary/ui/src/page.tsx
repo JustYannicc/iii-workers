@@ -28,6 +28,7 @@ import {
   useAtomRefresh,
   useAtomValue,
   useStanding,
+  useUnsaved,
 } from "iii-effect-ui/react";
 import { BookA, CircleAlert } from "lucide-react";
 import { useEffect } from "react";
@@ -62,9 +63,10 @@ const Failed = ({
   ) : null;
 
 /** The add form: the word, and what a recogniser hears instead. */
-const AddWord = () => {
+const AddWord = ({ setDirty }: Pick<PageRenderProps, "setDirty">) => {
   const [typed, setTyped] = useAtom(word);
   const [heard, setHeard] = useAtom(heardAs);
+  useUnsaved(setDirty, `${typed}${heard}`.trim() !== "");
   const [added, addIt] = useAtom(addWord);
   // The fields empty once the word is in, and keep what was typed when it was refused.
   useEffect(() => {
@@ -317,7 +319,7 @@ const Age = () => {
   return <LastUpdate onRetry={useAtomRefresh(entries)} result={result} />;
 };
 
-export const Page = ({ onRequestClose }: PageRenderProps) => (
+export const Page = ({ onRequestClose, setDirty }: PageRenderProps) => (
   <PageShell>
     <PageHeader
       description="Your words, for dictation, spelling and speech"
@@ -330,7 +332,7 @@ export const Page = ({ onRequestClose }: PageRenderProps) => (
         <Age />
         <Blocks>
           <div className="@container mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-            <AddWord />
+            <AddWord setDirty={setDirty} />
             <Lists />
           </div>
         </Blocks>
