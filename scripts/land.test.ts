@@ -18,12 +18,12 @@ import type { SeenComment } from "./lander-queue.ts";
 import { LABEL, queueEntry } from "./lander-queue.ts";
 
 test("the by-hand merge rule accounts for its intentionally failing gate", () => {
-  const agents = readFileSync(
-    path.resolve(import.meta.dirname, "../AGENTS.md"),
+  const landing = readFileSync(
+    path.resolve(import.meta.dirname, "../docs/landing.md"),
     "utf-8"
   );
   assert.match(
-    agents,
+    landing,
     /every check green except by-hand, whose only findings are the by-hand messages, which the independent read covers/u
   );
 });

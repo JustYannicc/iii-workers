@@ -599,7 +599,7 @@ test("only a merge GitHub confirmed says landed; an uncertain one writes no READ
 });
 
 test("the lander documents when old landing notes can be seen", () => {
-  const instructions = readFileSync("AGENTS.md", "utf-8");
+  const instructions = readFileSync("docs/landing.md", "utf-8");
   assert.match(
     instructions,
     /A landing note older than six hours is reported as not retried only when a run that old is read for verdicts; with nothing queued, it is never seen\./u

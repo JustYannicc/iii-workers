@@ -95,7 +95,7 @@ What `greeter::compose` sends to the model (the prompt with the name in it) and 
 
 ## What this template shows
 
-`pnpm new-worker` copies this folder and drops this section. Each line is a convention in [AGENTS.md](https://github.com/JustYannicc/iii-workers/blob/main/AGENTS.md) and where the template shows it; `pnpm check:worker` holds the ones a script can judge, so a copy starts green. A pull request that changes a convention changes this template, this list and the check with it.
+`pnpm new-worker` copies this folder and drops this section. Each line is a convention in [AGENTS.md](https://github.com/JustYannicc/iii-workers/blob/main/AGENTS.md) or a page it names, and where the template shows it; `pnpm check:worker` holds the ones a script can judge, so a copy starts green. A pull request that changes a convention changes this template, this list and the check with it.
 
 | Convention | Where |
 | --- | --- |
