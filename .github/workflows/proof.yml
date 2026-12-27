@@ -16,9 +16,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "card harness tests with 3016", commit: 398ff7c68cba5fe26db2d279f0fbb3c62ac57723, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "card harness tests boxed", commit: a8d7b5a39d6dbc4a3445a8d6b9ef7a14cf5e712d, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "card harness clippy boxed", commit: a8d7b5a39d6dbc4a3445a8d6b9ef7a14cf5e712d, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "answered once harness tests", commit: a195525746fc41e4cc9670fafd56d14545d59408, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "previews harness tests", commit: 7f9acd688610d25aac6a0dfc83a1876a316c1c50, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "keep_working harness tests", commit: 5ad6e162abd7be1b18a247ed1fdabc581ba605cc, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "answer files harness tests", commit: 4980f4db6b9ead1a1c9206e34dfdee65804564dd, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "card harness tests", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "answered once harness clippy", commit: a195525746fc41e4cc9670fafd56d14545d59408, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "previews harness clippy", commit: 7f9acd688610d25aac6a0dfc83a1876a316c1c50, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "keep_working harness clippy", commit: 5ad6e162abd7be1b18a247ed1fdabc581ba605cc, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "answer files harness clippy", commit: 4980f4db6b9ead1a1c9206e34dfdee65804564dd, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "card harness clippy", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "Claude Code", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ACP agents", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "terminal client", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "scenario crate", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "permissions", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -53,3 +65,49 @@ jobs:
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
 
+  scenarios:
+    name: question scenarios on a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ca4093123412e18912000b6ef2e7f2ba6b0b2c8d && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
+      - name: Scenarios
+        run: |
+          for s in INT-037 INT-047 INT-063 INT-064 INT-065; do
+            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
+          done
+          [ -z "${bad:-}" ]
+
+  pages:
+    name: pages of ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "the card", commit: ca4093123412e18912000b6ef2e7f2ba6b0b2c8d, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "questions in the composer", commit: 8ffc8e8b7451956937b5c540d38bcef740151f13, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Types and tests
+        run: ${{ matrix.run }}
