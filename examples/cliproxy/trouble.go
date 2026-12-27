@@ -32,6 +32,8 @@ const (
 	refusedSignIn    = "refused"
 	deniedSignIn     = "denied"
 	unreadableRecord = "unreadable"
+	// Its record was read, and no renewal has worked in time.
+	accessEnded = "expired"
 	// It brought no record this proxy may use: the store or the gateway gave
 	// none, or the look took too long.
 	notRead = "not_read"

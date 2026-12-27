@@ -61,8 +61,12 @@ func TestServiceActivation(t *testing.T) {
 	if len(rows) != 1 || rows[0].Healthy || rows[0].Connected || rows[0].QuotaScope != "shared" || len(rows[0].Windows) != 4 {
 		t.Fatal("disconnected ceilings")
 	}
-	if why, _ := rows[0].whyOut(); why != neverSignedIn {
-		t.Fatalf("a slot without an activation: %q", why)
+	whyOut := func() string {
+		why, _ := p.inventory(t.Context())[0].whyOut()
+		return why
+	}
+	if why := whyOut(); why != notRead {
+		t.Fatalf("a slot without a key: %q", why)
 	}
 	setKey := func(k string) { f.store.mu.Lock(); defer f.store.mu.Unlock(); f.store.service = k }
 	ctx := t.Context()
@@ -70,6 +74,9 @@ func TestServiceActivation(t *testing.T) {
 		t.Fatal("no grant")
 	}
 	setKey("synthetic-one")
+	if why := whyOut(); why != neverSignedIn {
+		t.Fatalf("a slot without an activation: %q", why)
+	}
 	if a.probe(ctx).Connected || a.enroll(ctx, "") == nil {
 		t.Fatal("implicit activation")
 	}

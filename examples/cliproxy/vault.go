@@ -342,7 +342,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	}
 	keep := func() (string, credential, error) {
 		if !usable() {
-			return "", credential{}, unavailable
+			return "", credential{}, unusable{accessEnded}
 		}
 		return raw, c, nil
 	}
@@ -371,6 +371,9 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	blank := a.failed == raw || !usable()
 	if blank {
 		a.reading = reading{Windows: []window{}}
+		if !usable() {
+			a.reading.why = accessEnded
+		}
 	} else {
 		order := a.beginObservation()
 		next := a.observeActive(detached, raw, c, a.refused == raw, order)
@@ -411,7 +414,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 			a.look(detached, raw, c)
 			return raw, c, nil
 		}
-		return "", credential{}, unavailable
+		return "", credential{}, unusable{accessEnded}
 	}
 	if err != nil {
 		a.trouble.Store(&trouble{unconfirmedSignIn, time.Now()})

@@ -287,7 +287,7 @@ func (a *slot) unrenewed(ctx context.Context, claim string, c credential, e *exc
 	}
 	a.refused, a.failed = version, ""
 	if time.Until(c.Expires) <= expiryFloor {
-		return "", credential{}, unavailable
+		return "", credential{}, unusable{accessEnded}
 	}
 	a.look(ctx, version, c)
 	return version, c, nil
