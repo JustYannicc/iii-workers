@@ -609,15 +609,12 @@ const askAtStart = <A>(
         const status = refusedWith(error)?.status;
         const failure = classify(error);
         return {
-          failure:
-            failure._tag === "OAuthUnavailable" && saidNo({ status })
-              ? refusedAtStart(failure)
-              : failure,
-          network:
+          failure: saidNo({ failure }) ? refusedAtStart(failure) : failure,
+          status,
+          unanswered:
             status === undefined && error instanceof Error
               ? noAnswer(error)
               : undefined,
-          status,
         };
       },
       try: async (signal) =>
