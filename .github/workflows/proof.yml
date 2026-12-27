@@ -1,0 +1,61 @@
+name: Build of two public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: first
+            commit: 58f3f927cee404ce6abc36ef250590e8e5818b99
+            run: cargo build --release --locked --bin tailscale
+          - name: second
+            commit: b966b1ddc837d1d5468f0f7f229ee4e7cdde9c08
+            run: cargo build --release --locked --bin tailscale
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: tailscale
+      ALSO: ""
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+          sha256sum target/release/tailscale
+      - name: Keep the program
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: worker-${{ matrix.name }}
+          path: tailscale/target/release/tailscale
+          retention-days: 3
