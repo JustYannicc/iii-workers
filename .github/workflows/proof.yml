@@ -1,0 +1,22 @@
+name: A chat put away after its turn, on a real engine
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  try:
+    name: "archive-after-turn: on a real engine, a made-up model"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { path: line }
+      - name: Get the commit
+        run: |
+          cp -r line/look /tmp/look && rm -rf line
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d7011349cb67c3cb61261cb895f0ed75d6dfe6ce && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        run: bash /tmp/look/go.sh
