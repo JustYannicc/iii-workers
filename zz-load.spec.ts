@@ -16,9 +16,14 @@ test('the machine in a chat’s side panel', async ({ page, stack }) => {
   try {
     await page.addInitScript(() => localStorage.setItem('iii-context-shown', '["machine"]'))
     await openSession(page, stack)
+    const completed = stack.waitForTurnCompleted()
+    await stack.send()
+    await completed
+    const pane = page.locator('[data-context-pane-button]')
+    await expect(pane).toHaveCount(1)
+    if ((await pane.getAttribute('aria-label')) === 'Show context pane') await pane.dispatchEvent('click')
+    await expect(pane).toHaveAttribute('aria-expanded', 'true')
     const machine = page.locator('section[aria-label="Machine"]')
-    if (!(await machine.isVisible().catch(() => false)))
-      await page.getByRole('button', { name: /context|side panel/i }).first().click().catch(() => undefined)
     await expect(machine).toContainText(/Processor\d+%/, { timeout: 15_000 })
     await expect(machine).toContainText(/Memory.* of /)
     await expect(machine).toContainText(/Disk.* left/)

@@ -1,72 +1,13 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/machine-trouble-4"]
+    branches: ["proof/machine-trouble-5"]
 permissions:
   contents: read
   actions: read
 env:
   COMMIT: 5036f1eb553f7c282697c7fc5f45a31523c78d82
 jobs:
-  worker:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, what: units }
-          - { os: ubuntu-24.04, what: test }
-          - { os: ubuntu-24.04, what: lint }
-          - { os: macos-latest, what: test-lib }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with: { node-version: 22, package-manager-cache: false }
-      - name: The worker's page
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/native-ui build
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: system
-      - name: Lint
-        if: matrix.what == 'lint'
-        working-directory: system
-        run: f=0; cargo fmt --all -- --check || f=1; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f
-      - name: Unit tests
-        if: matrix.what == 'test-lib' || matrix.what == 'units'
-        working-directory: system
-        run: cargo test --locked --all-features --lib --bins
-      - name: All tests on an engine of their own
-        if: matrix.what == 'test'
-        working-directory: system
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          E=$RUNNER_TEMP/engine; mkdir -p "$E"; curl -fsSL --retry 3 -o "$E/a.tar.gz" $at.tar.gz; curl -fsSL --retry 3 -o "$E/sum" $at.sha256
-          echo "$(cut -d' ' -f1 "$E/sum")  $E/a.tar.gz" | sha256sum -c -
-          tar xzf "$E/a.tar.gz" -C "$E"; I=$(find "$E" -name iii -type f | head -1); chmod +x "$I"
-          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > "$E/engine.yaml"
-          cargo test --locked --all-features --no-run
-          "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
-          for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:49555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
-          III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --tests --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
-  console:
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - pnpm --filter chat-app test
-          - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/components/workspace/MachineTroubleNotice.tsx src/components/workspace/MachineTroubleNotice.test.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/use-machine-trouble.ts src/lib/machine-trouble.ts src/lib/machine-trouble.test.ts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
-      - run: ${{ matrix.run }}
   # A real volume that fills up, and CPUs that are really overloaded.
   try:
     runs-on: ubuntu-24.04
@@ -101,22 +42,9 @@ jobs:
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics TRY_SMALL=/mnt/small TRY_SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system
           pnpm exec playwright test e2e/zz-disk.spec.ts --reporter=line --workers=1
-      - name: Overloaded CPUs
-        if: always()
-        run: III=$GITHUB_WORKSPACE/bin/iii SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system bash "$RUNNER_TEMP/cpu.sh"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
-  panel-checks:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    env: { COMMIT: 76768eaff2360f8484052f648dfff7c7144b00de }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
-      - run: pnpm --filter chat-app test
-      - if: always()
-        run: pnpm --filter chat-app lint:design && pnpm --filter chat-app typecheck
   # The section in the side panel, another branch.
   panel:
     runs-on: ubuntu-24.04
