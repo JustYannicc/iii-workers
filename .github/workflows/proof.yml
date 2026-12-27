@@ -97,3 +97,148 @@ jobs:
             bin=$(find "$PWD" -type f -name fx | head -1); "$bin" --version || true
             cd "$GITHUB_WORKSPACE" && timeout 240 node try/fx.mjs "$bin" || echo "ended with $?"
           done
+  notice-rust:
+    name: notice ${{ matrix.crate }}
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [acp-client, harness]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: f57b91f17193520284d849017ff4dc9165a4903a
+      SKIP_UI_BUILD: "1"
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui web; do [ ! -d ${{ matrix.crate }}/$p ] || pnpm --dir "${{ matrix.crate }}/$p" build; done
+      - name: Format
+        working-directory: ${{ matrix.crate }}
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: ${{ matrix.crate }}
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: ${{ matrix.crate }}
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  notice-ade:
+    name: notice ade/web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMMIT: f57b91f17193520284d849017ff4dc9165a4903a
+      SKIP_UI_BUILD: "1"
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Design rules
+        run: pnpm --filter chat-app lint:design
+      - name: Types
+        if: always()
+        run: pnpm --filter chat-app typecheck
+      - name: Tests
+        if: always()
+        run: pnpm --filter chat-app test
+  notice-pictures:
+    name: notice pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMMIT: f57b91f17193520284d849017ff4dc9165a4903a
+      SKIP_UI_BUILD: "1"
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir ade/web exec playwright install --with-deps chromium
+      - name: Take them
+        env:
+          III_ENGINE_URL: ws://127.0.0.1:9
+          III_CONSOLE_URL: http://127.0.0.1:9
+        run: |
+          export NOTICE_REPO="$PWD" NOTICE_OUT="$RUNNER_TEMP/pictures"; mkdir -p "$NOTICE_OUT"
+          cat > "$RUNNER_TEMP/pictures.mjs" <<'PICTURES'
+          // Pictures of the HarnessNotice stories. Nothing but the story server is reached.
+          import { createRequire } from 'node:module'
+          // NOTICE_REPO: the checkout. NOTICE_OUT: where the pictures go.
+          const REPO = process.env.NOTICE_REPO ?? '/home/yannic/.t3/scratch/n26/wt/notice'
+          const require = createRequire(`${REPO}/ade/web/package.json`)
+          const { chromium } = require('@playwright/test')
+          const PORT = 6117
+          const OUT = process.env.NOTICE_OUT ?? '/home/yannic/.t3/scratch/n26/cursor/pictures'
+          const origin = `http://127.0.0.1:${PORT}`
+          for (let i = 0; ; i++) {
+            if (await fetch(`${origin}/index.json`).then((r) => r.ok, () => false)) break
+            if (i > 240) throw new Error('storybook did not start')
+            await new Promise((r) => setTimeout(r, 500))
+          }
+          const browser = await chromium.launch()
+          const SIZES = { desktop: { width: 1100, height: 760 }, phone: { width: 390, height: 844 } }
+          const SHOTS = [
+            ['composer', 'new-chat-on-manual'],
+            ['notice-only', 'new-chat-on-full'],
+            ['full-only-started', 'started-chat-on-auto'],
+            ['longest', 'longest-notice'],
+            ['picker', 'new-chat-on-full', true],
+          ]
+          let bad = 0
+          async function shoot(size, theme) {
+            const context = await browser.newContext({ viewport: SIZES[size], hasTouch: size === 'phone', isMobile: size === 'phone', deviceScaleFactor: 2, reducedMotion: 'reduce' })
+            await context.route('**/*', (route) => (route.request().url().startsWith(origin) || /^(data|blob):/.test(route.request().url()) ? route.continue() : route.abort()))
+            await context.routeWebSocket(/.*/, (ws) => ws.close())
+            for (const [name, story, picker] of SHOTS) {
+              const page = await context.newPage()
+              page.on('pageerror', (e) => { bad++; console.log(`${name} ${size} ${theme}: page error ${e.message}`) })
+              await page.goto(`${origin}/iframe.html?viewMode=story&id=chat-harnessnotice--${story}&globals=theme:${theme}`, { timeout: 90000 })
+              await page.locator('[data-harness-notice]').first().waitFor({ timeout: 60000 })
+              if (picker) {
+                await page.locator('[data-model-picker-trigger]:visible').first().click()
+                await page.locator('[data-model-picker-content] [data-harness-notice]').waitFor({ timeout: 15000 })
+                await page.waitForTimeout(400)
+              }
+              await page.waitForTimeout(300)
+              const wide = await page.evaluate(() => {
+                const box = document.querySelector('[data-harness-notice]')
+                const over = [box, ...box.querySelectorAll('*')].filter((e) => !e.closest('.sr-only') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && getComputedStyle(e).display !== 'inline')
+                return { page: document.documentElement.scrollWidth - innerWidth, inside: over.length }
+              })
+              const button = await page.locator('[data-full-only] button').boundingBox({ timeout: 500 }).catch(() => null)
+              if (wide.page > 0 || wide.inside) bad++
+              console.log(name, size, theme, JSON.stringify({ ...wide, button }))
+              await page.screenshot({ path: `${OUT}/${name}-${size}-${theme}.png` })
+              await page.close()
+            }
+            await context.close()
+          }
+          // The first load compiles the stories; the rest then run side by side.
+          await shoot('desktop', 'light')
+          await Promise.all([shoot('desktop', 'dark'), shoot('phone', 'light'), shoot('phone', 'dark')])
+          await browser.close()
+          console.log(bad ? `BAD ${bad}` : 'all fine')
+          process.exit(bad ? 1 : 0)
+          PICTURES
+          (cd ade/web && exec node_modules/.bin/storybook dev --host 127.0.0.1 -p 6117 --ci --no-open --exact-port) > "$RUNNER_TEMP/storybook.txt" 2>&1 &
+          node "$RUNNER_TEMP/pictures.mjs" || { tail -n 40 "$RUNNER_TEMP/storybook.txt"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-notice-pictures
+          path: ${{ runner.temp }}/pictures
