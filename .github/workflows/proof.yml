@@ -1,0 +1,34 @@
+name: Folded headings say a status
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: d43955b1863f09e8ab76f3f35e00905bab2ff230
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: all tests, run: "cd ade/web && pnpm exec vitest run" }
+          - { what: "types, design lint, build", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -5" }
+          - { what: broken on purpose, run: "bash /tmp/look/mutants.sh" }
+          - { what: a look in the browser, look: true, run: "bash /tmp/look/go.sh" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { path: line }
+      - name: Get the commit
+        run: |
+          cp -r line/look /tmp/look && rm -rf line
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ always() && matrix.look }}
+        with: { name: pics, path: /tmp/pics/, retention-days: 3, if-no-files-found: ignore }
