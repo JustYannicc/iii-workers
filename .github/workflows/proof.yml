@@ -10,6 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # As it is, and with the stack fix under it.
+        commit:
+          - c4181242fa904a87e200267b079dcabea3708d6d
+          - b72309800d59dc92ea748bd6ae962f94c3f07b1a
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -17,7 +21,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 26a1e3ceb9cedbf84cfec9fb8122039f143da069
+      COMMIT: ${{ matrix.commit }}
       FOLDER: harness
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
