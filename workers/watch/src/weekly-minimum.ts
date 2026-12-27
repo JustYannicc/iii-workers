@@ -199,8 +199,8 @@ const familyMinimum = (
   return extra;
 };
 
-/** How many accounts the week alone needs, whatever the five hours do. Rounded
- * as the minimum below, so it never lies above the measured need. */
+/** How many accounts the week alone needs, whatever the five hours do. It tells
+ * no more than the exact number of a plan that has only a weekly limit. */
 export const weekNeeds = (
   provider: ProjectionProvider,
   rate: Rational.Rational | null,
@@ -211,10 +211,12 @@ export const weekNeeds = (
   if (!rate || limit === null || !positive(limit) || headcount < 1) {
     return;
   }
-  const tenths = tenthsPerPerson(rate, amount(limit));
   const { numerator, denominator } = Rational.divideUnsafe(
-    Rational.makeUnsafe(tenths * BigInt(headcount), 10n),
-    Rational.subtract(amount(1), amount(reserve))
+    Rational.multiply(rate, amount(headcount)),
+    Rational.multiply(
+      amount(limit),
+      Rational.subtract(amount(1), amount(reserve))
+    )
   );
   const needed = Number((numerator + denominator - 1n) / denominator);
   return Number.isSafeInteger(needed) && needed > 0 ? needed : undefined;

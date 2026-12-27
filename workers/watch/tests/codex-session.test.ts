@@ -2,6 +2,7 @@
 // older than their capture, and periods that end at any second.
 import assert from "node:assert/strict";
 
+import { largeRequests } from "health-contract/forecast-view";
 import { test } from "vitest";
 
 import { bridgeReadings } from "../src/bridged-readings.ts";
@@ -36,6 +37,8 @@ const figuresOf = (history: readonly Reading[]) => {
   const [dial] = gaugeView(prepareCapacity(evidence, [], true)).providers;
   return {
     dial: dial && "sparePercent" in dial ? dial.sparePercent : dial?.state,
+    least: stage?.providers[0]?.minimumAccounts,
+    reason: stage?.providers[0]?.reason,
     required: stage?.providers[0]?.required,
   };
 };
@@ -97,7 +100,7 @@ test.each([
 ] as const)("a Codex pool shows its true figures $name", ({ recorded }) => {
   const history = bookedPool(recorded);
   const used = heaviestWeek(history);
-  const { dial, required } = figuresOf(history);
+  const { dial, least: named, reason, required } = figuresOf(history);
   // Five hours are never short here, so the week alone decides. The balances are
   // whole percents, and an account's week ends once in every calendar week. So
   // two periods can each hide up to one percent more. What nobody saw at the end
@@ -113,24 +116,29 @@ test.each([
     points <= most && points >= least,
     `${dial}, not ${least} to ${most}`
   );
-  assert.equal(
-    required,
-    Math.max(pool.accounts, Math.ceil(used / (limit * (1 - reserve))))
-  );
+  // Large requests could need more, so the row names the week's need alone.
+  assert.equal(required, null);
+  assert.equal(reason, largeRequests);
+  assert.equal(named, Math.ceil(used / (limit * (1 - reserve))));
 });
 
 // A real team uses several models of one account, and they share its limits.
 test.each([
-  { limits: "the week only", plan: { weekOnly: true } },
-  { limits: "five hours and a week", plan: {} },
-] as const)("three models on $limits give the figures of one", ({ plan }) => {
-  const recorded = { ...pool, ...plan, ages: [26_000, 71_000] } as const;
-  const one = figuresOf(bookedPool(recorded));
-  assert.equal(one.required, pool.accounts);
-  // 71 % as the balances read, and two points for what whole percents can hide.
-  assert.equal(one.dial, 69);
-  assert.deepEqual(figuresOf(bookedPool({ ...recorded, models: 3 })), one);
-});
+  { least: undefined, limits: "the week only", plan: { weekOnly: true } },
+  { least: 2, limits: "five hours and a week", plan: {} },
+] as const)(
+  "three models on $limits give the figures of one",
+  ({ least, plan }) => {
+    const recorded = { ...pool, ...plan, ages: [26_000, 71_000] } as const;
+    const one = figuresOf(bookedPool(recorded));
+    // Only the plan with a week alone says that four accounts are enough.
+    assert.equal(one.required, least === undefined ? pool.accounts : null);
+    assert.equal(one.least, least);
+    // 71 % as the balances read, and two points for what whole percents can hide.
+    assert.equal(one.dial, 69);
+    assert.deepEqual(figuresOf(bookedPool({ ...recorded, models: 3 })), one);
+  }
+);
 
 // One account through the capture's arithmetic, minute by minute.
 const minuteOf = (

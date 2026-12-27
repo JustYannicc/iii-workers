@@ -246,10 +246,11 @@ test("a long wait with room left leaves the plan without figures", () => {
     const evidence = evidenceFor(rows, people, "codex", account);
     const { request, verify } = prepareCapacity(evidence, [], false, true);
     const [stage] = projectCapacity(request, verify, "exhausted").stages;
-    return stage?.providers[0]?.required;
+    return stage?.providers[0]?.minimumAccounts;
   };
-  assert.equal(figureOf(waitsFor(9)), 2);
-  assert.equal(figureOf(waitsFor(12)), null);
+  assert.equal(figureOf(waitsFor(9)), figureOf(history));
+  assert.ok((figureOf(history) ?? 0) > 0);
+  assert.equal(figureOf(waitsFor(12)), undefined);
 });
 
 test("an account that waits right now is the reason for no count", () => {
