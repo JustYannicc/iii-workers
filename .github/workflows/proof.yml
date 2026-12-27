@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b3f84dc60b6397b28b259d84be8cae8a6d64b51a # why a session failed, as a code
+      COMMIT: 8c855a917e869361e306145bb37ce5fca834f0b1 # why a session failed, as a code
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
