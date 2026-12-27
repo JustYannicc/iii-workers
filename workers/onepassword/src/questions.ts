@@ -1,6 +1,6 @@
 // What this worker remembers of 1Password's answers. An answer can arrive minutes after it was
-// asked for, so it counts from its question: it is as old as that, and it never replaces what a
-// later question found out.
+// asked for, so it counts from its question: it is as old as that, and what a later question found
+// out stands. A refused token is the exception: it takes back everything.
 
 import type { ItemStore } from "./store.ts";
 
@@ -22,13 +22,24 @@ export interface Answered {
   readonly question: Question;
 }
 
-/** The last answer for each store. */
-export const answersKept = <A extends Answered>() => {
+/**
+ * The last answer for each store. `unsure`: it only says that 1Password gave none, so a real answer
+ * to an earlier question still replaces it.
+ */
+export const answersKept = <A extends Answered>(
+  unsure: (answer: A) => boolean = () => false
+) => {
   const kept = new WeakMap<ItemStore, A>();
-  const overruled = new WeakMap<ItemStore, number>();
-  /** Answers to `nth` and to the questions before it are not kept from now on. */
+  const refused = new WeakMap<ItemStore, number>();
+  const standsBefore = (known: A, answer: A) =>
+    known.question.nth >= answer.question.nth &&
+    (unsure(answer) || !unsure(known));
+  /** 1Password refused question `nth`: no answer to an earlier one counts any more. */
   const overrule = (store: ItemStore, nth: number) => {
-    overruled.set(store, Math.max(nth, overruled.get(store) ?? 0));
+    refused.set(store, Math.max(nth, refused.get(store) ?? 0));
+    if ((kept.get(store)?.question.nth ?? nth) < nth) {
+      kept.delete(store);
+    }
   };
   return {
     get: (store: ItemStore) => kept.get(store),
@@ -37,17 +48,15 @@ export const answersKept = <A extends Answered>() => {
     },
     /** 1Password refused the token: nothing asked until now counts any more. */
     tokenRefused: (store: ItemStore) => {
-      kept.delete(store);
-      overrule(store, asked);
+      overrule(store, asked + 1);
     },
     overrule,
     keep: (store: ItemStore, answer: A) => {
-      const { nth } = answer.question;
-      const known = Math.max(
-        kept.get(store)?.question.nth ?? 0,
-        overruled.get(store) ?? 0
-      );
-      if (nth > known) {
+      const known = kept.get(store);
+      if (
+        answer.question.nth >= (refused.get(store) ?? 0) &&
+        (known === undefined || !standsBefore(known, answer))
+      ) {
         kept.set(store, answer);
       }
     },

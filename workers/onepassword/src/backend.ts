@@ -55,7 +55,7 @@ interface Found extends Answered {
 }
 const vaultFound = answersKept<Found>();
 
-/** What 1Password says of the vault itself, rather than of a request that failed. */
+/** What 1Password says of the vault itself. Whatever it said of it before is forgotten then. */
 const VAULT_REFUSED: ReadonlySet<Problem> = new Set([
   "auth_failed",
   "permission_denied",
@@ -89,7 +89,9 @@ const vaultAsked = (wanted: string, fresh: boolean, question: Question) =>
       Effect.tapError(({ problem }) =>
         Effect.sync(() => {
           if (VAULT_REFUSED.has(problem)) {
-            vaultFound.overrule(store, question.nth);
+            for (const answers of [recentStatus, lastFresh, vaultFound]) {
+              answers.overrule(store, question.nth);
+            }
           }
         })
       )
@@ -158,9 +160,9 @@ export const refusal = (problem: Problem) =>
   Effect.gen(function* refusalReply() {
     const store = yield* OnePassword;
     if (problem === "auth_failed") {
-      recentStatus.tokenRefused(store);
-      lastFresh.tokenRefused(store);
-      vaultFound.tokenRefused(store);
+      for (const answers of [recentStatus, lastFresh, vaultFound]) {
+        answers.tokenRefused(store);
+      }
     }
     return {
       error: saidOf(problem, store),
@@ -303,13 +305,23 @@ const STATUS_REASONS: ReadonlySet<string> = new Set<Reason>([
 const isStatusReason = (problem: Problem): problem is Problem & Reason =>
   STATUS_REASONS.has(problem);
 
+/** A status answer kept: the question it answers, for which token and setting, and its reason. */
+interface Kept extends Answered {
+  readonly key: string;
+  readonly reason: Reason;
+}
+
+/** No answer came, which says nothing of what 1Password would have said. */
+const unanswered = ({ reason }: Kept) =>
+  reason === "unreachable" || reason === "connect_server_unreachable";
+
 /**
  * How long after its question a status answer about the vault is reused: callers that poll it (a
  * verify run, a page) do not each cost a 1Password request. Keyed by the token's state and the
  * `vault` setting, so a new token or another vault is asked about at once.
  */
 export const STATUS_CACHE_MS = 15_000;
-const recentStatus = answersKept<Kept>();
+const recentStatus = answersKept<Kept>(unanswered);
 
 /**
  * How often `fresh: true` really asks 1Password: at most once in this window per process. Anyone,
@@ -318,13 +330,7 @@ const recentStatus = answersKept<Kept>();
  * older than this, with the time it was looked up, instead of spending the limits.
  */
 export const FRESH_AT_MOST_EVERY_MS = 30_000;
-const lastFresh = answersKept<Kept>();
-
-/** A status answer kept: the question it answers, for which token and setting, and its reason. */
-interface Kept extends Answered {
-  readonly key: string;
-  readonly reason: Reason;
-}
+const lastFresh = answersKept<Kept>(unanswered);
 
 /** What `kept` holds for `store`, while it is for `key` and younger than `within`. */
 const keptFor = (
@@ -362,7 +368,7 @@ interface Looked extends Answered {
 const vaultReason = (wanted: string, again: boolean, question: Question) =>
   Effect.gen(function* reasonNow() {
     const { through } = yield* OnePassword;
-    const unanswered: Reason =
+    const silent: Reason =
       through === undefined ? "unreachable" : "connect_server_unreachable";
     return yield* vaultAsked(
       wanted,
@@ -379,7 +385,7 @@ const vaultReason = (wanted: string, again: boolean, question: Question) =>
           reason:
             isStatusReason(problem) && problem !== "unreachable"
               ? problem
-              : unanswered,
+              : silent,
         })
       )
     );
@@ -447,11 +453,6 @@ export const statusLive = implement(status, (input) =>
       if (again) {
         lastFresh.keep(store, { key, question, reason });
       }
-    }
-    // A look again that 1Password turned down forgets the vault it had found, as a refused
-    // backend call does, so the next put does not reach for it with that access.
-    if (reason === "auth_failed" && remembered === undefined) {
-      vaultFound.tokenRefused(store);
     }
     const seen = { cached: remembered !== undefined, reason };
     log.set({ vault: fresh ? { ...seen, asked_again: again } : seen });
