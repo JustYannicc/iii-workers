@@ -121,6 +121,11 @@ test("replacement rule errors report an allow-listed code without private text",
   await checkRuleFailure("TIMEOUT", /ask rule: TIMEOUT$/u);
 });
 
+test("a replacement rule that ran and could not write its answer is told apart from one that crashed", async () => {
+  await checkRuleFailure("answer_unwritten", /ask rule: answer_unwritten$/u);
+  await checkRuleFailure("invocation_failed", /ask rule: invocation_failed$/u);
+});
+
 test("replacement rule errors discard codes outside the allowlist", async () => {
   await checkRuleFailure("member@example.com", /ask rule: rule_failed$/u);
 });
