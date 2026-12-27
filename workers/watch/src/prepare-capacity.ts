@@ -139,7 +139,9 @@ export const prepareCapacity = (
   // Both the plan and the share of the seats rest on settled balances. The
   // speed settles its own few minutes.
   const { rows: settled } = settleBalances(captured);
-  const history = punctualCodex(keepApart(settled).rows);
+  const { rows: balances } = keepApart(settled);
+  // Periods that start with use join nothing, so no date has to be moved.
+  const history = codex.startsWithUse ? balances : punctualCodex(balances);
   // Percentages of different ceilings share no amount. The plan counts each of
   // these limits by itself.
   const counted = new Set<string>();
