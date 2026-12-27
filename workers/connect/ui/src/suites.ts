@@ -170,6 +170,8 @@ export interface AccountRow {
    */
   readonly nameless?: { readonly addedAt: string; readonly name: string };
   readonly account: string;
+  /** For a website that belongs to an app: the app's account it was signed in for. */
+  readonly appAccount?: string;
   /** For a website that belongs to an app: who the app's accounts are (account-name.ts). */
   readonly appNames?: readonly string[];
   /** When it was first connected, which no other account of the name shares. */
@@ -555,6 +557,8 @@ export interface SuiteRow {
    * Why nobody can connect it yet and what it waits for: the row offers no form while it is set.
    */
   readonly notYet?: string;
+  /** What it is for beside the service it belongs to, in words that follow "For". */
+  readonly adds?: string;
   /**
    * A key service whose key can be given here, with its site when it has one: what the site is
    * called, such as "Plex server address".
@@ -904,6 +908,9 @@ const accountRow = (
   if (account.title !== undefined) {
     row.title = account.title;
   }
+  if (account.app_account !== undefined) {
+    row.appAccount = account.app_account;
+  }
   notConfirmed(row, account, on[0]);
   if (waiting !== undefined) {
     row.renewalBlocked = true;
@@ -925,6 +932,10 @@ const accountRow = (
   }
   return account.unsaid === true ? withoutState(row) : row;
 };
+
+/** What a website or key is for beside the service it belongs to. */
+const addsOf = ({ connecting }: ServiceEntry): Pick<SuiteRow, "adds"> =>
+  connecting?.adds === undefined ? {} : { adds: connecting.adds };
 
 /** The suite's services as a checklist, when one consent can cover several of them. */
 const choicesOf = (
@@ -1459,6 +1470,7 @@ export const signInsOf = (
         }),
         takes: first.takes,
         ...checksOf(sorted),
+        ...addsOf(first),
       };
       if (row.needsApp !== undefined) {
         row.accounts = row.accounts.map((account) => ({

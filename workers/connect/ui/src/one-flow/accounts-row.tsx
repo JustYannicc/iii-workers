@@ -20,9 +20,9 @@ import { serviceFrom } from "./from-rows.ts";
 import { withLimit } from "./limit.ts";
 import { OpenBeside } from "./open-beside.tsx";
 import { ServiceRow } from "./service-row.tsx";
-import type { Account } from "./service.ts";
+import type { Account, Service } from "./service.ts";
 import { SwitchWatch } from "./switch-watch.tsx";
-import { accountsThrough, problemLeft } from "./ways.ts";
+import { accountsThrough, asEntries, problemLeft } from "./ways.ts";
 import type { AskingOf } from "./ways.ts";
 
 /** Why something failed that no dialog said already, such as a removal. */
@@ -61,6 +61,7 @@ export const AccountsRow = ({
   onCancel,
   onFix,
   onMenu,
+  onOffer,
   onStart,
   onSwitchOn,
   saidIn,
@@ -79,6 +80,8 @@ export const AccountsRow = ({
   readonly onCancel: (at: Entrance, row: AccountRow | undefined) => void;
   readonly onFix: (at: Entrance, account: Account) => void;
   readonly onMenu: (at: Entrance, account: string, entry: MenuEntry) => void;
+  /** Signs in to a website for an account of the service. */
+  readonly onOffer: (at: Entrance, account: string) => void;
   readonly onStart: Start;
   /** The page that switches a way's APIs on was opened. */
   readonly onSwitchOn: (at: Entrance) => void;
@@ -106,14 +109,18 @@ export const AccountsRow = ({
     entrances.find(({ suite }) => suite.id === way) ?? main;
   return (
     <ServiceRow
-      accounts={entrances.flatMap((at) =>
-        accountsThrough(
-          at.suite,
-          entrances.length > 1,
-          at.wait,
-          askingAt(at),
-          removingIn(at.suite, marked)
-        ).map((account) => withLimit(account, at.suite, limits, now))
+      accounts={asEntries(
+        entrances.flatMap((at) =>
+          accountsThrough(
+            at.suite,
+            entrances.length > 1,
+            at.wait,
+            askingAt(at),
+            removingIn(at.suite, marked)
+          ).map((account) => withLimit(account, at.suite, limits, now))
+        ),
+        entrances.map(({ suite }) => suite),
+        new Map(entrances.map(({ suite, wait }) => [suite.id, wait]))
       )}
       checkOf={(account) => {
         const { suite } = entranceOf(account.through?.id);
@@ -153,6 +160,9 @@ export const AccountsRow = ({
       }}
       onMenu={({ id, through }, entry) => {
         onMenu(entranceOf(through?.id), id, entry);
+      }}
+      onOffer={({ id }: Account, website: Service) => {
+        onOffer(entranceOf(website.id), id);
       }}
       service={serviceFrom(main.suite)}
     >

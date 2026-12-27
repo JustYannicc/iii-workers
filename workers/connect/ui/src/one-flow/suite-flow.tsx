@@ -48,9 +48,14 @@ import {
 } from "./to-connect.ts";
 import type { Open } from "./to-connect.ts";
 import { turnedOn } from "./uses.ts";
-import { forNew } from "./ways.ts";
+import { forAccount, forNew } from "./ways.ts";
 
 const NOTHING_ASKED: Given = { asked: {}, leftOut: [] };
+/** What was given, for the account of its app a website is signed in for. */
+const withAppAccount = (given: Given, appAccount: string | undefined): Given =>
+  appAccount === undefined
+    ? given
+    : { ...given, asked: { ...given.asked, app_account: appAccount } };
 const NO_OTHER_WAYS: readonly Entrance[] = [];
 
 export interface SuiteFlowProps extends Entrance {
@@ -75,11 +80,14 @@ const serviceFor = (
   { suite, wait }: Entrance,
   suites: readonly SuiteRow[],
   row: AccountRow | undefined,
-  adds = false
-): Service =>
-  row === undefined
-    ? forNew(suite, suites, wait)
-    : serviceFrom(suite, row, adds);
+  { adds, appAccount }: Pick<Open, "adds" | "appAccount"> = {}
+): Service => {
+  if (row !== undefined) {
+    return serviceFrom(suite, row, adds === true);
+  }
+  const service = forNew(suite, suites, wait);
+  return appAccount === undefined ? service : forAccount(service);
+};
 
 /** What to press while its sign-in cannot start: only the page's own reason has something. */
 const blockedAction = (
@@ -204,7 +212,7 @@ export const SuiteFlow = ({
   const own = rowIn(suite, open?.own);
   const apps = appsFrom(suite);
   const suites = entrances.map((each) => each.suite);
-  const service = serviceFor(entrance, suites, own, open?.adds);
+  const service = serviceFor(entrance, suites, own, open);
   const at = { apps, open, service };
   const { flow, isGone, isInert } = stepNow(give, entrance, apps, open);
   useKept(open, flow, setOpen);
@@ -272,20 +280,29 @@ export const SuiteFlow = ({
     const place = way.page.fallen ? "tab" : "here";
     onStart(way.suite, { ...action, ...consent }, place);
   };
-  const begin = (way: Entrance, id?: string) => {
+  /** Starts a sign-in: of a new account, of the one called `id`, or to a website for `appAccount`. */
+  const begin = (way: Entrance, id?: string, appAccount?: string) => {
     const row = rowIn(way.suite, id);
     const first = openFor(
       way.suite,
       row,
       asked.get(way.suite.id)?.input,
       undefined,
-      serviceFor(way, suites, row)
+      serviceFor(
+        way,
+        suites,
+        row,
+        appAccount === undefined ? {} : { appAccount }
+      )
     );
     if (first.step.at === "waiting") {
-      start(way, first, NOTHING_ASKED, id);
+      start(way, first, withAppAccount(NOTHING_ASKED, appAccount), id);
       return;
     }
-    const next: Open = { flow: first, own: id, way: way.suite.id };
+    const next: Mutable<Open> = { flow: first, own: id, way: way.suite.id };
+    if (appAccount !== undefined) {
+      next.appAccount = appAccount;
+    }
     setOpen(first.step.at === "app" ? { ...next, noApp: true } : next);
   };
   const happen = (happened: Happened) => {
@@ -418,6 +435,9 @@ export const SuiteFlow = ({
         onCancel={cancel}
         onFix={fix}
         onMenu={choose}
+        onOffer={(way, account) => {
+          begin(way, undefined, account);
+        }}
         onStart={onStart}
         onSwitchOn={switchOn}
         saidIn={flow === undefined ? undefined : suite.id}
@@ -436,12 +456,13 @@ export const SuiteFlow = ({
           logo={logo}
           onClose={close}
           onConnect={(typed) => {
+            const all = withAppAccount(typed, open?.appAccount);
             start(
               entrance,
               flow,
               open?.adds === true
-                ? { ...typed, turnsOn: turnedOn(service.uses, typed.leftOut) }
-                : typed,
+                ? { ...all, turnsOn: turnedOn(service.uses, all.leftOut) }
+                : all,
               open?.own
             );
           }}

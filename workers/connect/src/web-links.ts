@@ -104,6 +104,24 @@ export const appNamed = Effect.fnUntraced(function* appNamed(
 const linked = (web: AccountRecord, service: string, app: AccountRecord) =>
   web.web_app?.service === service && web.web_app.account_id === app.account_id;
 
+/** The app account each website account belongs to by its link, by `service/account` of the website. */
+export const appAccounts = Effect.fnUntraced(function* appAccounts() {
+  const accounts = yield* accountsOf();
+  const byId = new Map(
+    accounts.flatMap(({ account, account_id: id }) =>
+      id === undefined ? [] : [[id, account] as const]
+    )
+  );
+  return new Map(
+    accounts.flatMap(({ account, service, web_app: app }) => {
+      const label = app && byId.get(app.account_id);
+      return label === undefined
+        ? []
+        : [[`${service}/${account}`, label] as const];
+    })
+  );
+});
+
 export const appChoices = Effect.fnUntraced(function* appChoices(web: Service) {
   const app = yield* appOf(web);
   if (app === undefined) {

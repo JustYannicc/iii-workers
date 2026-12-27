@@ -113,7 +113,7 @@ import { accountForRead, accountsIncludingSteps } from "./steps-accounts.ts";
 import { stepServices } from "./steps-records.ts";
 import { WORKER } from "./token-store.ts";
 import { keptSignIns } from "./web-kept.ts";
-import { changingAccount, requireUnlinked } from "./web-links.ts";
+import { appAccounts, changingAccount, requireUnlinked } from "./web-links.ts";
 import { openSignIns } from "./web-open.ts";
 import { syncWebSessions } from "./web-reconcile.ts";
 import {
@@ -168,6 +168,7 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     }
     const open = yield* openSignIns();
     const kept = yield* keptSignIns();
+    const apps = yield* appAccounts();
     return {
       accounts: rows.map((row) => {
         if (!isServiceAccount(row)) {
@@ -176,8 +177,12 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         const at = `${row.service}/${row.account}` as const;
         const signingIn = open.get(at);
         const keptSignIn = kept.get(at);
+        const app = apps.get(at);
+        const linked = app === undefined ? row : { ...row, app_account: app };
         const waits =
-          signingIn === undefined ? row : { ...row, signing_in: signingIn };
+          signingIn === undefined
+            ? linked
+            : { ...linked, signing_in: signingIn };
         return keptSignIn === undefined
           ? waits
           : { ...waits, kept_sign_in: keptSignIn };

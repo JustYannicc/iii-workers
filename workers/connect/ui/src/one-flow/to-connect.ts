@@ -348,6 +348,8 @@ export interface Open {
   readonly way?: string;
   /** The account that signs in again; none for a new one. */
   readonly own: string | undefined;
+  /** For a website: the app's account it is signed in for, when its line was pressed. */
+  readonly appAccount?: string;
   /** It adds to what that account may do. */
   readonly adds?: true;
   /** The accounts when the sign-in started; none until it did. */

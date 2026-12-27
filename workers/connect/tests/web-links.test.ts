@@ -81,15 +81,21 @@ const functions = [
   webCanSignIn,
 ].map(({ id }) => ({ function_id: id, worker_name: worker }));
 
-const placeSession = webSessionLive.handler({ account: "work", site }).pipe(
-  Effect.provideService(CurrentInvocation, {
-    caller: { worker, function: undefined, invocation: undefined },
-    functionId: "connect::web-sessions::session",
-    invocationId: "test",
-    recognised: Effect.succeed("recognised" as const),
-    within: undefined,
-  })
-);
+const asCaller =
+  (name: string) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(CurrentInvocation, {
+        caller: { worker: name, function: undefined, invocation: undefined },
+        functionId: "connect::web-sessions::session",
+        invocationId: "test",
+        recognised: Effect.succeed("recognised" as const),
+        within: undefined,
+      })
+    );
+const placeSession = webSessionLive
+  .handler({ account: "work", site })
+  .pipe(asCaller(worker));
 const read = () => reconcileWebAccounts(site);
 
 const saveApp = (account: string) =>
@@ -279,6 +285,16 @@ test("a worker sign-in sharing an app label inherits neither its website nor its
       assert.deepEqual(decoded.web_accounts, { shop: "work" });
       const listed = yield* listAccountsLive.handler({ service: app });
       assert.ok(listed.accounts.every((row) => !("web_accounts" in row)));
+      // Which app account a website is for is told to connect's own page alone.
+      const sites = yield* listAccountsLive
+        .handler({ service: site })
+        .pipe(asCaller("another-worker"));
+      assert.ok(sites.accounts.every((row) => !("app_account" in row)));
+      const seen = yield* listAccountsLive.handler({ service: site });
+      assert.deepEqual(
+        seen.accounts.map((row) => "app_account" in row && row.app_account),
+        ["work"]
+      );
 
       yield* stepServices.set(app, {
         id: app,
