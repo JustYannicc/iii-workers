@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2d6d09d8ddbfa72c31005791fd2c7e97431b2621 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f2ab60dd4ae4e44a347ac29d6efc008b75d5aae2 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: ade
