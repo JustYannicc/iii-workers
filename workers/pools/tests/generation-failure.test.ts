@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Cause } from "effect";
 import { SqlError } from "effect/sql";
 import { LeaseLost } from "iii-effect-adapters/generation";
+import { DatabaseReadOnly } from "iii-effect-adapters/lease-look";
 import { test } from "vitest";
 
 import { generationFailure } from "../src/setup/generation-failure.ts";
@@ -45,6 +46,7 @@ test.each([
   ["shutting down", answered("57P01"), 75],
   ["starting up", answered("57P03"), 75],
   ["no connection left", answered("53300"), 76],
+  ["takes no writes", Cause.fail(new DatabaseReadOnly()), 75],
   ["ended during the query", answered("57P01", "query"), 74],
   ["name that does not exist", connecting("ENOTFOUND"), 1],
   ["untrusted certificate", connecting("DEPTH_ZERO_SELF_SIGNED_CERT"), 1],

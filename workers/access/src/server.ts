@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { check } from "iii-effect-adapters/generation";
 import type { Generation } from "iii-effect-adapters/generation";
+import { lookAtLease } from "iii-effect-adapters/lease-look";
 
 import { AdminComplete, AdminStart, adminSignIn } from "./admin-sign-in.ts";
 import { validKey } from "./client.ts";
@@ -360,7 +361,11 @@ export const listeners = (
       }),
       catch: () => new StartupRefusalError("configuration"),
     });
-    const store = createStore(settings.policy, check(token));
+    const store = createStore(
+      settings.policy,
+      check(token),
+      lookAtLease(token)
+    );
     const ready = store.ready.pipe(
       Effect.provideService(SqlClient.SqlClient, sql)
     );

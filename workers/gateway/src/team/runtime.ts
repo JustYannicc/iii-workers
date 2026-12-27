@@ -379,9 +379,10 @@ export const runTeam = (
         status,
         runtime,
         state.ledger,
+        // Only a status. Every request asks `runtime.ready` for itself.
         async () =>
           await runPromise(
-            runtime.ready.pipe(
+            runtime.look.pipe(
               Effect.flatMap((ok) => (ok ? restored : Effect.succeed(false))),
               privateSql
             )
