@@ -9,15 +9,16 @@ jobs:
     name: worker ${{ matrix.of.name }}
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 7
       matrix:
         of:
-          - {name: more-agents, commit: b1035d646cb4a071715b8da34b2b76430f8e834f}
-          - {name: fx, commit: 2abe1364df7cd6b576e960ace1ae6d181fa5433d}
-          - {name: kiro, commit: 02ffb926eaa3d69acd6eea13a01d217e6c6455c2}
-          - {name: antigravity, commit: cdaca430d853ff446c87489101966c3c3b3465e9}
-          - {name: opencode, commit: 5488468a2419855be240cdeb861cf383ed5ba237}
-          - {name: pi, commit: 593dda0c780213a2302d2e322f0350a2ce9ef4cf}
+          - {name: card, commit: c9d223d5a55d3922d6f51042071104c3310c73ee}
+          - {name: more-agents, commit: 904562bd1df62793fb1f32f26deee3036d721680}
+          - {name: fx, commit: 943543f0ef2b8e2aea8a64a71d23ae657c0a7d6e}
+          - {name: kiro, commit: 5f64b52ba0c25e2070a33222cbef2ead905f2dd0}
+          - {name: antigravity, commit: 66b7b15d5b60f8146aa95f378ef5158bb035537e}
+          - {name: opencode, commit: 266046bac669d9cb285f3233ebbbc5baa5942818}
+          - {name: pi, commit: 146a3a2584368d7bec359fc302e8f7e8550804d7}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -52,8 +53,8 @@ jobs:
       fail-fast: false
       matrix:
         of:
-          - {name: more-agents, commit: b1035d646cb4a071715b8da34b2b76430f8e834f, tests: "src/lib/logos"}
-          - {name: opencode, commit: 5488468a2419855be240cdeb861cf383ed5ba237, tests: "src/lib/backend/acp-options.test.ts src/components/chat/ChatView.agent-options.test.tsx src/components/chat/agent-options src/components/chat/Composer"}
+          - {name: more-agents, commit: 904562bd1df62793fb1f32f26deee3036d721680, tests: "src/lib/logos", style: "src/lib/logos src/components/chat/Logos.stories.tsx"}
+          - {name: opencode, commit: 266046bac669d9cb285f3233ebbbc5baa5942818, tests: "src/lib/backend/acp-options.test.ts src/components/chat/ChatView.agent-options.test.tsx src/components/chat/agent-options src/components/chat/Composer", style: "src/lib/backend/acp-options.ts src/lib/backend/acp-options.test.ts src/components/chat/ChatView.agent-options.test.tsx src/components/chat/agent-options"}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -73,7 +74,7 @@ jobs:
       - name: Style
         if: always()
         working-directory: ade/web
-        run: node_modules/.bin/biome check src/lib src/components/chat
+        run: node_modules/.bin/biome check ${{ matrix.of.style }}
   real:
     name: real ${{ matrix.of.name }} with a made-up model
     strategy:
@@ -86,7 +87,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 593dda0c780213a2302d2e322f0350a2ce9ef4cf
+      COMMIT: 146a3a2584368d7bec359fc302e8f7e8550804d7
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"

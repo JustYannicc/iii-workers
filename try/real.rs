@@ -52,6 +52,7 @@ async fn tell(s: &Started, session: &str, turn: &str, folder: &Path, command: &s
             // Long enough for an agent that doesn't wait to have run it.
             tokio::time::sleep(Duration::from_secs(2)).await;
             assert!(!folder.join("made.txt").exists() || command.starts_with("rm"), "it ran before the answer");
+            assert!(question["question"].as_str().unwrap().contains(command), "the card says what it is about: {question}");
             let labels: Vec<&str> = question["options"].as_array().unwrap().iter().filter_map(|o| o["label"].as_str()).collect();
             let choice = labels.iter().find(|label| {
                 let low = label.to_lowercase();
