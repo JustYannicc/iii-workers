@@ -44,9 +44,9 @@ jobs:
         what: [links, servers, limits]
         part: [lib, tests, clippy]
         include:
-          - { what: links, commit: 988211819128d59daab25a9eb456e8783b7f1e11 }
-          - { what: servers, commit: 8a442a8d5103622d5f2a64643f79578dd5a11d72 }
-          - { what: limits, commit: 9bf213bacdd203cff5d340d1b29e7258b392d9ad }
+          - { what: links, commit: fa65fcb225528d081310a3a550e68d4bb52a4cb8 }
+          - { what: servers, commit: 21939455df40bdb808c81054a537502b152243a2 }
+          - { what: limits, commit: 54ce5c5a80a84d10d752c401848d6eecb7ce80b8 }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a442a8d5103622d5f2a64643f79578dd5a11d72 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21939455df40bdb808c81054a537502b152243a2 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
       - run: "cargo test --locked --manifest-path ide/Cargo.toml --lib -- --skip ui::"
