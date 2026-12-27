@@ -53,6 +53,10 @@ export const willPass = ({ code }: Pick<ItemsFailed, "code">) =>
 
 export const stamp = (ms: number) => new Date(ms).toISOString();
 
+/** What to say of several who were asked in turn: the failure that may pass, before one who is not shown it. */
+export const tellingOf = (failures: readonly ItemsFailed[]) =>
+  failures.find(willPass) ?? failures[0];
+
 /** Of several answers the first that is an older one, and why the others are that are too. */
 export const stillLate = (answers: readonly Pick<Got<unknown>, "late">[]) => {
   const [late, ...others] = answers.flatMap((each) => each.late ?? []);

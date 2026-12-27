@@ -113,7 +113,10 @@ test("a project on a GitLab that is not among the sources is told to none of the
   // The bare one could be on either, chosen or not.
   assert.deepEqual(
     answer.problems.map(({ code, place }) => [code, place]),
-    [["invalid", "acme/bare"]]
+    [
+      ["invalid", "acme/secret"],
+      ["invalid", "acme/bare"],
+    ]
   );
 });
 

@@ -104,19 +104,17 @@ export const merged = (
 };
 
 /**
- * Where the page after this one goes on; undefined at the end. `isCut`: a list gave nothing this time and
- * may give more on the next try, so the end of the others is not the end.
+ * Where the page after this one goes on; undefined at the end. `isCut`: a list gave nothing this time and may
+ * on the next try. Once the others are through, that is this same page again: what it owes can be newer than
+ * the last row the others had, and a place after that row would pass it over for good.
  */
 export const nextOf = (
   input: Listing,
   { items, more, place }: Page,
   isCut = false
 ) => {
-  if (place === undefined) {
-    // It got nowhere: the same place again.
-    return isCut ? input.cursor : undefined;
+  if (more && items.length > 0 && place !== undefined) {
+    return cursorOf(input, place.at, place.seen);
   }
-  return isCut || (more && items.length > 0)
-    ? cursorOf(input, place.at, place.seen)
-    : undefined;
+  return isCut ? input.cursor : undefined;
 };
