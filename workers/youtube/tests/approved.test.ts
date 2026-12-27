@@ -229,13 +229,17 @@ test("a title or a name cannot pass for the line's own words, and one with no ro
     rated.success.summary,
     String.raw`Like the YouTube video "Mine\" (v9). As account \"work\u202e", as others are shown. As default account (v1)`
   );
-  const long = await run(
-    call(describeSubscribe, {
-      arguments: { ...subscribing, name: "a".repeat(250) },
-    })
-  );
-  assert.ok(long._tag === "Success");
-  assert.match(long.success.summary, /^This will be refused: /u);
+  const noRoom = "a".repeat(250);
+  const long = await Promise.all([
+    run(call(describeRate, { arguments: { ...rating, title: noRoom } })),
+    run(
+      call(describeSubscribe, { arguments: { ...subscribing, name: noRoom } })
+    ),
+  ]);
+  for (const line of long) {
+    assert.ok(line._tag === "Success");
+    assert.match(line.success.summary, /^This will be refused: /u);
+  }
 });
 
 test("every field a rating and a subscription take changes its line, beside YouTube's longest names", async () => {

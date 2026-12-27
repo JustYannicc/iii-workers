@@ -13,6 +13,7 @@
 import { Schema } from "effect";
 import type { Field, Step } from "web-sessions/contracts";
 
+import { isCheckedIn } from "./checked-in.ts";
 import { Action } from "./contracts.ts";
 
 export const eventPage = (eventId: string) => `/event/${eventId}`;
@@ -504,11 +505,6 @@ const calendarChanged =
     text === to &&
     button === to;
 
-/** "Checked in", without a word that says otherwise ("Not checked in"). */
-const isCheckedIn = (text: string) =>
-  /\bchecked[ -]in\b/iu.test(text) &&
-  !/\b(?:not|never|failed|error|unable|cannot|could|\w+n['’]t)\b/iu.test(text);
-
 export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
   buy: {
     refuses: ({ price, total }) => {
@@ -534,7 +530,7 @@ export const ACTIONS: Readonly<Record<Action, ActionFacts>> = {
         : `the guest ${plan.guest ?? ""} opened on the check-in page`,
     sentence: (shows) => `Check ${shows.guest ?? ""} in at ${named(shows)}`,
     // INFERRED: the guest's own panel says it afterwards. Any other words leave it unknown.
-    took: (_shows, { text }) => isCheckedIn(text ?? ""),
+    took: ({ guest }, { text }) => isCheckedIn(text ?? "", guest ?? ""),
   },
   follow: {
     refuses: ({ button }) =>

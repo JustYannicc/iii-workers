@@ -63,6 +63,11 @@ const items = new Map<string, Schema.Json>([
     "/library/metadata/101",
     { ratingKey: "101", title: "A Film", type: "movie", year: 1999 },
   ],
+  // Plex has no year for this film.
+  [
+    "/library/metadata/303",
+    { ratingKey: "303", title: "Home Video", type: "movie" },
+  ],
   [
     "/library/metadata/202",
     {
@@ -181,6 +186,17 @@ notThatItem("an episode's id under a film's name", {
   rating: 6,
   title: "Pilot",
   year: 1999,
+});
+
+notThatItem("the id of a film without a year under an episode's name", {
+  ...EPISODE,
+  id: "303",
+  title: "Home Video",
+});
+notThatItem("a year for a film that has none", {
+  ...RATING,
+  id: "303",
+  title: "Home Video",
 });
 
 test("a rating that names a film and an episode both is refused, and the line says so", async () => {

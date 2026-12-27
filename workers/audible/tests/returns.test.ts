@@ -6,9 +6,10 @@ import assert from "node:assert/strict";
 
 import { getAccount, request } from "connect/contracts";
 import { Effect, Layer } from "effect";
-import { call, implement, serve } from "iii-effect";
+import { call, CallFailed, implement, serve } from "iii-effect";
 import { unshownFields, engineInfo } from "person-approval/testing";
 import { test } from "vitest";
+import { run as webRun } from "web-sessions/contracts";
 import { withWebSessions } from "web-sessions/testing";
 import type { SiteRequest } from "web-sessions/testing";
 
@@ -59,6 +60,8 @@ interface Audible {
   removes: boolean;
   /** Whether the book is in the library, as Audible's API answers. */
   owned: boolean;
+  /** The code every run fails with instead of an answer, once set. */
+  lost?: string;
   /** Whether Audible's API answers at all about the library. */
   libraryAnswers: boolean;
   readonly returned: string[];
@@ -202,6 +205,8 @@ const connectFor = (page: Audible) =>
 const engine = async (page: Audible, signedInOn: readonly string[] = [US]) => {
   const h = await withWebSessions(website, pagesOf(page), {
     accounts: [],
+    failsWith: (functionId) =>
+      functionId === webRun.id ? page.lost : undefined,
     functions: Layer.mergeAll(
       serve(
         previewReturnLive,
@@ -451,6 +456,35 @@ test("an unreadable confirmation with a library that cannot be read stays MaybeD
     JSON.stringify(result)
   );
   assert.equal(page.returned.length, 1, "the confirm click went once");
+  await h.close();
+});
+
+test("a return that got no answer is told by what the library says, never as one that did nothing", async () => {
+  const { h, input, page } = await previewed();
+  const ended = async () => {
+    gate.allow(returnBook, input, "s_1");
+    return await h.run(call(returnBook, input, fromSession), asAgent);
+  };
+  page.lost = "TIMEOUT";
+  const still = await ended();
+  assert.ok(
+    still._tag === "Failure" && still.failure instanceof MaybeDone,
+    JSON.stringify(still)
+  );
+  page.owned = false;
+  const gone = await ended();
+  assert.ok(gone._tag === "Success", JSON.stringify(gone));
+  assert.equal(gone.success.returned, true);
+  assert.equal(gone.success.amount_confirmed, false);
+  assert.equal(page.libraryChecks.length, 2);
+  // What surely never ran is no return, whatever the library says.
+  page.lost = "function_not_found";
+  const never = await ended();
+  assert.ok(
+    never._tag === "Failure" && never.failure instanceof CallFailed,
+    JSON.stringify(never)
+  );
+  assert.equal(page.libraryChecks.length, 2);
   await h.close();
 });
 

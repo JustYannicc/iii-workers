@@ -484,37 +484,59 @@ test("check-in opens its guest by email and checks in exactly that guest", async
   assert.deepEqual(site.writes, ["check-in"]);
 });
 
-test("a check-in the page does not confirm is OutcomeUnknown, never done", async () => {
-  const ended = await Promise.all(
-    ["Not checked in", "Something went wrong", "Couldn't be checked in"].map(
-      async (says) => {
-        const site = lumaSite();
-        site.page.checkedIn = says;
-        const h = await onLuma(site.pages);
-        const result = await h.run(
-          Effect.gen(function* flow() {
-            const prepared = yield* call(prepare, {
-              account,
-              action: "check-in",
-              event_id: EVENT,
-              guest: GUEST,
-            });
-            return yield* h.approved(checkIn, approvalOf(prepared));
-          })
-        );
-        await h.close();
-        return { result, writes: site.writes };
-      }
-    )
+/** A check-in on a page that says `says` once the guest's button was pressed. */
+const checkedInWith = async (says: string) => {
+  const site = lumaSite();
+  site.page.checkedIn = says;
+  const h = await onLuma(site.pages);
+  const result = await h.run(
+    Effect.gen(function* flow() {
+      const prepared = yield* call(prepare, {
+        account,
+        action: "check-in",
+        event_id: EVENT,
+        guest: GUEST,
+      });
+      return yield* h.approved(checkIn, approvalOf(prepared));
+    })
   );
-  for (const { result, writes } of ended) {
+  await h.close();
+  assert.deepEqual(site.writes, ["check-in"]);
+  return result;
+};
+
+for (const says of [
+  "Not checked in",
+  "Something went wrong",
+  "Couldn't be checked in",
+  "Will be checked in when you are online",
+  `${GUEST} Will be checked in when you are online`,
+  `${GUEST} Checked in when you are online`,
+  "12 of 40 checked in. Check In",
+  "Checked in: no",
+  "Checked in 12 of 40",
+  "I checked in my coat",
+]) {
+  test(`a check-in whose page says "${says}" is OutcomeUnknown, never done`, async () => {
+    const result = await checkedInWith(says);
     assert.ok(
       result._tag === "Failure" && result.failure instanceof OutcomeUnknown,
       JSON.stringify(result)
     );
-    assert.deepEqual(writes, ["check-in"]);
-  }
-});
+  });
+}
+
+for (const says of [
+  "Checked in just now",
+  `<p>A Guest</p><p>${GUEST}</p><p>Checked in</p>`,
+  `${GUEST} Checked in Jan 20 at 7:02 PM`,
+]) {
+  test(`a check-in whose page says "${says}" is done`, async () => {
+    const result = await checkedInWith(says);
+    assert.ok(result._tag === "Success", JSON.stringify(result));
+    assert.equal(result.success.done, true);
+  });
+}
 
 test("the person's ticket comes back as the page states it, never its QR code", async () => {
   const site = lumaSite();

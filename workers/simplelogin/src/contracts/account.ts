@@ -93,7 +93,7 @@ export const mailboxChange = asked(
     account,
     cancel_email_change: optional(
       Schema.Literal(true),
-      "Cancel an address change not yet confirmed."
+      "Cancel an address change not yet confirmed. Not together with email."
     ),
     default: optional(Schema.Literal(true), "Make it the default mailbox."),
     email: optional(Schema.NonEmptyString, "Its new address."),
@@ -134,10 +134,17 @@ export const mailboxChange = asked(
       )}`,
       { account: named, id }
     ),
-  ({ cancel_email_change, default: isDefault, email }) =>
-    [cancel_email_change, isDefault, email].every((one) => one === undefined)
+  ({ cancel_email_change, default: isDefault, email }) => {
+    // SimpleLogin sets the new address first and then cancels it: the link it mailed would do nothing.
+    if (email !== undefined && cancel_email_change !== undefined) {
+      return "send either email or cancel_email_change: together, SimpleLogin cancels the new address at once";
+    }
+    return [cancel_email_change, isDefault, email].every(
+      (one) => one === undefined
+    )
       ? "it names no change: give default, email or cancel_email_change"
-      : undefined,
+      : undefined;
+  },
   TOO_LONG
 );
 
