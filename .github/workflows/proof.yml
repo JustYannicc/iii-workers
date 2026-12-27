@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e43227f79c724b99eb073ea898cfb0d29289fd87
+      COMMIT: 710990c493d67bf2526583387c095f961a99917b
       FOLDER: mcp-server
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -73,7 +73,7 @@ jobs:
         with: { path: proof }
       - name: Get the commit and build mcp-server
         run: |
-          git init -q src && cd src && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e43227f79c724b99eb073ea898cfb0d29289fd87 && git checkout -q FETCH_HEAD
+          git init -q src && cd src && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 710990c493d67bf2526583387c095f961a99917b && git checkout -q FETCH_HEAD
           cd mcp-server && (rustup show active-toolchain || rustup toolchain install) && cargo build --locked --bin mcp-server
           mkdir -p ../../proof/try/workers/mcp-server && cp target/debug/mcp-server ../../proof/try/workers/mcp-server/
       - name: Get the engine some tests start

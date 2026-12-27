@@ -54,7 +54,9 @@ const rest = val(await tool('iii_chat_list', { limit: 1, cursor: page.next_curso
 assert.notEqual(page.chats[0].chat_id, rest.chats[0].chat_id)
 
 const long = (await fn('harness::send', { message: 'a long text', ...model })).session_id
-while (val(await tool('iii_chat_wait', { chat_id: long })).state === 'still_working');
+let story
+do story = val(await tool('iii_chat_wait', { chat_id: long })); while (story.state === 'still_working')
+assert(story.reply.length > 5000 && /Part 60\./.test(story.reply) && !('reply_truncated' in story), 'the whole reply')
 const cut = val(await tool('iii_chat_read', { chat_id: long, max_chars: 1000 })).messages.at(-1)
 let text = cut.text, at = cut.next_text_offset
 assert(at)
