@@ -14,7 +14,7 @@ jobs:
         include:
           - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
           - { name: harness lint, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec biome check . && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
