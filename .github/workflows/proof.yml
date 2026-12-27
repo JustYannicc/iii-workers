@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: bc4726c4d72b456fb9a079f5e6d27ce60682dd9e, scenarios: "INT-087", more: "" }
+          - { commit: 8dcf617c8fc0177e13f4562bd91fbf72269cfbf2, scenarios: "INT-087 INT-087 INT-087", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -70,3 +70,37 @@ jobs:
       - name: What went wrong
         if: failure()
         run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
+  harness:
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - >-
+            cargo fmt --check && cargo test --locked --all-features --no-fail-fast && sed -i '/metrics::forget_usage(id);/d' src/go_back.rs && git diff --stat && echo 'WITHOUT THE FIX the new test has to fail' && ! cargo test --locked --all-features --lib the_usage_is_read_anew_after_going_back > red.txt 2>&1; tail -20 red.txt; grep -q 'the_usage_is_read_anew_after_going_back ... FAILED' red.txt
+          - >-
+            cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration --lib
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 8dcf617c8fc0177e13f4562bd91fbf72269cfbf2
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the pages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
