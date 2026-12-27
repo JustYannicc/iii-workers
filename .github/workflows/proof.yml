@@ -1,0 +1,48 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 838cf4412b6c7cf888eb718eaeb85b5ba6d76aa7 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Write the schemas, then test, lint and format as they stand
+        working-directory: code/crates/device-contract
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy,rustfmt && rustup default 1.97.1
+          UPDATE_SCHEMAS=1 cargo test --locked; w=$?
+          cargo test --locked; t=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          cargo fmt --all -- --check; f=$?
+          echo "write $w tests $t clippy $c fmt $f"; [ "$w$t$c$f" = 0000 ]
+      - name: The same cases against the schemas, as an app that isn't written in Rust would
+        if: always()
+        working-directory: code/crates/device-contract
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install jsonschema==4.23.0
+          /tmp/v/bin/python - <<'PY'
+          import json, jsonschema
+          cases = json.load(open("fixtures/cases.json")); wrong = 0
+          schema = lambda i: json.load(open("schemas/" + i.replace("::", ".") + ".json"))
+          fits = lambda value, s: jsonschema.Draft7Validator(s).is_valid(value)
+          for c in cases["requests"]:
+              got = fits(c["request"], schema(c["function_id"])["request_schema"])
+              if got != (c["result"] != "invalid"):
+                  wrong += 1; print("REQUEST", c["function_id"], c["name"], got)
+          for c in cases["responses"]:
+              got = fits(c["response"], schema(c["function_id"])["response_schema"])
+              if got != c["valid"]:
+                  wrong += 1; print("RESPONSE", c["function_id"], c["name"], got)
+          print("cases", len(cases["requests"]) + len(cases["responses"]), "wrong", wrong)
+          raise SystemExit(wrong != 0)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: schemas, path: code/crates/device-contract/schemas, if-no-files-found: ignore, retention-days: 3 }
