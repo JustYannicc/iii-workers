@@ -120,7 +120,7 @@ type reading struct {
 	empty   bool
 	retired bool
 	// Why the account has no working sign-in, in one of the fixed words of
-	// trouble.go. Empty if it has one, or if this look could not tell.
+	// trouble.go. Empty if it has one, or if this look brought no record.
 	why string
 	// The credential serves, but its refresh claim was refused a drain.
 	notRotated bool
@@ -168,6 +168,9 @@ func (a *slot) probe(ctx context.Context) reading {
 		a.reading = reading{version: a.keeping(err), empty: vacant(version), retired: retired(version), Windows: []window{}}
 		if record, ok := errors.AsType[unusable](err); ok {
 			a.reading.why = record.why
+		} else if a.reading.empty {
+			// A service slot awaits its activation.
+			a.reading.why = neverSignedIn
 		}
 		if ctx.Err() == nil || a.reading.empty {
 			a.remember(a.reading)

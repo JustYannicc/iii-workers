@@ -442,7 +442,7 @@ def _left_out(directory, uid, snapshot, report, now):
 
 
 OUT_REASONS = frozenset(
-    "lost unconfirmed no_sign_in signed_out refused denied unreadable expired empty_limit".split())
+    "lost unconfirmed no_sign_in signed_out refused denied unreadable expired not_read empty_limit".split())
 OUT_PROVIDERS = frozenset(("codex", "claude", "google-ultra", "meta", "xai", "gemini-api"))
 
 

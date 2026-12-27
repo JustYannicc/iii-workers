@@ -87,7 +87,10 @@ const late = (
   reason,
   until,
 });
-const told = (position: number, reason: "empty_limit" | "refused") => ({
+const told = (
+  position: number,
+  reason: "empty_limit" | "not_read" | "refused"
+) => ({
   position,
   provider: "claude",
   reason,
@@ -119,6 +122,18 @@ test.each([
     [told(2, "empty_limit")],
     [late(2, "provider_busy")],
     [[2, "expired"]],
+  ],
+  [
+    "the end of its access before a look without an answer",
+    [told(2, "not_read")],
+    [late(2, "provider_busy")],
+    [[2, "expired"]],
+  ],
+  [
+    "a look without an answer, while its access still lasts",
+    [told(2, "not_read")],
+    [late(2, "provider_busy", 101)],
+    [[2, "not_read"]],
   ],
   [
     "each account by itself",
@@ -157,7 +172,7 @@ test("each word of the proxy for a lost sign-in is known here", () => {
     ?.split(")")[0]
     ?.matchAll(/[=] "(?<word>\w+)"/gu);
   const all = [...(words ?? [])].map(({ groups }) => groups?.word);
-  assert.equal(all.length, 5);
+  assert.equal(all.length, 6);
   for (const word of all) {
     assert.deepEqual(read(`v1;one=${word}`), [
       { position: 1, provider: "codex", reason: word },

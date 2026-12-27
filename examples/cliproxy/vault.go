@@ -350,7 +350,10 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 		return keep()
 	}
 	if !a.renewals.begin(a.tries, c.Expires, now) {
-		a.trouble.CompareAndSwap(nil, &trouble{othersFirst, c.Expires})
+		// Its record was read just now, so a sign-in in doubt until then serves.
+		if t := a.trouble.Load(); t == nil || t.gone() {
+			a.trouble.Store(&trouble{othersFirst, c.Expires})
+		}
 		return keep()
 	}
 	defer a.renewals.done()

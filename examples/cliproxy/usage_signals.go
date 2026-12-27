@@ -118,6 +118,10 @@ func (r route) whyOut() (string, heldLimit) {
 	if r.why != "" {
 		return r.why, heldLimit{}
 	}
+	// Left out without a word, an account that is out would pass for a good one.
+	if !r.Connected && (r.Billing == "metered" || r.Provider == "codex" || r.Provider == "claude") {
+		return notRead, heldLimit{}
+	}
 	if held := r.blocked.heldFor(r.Model); held.until > 0 {
 		return "empty_limit", held
 	}
