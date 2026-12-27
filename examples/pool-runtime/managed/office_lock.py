@@ -62,7 +62,8 @@ def main():
         return "Not ready: " + refused + "."
     asked = asked_of_the_node()
     if asked is None:
-        print("The kernel can lock the office route. No running pool answered, so its Tailscale network was not checked.")
+        print("The kernel can lock the office route. No running pool answered, so its Tailscale network was not checked: "
+              "look in the Tailscale admin console whether network flow logs are on. They must be off for this network.")
         return 0
     if FLOW_LOGS in asked:
         return ("Not ready: this Tailscale network requires its machines to send logs (network flow logs). The locked "

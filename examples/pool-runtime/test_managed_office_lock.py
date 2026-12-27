@@ -63,6 +63,7 @@ class OfficeLock(unittest.TestCase):
                 code, said = self.asked(engines=engines, answer=answer)
                 self.assertEqual(code, 0)
                 self.assertIn("was not checked", said)
+                self.assertIn("look in the Tailscale admin console", said)
 
     def test_the_release_locks_every_route_to_443(self):
         compose = (HERE / "worker-compose.yaml").read_text()
