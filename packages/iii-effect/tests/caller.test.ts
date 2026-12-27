@@ -318,13 +318,14 @@ const answersItself = defineFunction({ ...tell, answersUnnamed: true });
 const readBehind = async (
   spec: Parameters<typeof callerFirst>[0],
   invocation: Invocation,
-  seconds: number
+  seconds: number,
+  reads: typeof knownCaller = knownCaller
 ) => {
   const logger = createLogger();
   const exit = await Effect.runPromise(
     Effect.gen(function* calling() {
       const waiting = yield* Effect.forkChild(
-        callerFirst(spec).pipe(Effect.andThen(knownCaller))
+        callerFirst(spec).pipe(Effect.andThen(reads))
       );
       yield* TestClock.adjust(Duration.seconds(seconds));
       return yield* Effect.sync(() => waiting.pollUnsafe()).pipe(
@@ -367,7 +368,17 @@ test("a handler that answers itself never asks a second time, so an answer after
   const { callers, exit } = await readBehind(answersItself, slow.invocation, 8);
   assert.deepEqual(exit, Exit.succeed(silent));
   assert.deepEqual(callers, { unrecognised: "unanswered" });
-  assert.ok(slow.asked() <= 16);
+  assert.equal(slow.asked(), 16);
+});
+
+test("whatever waits for the caller after that wait has its answer at once", async () => {
+  const { exit } = await readBehind(
+    answersItself,
+    answering(silent).invocation,
+    8,
+    settledCaller
+  );
+  assert.deepEqual(exit, Exit.succeed(silent));
 });
 
 test("only a function that acts on who calls it, and is not its app's alone, answers for itself", () => {
