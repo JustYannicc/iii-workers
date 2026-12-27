@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Effect, Exit, Logger, Schema } from "effect";
+import { Effect, Exit, Fiber, Logger, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -167,28 +168,40 @@ const failedAt = (code: string, syscall: string) =>
     cause: Object.assign(new Error(code), { code, syscall }),
   });
 
+const REFUSED = failedAt("ECONNREFUSED", "connect");
+const NO_NAME = failedAt("EAI_AGAIN", "getaddrinfo");
+const BROKE = failedAt("UND_ERR_SOCKET", "read");
+const LATE = new DOMException("late", "TimeoutError");
+
 test.each([
-  ["a connection nobody took in time", failedAt("ETIMEDOUT", "connect"), 1],
-  ["no answer in time", new DOMException("late", "TimeoutError"), 1],
-  ["a connection that ended in the middle", failedAt("ECONNRESET", "read"), 1],
-  ["a connection that was refused", failedAt("ECONNREFUSED", "connect"), 2],
-  ["a name nobody could look up", failedAt("EAI_AGAIN", "getaddrinfo"), 2],
+  ["registration", "a connection that was refused", REFUSED, 0, 2],
+  ["registration", "a name nobody could look up", NO_NAME, 0, 2],
+  ["registration", "a name nobody looked up for long", NO_NAME, 10, 1],
+  ["registration", "a connection that broke", BROKE, 0, 1],
+  ["addresses", "a connection that broke", BROKE, 0, 2],
+  ["addresses", "a connection that broke after long", BROKE, 12, 1],
+  ["addresses", "a name nobody looked up for long", NO_NAME, 10, 1],
+  ["addresses", "no answer in time", LATE, 10, 1],
 ] as const)(
-  "a registration that failed with %s is sent again only when it never left",
-  async (_what, error, times) => {
+  "%s: %s is asked again only when it failed soon and may be",
+  async (step, _what, error, seconds, times) => {
     let sent = 0;
-    const request = Effect.suspend(() => {
+    const request = Effect.gen(function* asked() {
       sent += 1;
-      return Effect.fail({
+      yield* Effect.sleep(`${seconds} seconds`);
+      return yield* Effect.fail({
+        code: undefined,
         failure: oauthUnavailable(say("check.offline")),
         status: undefined,
         unanswered: noAnswer(error),
       });
     });
     const exit = await Effect.runPromiseExit(
-      startRequest("registration", request).pipe(
-        Effect.provide(Logger.layer([]))
-      )
+      Effect.gen(function* started() {
+        const start = yield* Effect.forkChild(startRequest(step, request));
+        yield* TestClock.adjust("60 seconds");
+        return yield* Fiber.join(start);
+      }).pipe(Effect.provide([Logger.layer([]), TestClock.layer()]))
     );
     assert.ok(Exit.isFailure(exit));
     assert.equal(sent, times);

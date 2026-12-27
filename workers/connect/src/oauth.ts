@@ -609,6 +609,7 @@ const askAtStart = <A>(
         const status = refusedWith(error)?.status;
         const failure = classify(error);
         return {
+          code: failure._tag === "OAuthRejected" ? failure.code : undefined,
           failure: saidNo({ failure }) ? refusedAtStart(failure) : failure,
           status,
           unanswered:

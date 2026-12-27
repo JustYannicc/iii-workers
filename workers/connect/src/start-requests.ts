@@ -4,7 +4,7 @@
 // it surely never arrived, or the service would keep a second app. Only these two are asked again here,
 // never what follows that page. What went wrong is logged by its step and kind, in words fixed here:
 // never an address, nor what the service wrote.
-import { Effect, Predicate } from "effect";
+import { Clock, Effect, Predicate, Result } from "effect";
 
 import type { OAuthRejected } from "./oauth-rejected.ts";
 import type { OAuthUnavailable } from "./oauth-unavailable.ts";
@@ -82,6 +82,8 @@ export const noAnswer = (failure: Error): NoAnswer | undefined => {
 
 /** What is known of a failed request beside connect's own failure for it. */
 export interface StartFailure {
+  /** The OAuth error the service named, when it named one. */
+  readonly code: OAuthRejected["code"] | undefined;
   readonly failure: OAuthRejected | OAuthUnavailable;
   /** Why no answer came, when none did. */
   readonly unanswered: NoAnswer | undefined;
@@ -92,36 +94,42 @@ export interface StartFailure {
 /** How long a request that got no answer waits before it goes once more. */
 const AGAIN_AFTER = "300 millis";
 
-/** One that waited long is not asked again: the page would give up before the second one ends. */
-const WAITED = new Set(["ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "timeout"]);
+/**
+ * How soon a request has to have failed to go once more. After a longer wait the page would give up
+ * before the second one ends, and a connection that broke fails at once.
+ */
+const SOON_MS = 3000;
 
-const goesAgain =
-  (step: StartStep) =>
-  ({ unanswered }: StartFailure) =>
-    unanswered !== undefined &&
-    !WAITED.has(unanswered.network) &&
-    (step === "addresses" || unanswered.unsent);
+const mayGoAgain = (step: StartStep, { unanswered }: StartFailure) =>
+  unanswered !== undefined && (step === "addresses" || unanswered.unsent);
 
 /** Makes a start's request, once more where it got no answer, and logs how it went wrong. */
 export const startRequest = <A>(
   step: StartStep,
   request: Effect.Effect<A, StartFailure>
 ) =>
-  request.pipe(
-    Effect.catchIf(goesAgain(step), ({ unanswered }) =>
-      Effect.sleep(AGAIN_AFTER).pipe(
-        Effect.andThen(request),
-        Effect.tap(() =>
-          Effect.logInfo("a sign-in server answered at the second try", {
-            network: unanswered?.network,
-            step,
-          })
-        )
-      )
-    ),
-    Effect.tapError(({ failure, status, unanswered }) =>
+  Effect.gen(function* started() {
+    const asked = yield* Clock.currentTimeMillis;
+    const first = yield* Effect.result(request);
+    if (Result.isSuccess(first)) {
+      return first.success;
+    }
+    const { failure } = first;
+    const took = (yield* Clock.currentTimeMillis) - asked;
+    if (took > SOON_MS || !mayGoAgain(step, failure)) {
+      return yield* Effect.fail(failure);
+    }
+    yield* Effect.sleep(AGAIN_AFTER);
+    const answer = yield* request;
+    yield* Effect.logInfo("a sign-in server answered at the second try", {
+      network: failure.unanswered?.network,
+      step,
+    });
+    return answer;
+  }).pipe(
+    Effect.tapError(({ code, status, unanswered }) =>
       Effect.logWarning("a sign-in server gave no usable answer", {
-        code: failure._tag === "OAuthRejected" ? failure.code : undefined,
+        code,
         network: unanswered?.network,
         status,
         step,
