@@ -17,7 +17,7 @@ import { readable, seen } from "./names.ts";
 import { NOTIFY } from "./next.ts";
 import type { NextCall } from "./next.ts";
 import { wasStopped } from "./runs.ts";
-import { isToSayAgain } from "./say-again.ts";
+import { isAnswerLost, isToSayAgain } from "./say-again.ts";
 import { MOST_TOLD, Store } from "./store.ts";
 import type { Run } from "./store.ts";
 import { triedAgain } from "./tried.ts";
@@ -106,6 +106,12 @@ const deliveryOf = (run: Run, what: string): string =>
 
 type Told = typeof tell.output.Type;
 
+/** notify, the device's service or the chat may have it, and did not say what came of it. */
+const UNSURE: Told = {
+  note: "It may not have arrived, and is not sent again.",
+  told: true,
+};
+
 /** notify has it, or may have it: what it says then ends no run and is sent no second time. */
 const settled = <A, R>(
   sent: Effect.Effect<A, NotTold | typeof Failure.Type, R>
@@ -120,12 +126,10 @@ const settled = <A, R>(
         }),
       DeliveryPending: () =>
         Effect.succeed<Told>({ note: "It is on its way.", told: true }),
-      DeliveryUnknown: () =>
-        Effect.succeed<Told>({
-          note: "It may not have arrived, and is not sent again.",
-          told: true,
-        }),
+      DeliveryUnknown: () => Effect.succeed(UNSURE),
+      OutcomeUnknown: () => Effect.succeed(UNSURE),
     }),
+    Effect.catchIf(isAnswerLost, () => Effect.succeed(UNSURE)),
     Effect.mapError((failed) =>
       failed._tag === "CallFailed" || failed._tag === "NotTold"
         ? failed

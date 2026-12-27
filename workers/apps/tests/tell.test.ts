@@ -353,12 +353,30 @@ test("what notify may have sent is over; what it could not send fails the step a
     Effect.gen(function* telling() {
       const pending = yield* answerTo(world, new DeliveryPending({}));
       const unknown = yield* answerTo(world, new DeliveryUnknown({}));
+      const unsure = yield* answerTo(
+        world,
+        Schema.decodeUnknownSync(Failure)({
+          _tag: "OutcomeUnknown",
+          backend: "b",
+          reason: "the server answered 502",
+        })
+      );
+      const lost = yield* answerTo(
+        world,
+        new CallFailed({
+          code: "TIMEOUT",
+          functionId: "notify::send",
+          message: "no answer",
+        })
+      );
       const expired = yield* answerTo(world, new DeliveryExpired({}));
       assert.deepEqual(
-        [pending.told, unknown.told, expired.told],
-        [true, true, false]
+        [pending.told, unknown.told, unsure.told, lost.told, expired.told],
+        [true, true, true, true, false]
       );
       assert.match(unknown.note ?? "", /not sent again/u);
+      assert.match(unsure.note ?? "", /not sent again/u);
+      assert.match(lost.note ?? "", /not sent again/u);
       const nowhere = new NowhereToTell({ reason: "no chat" });
       const failed = yield* Effect.flip(answerTo(world, nowhere));
       assert.match(failed.message, /NowhereToTell.*no chat/u);
@@ -662,14 +680,13 @@ test("a message waits for notify to be there again, and only for that", async ()
       world.notifyAway = 1;
       assert.deepEqual(yield* tellIn(chat), { told: true });
       world.notifyFails = new CallFailed({
-        code: "timeout",
+        code: "TIMEOUT",
         functionId: "notify::send",
         message: "no answer in time",
       });
       const second = yield* started([READ, TELL]);
       world.messages.set(second.chat, [...read, asked("say")]);
-      const failed = yield* Effect.flip(tellIn(second.chat));
-      assert.equal(failed._tag, "CallFailed");
+      assert.match((yield* tellIn(second.chat)).note ?? "", /not sent again/u);
     })
   );
   assert.equal(world.notices.length, 2);

@@ -173,7 +173,8 @@ export const tell = defineFunction({
   output: Schema.Struct({
     note: Schema.optionalKey(
       Schema.String.annotate({
-        description: "Why it was not sent, or that it may arrive later.",
+        description:
+          "Why it was not sent, or that it may arrive later or not at all.",
       })
     ),
     told: Schema.Boolean,
