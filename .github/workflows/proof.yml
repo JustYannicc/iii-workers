@@ -6,15 +6,21 @@ permissions:
   contents: read
 jobs:
   cron:
-    name: the quiet cases of cron, format, Clippy and their own test
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "the quiet cases name their days", commit: 51acbc29233b32d86f1bff4503ce2dfb3106da55, clippy: "--test quiet_prompt", test: "--test quiet_prompt" }
+          - { name: "the quiet cases go by the clock, all of cron", commit: 02db9da9b38ec1f919d6c35800945d635cde3817, clippy: "--all-targets", test: "--lib --test quiet_prompt --test app_requests" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 51acbc29233b32d86f1bff4503ce2dfb3106da55 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the page the worker embeds
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && if [ -f cron/ui/package.json ]; then pnpm --dir cron/ui build; fi
       - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
       - name: Run it
         working-directory: cron
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-features --test quiet_prompt -- -D warnings && cargo test --locked --all-features --test quiet_prompt
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-features ${{ matrix.clippy }} -- -D warnings && cargo test --locked --all-features ${{ matrix.test }}
