@@ -14,8 +14,8 @@ jobs:
         name: [settings, switches]
         what: [test, clippy]
         include:
-          - { name: settings, commit: 5501b801efa075a018da549bcd795fd946b226fa }
-          - { name: switches, commit: 5acd13ee23fdff4df67e823b683b943e26466a6c }
+          - { name: settings, commit: 044a094b6d3476c215c573823f8d0afd56f0b81b }
+          - { name: switches, commit: 6e9a547fb8cace559b47f5f7a8ace0aedab5f725 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -74,9 +74,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: player, commit: a5e63704edc91771039699185c0d52fd04ba546e }
-          - { name: settings, commit: 5501b801efa075a018da549bcd795fd946b226fa }
-          - { name: switches, commit: 5acd13ee23fdff4df67e823b683b943e26466a6c }
+          - { name: player, commit: 1f8abb06d90c997805cd2c60ad79961ec54fa88d }
+          - { name: settings, commit: 044a094b6d3476c215c573823f8d0afd56f0b81b }
+          - { name: switches, commit: 6e9a547fb8cace559b47f5f7a8ace0aedab5f725 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
