@@ -1,11 +1,11 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/machine-trouble-3"]
+    branches: ["proof/machine-trouble-4"]
 permissions:
   contents: read
 env:
-  COMMIT: 56cdccd71960b48278aad442d836b96d610eab50
+  COMMIT: 5036f1eb553f7c282697c7fc5f45a31523c78d82
 jobs:
   worker:
     strategy:
@@ -57,6 +57,8 @@ jobs:
       fail-fast: false
       matrix:
         run:
+          - pnpm --filter chat-app test
+          - pnpm --filter chat-app typecheck
           - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/components/workspace/MachineTroubleNotice.tsx src/components/workspace/MachineTroubleNotice.test.tsx src/components/workspace/WorkspaceHeader.tsx src/hooks/use-machine-trouble.ts src/lib/machine-trouble.ts src/lib/machine-trouble.test.ts
     runs-on: ubuntu-24.04
     timeout-minutes: 25
