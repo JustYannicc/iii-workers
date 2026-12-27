@@ -143,6 +143,11 @@ const whatBecameOf = Effect.fnUntraced(function* whatBecameOf(
   } satisfies Outcome;
 });
 
+/** Whether a send that failed says that there is no such draft. */
+const isNoDraft = (
+  failure: { readonly _tag: string } & { readonly status?: number }
+) => failure._tag === "DraftNotFound" || failure.status === 404;
+
 /** Whether an earlier try may have sent it: this run's before a crash, or an earlier version's. */
 export const mayBeOut = ({ may_have_gone_out, send_attempts = 0 }: Scheduled) =>
   may_have_gone_out ?? send_attempts > 0;
@@ -202,7 +207,8 @@ const attempts = (
         )
       );
       let failure;
-      // A look that failed did not see the draft, and a 404 at the send says that there is none.
+      // A look that failed did not see the draft, and a 404 at the send says that there is none, whatever
+      // becomes the failure further down.
       let isUnseen = result._tag === "Failure";
       if (result._tag === "Failure") {
         ({ failure } = result);
@@ -222,7 +228,7 @@ const attempts = (
           answer.result === "draft_gone"
             ? new DraftNotFound({ id: payload.draft_id })
             : answer.why;
-        isUnseen = "status" in failure && failure.status === 404;
+        isUnseen = isNoDraft(failure);
       }
       if (failure._tag === "CallFailed") {
         // The state worker is away: nothing was sent, and the whole of this is tried again.

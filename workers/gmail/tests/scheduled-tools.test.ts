@@ -135,10 +135,16 @@ const afterwards = async (
   options: Pick<
     Parameters<typeof toolStandIn>[0],
     "answer" | "asks" | "isListed"
-  >
+  >,
+  { connected }: Pick<Options, "connected"> = {}
 ) => {
   const { door, faults, sent } = toolStandIn({ ...options, published, tools });
-  const worker = gmail(() => DRAFT, { door, route: "tools", state });
+  const worker = gmail(() => DRAFT, {
+    ...(connected !== undefined && { connected }),
+    door,
+    route: "tools",
+    state,
+  });
   const { dispose, run } = worker.runtime();
   onTestFinished(dispose);
   const swept = await run(call(sweepFunction("gmail"), {}));
@@ -172,35 +178,42 @@ const planned = async (
   /** What a send is answered, by which one it is. */
   send: (nth: number) => ToolReply,
   {
+    connected,
     due = 0,
     early,
     look = () => SHOWN,
     ...options
-  }: Pick<Parameters<typeof toolStandIn>[0], "asks" | "isListed"> & {
-    /** When the worker that uses the tools finds it due; at once unless given. */
-    readonly due?: number;
-    readonly early?: Partial<Scheduled>;
-    /** What a look at the draft is answered, by how many sends came before it. */
-    readonly look?: (sends: number) => ToolReply;
-  } = {}
+  }: Pick<Parameters<typeof toolStandIn>[0], "asks" | "isListed"> &
+    Pick<Options, "connected"> & {
+      /** When the worker that uses the tools finds it due; at once unless given. */
+      readonly due?: number;
+      readonly early?: Partial<Scheduled>;
+      /** What a look at the draft is answered, by how many sends came before it. */
+      readonly look?: (sends: number) => ToolReply;
+    } = {}
 ) => {
-  const state = await before(["r1"], due);
+  const known = connected === undefined ? {} : { connected };
+  const state = await before(["r1"], due, known);
   if (early !== undefined) {
     // As a worker that stopped in the middle of the send left it.
     const [key = ""] = keysOf(state, "gmail.scheduled");
     change(state, { key, scope: "gmail.scheduled" }, early);
   }
   let sends = 0;
-  const { rows, sent, told } = await afterwards(state, {
-    ...options,
-    answer: ({ tool }) => {
-      if (tool === "get_draft") {
-        return look(sends);
-      }
-      sends += 1;
-      return send(sends);
+  const { rows, sent, told } = await afterwards(
+    state,
+    {
+      ...options,
+      answer: ({ tool }) => {
+        if (tool === "get_draft") {
+          return look(sends);
+        }
+        sends += 1;
+        return send(sends);
+      },
     },
-  });
+    known
+  );
   const [row] = rows;
   return {
     failure: row?.failure,
@@ -432,6 +445,32 @@ test("a 404 that does not say the draft is gone ends the send, and the person is
   }
 });
 
+test("a draft gone at the send, under a name another account has by then, is not said to be there", async () => {
+  const connected = connectAccounts("gmail", "google");
+  connected.add("work");
+  const { why = "", ...rest } = await planned(
+    () => {
+      connected.change("work", {
+        account_id: "00000000-0000-4000-8000-000000000099",
+        connected_at: "2026-12-02T00:00:00.000Z",
+      });
+      return GONE;
+    },
+    { connected }
+  );
+  assert.deepEqual(rest, {
+    failure: "AccountChanged",
+    looks: 1,
+    maybe: false,
+    sends: 1,
+    status: "failed",
+  });
+  assert.match(
+    why,
+    /iii could not see whether the draft is still in Gmail of the account you scheduled it from/u
+  );
+});
+
 test.each([...NOWHERE, ["a 404 without its code", OTHER_404]] as const)(
   "%s after a lost answer does not say that the mail went out",
   async (_, reply) => {
@@ -635,7 +674,7 @@ test.each([true, false])(
     assert.equal(row?.failure, "OutcomeUnknown");
     assert.equal(row.by_tools, true);
     assert.equal(row.may_have_gone_out, wasAsked);
-    assert.equal(row.draft_unseen, !wasAsked);
+    assert.equal(row.draft_unseen, wasAsked ? undefined : true);
     assert.deepEqual(sent, []);
     assert.match(
       await toldOf({ ...row, account: "work" }),
