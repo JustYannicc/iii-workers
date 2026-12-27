@@ -9,15 +9,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings
+        include:
+          - { folder: voice, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: voice, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { folder: home, run: "cargo test --locked --lib --test permissions" }
+          - { folder: .github/scripts/tests, run: "pip install --quiet pytest pyyaml && pytest -q test_rust_ci_workflows.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: afe642fc43def4a29029300b26d6bf18c3e8a746
-      FOLDER: voice
+      COMMIT: 9e54a412d17778507ded670f532fdf3b3095b136
+      FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -34,11 +37,12 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Install Voice build dependencies
+        if: matrix.folder == 'voice'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake g++ libvulkan-dev glslc spirv-headers
       - name: Install the engine for integration tests
-        if: startsWith(matrix.run, 'cargo test')
+        if: matrix.folder == 'voice' && startsWith(matrix.run, 'cargo test')
         env:
           III_RELEASE_TAG: iii/v0.28.0
         run: |
@@ -56,10 +60,10 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
       - name: Test the Voice page
-        if: startsWith(matrix.run, 'cargo test')
+        if: matrix.folder == 'voice' && startsWith(matrix.run, 'cargo test')
         run: pnpm --dir voice/ui test
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
-          rustup show active-toolchain || rustup toolchain install
+          case "$FOLDER" in .github*) ;; *) rustup show active-toolchain || rustup toolchain install ;; esac
           ${{ matrix.run }}
