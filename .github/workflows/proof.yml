@@ -15,6 +15,7 @@ jobs:
           - { name: "drop in the rich box, types and lint", commit: 696bf49ffb5170a66086371fcf566676e606bf97, base: 5d344f00366ff87e3e62e16fc188ea0a658f19da, run: "lint" }
           - { name: "pictures in the rich box, tests", commit: b91ee053e8c35f2471a74587e576fd44635b7806, base: 3db47b513063a286fdfe6ba6ec6da2a4c6aee645, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/components/chat/lexical/AttachmentNode.test.ts" }
           - { name: "pictures in the rich box, types and lint", commit: b91ee053e8c35f2471a74587e576fd44635b7806, base: 3db47b513063a286fdfe6ba6ec6da2a4c6aee645, run: "lint" }
+          - { name: "pictures in our build's box, tests", commit: 37dd8cb68afb90365ecf17208b40d8f4f11ec033, base: 1fa1c5e95c1c72b40b1e2467bbe534acbe157ffc, run: "git checkout -q 1fa1c5e95c1c72b40b1e2467bbe534acbe157ffc -- src/lib/attachments/names.ts src/lib/attachments/placement.ts src/lib/attachments/images.ts src/lib/attachments/index.ts && pnpm exec vitest run src/components/chat/composer/tiptap" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
