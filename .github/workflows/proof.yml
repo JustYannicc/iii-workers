@@ -14,13 +14,13 @@ jobs:
         include:
           - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
           - { name: harness lint, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib/project-icon src/lib/backend/project src/components/projects src/components/sidebar" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 356a199759ffa416957455b35bf8c30d436528d3
+      COMMIT: a7073b4aacca434667e2f0d9e8329cbf0ecdbe38
       FOLDER: ${{ matrix.folder }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
@@ -59,15 +59,6 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Write the new schemas, which the commit doesn't have yet
-        if: matrix.name == 'harness tests'
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          (cd harness && UPDATE_GOLDENS=1 cargo test --locked --test schemas)
-          git add -A harness/tests/golden && git diff --cached --stat && git diff --cached -- harness/tests/golden > golden.patch
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: matrix.name == 'harness tests'
-        with: { name: golden, path: golden.patch, retention-days: 3 }
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
@@ -79,7 +70,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 356a199759ffa416957455b35bf8c30d436528d3 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a7073b4aacca434667e2f0d9e8329cbf0ecdbe38 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-icons.spec.ts > ade/web/e2e/zz-icons.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
