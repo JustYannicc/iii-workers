@@ -5,18 +5,24 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: b982e651926ed492857897fd55f65f76612d27f1
+  COMMIT: 8cff207a943109e7c794bfbcc3ce160d34487db0
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   test:
-    name: acp-client, tests, Clippy and formatting
+    name: acp-client ${{ matrix.what }}, tests, Clippy and formatting
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: loads the skill, commit: e8ac0ee13233e6b19bb87e11e10e8b94dee2a64f }
+          - { what: goes by the switches, commit: 8cff207a943109e7c794bfbcc3ce160d34487db0 }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir acp-client/ui build
       - working-directory: acp-client
         run: |
@@ -26,3 +32,25 @@ jobs:
           cargo test --locked --all-features --no-fail-fast; tests=$?
           exit $((form + lint + tests))
         shell: bash {0}
+  real-codex:
+    name: a chat through a real Codex, with a made-up model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          for version in 0.156.0 0.180.0; do
+            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version"
+            "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version
+          done
+      - working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo test --locked --features test-fixtures --test real_codex --no-run
+          failed=0
+          for codex in "$RUNNER_TEMP"/codex/*; do
+            echo "== $(basename "$codex")"
+            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
+          done
+          exit "$failed"
