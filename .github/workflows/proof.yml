@@ -7,6 +7,29 @@ permissions:
   actions: read
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
 jobs:
+  # The browser SDK: all its tests, then a real engine behind a line that goes silent without closing.
+  sdk:
+    strategy: { fail-fast: false, matrix: { node: [22, 26] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 63dd6a17bb6c5fee2854c83b45d75c821e1b2c66 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: "${{ matrix.node }}", package-manager-cache: false }
+      - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...' --filter . && node --version
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - run: cd sdk/packages/node/iii-browser && pnpm exec tsc --noEmit -p . && pnpm exec vitest run && pnpm build
+      - name: A line that goes dead
+        run: |
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > "$RUNNER_TEMP/try.mjs"
+          node "$RUNNER_TEMP/try.mjs" "$PWD/sdk/packages/node/iii-browser/dist/index.mjs" change | tee out
+          [ "$(grep -c 'works again after | [0-9.]* s, its own function answers "watered"' out)" = 2 ] && grep -q 'connections replaced | 0' out
   # The saved list in a browser: the ADE of run 52129921035 beside the released one, both on real engines.
   list:
     runs-on: ubuntu-24.04
