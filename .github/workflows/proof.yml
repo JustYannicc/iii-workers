@@ -1,0 +1,57 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { what: "iii main", commit: 9eb457d092ea2bdb41f125afa096f910a04b34f6 }
+          - { what: "links and servers", commit: c9a16c6b21fc55f5c4d7c9b60be10f3de0094590 }
+    name: live frames, ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: browser
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get what the real tests need
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          III_RELEASE_TAG: iii/v0.27.0
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; "$HOME/.local/bin/iii" --version
+          google-chrome --version
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg && ffmpeg -version | head -1
+          echo "BROWSER_TEST_REQUIRE_ENGINE=1" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --test integration --no-run
+          for n in 1 2 3; do
+            echo "== try $n, load $(cut -d' ' -f1 /proc/loadavg)"
+            cargo test --locked --test integration -- --exact live_frames_keep_flowing_across_tabs 2>&1 | grep -E "^test |frame_seq|panicked|skipping" || true
+          done
