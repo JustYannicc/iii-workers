@@ -19,6 +19,7 @@ import { day, record, retentionTime } from "ledger/ingest";
 
 import { openOutbox } from "../src/team/outbox.ts";
 import { proveDatabaseRestarts } from "./live-database-restart.ts";
+import { proveLeaseLook } from "./live-lease-look.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
 const port = Number(process.env.OUTBOX_TEST_PORT);
@@ -167,6 +168,7 @@ const program = Effect.gen(function* proveUsage() {
   assert.equal(yield* recovered.expiredPending, true);
   yield* release(replacement);
   yield* proveTakeover;
+  yield* proveLeaseLook;
 });
 await Effect.runPromise(program.pipe(Effect.provide(pg)));
 

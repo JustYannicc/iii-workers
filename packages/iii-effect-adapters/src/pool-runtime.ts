@@ -76,6 +76,11 @@ export interface PoolRuntime {
 export interface StartedPoolRuntime extends PoolRuntime {
   /** Stop before uncertain work leaves run, so even a waiting drain skips release. */
   readonly fault: Effect.Effect<void>;
+  /**
+   * `ready` for a status answer alone. It reads the lease without a lock, so it
+   * never waits for a commit, and it may not let anything through.
+   */
+  readonly look: Effect.Effect<boolean>;
   /** A planned drain closes admission before it stops the runtime. */
   readonly isStopped: () => boolean;
   /** Conservative local bound for synchronous output. It cannot authorize work. */
@@ -354,19 +359,21 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       Effect.andThen(gate.end, reject)
     ).pipe(Effect.onError(() => drain));
     recovered = true;
-    const ready = Effect.gen(function* isReady() {
-      if (blocked()) {
-        return false;
-      }
-      const healthy = yield* options.probe(token).pipe(
-        Effect.timeout(renewMs),
-        Effect.orElseSucceed(() => false)
-      );
-      if (!healthy || blocked()) {
-        return false;
-      }
-      return (yield* proof.ready) && !blocked();
-    }).pipe(Effect.provide(services));
+    const readyBy = (lease: typeof proof.ready) =>
+      Effect.gen(function* isReady() {
+        if (blocked()) {
+          return false;
+        }
+        const healthy = yield* options.probe(token).pipe(
+          Effect.timeout(renewMs),
+          Effect.orElseSucceed(() => false)
+        );
+        if (!healthy || blocked()) {
+          return false;
+        }
+        return (yield* lease) && !blocked();
+      }).pipe(Effect.provide(services));
+    const ready = readyBy(proof.ready);
     const runtime: StartedPoolRuntime = {
       drain,
       fault: fault(),
@@ -377,6 +384,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
         waitForConfirmation: proof.wait,
         waitForNextConfirmation: proof.next,
       }),
+      look: readyBy(proof.look),
       ready,
       stopped: gate.end,
       token,

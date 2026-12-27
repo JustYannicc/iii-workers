@@ -133,7 +133,8 @@ const transaction = <A>(
   );
 };
 
-export const store = (policy: Policy, fence: Fence) => {
+/** `look` stands in for `fence` in the readiness check, which authorizes nothing. */
+export const store = (policy: Policy, fence: Fence, look: Fence = fence) => {
   const fingerprint = digest(JSON.stringify(policy));
   // Track only our own row writes while holding its lock. A different writer,
   // a restore or a database restart invalidates all earlier witness evidence.
@@ -160,7 +161,7 @@ export const store = (policy: Policy, fence: Fence) => {
     yield* Schema.decodeUnknownEffect(Schema.fromJsonString(stored))(
       row.document
     ).pipe(Effect.mapError(() => new DeniedError(503, "unavailable")));
-    yield* fence;
+    yield* look;
     return true;
   }).pipe(
     gate.withPermits(1),

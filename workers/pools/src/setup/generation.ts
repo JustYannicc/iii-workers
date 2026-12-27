@@ -1,7 +1,7 @@
-// Check the current lease, or lock and inspect a retired writer's predecessor.
+// Look at the current lease without a lock, or lock and inspect a retired writer's predecessor.
 import { PgClient } from "@effect/sql-pg";
 import { Effect, Exit } from "effect";
-import { lookup } from "iii-effect-adapters/generation";
+import { lookAt } from "iii-effect-adapters/lease-look";
 
 import { address, privateFile } from "./address.ts";
 import { generationFailure } from "./generation-failure.ts";
@@ -43,10 +43,10 @@ const current = async () => {
       : { code: generationFailure(result.cause) };
   }
   const result = await Effect.runPromiseExit(
-    lookup(pool, owner).pipe(Effect.provide(database))
+    lookAt(pool, owner).pipe(Effect.provide(database))
   );
   return Exit.isSuccess(result)
-    ? { output: result.value.generation }
+    ? { output: result.value }
     : { code: generationFailure(result.cause) };
 };
 

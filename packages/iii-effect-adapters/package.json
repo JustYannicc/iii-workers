@@ -14,6 +14,7 @@
     "./http-api": "./src/http-api.ts",
     "./key-value-store": "./src/key-value-store.ts",
     "./language-model": "./src/language-model.ts",
+    "./lease-look": "./src/lease-look.ts",
     "./lock": "./src/lock.ts",
     "./managed-postgres": "./src/managed-postgres.ts",
     "./media-models": "./src/media-models.ts",
