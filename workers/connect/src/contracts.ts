@@ -1836,6 +1836,17 @@ export const Account = Schema.Struct({
         "Nothing shows now that the account works, and connect makes no check of it again by itself, since each costs something: the service refused it, answered without showing it, or did not answer six times. Only using the account or a check the person asks for says more.",
     })
   ),
+  program: Schema.optionalKey(
+    Schema.Struct({
+      newer: Schema.optionalKey(
+        Schema.Struct({ since: Schema.String, version: Schema.String })
+      ),
+      version: Schema.String,
+    }).annotate({
+      description:
+        "For a key that licenses the program iii's browser starts (auth.checked_by: browser): the version the browser last started, by its worker's word, as of the last check. It need not run now. newer: the newest version, once one newer than the started one has been out for more than a day, and since when one was; the browser can take it at its next start. That says nothing against the account.",
+    })
+  ),
   proof: Schema.optionalKey(
     AccountProof.annotate({
       description:

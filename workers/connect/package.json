@@ -13,6 +13,7 @@
     "./service-contract": "./src/service-contract.ts",
     "./path-template": "./src/path-template.ts",
     "./worker-steps": "./src/worker-steps.ts",
+    "./browser-program": "./src/browser-program.ts",
     "./removal-costs": "./src/removal-costs.ts",
     "./worker-tools": "./src/worker-tools.ts",
     "./answer-kept": "./src/answer-kept.ts",

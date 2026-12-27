@@ -325,6 +325,8 @@ export const browserChromium = defineFunction({
     provider: Schema.optionalKey(
       Schema.NullOr(
         Schema.Struct({
+          // Named as soon as the provider has answered, whether or not it is launched then.
+          build: Schema.optionalKey(Schema.NullOr(Schema.String)),
           code: Schema.optionalKey(Schema.NullOr(Schema.String)),
           exit_code: Schema.optionalKey(Schema.NullOr(Schema.Int)),
           state: Schema.String,

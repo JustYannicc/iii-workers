@@ -13,6 +13,7 @@ import { browserLayer } from "./callers.ts";
 import { layer as cloakhq } from "./cloakhq.ts";
 import { lastPlatformLayer } from "./key.ts";
 import { launchLive } from "./launch.ts";
+import { look, versionLive } from "./offered.ts";
 import { machineSeedLayer } from "./seed.ts";
 import { cloakbrowser } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -29,7 +30,7 @@ const worker = layer({
 
 runMain(
   Layer.mergeAll(
-    serve(launchLive, statusLive).pipe(
+    Layer.mergeAll(serve(launchLive, statusLive, versionLive), look.layer).pipe(
       Layer.provide(
         Layer.mergeAll(
           settings.layer,

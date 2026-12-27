@@ -14,6 +14,7 @@ import { browserLayer } from "../src/callers.ts";
 import { CloakHQ, CloakHQUnreachable } from "../src/cloakhq.ts";
 import { lastPlatformLayer } from "../src/key.ts";
 import { launchLive } from "../src/launch.ts";
+import { look, versionLive } from "../src/offered.ts";
 import { MachineSeed } from "../src/seed.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
@@ -129,7 +130,7 @@ const defaults: Settings = {
   license_key: "secret://CLOAKBROWSER_LICENSE_KEY",
 };
 
-/** `effect` on a test worker named cloakbrowser serving both functions. */
+/** `effect` on a test worker named cloakbrowser serving all its functions. */
 export const run = async <A, E>(
   options: Run,
   effect: Effect.Effect<A, E, IIIWorker>
@@ -137,7 +138,10 @@ export const run = async <A, E>(
   const events: WideEvent[] = [];
   const resolved: string[] = [];
   const key = options.key ?? { value: KEY };
-  const worker = Layer.mergeAll(serve(launchLive, statusLive)).pipe(
+  const worker = Layer.mergeAll(
+    serve(launchLive, statusLive, versionLive),
+    look.layer
+  ).pipe(
     Layer.provide(
       Layer.mergeAll(
         settings.of({ ...defaults, ...options.settings }),

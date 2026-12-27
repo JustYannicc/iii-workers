@@ -378,6 +378,19 @@ const LAUNCH_REFUSED = "check.launch-refused";
 const refusedAtLaunch = ({ reason, status }: AccountRecord) =>
   status === "needs_sign_in" && reason?.id === LAUNCH_REFUSED;
 
+/** The record with the version its program last started with, or with none: never the one before. */
+const startedWith = (
+  current: AccountRecord,
+  program?: AccountRecord["program"]
+): AccountRecord => {
+  const rest = Struct.omit(current, ["program"]);
+  return program === undefined ? rest : { ...rest, program };
+};
+
+/** The launch an answer is of; none where the browser asks for the program no more, or not yet. */
+const launchIn = (said: Effect.Success<ReturnType<typeof latestLaunch>>) =>
+  said?.said === "not_asked" || said?.said === "unasked" ? undefined : said;
+
 /**
  * What the latest launch of a key's own program says of the account (browser-launch.ts). One that
  * says nothing takes nothing back: the last launch with the key still counts, and an account that
@@ -389,7 +402,7 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
 ) {
   const said = yield* latestLaunch(service, record);
   const isAsked = said?.said !== "not_asked";
-  const launch = said?.said === "not_asked" ? undefined : said;
+  const launch = launchIn(said);
   const at = yield* now;
   // The program refused the key at a launch, and takes it now: its person sorted it out at the service,
   // as with a licence renewed under the same key. What else an account asks its person for, such as
@@ -403,7 +416,11 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
       sameAccount(current, record) &&
       sameKey(current, record)
         ? Option.some({
-            ...workedNow(Struct.omit(current, ["reason"]), service, launch.at),
+            ...workedNow(
+              startedWith(Struct.omit(current, ["reason"]), launch.program),
+              service,
+              launch.at
+            ),
             checked_at: at,
             status: "connected" as const,
           })
@@ -426,7 +443,7 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
   // another device to every site. The key itself may be fine, so nothing is asked of them.
   if (launch?.said === "failed" || launch?.said === "downloading") {
     yield* saveCheck(record, (current) => ({
-      ...withoutMisses(current),
+      ...withoutMisses(startedWith(current)),
       ...proofKept(current, service),
       checked_at: at,
       last_error: sayingOf(
@@ -440,10 +457,12 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     }));
     return "unreachable";
   }
-  if (launch !== undefined) {
+  if (launch?.said === "took") {
     yield* saveCheck(record, (current) => ({
       ...workedNow(
-        withoutMisses(withNamedPlaceholder(current)),
+        withoutMisses(
+          withNamedPlaceholder(startedWith(current, launch.program))
+        ),
         service,
         launch.at
       ),
@@ -451,6 +470,9 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     }));
     return "connected";
   }
+  // No word of the key, but which version started last is over, or not known.
+  const withStart = (current: AccountRecord) =>
+    said === undefined ? current : startedWith(current);
   // What an earlier launch came to stands until one works, or until the browser asks for the program no
   // more: then nobody waits for its next start. Judged on the account as it is stored now, since another
   // check may have written it meanwhile.
@@ -458,7 +480,7 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
   if (provedAt(record, service) !== undefined) {
     yield* saveCheck(record, (current) => ({
       ...Struct.omit(
-        current,
+        withStart(current),
         wentWithout(current) && !stands(current)
           ? ["check_retry", "last_error"]
           : ["check_retry"]
@@ -469,7 +491,7 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
   }
   yield* saveCheck(record, (current) => {
     const checked = {
-      ...Struct.omit(current, ["check_retry"]),
+      ...Struct.omit(withStart(current), ["check_retry"]),
       checked_at: at,
     };
     return stands(current)
@@ -948,6 +970,7 @@ export const recoverKeys = Effect.fn("connect.recoverKeys")(
           }
           const back: AccountRecord = {
             ...Struct.omit(current, [
+              "program",
               "reason",
               ...MISSES,
               "proved_at",

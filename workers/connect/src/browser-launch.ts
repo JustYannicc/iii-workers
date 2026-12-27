@@ -5,12 +5,14 @@ import { Effect, Option } from "effect";
 import { call } from "iii-effect";
 
 import type { AccountRecord } from "./accounts.ts";
+import { programVersion } from "./browser-program.ts";
 import { browserChromium } from "./callees.ts";
 import type { Service } from "./contracts.ts";
 import { copies, grantOf } from "./declared-copy-records.ts";
 import { deliveries } from "./delivery-records.ts";
 import { fingerprintOf } from "./delivery-secrets.ts";
 import { launchCheckOf } from "./proof.ts";
+import { servedBy } from "./redirects.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
 /** The browser runs the program with --version for its answer, which takes a moment. */
@@ -70,11 +72,43 @@ const givenSince = Effect.fnUntraced(function* givenSince(
     : undefined;
 });
 
+/** How long finding out which version a build is may take in all: the check waits for it. */
+const VERSION_WITHIN = "3 seconds";
+
+/**
+ * Which version of the program the browser last started, and the newer one that is out: said by the
+ * provider's own worker, and by nobody else who serves a function of that name. Nothing when it does
+ * not say, which is no word against the account.
+ */
+const versionOf = (provider: string, build: string) =>
+  Effect.gen(function* versionSaid() {
+    const asked = programVersion(provider);
+    if (!Option.contains(yield* servedBy(asked.id, true), provider)) {
+      return;
+    }
+    const { newer, version } = yield* call(asked, { build });
+    if (version === undefined) {
+      return;
+    }
+    return newer === undefined ? { version } : { newer, version };
+  }).pipe(
+    Effect.timeout(VERSION_WITHIN),
+    Effect.tapError(({ _tag }) =>
+      Effect.logInfo("a program's worker did not say which version it is", {
+        failure: _tag,
+      })
+    ),
+    // Swallowed on purpose: the row does without, and the launch says the same of the key.
+    Effect.option,
+    Effect.map(Option.getOrUndefined)
+  );
+
 /**
  * What the latest launch says of an account's key: when the program ran with it, that it refused it,
  * that it did not start for another reason, a build still being downloaded told apart, or nothing, as
  * when the browser has not started with this key yet or does not answer. Or that the browser does not
- * ask for this program at all now, so what was said of an earlier launch is over.
+ * ask for this program at all now, so what was said of an earlier launch is over, or that it has not
+ * asked for it since its worker began or the program was set, so which version started last is not known.
  */
 export const latestLaunch = Effect.fn("connect.latestLaunch")(
   function* latestLaunch(service: Service, record: AccountRecord) {
@@ -106,13 +140,21 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
     ) {
       return { said: "not_asked" as const };
     }
+    if (launch.state === "unasked") {
+      return { said: "unasked" as const };
+    }
     const since = yield* givenSince(service, record);
     if (since === undefined || launch.timestamp < since) {
       return;
     }
     const at = new Date(launch.timestamp).toISOString();
     if (launch.state === "launched") {
-      return { at, said: "took" as const };
+      const build = launch.build ?? undefined;
+      const program =
+        build === undefined
+          ? undefined
+          : yield* versionOf(check.provider, build);
+      return { at, program, said: "took" as const };
     }
     // Being asked for or installed now: this very launch says in a moment.
     if (launch.state !== "failed") {
