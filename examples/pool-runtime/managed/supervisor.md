@@ -255,7 +255,7 @@ Read `secretStore` in the same private report. `state` is what the writer last l
 
 The pool is not ready while it is `refused`, and once accounts were last read more than 60 minutes ago while it is `unreachable`. Then it [waits for the store](#wait-for-something-outside-the-pool), as long as the store’s own worker says so. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
 
-Read `missedInventory` in the same private report. It names why the last scheduled inventory that was skipped or unavailable gave nothing, and `at` is when. It stays until the next one or until the writer is replaced, so compare `at` with `inventoryEvidence`. `null` means that this writer has missed none, is older, or that `operator.json.missed` does not match this report. One missed minute costs nothing: the proxy's own reader reads the accounts about 15 seconds later.
+Read `missedInventory` in the same private report. It names why the last scheduled inventory that was skipped or unavailable gave nothing, and `at` is when. It stays until the next one or until the writer is replaced, so compare `at` with `inventoryEvidence`. `null` means that this writer has missed none, is older, or that `operator.json.missed` does not match this report. The proxy's own reader reads the accounts about 15 seconds later, so one missed minute leaves the readings current as long as the proxy and the route work.
 
 | Reason | Meaning |
 | --- | --- |
@@ -267,7 +267,7 @@ Read `missedInventory` in the same private report. It names why the last schedul
 | `lease` | The writer could not confirm its lease in the database. |
 | `slow_check` | The readiness check took longer than five seconds. |
 | `proxy_failed` | The proxy did not answer, or with a list that does not match the accounts. |
-| `proxy_slow` | The proxy took longer than 21 seconds. |
+| `proxy_slow` | The read, with the lease check before it, took longer than 21 seconds. |
 | `unknown` | None of these. |
 
 With `busy`, `ledger`, `route`, `lease` or `slow_check` the pool refused requests at that moment too.
