@@ -1,9 +1,12 @@
 """Exercise serving retries with the real marker and a monotonic test clock."""
 from contextlib import redirect_stderr, redirect_stdout
+from functools import partial
 from io import StringIO
+import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
@@ -81,7 +84,7 @@ class ServingDriver(Driver):
     def outside(self):
         return self.current.get("outside")
 
-    def setup(self, script, timeout):
+    def setup(self, script, timeout, run=None):
         if not self.admitted:
             return b"7"
         self.after_generation = True
@@ -117,7 +120,7 @@ class Looks:
 
     def __init__(self, looks):
         self.looks, self.now, self.look, self.probe_deadline = iter(looks), 0, {}, None
-        self.rows, self.opened, self.fresh = [], 0, False
+        self.rows, self.opened, self.leases, self.fresh = [], 0, [], False
         self.observer = SimpleNamespace(record=lambda *row, **more: self.rows.append(row[1:]))
         self.stopping = SimpleNamespace(is_set=lambda: self.look.get("stop", False), wait=self.wait)
         self.serving = serving.Serving(self, self.stopping, 7)
@@ -159,7 +162,8 @@ class Looks:
         return self.answer(role, {"pools": {"protocol": 1, "ready": True}, "ledger": {"state": "ready"},
                                   "access": {"ready": True}}[role])
 
-    def generation(self):
+    def generation(self, *, twice=False):
+        self.leases.append(twice)
         return self.answer("generation", 7, 7)
 
     def outside(self):
@@ -190,6 +194,117 @@ AWAY_DATABASE = {"generation": docker_task.GenerationUnavailable(True)}
 AGAIN = "Every serving check answers again."
 
 
+class TwoLooks(unittest.TestCase):
+    """Real processes. The first and the second one do what their line of the script says. No time in here is
+    close: a loaded machine takes seconds to start a program."""
+    HANGS = "exec sleep 60"
+
+    def ask(self, first, second="echo second", timeout=30, after=0.3, stopping=None, missing=False):
+        self.started, popen = [], subprocess.Popen
+
+        def start(args, **options):
+            if missing and self.started:
+                raise BlockingIOError
+            child = popen([*args, str(len(self.started) + 1)], **options)
+            self.started.append(child)
+            return child
+
+        script = f'case "$1" in 1) {first} ;; *) {second} ;; esac'
+        began = time.monotonic()
+        # A killed program can take seconds to die on a busy host. The answer never waits for it.
+        with patch.object(popen, "wait", side_effect=AssertionError("waited")), patch.object(subprocess, "Popen", start):
+            try:
+                found = docker_task.command_twice("sh", "-c", script, "sh", timeout=timeout, after=after,
+                                                  again=(74, 75, 76), certain=(3,), stopping=stopping)
+            except (subprocess.SubprocessError, OSError) as error:
+                found = getattr(error, "returncode", type(error).__name__)
+        self.took = time.monotonic() - began
+        # Whatever happened, neither of them goes on, and neither keeps a descriptor open here.
+        for child in self.started:
+            self.assertTrue(child.stdout.closed)
+            child.wait(timeout=30)
+        return found, len(self.started)
+
+    def ended(self, number):
+        """Stop once this one of two has ended."""
+        return SimpleNamespace(is_set=lambda: len(self.started) == 2 and self.started[number - 1].returncode is not None)
+
+    def ask_after(self, first, second):
+        """The second one's time comes when the first has ended, however long that takes."""
+        with patch("time.monotonic", lambda: float(bool(self.started) and self.started[0].returncode is not None)):
+            return self.ask(first, second, after=1)
+
+    def test_an_answer_in_time_starts_no_second_one(self):
+        for first, found in (("echo first", b"first"), ("exit 3", 3), ("exit 1", 1)):
+            with self.subTest(first=first):
+                self.assertEqual(self.ask(first, after=20), (found, 1))
+
+    def test_one_that_finds_nothing_out_or_hangs_gets_a_second_one(self):
+        for code in (74, 75, 76):
+            with self.subTest(code=code):
+                # It waits for its time all the same: a name server that restarts refuses every question at once.
+                self.assertEqual(self.ask(f"exit {code}"), (b"second", 2))
+                self.assertGreater(self.took, 0.3)
+        self.assertEqual(self.ask(self.HANGS), (b"second", 2))
+        self.assertGreater(self.took, 0.3)
+
+    def test_the_first_one_keeps_all_its_time(self):
+        for second in (self.HANGS, "exit 75", "exit 1", "exit 126", "kill -9 $$"):
+            with self.subTest(second=second):
+                self.assertEqual(self.ask("sleep 1; echo first", second), (b"first", 2))
+        # A lost lease counts at once, whoever finds it.
+        self.assertEqual(self.ask(self.HANGS, "exit 3"), (3, 2))
+        # After the first has ended the second one speaks for itself.
+        self.assertEqual(self.ask_after("exit 75", "exit 1"), (1, 2))
+
+    def test_the_next_look_clears_the_killed_ones_away(self):
+        self.ask(self.HANGS)
+        self.assertEqual(docker_task.DYING, self.started[:1])
+        self.ask("echo first", after=20)
+        self.assertEqual(docker_task.DYING, [])
+
+    def test_only_beside_the_first_one_the_second_steps_back(self):
+        self.assertEqual(self.ask(self.HANGS, "nice"), (b"19", 2))
+        self.assertEqual(self.ask_after("exit 75", "nice"), (str(os.nice(0)).encode(), 2))
+
+    def test_two_failures_are_a_failure_within_the_same_time(self):
+        self.assertEqual(self.ask_after("exit 75", "exit 74"), (74, 2))
+        self.assertEqual(self.ask(self.HANGS, self.HANGS, timeout=1), ("TimeoutExpired", 2))
+        self.assertLess(self.took, 25)
+        # What one of them did find out stands, although the other ran out of time.
+        self.assertEqual(self.ask("exit 75", self.HANGS, stopping=self.ended(1)), (75, 2))
+        self.assertEqual(self.ask(self.HANGS, "exit 75", stopping=self.ended(2)), (75, 2))
+        # Without the time for a second one the first speaks for itself, at once.
+        self.assertEqual(self.ask("exit 75", timeout=28, after=28), (75, 1))
+        self.assertLess(self.took, 25)
+        # One that broke says nothing.
+        self.assertEqual(self.ask(self.HANGS, "exit 1", stopping=self.ended(2)), ("TimeoutExpired", 2))
+        self.assertEqual(self.ask("echo first", timeout=0), ("TimeoutError", 0))
+
+    def test_a_stop_ends_both(self):
+        self.assertEqual(self.ask(self.HANGS, self.HANGS, stopping=SimpleNamespace(is_set=lambda: len(self.started) == 2)),
+                         ("TimeoutExpired", 2))
+
+    def test_a_second_one_that_cannot_start_does_not_harm_the_first(self):
+        self.assertEqual(self.ask("sleep 1; echo first", missing=True), (b"first", 1))
+        self.assertEqual(self.ask("exit 75", missing=True), (75, 1))
+
+    def test_the_look_at_the_lease_asks_for_exactly_this(self):
+        driver = ServingDriver(Path("/unused"), [])
+        driver.inputs = driver.task
+        driver.host, driver.pool, driver.probe_deadline = {"PATH": "/bin"}, "example", 20
+        driver.setup = partial(docker_task.DockerTask.setup, driver)
+        with patch("time.monotonic", return_value=0), patch.object(docker_task, "command", return_value=b"7") as once, \
+                patch.object(docker_task, "command_twice", return_value=b"8") as twice:
+            self.assertEqual((driver.generation(), driver.generation(twice=True)), (7, 8))
+        self.assertEqual(once.call_args.kwargs["timeout"], 7)
+        self.assertNotIn("after", once.call_args.kwargs)
+        self.assertEqual({name: twice.call_args.kwargs[name] for name in ("timeout", "after", "again", "certain", "stopping")},
+                         {"timeout": 7, "after": 2.5, "again": (74, 75, 76), "certain": (3,), "stopping": driver.probe_stop})
+        self.assertEqual(once.call_args.args, twice.call_args.args)
+        self.assertEqual(once.call_args.kwargs["env"], twice.call_args.kwargs["env"])
+
+
 class NamedLooks(unittest.TestCase):
     def test_every_closing_is_said_anew_with_its_own_findings(self):
         driver = Looks([LEDGER, {}, {}, LEDGER, {}, AWAY_DATABASE, {}])
@@ -200,6 +315,20 @@ class NamedLooks(unittest.TestCase):
         lost = ("readiness_lost", "detection", "ledger")
         ready = ("task_ready", "serving")
         self.assertEqual(driver.rows, [lost, ready, lost, ready, ("generation_unverified", "detection", None), ready])
+
+    def test_only_an_open_pool_has_a_second_look_at_the_lease(self):
+        driver = Looks([{}, AWAY_DATABASE, AWAY_DATABASE, {}, LEDGER, {}])
+        said = [driver.check() for _ in range(3)]
+        self.assertEqual([len(one) for one in said], [0, 2, 2])
+        # Open, open and then closed twice, and the last one closed because of Ledger before it asks for the lease.
+        self.assertEqual(driver.leases, [True, True, False, False, False, False])
+
+    def test_a_round_without_the_time_for_both_has_one_look_at_the_lease(self):
+        # Five looks come before it. Only what is left of the 20 seconds decides.
+        for each, twice in ((2.5, True), (2.6, True), (2.7, False), (3.3, False)):
+            with self.subTest(each=each):
+                driver = Looks([{"each": each}])
+                self.assertEqual((driver.check(), driver.leases), ([], [twice]))
 
     def test_the_order_is_fixed_and_the_look_at_the_containers_comes_first(self):
         driver = Looks([{**AWAY_DATABASE, **LEDGER, "recheck": "timeout"}, {}])

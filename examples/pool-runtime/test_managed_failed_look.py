@@ -83,6 +83,19 @@ class Pool(docker_task.DockerTask):
             raise answer
         return answer
 
+    def command_twice(self, *args, timeout, after, again, certain, **options):
+        """The second one starts after a while, whether the first has failed by then or is still running."""
+        began = self.now
+        try:
+            return self.command(*args, timeout=timeout, **options)
+        except subprocess.CalledProcessError as error:
+            if error.returncode not in again:
+                raise
+        except subprocess.TimeoutExpired:
+            pass
+        self.now = began + min(after, timeout)
+        return self.command(*args, timeout=timeout - (self.now - began), **options)
+
     def engine(self, function, args):
         role = function.partition("::")[0]
         if role in ROLES:
@@ -140,7 +153,8 @@ class FailedLook(unittest.TestCase):
             pool = Pool(Path(folder), console)
             pool.answers = answers(pool) if callable(answers) else answers
             errors = StringIO()
-            with patch.object(docker_task, "command", pool.command), patch.object(pool.stopping, "wait", pool.wait), \
+            with patch.object(docker_task, "command", pool.command), \
+                    patch.object(docker_task, "command_twice", pool.command_twice), patch.object(pool.stopping, "wait", pool.wait), \
                     patch("time.monotonic", lambda: pool.now), \
                     redirect_stdout(StringIO()), redirect_stderr(errors):
                 result = launch.supervise(pool, pool.stopping)
@@ -180,8 +194,10 @@ class FailedLook(unittest.TestCase):
                     self.assertEqual(self.exercise(0, {look: times(1, answer)})[0].ready, 2)
         for look in ("inspect", "generation"):
             for answer in (failed(125), failed(-9), OSError("private"), subprocess.TimeoutExpired("private", 5)):
+                # One look at the lease that took too long has a second one beside it.
+                count = 2 if look == "generation" and isinstance(answer, subprocess.TimeoutExpired) else 1
                 with self.subTest(look=look, answer=answer):
-                    self.assertEqual(self.exercise(0, {look: times(1, answer)})[0].ready, 2)
+                    self.assertEqual(self.exercise(0, {look: times(count, answer)})[0].ready, 2)
 
     def test_the_grace_stays_twenty_seconds(self):
         for console, look in self.each():
@@ -334,7 +350,8 @@ class FailedLook(unittest.TestCase):
             for lead in (0, 3):
                 with self.subTest(console=console, look=list(answers), lead=lead):
                     def after(pool, answers=answers, lead=lead):
-                        early = {"generation": lambda real: failed(74) if pool.now < FIRST_LOOK + lead else real}
+                        # Closed already, for a reason that costs no time of its own.
+                        early = {"access": lambda real: b'{"ready":false}' if pool.now < FIRST_LOOK + lead else real}
                         late = {look: lambda real, change=change, look=look: change(real)
                                 if pool.now >= FIRST_LOOK + lead else early.get(look, lambda same: same)(real)
                                 for look, change in answers.items()}
