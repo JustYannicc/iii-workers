@@ -1066,6 +1066,15 @@ const someLeft = (routes: readonly RouteReading[]) =>
       )
   );
 
+// The rate takes no answer older than two minutes. An account whose balance is
+// older stays unread, and its last answer stands for it.
+const inOrder = (history: readonly Reading[]) =>
+  bridgeReadings(
+    history.toSorted((a, b) => a.at - b.at),
+    ["claude"],
+    DEFAULT_MAX_SAMPLE_GAP_MS
+  );
+
 /** Whether an open capacity incident goes on. A pool at the edge would warn
  * again and again, and one that is almost empty is still short when its people
  * go home. */
@@ -1074,7 +1083,7 @@ export const staysShort = (
   history: readonly Reading[],
   now: number
 ) => {
-  const ordered = bridgeReadings(history.toSorted((a, b) => a.at - b.at));
+  const ordered = inOrder(history);
   const { routes } = serving(ordered.at(-1), provider, now);
   if (!routes.some((r) => r.billing === "quota")) {
     return false;
@@ -1091,7 +1100,7 @@ const assess = (
   between: Between,
   ...coverage: [] | [expected: MeteredInventory | null]
 ): typeof ProviderStatus.Type => {
-  const ordered = bridgeReadings(history);
+  const ordered = inOrder(history);
   const last = ordered.at(-1);
   const { routes, paid, withdrawn, retired } = serving(last, provider, now);
   const consistent = consistentOwnership(routes);

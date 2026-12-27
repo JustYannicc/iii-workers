@@ -71,6 +71,7 @@ export const moving: BookedPool = {
   ages: [0, 71_000],
   booked: 0,
   busy: 0.25,
+  joined: false,
   provider: "codex",
   real: 20,
   weeks: 2,

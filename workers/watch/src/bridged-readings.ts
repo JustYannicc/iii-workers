@@ -64,7 +64,8 @@ const endedSince = (route: RouteReading, prior: RouteReading, at: number) =>
 const bridgeRoute = (
   route: RouteReading,
   kept: Kept,
-  at: number
+  at: number,
+  longest: number
 ): RouteReading | undefined => {
   const prior = kept.routes.get(route.model);
   if (
@@ -74,7 +75,7 @@ const bridgeRoute = (
     // One missing minute can have any reason. A second one in a row takes a limit
     // that ended to explain it, or the account can't be read any more.
     (kept.missed > 1 && (kept.missed > 2 || !endedSince(route, prior, at))) ||
-    prior.windows.some((w) => !current(w.observedAt, at, LONGEST_CARRIED_MS))
+    prior.windows.some((w) => !current(w.observedAt, at, longest))
   ) {
     return;
   }
@@ -98,7 +99,11 @@ const keep = (row: Reading, provider: string, account: string): Kept => ({
   ),
 });
 
-const bridgeProvider = (history: readonly Reading[], provider: string) => {
+const bridgeProvider = (
+  history: readonly Reading[],
+  provider: string,
+  longest: number
+) => {
   const cache: LayoutCache = new Map();
   // Only what a capture stored counts. A minute that was filled in here never
   // carries the next one.
@@ -137,7 +142,7 @@ const bridgeProvider = (history: readonly Reading[], provider: string) => {
     const bridged = row.routes.map((route) => {
       const last =
         route.provider === provider ? kept.get(route.account) : undefined;
-      return last && bridgeRoute(route, last, row.at);
+      return last && bridgeRoute(route, last, row.at, longest);
     });
     // Every model of the account, or none.
     const incomplete = new Set(
@@ -159,11 +164,13 @@ const bridgeProvider = (history: readonly Reading[], provider: string) => {
  * last one that has the account. What is stored does not change. */
 export const bridgeReadings = (
   history: readonly Reading[],
-  providers: readonly string[] = ["claude"]
+  providers: readonly string[] = ["claude"],
+  /** How old a balance may be that is carried on. */
+  longest = LONGEST_CARRIED_MS
 ): readonly Reading[] => {
   let rows = history;
   for (const provider of providers) {
-    rows = bridgeProvider(rows, provider);
+    rows = bridgeProvider(rows, provider, longest);
   }
   return rows;
 };
