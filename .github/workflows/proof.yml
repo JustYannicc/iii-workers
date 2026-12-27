@@ -1,0 +1,34 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/tool-switches-1"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  test:
+    name: ${{ matrix.worker }}, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { worker: harness, commit: ccae306ba0cee7372ebdd47d3db07fde0ca0d7e1 }
+          - { worker: iii-directory, commit: adfc67e963d12df7e04b59cf2668552603750fd9 }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - working-directory: ${{ matrix.worker }}
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist native-ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo fmt --check; form=$?
+          cargo test --locked --all-features --no-fail-fast; tests=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
+          echo "formatting $form, tests $tests, Clippy $lint"
+          exit $((form + tests + lint))
