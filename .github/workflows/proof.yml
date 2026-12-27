@@ -20,6 +20,10 @@ jobs:
           - { name: "6 pull requests, all tests 1", commit: 6040e3e9d91de6054811de30ae81d92b69ddbf0a, kind: test, tests: "--shard=1/3" }
           - { name: "6 pull requests, all tests 2", commit: 6040e3e9d91de6054811de30ae81d92b69ddbf0a, kind: test, tests: "--shard=2/3" }
           - { name: "6 pull requests, all tests 3", commit: 6040e3e9d91de6054811de30ae81d92b69ddbf0a, kind: test, tests: "--shard=3/3" }
+          - { name: "7 suggestions, types and lint", commit: a712e8cc822b7731070bfe0441574dd5572b4e40, kind: lint }
+          - { name: "7 suggestions, all tests 1", commit: a712e8cc822b7731070bfe0441574dd5572b4e40, kind: test, tests: "--shard=1/3" }
+          - { name: "7 suggestions, all tests 2", commit: a712e8cc822b7731070bfe0441574dd5572b4e40, kind: test, tests: "--shard=2/3" }
+          - { name: "7 suggestions, all tests 3", commit: a712e8cc822b7731070bfe0441574dd5572b4e40, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -45,6 +49,7 @@ jobs:
         include:
           - { kind: rows, on: rows, commit: 30e458294b6e4f7fa68d461e3c8b36036c025123 }
           - { kind: rows, on: pulls, commit: 30e458294b6e4f7fa68d461e3c8b36036c025123 }
+          - { kind: rows, on: help, commit: 5c2d8174bd95cf3bb8ec53c11b0238ea2f71a893 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

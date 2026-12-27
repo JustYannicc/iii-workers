@@ -334,3 +334,66 @@ test.describe('pulls', () => {
     expect(failed).toEqual([])
   })
 })
+
+test.describe('help', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('what was asked again and again can be a schedule: help', async ({ page, stack }) => {
+    pulls = []
+    const shop = await start(page, stack)
+    const { failed, picture, step } = steps(page, 'help')
+    await startReady(page, stack, say, () => picture('no-model'))
+    const made = (await stack.invoke('session::create', { title: 'Which currency do refunds use?' })) as { meta: { session_id: string } }
+    await stack.invoke('session::set-status', { session_id: made.meta.session_id, status: 'done', reason: 'awaiting answer' })
+    const words = 'Sum up the open invoices and say who is late'
+    await page.evaluate(
+      ([folder, words]) => {
+        // As the page itself names them.
+        const hash = (text: string) => {
+          let h = 5381
+          for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0
+          return h.toString(36)
+        }
+        const today = Math.floor(Date.now() / 86_400_000)
+        const where = hash(folder)
+        localStorage.setItem(
+          'iii-asked-again',
+          JSON.stringify({ [hash(`${where} ${words.toLowerCase()}`)]: { folder: where, words, days: [today - 3, today - 2, today - 1], at: Date.now() - 86_400_000 } }),
+        )
+      },
+      [shop, words],
+    )
+    await page.reload()
+    const traces = page.getByRole('region', { name: 'panel 2 of 2' })
+    if (await traces.count()) await traces.getByRole('button', { name: 'close panel' }).click()
+    await page.getByRole('button', { name: /^New chat/ }).first().click()
+    const offer = page.locator('[data-new-chat-row="schedule"]')
+    await step('the offer stands last', async () => {
+      await expect(offer).toBeVisible({ timeout: 30_000 })
+      await expect(offer).toContainText(words)
+      await expect(page.locator('[data-new-chat-row]').last()).toHaveAttribute('data-new-chat-row', 'schedule')
+      await picture('1-offer')
+    })
+    await step("a phone's width still shows the words", async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.waitForTimeout(800)
+      await picture('2-phone-width')
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.waitForTimeout(500)
+    })
+    await step('it only fills the box', async () => {
+      await offer.click()
+      await expect(page.getByLabel('message composer')).toContainText('Set up a schedule')
+      await expect(page.getByLabel('message composer')).toContainText(words)
+      await picture('3-filled')
+    })
+    await step('typing counts as typed, in a real browser', async () => {
+      await page.getByLabel('message composer').fill('')
+      await page.getByLabel('message composer').click()
+      await page.keyboard.type('Check that the backup ran tonight')
+      await page.keyboard.press('Enter')
+      await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('iii-asked-again') ?? '{}')).length)).toBe(2)
+      expect(await page.evaluate(() => localStorage.getItem('iii-asked-again'))).not.toContain('backup')
+    })
+    expect(failed).toEqual([])
+  })
+})
