@@ -1,0 +1,43 @@
+name: Names with spaces in the rich composer
+on:
+  push:
+    branches: ["proof/box-menus-4"]
+permissions:
+  contents: read
+  actions: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_TELEMETRY_ENABLED: "false"
+  COMMIT: ace08ef796bcebeb51746b74c251339dad3ce250
+jobs:
+  check:
+    strategy: { fail-fast: false, matrix: { shard: [1, 2] } }
+    name: all tests ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, browser specs included
+        if: always()
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
+      - name: Lint
+        if: always()
+        working-directory: ade/web
+        run: pnpm exec biome check src/components/chat/composer src/components/chat/lexical src/lib/mentions e2e/composer-menus.spec.ts && pnpm lint:design
+      - name: Tests
+        if: always()
+        working-directory: ade/web
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/2
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          node scripts/generate-vendor-shims.mjs && pnpm exec playwright test e2e/composer-menus.spec.ts --reporter=line --workers=1
