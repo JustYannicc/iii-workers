@@ -140,7 +140,7 @@ def generation(host, installed, task, revision, previous, check, cluster, *,
             before, since = renewals.begin_pair(cluster, before, inventories)
             after = sampling.verify_history(
                 host, release, task, lambda at: database.check_routes(task, at, held=held_on_start), since=since)
-            renewals.confirm(cluster, before, 2, inventories, reporting)
+            renewals.confirm(cluster, before, 2, inventories, reporting, container)
         with observe.observe(project, task, images["watch"], after) as readers:
             observe.verify_writer(readers, task, release, token, first, after)
             if phase == "enabled":

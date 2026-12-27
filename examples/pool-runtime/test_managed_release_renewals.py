@@ -1,4 +1,6 @@
 """Count the rehearsal's journal queries on a made-up clock, without a pool or a database."""
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -53,9 +55,10 @@ class ReleaseRenewals(unittest.TestCase):
 
         def snapshot(*_):
             # The writer names every state it was in, the failed inventory at its start too.
-            rows = [{"code": "scheduled_inventory_unavailable", "observedAt": (1_000 * MINUTE + ready) * 1_000}]
+            rows = [{"code": "scheduled_inventory_unavailable", "count": 1,
+                     "observedAt": (1_000 * MINUTE + ready) * 1_000}]
             if clock.now >= 1_000 * MINUTE + finished:
-                rows.append({"code": "scheduled_inventory_available",
+                rows.append({"code": "scheduled_inventory_available", "count": 1,
                              "observedAt": (1_000 * MINUTE + finished) * 1_000})
             return {"rows": rows}
 
@@ -69,12 +72,84 @@ class ReleaseRenewals(unittest.TestCase):
         for ready, finished, begins in ((20, 36, 40), (36, 96, 100), (50, 96, 100), (58, 115, 160)):
             with self.subTest(ready=ready):
                 before, since = self.begin(ready, finished)
-                self.assertEqual(before, (0, 0, 7, 3, 1_000 + (finished - 35) // MINUTE))
+                self.assertEqual(before[:-1], (0, 0, 7, 3))
+                self.assertEqual(before[-1].good, 1_000 + (finished - 35) // MINUTE)
                 self.assertEqual(since, begins)
 
     def test_a_writer_without_an_inventory_ends_the_rehearsal(self):
         with self.assertRaisesRegex(TimeoutError, "finished no inventory"):
             self.begin(36, 10 * MINUTE)
+
+    def confirm(self, minutes, ticks=2, reports=None, reading=True, reporting=True):
+        """Confirm after these minutes, each with an inventory that was good, skipped, unavailable or never made."""
+        count, rows, current = {"available": 1}, {"available": 1_000}, "available"
+        for slot, word in enumerate(minutes, 1_001):
+            if word:
+                count[word] = count.get(word, 0) + (word != current)
+                rows[word], current = slot, word
+        snapshot = {"rows": [{"code": "scheduled_inventory_" + word, "count": count[word],
+                              "observedAt": slot * 60_000 + 36_000} for word, slot in rows.items()]}
+        reports = minutes.count("available") if reports is None else reports
+        before = (0, 0, 7, 3, observe.Inventories(1_000, None, 0, None))
+        with patch.object(observe, "writer_snapshot", lambda *_: snapshot), \
+                patch.object(renewals, "counts", lambda _: (1, 1, 7 + ticks, 3 + reports)), \
+                patch.object(renewals.sampling, "observations", autospec=True,
+                             side_effect=None if reading else AssertionError("no reading")) as look, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            renewals.confirm(None, before, ticks, lambda: observe.inventories(None, None, 1), reporting, "pools")
+        return look, said.getvalue()
+
+    def test_every_inventory_was_good(self):
+        with patch.object(renewals, "missed", set()):
+            for minutes, ticks in ((["available"], 2), (["available"] * 2, 3), (["available"] * 2, 2)):
+                look, said = self.confirm(minutes, ticks)
+                look.assert_not_called()
+                self.assertNotIn("missed", said)
+
+    def test_one_missed_inventory_passes_and_is_named(self):
+        for word in ("skipped", "unavailable"):
+            for minutes, ticks in (([word], 2), (["available", word], 3)):
+                for reporting in (True, False):
+                    with self.subTest(minutes=minutes, reporting=reporting), patch.object(renewals, "missed", set()):
+                        look, said = self.confirm(minutes, ticks, None if reporting else 0, reporting=reporting)
+                        start = (1_000 + len(minutes)) * 60_000 + 35_000
+                        look.assert_called_once_with("pools", "complete", since=start, until=start + 20_000, once=True)
+                        self.assertIn(f"::warning title=Scheduled inventory missed::The scheduled inventory of "
+                                      f"16:{40 + len(minutes)}:35 UTC gave nothing ({word}).", said)
+        # The longer count over the same minutes says it once.
+        with patch.object(renewals, "missed", set()):
+            self.confirm(["skipped"])
+            look, said = self.confirm(["skipped", "available"], 3)
+            look.assert_not_called()
+            self.assertNotIn("::warning", said)
+
+    def test_a_second_missed_inventory_fails(self):
+        for first, second in ((["skipped"], ["skipped", "skipped"]), (["skipped"], ["skipped", "unavailable"]),
+                              (["skipped"], ["available", "skipped"])):
+            for reporting in (True, False):
+                with self.subTest(second=second, reporting=reporting), patch.object(renewals, "missed", set()):
+                    self.confirm(first, reports=None if reporting else 0, reporting=reporting)
+                    with self.assertRaises(AssertionError):
+                        self.confirm(second, 3, None if reporting else 0, reporting=reporting)
+
+    def test_a_missed_inventory_without_a_reading_fails(self):
+        with patch.object(renewals, "missed", set()), self.assertRaisesRegex(AssertionError, "no reading"):
+            self.confirm(["skipped"], reading=False)
+        # Nor may one hide behind a good one, where nobody can look any more.
+        with patch.object(renewals, "missed", set()), self.assertRaisesRegex(AssertionError, "Another inventory"):
+            self.confirm(["skipped", "available"], 3)
+
+    def test_a_writer_that_makes_no_inventory_fails(self):
+        for minutes, ticks in (([None], 2), (["available", None], 4), (["skipped", None], 4)):
+            with self.subTest(minutes=minutes), patch.object(renewals, "missed", set()), \
+                    self.assertRaises(AssertionError):
+                self.confirm(minutes, ticks)
+
+    def test_the_report_is_asked_for_once_with_each_good_inventory(self):
+        for minutes, reports in ((["available"], 0), (["available"], 2), (["skipped"], 1)):
+            with self.subTest(minutes=minutes), patch.object(renewals, "missed", set()), \
+                    self.assertRaises(AssertionError):
+                self.confirm(minutes, reports=reports)
 
 
 if __name__ == "__main__":

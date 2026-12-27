@@ -33,7 +33,7 @@ def reports_lost(release, revision):
 
 
 def settled(cluster, inventories):
-    """The counts, and the minute of the last scheduled inventory the writer had finished by then."""
+    """The counts, and what the writer said about its scheduled inventories by then."""
     for _ in range(5):
         # The writer says that an inventory ended right after it has asked for its
         # report. One that ends meanwhile would be in only one of the two.
@@ -49,7 +49,7 @@ def first_inventory(inventories):
     # The one at its start fails while the proxy isn't up yet. The next starts at
     # second 35, at most a minute later, and has 20 seconds.
     end = time.monotonic() + 90
-    while inventories() is None:
+    while inventories().good is None:
         if time.monotonic() >= end:
             raise TimeoutError("The writer finished no inventory")
         time.sleep(1)
@@ -70,16 +70,44 @@ def begin_pair(cluster, startup, inventories):
     return (*startup[:2], *lookups), now
 
 
-def confirm(cluster, before, ticks, inventories, reporting):
-    challenge, answer, checks, reports, finished = (
-        end - start for start, end in zip(before, settled(cluster, inventories), strict=True))
+# The slots missed so far in this whole rehearsal, over every installed release.
+missed = set()
+
+
+def excuse(slot, word, container, replaced):
+    """Accept one missed inventory in a rehearsal, if the proxy's own reader stood in for it."""
+    if slot in missed:
+        return
+    missed.add(slot)
+    at = time.strftime("%H:%M:35 UTC", time.gmtime(slot * 60))
+    # It is rare. A fixed line, so that it can be counted.
+    print(f"::warning title=Scheduled inventory missed::The scheduled inventory of {at} gave nothing ({word}).", flush=True)
+    assert len(missed) == 1, "A second scheduled inventory was missed in this rehearsal"
+    assert replaced, "Another inventory followed before the reading in between could be checked"
+    # It reads an account once its last reading is 75 seconds old, so about 15 seconds after the slot.
+    start = slot * 60_000 + 35_000
+    sampling.observations(container, "complete", since=start, until=start + 20_000, once=True)
+    print("The proxy's own reader replaced it within 20 seconds")
+
+
+def confirm(cluster, before, ticks, inventories, reporting, container):
+    after = settled(cluster, inventories)
+    challenge, answer, checks, reports = (end - start for start, end in zip(before[:-1], after[:-1], strict=True))
+    was, now = before[-1], after[-1]
+    slots, misses = now.last - was.last, now.misses - was.misses
+    finished = slots - misses
     print("Sampler challenges", challenge, "writer confirmations", answer, "renewal queries", checks,
           "report queries", reports, "scheduled inventories", finished)
+    if misses or not ticks - 1 <= slots <= ticks + 1:
+        print("Scheduled inventories at the start", tuple(was), "and now", tuple(now), "expected about", ticks - 1)
     assert (challenge, answer, checks) == (1, 1, ticks)
     # One inventory runs between two ticks. A slow one from before the count, or
-    # the next one already, can end inside it too. Each asks for the report once.
-    assert ticks - 1 <= finished <= ticks + 1
+    # the next one already, can end inside it too. Each good one asks for the report once.
+    assert ticks - 1 <= slots <= ticks + 1
     assert reports == (finished if reporting else 0)
+    if misses:
+        assert misses == 1, "Scheduled inventories were missed more than once"
+        excuse(now.missed, now.word, container, now.missed == now.last)
 
 
 def hold(cluster, token):
@@ -123,7 +151,7 @@ def verify_override(cluster, token, release, task, project, container, previous,
         sampling.observations(container, "complete", since=sweep, until=boundary, once=True)
         assert time.time_ns() // 1_000_000 < sweep + 60_000
         database.check_routes(task, at, held=True)
-        confirm(cluster, before, 3, inventories, reporting)
+        confirm(cluster, before, 3, inventories, reporting, container)
         print("Verified needs_reconciliation at", at, "age ms", age,
               "with no windows. Healthy accounts fell from two to one.")
         return

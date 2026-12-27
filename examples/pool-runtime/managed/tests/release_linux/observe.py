@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from typing import NamedTuple
 
 import binds
 from build import run
@@ -246,12 +247,27 @@ def writer_snapshot(task, release, token):
     return snapshot
 
 
+class Inventories(NamedTuple):
+    """What the writer says about its scheduled inventories. One starts at each second 35, and a slot is that minute."""
+    good: int | None
+    missed: int | None
+    # Rises only when a good one is followed by one that gave nothing, not with each of these.
+    misses: int
+    # The writer's own word for the last one missed: skipped or unavailable.
+    word: str | None
+
+    @property
+    def last(self):
+        return max(slot for slot in (self.good, self.missed) if slot is not None)
+
+
 def inventories(task, release, token):
-    """The minute of the last inventory this writer finished, or None before the first. One starts at each second 35."""
-    # The row's own count only rises when the state changes, not with each inventory.
-    rows = writer_snapshot(task, release, token)["rows"]
-    return max(((row["observedAt"] - 35_000) // 60_000 for row in rows
-                if row["code"] == "scheduled_inventory_available"), default=None)
+    rows = {row["code"].removeprefix("scheduled_inventory_"): row
+            for row in writer_snapshot(task, release, token)["rows"] if row["code"].startswith("scheduled_inventory_")}
+    slots = {word: (row["observedAt"] - 35_000) // 60_000 for word, row in rows.items()}
+    good = slots.pop("available", None)
+    word = max(slots, key=slots.get, default=None)
+    return Inventories(good, slots.get(word), sum(rows[name]["count"] for name in slots), word)
 
 
 def check_capture(snapshot, earliest, healthy):
