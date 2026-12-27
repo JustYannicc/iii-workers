@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   BEFORE: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6
-  AFTER: 4076e045bd21ba75c7ad9a3e3a64a5eed5e66e49
+  AFTER: d09c4088e210a9a979a5b3aeeb3d03c38716d399
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -17,7 +17,9 @@ jobs:
       matrix:
         include:
           - { name: types and design lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design" }
-          - { name: tests, run: "pnpm exec vitest run src/components/sidebar src/components/projects src/components/CommandPalette src/components/PaletteHost src/components/chat/ChatPanel src/lib" }
+          - { name: tests of the projects, run: "pnpm exec vitest run src/components/projects" }
+          - { name: tests of the palette and the list, run: "pnpm exec vitest run src/components/sidebar src/components/CommandPalette src/components/PaletteHost src/components/chat/ChatPanel src/pages/Configuration" }
+          - { name: tests of the lib, run: "pnpm exec vitest run src/lib" }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $AFTER && git checkout -q FETCH_HEAD

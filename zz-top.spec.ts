@@ -107,6 +107,17 @@ test('the top of the chat list and New', async ({ page, stack }) => {
         await picture('7-desktop-menu')
         await page.keyboard.press('Escape')
       })
+      await step('a setting is found, and opens at its row', async () => {
+        await page.getByRole('button', { name: 'Search and commands' }).first().click()
+        await page.keyboard.type('interface theme')
+        await expect(page.getByText('System matches your device.').first()).toBeVisible()
+        await picture('11-desktop-setting')
+        await page.keyboard.press('Enter')
+        await expect(page.locator('#settings-general-theme')).toBeInViewport()
+        await picture('12-desktop-settings-open')
+        await page.goto(stack.consoleUrl)
+        await expect(create).toBeVisible()
+      })
       await step('the narrowest list', async () => {
         const row = page.locator('nav[aria-label="Chat actions"]')
         const box = await row.boundingBox()
