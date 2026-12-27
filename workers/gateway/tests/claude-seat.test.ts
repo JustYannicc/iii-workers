@@ -16,7 +16,7 @@ import { onTestFinished, test } from "vitest";
 import { leftOut, rememberLeftOut } from "../src/proxy/left-out.ts";
 import { readRoutes } from "../src/proxy/route-list.ts";
 import { fallbackProof, lastResort } from "../src/routing/claude-fallback.ts";
-import { reserve } from "../src/routing/reservations.ts";
+import { reservationValid, reserve } from "../src/routing/reservations.ts";
 import { RoutingError } from "../src/routing/router.ts";
 import type { State } from "../src/routing/store.ts";
 import { draftInventory } from "../src/team/draft-inventory.ts";
@@ -27,7 +27,15 @@ import {
 } from "../src/team/operator-inventory.ts";
 import { expectedOperatorQuota } from "../src/team/quota-expectations.ts";
 import { completeInventory } from "../src/team/quota-sampling.ts";
-import { now, options, opus, request, route, sonnet } from "./claude-routes.ts";
+import {
+  age,
+  now,
+  options,
+  opus,
+  request,
+  route,
+  sonnet,
+} from "./claude-routes.ts";
 
 const fable = "claude-fable-5-2";
 const asJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
@@ -192,6 +200,24 @@ test("an empty Fable week as the only week still leaves Opus the last resort", (
   ]) {
     assert.equal(ask(refused), undefined);
   }
+});
+
+// The reading is judged again before the request leaves.
+test("a last resort on such a seat holds until its session has no room", () => {
+  const spent = withLimits(seat, noWeek, { spent: "seven_day_fable" });
+  const decision = reserve(options, empty, now, [spent], request, 1);
+  assert.ok(!(decision instanceof RoutingError));
+  const { state } = decision;
+  const [hold] = state.active;
+  assert.ok(hold?.lastResort);
+  assert.deepEqual(
+    hold.estimates.map((e) => e.bucket),
+    ["seat-five_hour"]
+  );
+  const valid = (row: Route) => reservationValid(row, hold, state, now, age);
+  assert.ok(valid(spent));
+  assert.ok(!valid(withLimits(seat, noWeek, { spent: "five_hour" })));
+  assert.ok(!valid(withLimits(seat, {}, { spent: "seven_day_fable" })));
 });
 
 const declared = (claudeWindows: readonly string[]) =>
