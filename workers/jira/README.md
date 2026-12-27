@@ -48,7 +48,7 @@ Jira is a service of the Atlassian suite. One Atlassian sign-in serves Jira, Con
 
 ## Sites
 
-One Atlassian account can reach several sites (`example.atlassian.net`). Every Jira address is `https://api.atlassian.com/ex/jira/<cloud id>/…`, so the site is part of each call, not of the account: every function but `jira::linked-items::read` takes `site`, a site's name, address or cloud id, and without it uses
+One Atlassian account can reach several sites (`example.atlassian.net`). Every Jira address is `https://api.atlassian.com/ex/jira/<cloud id>/…`, so the site is part of each call, not of the account: every function but `jira::linked-items::read` and `jira::items::*` takes `site`, a site's name, address or cloud id, and without it uses
 
 1. the `default_site` setting, when the account reaches that site;
 2. else the account's only site;
@@ -111,7 +111,7 @@ The worker is written for an account that is a scoped Atlassian API token as wel
 
 ## Functions
 
-Every function but `jira::linked-items::read` takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
+Every function but `jira::linked-items::read` and `jira::items::*` takes `account`, the name of a connected Atlassian account (the default without it), and `site` (above). Functions that change nothing are marked `readOnly`.
 
 ### What asks, what runs, what refuses
 
@@ -214,6 +214,7 @@ A mention stays one when the new text has it as `[~accountid:<account id>]`; wri
 | --- | --- | --- |
 | `jira::sites::list` | The Jira sites the account reaches |  |
 | `jira::linked-items::read` | How up to 50 issues stand at once: summary and status |  |
+| `jira::items::sources`, `jira::items::list`, `jira::items::read`, `jira::items::choices` | What a page of issues shows ([below](#for-a-page-of-issues)) |  |
 | `jira::issues::search` | Issues by JQL, a page at a time |  |
 | `jira::issues::get` | One issue, its description as text |  |
 | `jira::issues::create` | Create an issue | yes |
@@ -237,6 +238,36 @@ A mention stays one when the new text has it as `[~accountid:<account id>]`; wri
 | `jira::dashboards::add-gadget`, `jira::dashboards::update-gadget` | Add a gadget to such a dashboard, change its title or colour | runs |
 
 `add_labels` and `remove_labels` of `jira::issues::update` change single labels: what somebody else did to the others meanwhile stays. `labels` replaces all of them, and `names.dropped` says which go.
+
+### For a page of issues
+
+`jira::items::*` gives a page what it shows, over every site the connected accounts reach. No field is named for Jira, so that a page can show the items of other services the same way ([`item-pages`](https://github.com/JustYannicc/iii-workers/tree/main/packages/item-pages) has the shapes). What Jira does not say is left out.
+
+| Function | What it does | Requests to Jira |
+| --- | --- | --- |
+| `jira::items::sources` | The sites, once for each account that reaches them, with the person's saved filters as `views` | one for each, then none for five minutes |
+| `jira::items::list` | Issues over every site and any projects, a page at a time | one for each source. Three where a project or an issue of the question is not there for the account: Jira refuses all of the query then, its parser says which it was, and the rest is asked for. More than one page only where all of the first was given already, as after a bulk change |
+| `jira::items::read` | One issue whole: text, newest comments, ties, and in `can` what the account can do now | 6: the issue, its comments, what the account may do, its web links, its moves, and once more the fields the moves demand, where they demand some. 7 where Jira does not say with the issue what kind of project it is in, kept for a day. An earlier part of the comments is 1, and the issue again when it was read more than five minutes ago or changed since |
+| `jira::items::choices` | People or labels to choose from | one for each site, then none for five minutes; three where a project is not there for the account |
+
+The sites an account reaches are asked for at most once a minute beside that.
+
+- What was read is kept in memory for everybody: five windows with the same list are one request. A list is read again after two minutes at the earliest, an issue after 25 seconds, unless `fresh` is given or something changed.
+- **A list can show the state before a change for a few seconds to minutes,** since [Jira's search is behind](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/). A list that is asked for less than a minute after a change from here is therefore not kept, and `refresh_after_ms` is shorter. `jira::items::read` is never behind.
+- What could not be read is in `problems`, by account or project, beside what could. When Jira does not answer, or says to wait, the last answer comes with `late`. "Too many requests" holds for that account on that site until the time Jira names. What an account may no longer see is forgotten, and does not come back as an older answer. How much of a limit is left Jira says only as "less than a fifth", so lists don't stop before it is used up. The search for people has a limit of its own, for everybody on the site together: when it is reached, lists go on.
+- A list waits 20 seconds for its answers at most, however many sites it asks, and so do an issue and the names to choose from. While one of several sites gives no answer, a list still has a `next`, so that its rows can be reached later. What comes beside the issue is waited for 8 seconds and is named in `unread` when it does not come, what the account may do in `problems`: then nothing is offered. The comments are waited for as long as the issue.
+- Several sites: a project is asked only of the site it is on. With more than one, or while an account's sites are not known, name it `example.atlassian.net/SHOP`; without the host it could be on either, so neither is asked.
+- What somebody searches for, an issue's key too, goes to every site that is asked. With `places` a key goes only to the site that has its project among them.
+- What somebody gives as a filter or a search stands in the JQL in quotes, and is never a part of the query itself. A search is for words: the signs Jira's text search has a meaning for are left out. Checks, reviews, drafts and "merged" Jira does not have: such a question is in `unsupported`, and no rows come.
+- A saved filter (`view`) is run by its number, on its own site alone, with the order of the list and not its own. Without `state` it has closed issues too.
+- `state` is open or closed by the category of the status, with the site's own word for it as `name`. An issue that moved to another project is found under its old id, and answers with its new one; `ref` is the same for both.
+- The text and the comments are Jira's own documents (Atlassian Document Format), as JSON. A comment that is internal, or kept to a role or a group, says `hidden`.
+- `move` has a choice for each transition that is possible now, with the fields Jira demands for it and the issue does not hold yet: a list of values, a number, a date, a text, a comment or the assignee. A move that demands anything else is `blocked`, and says what for. A field that Jira says it has a default for is not asked for.
+- A title is changed only while nobody changed the issue since it was read. A text is offered to be changed only where plain words keep all it says; otherwise `blocked` says what would be lost. Blanks at the end of a line and empty lines at the end of the text may go, and an emoji becomes the same sign as text.
+- Whatever others see needs the person's approval of exactly that call, and a page can't ask for it yet: those actions are listed `blocked` with `needs_approval`. Watching an issue runs. When a page can ask, it adds the name of whom an issue is given to (`names.people`); every other name is there.
+- Pull requests are there only as far as Jira itself has them as web links. What only its development panel shows has no public API. Whoever may change the issue can write such a link, so its title says the host unless that is github.com or gitlab.com.
+- What the account may do is Jira's word for the issue. An archived project is not told apart.
+- People to choose from are those Jira finds among the first thousand it looks at, so there may always be `more`: search by name. Somebody without a name is not among them, since nobody could approve giving them an issue.
 
 ### Generated: every documented operation
 
@@ -321,6 +352,8 @@ What a subscriber may rely on:
 - **Bounded.** A change the engine refused stays due until it goes out; one that may have been sent is tried `event_attempts` times, then passed over with `gave_up`. While `due_limit` changes wait, the look is held and says `due_full`. An issue that cannot be read is named under `unreadable` and passed over. An account on so many sites, or with so much changed on them, that one look does not do for all has the rest looked at next time (`sites_left`).
 
 `live/events.ts` proves it on a scratch engine against Jira sites in memory: changes in two accounts and at three sites, and around a restart of the worker, each once, with no word of theirs in an event, the engine's logs or what is kept. How Jira behaves is from Atlassian's documentation and, for the times of a bulk changelog (milliseconds, where the documentation has a date), from what other projects report; no connected account was used.
+
+For a page there is `jira::items::on-change`, with the ids of issues to read again (`items`), their projects (`places`) and `by`: `worker` for a change made through this worker, told at once and also when Jira did not say whether it was made, `service` for one seen on Jira. An observer may give args: `places` (`[{ host, scope }]`) for some projects only, else what the connected accounts reported or are assigned, and `kinds`. While something observes it, the worker looks every two minutes: one search a site for all that is observed there, by the first account, and one for each other account that shows a project the first does not see, or whose own issues are observed. Up to three more where more than 25 issues changed, and two more in every round for an account that is not shown an observed project. What a look can't see: an issue that was deleted, given to somebody else or moved out of the project leaves the search without a word, and what others change before the first look, up to two minutes after somebody began to observe, counts as known. Every write of this worker that can concern an issue is told, and so is a change a watch sees; none that Jira refused. Several can come for one change: wait a moment, then read once. An event without `items` means that it is not known which, one without `places` that it is not known where.
 
 A watch follows one issue for one chat, until it is done:
 
@@ -544,6 +577,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `src/changed-issues.ts`, `src/jira-time.ts` | What changed at a site since the last look: the search, its paging, Jira's clock |
 | `src/issue-kinds.ts` | What happened to an issue: created, moved, commented on |
 | `src/issue-watch.ts`, `src/contracts/watch.ts` | The watch of one issue: what it reads and what counts as news |
+| `src/items/`, `src/contracts/items*.ts` | What a page of issues reads: `jql.ts` the question behind a list, `not-valid.ts` what of it a site does not know, `moves.ts` the transitions with their fields, `plain.ts` whether a text may be changed as plain words, `actions.ts` the table of what can be pressed, `news.ts`, `looks.ts` and `on-change.ts` the event |
 | `src/own.ts`, `src/private.ts` | The person's own filters, dashboards and watching; how it is known that they are shared with nobody |
 | `src/keep.ts`, `src/formatting.ts` | Whether a text may replace what stands there; what plain text loses of it |
 | `src/unread.ts` | A read before a write that failed, saying that nothing was written |
@@ -558,6 +592,7 @@ pnpm call jira::api::get-issue-watchers '{"account":"proof","issueIdOrKey":"PROJ
 | `scripts/permissions.ts`, `scripts/deny.ts` | Write `iii-permissions.yaml` from the served functions, and Jira's part of agent-guard's deny list from the marks |
 | `tests/fake-jira.ts`, `tests/fake-jira-more.ts` | A stand-in for Jira's REST APIs, from Atlassian's published shapes |
 | `tests/fake-issues.ts`, `tests/events-world.ts`, `live/` | Jira sites in memory for the event, its test worker, and its proof on an engine |
+| `tests/items-world.ts`, `tests/items-issue.ts` | Several sites and accounts over one long life, and one issue as a page reads it, for the tests of `src/items/` |
 | `tests/worker.ts` | The functions on a test worker with connect standing in |
 | `tests/examples.ts`, `tests/lines.test.ts` | A full call of every function that asks; each field of it has to change its line |
 | `tests/which.test.ts` | Which transition is taken, whether a customer reads a comment, and that nothing shows that is not sent |

@@ -92,9 +92,11 @@ export const fieldsToSet = Schema.optionalKey(
       'More fields to set, by id, in Jira\'s REST shape: {"customfield_10020": 3}. jira::create-fields::list says which there are and what they take. On an issue that is there a list takes the place of the one it has, and null empties a field.',
   })
 );
+/** The longest text a call takes. */
+export const MOST_CHARACTERS = 32_000;
 /** Text written to Jira as rich text: paragraphs, and mentions in Jira's own markup. */
 export const text = (description: string) =>
-  Schema.String.check(Schema.isMaxLength(32_000)).annotate({
+  Schema.String.check(Schema.isMaxLength(MOST_CHARACTERS)).annotate({
     description: `${description} [~accountid:<account id>] mentions a person (jira::users::search gives the id).`,
   });
 

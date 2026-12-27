@@ -160,7 +160,7 @@ export const fieldNames = (ids: (given: Given) => readonly string[]): Reads =>
  * Whether the customer reads what is said on an issue, by the type of its project. Atlassian names
  * others besides these, such as customer_service, and does not say who reads a comment there.
  */
-const CUSTOMER_READS = new Map([
+export const CUSTOMER_READS = new Map([
   ["business", false],
   ["product_discovery", false],
   ["service_desk", true],
@@ -208,7 +208,7 @@ const isRequest = (at: Site, issue: string) =>
 const ON_A_REQUEST = "jira-service-management::comments::create";
 
 /** Who reads a new comment; undefined when Jira does not say what it is made on. */
-const newReaders = (request: boolean | undefined) => {
+export const newReaders = (request: boolean | undefined) => {
   if (request === undefined) {
     return;
   }
@@ -247,6 +247,30 @@ export const commentText: Reads = one({
     readComment(given, at).pipe(Effect.map(({ body }) => known(fromAdf(body)))),
 });
 
+/** Who reads a comment that is there, by whether it is on a service desk's request; undefined when nobody can say. */
+export const readersNow = (
+  {
+    jsdPublic,
+    visibility,
+  }: Pick<
+    Effect.Success<ReturnType<typeof readComment>>,
+    "jsdPublic" | "visibility"
+  >,
+  request: boolean | undefined
+) => {
+  const readers = readBy(visibility);
+  if (request === undefined || !request) {
+    return request === undefined ? undefined : readers;
+  }
+  if (jsdPublic === false) {
+    return readers === undefined || readers === EVERYONE
+      ? readers && INTERNAL
+      : internalToo(readers);
+  }
+  // Nothing says whether a customer reads one that is public and kept to a role.
+  return jsdPublic === true && readers === EVERYONE ? CUSTOMER : undefined;
+};
+
 /** Who may read a comment or a logged time now. */
 const SEEN_BY = `Who may read it now: "${EVERYONE}"; or, when its visibility says so, the role or the group, as in: the role Developers.`;
 export const commentSeenBy: Reads = one({
@@ -255,19 +279,8 @@ export const commentSeenBy: Reads = one({
   of: [],
   read: (given, at) =>
     Effect.gen(function* commentSeenByNow() {
-      const { jsdPublic, visibility } = yield* readComment(given, at);
-      const readers = readBy(visibility);
-      const request = yield* isRequest(at, issueOf(given));
-      if (request === undefined || !request) {
-        return request === undefined ? undefined : readers;
-      }
-      if (jsdPublic === false) {
-        return readers === undefined || readers === EVERYONE
-          ? readers && INTERNAL
-          : internalToo(readers);
-      }
-      // Nothing says whether a customer reads one that is public and kept to a role.
-      return jsdPublic === true && readers === EVERYONE ? CUSTOMER : undefined;
+      const comment = yield* readComment(given, at);
+      return readersNow(comment, yield* isRequest(at, issueOf(given)));
     }),
 });
 

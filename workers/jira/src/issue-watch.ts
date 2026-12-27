@@ -1,5 +1,6 @@
 // The watch of one issue: how it is read, and what about it is news.
 import { SiteNotFound } from "atlassian";
+import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { quotaPerAccount, watching } from "iii-effect-adapters/watch";
 import type { Seen } from "iii-effect-adapters/watch";
@@ -7,6 +8,7 @@ import { ownerOf } from "removed-accounts";
 
 import { issueWatch } from "./contracts/watch.ts";
 import type { IssueState, WatchedIssue } from "./contracts/watch.ts";
+import { tell } from "./items/news.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 import { API, below, siteOf } from "./site.ts";
@@ -33,6 +35,7 @@ const RawIssue = Schema.Struct({
     updated: Schema.String,
   }),
   id: Schema.String,
+  key: Schema.optionalKey(Schema.String),
 });
 
 const FIELDS = Object.keys(RawIssue.fields.fields.fields).join(",");
@@ -108,6 +111,15 @@ const seenOf = (
   Effect.gen(function* readSeen() {
     const { assignee, duedate, priority, status, updated } = issue.fields;
     const isDone = status.statusCategory.key === "done";
+    if (before !== undefined && before.version !== updated) {
+      // Pages hear of it too, and what they read before is old.
+      yield* tell({
+        ...given({ account: at.account }),
+        by: "service",
+        host: new URL(at.site.url).host,
+        issues: [issue.key ?? issue.id],
+      });
+    }
     return {
       snapshot: {
         account: at.account ?? "",

@@ -38,6 +38,11 @@ export interface Asked {
   readonly fresh?: boolean | undefined;
   /** A list or a look, which stop before the limit is used up. */
   readonly isList?: boolean;
+  /**
+   * An answer that was asked for before this time is for whoever waited for it and nobody after them: the
+   * service may not have known yet what had just changed.
+   */
+  readonly keepFrom?: number;
 }
 
 /** What an older answer may stand in for: never for an account that may no longer see it. */
@@ -92,7 +97,13 @@ export const keeping = <A>() => {
   const read = <R>(
     who: Who,
     question: string,
-    { age, fresh = false, isFixed = false, isList = false }: Asked,
+    {
+      age,
+      fresh = false,
+      isFixed = false,
+      isList = false,
+      keepFrom = 0,
+    }: Asked,
     ask: Effect.Effect<A, ItemsFailed, R>
   ) =>
     Effect.gen(function* readKept() {
@@ -110,7 +121,8 @@ export const keeping = <A>() => {
         const isNew =
           answer !== undefined &&
           (isFixed || answer.at >= changedAt(desk, who.host)) &&
-          (slot.asked > began || (!fresh && now - answer.at < age));
+          (slot.asked > began ||
+            (!fresh && now - answer.at < age && answer.at >= keepFrom));
         if (isNew) {
           return answer;
         }

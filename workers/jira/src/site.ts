@@ -5,7 +5,10 @@ import { begins, SiteLookup } from "atlassian";
 import type { ReadingPost, ServiceCall } from "connect/service";
 import { Effect } from "effect";
 import { EvlogLogger } from "iii-effect";
+import type { IIIWorker } from "iii-effect";
+import { telling } from "item-pages";
 
+import { newsOf, tell } from "./items/news.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
 
@@ -67,6 +70,15 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
     yield* preferredSite
   );
   log.set({ jira: { site: chosen.id } });
+  const { host } = new URL(chosen.url);
+  /** Pages hear of what a request changed, or may have. */
+  const told = <A, E extends Error, R>(
+    request: Omit<ServiceCall, "account"> | Omit<ReadingPost, "account">,
+    act: Effect.Effect<A, E, R>
+  ): Effect.Effect<A, E, R | IIIWorker> => {
+    const news = newsOf({ account, host }, request);
+    return news === undefined ? act : telling(tell(news))(act);
+  };
   return {
     account,
     browse: (key: string) =>
@@ -78,10 +90,16 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
     /** A write Atlassian may only begin: its redirect says as which task, and is not followed. */
     begin: (request: Omit<ServiceCall, "account">) => {
       const { body, method, params, path, query } = onSite(request, chosen.id);
-      return begins(
-        { root: ROOT.replace("{cloudId}", chosen.id), site: chosen.url },
-        (held) =>
-          service.sendHeld({ account, body, method, params, path, query }, held)
+      return told(
+        request,
+        begins(
+          { root: ROOT.replace("{cloudId}", chosen.id), site: chosen.url },
+          (held) =>
+            service.sendHeld(
+              { account, body, method, params, path, query },
+              held
+            )
+        )
       );
     },
     root: ROOT,
@@ -90,7 +108,8 @@ export const siteOf = Effect.fn("jira.siteOf")(function* siteOf(
       service.download({ ...onSite(request, chosen.id), account }),
     send: (
       request: Omit<ServiceCall, "account"> | Omit<ReadingPost, "account">
-    ) => service.send({ ...onSite(request, chosen.id), account }),
+    ) =>
+      told(request, service.send({ ...onSite(request, chosen.id), account })),
   };
 });
 

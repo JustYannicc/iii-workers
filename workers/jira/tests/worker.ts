@@ -2,6 +2,7 @@
 // (atlassian/testing). Every test file starts here.
 import assert from "node:assert/strict";
 
+import type { Answer, Request } from "atlassian/stand-in";
 import { productTestWorker } from "atlassian/testing";
 import { Layer } from "effect";
 import { call, serve } from "iii-effect";
@@ -20,13 +21,18 @@ export const worker = (
     /** The account is an API token rather than a sign-in. */
     readonly token?: boolean;
     readonly noDefault?: boolean;
+    /** In place of the fake Jira's own answer; undefined for that one. */
+    readonly instead?: (
+      request: Request,
+      jira: ReturnType<typeof fakeJira>
+    ) => Answer | undefined;
   } = {}
 ) => {
   const jira = fakeJira(options);
   const gate = new GateStandIn();
   const tested = productTestWorker({
     caller: { worker: "harness" },
-    fake: jira.answer,
+    fake: (request) => options.instead?.(request, jira) ?? jira.answer(request),
     functions: Layer.mergeAll(served, serve(gate.consume)).pipe(
       Layer.provide(
         settings.of({

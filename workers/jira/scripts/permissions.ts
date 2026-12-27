@@ -6,6 +6,7 @@
 import { writeFileSync } from "node:fs";
 
 import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
+import { lookForItemChanges } from "../src/contracts/items-change.ts";
 import { issueWatchStatus, lookAtIssues } from "../src/contracts/watch.ts";
 import { implementations } from "../src/functions.ts";
 
@@ -35,6 +36,8 @@ const EVENTS = `  # Deletes what is kept about accounts removed on Connections; 
   # One chat follows one issue: its look runs on the worker's own clock. jira::issues::on-event has no
   # rule: a deny would keep a chat from observing it. It is private, so only the worker calls it.
   - "!${lookAtIssues.id}"
+  # Tells pages of changes: whoever could call it could tell them of changes there were not.
+  - "!${lookForItemChanges.id}"
 `;
 
 const WATCH = `  # How a chat's watch stands. watch and unwatch write only the worker's own record, so they keep the

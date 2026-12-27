@@ -76,12 +76,15 @@ const issueIn = Schema.decodeUnknownOption(
   Schema.Struct({
     fields: Fields,
     id: Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u)),
+    key: ifReadable(Schema.String),
   })
 );
 const idIn = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
 /** An issue that changed. */
 export interface Changed {
+  /** The key it has now; missing where Jira leaves it out. */
+  readonly key?: string | undefined;
   /** Its change time, in UTC. */
   readonly at: string;
   /** How it was last seen, in the last minutes; undefined when it was not. */
@@ -117,6 +120,9 @@ const mineOr = (unwatched: boolean) =>
   [...MINE, ...(unwatched ? [] : ["watcher"])]
     .map((field) => `${field} = currentUser()`)
     .join(" OR ");
+/** Which issues a look is for: those a caller names in JQL, else the person's. */
+const whichOf = (only: string | undefined, unwatched: boolean) =>
+  `(${only ?? mineOr(unwatched)})`;
 
 /**
  * How far a page reaches. The search orders by what its index holds, while an issue changed this
@@ -135,16 +141,17 @@ const readPage = (
   { account, cloudId }: At,
   asked: {
     readonly from?: string;
+    readonly only?: string | undefined;
     readonly token?: string | undefined;
     readonly unwatched: boolean;
   }
 ) =>
   Effect.gen(function* readOne() {
-    const { from, token, unwatched } = asked;
+    const { from, only, token, unwatched } = asked;
     const jql =
       from === undefined
-        ? `(${mineOr(unwatched)}) ORDER BY updated DESC`
-        : `(${mineOr(unwatched)}) AND updated >= ${minuteOf(from)} ORDER BY updated ASC, key ASC`;
+        ? `${whichOf(only, unwatched)} ORDER BY updated DESC`
+        : `${whichOf(only, unwatched)} AND updated >= ${minuteOf(from)} ORDER BY updated ASC, key ASC`;
     const { body, headers } = yield* service.sendWithHeaders({
       account,
       body: given({
@@ -167,7 +174,7 @@ const readPage = (
       if (issue === undefined || at === undefined) {
         unreadable.push(Option.getOrUndefined(idIn(raw))?.id ?? "unknown");
       } else {
-        read.push({ at, fields: issue.fields, id: issue.id });
+        read.push({ at, fields: issue.fields, id: issue.id, key: issue.key });
       }
     }
     return {
@@ -191,23 +198,24 @@ const isNotValid = (failure: {
  * A first page, and without the watched issues when Jira refuses the query: a site can have watching
  * turned off, and what is reported or assigned there still counts.
  */
-const readFirst = (at: At, from?: string, unwatched = false) => {
-  const asked = from === undefined ? {} : { from };
+const readFirst = (at: At, only?: string, from?: string, unwatched = false) => {
+  const asked = { only, ...(from !== undefined && { from }) };
   const read = (without: boolean) =>
     readPage(at, { ...asked, unwatched: without }).pipe(
       Effect.map((page) => ({ page, unwatched: without }))
     );
-  return unwatched
-    ? read(true)
+  // One that names its issues itself never asked for the watched ones.
+  return unwatched || only !== undefined
+    ? read(unwatched)
     : read(false).pipe(Effect.catchIf(isNotValid, () => read(true)));
 };
 
 const saidOf = (unwatched: boolean) => (unwatched ? ["watched_left_out"] : []);
 
 /** Where the site is now: nothing is reported for what is there already. */
-const startNow = (at: At) =>
+const startNow = (at: At, only: string | undefined) =>
   Effect.gen(function* readWhereNowIs() {
-    const { page, unwatched } = yield* readFirst(at);
+    const { page, unwatched } = yield* readFirst(at, only);
     const window = earlierBy(page.answered, OVERLAP_MS);
     // A full page that does not reach back so far: only what it showed is known.
     const from =
@@ -277,19 +285,21 @@ const freshIn = ({ from, seen }: Place, page: Page): readonly Changed[] => {
 /**
  * What changed on the site since `place`, and where to go on. Without a place: where now is, and
  * nothing changed. One page a look, and by the change time rather than by page wherever that leads
- * on, so an issue that changes meanwhile moves no other out of sight.
+ * on, so an issue that changes meanwhile moves no other out of sight. `only` is JQL for other issues
+ * than the person's.
  */
-export const changedSince = (at: At, place: Place | undefined) =>
+export const changedSince = (at: At, place: Place | undefined, only?: string) =>
   Effect.gen(function* lookAtSite() {
     if (place === undefined) {
-      return yield* startNow(at);
+      return yield* startNow(at, only);
     }
     const { from, seen, since, token } = place;
     const read =
       token === undefined
-        ? yield* readFirst(at, from, place.unwatched)
+        ? yield* readFirst(at, only, from, place.unwatched)
         : yield* readPage(at, {
             from,
+            only,
             token,
             unwatched: place.unwatched === true,
           }).pipe(
