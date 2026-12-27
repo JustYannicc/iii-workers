@@ -55,8 +55,9 @@ class OfficeLock(unittest.TestCase):
 
     def test_an_address_page_the_locked_route_cannot_reach_is_named(self):
         code, said = self.asked(page=8443)
-        self.assertRegex(code, "^Not ready: the page at check_url .* port 8443")
+        self.assertRegex(code, "^Not ready: check_url .* port 8443")
         self.assertEqual(said, "")
+        self.assertRegex(self.asked(page=0)[0], "^Not ready: check_url .* no address that can be read")
 
     def test_the_question_reads_the_pools_own_files(self):
         """The script itself, with a folder in place of the container's."""
@@ -68,9 +69,11 @@ class OfficeLock(unittest.TestCase):
             (place / "tailscale").chmod(0o755)
             script = office_lock.ASK.replace(repr(office_lock.SOCKETS), repr(folder + "/*/tailscaled.sock")) \
                 .replace(repr(office_lock.SETTINGS), repr(folder + "/settings.yaml"))
-            for line, port in (("  check_url: https://api.ipify.org", 443), ("  check_url: 'https://address.example.com:8443/x'", 8443),
-                               ("  check_seconds: 5", 443)):
-                (place / "settings.yaml").write_text(f"value:\n  egress:\n  {line}\n    routes: {{}}\n")
+            page = "https://address.example.com"
+            for line, port in ((f"check_url: {page}", 443), (f"check_url: {page}/a:1", 443), (f"check_url: '{page}:8443/x'", 8443),
+                               (f'check_url: "{page}:8443"', 8443), (f'check_url: "{page}"', 443), (f"check_url: {page}:8443 # ours", 8443),
+                               (f"check_url: {page} # not :8443", 443), ("check_url: >-", 0), ("check_seconds: 5", 443)):
+                (place / "settings.yaml").write_text(f"value:\n  egress:\n    {line}\n    routes: {{}}\n")
                 with self.subTest(line=line):
                     done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, check=True,
                                           env={"PATH": folder + os.pathsep + os.environ["PATH"]})

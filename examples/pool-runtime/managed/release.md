@@ -184,6 +184,8 @@ It needs three things from a site:
 - **A Tailscale network that does not require its machines to send logs.** With [network flow logs](https://tailscale.com/kb/1219/network-flow-logs) switched on, a locked route stays down, because its program cannot send any. The pool then waits, closed, and the route's `reason` says why. It serves again by itself once they are off.
 - **The address page on port 443.** The page at `check_url`, if a site runs its own, cannot be on another port: a locked route can be asked for 443 only and stays down otherwise.
 
+A `tailscale.yaml` that differs from the documented one can hold older values this release's Tailscale worker does not start on: a route name that begins with a digit or is longer than 32 characters, `check_seconds` over 3600, `switch_back_minutes` over a year, or an `auth_key` whose secret has `tskey-` in its name. A relative `state_dir` now counts from the project folder, where the pool's node would have to sign in again. Correct such values before the upgrade.
+
 **Check all three before you stop a running pool for an upgrade.** Run this from the new release's directory as root, on the host where the old pool serves. It changes nothing:
 
 ```sh
