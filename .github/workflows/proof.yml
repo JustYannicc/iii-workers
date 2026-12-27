@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n37-main-2"]
+    branches: ["proof/n37-links-main"]
 permissions:
   contents: read
 jobs:
@@ -11,11 +11,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: links, part: lib, commit: 75402daca39921fe170f8e8bf0be86ed54c98d34 }
-          - { what: links, part: clippy, commit: 75402daca39921fe170f8e8bf0be86ed54c98d34 }
-          - { what: links, part: tests, commit: 75402daca39921fe170f8e8bf0be86ed54c98d34 }
-          - { what: servers, part: tests, commit: 21939455df40bdb808c81054a537502b152243a2 }
-          - { what: limits, part: tests, commit: 54ce5c5a80a84d10d752c401848d6eecb7ce80b8 }
+          - { what: refresh, part: lib, commit: e8d371d208fa98ca670bdf3e80af377bc48fcbdb }
+          - { what: refresh, part: tests, commit: e8d371d208fa98ca670bdf3e80af377bc48fcbdb }
+          - { what: refresh, part: clippy, commit: e8d371d208fa98ca670bdf3e80af377bc48fcbdb }
+          - { what: created, part: lib, commit: b061ee3bbd8f190ac7d0147bb0bd6ac5d48c1300 }
+          - { what: created, part: tests, commit: b061ee3bbd8f190ac7d0147bb0bd6ac5d48c1300 }
+          - { what: created, part: clippy, commit: b061ee3bbd8f190ac7d0147bb0bd6ac5d48c1300 }
+          - { what: branch, part: lib, commit: 75ff8964c42e3aab800519f1e04f040f42ea4007 }
+          - { what: branch, part: tests, commit: 75ff8964c42e3aab800519f1e04f040f42ea4007 }
+          - { what: branch, part: clippy, commit: 75ff8964c42e3aab800519f1e04f040f42ea4007 }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
