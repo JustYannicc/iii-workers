@@ -12,10 +12,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "the Add project screen, console: types, lint, format", run: "checks", commit: "731356e23f35686542d36f1fa231e670df5a06d7", base: "32a2ae61cd8f065fc5831622a6335795c9a4e758" }
-          - { name: "the Add project screen, console: tests 1 of 2", run: "pnpm test --shard=1/2", commit: "731356e23f35686542d36f1fa231e670df5a06d7", base: "32a2ae61cd8f065fc5831622a6335795c9a4e758" }
-          - { name: "the Add project screen, console: tests 2 of 2", run: "pnpm test --shard=2/2", commit: "731356e23f35686542d36f1fa231e670df5a06d7", base: "32a2ae61cd8f065fc5831622a6335795c9a4e758" }
-          - { name: "a new chat asks for its project, console: the quick dialog", run: "dialog", commit: "a5fdea475b067f743afa81d341470a3e779897c8", base: "48c1403884c2a6dfb18c79639e1821e320a1af8c" }
+          - { name: "changes beside a worktree, console: types, lint, format, and its test without the fix", run: "own", commit: "39859d358401292b6d4e4a0882a7c5b0925d4da4", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
+          - { name: "changes beside a worktree, console: tests 1 of 2", run: "pnpm test --shard=1/2", commit: "39859d358401292b6d4e4a0882a7c5b0925d4da4", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
+          - { name: "changes beside a worktree, console: tests 2 of 2", run: "pnpm test --shard=2/2", commit: "39859d358401292b6d4e4a0882a7c5b0925d4da4", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -38,10 +37,10 @@ jobs:
             return $red
           }
           # Then the fix is taken out: its test has to fail.
-          dialog() {
-            red=0; checks || red=1; T=src/components/chat/NewChatDialog.test.tsx
-            pnpm exec vitest run $T src/components/projects || red=1
-            git checkout -q "$BASE" -- src/components/chat/NewChatDialog.tsx
+          own() {
+            red=0; checks || red=1; T=src/components/chat/ChatContextPanel.live-changes.test.tsx
+            pnpm exec vitest run $T || red=1
+            git checkout -q "$BASE" -- src/components/chat/ChatContextPanel.tsx
             if pnpm exec vitest run $T > "$RUNNER_TEMP/bite" 2>&1; then echo "NOT FOUND"; red=1; else grep -aE "FAIL|AssertionError|Tests " "$RUNNER_TEMP/bite"; fi
             return $red
           }
