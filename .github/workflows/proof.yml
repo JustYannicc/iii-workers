@@ -15,6 +15,9 @@ jobs:
           - { name: "cards tests 2", commit: 453cacd07103f4c4a73fe458f4b45e98e72445bd, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
           - { name: "cards types and pictures", commit: 453cacd07103f4c4a73fe458f4b45e98e72445bd, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after cards'" }
           - { name: "pictures before", commit: 804d403ef44304a73e4edc5e3790481fbcccd362, run: "pictures before cards" }
+          - { name: "limit types and tests 1", commit: d59a00ec6374d4444c590e6ef648c7abe07ddcf9, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pnpm --dir ade/web exec vitest run --shard=1/3'" }
+          - { name: "limit tests 2", commit: d59a00ec6374d4444c590e6ef648c7abe07ddcf9, run: "pnpm --dir ade/web exec vitest run --shard=2/3" }
+          - { name: "limit tests 3", commit: d59a00ec6374d4444c590e6ef648c7abe07ddcf9, run: "pnpm --dir ade/web exec vitest run --shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
