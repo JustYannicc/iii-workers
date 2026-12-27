@@ -1,7 +1,7 @@
 // The handlers. The three backend functions answer only the secrets worker, and answer every
 // failure as a reply `{ error: { code, message } }` with a fixed message: never a value, never
 // what the SDK said. The wide event gets only the operation and its outcome.
-import { Clock, Effect, Option, Redacted } from "effect";
+import { Clock, Effect, Fiber, Option, Redacted } from "effect";
 import { callerConnection, EvlogLogger, implement } from "iii-effect";
 
 import { Callers } from "./callers.ts";
@@ -57,11 +57,17 @@ const vaultFound = answersKept<Found>(() => "found");
 
 /** What a lookup hears of the vault itself. What was found before counts no more then. */
 const VAULT_REFUSED: ReadonlySet<Problem> = new Set([
-  "auth_failed",
   "permission_denied",
   "vault_ambiguous",
   "vault_not_found",
 ]);
+
+/** 1Password refused the token: what this worker remembers of its answers counts no more. */
+const forgetToken = (store: ItemStore) => {
+  for (const answers of [recentStatus, lastFresh, vaultFound]) {
+    answers.tokenRefused(store);
+  }
+};
 
 /**
  * The vault the `vault` setting names, and the question that found it: `question`, or an earlier
@@ -88,12 +94,11 @@ const vaultAsked = (wanted: string, fresh: boolean, question: Question) =>
     const vault = yield* listedVault(name).pipe(
       Effect.tapError(({ problem }) =>
         Effect.sync(() => {
-          if (VAULT_REFUSED.has(problem)) {
+          if (problem === "auth_failed") {
+            forgetToken(store);
+          } else if (VAULT_REFUSED.has(problem)) {
             for (const answers of [recentStatus, lastFresh, vaultFound]) {
-              answers.overrule(
-                store,
-                problem === "auth_failed" ? undefined : question
-              );
+              answers.vaultRefused(store, question);
             }
           }
         })
@@ -163,10 +168,7 @@ export const refusal = (problem: Problem) =>
   Effect.gen(function* refusalReply() {
     const store = yield* OnePassword;
     if (problem === "auth_failed") {
-      for (const answers of [recentStatus, lastFresh, vaultFound]) {
-        answers.forget(store);
-        answers.overrule(store);
-      }
+      forgetToken(store);
     }
     return {
       error: saidOf(problem, store),
@@ -319,6 +321,9 @@ const saysOf = ({ reason }: Kept): Says => {
   if (reason === "ok") {
     return "found";
   }
+  if (reason === "auth_failed") {
+    return "token_refused";
+  }
   return reason === "unreachable" || reason === "connect_server_unreachable"
     ? "none"
     : "refused";
@@ -370,6 +375,14 @@ interface Looked extends Answered {
 }
 
 /**
+ * How long a status waits for 1Password. The SDK gives up after ten and a half seconds on an
+ * address it cannot connect to, but only after five minutes on a server that takes the connection
+ * and never answers. A caller that hears nothing cannot tell that from a worker that is broken, and
+ * a pool of accounts gives a status fifteen seconds.
+ */
+export const STATUS_WAIT_MS = 12_000;
+
+/**
  * The vault's answer now, as a status reason, and the question it answers. `again` looks it up
  * past the remembered vault, as is always done through a Connect server: its reads cost no limit,
  * and it may have stopped since.
@@ -379,7 +392,8 @@ const vaultReason = (wanted: string, again: boolean, question: Question) =>
     const { through } = yield* OnePassword;
     const silent: Reason =
       through === undefined ? "unreachable" : "connect_server_unreachable";
-    return yield* vaultAsked(
+    // The lookup goes on beside, and what it hears in the end still counts for the vault.
+    const looking = yield* vaultAsked(
       wanted,
       again || through !== undefined,
       question
@@ -396,8 +410,16 @@ const vaultReason = (wanted: string, again: boolean, question: Question) =>
               ? problem
               : silent,
         })
-      )
+      ),
+      Effect.forkDetach({ startImmediately: true })
     );
+    const looked = yield* Fiber.join(looking).pipe(
+      Effect.timeoutOption(STATUS_WAIT_MS)
+    );
+    return Option.getOrElse(looked, (): Looked => ({
+      question,
+      reason: silent,
+    }));
   });
 
 // A cached success cannot speak for a throttled read. A local refusal must not

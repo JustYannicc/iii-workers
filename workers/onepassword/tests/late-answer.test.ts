@@ -1,7 +1,9 @@
 // An answer of 1Password that arrives long after it was asked for: what the worker says after it.
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 
 import { Effect, Fiber, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { call, serve, testLayer, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test, vi } from "vitest";
@@ -11,6 +13,7 @@ import {
   FRESH_AT_MOST_EVERY_MS,
   refusal,
   STATUS_CACHE_MS,
+  STATUS_WAIT_MS,
   statusLive,
   vaultNamed,
 } from "../src/backend.ts";
@@ -67,7 +70,7 @@ const exercise = async (
   await Effect.runPromise(
     body(asked, (ms) => {
       vi.setSystemTime(Date.now() + ms);
-    }).pipe(Effect.provide(worker))
+    }).pipe(Effect.provide(worker.pipe(Layer.provideMerge(TestClock.layer()))))
   );
 };
 
@@ -81,7 +84,11 @@ const reaches = <A, E, R>(asked: Asked, work: Effect.Effect<A, E, R>) =>
     yield* waitFor("a request", () => asked.length === before + 1);
     const request = asked[before];
     assert.ok(request);
-    return { request, says: Fiber.join(saying) };
+    return {
+      answered: () => saying.pollUnsafe() !== undefined,
+      request,
+      says: Fiber.join(saying),
+    };
   });
 
 interface How {
@@ -91,7 +98,7 @@ const reasonNow = (how: How) =>
   call(status, how).pipe(Effect.map(({ reason }) => reason));
 const asks = (asked: Asked, how: How = {}) => reaches(asked, reasonNow(how));
 
-/** What every read and write does first: look the vault up, unless it is remembered. */
+/** What other calls do too: look the vault up, unless it is remembered. */
 const heard = vaultNamed("Secrets").pipe(
   Effect.flip,
   Effect.map(({ problem }) => problem)
@@ -261,7 +268,7 @@ test.each(anyOrder)(
 );
 
 test.each(refusals)(
-  "after another call heard $word, neither a late ok nor a kept one is said",
+  "after another call heard $word, a late ok is not said",
   async ({ refuse, word }) => {
     await exercise((asked, pass) =>
       Effect.gen(function* hearElsewhere() {
@@ -358,3 +365,128 @@ test.each(refusals)(
     );
   }
 );
+
+test.each([
+  { reached: {}, word: "unreachable" },
+  {
+    reached: { through: "connect_server" } as const,
+    word: "connect_server_unreachable",
+  },
+])(
+  "a status says $word itself when 1Password takes the request and never answers",
+  async ({ reached, word }) => {
+    await exercise(
+      (asked) =>
+        Effect.gen(function* neverAnswered() {
+          const hung = yield* asks(asked);
+          yield* TestClock.adjust(STATUS_WAIT_MS - 1);
+          assert.equal(hung.answered(), false);
+          yield* TestClock.adjust(1);
+          assert.equal(yield* hung.says, word);
+        }),
+      reached
+    );
+  }
+);
+
+test("a vault that is found after the status stopped waiting is remembered", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* findLate() {
+      const slow = yield* asks(asked);
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      assert.equal(yield* slow.says, "unreachable");
+      pass(STATUS_CACHE_MS);
+      slow.request.resolve(secrets);
+      yield* Effect.promise(async () => {
+        await setImmediate();
+      });
+      assert.equal(yield* keeps(asked), "ok");
+    })
+  );
+});
+
+test("a token refused after the status stopped waiting takes back every ok", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* refuseLate() {
+      const slow = yield* asks(asked, { fresh: true });
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      assert.equal(yield* slow.says, "unreachable");
+      pass(STATUS_CACHE_MS);
+      const later = yield* asks(asked);
+      later.request.resolve(secrets);
+      assert.equal(yield* later.says, "ok");
+      slow.request.reject(new Error("invalid service account token"));
+      yield* Effect.promise(async () => {
+        await setImmediate();
+      });
+      const next = yield* asks(asked);
+      next.request.reject(new Error("invalid service account token"));
+      assert.equal(yield* next.says, "auth_failed");
+    })
+  );
+});
+
+test.each(refusals)(
+  "$word on another call takes back an ok that was kept meanwhile",
+  async ({ refuse, word }) => {
+    await exercise((asked) =>
+      Effect.gen(function* takeBack() {
+        const first = yield* asks(asked, { fresh: true });
+        const other = yield* reaches(asked, heard);
+        first.request.resolve(secrets);
+        assert.equal(yield* first.says, "ok");
+        refuse(other.request);
+        assert.equal(yield* other.says, word);
+        for (const how of [{}, { fresh: true }]) {
+          const next = yield* asks(asked, how);
+          refuse(next.request);
+          assert.equal(yield* next.says, word);
+        }
+      })
+    );
+  }
+);
+
+test("a refused token is still said after a read heard of it as well", async () => {
+  await exercise((asked) =>
+    Effect.gen(function* readToo() {
+      const look = yield* asks(asked, { fresh: true });
+      look.request.reject(new Error("invalid service account token"));
+      assert.equal(yield* look.says, "auth_failed");
+      yield* refusal("auth_failed");
+      assert.equal(yield* keeps(asked), "auth_failed");
+      assert.equal(yield* keeps(asked, { fresh: true }), "auth_failed");
+    })
+  );
+});
+
+test("a refused token is said instead of a vault that was not found", async () => {
+  await exercise((asked) =>
+    Effect.gen(function* nameTheCause() {
+      const plain = yield* asks(asked);
+      const fresh = yield* asks(asked, { fresh: true });
+      fresh.request.resolve([]);
+      assert.equal(yield* fresh.says, "vault_not_found");
+      plain.request.reject(new Error("invalid service account token"));
+      assert.equal(yield* plain.says, "auth_failed");
+      assert.equal(yield* keeps(asked), "auth_failed");
+      const next = yield* asks(asked, { fresh: true });
+      next.request.reject(new Error("invalid service account token"));
+      assert.equal(yield* next.says, "auth_failed");
+    })
+  );
+});
+
+test("a kept unreachable is not asked for again when another call hears that the vault is gone", async () => {
+  await exercise((asked) =>
+    Effect.gen(function* stayQuiet() {
+      const look = yield* asks(asked, { fresh: true });
+      look.request.reject(new Error("fetch failed"));
+      assert.equal(yield* look.says, "unreachable");
+      const other = yield* reaches(asked, heard);
+      other.request.resolve([]);
+      assert.equal(yield* other.says, "vault_not_found");
+      assert.equal(yield* keeps(asked, { fresh: true }), "unreachable");
+    })
+  );
+});
