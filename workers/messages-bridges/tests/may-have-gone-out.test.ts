@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
 import { LOGIN, PHONE } from "./bridge.ts";
-import { ALICE, ROOM } from "./homeserver.ts";
+import { OWN_GHOST, ROOM } from "./homeserver.ts";
 import type { OddAnswer } from "./homeserver.ts";
 import { world } from "./world.ts";
 import type { World } from "./world.ts";
@@ -24,7 +24,8 @@ const signedIn = async () => {
     state: { state_event: "CONNECTED" },
   });
   await w.keep("personal");
-  const { event_id: message } = w.hs.arrive(ROOM, ALICE, {
+  // The account's own, which it can edit and delete.
+  const { event_id: message } = w.hs.arrive(ROOM, OWN_GHOST, {
     body: "a private word",
     msgtype: "m.text",
   });

@@ -56,7 +56,7 @@ import type {
   typing,
 } from "./contracts.ts";
 import { displayName, reference } from "./display.ts";
-import { NOT_CARRIED } from "./model.ts";
+import { notCarriedBy } from "./model.ts";
 
 type In<S extends { readonly input: { readonly Type: unknown } }> =
   S["input"]["Type"];
@@ -89,9 +89,9 @@ const chatOf = (input: {
  * no cut hides it from a person whose gate asks them all the same.
  */
 const refusedFirst =
-  <I>(lineOf: (input: I) => string) =>
+  <I extends { readonly network: string }>(lineOf: (input: I) => string) =>
   (input: I) =>
-    `${REFUSED}${NOT_CARRIED}. ${lineOf(input)}`;
+    `${REFUSED}${notCarriedBy(input.network)}. ${lineOf(input)}`;
 
 const inChatOf = (input: Parameters<typeof chatOf>[0]) => `in ${chatOf(input)}`;
 

@@ -21,11 +21,13 @@ import {
   storiesPost,
   typing,
 } from "./contracts.ts";
-import { NeedsAnotherRoute, NOT_CARRIED } from "./model.ts";
+import { NeedsAnotherRoute, notCarriedBy } from "./model.ts";
 
 /** The refusal of a write, named by what its function is called after `messages::`. */
-const inTheApp = (operation: string) => () =>
-  new NeedsAnotherRoute({ operation, reason: NOT_CARRIED });
+const inTheApp =
+  (operation: string) =>
+  ({ network }: { readonly network: string }) =>
+    new NeedsAnotherRoute({ operation, reason: notCarriedBy(network) });
 
 export const membersRefused = implement(
   chatsMembers,

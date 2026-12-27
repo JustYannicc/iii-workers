@@ -319,6 +319,8 @@ export const personOf = (
  * Who is in a chat besides the bridge's bot: the account's owner once, and the others; `unseen` how
  * many more there surely are. A direct chat's id says whom it is with. Where they are in the room, a
  * second id the network gives the owner is the owner's; where they are not, they see it all the same.
+ * So does somebody whom an id that cannot be read does not tell: a chat is one with oneself only
+ * where its id says so.
  */
 const peopleIn = (
   { channel, direct, network }: PortalInfo,
@@ -330,8 +332,12 @@ const peopleIn = (
   const prefix = `@${ghost("")}`;
   const userOf = (id: string) =>
     id.startsWith(prefix) ? id.slice(prefix.length).split(":")[0] : undefined;
-  const named = direct && channel !== undefined ? otherIn(channel) : undefined;
-  const other = named === accountParts(account)?.login ? undefined : named;
+  const login = accountParts(account)?.login;
+  const named =
+    direct && channel !== undefined && login !== undefined
+      ? otherIn(channel, login)
+      : undefined;
+  const other = named === login ? undefined : named;
   const isThere = other !== undefined && all.some((id) => userOf(id) === other);
   const isOwner = (id: string) => {
     const user = userOf(id);
@@ -347,10 +353,14 @@ const peopleIn = (
       !isOwner(id) &&
       !(channel !== undefined && notAnother(channel, userOf(id) ?? ""))
   );
+  const isMissing =
+    named === undefined
+      ? direct && others.length === 0
+      : other !== undefined && !isThere;
   return {
     isOwner,
     people: owner === undefined ? others : [owner, ...others],
-    unseen: other !== undefined && !isThere ? 1 : 0,
+    unseen: isMissing ? 1 : 0,
   };
 };
 

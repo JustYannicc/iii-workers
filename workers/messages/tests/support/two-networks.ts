@@ -39,7 +39,12 @@ export const CLOSED = /closedroom|zebra|quagga|15550177|okapi|tapir/iu;
 /** The same without its ids, for an answer that repeats the id the caller gave. */
 export const CLOSED_WORDS = /zebra|quagga|15550177|okapi|tapir/iu;
 
-/** The message a backend answers an edit of as deleted; any other is one that is not plain text. */
+/**
+ * Messages of the person's own that every chat holds but no page lists: plain text, one without text
+ * and one deleted.
+ */
+export const MINE = "mine-1";
+export const PICTURE = "picture-1";
 export const DELETED = "deleted-1";
 
 /** Who calls: the worker the engine names (none: blank), and an agent's session on the call. */
@@ -118,6 +123,29 @@ const messagesOf = (account: Account, room: string, minute: number) =>
       text: `${WORDS[account]} ${id}`,
     };
   });
+
+/** When the person sent their own messages, and what the one with a text says. */
+export const SENT_AT = timeAt(50);
+export const textOfMine = (account: Account) =>
+  `${WORDS[account]} is on its way, I will be there at about eight`;
+
+const mineOf = (account: Account, chat: string, id: string): Message => {
+  const mine: Message = {
+    account,
+    attachments: [],
+    chat,
+    from_me: true,
+    id,
+    kind: "text",
+    reactions: [],
+    sender: me,
+    sent_at: SENT_AT,
+  };
+  if (id === DELETED) {
+    return { ...mine, deleted: true };
+  }
+  return id === MINE ? { ...mine, text: textOfMine(account) } : mine;
+};
 
 interface Room {
   readonly chat: Chat;
@@ -281,9 +309,13 @@ export const twoNetworks = (options: Options = {}) => {
         answering(
           b.get.id,
           (input: { readonly chat: string; readonly message: string }) => {
-            const message = roomAt(input.chat).messages.find(
-              ({ id }) => id === input.message
-            );
+            const { chat, messages } = roomAt(input.chat);
+            const message = [
+              ...messages,
+              ...[MINE, PICTURE, DELETED].map((id) =>
+                mineOf(chat.account === "tg" ? "tg" : "wa", chat.id, id)
+              ),
+            ].find(({ id }) => id === input.message);
             assert.ok(message !== undefined);
             return { message };
           }
@@ -354,23 +386,23 @@ export const twoNetworks = (options: Options = {}) => {
         b.forward,
         answering(b.forward.id, () => ({ done: true as const }))
       ),
-      // As the bridges do: a deleted message, and one that is not plain text, is not edited.
-      implement(b.edit, ({ message }) =>
-        Effect.fail(
-          message === DELETED
-            ? notSupported({
-                backend: name,
-                operation: "edit",
-                route: "not_possible",
-                why: "the message was deleted",
-              })
-            : notSupported({
+      // As the bridges do: a message that is not plain text is not edited.
+      implement(b.edit, (input) => {
+        asked.push({ id: b.edit.id, input });
+        return input.message === MINE
+          ? Effect.succeed({ done: true as const })
+          : Effect.fail(
+              notSupported({
                 backend: name,
                 operation: "edit",
                 route: "another_route",
                 why: "only plain text is edited here",
               })
-        )
+            );
+      }),
+      implement(
+        b.delete,
+        answering(b.delete.id, () => ({ done: true as const }))
       ),
       implement(
         b.arrange,

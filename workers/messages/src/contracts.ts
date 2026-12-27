@@ -114,6 +114,20 @@ export const Shown = {
 };
 const inChat = <F extends op.WireFields>(fields: F) =>
   Schema.Struct({ ...fields, ...Shown });
+/** The same for a write that changes a message: which one it is, in words the person knows it by. */
+const ofMessage = <F extends op.WireFields>(fields: F) =>
+  inChat({
+    ...fields,
+    message_text: optional(
+      Schema.String.check(Schema.isMaxLength(200)).annotate({
+        description:
+          'How the message reads now, as messages::get gives its text: all of it, or of a longer one the first 30 to 200 characters, unchanged; "" for one without text. Checked before anything is done; it may be left out only where agents may not read the network, and the person is then told that it is not given.',
+      })
+    ),
+    sent_at: said(
+      "When the message was sent, exactly as messages::get, messages::list or messages::on-message gives it. Checked before anything is done."
+    ),
+  });
 const shown = <F extends op.WireFields>(fields: F) => takesOnly(inChat(fields));
 const onNetwork = <F extends op.WireFields>(fields: F) =>
   takesOnly(Schema.Struct({ ...fields, from: From, network: Shown.network }));
@@ -463,20 +477,24 @@ export const send = defineFunction({
   output: op.SendOutput,
 });
 
-const editAsk = asked(inChat(op.EditInput.fields), editLine);
+const editAsk = asked(ofMessage(op.EditInput.fields), editLine);
 export const edit = defineFunction({
   ...sends("messages::edit"),
   description:
-    "Changes the text of a message the person sent, where the network allows it. The new text replaces the old as plain text, so formatting is not kept; a message that is not plain text (a picture, a voice note, a location) may be refused, to be edited in the network's own app.",
+    "Changes the text of a message the person sent, where the network allows it; one somebody else sent is refused. The new text replaces the old as plain text, so formatting is not kept; a message that is not plain text (a picture, a voice note, a location) may be refused, to be edited in the network's own app.",
   input: editAsk.input,
   output: op.Done,
 });
 
-const removeAsk = asked(inChat(op.DeleteInput.fields), removeLine, removeWrong);
+const removeAsk = asked(
+  ofMessage(op.DeleteInput.fields),
+  removeLine,
+  removeWrong
+);
 export const remove = defineFunction({
   ...sends("messages::delete"),
   description:
-    "Deletes a message the person sent, for everyone. Deleting only their own copy (for_everyone false) is refused: the network's own app does that.",
+    "Deletes a message the person sent, for everyone; one somebody else sent is refused, also where the person could delete it as an admin. Deleting only their own copy (for_everyone false) is refused: the network's own app does that.",
   input: removeAsk.input,
   output: op.Done,
 });

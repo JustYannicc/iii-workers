@@ -107,6 +107,8 @@ import { postgresInMemory } from "./support/postgres.ts";
 const asked: { id: string; input: unknown }[] = [];
 const listing = listFunctions;
 
+/** When the message a backend is asked for alone was sent. */
+const MINE_AT = "2026-12-01T11:00:00Z";
 const message = (id: string, sent_at: string): Message => ({
   account: "acc",
   attachments: [{ id: "mxc://file", kind: "image" }],
@@ -336,7 +338,11 @@ const backend = (
     implement(
       b.get,
       seen(b.get.id, (input: { message: string }) => ({
-        message: message(input.message, "2026-12-01T11:00:00Z"),
+        message: {
+          ...message(input.message, MINE_AT),
+          // The person's own, so that they can edit and delete it.
+          from_me: true,
+        },
       }))
     ),
     implement(
@@ -1896,13 +1902,19 @@ test("a generated group title fits the approval card and passes the send check",
   assert.equal(reached("::send"), 1);
 });
 
+/** A message of the person's own in the chat with Ada, as an edit or a deletion shows it. */
+const mine = {
+  ...ada,
+  message: "m1",
+  message_text: "a private message",
+  sent_at: MINE_AT,
+};
+
 test("approvals use the same short reference for every mention of a message id", async () => {
   const target = { ...ada, message: contactId };
   const { result } = await run(
     Effect.all([
       call(describeSend, { arguments: { ...toAda, reply_to: contactId } }),
-      call(contracts.describeEdit, { arguments: { ...target, text: "hello" } }),
-      call(describeRemove, { arguments: target }),
       call(contracts.describeReact, {
         arguments: { ...target, reaction: "👍" },
       }),
@@ -2003,7 +2015,7 @@ test("the hub as it ships refuses a write no backend carries before anybody is a
     all.result.success.map((each) =>
       each._tag === "Failure" &&
       each.failure instanceof contracts.NeedsAnotherRoute &&
-      each.failure.reason.endsWith("in the network's own app")
+      each.failure.reason.endsWith("in WhatsApp's own app, where that has it")
         ? `messages::${each.failure.operation}`
         : each
     ),
@@ -2019,14 +2031,14 @@ test("the hub as it ships refuses a write no backend carries before anybody is a
   assert.match(result.success.refused ?? "", /no backend of messages does/u);
   assert.match(
     result.success.summary,
-    /^This will be refused: no backend of messages does this yet; .* own app\. Leave the group/u
+    /^This will be refused: no backend of messages does this yet; .* in WhatsApp's own app, where that has it\. Leave the group/u
   );
 });
 
 test("deleting only the person's own copy, and a message without anything in it, are refused before anybody is asked", async () => {
   for (const [sent, why] of [
     [
-      call(remove, { ...ada, for_everyone: false, message: "m1" }, fromSession),
+      call(remove, { ...mine, for_everyone: false }, fromSession),
       /own app deletes it for the person alone/u,
     ],
     [call(send, ada, fromSession), /needs a text or a file/u],
@@ -2059,7 +2071,7 @@ test("the describe line says what a held write would do and who receives it, fro
           text: "look\nhere",
         },
       }),
-      call(describeRemove, { arguments: { ...ada, message: "m1" } }),
+      call(describeRemove, { arguments: mine }),
       call(describeUpdate, {
         arguments: { ...ada, disappearing_seconds: null, title: "Dinner" },
       }),
@@ -2105,7 +2117,7 @@ test("the describe line says what a held write would do and who receives it, fro
     [
       `Send "hello" ${toAdaLine}`,
       `Send the file "a.png" ("image/png", 3 bytes) with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
-      `Delete message "m1" for everyone ${toAdaLine}`,
+      `Delete the message beginning "a private message", sent 2026-12-01 11:00 UTC, for everyone ${toAdaLine}`,
       'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc (+15550199) on WhatsApp, sending "welcome"',
@@ -2526,15 +2538,10 @@ const sending: readonly WriteCase[] = [
   writeCase(
     "an edit",
     edit,
-    { ...ada, message: "m1", text: "hi" },
-    { ...ada, message: "m1", text: "hi there" }
+    { ...mine, text: "hi" },
+    { ...mine, text: "hi there" }
   ),
-  writeCase(
-    "an unsend",
-    remove,
-    { ...ada, message: "m1" },
-    { ...ada, message: "m2" }
-  ),
+  writeCase("an unsend", remove, mine, { ...mine, message: "m2" }),
   writeCase(
     "a reaction",
     react,
@@ -3011,7 +3018,7 @@ test("who receives a write goes unsaid only in the person's own chat: elsewhere 
   const { recipients: _alone, ...own } = named("alpha:self");
   const note = { ...own, text: "a note" };
   gate.allow(send, note, "s_1");
-  const mine = await run(call(send, note, fromSession), asHarness);
-  assert.ok(mine.result._tag === "Success", JSON.stringify(mine.result));
+  const noted = await run(call(send, note, fromSession), asHarness);
+  assert.ok(noted.result._tag === "Success", JSON.stringify(noted.result));
   assert.equal(reached("::send"), 1);
 });

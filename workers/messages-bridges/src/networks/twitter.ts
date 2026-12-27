@@ -61,6 +61,14 @@ export const twitter: NetworkModule = {
     return name.startsWith("@") ? name : `@${name}`;
   },
   network: "twitter",
+  // pkg/connector/ids.go L48-59, v0.2612.0: both people's ids, in a chat with oneself the same twice.
+  otherIn: (channel, login) => {
+    const both = /^(?<one>\d+)-(?<two>\d+)$/u.exec(channel)?.groups;
+    if (both?.one === login) {
+      return both.two;
+    }
+    return both?.two === login ? both.one : undefined;
+  },
   removing: X_REMOVING,
   sessionLeft: X_SESSION_LEFT,
   refuseField: (field) => {
