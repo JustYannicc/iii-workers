@@ -95,6 +95,10 @@ export const Reached = Schema.Struct({
   deviceName: Schema.NullOr(Schema.String).annotate({
     description: "The name of the device it is on, as the person sees it.",
   }),
+  dimmable: optional(
+    Schema.Boolean,
+    "Whether it is a light whose brightness or colour can be set, so no relay that only goes on and off; false or left out when it is not or the backend cannot tell."
+  ),
   entity: LocalId,
   area: Schema.NullOr(LocalId).annotate({
     description:

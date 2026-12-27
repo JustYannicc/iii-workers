@@ -10,9 +10,10 @@ import type { GuardDecision } from "iii-effect";
 
 import { NotAllowed, Refused } from "../contracts/errors.ts";
 import { playFromStorage, PLAYS_FROM_OWN_STORAGE } from "../contracts/media.ts";
+import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
 import { signedForPlayer } from "../storage.ts";
-import { afterStep, guardSensitive, runAction } from "./home.ts";
+import { afterStep, guardSensitive, judgedAgain, runAction } from "./home.ts";
 import { requirePlayers } from "./media.ts";
 
 const PLAY_MEDIA = "media_player.play_media";
@@ -42,6 +43,35 @@ const notAllowedBy = (verdict: GuardDecision | undefined) => {
     ? "it would have gone ahead by a default, not by a rule"
     : `it would have gone ahead by the rule ${verdict.rule}`;
 };
+
+const ANOTHER_PLAYER =
+  "The group or action reaches another player. Check the group and name every intended player.";
+
+const reachesAnother = (
+  named: ReadonlySet<string>,
+  reached: readonly Judged[]
+) => reached.some(({ id, kind }) => kind === "media_player" && !named.has(id));
+
+/** Plays once the volume is set, judged again without the link, as before. */
+const playAfterVolume = (
+  named: ReadonlySet<string>,
+  stored: Parameters<typeof runAction>[0] & {
+    readonly target: { readonly entities: readonly string[] };
+  },
+  judged: Readonly<Record<string, Schema.Json>>
+) =>
+  Effect.gen(function* afterVolume() {
+    const ran = "the volume is set";
+    const again = yield* judgedAgain(ran, PLAY_MEDIA, stored.target, judged);
+    if (reachesAnother(named, again)) {
+      return yield* Effect.fail(
+        afterStep(ran)(new Refused({ reason: ANOTHER_PLAYER }))
+      );
+    }
+    return yield* runAction(stored, again).pipe(
+      Effect.mapError(afterStep(ran))
+    );
+  });
 
 export const playFromStorageLive = implement(playFromStorage, (input) =>
   Effect.gen(function* playStored() {
@@ -107,14 +137,9 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
     const named = new Set(input.players);
     if (
       targets.some((player) => player.group.some((id) => !named.has(id))) ||
-      [...reachedPlay, ...(reachedVolume ?? [])].some(
-        (entity) => entity.kind === "media_player" && !named.has(entity.id)
-      )
+      reachesAnother(named, [...reachedPlay, ...(reachedVolume ?? [])])
     ) {
-      return yield* new Refused({
-        reason:
-          "The group or action reaches another player. Check the group and name every intended player.",
-      });
+      return yield* new Refused({ reason: ANOTHER_PLAYER });
     }
     const { media } = yield* settings.get;
     const { url } = yield* signedForPlayer({
@@ -129,17 +154,14 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
         reachedVolume
       );
     }
-    const playingStored = runAction(
-      {
-        action: PLAY_MEDIA,
-        data: { ...playing, media_content_id: url },
-        target,
-      },
-      reachedPlay
-    );
+    const stored = {
+      action: PLAY_MEDIA,
+      data: { ...playing, media_content_id: url },
+      target,
+    };
     yield* volume === undefined
-      ? playingStored
-      : playingStored.pipe(Effect.mapError(afterStep("the volume is set")));
+      ? runAction(stored, reachedPlay)
+      : playAfterVolume(named, stored, playing);
     return {
       linkMinutes: media.storedLinkMinutes,
       // Player state can echo the signed link in contentId or other metadata.

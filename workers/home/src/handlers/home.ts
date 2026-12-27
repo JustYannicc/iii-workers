@@ -307,11 +307,8 @@ export const judge = (
                 answers.flatMap(({ entities }) => entities)
               ),
               reached: answers.flatMap(({ entities }) => entities),
-              targetIds: [
-                ...(target?.entities ?? []),
-                ...(target?.devices ?? []),
-                ...(target?.areas ?? []),
-              ],
+              // Entities alone: a device or an area of the same id is something else.
+              targetIds: target?.entities ?? [],
             }),
           ].map(said)
         ),
@@ -373,6 +370,29 @@ export const afterStep =
         })
       : new Unavailable({ reason: afterwards(ran, detailOf(failure)) });
   };
+
+/**
+ * Judges the next step of a call right before it runs, once an earlier one ran: a player may have
+ * joined the group meanwhile. What it answers is what that step may act on.
+ */
+export const judgedAgain = (
+  ran: string,
+  action: string,
+  target: Target,
+  data: ActionData
+) =>
+  guardSensitive(action, target, undefined, data).pipe(
+    Effect.mapError((failure) =>
+      failure._tag === "Sensitive"
+        ? new Refused({
+            reason: afterwards(
+              ran,
+              `it reaches ${failure.matched.join(", ")} by now, so ask with ${failure.use}`
+            ),
+          })
+        : afterStep(ran)(failure)
+    )
+  );
 
 /** Reads what an action left behind. It ran, so a read that fails must not sound as if it had not. */
 export const afterActing = <A, R>(read: Effect.Effect<A, BackendFailure, R>) =>

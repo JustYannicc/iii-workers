@@ -5,7 +5,7 @@ import { Effect, Schema } from "effect";
 import type { callAction } from "../contracts/act.ts";
 import { Refused } from "../contracts/errors.ts";
 import { text, textsOf } from "../model.ts";
-import { join, split } from "../router.ts";
+import { join, splitTarget } from "../router.ts";
 import { refuseWithheld } from "../withheld.ts";
 import { backendFor, reachOf } from "./home.ts";
 
@@ -37,25 +37,27 @@ export const refuseTargetsInData = (
       );
 };
 
-/**
- * Refuses to group players of several backends: each backend would read the ids in the data as its
- * own, and add a player nobody named.
- */
-export const refuseMixedJoin = ({ action, target }: ActionInput) => {
-  const backends = new Set(
-    [
-      ...(target?.entities ?? []),
-      ...(target?.devices ?? []),
-      ...(target?.areas ?? []),
-    ].map((id) => split(id).backend)
-  );
-  return action === "media_player.join" && backends.size > 1
-    ? Effect.fail(
-        new Refused({
-          reason: "players of different backends cannot be grouped",
-        })
-      )
-    : Effect.void;
+/** Why a call's backends do not fit together, if they do not. */
+const mixedIn = ({ action, backend, target }: ActionInput) => {
+  const backends = [...splitTarget(target).keys()];
+  // Each backend would read the ids in the data as its own, and add a player nobody named.
+  if (action === "media_player.join" && backends.length > 1) {
+    return "players of different backends cannot be grouped";
+  }
+  if (action === "scene.apply" && backends.length > 0) {
+    return "scene.apply takes no target: what it sets is in entities";
+  }
+  return backend !== undefined && backends.some((name) => name !== backend)
+    ? `the target is not on ${backend}: leave backend out, the target says it`
+    : undefined;
+};
+
+/** Refuses a call that names one backend and would run on another. */
+export const refuseMixedBackends = (input: ActionInput) => {
+  const reason = mixedIn(input);
+  return reason === undefined
+    ? Effect.void
+    : Effect.fail(new Refused({ reason }));
 };
 
 /**
@@ -65,7 +67,7 @@ export const refuseMixedJoin = ({ action, target }: ActionInput) => {
  */
 export const askedTargetOf = (input: ActionInput) =>
   Effect.gen(function* asked() {
-    yield* refuseMixedJoin(input);
+    yield* refuseMixedBackends(input);
     const device = input.data?.device_id;
     if (device === undefined || input.target !== undefined) {
       yield* refuseTargetsInData(input);
