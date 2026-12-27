@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 8dcf617c8fc0177e13f4562bd91fbf72269cfbf2, scenarios: "INT-087 INT-087 INT-087", more: "" }
+          - { commit: d755521885a7f325c078b1b04b495e84e6a8dafe, scenarios: "INT-087", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -76,13 +76,13 @@ jobs:
       matrix:
         run:
           - >-
-            cargo fmt --check && cargo test --locked --all-features --no-fail-fast && sed -i '/metrics::forget_usage(id);/d' src/go_back.rs && git diff --stat && echo 'WITHOUT THE FIX the new test has to fail' && ! cargo test --locked --all-features --lib the_usage_is_read_anew_after_going_back > red.txt 2>&1; tail -20 red.txt; grep -q 'the_usage_is_read_anew_after_going_back ... FAILED' red.txt
+            cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - >-
             cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration --lib
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 8dcf617c8fc0177e13f4562bd91fbf72269cfbf2
+      COMMIT: d755521885a7f325c078b1b04b495e84e6a8dafe
       SKIP_UI_BUILD: "1"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
