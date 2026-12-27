@@ -38,6 +38,9 @@ const states = {
   unreachable: (store: Store) => {
     store.trouble("unreachable");
   },
+  not_understood: (store: Store) => {
+    store.trouble("not_understood");
+  },
   silent: (store: Store) => {
     store.trouble("unreachable");
     store.loseStatus();
@@ -103,6 +106,14 @@ const table: Record<State, Record<Question, boolean | number | string>> = {
     "sign-in": 403,
     readiness: true,
   },
+  not_understood: {
+    request: true,
+    "a live answer on a replaced record": 410,
+    renewal: notSent,
+    "renewal of a busy account": notSent,
+    "sign-in": 403,
+    readiness: true,
+  },
   silent: {
     request: true,
     "a live answer on a replaced record": 410,
@@ -151,7 +162,8 @@ test.each(cells)(
         }
         const before = store.total();
         const said = yield* questions[question](pool, store);
-        if (!["fine", "unknown", "silent"].includes(state)) {
+        // In doubt it tries a read now and then: vault-not-understood.test.ts.
+        if (!["fine", "unknown", "silent", "not_understood"].includes(state)) {
           assert.equal(store.total(), before, "the store was asked");
         }
         return said;

@@ -296,7 +296,7 @@ export const readUnlessKnown = (
         if (yield* marks.fresh(name, shown)) {
           return;
         }
-        const settle = yield* marks.begin(name, shown);
+        const settle = yield* marks.beginRead(name, shown);
         if (settle) {
           yield* readRecord(policy, account, service, settle).pipe(
             Effect.timeout(besideMs)
@@ -314,7 +314,7 @@ export const readUnlessKnown = (
         return made;
       }
       const since = yield* Clock.monotonicTimeNanos;
-      const settle = yield* marks.begin(name, stamp);
+      const settle = yield* marks.beginRead(name, stamp);
       if (settle) {
         const reading = readRecord(policy, account, service, settle);
         const read = yield* Effect.option(
