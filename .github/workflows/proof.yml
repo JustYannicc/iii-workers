@@ -15,7 +15,7 @@ jobs:
       matrix:
         part:
           - { name: own-css, commit: 77c5f33c2dd99839d9ddceda8f1ddf0fa56b50e3, spec: own-css.spec.ts }
-          - { name: background-picture, commit: 4e4b1b0f17fff08df73026a84e8a3fda490a5a9b, spec: chat-picture.spec.ts }
+          - { name: background-picture, commit: 4eb6bc18906e5fc98c0271dc8450e1024743ef4a, spec: chat-picture.spec.ts }
           - { name: effort-as-bars, commit: 1931acd4a0114ea3dd58d1fc991258b194a52709 }
           - { name: maths, commit: 78aa3287146ccd6332d373b7c939edd3aa2a55eb }
     runs-on: ubuntu-24.04
@@ -66,10 +66,10 @@ jobs:
       matrix:
         shot:
           - { part: own-css, commit: 77c5f33c2dd99839d9ddceda8f1ddf0fa56b50e3 }
-          - { part: background-picture, commit: 4e4b1b0f17fff08df73026a84e8a3fda490a5a9b }
+          - { part: background-picture, commit: 4eb6bc18906e5fc98c0271dc8450e1024743ef4a }
           - { part: effort-as-bars, commit: 1931acd4a0114ea3dd58d1fc991258b194a52709 }
           - { part: maths, commit: 78aa3287146ccd6332d373b7c939edd3aa2a55eb }
-          - { part: new-chat, commit: 4e4b1b0f17fff08df73026a84e8a3fda490a5a9b, before: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
+          - { part: new-chat, commit: 4eb6bc18906e5fc98c0271dc8450e1024743ef4a, before: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
