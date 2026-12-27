@@ -39,3 +39,4 @@ jobs:
           path: |
             script/pictures
             script/logs
+            w/acp-client/target/debug/acp-client

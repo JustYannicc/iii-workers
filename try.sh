@@ -11,6 +11,7 @@ model_provider = "here"
 features.plugins = false
 features.default_mode_request_user_input = true
 features.multi_agent_v2 = true
+suppress_unstable_features_warning = true
 [model_providers.here]
 name = "Here"
 base_url = "http://127.0.0.1:49722/v1"

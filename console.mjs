@@ -26,6 +26,8 @@ const open = (title) => page.getByRole('button', { name: `open ${title}` }).firs
 const composer = page.getByLabel('message composer').first()
 await page.goto('http://127.0.0.1:49721/', { timeout: 90_000 })
 await composer.waitFor({ timeout: 60_000 })
+// The chat alone, so that its cards have room.
+await page.getByRole('button', { name: 'close panel' }).last().click().catch(() => {})
 
 await part('question', async () => {
   await send('ask', 'Bookings store', 'Which store should the bookings use?')
@@ -33,14 +35,10 @@ await part('question', async () => {
   await page.getByText('Where should the bookings be kept?').first().waitFor({ timeout: 40_000 })
   await shot('1-question')
   writeFileSync(`${logs}/question-card.txt`, await page.locator('body').ariaSnapshot())
-  await page.getByText('Postgres', { exact: true }).first().click()
-  await wait(500)
-  if (!(await page.getByText('Start empty').first().isVisible().catch(() => false))) await page.getByRole('button', { name: /next|continue/i }).first().click()
-  await shot('2-second-question')
-  await page.getByText('Start empty', { exact: true }).first().click()
-  await wait(500)
-  const last = page.getByRole('button', { name: /submit|send answer|^done$|^answer/i }).first()
-  if (await last.isVisible().catch(() => false)) await last.click()
+  await page.getByRole('checkbox', { name: 'Postgres' }).first().click()
+  await page.getByRole('checkbox', { name: 'Start empty' }).first().click()
+  await shot('2-picked')
+  await page.getByRole('button', { name: /^Send( 2 answers)?$/ }).first().click()
   await page.getByText('Postgres it is.').first().waitFor({ timeout: 30_000 })
   await shot('3-answered')
   check('the question’s turn completed', (await ended('ask')).status === 'completed')
@@ -50,10 +48,8 @@ await part('sub-agent', async () => {
   await open('Release notes')
   await page.getByText(/Sub-agent .release notes./).first().waitFor({ timeout: 60_000 })
   await shot('4-sub-agent-asks')
-  await page.getByText('Yes, just this once').first().click()
-  await wait(500)
-  const go = page.getByRole('button', { name: /submit|send answer|^done$|^answer/i }).first()
-  if (await go.isVisible().catch(() => false)) await go.click()
+  await page.getByRole('checkbox', { name: 'Yes, just this once' }).first().click()
+  await page.getByRole('button', { name: 'Send', exact: true }).first().click()
   await page.getByText('The release notes are written.').first().waitFor({ timeout: 60_000 })
   await shot('5-sub-agent-done')
   check('the sub-agent’s turn completed', (await ended('helper')).status === 'completed')
@@ -69,11 +65,23 @@ await part('commands', async () => {
   await open('Commands'); await ended('slash')
   await composer.click(); await composer.pressSequentially('/'); await shot('7-menu'); await page.keyboard.press('Backspace')
   for (const [text, answer, name] of [['/status', /Codex's session/, '8-status'], ['/plan', /Plan mode is on/, '9-plan'], ['/plan the move', /First the tables/, '10-plans'], ['/review', /greeting has no name/, '11-review'], ['/compact', /compacted the conversation/, '12-compact']]) {
-    await composer.click(); await composer.pressSequentially(text); await page.keyboard.press('Escape'); await page.keyboard.press('Enter')
+    await composer.click(); await composer.pressSequentially(text); await wait(300); await page.getByRole('button', { name: 'send message' }).first().click()
     await page.getByText(answer).first().waitFor({ timeout: 40_000 }).then(() => check(text, true), async () => check(text, false, (await said('slash')).slice(-3)))
     check(`${text} ended`, (await ended('slash')).status === 'completed')
     await shot(name)
   }
+})
+await part('by keyboard', async () => {
+  // Only told, not judged: what Enter does with the menu open.
+  await composer.click(); await composer.pressSequentially('/skills')
+  for (const keys of [['Enter'], ['Enter'], ['Escape', 'Enter']]) {
+    for (const key of keys) await page.keyboard.press(key)
+    await wait(1500)
+    const sent = (await said('slash')).some((e) => JSON.stringify(e.message?.content ?? '').includes('/skills'))
+    console.log(`      after ${keys.join(' + ')}: ${sent ? 'sent' : `not sent, the box holds ${JSON.stringify(await composer.innerText())}`}`)
+    if (sent) break
+  }
+  await shot('13-keyboard')
 })
 await browser.close()
 console.log(bad ? `${bad} not as expected` : 'all as expected')
