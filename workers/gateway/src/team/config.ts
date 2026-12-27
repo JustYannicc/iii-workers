@@ -237,6 +237,7 @@ const operatorCompanions = [
   ".missed",
   ".renewals",
   ".left-out",
+  ".accounts-out",
 ] as const;
 
 const healthReports = (

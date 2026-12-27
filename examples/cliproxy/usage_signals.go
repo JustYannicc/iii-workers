@@ -1,6 +1,11 @@
 package main
 
-import "strings"
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+)
 
 // Part of a single observation, including a cached probe. Never derive a
 // signal from the last request on a slot or copy provider text into a header.
@@ -80,6 +85,79 @@ func leftOutHeader(rows []route) string {
 			reason = "extra_usage_enabled"
 		}
 		parts = append(parts, r.Account+"="+reason)
+	}
+	return strings.Join(parts, ";")
+}
+
+const accountsOutName = "X-Pool-Accounts-Out"
+
+// The writer's client refuses an answer with more than 16 KB of headers, and
+// the inventory with it. This list stays away before that, never another one.
+const headersAtMost = 15000
+
+func nameAccountsOut(header http.Header, rows []route) {
+	list := accountsOutHeader(rows)
+	size := len(accountsOutName) + len(list)
+	for name, values := range header {
+		for _, value := range values {
+			size += len(name) + len(value)
+		}
+	}
+	if size <= headersAtMost {
+		header.Set(accountsOutName, list)
+	}
+}
+
+// Why a row is out although no code says so. The first reason that applies
+// counts. Paid use has a list of its own.
+func (r route) whyOut() (string, heldLimit) {
+	if r.Inactive || r.paid() != 0 {
+		return "", heldLimit{}
+	}
+	if held := r.blocked.heldFor(r.Model); held.until > 0 {
+		return "empty_limit", held
+	}
+	return "", heldLimit{}
+}
+
+// One entry per account: the reason, then words in any order. A number is when
+// it ends by itself. The writer skips words it does not know.
+func accountsOutHeader(rows []route) string {
+	parts := []string{"v1"}
+	for len(rows) > 0 {
+		account := rows[0].Account
+		n := slices.IndexFunc(rows, func(r route) bool { return r.Account != account })
+		if n < 0 {
+			n = len(rows)
+		}
+		reason, partly := "", false
+		var last heldLimit
+		for _, r := range rows[:n] {
+			why, held := r.whyOut()
+			if why == "" {
+				partly = true
+				continue
+			}
+			reason = why
+			if held.until > last.until {
+				last = held
+			}
+		}
+		rows = rows[n:]
+		if reason == "" {
+			continue
+		}
+		entry := account + "=" + reason
+		if last.until > 0 {
+			entry += fmt.Sprintf(",%d", last.until)
+		}
+		if last.estimated {
+			entry += ",estimated"
+		}
+		if partly {
+			entry += ",partly"
+		}
+		parts = append(parts, entry)
 	}
 	return strings.Join(parts, ";")
 }

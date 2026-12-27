@@ -165,6 +165,41 @@ class ManagedSignals(unittest.TestCase):
                        {"extra": 1}):
             self.assertIsNone(read([claude], **change))
 
+    def test_accounts_out_keep_later_words_and_join_only_their_own_inventory(self):
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
+        self.write(writer)
+        self.assertIsNone(self.check()[0]["accountsOut"])
+        companion = self.health / "operator.json.accounts-out"
+        fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
+        binding = {**{key: writer[key] for key in fields}, "observedAt": NOW - 1000}
+        late = {"position": 2, "provider": "claude", "reason": "empty_limit", "until": NOW + 9_000_000}
+        soon = {"position": 3, "provider": "codex", "reason": "empty_limit", "until": NOW + 5_000,
+                "estimated": True, "partly": True}
+        undated = {"position": 1, "provider": "claude", "reason": "empty_limit"}
+
+        def read(rows, **changes):
+            companion.write_text(json.dumps({**binding, "accounts": rows, **changes}))
+            companion.chmod(0o600)
+            return self.check()[0]["accountsOut"]
+
+        self.assertEqual(read([]), [])
+        self.assertEqual(read([undated, late, soon]), [soon, late, undated])
+        source = (Path(signals.__file__).parents[3] / "workers/gateway/src/proxy/accounts-out.ts").read_text()
+        words = re.findall(r'"(\w+)"', source.split("const outReasons = [")[1].split("]")[0])
+        self.assertEqual(set(words), signals.OUT_REASONS)
+        # A later writer's words, and the ones this writer did not know itself.
+        for reason in ("reason_from_later", "other"):
+            self.assertEqual(read([{**late, "reason": reason}]), [{**late, "reason": "other"}])
+        self.assertEqual(read([{**late, "fromLater": {"private": "words"}}], fromLater=1), [late])
+        self.assertEqual(read([{**late, "provider": "provider_from_later"}]), [{**late, "provider": "other"}])
+        for change in ({"position": 0}, {"position": True}, {"until": "soon"}, {"until": None}, {"reason": []},
+                       {"provider": None}, {"estimated": False}, {"partly": 1}):
+            self.assertIsNone(read([{**late, **change}]), change)
+        for rows in ([late, late], ["private"], {}, None):
+            self.assertIsNone(read(rows))
+        for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}):
+            self.assertIsNone(read([late], **change))
+
     def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):
         value = sample()
         self.write(value)

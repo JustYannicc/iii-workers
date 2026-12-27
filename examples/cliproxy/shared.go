@@ -52,6 +52,8 @@ type sessionZero struct {
 	weekly  bool
 	// No answer has shown this session empty. Keep the warning beside it.
 	assumed bool
+	// The end of a full period, since the provider gave no reset.
+	estimated bool
 }
 
 // Only a read started after publication can supersede a sample.
@@ -253,7 +255,11 @@ func (z sessionZero) after(r reading, order, published uint64) sessionZero {
 	}
 	if seen := r.blocked.session; seen.until > 0 && !(seen.unclear && z.weekly) {
 		assumed := seen.assumed && seen.until >= z.until || z.assumed && z.until > seen.until
-		z = sessionZero{at: max(z.at, seen.at), until: max(z.until, seen.until), published: published, assumed: assumed}
+		estimated := z.estimated
+		if seen.until >= z.until {
+			estimated = seen.estimated
+		}
+		z = sessionZero{at: max(z.at, seen.at), until: max(z.until, seen.until), published: published, assumed: assumed, estimated: estimated}
 	}
 	return z
 }
@@ -364,6 +370,17 @@ func (v quotaView) allows(selected reading, now int64, model string) bool {
 // earlier, on this subscription or on a peer that shares its balance.
 func (a *slot) sessionExhausted(now int64) bool {
 	return a.quota != nil && slices.ContainsFunc(*a.quota.group.view.Load(), func(c contribution) bool { return c.session.until > now })
+}
+
+// The session that keeps it out the longest.
+func (a *slot) heldSession() heldLimit {
+	var last heldLimit
+	for _, c := range *a.quota.group.view.Load() {
+		if c.session.until > last.until {
+			last = heldLimit{until: c.session.until, estimated: c.session.estimated}
+		}
+	}
+	return last
 }
 
 // Reports whether an answer it could not use is all that holds a session shut.
