@@ -23,7 +23,7 @@ jobs:
           - {name: mode, commit: ff4fc6379da85b8281b7d9f443436f2435bb1c28}
           - {name: pi, commit: 5ce4c8a77c90a16594cd426e4dbbcae6c3b61314}
           - {name: grok, commit: 80a91bd580986c640fc4bd6fb2e5d248f2354051}
-          - {name: fx, commit: 47a126a9af3b0af6a78e1e3daab8c12ea876202c}
+          - {name: fx, commit: 0ca53d75f9fedff00bed8ba75dd6784452c0e175}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
