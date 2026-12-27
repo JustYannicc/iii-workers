@@ -259,14 +259,23 @@ const notCarriedIn = (app: string) =>
 /** The same for every network, as a contract says it. */
 export const NOT_CARRIED = notCarriedIn("the network's own app");
 
-/** A name as short as networks have them: letters, digits and single blanks. */
-const NETWORK_NAME = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u;
-/** Why, naming the network of the call; one that is no plain name is not repeated. */
+/** The networks a refusal names, as backends name them: any other word of a caller's is not said. */
+const NAMED = [
+  "Discord",
+  "Instagram",
+  "LinkedIn",
+  "Messenger",
+  "Signal",
+  "Telegram",
+  "WhatsApp",
+  "X",
+] as const;
+/** Why, naming the app of the network the call is for, where that is one of them. */
 export const notCarriedBy = (network: string) => {
-  const name = network.trim();
-  return name.length <= 30 && NETWORK_NAME.test(name)
-    ? notCarriedIn(`${name}'s own app`)
-    : NOT_CARRIED;
+  const name = NAMED.find(
+    (each) => each.toLowerCase() === network.trim().toLowerCase()
+  );
+  return name === undefined ? NOT_CARRIED : notCarriedIn(`${name}'s own app`);
 };
 
 /** A write no backend carries yet: refused before the person is asked, and nothing was sent. */

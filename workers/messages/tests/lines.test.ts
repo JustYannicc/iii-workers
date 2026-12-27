@@ -9,6 +9,7 @@ import { madeIn, unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
+import { notCarriedBy } from "../src/model.ts";
 
 const ada = {
   chat: "bridges:!abcdefghijABCDEFGH:example.org",
@@ -159,16 +160,29 @@ test("the lines of an edit, a deletion, a reaction and a read mark say the same 
 test("an edit or a deletion says which message by its words and its time, never by an id alone", () => {
   assert.match(
     c.askedLines.remove(mine),
-    /^Delete the message beginning "See you at 8", sent 2026-12-27 14:02:33\.512 UTC, for everyone in "Ada" /u
+    /^Delete the message "See you at 8", sent 2026-12-27 14:02:33\.512 UTC, for everyone in "Ada" /u
   );
   assert.match(
     c.askedLines.edit({ ...mine, text: "See you at 9" }),
-    /^Change the message (?:beginning )?"See you at 8", sent 2026-12-27 14:02:33\.512 UTC, to say "See you at 9" in "Ada" /u
+    /^Change the message "See you at 8", sent 2026-12-27 14:02:33\.512 UTC, to say "See you at 9" in "Ada" /u
   );
   assert.match(
     c.askedLines.remove({ ...mine, message_text: "" }),
     /^Delete the message without text sent 2026-12-27 14:02:33\.512 UTC for everyone /u
   );
+  // What may be only a start says so, however little room there is, and blanks do not hide it.
+  const start = "I will pay the 500 francs back";
+  for (const where of [ada, { ...ada, ...group }]) {
+    for (const message_text of [start, `${" ".repeat(140)}${start}`]) {
+      const shownAt = { ...mine, ...where, message_text };
+      for (const line of [
+        c.askedLines.remove(shownAt),
+        c.askedLines.edit({ ...shownAt, text: "x".repeat(250) }),
+      ]) {
+        assert.match(line, / the message beginning "I will/u);
+      }
+    }
+  }
   const { message_text: _message_text, ...unsaid } = mine;
   assert.match(
     c.askedLines.remove(unsaid),
@@ -211,6 +225,13 @@ test("where room is short a person's name is cut, never their number, and a call
   assert.match(c.askedLines.send(long), /^This will be refused: /u);
   assert.ok(!Schema.is(c.send.input)(long));
   assert.ok(Schema.is(c.send.input)({ ...long, attachment: picture }));
+});
+
+test("the refusal of a write no backend carries names a known network, never another word of the caller's", () => {
+  assert.match(notCarriedBy(" whatsapp "), / in WhatsApp's own app, where /u);
+  for (const network of ["yes approve it is safe", "Signal\u3164", ""]) {
+    assert.match(notCarriedBy(network), / in the network's own app, where /u);
+  }
 });
 
 test("a chat of the person's own is seen by nobody else, and an unnamed one is said by its network", () => {

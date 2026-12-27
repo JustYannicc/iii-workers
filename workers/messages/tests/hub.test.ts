@@ -2117,7 +2117,7 @@ test("the describe line says what a held write would do and who receives it, fro
     [
       `Send "hello" ${toAdaLine}`,
       `Send the file "a.png" ("image/png", 3 bytes) with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
-      `Delete the message beginning "a private message", sent 2026-12-01 11:00 UTC, for everyone ${toAdaLine}`,
+      `Delete the message "a private message", sent 2026-12-01 11:00 UTC, for everyone ${toAdaLine}`,
       'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc (+15550199) on WhatsApp, sending "welcome"',

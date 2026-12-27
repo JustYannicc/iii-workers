@@ -83,6 +83,7 @@ const refusedFor = async (shown: Shown, field: string) => {
 test("the person's own message is changed when the call shows it, and the backend gets only what it takes", async () => {
   for (const message_text of [
     OPEN.message_text,
+    // The thirtieth is a blank, which counts.
     OPEN.message_text.slice(0, 30),
     ` ${OPEN.message_text}\n`,
   ]) {
@@ -107,7 +108,7 @@ test("a message somebody else sent is neither edited nor deleted, though the per
     },
     "message"
   );
-  assert.equal(actual, "somebody else's");
+  assert.equal(actual, "not the person's own, as far as the network says");
 });
 
 test("a deleted message is not changed again", async () => {
@@ -176,6 +177,24 @@ test("on a network closed to agents the text may go unsaid, and a wrong word is 
       CLOSED_WORDS
     );
   }
+});
+
+/** What a caller of the closed chat is told of a message, but for the id they gave. */
+const answered = async (message: string) => {
+  const { failures } = await refusedFor({ ...CLOSED_CHAT, message }, "message");
+  return JSON.stringify(failures).replaceAll(message, "");
+};
+
+test("on a closed network a deleted message and somebody else's get the same answer", async () => {
+  assert.equal(await answered(DELETED), await answered("closedroom-1-m0"));
+});
+
+test("blanks in front of a word or two are no start of a message", async () => {
+  const { actual } = await refusedFor(
+    { ...OPEN, message_text: `${" ".repeat(140)}parcel is` },
+    "message_text"
+  );
+  assert.ok(OPEN.message_text.startsWith(actual));
 });
 
 test("a console page, which can read every network, has to say the text", async () => {
