@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 2217ebccf53c8b0d715c2757bb4efbfc5be241b5
+      COMMIT: d7011349cb67c3cb61261cb895f0ed75d6dfe6ce
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
