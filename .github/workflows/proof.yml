@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: eac94582ad5dc5d438aa561932b960e1943cd375
+  COMMIT: 322ece9e4fa171b82b2fc475411dba4a61047aed
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -20,6 +20,7 @@ jobs:
         include:
           - { folder: harness, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
           - { folder: session-manager, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
+          - { folder: provider-claude-code, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
           - { folder: acp-client, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -72,6 +73,8 @@ jobs:
           - { folder: session-manager, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: session-manager, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
           - { folder: harness, name: scenario crate, run: "cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings" }
+          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { folder: provider-claude-code, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
           - { folder: acp-client, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: acp-client, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
     runs-on: ubuntu-24.04
