@@ -29,7 +29,7 @@ want "refuses through the bridge" VALUE_CHANGED "$(call 49603 configuration::set
 want "and keeps what is stored there" '"a":2' "$(stored 49601)"
 want "saves through the bridge" '"a": *4' "$(call 49603 configuration::set '{"id":"shop","value":{"a":4},"expected":{"a":2}}')"
 want "which arrives there" '"a":4' "$(stored 49601)"
-want "asks an older engine to be upgraded" 'upgrade the remote engine' "$(call 49604 configuration::set '{"id":"shop","value":{"a":9},"expected":{"a":7}}')"
+want "says that an older engine cannot compare" EXPECTED_UNSUPPORTED "$(call 49604 configuration::set '{"id":"shop","value":{"a":9},"expected":{"a":7}}')"
 want "and saves nothing there" '"a":1' "$(stored 49602)"
 want "saves there without the field, as before" '"a": *5' "$(call 49604 configuration::set '{"id":"shop","value":{"a":5}}')"
 for i in $(seq 8); do call 49601 configuration::set "{\"id\":\"shop\",\"value\":{\"a\":10$i},\"expected\":{\"a\":4}}" > "$D/race-$i" & racers[$i]=$!; done; wait "${racers[@]}"
