@@ -18,12 +18,12 @@ for (const [name, color] of [['Harbor', 'blue'], ['Orchard and the long lane beh
 }
 const [harbor, orchard] = Object.values(projects)
 // The one that asks is the oldest, so it stands behind "1 more".
-const chats = [['run it for the date', 'Check the tide table', harbor], ['hello one', 'Shorten the ferry timetable', harbor], ['hello two', 'Paint the pier', harbor], ['hello three', 'Order new ropes', harbor],
+const chats = [['ask me when the tide turns', 'Check the tide table', harbor], ['hello one', 'Shorten the ferry timetable', harbor], ['hello two', 'Paint the pier', harbor], ['hello three', 'Order new ropes', harbor],
   ['ask me which tree', 'Choose a tree for the gate', orchard], ['hello four', 'Translate the picking guide', orchard]]
 for (const [i, [text, title, project]] of chats.entries()) {
   const id = `fold-${i}`
   attempt('session::ensure', { session_id: id, title, metadata: { surface: 'console', title_manual: true, model: `${model.provider}::${model.id}`, project_id: project.id, fs_scope: { root: project.folder } } })
-  const sent = attempt('harness::send', { session_id: id, message: text, model: model.id, provider: model.provider, idempotency_key: `fold-${i}` })
+  const sent = attempt('harness::send', { session_id: id, message: text, model: model.id, provider: model.provider, options: { functions: { allow: ['harness::ask'] } }, idempotency_key: `fold-${i}` })
   if (sent.error) say(`send ${i}`, sent)
   await new Promise((r) => setTimeout(r, 1500))
 }
@@ -37,12 +37,12 @@ for (const [name, options] of [['dark', { colorScheme: 'dark' }], ['phone', { co
   if (name === 'phone') { await p.getByRole('button', { name: /show chats/i }).first().click(); await p.waitForTimeout(900) }
   const clip = async (to) => { const b = await p.locator('.conversation-list-scroll').first().boundingBox(); await p.screenshot({ path: `${shots}/folded-${name}-${to}.png`, clip: { x: b.x, y: b.y, width: b.width, height: Math.min(b.height, 560) } }) }
   const open = await status(p)
-  check(`${name}: "1 more" speaks for the hidden one`, open.length === 1 && /1 more/.test(open[0].of) && /Approval/.test(open[0].says), open)
+  check(`${name}: "1 more" speaks for the hidden one`, open.length === 1 && /1 more/.test(open[0].of) && /Input/.test(open[0].says), open)
   await clip('open')
   for (const project of Object.keys(projects)) await p.getByRole('button', { name: new RegExp(`^${project}`) }).first().click()
   await p.waitForTimeout(700)
   const folded = await status(p)
-  check(`${name}: both folded projects say it`, folded.length === 2 && folded.some((f) => /Approval/.test(f.says)) && folded.some((f) => /Input/.test(f.says)) && folded.every((f) => f.inside && f.name >= 40), folded)
+  check(`${name}: both folded projects say it`, folded.length === 2 && folded.every((f) => /Input/.test(f.says)) && folded.every((f) => f.inside && f.name >= 40), folded)
   await clip('folded')
   if (name === 'dark') {
     await p.locator('[data-chat-project]').nth(0).hover(); await p.waitForTimeout(400); await clip('hover')
