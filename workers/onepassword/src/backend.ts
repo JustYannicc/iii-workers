@@ -99,11 +99,18 @@ const lookUp = (name: string, question: Question) =>
     return found;
   });
 
-/** Looks a remembered vault up again before its time is over. Nobody waits for it. */
-const renew = (known: Found) =>
+/**
+ * Looks a remembered vault up again before its time is over. Nobody waits for it. Not after a
+ * request limit: the first request then is let through alone, and that one is the caller's.
+ */
+const renew = (store: ItemStore, known: Found) =>
   Effect.suspend(() => {
     const left = known.question.at + VAULT_REMEMBERED_MS - Date.now();
-    if (left > VAULT_RENEWED_MS || renewed.has(known)) {
+    if (
+      left > VAULT_RENEWED_MS ||
+      renewed.has(known) ||
+      store.readLimit() !== undefined
+    ) {
       return Effect.void;
     }
     renewed.add(known);
@@ -134,7 +141,7 @@ const vaultAsked = (wanted: string, fresh: boolean, question: Question) =>
       known.token === store.tokenTag() &&
       Date.now() - known.question.at < VAULT_REMEMBERED_MS
     ) {
-      yield* renew(known);
+      yield* renew(store, known);
       return known;
     }
     return yield* lookUp(name, question);
