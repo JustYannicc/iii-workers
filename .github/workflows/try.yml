@@ -68,9 +68,9 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=list --workers=1; a=$?
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=list --workers=1 && a=0 || a=$?
           # iii's own end-to-end tests that touch these rows. The limit of the changed scenario stays long.
-          pnpm exec playwright test e2e/keyboard-first.spec.ts e2e/context-drawer-phone.spec.ts e2e/multi-turn-traces.spec.ts e2e/durable-hydration.spec.ts e2e/exactly-once-function.spec.ts e2e/ui-send.spec.ts e2e/adversarial-content.spec.ts e2e/side-chat.spec.ts --reporter=list --workers=1; b=$?
+          pnpm exec playwright test e2e/keyboard-first.spec.ts e2e/context-drawer-phone.spec.ts e2e/multi-turn-traces.spec.ts e2e/durable-hydration.spec.ts e2e/exactly-once-function.spec.ts e2e/ui-send.spec.ts e2e/adversarial-content.spec.ts e2e/side-chat.spec.ts --reporter=list --workers=1 && b=0 || b=$?
           echo "the try: $a, iii's own: $b"; [ $a = 0 ] && [ $b = 0 ]
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
