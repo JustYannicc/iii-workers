@@ -16,12 +16,12 @@ jobs:
           - >-
             cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
           - >-
-            : without the fix these tests have to fail && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ed9e3496ab8c4b24baef07d506b8cb1bf884037c && git checkout -q FETCH_HEAD && cd ide && cargo test --locked --all-features --lib --bins --no-run && { cargo test --locked --all-features --lib --bins revert_tests:: 2>&1 | tee red.txt; grep -q "test result: FAILED" red.txt; }
+            : without the fix these tests have to fail && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 0168aef03bae94d3d12e447f68229131dff1082c && git checkout -q FETCH_HEAD && cd ide && cargo test --locked --all-features --lib --bins --no-run && { cargo test --locked --all-features --lib --bins revert_tests:: 2>&1 | tee red.txt; grep -q "test result: FAILED" red.txt; }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: d86a8fb056401ef9368c9f13281af3c4c6f124f3 # the full hash, pushed to the fork
+      COMMIT: 5a9cc98b7f92029308044d841392a4021fde9bef # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
