@@ -12,13 +12,27 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: the picker in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test model-picker --browser=chromium" }
+          - name: the picker in Chromium
+            browser: chromium
+            run: |
+              node node_modules/@playwright/test/cli.js test model-picker --browser=chromium --retries=0
+          - name: counts only, 30 times on this commit
+            browser: chromium
+            run: |
+              (node node_modules/@playwright/test/cli.js test model-picker --browser=chromium --reporter=line --retries=0 --repeat-each=30 -g 'level that stays, and the agent' || true) 2>&1 | tail -n 12 | tee counts.log
+              grep -E "^ +[0-9]+ (passed|failed)" counts.log
+          - name: counts only, 30 times on 2640 alone
+            browser: chromium
+            run: |
+              git checkout -q "$BASE" -- . && git status --short | head -12
+              (node node_modules/@playwright/test/cli.js test model-picker --browser=chromium --reporter=line --retries=0 --repeat-each=30 -g 'level that stays, and the agent' || true) 2>&1 | tail -n 12 | tee counts.log
+              grep -E "^ +[0-9]+ (passed|failed)" counts.log
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: e7e69ca332d3d3e4de570d886bbec9bbd82b59a6
-      BASE: f4c6be8136
+      BASE: 49bef963a0
       III_TELEMETRY_ENABLED: "false"
     steps:
       - name: Get the commit
