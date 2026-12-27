@@ -1,0 +1,17 @@
+name: Icons of the permission modes
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  pages:
+    name: types and composer tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Types, format, tests
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 10ef07c10a603b8600fc7e9d4809c536f72f4029 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/components/permissions src/components/chat/Composer.phone-permissions.test.tsx && pnpm exec vitest run src/components/permissions src/components/chat
