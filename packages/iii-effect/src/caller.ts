@@ -10,12 +10,21 @@ import type { Caller, Recognition } from "./caller-directory.ts";
 import { isCallerBound } from "./contract.ts";
 import type { AnySpec } from "./contract.ts";
 import { CurrentInvocation } from "./service.ts";
+import type { Invocation } from "./service.ts";
 import { CallerUnanswered, Denied } from "./wire.ts";
 
 const NOBODY: Caller = { name: undefined, recognition: "unidentified" };
 
+/** What the wait before a handler ended with, for a contract whose handler answers for itself. */
+const settledFor = new WeakMap<Invocation, Caller>();
+
 const asked = Effect.gen(function* askCaller() {
   const invocation = yield* CurrentInvocation;
+  const settled =
+    invocation === undefined ? undefined : settledFor.get(invocation);
+  if (settled !== undefined) {
+    return settled;
+  }
   const name = invocation?.caller?.worker;
   if (name === undefined || name === "") {
     return yield* invocation?.unnamed ?? Effect.succeed(NOBODY);
@@ -109,14 +118,26 @@ export const sureCaller = (spec: AnySpec) =>
 /**
  * `serve`'s wait for a contract whose function acts on its caller, or says why it does not
  * (`callerBound`): the handler starts only once the engine has said who called. Without an answer
- * the call fails as `CallerUnanswered`, and nothing was done.
+ * the call fails as `CallerUnanswered`, and nothing was done; or the handler starts and says so
+ * itself, where its contract has `answersUnnamed`. That handler gets what this wait ended with and
+ * never asks again: it would wait a second time, and could act after its caller has given up.
  */
 export const callerFirst = (
   spec: AnySpec
-): Effect.Effect<void, CallerUnanswered> =>
-  isCallerBound(spec) || spec.callerBound !== undefined
+): Effect.Effect<void, CallerUnanswered> => {
+  if (spec.answersUnnamed === true) {
+    return Effect.gen(function* settleOnce() {
+      const caller = yield* settledCaller;
+      const invocation = yield* CurrentInvocation;
+      if (invocation !== undefined) {
+        settledFor.set(invocation, caller);
+      }
+    });
+  }
+  return isCallerBound(spec) || spec.callerBound !== undefined
     ? sureCaller(spec).pipe(Effect.asVoid)
     : Effect.void;
+};
 
 /** `knownCaller`, failing the call while the engine does not say who called. */
 const saidCaller = knownCaller.pipe(

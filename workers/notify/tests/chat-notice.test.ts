@@ -28,10 +28,14 @@ const swapped = Schema.decodeUnknownSync(
 );
 /** One look at the raw store right before each swap. */
 type AtSwap = (store: ReturnType<typeof memoryState>) => void;
-const engine = (caller: string, isDurable: () => boolean, atSwap: AtSwap) => {
+const engine = (
+  caller: { recognised?: "unanswered"; worker: string },
+  isDurable: () => boolean,
+  atSwap: AtSwap
+) => {
   const state = memoryState();
   return testLayer({
-    caller: { worker: caller },
+    caller,
     name: "notify",
     state: (id, input) => {
       if (id === "notify::state::compare-and-set") {
@@ -47,12 +51,16 @@ const engine = (caller: string, isDurable: () => boolean, atSwap: AtSwap) => {
 const world = (
   settings: Record<string, string> = {},
   {
-    caller = "harness",
+    caller = { worker: "harness" },
     isDurable = () => true,
     atSwap = () => {
       // Nothing else happens.
     },
-  }: { atSwap?: AtSwap; caller?: string; isDurable?: () => boolean } = {}
+  }: {
+    atSwap?: AtSwap;
+    caller?: Parameters<typeof engine>[0];
+    isDurable?: () => boolean;
+  } = {}
 ) => {
   for (const [name, value] of Object.entries({
     NOTIFY_BACKEND: "ntfy",
@@ -628,10 +636,26 @@ test("what is off the device is forgotten after two days, the rest after two wee
   );
 });
 
+test("while the engine does not say who called, the harness is told to try again", async () => {
+  assert.deepEqual(
+    await world(
+      {},
+      { caller: { recognised: "unanswered", worker: "harness" } }
+    )(
+      Effect.gen(function* run() {
+        const answer = yield* call(chatNotice, done);
+        // Refused before anything was tried: not even its receipt is there.
+        return { ...answer, kept: (yield* rows).length };
+      })
+    ),
+    { kept: 0, result: "refused" }
+  );
+});
+
 test("only the harness is answered, and without a device it is refused", async () => {
   const other = await world(
     {},
-    { caller: "inbox" }
+    { caller: { worker: "inbox" } }
   )(call(chatNotice, done).pipe(Effect.flip));
   assert.equal(other._tag, "NotForCaller");
   assert.deepEqual(
