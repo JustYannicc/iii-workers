@@ -109,7 +109,7 @@ test('links, dev servers, light and dark', async ({ page, stack }) => {
       await link.click()
       await until('a tab on 5173 with the shop', async () => (await at(5173))?.title === 'Corner shop')
       await page.waitForTimeout(3_000)
-      const said = `${await page.locator('.br-ui-url-host').allInnerTexts()} ${await page.locator('[data-iii-ui="browser"] form input').first().inputValue()}`
+      const said = `${await page.locator('.br-ui-url-host').allInnerTexts()} ${await page.locator('[aria-label="page url"]').first().inputValue()}`
       say('address bar', said)
       if (!said.includes('localhost:5173')) throw new Error(`the address bar says "${said}"`)
     })
