@@ -7,11 +7,13 @@ import { Effect, Exit } from "effect";
 import { implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
+import { saveAccount, services } from "../src/accounts.ts";
 import { browserChromium, workersList } from "../src/callees.ts";
 import type { Service } from "../src/contracts.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
+import { takeOverKept } from "../src/declared-takeover.ts";
 import { registerDeclared } from "../src/declared.ts";
 import {
   checkAccountLive,
@@ -54,7 +56,10 @@ const ENTRY = {
   value: { characters: "alphanumeric_dash", prefix: "st_" },
 };
 
-type Entry = Omit<typeof ENTRY, "takes_kept"> & { takes_kept?: boolean };
+type Entry = Omit<typeof ENTRY, "takes_kept"> & {
+  readonly kind?: string;
+  readonly takes_kept?: boolean;
+};
 
 type Launch = NonNullable<(typeof browserChromium.output.Type)["provider"]>;
 
@@ -90,11 +95,9 @@ const world = (entry: Entry = ENTRY) => {
       )
     )
   );
+  const running = Effect.provide(engine);
   const within = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(
-      Effect.provideService(Declared, declarations),
-      Effect.provide(engine)
-    );
+    effect.pipe(Effect.provideService(Declared, declarations), running);
   const drawn = within(
     Effect.gen(function* drawn() {
       const listed = yield* listServicesLive.handler({});
@@ -117,7 +120,7 @@ const world = (entry: Entry = ENTRY) => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  return { browser, made, row, run: opened.run, within };
+  return { browser, engine: running, made, row, run: opened.run, within };
 };
 
 const succeeded = <A, E>(exit: Exit.Exit<A, E>): A => {
@@ -133,6 +136,8 @@ const launched = (at: number, more: Partial<Launch> = {}): Launch => ({
 });
 const refusedAt = (at: number): Launch =>
   launched(at, { code: "launch_failed", exit_code: 77, state: "failed" });
+
+const named = (account: string) => ({ account, service: "stealth" });
 
 const round = checkAccountsLive.handler({});
 const started = registerDeclared.pipe(Effect.andThen(round));
@@ -150,8 +155,17 @@ test("a key a script kept is connected by itself, and Connected once its program
   assert.equal(waiting.status?.state, undefined, "nothing shows it yet");
   assert.match(waiting.status?.said ?? "", /next time iii's browser starts/u);
 
-  // It ran before connect took the key over: with this very key.
-  const at = Date.now() - 60_000;
+  // A launch from before connect took the key over may have had another one.
+  browser.launch = launched(Date.now() - 60_000);
+  succeeded(await run(within(round)));
+  const earlier = await row();
+  assert.equal(earlier.status?.state, undefined);
+  browser.launch = refusedAt(Date.now() - 50_000);
+  succeeded(await run(within(round)));
+  const refusedBefore = await row();
+  assert.equal(refusedBefore.status?.state, undefined);
+
+  const at = Date.now() + 1000;
   browser.launch = launched(at);
   succeeded(await run(within(round)));
   const working = await row();
@@ -169,14 +183,18 @@ test("a key a script kept is connected by itself, and Connected once its program
 test("a key taken over is replaced and removed as any other, and is not taken over again once removed", async () => {
   const { browser, made, row, run, within } = world();
   made.secrets.set(LICENCE, KEY);
-  browser.launch = launched(Date.now() - 60_000);
   succeeded(await run(within(started)));
+  browser.launch = launched(Date.now());
+  succeeded(await run(within(round)));
   const first = await row();
   assert.equal(first.status?.state, "connected");
-  const named = { account: first.account, service: "stealth" };
 
   succeeded(
-    await run(within(linkNewKeyLive.handler({ ...named, key: "st_second-2" })))
+    await run(
+      within(
+        linkNewKeyLive.handler({ ...named(first.account), key: "st_second-2" })
+      )
+    )
   );
   assert.equal(made.secrets.get(LICENCE), "st_second-2");
   succeeded(await run(within(round)));
@@ -187,11 +205,11 @@ test("a key taken over is replaced and removed as any other, and is not taken ov
     "the launch before says nothing of the new key"
   );
   browser.launch = launched(Date.now() + 60_000);
-  succeeded(await run(within(checkAccountLive.handler(named))));
+  succeeded(await run(within(checkAccountLive.handler(named(first.account)))));
   const checked = await row();
   assert.equal(checked.status?.state, "connected");
 
-  succeeded(await run(within(removeAccountLive.handler(named))));
+  succeeded(await run(within(removeAccountLive.handler(named(first.account)))));
   succeeded(await run(within(round)));
   const removed = await row();
   assert.equal(removed.accounts, 0);
@@ -199,28 +217,43 @@ test("a key taken over is replaced and removed as any other, and is not taken ov
   assert.deepEqual(succeeded(await run(within(copies.list))), []);
 });
 
-test("a launch the program ended because of the key asks for another; any other failed launch, and one of another provider, say nothing", async () => {
+test("a launch the program ended because of the key asks for another; one that failed otherwise says that it did not start; one of another provider says nothing", async () => {
   const { browser, made, row, run, within } = world();
   made.secrets.set(LICENCE, KEY);
-  const at = Date.now() - 60_000;
-  browser.launch = launched(at);
   succeeded(await run(within(started)));
+  const at = Date.now() + 1000;
   const says = async (launch: Launch) => {
     browser.launch = launch;
     succeeded(await run(within(checkAccountsLive.handler({ force: true }))));
     const { status } = await row();
     return status?.state;
   };
+  assert.equal(await says(launched(at)), "connected");
+  assert.equal(
+    await says({ ...refusedAt(at + 500), code: "install_pending" }),
+    "connected",
+    "its build is still on its way"
+  );
   assert.equal(
     await says({ ...refusedAt(at + 1000), exit_code: 78 }),
-    "connected",
-    "its server could not be reached"
+    "error",
+    "its server could not be reached, and the browser runs without it"
   );
+  const failed = await row();
+  assert.match(failed.status?.said ?? "", /didn't start the last time/u);
+  assert.deepEqual(failed.status?.fix, { does: "check" });
+  assert.equal(await says(launched(at + 1500)), "connected");
   assert.equal(
     await says({ ...refusedAt(at + 2000), worker: "another" }),
     "connected"
   );
   assert.equal(await says(refusedAt(at + 3000)), "needs_sign_in");
+  // The licence was renewed at the service, under the same key.
+  assert.equal(
+    await says({ ...refusedAt(at + 3500), exit_code: 78 }),
+    "needs_sign_in"
+  );
+  assert.equal(await says(launched(at + 4000)), "connected");
 });
 
 /** What a round leaves of a key kept under the name of `entry`: all of it, or a failed test. */
@@ -234,6 +267,136 @@ const leavesAlone = async (entry: Entry, value: string) => {
   assert.equal(made.secrets.get(LICENCE), value);
   assert.deepEqual(succeeded(await run(within(copies.list))), []);
 };
+
+test("a key given once on the page, before its entry kept accounts, is taken over and never deleted", async () => {
+  const { takes_kept: _taken, ...rest } = ENTRY;
+  const once = world({ ...rest, kind: "one_time" });
+  succeeded(
+    await once.run(
+      once.within(
+        registerDeclared.pipe(
+          Effect.andThen(
+            linkNewKeyLive.handler({ key: KEY, service: "stealth" })
+          )
+        )
+      )
+    )
+  );
+  assert.equal(once.made.secrets.get(LICENCE), KEY);
+  // The same connect, started again with the entry as it is now.
+  const now = Effect.provideService(Declared, declarationsOf(ENTRY));
+  succeeded(await once.run(once.engine(registerDeclared.pipe(now))));
+  assert.equal(once.made.secrets.get(LICENCE), KEY, "kept at the start");
+  succeeded(await once.run(once.engine(round.pipe(now))));
+  assert.equal(once.made.secrets.get(LICENCE), KEY);
+  assert.equal(once.made.records("connect.accounts").length, 1);
+});
+
+test("a launch with the key before says nothing of a new one whose copy is not written yet", async () => {
+  const { browser, made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const { account } = await row();
+  made.refuseWrites.add(LICENCE);
+  const given = await run(
+    within(
+      linkNewKeyLive.handler({ account, key: "st_new-2", service: "stealth" })
+    )
+  );
+  assert.ok(Exit.isFailure(given), "its copy could not be written");
+  assert.equal(made.secrets.get(LICENCE), KEY);
+  browser.launch = launched(Date.now() + 1000);
+  succeeded(await run(within(checkAccountLive.handler(named(account)))));
+  const working = await row();
+  assert.notEqual(working.status?.state, "connected");
+  browser.launch = refusedAt(Date.now() + 2000);
+  succeeded(await run(within(checkAccountLive.handler(named(account)))));
+  const refused = await row();
+  assert.notEqual(refused.status?.state, "needs_sign_in");
+});
+
+test("two rounds at once make one account, and so do a round and a key given at the same moment", async () => {
+  const twice = world();
+  twice.made.secrets.set(LICENCE, KEY);
+  succeeded(await twice.run(twice.within(registerDeclared)));
+  succeeded(
+    await twice.run(
+      twice.within(
+        Effect.all([takeOverKept(), takeOverKept()], {
+          concurrency: "unbounded",
+        })
+      )
+    )
+  );
+  const once = await twice.row();
+  assert.equal(once.accounts, 1);
+
+  const beside = world();
+  beside.made.secrets.set(LICENCE, KEY);
+  succeeded(await beside.run(beside.within(registerDeclared)));
+  const [given] = succeeded(
+    await beside.run(
+      beside.within(
+        Effect.all(
+          [
+            linkNewKeyLive
+              .handler({ key: "st_given-2", service: "stealth" })
+              .pipe(Effect.exit),
+            takeOverKept(),
+          ],
+          { concurrency: "unbounded" }
+        )
+      )
+    )
+  );
+  const one = await beside.row();
+  assert.ok(Exit.isFailure(given), "the kept key was there first");
+  assert.equal(one.accounts, 1);
+  assert.equal(beside.made.secrets.get(LICENCE), KEY);
+});
+
+test("a kept key that is another account's by its reference is left alone", async () => {
+  const { made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(
+    await run(
+      within(
+        registerDeclared.pipe(
+          Effect.andThen(
+            services.set("other", { ...licence, id: "other", name: "Other" })
+          ),
+          Effect.andThen(
+            saveAccount({
+              account: "main",
+              connected_at: new Date().toISOString(),
+              identity: { id: "someone", name: "someone" },
+              scopes: [],
+              secret: `secret://${LICENCE}`,
+              service: "other",
+              status: "connected",
+            })
+          ),
+          Effect.andThen(round)
+        )
+      )
+    )
+  );
+  const left = await row();
+  assert.equal(left.accounts, 0);
+  assert.equal(made.secrets.get(LICENCE), KEY);
+});
+
+test("an account the person removed does not come back from a key the store did not let go of", async () => {
+  const { made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const { account } = await row();
+  succeeded(await run(within(removeAccountLive.handler(named(account)))));
+  made.secrets.set(LICENCE, `${KEY}\n`);
+  succeeded(await run(within(round)));
+  const gone = await row();
+  assert.equal(gone.accounts, 0);
+});
 
 test("a kept key that is not this service's is left alone, and so is one whose entry does not say so", async () => {
   await leavesAlone(ENTRY, "something-else");

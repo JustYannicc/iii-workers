@@ -31,6 +31,12 @@ export const settings = defineSettings({
       description:
         "The server can name the browser worker the key is handed to, when it runs under another name.",
     },
+    {
+      env: "CLOAKBROWSER_SEED_FILE",
+      title: "Device seed",
+      description:
+        "The server can keep the device CloakBrowser presented before this worker ran it.",
+    },
   ],
   schema: Schema.Struct({
     license_key: SecretRef.annotate({

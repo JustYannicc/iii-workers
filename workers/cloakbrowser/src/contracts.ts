@@ -108,6 +108,7 @@ export const StatusReason = Schema.Literals([
   "archive_missing",
   "version_rollback",
   "state_unavailable",
+  "seed_differs",
 ]);
 
 const Verified = Schema.Struct({
@@ -140,7 +141,7 @@ export const status = defineFunction({
     }),
     reason: StatusReason.annotate({
       description:
-        "ok, or the first thing in the way: key_missing, key_malformed, key_unreadable, unreachable (CloakHQ did not answer), signature_invalid, version_mismatch, archive_missing (CloakHQ's manifest was refused), version_rollback (CloakHQ named a version older than the one accepted before), state_unavailable (the worker's records could not be read).",
+        "ok, or the first thing in the way: key_missing, key_malformed, key_unreadable, unreachable (CloakHQ did not answer), signature_invalid, version_mismatch, archive_missing (CloakHQ's manifest was refused), version_rollback (CloakHQ named a version older than the one accepted before), state_unavailable (the worker's records could not be read), seed_differs (the device seed kept is not the one the machine had before: no build is handed out until they are the same).",
     }),
     key: Schema.Boolean.annotate({
       description:

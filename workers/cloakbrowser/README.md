@@ -17,7 +17,7 @@ The worker registers a **CloakBrowser** row with connect's Connections page. It 
 - **Declared** (simplest): add [`connect-entry.json`](https://github.com/JustYannicc/iii-workers/blob/main/workers/cloakbrowser/connect-entry.json) to the services of connect's `CONNECT_DESCRIPTIONS_FILE`. The pasted key goes straight to that secret, held to CloakHQ's key shape (`cb_`, then letters, digits, `-` and `_`). Connect keeps the declaration and refuses this worker's own registration, which the worker's log says once at each start. A key already kept under that name, by a script or by hand, is connected by itself, with no paste (`takes_kept`).
 - **Delivered**: with no declaration, connect hands the key over by its delivery rules: list the worker in `CONNECT_DELIVER_TO` (`{"cloakbrowser": ["cloakbrowser"]}`), and a login in `CONNECT_ALLOW_LOGINS` allows it on connect's delivery page.
 
-The row says **Connected** once the browser has launched CloakBrowser with the key, from that launch on: CloakBrowser checks the key with CloakHQ at every launch, and connect asks the browser how the last one went. A launch that ended with 77 (invalid, expired or missing) asks for a new key. A launch that failed for another reason says nothing of the key.
+The row says **Connected** once the browser has launched CloakBrowser with the key, from that launch on: CloakBrowser checks the key with CloakHQ at every launch, and connect asks the browser how the last one went. A launch that ended with 77 (invalid, expired or missing) asks for a new key. A launch that failed for another reason shows as an error that CloakBrowser didn't start, until one works.
 
 ## Quickstart
 
@@ -59,6 +59,7 @@ What decides which program the browser runs is the machine's, never a setting an
 | `CLOAKBROWSER_VERSION` | A version to stay on, such as `159.0.8154.58.1`; unset follows CloakHQ's latest build |
 | `CLOAKBROWSER_ORIGIN` | Where builds come from, `https://cloakbrowser.dev` unless set: for a mirror (https, or http on loopback). The browser then downloads from the mirror, sending it the licence key as a bearer token |
 | `CLOAKBROWSER_SIGNING_KEY` | The Ed25519 key that mirror signs its manifests with, base64 of the raw 32 bytes. Unset, CloakHQ's own key is the only one accepted |
+| `CLOAKBROWSER_SEED_FILE` | A file holding the device seed of a CloakBrowser that ran here before this worker (five digits, 10000 to 99999), so sites go on seeing the same device. Taken once, while the worker has none; from then on it hands out no build while the two differ |
 | `CLOAKBROWSER_BROWSER_WORKER` | The name the browser worker runs under, `browser` unless set: the only worker handed the key |
 
 A blank value counts as unset; one that is not what it should be stops the worker at start, saying which. The settings form shows which of them the server set, never their values.
@@ -81,14 +82,14 @@ CloakBrowser checks the key with CloakHQ at every launch, and exits with a statu
 
 ## The device seed
 
-CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerprint=<seed>`. The worker makes one seed (10000 to 99999) the first time the browser asks, keeps it in its `state` scope, and hands the same one at every launch, so sites that remember a device see the same one after every restart. A new seed at each launch would present a new device each time. Run one copy of the worker: two copies starting at the same moment could each make one.
+CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerprint=<seed>`. The worker makes one seed (10000 to 99999) the first time the browser asks, keeps it in its `state` scope, and hands the same one at every launch, so sites that remember a device see the same one after every restart. A new seed at each launch would present a new device each time. With `CLOAKBROWSER_SEED_FILE` it starts from the seed the machine had before, and `cloakbrowser::status` says `seed_differs` while the one kept is another. Run one copy of the worker: two copies starting at the same moment could each make one.
 
 ## Functions
 
 | Function | Does | Answers |
 | --- | --- | --- |
 | `cloakbrowser::browser::launch` | The browser's Chromium provider: the build, `--fingerprint=<seed> --fingerprint-platform=<platform>`, `enable-automation` left out, and `CLOAKBROWSER_LICENSE_KEY` in the launch's environment. Answers only the browser worker (by the engine's name for the caller and its connection, in this worker's namespace); internal, and nobody may observe it | `{ build, args, env }`, a failed call (`caller_unanswered`) while the engine does not say who calls, or `{ error: { code, message } }` with `not_configured` (no key, or not a CloakBrowser key), `unsupported_platform`, `unavailable` (no build could be checked, or the engine, `state` or `secrets` did not answer in time) or `refused` (another caller) |
-| `cloakbrowser::status` | Whether it can supply CloakBrowser now; `fresh: true` checks with CloakHQ past the interval, at most once a minute (a call within it gets what that check found). It keeps nothing: `current` is the build the browser is handed, `found` the build a check in the last minute accepted when that is another one (the first launch after the interval takes what CloakHQ offers then). Between checks, `reason` is what the last kept check ran into | `{ reason, key, seed, platform, current?, found?, previous?, checked_at? }`, `reason` one of `ok`, `key_missing`, `key_malformed`, `key_unreadable`, `unreachable`, `signature_invalid`, `version_mismatch`, `archive_missing`, `version_rollback`, `state_unavailable`. Never the key |
+| `cloakbrowser::status` | Whether it can supply CloakBrowser now; `fresh: true` checks with CloakHQ past the interval, at most once a minute (a call within it gets what that check found). It keeps nothing: `current` is the build the browser is handed, `found` the build a check in the last minute accepted when that is another one (the first launch after the interval takes what CloakHQ offers then). Between checks, `reason` is what the last kept check ran into | `{ reason, key, seed, platform, current?, found?, previous?, checked_at? }`, `reason` one of `ok`, `key_missing`, `key_malformed`, `key_unreadable`, `unreachable`, `signature_invalid`, `version_mismatch`, `archive_missing`, `version_rollback`, `state_unavailable`, `seed_differs`. Never the key |
 
 ## The licence's one session
 

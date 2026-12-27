@@ -299,6 +299,9 @@ export const claimKept = Effect.fn("connect.declared.claimKept")(
     return yield* oneChange(
       Effect.gen(function* claimed() {
         const store = yield* TokenStore;
+        if ((yield* nameTaken(handover.secret)) !== undefined) {
+          return "name_taken";
+        }
         const kept = Option.getOrUndefined(yield* store.read(handover.secret));
         if (
           kept === undefined ||

@@ -7,32 +7,61 @@ import { call } from "iii-effect";
 import type { AccountRecord } from "./accounts.ts";
 import { browserChromium } from "./callees.ts";
 import type { Service } from "./contracts.ts";
-import { copies } from "./declared-copy-records.ts";
-import { holdsTakenOver } from "./declared-permission.ts";
+import { copies, grantOf } from "./declared-copy-records.ts";
+import { deliveries } from "./delivery-records.ts";
+import { fingerprintOf } from "./delivery-secrets.ts";
 import { launchCheckOf } from "./proof.ts";
+import { keyName, TokenStore } from "./token-store.ts";
 
 /** The browser runs the program with --version for its answer, which takes a moment. */
 const BROWSER_ANSWERS_WITHIN_MS = 8000;
 
+/** Why a launch went without the program that says nothing of how the program does. */
+const PASSING = new Set(["install_pending", "settings_changed"]);
+
 /**
- * From when a launch was given the account's key: since its copy was written, which is what the
- * program is handed, or since the key was linked. A key taken over was there all along.
+ * From when a launch is given the key the account has now: since the program's copy of it was
+ * written, a declared one or one the person allowed. None while that copy is another key's, or may
+ * be: Replace key writes it after the account has the new key, and a store that fails writes it
+ * later. A launch before that says nothing of this key, whatever it came to.
  */
 const givenSince = Effect.fnUntraced(function* givenSince(
   service: Service,
   record: AccountRecord
 ) {
-  if (holdsTakenOver(record)) {
-    return 0;
-  }
   const copy = Option.getOrUndefined(yield* copies.get(service.id));
-  return Date.parse(copy?.at ?? record.began_at ?? record.connected_at);
+  if (copy !== undefined) {
+    return copy.writing === undefined &&
+      copy.holder?.account_id === record.account_id &&
+      copy.holder?.grant === grantOf(record)
+      ? Date.parse(copy.at)
+      : undefined;
+  }
+  const delivery = Option.getOrUndefined(yield* deliveries.get(service.id));
+  const name = keyName(record.secret);
+  if (delivery?.written_at === undefined || name === undefined) {
+    return;
+  }
+  const store = yield* TokenStore;
+  // A store that does not answer: not known this time.
+  const written = yield* store.read(name).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeedNone,
+        onSome: (key) => Effect.asSome(fingerprintOf(key)),
+      })
+    ),
+    Effect.orElseSucceed(() => Option.none<string>())
+  );
+  return Option.contains(written, delivery.written)
+    ? Date.parse(delivery.written_at)
+    : undefined;
 });
 
 /**
  * What the latest launch says of an account's key: when the program ran with it, that it refused it,
- * or nothing, as when the browser has not started with this key yet, does not answer, or failed to
- * start for a reason of its own.
+ * that it did not start for another reason, or nothing, as when the browser has not started with this
+ * key yet or does not answer.
  */
 export const latestLaunch = Effect.fn("connect.latestLaunch")(
   function* latestLaunch(service: Service, record: AccountRecord) {
@@ -53,22 +82,26 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
       Effect.option
     );
     const launch = Option.getOrUndefined(answer)?.provider ?? undefined;
-    if (
-      launch === undefined ||
-      launch.worker !== check.provider ||
-      launch.timestamp < (yield* givenSince(service, record))
-    ) {
+    if (launch === undefined || launch.worker !== check.provider) {
+      return;
+    }
+    const since = yield* givenSince(service, record);
+    if (since === undefined || launch.timestamp < since) {
       return;
     }
     const at = new Date(launch.timestamp).toISOString();
     if (launch.state === "launched") {
-      return { at, took: true };
+      return { at, said: "took" as const };
+    }
+    // Still on its way, or not used only this once: the next launch says.
+    if (launch.state !== "failed" || PASSING.has(launch.code ?? "")) {
+      return;
     }
     const exit = launch.exit_code ?? undefined;
     return launch.code === "launch_failed" &&
       exit !== undefined &&
       check.refused_exits.includes(exit)
-      ? { at, took: false }
-      : undefined;
+      ? { at, said: "refused" as const }
+      : { at, said: "failed" as const };
   }
 );

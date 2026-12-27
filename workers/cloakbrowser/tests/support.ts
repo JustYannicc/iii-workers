@@ -2,7 +2,7 @@
 // reads, and the worker's functions on a test layer with a stand-in for secrets::resolve.
 import { generateKeyPairSync, sign } from "node:crypto";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
 import type { WideEvent } from "evlog";
 import { CallFailed, memoryState, serve, testLayer } from "iii-effect";
@@ -14,6 +14,7 @@ import { browserLayer } from "../src/callers.ts";
 import { CloakHQ, CloakHQUnreachable } from "../src/cloakhq.ts";
 import { lastPlatformLayer } from "../src/key.ts";
 import { launchLive } from "../src/launch.ts";
+import { MachineSeed } from "../src/seed.ts";
 import { settings } from "../src/settings.ts";
 import type { Settings } from "../src/settings.ts";
 import { statusLive } from "../src/status.ts";
@@ -112,6 +113,8 @@ export interface Run {
   readonly settings?: Partial<Settings>;
   /** CLOAKBROWSER_VERSION, as the machine sets it. */
   readonly pinned?: string;
+  /** The seed CLOAKBROWSER_SEED_FILE holds. */
+  readonly machineSeed?: string;
   /** What the engine says of the caller's connection: that it is that worker, unless given. */
   readonly recognised?: Recognition;
   /** state::* fails. */
@@ -142,6 +145,7 @@ export const run = async <A, E>(
         keyValueStore({ scope: "cloakbrowser" }),
         lastPlatformLayer,
         browserLayer,
+        Layer.succeed(MachineSeed, Option.fromUndefinedOr(options.machineSeed)),
         recentLayer
       )
     ),

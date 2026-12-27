@@ -13,6 +13,7 @@ import { browserLayer } from "./callers.ts";
 import { layer as cloakhq } from "./cloakhq.ts";
 import { lastPlatformLayer } from "./key.ts";
 import { launchLive } from "./launch.ts";
+import { machineSeedLayer } from "./seed.ts";
 import { cloakbrowser } from "./service.ts";
 import { settings } from "./settings.ts";
 import { statusLive } from "./status.ts";
@@ -36,6 +37,7 @@ runMain(
           keyValueStore({ scope: "cloakbrowser" }),
           lastPlatformLayer,
           browserLayer,
+          machineSeedLayer,
           recentLayer
         )
       )
