@@ -558,7 +558,7 @@ A Codex limit nobody has used is dated one whole period ahead of every answer, s
 
 Claude and Codex report percentages of different ceilings, so 10 points of five hours and 10 points of a week are not the same amount. Watch counts each limit by itself. A request has to fit into every limit of an account, and the dial shows the tightest one.
 
-A provider that answers in whole percents can hide almost one more in each limit. For a much larger team that adds up to whole accounts. So for Codex the plan counts one more percent at the last answer of each period in which a limit was used. The forecast assumes that Codex reports whole percents. If that's not so, it can be one account too high for a very large team.
+Codex answers in whole percents, as [the type in OpenAI's own code](https://github.com/openai/codex/blob/main/codex-rs/codex-backend-openapi-models/src/models/rate_limit_window_snapshot.rs) shows, so each limit can hide almost one more. For a much larger team that adds up to whole accounts. So the plan counts one more percent at the last answer of each period in which a limit was used. Whether Codex rounds down or to the nearest isn't known, and the plan holds for both.
 
 The plan places what an account used between two answers as one load, while a pool places each request. So the count can now and then be one account too low, mostly for a team much larger than today's. In made-up pools no request was refused with it at the full limits, and most of the reserve was left.
 

@@ -243,9 +243,10 @@ const refilledBefore = (
     : undefined;
 };
 
-// A provider that answers in whole percents can hide almost one more of each
-// limit in use. What the answers look like can't tell whether it does: a stored
-// balance has finished bookings taken off, so any of them can show a fraction.
+// Codex answers in whole percents (`used_percent: i32` in openai/codex,
+// codex-backend-openapi-models/src/models/rate_limit_window_snapshot.rs), so each
+// limit in use can hide almost one more. A fraction in a stored balance says
+// nothing against that: it comes from bookings taken off.
 const wholePercent = limit / 100;
 
 const closingEstimate = (
