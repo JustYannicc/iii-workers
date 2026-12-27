@@ -37,6 +37,8 @@ export const Login = Schema.Struct({
 export type BridgeLogin = typeof Login.Type;
 
 const Whoami = Schema.Struct({
+  /** What a message begins with that the bridge takes as an order to itself: `!wa`. */
+  command_prefix: Schema.optionalKey(Schema.String),
   logins: Schema.NullOr(Schema.Array(Login)).pipe(
     Schema.withDecodingDefaultKey(Effect.succeed([]))
   ),
@@ -170,11 +172,18 @@ export const askBridge = <A, I>(
     return yield* askWith(bridge, where, user, request, schema);
   });
 
+/** What the bridge says of itself to the worker's user: its logins and its command prefix. */
+export const whoamiOf = (bridge: Bridge) =>
+  askBridge(bridge, { method: "GET", path: "/whoami" }, Whoami).pipe(
+    Effect.map(({ command_prefix, logins }) => ({
+      logins: logins ?? [],
+      prefix: command_prefix,
+    }))
+  );
+
 /** The bridge's logins for the worker's user, with each one's state. */
 export const loginsOf = (bridge: Bridge) =>
-  askBridge(bridge, { method: "GET", path: "/whoami" }, Whoami).pipe(
-    Effect.map(({ logins }) => logins ?? [])
-  );
+  whoamiOf(bridge).pipe(Effect.map(({ logins }) => logins));
 
 /** The ways the bridge signs a login in, waiting `seconds` at most for its answer. */
 export const flowsOf = (bridge: Bridge, seconds = SECONDS) =>

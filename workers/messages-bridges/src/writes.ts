@@ -63,9 +63,12 @@ const sendMessage = (input: In<typeof send>) =>
           body: input.text,
           msgtype: "m.text",
           ...reply,
-        })
+        }),
+        [input.text]
       );
     }
+    // The file's name stands for a caption that is not there.
+    const words = [input.text ?? "", file.file_name];
     const data = Buffer.from(file.base64, "base64");
     const url = yield* writeAs(
       input,
@@ -73,7 +76,8 @@ const sendMessage = (input: In<typeof send>) =>
         data,
         name: file.file_name,
         type: file.mime_type,
-      })
+      }),
+      words
     );
     return yield* writeAs(
       input,
@@ -85,7 +89,8 @@ const sendMessage = (input: In<typeof send>) =>
         msgtype: msgtypeOf(file.mime_type),
         url,
         ...reply,
-      })
+      }),
+      words
     );
   });
 
@@ -156,7 +161,8 @@ export const editLive = implement(edit, (input) =>
           "m.relates_to": { event_id: input.message, rel_type: "m.replace" },
           msgtype,
         });
-      })
+      }),
+      [input.text]
     );
     return DONE;
   })

@@ -87,6 +87,10 @@ interface PairingFailure {
   current?: Answered;
 }
 
+interface Orders {
+  prefix: string | undefined;
+}
+
 export const bridge = (secret: string) => {
   const recorded: Recorded[] = [];
   const processes = new Map<string, Process>();
@@ -246,6 +250,8 @@ export const bridge = (secret: string) => {
 
   /** While `now`, the bridge's list of logins answers 503, as a provisioning API that is down. */
   const whoamiFails = { now: false };
+  /** What this bridge takes as an order; undefined for one that does not say. */
+  const orders: Orders = { prefix: "!wa" };
   const whoamiWait = { until: Promise.resolve(undefined) };
   /** While `status` is set, a logout answers it and ends nothing, as a bridge in trouble. */
   const logoutFails: LogoutFailure = { status: undefined };
@@ -304,7 +310,7 @@ export const bridge = (secret: string) => {
    */
   const whoami = (): Json => ({
     bridge_bot: "@whatsappbot:chats.example.org",
-    command_prefix: "!wa",
+    ...(orders.prefix !== undefined && { command_prefix: orders.prefix }),
     homeserver: "chats.example.org",
     login_flows: [
       { description: "Scan a QR code", id: "qr", name: "QR" },
@@ -420,6 +426,7 @@ export const bridge = (secret: string) => {
     letLogoutsGo,
     letStopsGo,
     linked,
+    orders,
     whoamiFails,
     whoamiWait,
     logins,
