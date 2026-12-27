@@ -12,27 +12,27 @@ jobs:
       matrix:
         include:
           - name: harness tests
-            commit: 6f4cc01794ee0c6065709daf829487ea176fb358
+            commit: 95a2b647016170428ef60be7bb893b8719ca170c
             folder: harness
             run: |
               cargo test --locked --all-features --no-fail-fast
           - name: harness Clippy and format
-            commit: 6f4cc01794ee0c6065709daf829487ea176fb358
+            commit: 95a2b647016170428ef60be7bb893b8719ca170c
             folder: harness
             run: |
               cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
           - name: provider-claude-code tests
-            commit: 6f4cc01794ee0c6065709daf829487ea176fb358
+            commit: 95a2b647016170428ef60be7bb893b8719ca170c
             folder: provider-claude-code
             run: |
               cargo test --locked --all-features --no-fail-fast
           - name: provider-claude-code Clippy and format
-            commit: 6f4cc01794ee0c6065709daf829487ea176fb358
+            commit: 95a2b647016170428ef60be7bb893b8719ca170c
             folder: provider-claude-code
             run: |
               cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
           - name: two terminal tests, this commit
-            commit: 6f4cc01794ee0c6065709daf829487ea176fb358
+            commit: 95a2b647016170428ef60be7bb893b8719ca170c
             folder: provider-claude-code
             run: |
               for i in $(seq 12); do cargo test --locked --lib -- --test-threads=1 a_stop_ends_what_waits_under_the_dialog two_try_agains_at_once_give_one_outcome 2>&1 | grep -E '^test cli|^test result|^error'; done
