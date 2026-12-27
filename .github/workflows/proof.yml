@@ -1,0 +1,38 @@
+name: Claude seats without a weekly limit in the proxy
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  proxy:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: format
+            run: gofmt -d .
+          - part: vet
+            run: go vet ./...
+          - part: new tests
+            run: go test -count=1 -run 'TestClaudePlans|TestClaudeSeat|TestClaudeAccountReturns|TestSharedClaudeSeat|TestAnswerWithoutLimits' .
+          - part: all tests with race detection
+            run: go test -race -count=1 ./...
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: examples/cliproxy/go.sum
+      - run: ${{ matrix.run }}
