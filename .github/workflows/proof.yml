@@ -99,7 +99,7 @@ jobs:
       matrix:
         include:
           - { name: "the card", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
-          - { name: "questions in the composer", commit: 7b59eef3637995904e06c6e382761c3285237ad8, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "questions in the composer", commit: 525d8abac97a884c4d6870823580783a4a6534dd, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
