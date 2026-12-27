@@ -27,3 +27,9 @@ sub('archive_after_turn/look.rs','        .filter(|held| held.complete)\n       
 sub('archive_after_turn.rs','cut_short(record).or_else(|| record','cut_short(record).filter(|_| false).or_else(|| record')
 # a command in the background is not looked for
 sub('archive_after_turn/look.rs','    if started.is_empty() {','    if !started.is_empty() || started.is_empty() {')
+# a message on its way is not seen
+sub('archive_after_turn.rs','if deps.locks.is_coming(id) {','if false && deps.locks.is_coming(id) {')
+# a shell that is gone counts as one that does not answer
+sub('archive_after_turn/look.rs','Err(_) if super::is_absent(deps, SHELL_LIST).await','Err(_) if false && super::is_absent(deps, SHELL_LIST).await')
+# an end that fails says nothing
+sub('archive_after_turn.rs','&& open.is_err()','&& false && open.is_err()')

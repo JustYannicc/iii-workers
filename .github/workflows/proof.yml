@@ -12,12 +12,12 @@ jobs:
         include:
           - { what: clippy, run: "cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { what: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "broken on purpose, eleven times at once", run: "python3 /tmp/look/break.py && python3 /tmp/look/noticed.py" }
+          - { what: "broken on purpose, fourteen times at once", run: "python3 /tmp/look/break.py && python3 /tmp/look/noticed.py" }
     name: "archive-after-turn: ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: e0e238c963b32b8f903b085fb07e069b4832b431
+      COMMIT: 2217ebccf53c8b0d715c2757bb4efbfc5be241b5
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
