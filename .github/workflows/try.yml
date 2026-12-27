@@ -1,0 +1,27 @@
+name: The lists' browser tests of a public commit
+on:
+  push:
+    branches: ["proof/lists-repaired-1"]
+permissions:
+  contents: read
+jobs:
+  lists:
+    # In Chromium and in Safari's engine.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    container: mcr.microsoft.com/playwright:v1.61.1-noble
+    steps:
+      - name: Get the commit
+        run: git init -q . && git config --global --add safe.directory "$GITHUB_WORKSPACE" && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f220fdcb917c9946cef193c34ca18d319578e5b2 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The place after a reload, and the drag, ten times each
+        working-directory: ade/web
+        env: { HOME: /root }
+        run: pnpm exec playwright test --config e2e/stress/lists.config.ts -g "left in older history, it opens|its position promised" --repeat-each 10
+      - name: All of them
+        if: always()
+        working-directory: ade/web
+        env: { HOME: /root }
+        run: |
+          sed -i 's/transcript-(reading|place)/transcript-(reading|place|find)/' e2e/stress/lists.config.ts
+          pnpm exec playwright test --config e2e/stress/lists.config.ts
