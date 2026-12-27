@@ -1,3 +1,4 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 import { Effect, Predicate, Schema } from "effect";
 import type { Action, Need } from "item-pages/format";
 
@@ -6,7 +7,6 @@ import { API } from "../site.ts";
 import type { siteOf } from "../site.ts";
 import { need } from "./actions.ts";
 import type { Input } from "./actions.ts";
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The transitions an issue can take now, each with the fields it demands, so that a page asks for a
 // resolution before and not after Jira refused. A field that can't be asked for makes its move one to do
 // in Jira, and says so.
