@@ -55,14 +55,42 @@ export const route = (account: string, now: number): Route => ({
   ],
 });
 
+const claudeLimits = [
+  ["five_hour", 5 * hour, 9000],
+  ["seven_day", 7 * 24 * hour, 9000],
+  ["seven_day_fable", 7 * 24 * hour, 100],
+] as const;
+/** A Claude subscription for Opus with 1% left in the week of Fable. */
+export const claude = { account: "claude", model: "claude-opus-5-6" };
+const claudeRoute = (now: number): Route => ({
+  ...route(claude.account, now),
+  provider: "claude",
+  model: claude.model,
+  windows: claudeLimits.map(([name, periodMs, remaining]) => ({
+    bucket: `${claude.account}-${name}`,
+    unit: "basis_points",
+    kind: "quota",
+    cadence: "fixed",
+    shared: false,
+    limit: 10_000,
+    remaining,
+    observedAt: now,
+    resetAt: now + hour,
+    periodMs,
+  })),
+});
+
 // One key of a paid project, with limits of its own and of the project.
 export const metered = { account: "metered", provider: "gemini-api" };
 const routes = (accounts: readonly string[], now: number, readAt: number) =>
-  accounts.map((account) =>
-    account === metered.account
-      ? meter({ ...route(account, now), ...metered }, account, now)
-      : route(account, readAt)
-  );
+  accounts.map((account) => {
+    if (account === metered.account) {
+      return meter({ ...route(account, now), ...metered }, account, now);
+    }
+    return account === claude.account
+      ? claudeRoute(readAt)
+      : route(account, readAt);
+  });
 
 export const openWriter = (
   release: Release,

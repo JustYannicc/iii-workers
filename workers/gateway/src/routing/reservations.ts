@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { needed, select, validWindowReadings } from "pool-routing";
 import type { Route, Selection, Snapshot } from "pool-routing";
+import { limitsFor } from "pool-routing/claude-windows";
 
 import { accountLimit, constrained } from "./account-limit.ts";
 import { binding, validMeter } from "./budgets.ts";
@@ -356,7 +357,7 @@ export const reserve = (
     }),
     authorization: authorizationDigest(options, full, request.model, fallback),
     qualified: request.provider !== undefined,
-    estimates: route.windows.map((w) => ({
+    estimates: limitsFor(route, now).map((w) => ({
       bucket: w.bucket,
       meter: metered ? binding(account, w) : null,
       observedAt: w.observedAt,
@@ -416,11 +417,12 @@ export const reservationValid = (
   if (!currentReadings(route, state)) {
     return false;
   }
-  const checked = hold.lastResort ? fallbackRoute(route, input) : route;
+  const limits = hold.lastResort
+    ? fallbackRoute(route, input)?.windows
+    : limitsFor(route, now);
   if (
-    !checked ||
-    checked.windows.length !== hold.estimates.length ||
-    !checked.windows.every((w) =>
+    limits?.length !== hold.estimates.length ||
+    !limits.every((w) =>
       hold.estimates.some(
         (e) =>
           e.bucket === w.bucket &&

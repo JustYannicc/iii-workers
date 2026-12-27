@@ -34,7 +34,11 @@ A session pin stops influencing account selection at its deadline. An active tur
 
 ### Claude subscriptions
 
-Try normal selection first on every attempt, including session preference and every reported window. If no route qualifies, an unshared Claude subscription may still serve a known model when its only obstacle is an observed zero in another family’s week. For example, Sonnet can use an account whose Opus week is empty. The all-model week always applies. Session, OAuth apps and Cowork limits apply when reported. A plan without a session limit needs the proxy’s confirmation. See [the accepted answers](../../../../examples/cliproxy/README.md). Unknown models and shared subscriptions get no exception.
+Some Claude limits belong to one model family: the weeks of Opus, Sonnet and Fable. **As long as another family's week has anything left, it counts for nothing.** It decides neither whether a request fits nor how the account ranks, nothing is booked on it, and no caller waits for it. `limitsFor` in `pool-routing/claude-windows` gives the limits that count, and selection, booking, the check before sending and the wait all use it. The whole reading must be valid first. For an unknown model, a shared subscription or a reading with anything odd in it, every limit counts.
+
+Another family's empty week still closes the account to ordinary selection, because the proxy refuses an ordinary request on any zero. The last resort below covers that. When the week runs out between admission and `checkDispatch`, that turn is refused with a wait of one second and no charge, and the next one finds another account or the last resort.
+
+Try normal selection first on every attempt, including session preference. If no route qualifies, an unshared Claude subscription may still serve a known model when its only obstacle is an observed zero in another family’s week. For example, Sonnet can use an account whose Opus week is empty. The all-model week always applies. Session, OAuth apps and Cowork limits apply when reported. A plan without a session limit needs the proxy’s confirmation. See [the accepted answers](../../../../examples/cliproxy/README.md). Unknown models and shared subscriptions get no exception.
 
 A Claude limit can have a balance before it has a reset time. The proxy sends `resetAt: null` for a valid percentage with a missing or null clock. The router ranks that balance over the full five hours or week and applies the usual freshness cutoff. An exhausted limit stays empty until the proxy measures a new balance. A time appearing on its own releases no reservation. The private hold and the fallback fingerprint use zero for an absent reset. Neither supplies a date to Watch or the page.
 
@@ -62,7 +66,7 @@ Until a reading covers a request, it books what such a request usually takes. `l
 - A balance that rises, or a reset time that appears, disappears or moves by more than a minute, ends a part. Nothing is learned across it, and each part gets its own 1%.
 - Only whole answers count. An error or a broken answer takes quota without making requests look cheaper.
 
-Running answers show in no reading yet, and they may be bigger than the ones before. So on an account that has any, the running answers and the new one must also fit at the full estimate each, whatever their models: with 5% left, five run at once. One request alone may use the rest.
+Running answers show in no reading yet, and they may be bigger than the ones before. So on an account that has any, the running answers and the new one must also fit at the full estimate each on every limit they share: with 5% left, five run at once. One request alone may use the rest.
 
 The cost decides only whether a request fits. Accounts rank as if each request had booked the estimate. Otherwise the smaller bookings of a known account would make it look emptier, and one that nobody knows yet would get few requests and stay unknown. An account where a request fits only at its own cost comes after every account with room for the estimate.
 
@@ -79,7 +83,7 @@ A cost can be too low when requests suddenly grow, or while a provider posts usa
 - A limit without a reset time waits for the next reading too.
 - An account that rests after a refusal waits at least until its rest ends.
 
-Another Claude family's empty week does not count for an account that could still serve the model as a last resort. A full stream count or an account that can't serve for another reason gives one second. A metered account keeps the end of its first period as the hint. When two accounts refused one request, the caller gets the shorter wait, as far as the second one is known to come back.
+Another Claude family's week doesn't count, [under the same conditions](#claude-subscriptions) as everywhere else. A full stream count or an account that can't serve for another reason gives one second. A metered account keeps the end of its first period as the hint. When two accounts refused one request, the caller gets the shorter wait, as far as the second one is known to come back.
 
 ### Replacing a router
 

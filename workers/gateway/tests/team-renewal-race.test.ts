@@ -85,9 +85,9 @@ const stored = Effect.gen(function* read() {
   };
 });
 
-// The first request is served by account one: it charges each of its six
-// limits once and leaves the conversation's preference there.
-const served = { active: 0, cooling: 0, charged: [6, 0], pins: ["one"] };
+// The first request is served by account one: it charges each of the five
+// limits that count for its model once and leaves the conversation's preference there.
+const served = { active: 0, cooling: 0, charged: [5, 0], pins: ["one"] };
 const refused = {
   status: 503,
   calls: [],
@@ -114,7 +114,7 @@ const cases: readonly {
       calls: ["two"],
       after: {
         ...served,
-        charged: [6, 6],
+        charged: [5, 5],
         turns: ["failed false 0", "ok true 2", "ok true 2"],
       },
     },
@@ -127,7 +127,7 @@ const cases: readonly {
       calls: ["two"],
       after: {
         ...served,
-        charged: [6, 6],
+        charged: [5, 5],
         turns: ["failed false 0", "ok true 2", "ok true 2"],
       },
     },

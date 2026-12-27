@@ -1,8 +1,7 @@
 // How long a refused caller waits: until the first account is usable again.
 import { hasRoom, needed } from "pool-routing";
 import type { Route, Selection, Snapshot, Window } from "pool-routing";
-
-import { bindingWindows } from "./claude-fallback.ts";
+import { limitsFor } from "pool-routing/claude-windows";
 
 type Demand = Pick<Selection, "estimate" | "cost">;
 
@@ -53,7 +52,7 @@ const accountWait = (
       known: false,
     };
   }
-  const waits = bindingWindows(route, now)
+  const waits = limitsFor(route, now)
     .filter((w) => w.remaining <= 0 || !hasRoom(route, w, view, demand))
     .map((w) => limitWait(w, atLeast(route, w, demand), now));
   return {

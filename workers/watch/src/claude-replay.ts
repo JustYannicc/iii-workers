@@ -204,7 +204,8 @@ const sessionOffset = (source: Slot, row: Candidate) => {
   return skip < 0 ? undefined : source.start + skip;
 };
 
-// Mirror the quota selector on verified private counters. The common
+// Like the quota selector, but on every verified counter. The selector leaves
+// out another family's week, so this is usually the stricter one. The common
 // per-request estimate cancels in the ranking. Eligibility and debits
 // use the measured amount in each counter, including an observed zero.
 const choose = (

@@ -19,6 +19,7 @@ It unpacks the previous release's source beside this one and lets both work on o
 | --- | --- |
 | Gateway: credential journal, route state, grants | Held, limited and signed-out accounts stay out, the others serve and renew, a paid key keeps its bill |
 | Gateway: what finished answers still take from a limit | Never less than the answers no reading covers yet, and nothing once a newer reading covers them all |
+| Gateway: a request still running at the takeover | Charged to the limits it booked, and its account serves the next one |
 | Gateway: a renewal cut off between its two writes | The account serves if the new sign-in was stored and nobody signed it out, and otherwise stays out until it is signed out and in again |
 | Gateway outbox and Ledger | Every request is counted once, and a sealed quarter gives the same figures and prices |
 | Tool counts | A closed week is delivered once |

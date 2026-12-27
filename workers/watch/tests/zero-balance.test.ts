@@ -253,3 +253,42 @@ test("two independent shared groups can both have an empty week", () => {
     "learning"
   );
 });
+
+/** Sonnet's account with requests running that hold what is left of one limit. */
+const holding = (name: string, opusUsed: number, shared = false) => {
+  const r = route(
+    start,
+    [1000, 1000, opusUsed, 1000, 1000, 1000, 1000],
+    "a",
+    "claude-sonnet-4-6"
+  );
+  return {
+    ...r,
+    windows: r.windows.map((w) => ({
+      ...w,
+      shared,
+      ...(w.claudeWindow === name && { remaining: 100, reserved: 100 }),
+    })),
+  };
+};
+
+/** Opus's week is empty, so Sonnet is served as a last resort. */
+const last = (name: string) => initialState([holding(name, 10_000)]);
+
+test("requests running on a third family's week leave the alternative open", () => {
+  assert.notEqual(last("seven_day_fable"), "exhausted");
+  assert.equal(last("seven_day_sonnet"), "exhausted");
+  assert.equal(last("seven_day_cowork"), "exhausted");
+});
+
+test("requests running on another family's week leave a peer open", () => {
+  const empty = route(start, [1000, 10_000], "b", "claude-sonnet-4-6");
+  const beside = (name: string, shared = false) =>
+    initialState([holding(name, 1000, shared), empty]);
+  assert.notEqual(beside("seven_day_fable"), "exhausted");
+  assert.notEqual(beside("seven_day_opus"), "exhausted");
+  assert.equal(beside("seven_day_sonnet"), "exhausted");
+  assert.equal(beside("seven_day"), "exhausted");
+  // Keys that share a subscription are held to every limit.
+  assert.equal(beside("seven_day_fable", true), "exhausted");
+});
