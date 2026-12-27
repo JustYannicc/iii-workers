@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b807d614bbee1901414b0b721507edd4c1e84840 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb0ad7e26c6ec5e9f81b6e966b8d0afb7f1bc14b && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Build its pages
         run: |
