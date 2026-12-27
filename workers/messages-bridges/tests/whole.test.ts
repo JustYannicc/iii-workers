@@ -23,9 +23,9 @@ const FEATURES = {
     "m.image": {
       caption: 2,
       max_size: 4,
-      mime_types: { "image/*": 1, "image/heic": -2 },
+      mime_types: { "image/gif": -2, "image/png": 1 },
     },
-    "m.video": { mime_types: { "video/mp4": 2 } },
+    "m.video": { mime_types: { "video/*": 1 } },
   },
   max_text_length: 10,
 };
@@ -92,18 +92,14 @@ for (const [what, sent, end] of [
     { attachment: file("audio/ogg;codecs=opus") },
     "sent as m.audio",
   ],
-  [
-    "a picture by its kind",
-    { attachment: file("image/png") },
-    "sent as m.image",
-  ],
+  ["a picture", { attachment: file("image/png") }, "sent as m.image"],
   [
     "a caption of which nothing is said",
     { attachment: file("video/mp4"), text: "look" },
     "sent as m.video",
   ],
   [
-    "a picture of a type the network does not take as one",
+    "a picture of a type the network does not know as one",
     { attachment: file("image/heic", 5), text: "look" },
     "sent as m.file",
   ],
@@ -128,9 +124,19 @@ for (const [what, sent, end] of [
     /takes no file of this type/u,
   ],
   [
-    "a file that is too large",
+    "a picture that is too large as one",
     { attachment: file("image/png", 5) },
-    /up to 0\.0 MB \(4 bytes\) in this chat, and this one has 5/u,
+    "sent as m.file",
+  ],
+  [
+    "a type refused by name, which the bridge treats the same as a plain file",
+    { attachment: file("image/gif") },
+    /takes no file of this type/u,
+  ],
+  [
+    "a file that is too large in any form",
+    { attachment: file("image/png", 1_500_001) },
+    /up to 1\.5 MB \(1,500,000 bytes\) in this chat, and this one has 1,500,001/u,
   ],
 ] as const) {
   test(`${what} ${end instanceof RegExp ? "is refused, and nothing is uploaded" : "is sent"}`, async () => {
@@ -145,6 +151,15 @@ for (const [what, sent, end] of [
     }
   });
 }
+
+test("a kind of which the bridge names no types is not taken", async () => {
+  const { sending, w } = await chat();
+  w.hs.features(ROOM, { file: { "m.file": { mime_types: null } } });
+  assert.match(
+    await sending({ attachment: file("application/pdf") }),
+    /takes no file of this type/u
+  );
+});
 
 test("a voice note's type is written as the bridge knows it", async () => {
   const { sending, w } = await chat();

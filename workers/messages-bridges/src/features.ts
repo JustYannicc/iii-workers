@@ -10,7 +10,7 @@ import type { RoomEvent } from "./matrix.ts";
 
 /** mautrix-go v0.34.0 event/capabilities.go L21-76. */
 const FEATURES = "com.beeper.room_features";
-/** L226-232 there: below 1 the network does not do it, and one that is left out is 0. */
+/** L226-232 there: below 0 it is refused or lost, 0 or left out not done as such, from 1 on done. */
 const Level = Schema.Finite.pipe(
   Schema.withDecodingDefaultKey(Effect.succeed(0))
 );
@@ -50,7 +50,7 @@ const saidOf = (chat: string) =>
     })
   );
 
-/** What it says, read as `schema`; one this version cannot read is refused, never passed over. */
+/** A part of what it says, read as `schema`; one this version cannot read is refused. */
 const readAs =
   <A, I>(schema: Schema.Codec<A, I>) =>
   (content: RoomEvent["content"][string]) =>
@@ -112,24 +112,25 @@ type FileFeatures = typeof OneKind.Type;
 /** L227 there: refused. A level above it may still go, in another form. */
 const REJECTED = -2;
 
-/** Whether the network takes a file of that type: by its whole name, without what follows, its kind, any. */
-const takes = ({ mime_types }: FileFeatures, mime: string) => {
+/** How the network takes a type: by its whole name, without what follows, its kind, any. */
+const levelOf = ({ mime_types }: FileFeatures, mime: string) => {
   const [plain = mime] = mime.split(";", 1);
-  const level = [mime, plain.trim(), `${plain.split("/", 1)[0]}/*`, "*/*"]
+  return [mime, plain.trim(), `${plain.split("/", 1)[0]}/*`, "*/*"]
     .map((each) => mime_types?.[each])
     .find((each) => each !== undefined);
-  return level !== undefined && level > REJECTED;
 };
 
 const MEGABYTE = 1_000_000;
 const number = new Intl.NumberFormat("en");
 
-/** Why a file the network takes by its type would not arrive as it was approved, with its caption. */
-const whyNotCarried = (features: FileFeatures, size: number, text: string) => {
-  const largest = features.max_size ?? 0;
-  if (largest > 0 && size > largest) {
-    return `the network takes files of this type up to ${(largest / MEGABYTE).toFixed(1)} MB (${number.format(largest)} bytes) in this chat, and this one has ${number.format(size)}`;
-  }
+/** Why a file is too large for what it would be sent as. */
+const whyTooLarge = ({ max_size: largest = 0 }: FileFeatures, size: number) =>
+  largest > 0 && size > largest
+    ? `the network takes files of this type up to ${(largest / MEGABYTE).toFixed(1)} MB (${number.format(largest)} bytes) in this chat, and this one has ${number.format(size)}`
+    : undefined;
+
+/** Why the caption of a file would not arrive as it was approved. */
+const whyNoCaption = (features: FileFeatures, text: string) => {
   // Below 0 it is lost; 0, or nothing said, is a caption that goes in another form (Signal, audio).
   if (text !== "" && features.caption < 0) {
     return "the network takes no caption with a file of this type and would leave it out; send the text as a message of its own";
@@ -141,9 +142,11 @@ const whyNotCarried = (features: FileFeatures, size: number, text: string) => {
 };
 
 /**
- * How a file goes out: as what it is (`msgtype`), or as a plain file where the network does not take
- * its type as a picture, a video or sound (WhatsApp: a HEIC photo). Or why it would not arrive as it
- * was approved. As what it is in a room whose bridge says nothing.
+ * How a file goes out: as what it is (`msgtype`), or as a plain file where that is too large or of a
+ * type the network does not know as a picture, a video or sound (WhatsApp: a HEIC photo). Or why it
+ * would not arrive as it was approved: one of a type the bridge refuses by name goes in no form, since
+ * its converter treats it the same in each (WhatsApp: a GIF without ffmpeg). As what it is in a room
+ * whose bridge says nothing.
  */
 export const goingOut = (
   chat: string,
@@ -164,16 +167,27 @@ export const goingOut = (
     if (said === undefined) {
       return { msgtype };
     }
+    let why = "the network takes no file of this type in this chat";
     for (const sentAs of new Set([msgtype, "m.file"])) {
       const features = yield* readAs(OneKind)(said.file?.[sentAs]);
-      if (features !== undefined && takes(features, mime)) {
-        const why = whyNotCarried(features, size, text);
-        return why === undefined ? { msgtype: sentAs } : { why };
+      const level =
+        features === undefined ? undefined : levelOf(features, mime);
+      if (features === undefined || level === undefined) {
+        continue;
       }
+      if (level <= REJECTED) {
+        break;
+      }
+      const tooLarge = whyTooLarge(features, size);
+      if (tooLarge === undefined) {
+        const noCaption = whyNoCaption(features, text);
+        return noCaption === undefined
+          ? { msgtype: sentAs }
+          : { why: noCaption };
+      }
+      why = tooLarge;
     }
-    return {
-      why: "the network takes no file of this type in this chat",
-    };
+    return { why };
   });
 
 /** Why a text would not arrive whole: the bridge says how long one may be. */

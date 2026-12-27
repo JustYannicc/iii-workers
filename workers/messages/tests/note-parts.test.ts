@@ -17,11 +17,17 @@ test("a note that fits is sent as it is", () => {
 
 test("a longer one keeps every word, in messages every network takes", () => {
   const words = Array.from({ length: 1500 }, (_, at) => `word${at}`);
-  const text = words.join(" ").slice(0, 9900);
+  const text = words.join(" ").repeat(2).slice(0, 19_900).trim();
   const parts = inParts(text);
-  assert.ok(parts.length > 1 && parts.length <= 5);
+  assert.ok(parts.length > 1 && parts.length <= 10);
   assert.ok(parts.every((part) => part.length <= 4000));
   assert.equal(joined(parts), text);
+});
+
+test("space around a long note makes no message of its own", () => {
+  const text = "x".repeat(4000);
+  assert.deepEqual(inParts(`${text}\n`), [text]);
+  assert.deepEqual(inParts(`${" ".repeat(5000)}hello`), ["hello"]);
 });
 
 test("a part ends after a line where one is near, and never begins with a bridge's order", () => {
@@ -48,7 +54,7 @@ test("of one that is far too long the middle is left out, and its end, where a l
     `begin${"x".repeat(100_000)}https://example.org/end`,
   ]) {
     const parts = inParts(text);
-    assert.ok(parts.length <= 5, String(parts.length));
+    assert.ok(parts.length <= 10, String(parts.length));
     assert.ok(parts.every((part) => part.length <= 4000));
     assert.ok(parts.at(0)?.startsWith("begin") === true);
     assert.ok(parts.at(-1)?.endsWith("https://example.org/end") === true);
