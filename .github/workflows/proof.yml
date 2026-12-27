@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 1f73ce44f4a892079c3b0cae1109a064e438930a
+  COMMIT: 69e4643558d846cd05ff983adc3bfeaa271035a2
   III_TELEMETRY_ENABLED: "false"
   SKIP_UI_BUILD: "1"
   CARGO_PROFILE_DEV_DEBUG: "0"
