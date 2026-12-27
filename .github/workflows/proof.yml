@@ -1,0 +1,35 @@
+name: File names and paths in a reply open
+on:
+  push:
+    branches: ["proof/links-in-replies-1"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: data files, commit: 50a81bb779ec867eac75073b7b52e8c31f5bc231 }
+          - { name: paths in running text, commit: a4d81b139dac2c9510690a1fb78d3b2ba227becc }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Lint
+        if: always()
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm lint && pnpm lint:design
+      - name: Types
+        if: always()
+        working-directory: ade/web
+        run: pnpm exec tsc -b --noEmit
+      - name: Tests
+        if: always()
+        working-directory: ade/web
+        run: pnpm exec vitest run src/lib src/components/chat
