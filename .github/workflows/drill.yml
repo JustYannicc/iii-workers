@@ -1,0 +1,27 @@
+# Hosted machines and made-up data only. Not for main.
+name: Watch's tests
+on:
+  push:
+    branches: ["proof/release-pass-clock-*"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - working-directory: workers/watch
+        run: ../../node_modules/.bin/vitest run --config ../../vitest.config.ts --shard ${{ matrix.part }}/2
