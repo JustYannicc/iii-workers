@@ -2,7 +2,8 @@
 // again, and the lock opens twice.
 import assert from "node:assert/strict";
 
-import { call } from "iii-effect";
+import { Effect } from "effect";
+import { call, implement } from "iii-effect";
 import { GateStandIn } from "person-approval/testing";
 import { test } from "vitest";
 
@@ -13,6 +14,7 @@ import {
   commandVacuum,
   control,
 } from "../src/contracts.ts";
+import { providerContracts } from "../src/contracts/provider.ts";
 import { withHome } from "../src/testing.ts";
 import { fakeBackend } from "./fake-backend.ts";
 
@@ -111,4 +113,37 @@ test("an action on two backends says where it ran when one of them fails", async
     /^it ran on cabin, but not surely on the rest: fake: /u
   );
   assert.equal(there.fake.acted.length, 1);
+});
+
+test("a backend still acting is let finish when another refuses at once", async () => {
+  const quick = fakeBackend("quick");
+  const slow = fakeBackend("slow");
+  const { act } = providerContracts("slow");
+  const ended: string[] = [];
+  const slowly = implement(act, ({ action }) =>
+    Effect.sleep("50 millis").pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          ended.push(action);
+          return { response: null };
+        })
+      )
+    )
+  );
+  const others = slow.live.filter(({ spec }) => spec.id !== act.id);
+  const { run } = withHome([...quick.live, ...others, slowly], {
+    settings: { sensitive: { withoutAsking: ["fan"] } },
+  });
+  const result = await run(
+    call(callAction, {
+      action: "fan.turn_on",
+      target: { entities: ["quick:fan.refusing", "slow:fan.refusing"] },
+    })
+  );
+  assert.deepEqual(ended, ["fan.turn_on"], "it had ended before the answer");
+  assert.ok(result._tag === "Failure" && result.failure._tag === "Unavailable");
+  assert.match(
+    result.failure.reason,
+    /^it ran on slow, but not surely on the rest: quick: /u
+  );
 });
