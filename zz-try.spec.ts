@@ -180,7 +180,8 @@ test('engine: programs in the IDE terminal', async ({ page, stack }) => {
   })
   await step('8 typing while scrolled up goes to the end', async () => {
     await run(page, 'clear; seq 1 500')
-    await shows(page, '500')
+    // The output's end: the typed command has a 500 in it too.
+    await shows(page, /499\s+500\s+\S/)
     await page.keyboard.press('Shift+PageUp')
     await page.keyboard.press('Shift+PageUp')
     await expect(text(page)).not.toContainText('500')
@@ -370,6 +371,32 @@ test('windows: one chat in two windows', async ({ page, stack }) => {
     await run(page, 'echo BACK-IN-FIRST')
     await shows(page, 'BACK-IN-FIRST')
     await expect(second.getByRole('button', { name: 'Show it here' })).toBeVisible({ timeout: 20_000 })
+  })
+  done(ide)
+})
+
+test('http: a page from another device over plain http', async ({ page, stack }) => {
+  // What a browser leaves out there.
+  await page.addInitScript(() => {
+    delete (Crypto.prototype as { randomUUID?: unknown }).randomUUID
+  })
+  const { ide } = await start(page, stack, 'http')
+  const { shot, step, done } = steps(page, 'http')
+  await openSession(page, stack)
+  await expect(button(page)).toBeVisible({ timeout: 60_000 })
+  await step('1 opens and runs', async () => {
+    expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe('undefined')
+    await button(page).click()
+    await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
+    await run(page, 'echo OVER-HTTP')
+    await shows(page, 'OVER-HTTP')
+    await shot('1-open')
+  })
+  await step('2 split', async () => {
+    await page.keyboard.press('Alt+Shift+Equal')
+    await expect(terminals(page)).toHaveCount(2)
+    await run(page, 'echo SECOND', 1)
+    await shows(page, 'SECOND', 1)
   })
   done(ide)
 })
