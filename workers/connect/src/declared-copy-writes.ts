@@ -3,8 +3,7 @@
 // connect stops in between, the record still tells it from a key someone else keeps there, and it
 // is written over or deleted like any other copy. Which accounts a copy is for, and whether it
 // may be written, is declared-copies.ts's to say.
-import type { Redacted } from "effect";
-import { Effect, Option, Semaphore } from "effect";
+import { Effect, Option, Redacted, Semaphore } from "effect";
 
 import { now } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
@@ -284,3 +283,42 @@ export const put = Effect.fn("connect.declared.put")(function* put(
   }
   return result;
 });
+
+/**
+ * Makes a key somebody else kept under the copy's name connect's own, for the account that has that
+ * very key: recorded as if connect had written it, then written as any copy is, which leaves it
+ * alone when it is already right. Another value there by now, or none, is left as it is.
+ */
+export const claimKept = Effect.fn("connect.declared.claimKept")(
+  function* claimKept(
+    service: Service,
+    handover: Handover,
+    record: AccountRecord,
+    value: Redacted.Redacted
+  ) {
+    return yield* oneChange(
+      Effect.gen(function* claimed() {
+        const store = yield* TokenStore;
+        const kept = Option.getOrUndefined(yield* store.read(handover.secret));
+        if (
+          kept === undefined ||
+          Redacted.value(kept).trim() !== Redacted.value(value)
+        ) {
+          return "kept_elsewhere";
+        }
+        const readers = yield* store.readersOf(handover.secret);
+        yield* copies.set(service.id, {
+          ...(yield* valueFor(
+            record,
+            handover.secret,
+            Option.getOrElse(readers, () => []),
+            kept
+          )),
+          key: service.id,
+          service: service.id,
+        });
+        return yield* put(service, handover, record, value, false);
+      })
+    );
+  }
+);

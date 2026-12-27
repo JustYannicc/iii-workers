@@ -19,6 +19,13 @@ import { reviewStamp, scopesForReview } from "./review-scopes.ts";
 
 export type Permission = "declared" | Reviewed;
 
+/** Whether the account's key is still the one connect took over from where it was kept before. */
+export const holdsTakenOver = ({
+  secret,
+  taken_over: takenOver,
+}: Pick<AccountRecord, "secret" | "taken_over">): boolean =>
+  takenOver !== undefined && takenOver === secret;
+
 export const matchesReview = Effect.fnUntraced(function* matchesReview(
   service: Service,
   record: AccountRecord,
@@ -38,7 +45,10 @@ export const permissionFor = Effect.fnUntraced(function* permissionFor(
   handover: Handover,
   record: AccountRecord
 ) {
-  if (record.begun_on_page === true && !handover.onAllow) {
+  if (
+    !handover.onAllow &&
+    (record.begun_on_page === true || holdsTakenOver(record))
+  ) {
     return "declared" as const;
   }
   const key = deliveryKey(service.id, record.account, perAccountCopy(handover));

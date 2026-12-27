@@ -19,6 +19,9 @@ test("connect-entry.json is the registration, kept for this worker alone, held t
     secret: LICENCE_SECRET,
   });
   assert.equal(declared.owner, "cloakbrowser");
+  // A key kept for this worker before connect had a row for it is connected without a paste.
+  assert.equal(declared.kind, undefined);
+  assert.equal(declared.takes_kept, true);
   assert.deepEqual(declared.value, {
     characters: "alphanumeric_dash",
     prefix: "cb_",

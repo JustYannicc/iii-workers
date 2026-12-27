@@ -46,6 +46,7 @@ import {
 } from "./api.ts";
 import type { SentAnswer } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
+import { latestLaunch } from "./browser-launch.ts";
 import {
   CheckingAccount,
   limitsCallers,
@@ -78,6 +79,7 @@ import {
   canProve,
   costsToProve,
   lacksAppSecret,
+  launchCheckOf,
   proofKept,
   provedAt,
   READ_DENIED,
@@ -365,10 +367,52 @@ const saidNo = Effect.fnUntraced(function* saidNo(
 });
 
 /**
+ * What the latest launch of a key's own program says of the account (browser-launch.ts). One that
+ * says nothing takes nothing back: the last launch with the key still counts, and an account that
+ * never had one waits for the next.
+ */
+const checkLaunch = Effect.fnUntraced(function* checkLaunch(
+  service: Service,
+  record: AccountRecord
+) {
+  const launch = yield* latestLaunch(service, record);
+  const at = yield* now;
+  if (launch?.took === false) {
+    yield* (yield* Credentials).broken(
+      service,
+      record,
+      say("credentials.key-refused", { service: nameOf(service) })
+    );
+    return "needs_sign_in";
+  }
+  if (launch !== undefined) {
+    yield* saveCheck(record, (current) => ({
+      ...workedNow(
+        withoutMisses(withNamedPlaceholder(current)),
+        service,
+        launch.at
+      ),
+      checked_at: at,
+    }));
+    return "connected";
+  }
+  if (provedAt(record, service) !== undefined) {
+    yield* saveCheck(record, (current) => ({ ...current, checked_at: at }));
+    return "connected";
+  }
+  yield* saveCheck(record, (current) => ({
+    ...current,
+    checked_at: at,
+    last_error: sayingOf(say("check.not-launched")),
+  }));
+  return "unreachable";
+});
+
+/**
  * Makes one real call to the service as this account: who is signed in, or the small read its
  * description names. Renews the token on the way when it is due.
  */
-export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
+const askService = Effect.fn("connect.check")(function* askService(
   service: Service,
   record: AccountRecord,
   wake: Wake = "timer",
@@ -475,6 +519,18 @@ export const checkAccount = Effect.fn("connect.check")(function* checkAccount(
   }
   return "connected";
 });
+
+/** Checks an account now: at its service, or for a key its own program checks, by the latest launch. */
+export const checkAccount = (
+  service: Service,
+  record: AccountRecord,
+  wake: Wake = "timer",
+  /** Asked for by someone now, not by the schedule. */
+  onDemand?: boolean
+) =>
+  launchCheckOf(service) !== undefined && record.status === "connected"
+    ? checkLaunch(service, record)
+    : askService(service, record, wake, onDemand);
 
 /** Whether two services ask the provider for exactly the same, so a grant can't tell them apart. */
 const asksTheSame = (a: Service, b: Service) =>
@@ -993,6 +1049,14 @@ const due = (
   const wake = round === "force" || round === "due" ? "timer" : round;
   if (service !== undefined && costsToProve(service)) {
     return paidDue(record, service, at, wake);
+  }
+  // The browser may have started with the key a moment ago, and asking it costs nothing.
+  if (
+    service !== undefined &&
+    launchCheckOf(service) !== undefined &&
+    provedAt(record, service) === undefined
+  ) {
+    return true;
   }
   if (
     unprovedSinceStart(record) &&

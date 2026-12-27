@@ -75,6 +75,7 @@ import { defaultCopies, withDelivery } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
+import { takeOverKept } from "./declared-takeover.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
 import { sendToTarget } from "./discovered.ts";
@@ -289,6 +290,8 @@ export const checkAccountsLive = implement(checkAccounts, (input) =>
     yield* sweepRefusals;
     // Before the checks, which would say of a key lost at its renewal only that it is refused.
     yield* settleRenewals;
+    // Before the checks, which then say at once whether a key taken over works.
+    yield* takeOverKept();
     const result = yield* checkAll(input.force === true);
     // A key renewed now is delivered and copied below.
     yield* renewKeys;

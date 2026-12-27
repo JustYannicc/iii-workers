@@ -215,6 +215,28 @@ const whyNotOneTime = (
   return handover.secret.includes(ACCOUNT) ? "one_time_per_account" : undefined;
 };
 
+/**
+ * Why an entry cannot take over a key kept before: only one key under one name can be, and only
+ * where something tells a key of this service from any other.
+ */
+const whyNotTakesKept = (entry: DeclaredEntry): DeclaredReason | undefined => {
+  if (entry.takes_kept !== true) {
+    return undefined;
+  }
+  const { api, auth, identity } = entry.description;
+  const told =
+    entry.value !== undefined ||
+    identity !== undefined ||
+    api.check !== undefined;
+  return entry.kind !== "one_time" &&
+    auth.type === "api_key" &&
+    entry.store_as !== undefined &&
+    !entry.store_as.secret.includes(ACCOUNT) &&
+    told
+    ? undefined
+    : "takes_kept_unfit";
+};
+
 /** The worker that keeps an MCP server's accounts as entries of its own. */
 export const MCP_CLIENT = "mcp-client";
 
@@ -362,6 +384,7 @@ export const judge = (
       whyNotMcpClient(entry) ??
       whyNotHandover(entry) ??
       whyNotOneTime(entry, handover) ??
+      whyNotTakesKept(entry) ??
       whyNotAddresses(entry, loopback) ??
       whyNotGitHubCli(entry, loopback) ??
       whyNotName(handover, names);

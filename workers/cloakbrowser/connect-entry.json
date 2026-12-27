@@ -1,6 +1,6 @@
 {
   "owner": "cloakbrowser",
-  "kind": "one_time",
+  "takes_kept": true,
   "description": {
     "api": {
       "base_url": "https://cloakbrowser.dev",
@@ -10,6 +10,9 @@
       }
     },
     "auth": {
+      "checked_by": {
+        "browser": { "provider": "cloakbrowser", "refused_exits": [77] }
+      },
       "in": "header",
       "name": "Authorization",
       "prefix": "Bearer ",

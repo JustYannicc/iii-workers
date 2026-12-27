@@ -125,6 +125,8 @@ const TROUBLES: Record<
       offers.appSetupOn !== undefined &&
         `Give it again for ${offers.appSetupOn}, under OAuth apps.`
     ),
+  awaits_launch: () =>
+    "The key is saved. Whether it works shows the next time iii's browser starts with it.",
   key_refused: ({ given, name, offers }) =>
     line(
       `${name} doesn't accept this ${given.what}.`,

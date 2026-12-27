@@ -20,9 +20,13 @@ export const cloakbrowser = defineService({
     },
   },
   // CloakHQ takes the key as a bearer token on its downloads. No request of connect's can tell a
-  // working key from a refused one without spending a download, so a key is linked untested; the
-  // browser's launch of CloakBrowser is what checks it.
+  // working key from a refused one without spending a download, so a key is linked untested.
+  // CloakBrowser itself checks it with CloakHQ at every launch and exits with 77 when the key is
+  // invalid, expired or missing: connect asks the browser how the last launch went.
   auth: {
+    checked_by: {
+      browser: { provider: "cloakbrowser", refused_exits: [77] },
+    },
     in: "header",
     name: "Authorization",
     prefix: "Bearer ",
