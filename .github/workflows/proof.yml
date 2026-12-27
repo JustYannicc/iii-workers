@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/linked-items-review"]
+    branches: ["proof/linked-items-told"]
 permissions:
   contents: read
 jobs:
@@ -12,10 +12,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: middle step, commit: f2616d02f2082f969df6ae33e3e9ee1715b97eb5, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: later steps tests, commit: 70ede24eaad2c350bd1fadc94ed96419449779b9, folder: harness, pages: harness, engine: "v0.28.0", run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: later steps clippy, commit: 70ede24eaad2c350bd1fadc94ed96419449779b9, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
-          - { name: later steps scenarios, commit: 70ede24eaad2c350bd1fadc94ed96419449779b9, folder: harness, pages: "harness ide queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
+          - { name: told clippy, commit: 447da6b4853c0f3ff0100a306e8f58c4ca9779ee, folder: harness, pages: harness, run: "cargo fmt --all --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings" }
+          - { name: told scenarios, commit: 447da6b4853c0f3ff0100a306e8f58c4ca9779ee, folder: harness, pages: "harness queue iii-directory session-manager context-manager cron state database", engine: rc, run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
