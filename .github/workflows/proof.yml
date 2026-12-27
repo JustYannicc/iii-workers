@@ -17,11 +17,11 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "1 commands", commit: 3b1b063018b8443a047036343b9c42eecc359eb1, tests: "src/components/chat src/lib" }
-          - { name: "2 descriptions", commit: 7915c0cb71347bc498d4185ae312a1d757ce6f21, tests: "src/components/chat/composer src/components/chat/lexical" }
-          - { name: "3 skills", commit: 14376e956ffd2e6712bc28d09af485a8a4137315, tests: "src/components/chat/composer src/components/chat/lexical" }
-          - { name: "4 pull requests, all tests 1", commit: f7ad45f3956f6956f955daac14a8187c19e76c2c, tests: "--shard=1/2" }
-          - { name: "4 pull requests, all tests 2", commit: f7ad45f3956f6956f955daac14a8187c19e76c2c, tests: "--shard=2/2" }
+          - { name: "1 commands", commit: 50ce50596bb45799d5d34273ab8f6b0f10fc8967, tests: "src/components/chat src/lib" }
+          - { name: "2 descriptions", commit: 9ec9abf9c0d972db476c85c4998745aca27893bb, tests: "src/components/chat/composer src/components/chat/lexical" }
+          - { name: "3 skills", commit: 0261f85ae1f6c7e833fbc3d09e41665a3bd90288, tests: "src/components/chat/composer src/components/chat/lexical" }
+          - { name: "4 pull requests, all tests 1", commit: ecd2a71eedd58e11fbb991446d6af33149a89969, tests: "--shard=1/2" }
+          - { name: "4 pull requests, all tests 2", commit: ecd2a71eedd58e11fbb991446d6af33149a89969, tests: "--shard=2/2" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -45,8 +45,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "browser, commit 1", commit: 3b1b063018b8443a047036343b9c42eecc359eb1, specs: "e2e/rich-composer-menus.spec.ts e2e/slash-menu.spec.ts" }
-          - { name: "browser, commit 4", commit: f7ad45f3956f6956f955daac14a8187c19e76c2c, specs: "e2e/rich-composer-menus.spec.ts e2e/composer-menus.spec.ts" }
+          - { name: "browser, commit 1", commit: 50ce50596bb45799d5d34273ab8f6b0f10fc8967, specs: "e2e/rich-composer-menus.spec.ts e2e/slash-menu.spec.ts" }
+          - { name: "browser, commit 4", commit: ecd2a71eedd58e11fbb991446d6af33149a89969, specs: "e2e/rich-composer-menus.spec.ts e2e/composer-menus.spec.ts" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
