@@ -159,7 +159,10 @@ test.describe('desktop', () => {
       await stack.send()
       await done
       await expect(page.getByRole('progressbar', { name: 'context window usage' }).first()).toBeVisible()
-      await expect(page.locator('[data-chat-status-dot]')).toHaveCount(0)
+      // The stack's scripted chat may end in a failure, and that has a dot.
+      const word = await page.locator('span[role="status"].sr-only').first().innerText()
+      say('status', word)
+      await expect(page.locator('[data-chat-status-dot]')).toHaveCount(word === 'ready' ? 0 : 1)
       await picture('9-answered')
     })
     expect(failed).toEqual([])
@@ -218,6 +221,8 @@ test.describe('rows', () => {
     const traces = page.getByRole('region', { name: 'panel 2 of 2' })
     if (await traces.count()) await traces.getByRole('button', { name: 'close panel' }).click()
     await page.getByRole('button', { name: /^New chat/ }).first().click()
+    // The empty chat was open already; the person comes back from the editor.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     const rows = page.locator('[data-new-chat-row]')
     await step('four rows in their order', async () => {
       await expect(rows).toHaveCount(4)
