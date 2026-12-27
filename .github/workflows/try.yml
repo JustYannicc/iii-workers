@@ -12,6 +12,7 @@ jobs:
       matrix:
         include:
           - { what: rec, commit: 1a142f852fc8435e1009e2bf1916d6d211044c2e, voice: "" }
+          - { what: settings, commit: ac8897de88002b743a94fd8c963ff3c324662b10, voice: "" }
           - { what: mic, commit: 9043ebc500fd2095cb99177d5fd9f79446172468, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
