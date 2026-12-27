@@ -12,14 +12,14 @@ jobs:
       matrix:
         include:
           - name: tests
-            commit: 386444ca0db93b406a141e1d84b80b81e31bb932
+            commit: fea09009df4d971297de3dd9b69f666ce054e89d
             run: |
               cat /sys/kernel/security/lsm; uname -r
               cargo fmt --check
               cargo test --locked --all-features --no-fail-fast
               cargo clippy --locked --all-targets --all-features -- -D warnings
           - name: program
-            commit: 386444ca0db93b406a141e1d84b80b81e31bb932
+            commit: fea09009df4d971297de3dd9b69f666ce054e89d
             run: |
               cargo build --release --locked --bin tailscale
               sha256sum target/release/tailscale
