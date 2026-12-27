@@ -1,0 +1,50 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/codex-skill-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 59f3c3332f77b5b41d103ccd9ab0ad24c9517f1b
+  III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  test:
+    name: acp-client, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
+          cargo test --locked --all-features --no-fail-fast; tests=$?
+          exit $((lint + tests))
+        shell: bash {0}
+  real-codex:
+    name: a chat through a real Codex, with a made-up model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          for version in 0.156.0 0.180.0; do
+            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version"
+            "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version
+          done
+      - working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo test --locked --features test-fixtures --test real_codex --no-run
+          failed=0
+          for codex in "$RUNNER_TEMP"/codex/*; do
+            echo "== $(basename "$codex")"
+            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
+          done
+          exit "$failed"
