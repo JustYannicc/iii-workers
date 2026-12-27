@@ -5,9 +5,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
-import { Effect, Exit, Fiber, Schema } from "effect";
+import { Duration, Effect, Exit, Fiber, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { asUnit, call, defineFunction, memoryState, waitFor } from "iii-effect";
+import {
+  asUnit,
+  call,
+  CallerWait,
+  defineFunction,
+  memoryState,
+  waitFor,
+} from "iii-effect";
 import type { MemoryState } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -16,7 +23,7 @@ import { whyNot } from "../src/services.ts";
 import { toolReply } from "../src/testing/tool-server.ts";
 import type { ToolReply } from "../src/testing/tool-server.ts";
 import { CALL_DEADLINE } from "../src/tool-call.ts";
-import { asRun, defineTools } from "../src/tool-kit.ts";
+import { asRun, defineTools, KIT_WAITS } from "../src/tool-kit.ts";
 import { whyNotTools } from "../src/tool-rules.ts";
 import { PLEX, recordingTracer } from "./listed-world.ts";
 import {
@@ -638,6 +645,17 @@ test("a renewal after a 401 that comes too late leaves nothing done", async () =
   assert.match(failure.message, /too long, and nothing was done/u);
   assert.equal(failure.may_have_run, undefined);
   assert.equal(made.server.seen.length, 1);
+});
+
+test("the kit waits longer than the wait for the caller's name and the call together", () => {
+  const longest = Duration.sum(
+    Effect.runSync(CallerWait),
+    Duration.fromInputUnsafe(CALL_DEADLINE)
+  );
+  assert.ok(
+    Duration.isLessThan(longest, Duration.fromInputUnsafe(KIT_WAITS)),
+    Duration.format(longest)
+  );
 });
 
 test("the kit waits longer than connect takes, so connect's own word arrives", async () => {
