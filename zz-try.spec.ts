@@ -457,6 +457,21 @@ test('files: a path in the output opens in the IDE', async ({ page, stack }) => 
     await page.waitForTimeout(1_500)
     expect(await terminals(page).first().locator('canvas').evaluate((c) => c.style.cursor)).not.toBe('pointer')
   })
+  await step('3 a click on a path makes its terminal the active one', async () => {
+    const slots = page.locator('[data-terminal-pane-id]:visible')
+    await terminals(page).first().click({ position: { x: 200, y: 120 } })
+    await page.keyboard.press('Alt+Shift+Equal')
+    await expect(terminals(page)).toHaveCount(2)
+    await expect(slots.nth(1)).toHaveClass(/focused/)
+    // No file, a file: both are pressed on the terminal's own drawing.
+    for (const row of [1, 0]) {
+      await terminals(page).nth(1).click({ position: { x: 200, y: 60 } })
+      await expect(slots.nth(1)).toHaveClass(/focused/)
+      await page.mouse.click(...(await at(row)))
+      await expect(slots.nth(0)).toHaveClass(/focused/)
+    }
+    await shot('3-active')
+  })
   done(ide)
 })
 
