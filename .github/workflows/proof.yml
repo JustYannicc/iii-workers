@@ -20,8 +20,8 @@ jobs:
           - { name: agents only cron tests, commit: 7a1511e13995feb0a8d415964c3994da355e8aaa, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
           - { name: agents only cron lint, commit: 7a1511e13995feb0a8d415964c3994da355e8aaa, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: agents only app, commit: 7a1511e13995feb0a8d415964c3994da355e8aaa, folder: cron/native-ui, pages: only, run: "pnpm run --if-present typecheck && pnpm test" }
-          - { name: time zone cron tests, commit: 71304afcbcc3e70ed564c98f304214dac10d5c08, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: time zone cron lint, commit: 71304afcbcc3e70ed564c98f304214dac10d5c08, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: time zone cron tests, commit: f61869c1c157b277fb156fd3f013b0918a831b9d, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: time zone cron lint, commit: f61869c1c157b277fb156fd3f013b0918a831b9d, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: page, commit: bfe6f3e2f43986b2511c3ebf8da5a061e39d26c0, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
