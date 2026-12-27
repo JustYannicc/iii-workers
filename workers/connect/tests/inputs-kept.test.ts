@@ -9,16 +9,22 @@ import { stateGet, stateSet, stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
 import { keyOf, updateAccount } from "../src/accounts.ts";
-import { checkAccountsLive, removeAccountLive } from "../src/functions.ts";
+import {
+  checkAccountsLive,
+  removeAccountLive,
+  requestLive,
+} from "../src/functions.ts";
 import { removeInputLive } from "../src/input-functions.ts";
 import { aheadSecret, inputSecret } from "../src/input-names.ts";
 import { dropPast, lookThroughInputs, resumeAhead } from "../src/input-over.ts";
-import { inputFor } from "../src/inputs-ahead.ts";
-import { noteKept } from "../src/inputs-kept.ts";
+import { inputFor, keptFor } from "../src/inputs-ahead.ts";
+import { deleteUnnamed, noteKept, whileHeld } from "../src/inputs-kept.ts";
 import { withInput } from "../src/inputs.ts";
+import { registerServiceLive } from "../src/services.ts";
 import {
   ADA,
   anHourLater,
+  as,
   ask,
   BO,
   FOR_BO,
@@ -31,6 +37,7 @@ import {
   saidNo,
   send,
   shown,
+  tasks,
   world,
 } from "./inputs-ahead-world.ts";
 
@@ -251,6 +258,146 @@ test("while an account does not read, nothing is taken for left behind", async (
   );
   assert.deepEqual(seen, { another: true, itself: true });
   assert.equal(at.made.secrets.has(KEPT), false);
+});
+
+/** Six looks: past the hour a value for one person can be used. */
+const pastItsHour = Effect.forEach([1, 2, 3, 4, 5, 6], () => nextLook);
+
+test("past its hour a value goes though no account of the suite reads, also after a delete that failed", async () => {
+  const at = world();
+  const seen = await at.run(
+    Effect.gen(function* unread() {
+      yield* given;
+      at.state(stateSet.id, { ...recordOf("main"), value: UNREAD });
+      at.state(stateSet.id, { ...recordOf("other"), value: UNREAD });
+      yield* Effect.forEach([1, 2, 3, 4, 5], () => nextLook);
+      const within = at.made.secrets.has(KEPT);
+      at.made.refuseRemoves.add(KEPT);
+      yield* nextLook;
+      const refused = at.made.secrets.has(KEPT);
+      at.made.refuseRemoves.clear();
+      yield* nextLook;
+      return { refused, within };
+    }).pipe(onItsOwnClock)
+  );
+  assert.deepEqual(seen, { refused: true, within: true });
+  assert.equal(at.made.secrets.has(KEPT), false);
+  assert.equal(noted(at), 0);
+});
+
+test("a delete that failed when its time came does not begin the hour anew", async () => {
+  const at = world();
+  await at.run(
+    Effect.gen(function* failed() {
+      yield* given;
+      at.made.refuseRemoves.add(KEPT);
+      yield* pastItsHour;
+      at.state(stateSet.id, { ...recordOf("other"), value: UNREAD });
+      at.made.refuseRemoves.clear();
+      yield* nextLook;
+    }).pipe(onItsOwnClock)
+  );
+  assert.equal(at.made.secrets.has(KEPT), false);
+});
+
+test("an input for nobody that is left behind still waits until every account reads", async () => {
+  const at = world();
+  const certificate = inputSecret("tasks", "main", "certificate");
+  await at.run(
+    Effect.gen(function* left() {
+      yield* give("the-certificate-01234", undefined, "certificate");
+      at.made.refuseRemoves.add(certificate);
+      yield* send({ certificate: { $input: "certificate" } });
+      at.made.refuseRemoves.clear();
+      at.state(stateSet.id, { ...recordOf("other"), value: UNREAD });
+      yield* pastItsHour;
+      assert.ok(at.made.secrets.has(certificate));
+      at.state(stateTake.id, recordOf("other"));
+      yield* nextLook;
+    }).pipe(onItsOwnClock)
+  );
+  assert.equal(at.made.secrets.has(certificate), false);
+});
+
+test("one given again while a look is on its way is judged by its new note", async () => {
+  const at = world();
+  await at.run(
+    Effect.gen(function* again() {
+      yield* given;
+      // Its hour is over, and the store did not delete it then: the note stays.
+      at.made.refuseRemoves.add(KEPT);
+      yield* TestClock.adjust("61 minutes");
+      at.made.refuseRemoves.clear();
+      assert.equal(noted(at), 1);
+      const row = yield* record;
+      const look = yield* Effect.gen(function* held() {
+        const looking = yield* Effect.forkDetach(deleteUnnamed);
+        // It has read its list and waits for the suite, while another connect keeps a new one.
+        yield* TestClock.adjust("1 second");
+        yield* noteKept({
+          input: "tasks:password",
+          isForOne: true,
+          record: row,
+        });
+        at.made.secrets.set(KEPT, keptFor(BO.id, "the-second-password-01"));
+        return looking;
+      }).pipe(whileHeld("tasks"));
+      yield* Fiber.join(look);
+    }).pipe(onItsOwnClock)
+  );
+  assert.match(at.made.secrets.get(KEPT) ?? "", /second/u);
+});
+
+test("an input for nobody that is given again is noted anew where a note was left, until the account says so", async () => {
+  const at = world();
+  const certificate = inputSecret("tasks", "main", "certificate");
+  await at.run(
+    Effect.gen(function* renewed() {
+      yield* give("the-certificate-01234", undefined, "certificate");
+      at.made.refuseRemoves.add(certificate);
+      yield* send({ certificate: { $input: "certificate" } });
+      at.made.refuseRemoves.clear();
+      yield* TestClock.adjust("10 minutes");
+      yield* give("the-certificate-56789", undefined, "certificate");
+      // As another connect finds it that looks before this one has written the account.
+      at.made.changeAccount(
+        "tasks",
+        "main",
+        ({ inputs: _none, ...stored }) => stored
+      );
+      yield* lookThroughInputs;
+    }).pipe(onItsOwnClock)
+  );
+  assert.match(at.made.secrets.get(certificate) ?? "", /56789/u);
+});
+
+test("the same holds for one that an answer brings again", async () => {
+  const at = world();
+  const certificate = inputSecret("tasks", "main", "certificate");
+  await at.run(
+    Effect.gen(function* brought() {
+      const captures = [
+        { field: "email", input: "certificate", path: "/api/me" },
+      ];
+      yield* registerServiceLive
+        .handler({ ...tasks, api: { ...tasks.api, captures } })
+        .pipe(as("tasks"));
+      yield* give("the-certificate-01234", undefined, "certificate");
+      at.made.refuseRemoves.add(certificate);
+      yield* send({ certificate: { $input: "certificate" } });
+      at.made.refuseRemoves.clear();
+      yield* TestClock.adjust("10 minutes");
+      // By its handler: a call would be answered on the real clock.
+      yield* requestLive.handler({ ...main, method: "GET", path: "/api/me" });
+      at.made.changeAccount(
+        "tasks",
+        "main",
+        ({ inputs: _none, ...stored }) => stored
+      );
+      yield* lookThroughInputs;
+    }).pipe(onItsOwnClock)
+  );
+  assert.match(at.made.secrets.get(certificate) ?? "", /@example\.com/u);
 });
 
 test("a used value, or a removed account's, that the store did not delete is tried again", async () => {

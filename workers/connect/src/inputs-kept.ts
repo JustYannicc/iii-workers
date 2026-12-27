@@ -7,7 +7,7 @@ import { sayOnChange } from "iii-effect";
 
 import { everyAccountOf, now } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { aheadOf, keptUnder } from "./inputs-ahead.ts";
+import { aheadOf, isPast, keptUnder, untilFrom } from "./inputs-ahead.ts";
 import { collection } from "./records.ts";
 import { TokenStore } from "./token-store.ts";
 import { changingAccount } from "./web-links.ts";
@@ -35,15 +35,37 @@ export interface KeptInput {
 const nameOf = ({ input, isForOne, record }: KeptInput) =>
   keptUnder(record.account, input, isForOne);
 
+const noteOf = (
+  { input, isForOne, record }: KeptInput,
+  since: string
+): Note => ({
+  account: record.account,
+  input,
+  is_for_one: isForOne,
+  service: record.service,
+  since,
+});
+
 /** Notes a value before it is written, so that it is found again whatever comes of the write. */
 export const noteKept = Effect.fnUntraced(function* noteKept(kept: KeptInput) {
-  yield* notes.set(nameOf(kept), {
-    account: kept.record.account,
-    input: kept.input,
-    is_for_one: kept.isForOne,
-    service: kept.record.service,
-    since: yield* now,
-  });
+  yield* notes.set(nameOf(kept), noteOf(kept, yield* now));
+});
+
+/**
+ * Begins an older note of an input for nobody anew before the input is written again: a look of another
+ * connect then waits for the account to say so, as with a new note. Without one nothing is noted.
+ */
+export const noteAgain = Effect.fnUntraced(function* noteAgain(
+  kept: KeptInput
+) {
+  const at = yield* now;
+  yield* notes.modify(nameOf(kept), () => Option.some(noteOf(kept, at)));
+});
+
+const noteUnlessNoted = Effect.fnUntraced(function* noteUnlessNoted(
+  kept: KeptInput
+) {
+  yield* notes.create(nameOf(kept), noteOf(kept, yield* now));
 });
 
 /**
@@ -74,7 +96,8 @@ export const letGo = (kept: KeptInput) =>
   deleteKept(kept).pipe(
     Effect.catchTag("TokenStoreFailed", () =>
       Effect.andThen(
-        noteKept(kept),
+        // The note of one for one person says since when it was given: its hour does not begin anew.
+        kept.isForOne ? noteUnlessNoted(kept) : noteKept(kept),
         Effect.logWarning(
           `an input could not be deleted yet, and is tried again: ${kept.input}, ${kept.record.account}`
         )
@@ -96,27 +119,49 @@ export const whileHeld =
 
 /**
  * Another connect may have noted one and not said so on the account yet, as during an update. The two
- * share no lock, so one that is given in the very milliseconds in which the other deletes what was
- * there before can go with it: the request is then refused unsent, and it has to be given again.
+ * share no lock, and the store deletes a name whatever it holds by then. So an input that is given in the
+ * very milliseconds between the other's reading of its note and its delete can go with what was there
+ * before: the request is then refused unsent, and it has to be given again. One that an answer brought
+ * (`captures`) cannot be typed: the service has to give it anew. It takes two connects at once, and a
+ * note that is due: of a value for one person that was over, or of an input the store did not delete before.
  */
 const JUST_NOW_MS = 2 * 60 * 1000;
 
-const ended = (note: Note) =>
+const deleted = (kept: KeptInput) =>
+  deleteKept(kept).pipe(
+    Effect.as("gone" as const),
+    Effect.catchTag("TokenStoreFailed", () => Effect.succeed("silent" as const))
+  );
+
+const ended = (listed: Note) =>
   Effect.gen(function* endedNow() {
-    const accounts = yield* everyAccountOf(note.service);
-    // An account of that suite that does not read could be the one that names it.
-    if (Option.isNone(accounts)) {
-      return "unread" as const;
-    }
-    const at = yield* now;
-    const record = accounts.value.find(
-      ({ account }) => account === note.account
+    // As it stands now: it may have been given anew since the list was read.
+    const found = yield* notes.get(
+      keptUnder(listed.account, listed.input, listed.is_for_one)
     );
+    if (Option.isNone(found)) {
+      return "gone" as const;
+    }
+    const note = found.value;
     const kept: KeptInput = {
       input: note.input,
       isForOne: note.is_for_one,
       record: note,
     };
+    const at = yield* now;
+    // Noted at each giving, before the hour of it begins: once that is over no request can use the
+    // value, whatever an account says of it.
+    if (note.is_for_one && isPast(untilFrom(note.since), at)) {
+      return yield* deleted(kept);
+    }
+    const accounts = yield* everyAccountOf(note.service);
+    // An account of that suite that does not read could be the one that names it.
+    if (Option.isNone(accounts)) {
+      return "unread" as const;
+    }
+    const record = accounts.value.find(
+      ({ account }) => account === note.account
+    );
     if (note.is_for_one) {
       if (record && aheadOf(record, note.input, at)?.given === true) {
         return "kept" as const;
@@ -129,18 +174,16 @@ const ended = (note: Note) =>
     if (Date.parse(at) - Date.parse(note.since) < JUST_NOW_MS) {
       return "kept" as const;
     }
-    return yield* deleteKept(kept).pipe(
-      Effect.as("gone" as const),
-      Effect.catchTag("TokenStoreFailed", () =>
-        Effect.succeed("silent" as const)
-      )
-    );
+    return yield* deleted(kept);
   });
 
 /** What connect's log says works or fails, once for each change. */
 const DELETING = "deleting the inputs no account names any more";
 
-/** Deletes what is noted and no account names; of a suite with an account that does not read, nothing. */
+/**
+ * Deletes what is noted and no account names, and what was given for one person more than an hour ago. Of
+ * a suite with an account that does not read, only the second.
+ */
 export const deleteUnnamed = Effect.gen(function* deleteUnnamed() {
   const came: string[] = [];
   for (const note of yield* notes.list) {
