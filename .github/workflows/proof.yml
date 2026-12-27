@@ -11,7 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the quiet cases name their days", commit: 51acbc29233b32d86f1bff4503ce2dfb3106da55, clippy: "--test quiet_prompt", test: "--test quiet_prompt" }
           - { name: "the quiet cases go by the clock, all of cron", commit: 2c8bfa6e1f2045d2821c235b5af60828c59d21b9, clippy: "--all-targets", test: "--lib --test quiet_prompt --test app_requests" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -24,3 +23,11 @@ jobs:
       - name: Run it
         working-directory: cron
         run: cargo fmt --all -- --check && cargo clippy --locked --all-features ${{ matrix.clippy }} -- -D warnings && cargo test --locked --all-features ${{ matrix.test }}
+      - name: Keep the program
+        working-directory: cron
+        run: |
+          bin=$(cargo test --locked --all-features --test quiet_prompt --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "quiet_prompt") | .executable' | tail -1)
+          mkdir -p "$RUNNER_TEMP/out" && cp "$bin" "$RUNNER_TEMP/out/quiet_prompt" && cd "$RUNNER_TEMP/out" && strip --strip-debug quiet_prompt
+          ./quiet_prompt && echo "${{ matrix.commit }}" > built-from && sha256sum quiet_prompt > sum && cat built-from sum && ls -la
+      - uses: actions/upload-artifact@v4
+        with: { name: quiet-prompt, path: "${{ runner.temp }}/out", retention-days: 5, if-no-files-found: error }
