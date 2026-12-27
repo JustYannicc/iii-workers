@@ -81,3 +81,16 @@ jobs:
       - if: "!cancelled()"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: "look-swipe-${{ matrix.browser }}", path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
+  pull-lint:
+    name: Design lint, pull hides the keyboard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 7ce5f9e430eb1cebd8582ac32fc57e865a6bd668 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web lint:design
