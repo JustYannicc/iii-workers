@@ -542,12 +542,12 @@ export const recordMarks = (
       if (revoked !== undefined && revoked >= at) {
         return;
       }
-      if (overtaken(name, at)) {
-        return;
-      }
       revoked = undefined;
-      const { kind, value } = record;
-      marks.set(name, { digest: digest(value), kind, stamp, at, wall });
+      // Even one that was overtaken shows that the store answers.
+      if (!overtaken(name, at)) {
+        const { kind, value } = record;
+        marks.set(name, { digest: digest(value), kind, stamp, at, wall });
+      }
       if (store === undefined || (store.word !== "ok" && store.at < at)) {
         settle("ok", false, at);
       }
@@ -569,7 +569,9 @@ export const recordMarks = (
       const mark = marks.get(name);
       marks.delete(name);
       return () => {
-        if (mark && !marks.has(name)) {
+        // Not if a later read has found something against the record.
+        const found = judged.get(name) ?? 0n;
+        if (mark && !marks.has(name) && found <= mark.at) {
           marks.set(name, mark);
         }
       };

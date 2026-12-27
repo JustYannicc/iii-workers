@@ -78,6 +78,33 @@ test.each([400, 1000, 2000])(
   }
 );
 
+test("a live answer learns that its record was replaced during a slow read", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* replaceSlowly() {
+      const known = pool.mark(store.valueNow(account) ?? "");
+      yield* pass(45 * minute);
+      store.slow(5000);
+      const before = store.count.reads;
+      assert.equal(yield* atOnce(pool.use(account)), true);
+      yield* waitFor("the due read", () => store.count.reads > before);
+      store.rotate(account, sealed(), 1);
+      // The read of the old record ends, and has all its steps behind it.
+      yield* pass(5000);
+      yield* Effect.promise(async () => {
+        await setImmediate();
+      }).pipe(Effect.repeat({ times: 20 }));
+      const { reads } = store.count;
+      const asking = yield* Effect.forkChild(pool.ask(account, known), {
+        startImmediately: true,
+      });
+      yield* waitFor("the new read", () => store.count.reads > reads);
+      yield* pass(3500);
+      // 410 ends the answer at once. A plain refusal lets it go on for minutes.
+      assert.equal((yield* Fiber.join(asking)).status, 410);
+    })
+  );
+});
+
 test("a signed-out account holds up nobody either, and is read once", async () => {
   await exercise((pool, store) =>
     Effect.gen(function* emptied() {
