@@ -2,7 +2,9 @@
 #
 # An agent may ask whether the worker can supply CloakBrowser: the answer never carries the key.
 # The provider function is for the browser worker alone, since its reply carries the key; it
-# refuses every other caller anyway.
+# refuses every other caller anyway. cloakbrowser::look, the schedule's function, is not listed, so
+# an agent's call of it needs approval; it runs only on a tick the engine delivered, and a direct call
+# does nothing.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.
@@ -12,4 +14,5 @@ rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!cloakbrowser::on-config-change"
   - "!cloakbrowser::browser::launch"
+  - cloakbrowser::browser::version
   - cloakbrowser::status

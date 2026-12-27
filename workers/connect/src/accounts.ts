@@ -2429,6 +2429,25 @@ const proofShown = (
   return shownProof;
 };
 
+/** How long a newer version may be out before the row says so: the browser starts anew most days. */
+const NEWER_SAID_AFTER_MS = 24 * 3_600_000;
+
+/** The version the browser last started an account's program with, while the account works. */
+const programShown = (
+  { program }: AccountRecord,
+  status: Account["status"],
+  at: number
+): Pick<Account, "program"> => {
+  if (program === undefined || status !== "connected") {
+    return {};
+  }
+  const { newer, version } = program;
+  return newer !== undefined &&
+    at - Date.parse(newer.since) > NEWER_SAID_AFTER_MS
+    ? { program }
+    : { program: { version } };
+};
+
 /** Whether web-sessions kept a sign-in of the account that the site's check could not confirm. */
 const unconfirmedShown = (
   record: AccountRecord
@@ -2621,6 +2640,7 @@ const shown = (
       "first_no",
       "overruled_at",
       "paid_checks",
+      "program",
       "key_worked_at",
       "check_retry",
       "last_error",
@@ -2647,6 +2667,7 @@ const shown = (
     ...reasonsShown(record, status),
     ...keyShown({ ...record, status }),
     ...proofShown(record, status, registered),
+    ...programShown(record, status, at),
     ...askedShown(record, registered),
     ...apisOffShown(record, registered, peers),
     ...unconfirmedShown(record),

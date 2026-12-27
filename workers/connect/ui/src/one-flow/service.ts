@@ -202,6 +202,8 @@ export interface Account {
   readonly leftOut?: readonly string[];
   /** What it could be used for and is not, unless the person left it out: one sentence. */
   readonly off?: string;
+  /** The version of the program its key licenses, and a newer one that is out. */
+  readonly program?: string;
   /** The way in it uses, where its service has several. */
   readonly through?: Service;
   /** For a website: the account of its app it was signed in for, which its line is part of. */

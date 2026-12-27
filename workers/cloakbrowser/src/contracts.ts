@@ -1,5 +1,5 @@
 // What the worker offers: the function iii's browser worker calls before each launch of its shared
-// Chromium when its `chromium_provider` names this worker, and a status.
+// Chromium when its `chromium_provider` names this worker, a status, and which version a build is.
 //
 // `launch` is the browser's provider contract, as it calls `<worker>::browser::launch`: a failure is
 // a reply, `{ error: { code, message } }`, and the browser passes on only the codes not_configured,
@@ -7,6 +7,7 @@
 // failed call (`caller_unanswered`); the browser launches its own Chromium then too. The reply carries the
 // licence key twice (the download's header and the launch's environment), so it answers the
 // browser worker alone and nobody may observe it.
+import { programVersion } from "connect/browser-program";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -165,8 +166,11 @@ export const status = defineFunction({
     checked_at: Schema.optionalKey(
       Schema.String.annotate({
         description:
-          "When CloakHQ was last asked for its latest build (by a launch, or a status call in the last minute), as an ISO 8601 instant.",
+          "When CloakHQ was last asked for its latest build (by a launch, or a status call or the hourly look in the last minute), as an ISO 8601 instant.",
       })
     ),
   }),
 });
+
+/** Which version a build is, and the newer one that is out: for the account's row on Connections. */
+export const buildVersion = programVersion("cloakbrowser");

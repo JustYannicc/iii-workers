@@ -15,6 +15,9 @@ const PLATFORMS = new Map([
   ["linux/x86_64", "linux-x64"],
 ]);
 
+/** The same, as CloakHQ tags them. */
+export const TAGS: readonly string[] = [...PLATFORMS.values()];
+
 /** CloakHQ's platform tag for the browser's machine, or undefined when it has no Linux build. */
 export const platformTag = (os: string, arch: string): string | undefined =>
   PLATFORMS.get(`${os}/${arch}`);

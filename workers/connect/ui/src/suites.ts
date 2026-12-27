@@ -272,6 +272,8 @@ export interface AccountRow {
     readonly names: readonly string[];
     readonly url?: string;
   };
+  /** The version iii's browser last started the program its key licenses with, and a newer one. */
+  readonly program?: NonNullable<Account["program"]>;
   /** Which trouble it has, where connect knows it by name. */
   readonly trouble?: NonNullable<Account["trouble"]>;
   /** Nothing is said of how it is until this visit's list is there. */
@@ -935,6 +937,9 @@ const accountRow = (
   }
   if (account.trouble !== undefined) {
     row.trouble = account.trouble;
+  }
+  if (account.program !== undefined) {
+    row.program = account.program;
   }
   if (account.title !== undefined) {
     row.title = account.title;

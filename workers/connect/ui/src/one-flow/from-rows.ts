@@ -505,6 +505,20 @@ const tieOf = (
   return said === undefined ? {} : untied(account, said);
 };
 
+/** The version of the program its key licenses: the browser takes a newer one only as it starts. */
+const programOf = ({ program }: AccountRow): Partial<Account> => {
+  if (program === undefined) {
+    return {};
+  }
+  const started = `iii's browser last started with version ${program.version}.`;
+  return {
+    program:
+      program.newer === undefined
+        ? started
+        : `${started} Version ${program.newer.version} is out. The browser can take it the next time it starts, once its tabs have been unused for a while.`,
+  };
+};
+
 export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
   suite.accounts.map((row) => {
     const called = calledIn(suite, row);
@@ -546,7 +560,7 @@ export const accountsFrom = (suite: SuiteRow): readonly Account[] =>
     if (row.isDefault) {
       account.isDefault = true;
     }
-    Object.assign(account, tieOf(row, account));
+    Object.assign(account, tieOf(row, account), programOf(row));
     const [app, another] = appsOf(suite, row);
     if (app !== undefined && another === undefined) {
       account.app = app.ref;

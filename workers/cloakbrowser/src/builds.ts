@@ -2,7 +2,7 @@
 // pins), accepted only when its manifest is signed by CloakHQ's key, names that version on its
 // first line, and names one archive for the platform. While following the latest, a version older
 // than the one accepted before is refused, so CloakHQ's server cannot roll the browser back to an
-// older signed build. CloakHQ is asked at most once per `check_every_minutes`, a failed check
+// older signed build. A launch asks CloakHQ at most once per `check_every_minutes`, a failed check
 // included; between checks, and whenever a check fails, the build accepted last is handed again.
 // A check has a few seconds in all, inside the browser's own wait for the answer. The last two
 // accepted builds per platform are kept in the worker's `state` scope, so a restart neither asks
@@ -89,6 +89,28 @@ const writeKept = (tag: string, kept: Kept) =>
     yield* kv.set(keyOf(tag), encodeKept(kept));
   });
 
+const BUILD_ID =
+  /^cloakbrowser-(?<version>[0-9]+(?:\.[0-9]+){3,4})-(?<tag>[a-z0-9-]+)-[0-9a-f]{12}$/u;
+
+/**
+ * What the browser calls a build. The hash's start too: a rebuild of a version under the same number
+ * gets a folder of its own, never the one a running browser still uses.
+ */
+export const buildIdOf = (
+  { sha256, version }: Pick<Verified, "sha256" | "version">,
+  tag: string
+): string => `cloakbrowser-${version}-${tag}-${sha256.slice(0, 12)}`;
+
+/** The version and platform in such an id; nothing for an id that is not one. */
+export const partsOf = (
+  id: string
+): { readonly tag: string; readonly version: string } | undefined => {
+  const { tag, version } = BUILD_ID.exec(id)?.groups ?? {};
+  return tag === undefined || version === undefined
+    ? undefined
+    : { tag, version };
+};
+
 /** -1, 0 or 1 as version `a` is older than, the same as, or newer than `b`. */
 export const compareVersions = (a: string, b: string): number => {
   const left = a.split(".").map(Number);
@@ -141,7 +163,7 @@ const check = (
 export interface Outcome {
   /** The build to hand, if any build was ever accepted. */
   readonly build: Verified | undefined;
-  /** When CloakHQ was last asked, kept or (a status call's) in the last minute. */
+  /** When CloakHQ was last asked, kept or (a status call's or a look's) in the last minute. */
   readonly checked_at?: string | undefined;
   /** What the latest check accepted, kept or not. */
   readonly found?: Verified | undefined;
@@ -154,7 +176,7 @@ export interface Asking {
   readonly check_every_minutes: number;
   /** Check now, past the interval (but at most once a minute). */
   readonly fresh?: boolean;
-  /** Keep what the check finds (a launch); false reports it only (status). */
+  /** Keep what the check finds (a launch); false reports it only (status, the hourly look). */
   readonly persist: boolean;
   /** When the check must be done by (clock milliseconds), below its own six seconds. */
   readonly deadline_ms?: number;
@@ -183,7 +205,7 @@ const isDue = (
     asking.fresh === true && !within(age, FRESH_AT_MOST_EVERY_MS);
   const askedLately =
     askedAt !== undefined && within(now - askedAt, FRESH_AT_MOST_EVERY_MS);
-  // A launch checks whenever one is due; a status call (which keeps nothing) at most once a
+  // A launch checks whenever one is due; a status call or a look (which keep nothing) at most once a
   // minute, so polling it cannot hammer CloakHQ.
   return asking.persist
     ? intervalDue || (freshDue && !askedLately)

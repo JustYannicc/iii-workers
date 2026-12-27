@@ -3,7 +3,7 @@
 import { Clock, Effect, Ref } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 
-import { currentBuild } from "./builds.ts";
+import { buildIdOf, currentBuild } from "./builds.ts";
 import { Browser } from "./callers.ts";
 import { CloakHQ } from "./cloakhq.ts";
 import { launch } from "./contracts.ts";
@@ -144,9 +144,7 @@ const answer = (input: typeof launch.input.Type) =>
         executable: "chrome" as const,
         format: "tar.gz" as const,
         headers: { Authorization: `Bearer ${value}`, "X-Platform": tag },
-        // The hash's start too: a rebuild of a version under the same number gets a folder of
-        // its own, never the one a running browser still uses.
-        id: `cloakbrowser-${version}-${tag}-${sha256.slice(0, 12)}`,
+        id: buildIdOf({ sha256, version }, tag),
         sha256,
         url: `${origin}/api/download/${version}`,
       },

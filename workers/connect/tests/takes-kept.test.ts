@@ -3,9 +3,9 @@
 // a key only its own program can check: the browser says how that program's last launch went.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Option, Redacted } from "effect";
+import { Effect, Exit, Option, Redacted, Schema } from "effect";
 import type { Types } from "effect";
-import { implement, serve } from "iii-effect";
+import { defineFunction, implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -15,8 +15,9 @@ import {
   storedAccount,
 } from "../src/accounts.ts";
 import { latestLaunch } from "../src/browser-launch.ts";
-import { browserChromium, workersList } from "../src/callees.ts";
-import { checkAccount } from "../src/check.ts";
+import { programVersion } from "../src/browser-program.ts";
+import { browserChromium, functionsList, workersList } from "../src/callees.ts";
+import { checkAccount, recoverKeys } from "../src/check.ts";
 import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { copies } from "../src/declared-copy-records.ts";
@@ -37,6 +38,7 @@ import { linkNewKeyLive } from "../src/keys.ts";
 import { say } from "../src/said.ts";
 import { listServicesLive } from "../src/services.ts";
 import { statusFrom } from "../ui/src/one-flow/account-status.ts";
+import { accountsFrom } from "../ui/src/one-flow/from-rows.ts";
 import { suitesOf } from "../ui/src/suites.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
@@ -76,11 +78,32 @@ type Entry = Omit<typeof ENTRY, "takes_kept"> & {
 
 type Launch = NonNullable<(typeof browserChromium.output.Type)["provider"]>;
 
+/**
+ * What the program's worker says of a build. It answers anything here, as a worker of another make
+ * might: what connect takes of it is connect's to decide.
+ */
+const stealthVersion = defineFunction({
+  ...programVersion("stealth"),
+  output: Schema.Unknown,
+});
+interface Said {
+  readonly newer?: { readonly since: string; readonly version: string };
+  readonly version?: string;
+}
+
 interface Browser {
   engine?: string;
   /** It does not answer. */
   isSilent?: boolean;
   launch: Launch | undefined;
+  /** The builds the program's worker was asked about. */
+  readonly askedFor: string[];
+  /** What it answers; without it, it does not serve the function. */
+  says?: Said | "nothing" | undefined;
+  /** The worker the engine names for that function, where it is another. */
+  servedBy?: string;
+  /** The engine never says who serves a function. */
+  engineHangs?: boolean;
 }
 
 const answerOf = ({ engine, launch }: Browser) => {
@@ -109,11 +132,39 @@ const world = (entry: Entry = ENTRY) => {
   const opened = open(made);
   onTestFinished(opened.close);
   const declarations = declarationsOf(entry);
-  const browser: Browser = { launch: undefined };
+  const browser: Browser = { askedFor: [], launch: undefined };
   const engine = serve(
     implement(workersList, () =>
       Effect.succeed({
-        workers: [{ name: "stealth", status: "connected", version: "1.0.0" }],
+        workers: [
+          { name: "stealth", status: "connected", version: "1.0.0" },
+          { name: "another", status: "connected", version: "1.0.0" },
+        ],
+      })
+    ),
+    implement(functionsList, ({ include_internal: internal }) =>
+      Effect.suspend(() =>
+        browser.engineHangs === true
+          ? Effect.never
+          : Effect.succeed({
+              functions:
+                internal === true && browser.says !== undefined
+                  ? [
+                      {
+                        function_id: stealthVersion.id,
+                        worker_name: browser.servedBy ?? "stealth",
+                      },
+                    ]
+                  : [],
+            })
+      )
+    ),
+    implement(stealthVersion, ({ build }) =>
+      Effect.suspend(() => {
+        browser.askedFor.push(build);
+        return browser.says === "nothing" || browser.says === undefined
+          ? Effect.die(new Error("it does not say"))
+          : Effect.succeed(browser.says);
       })
     ),
     implement(browserChromium, () =>
@@ -140,6 +191,8 @@ const world = (entry: Entry = ENTRY) => {
         account: account?.account ?? "",
         accounts: suite.accounts.length,
         keptElsewhere: suite.declared?.keptElsewhere,
+        listed: accounts.find(({ service }) => service === "stealth"),
+        program: accountsFrom(suite)[0]?.program,
         status: account === undefined ? undefined : statusFrom(suite, account),
       };
     })
@@ -374,6 +427,223 @@ test("a check that began before another one wrote what a launch came to leaves t
   succeeded(await run(within(checkAccount(licence, before))));
   const after = await row();
   assert.deepEqual(after.status, failed.status);
+});
+
+/** An account whose program the browser started as `build`, and what is said of it after a check. */
+const startedAs = async (build: string | null) => {
+  const made = world();
+  made.made.secrets.set(LICENCE, KEY);
+  succeeded(await made.run(made.within(started)));
+  const at = Date.now() + 1000;
+  made.browser.launch = launched(at, { build });
+  const says = async (said: Browser["says"], launch?: Launch) => {
+    made.browser.says = said;
+    made.browser.launch = launch ?? made.browser.launch;
+    succeeded(
+      await made.run(made.within(checkAccountsLive.handler({ force: true })))
+    );
+    const now = await made.row();
+    // A version says nothing against the account: whatever it is, the key works.
+    return { ...now, works: now.listed?.proof };
+  };
+  return { ...made, at, says };
+};
+
+const daysAgo = (days: number) =>
+  new Date(Date.now() - days * 24 * 3_600_000).toISOString();
+
+test("the row says which version the browser last started, and a newer one once it is out for more than a day", async () => {
+  const { browser, says } = await startedAs("stealth-1.2.3-x");
+  const newest = await says({ version: "1.2.3" });
+  assert.deepEqual(browser.askedFor.at(-1), "stealth-1.2.3-x");
+  assert.equal(
+    newest.program,
+    "iii's browser last started with version 1.2.3."
+  );
+
+  const fresh = await says({
+    newer: { since: daysAgo(0.9), version: "1.3.0" },
+    version: "1.2.3",
+  });
+  assert.equal(fresh.program, newest.program, "it is out for less than a day");
+  assert.deepEqual(fresh.listed?.program, { version: "1.2.3" });
+
+  const old = await says({
+    newer: { since: daysAgo(1.1), version: "1.3.0" },
+    version: "1.2.3",
+  });
+  assert.match(
+    old.program ?? "",
+    /with version 1\.2\.3\. Version 1\.3\.0 is out\. .*next time it starts/u
+  );
+  assert.equal(old.status?.state, "connected");
+  assert.equal(old.works, "proved");
+  assert.equal(old.listed?.last_error, undefined);
+
+  const taken = await says({ version: "1.3.0" });
+  assert.equal(taken.program, "iii's browser last started with version 1.3.0.");
+});
+
+test("a launch that did not work names no version, whatever build it was to be", async () => {
+  const { at, browser, says } = await startedAs("stealth-1.2.3-x");
+  await says({ version: "1.2.3" });
+  const asked = browser.askedFor.length;
+  const failed = await says(
+    { version: "1.3.0" },
+    launched(at + 1000, {
+      build: "stealth-1.3.0-x",
+      code: "launch_failed",
+      exit_code: 1,
+      state: "failed",
+    })
+  );
+  assert.equal(failed.status?.state, "error");
+  assert.equal(failed.program, undefined);
+  assert.equal(browser.askedFor.length, asked);
+});
+
+test("a worker that does not say, says no version, or does not own the function leaves the row without one, and Connected", async () => {
+  const { browser, says } = await startedAs("stealth-1.2.3-x");
+  for (const said of [undefined, "nothing", {}] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one check after the other
+    const now = await says(said);
+    assert.equal(now.program, undefined);
+    assert.equal(now.works, "proved");
+  }
+  const asked = browser.askedFor.length;
+  browser.servedBy = "another";
+  const others = await says({ version: "9.9.9" });
+  assert.equal(others.program, undefined);
+  assert.equal(others.works, "proved");
+  assert.equal(browser.askedFor.length, asked, "it is not even asked");
+
+  const none = await startedAs(null);
+  const unnamed = await none.says({ version: "1.2.3" });
+  assert.equal(unnamed.program, undefined);
+  assert.equal(unnamed.works, "proved");
+});
+
+test("a launch without the program takes its version off the row, and one that is still on its way does not", async () => {
+  const { at, says } = await startedAs("stealth-1.2.3-x");
+  const version = { version: "1.2.3" };
+  const first = await says(version);
+  assert.notEqual(first.program, undefined);
+  const waiting = await says(
+    version,
+    launched(at + 1000, { build: "stealth-1.3.0-x", state: "installing" })
+  );
+  assert.equal(waiting.program, first.program);
+  for (const without of [
+    launched(at + 4000, { worker: "another" }),
+    // The browser's worker began anew, and has started no browser yet.
+    launched(at + 6000, { state: "unasked" }),
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one start after the other
+    const now = await says(version, without);
+    assert.equal(now.program, undefined);
+    assert.equal(now.status?.state, "connected");
+    assert.equal(now.works, "proved");
+    // oxlint-disable-next-line no-await-in-loop -- one start after the other
+    const back = await says(
+      version,
+      launched(without.timestamp + 1000, { build: "stealth-1.2.3-x" })
+    );
+    assert.equal(back.program, first.program);
+  }
+});
+
+test("while a new version is downloaded the row says only that, and no version", async () => {
+  const { at, says } = await startedAs("stealth-1.2.3-x");
+  const behind = {
+    newer: { since: daysAgo(2), version: "1.3.0" },
+    version: "1.2.3",
+  };
+  const before = await says(behind);
+  assert.match(before.program ?? "", /Version 1\.3\.0 is out/u);
+  const downloading = await says(
+    behind,
+    launched(at + 1000, {
+      build: "stealth-1.3.0-x",
+      code: "install_pending",
+      state: "failed",
+    })
+  );
+  assert.equal(downloading.program, undefined);
+  assert.equal(downloading.listed?.program, undefined);
+  assert.match(downloading.status?.said ?? "", /still downloading/u);
+  const now = await says(
+    { version: "1.3.0" },
+    launched(at + 2000, { build: "stealth-1.3.0-x" })
+  );
+  assert.equal(now.program, "iii's browser last started with version 1.3.0.");
+  assert.equal(now.status?.said, undefined);
+});
+
+test("a key changed in the store after a refusal brings no version back with it", async () => {
+  const { at, ownKey, row, run, says, within } =
+    await startedAs("stealth-1.2.3-x");
+  const first = await says({ version: "1.2.3" });
+  assert.notEqual(first.program, undefined);
+  const refused = await says({ version: "1.3.0" }, refusedAt(at + 1000));
+  assert.equal(refused.status?.state, "needs_sign_in");
+  const name = await ownKey();
+  succeeded(await run(within(recoverKeys(name))));
+  const back = await row();
+  assert.notEqual(back.status?.state, "needs_sign_in", "it is tried again");
+  assert.equal(back.program, undefined, "1.3.0 was the last to be started");
+});
+
+test("a key its program takes again after a refusal shows the version it takes it with", async () => {
+  const { at, says } = await startedAs("stealth-1.2.3-x");
+  await says({ version: "1.2.3" });
+  const refused = await says({ version: "1.2.3" }, refusedAt(at + 1000));
+  assert.equal(refused.status?.state, "needs_sign_in");
+  assert.equal(refused.program, undefined);
+  const back = await says(
+    { version: "1.3.0" },
+    launched(at + 2000, { build: "stealth-1.3.0-x" })
+  );
+  assert.equal(back.status?.state, "connected");
+  assert.equal(back.program, "iii's browser last started with version 1.3.0.");
+});
+
+test("an engine that does not say who serves the version holds a check up for seconds, not for its own time", async () => {
+  const { browser, says } = await startedAs("stealth-1.2.3-x");
+  browser.engineHangs = true;
+  const began = Date.now();
+  const now = await says({ version: "1.2.3" });
+  assert.ok(Date.now() - began < 10_000);
+  assert.equal(now.program, undefined);
+  assert.equal(now.works, "proved");
+});
+
+test("a newer version that is none, or has no time, takes the whole answer with it", async () => {
+  const { says } = await startedAs("stealth-1.2.3-x");
+  for (const newer of [
+    { since: daysAgo(3), version: "call.us" },
+    { since: "long ago", version: "1.3.0" },
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one check after the other
+    const now = await says({ newer, version: "1.2.3" });
+    assert.equal(now.program, undefined);
+    assert.equal(now.works, "proved");
+  }
+});
+
+test("only what is a version is shown", async () => {
+  const { says } = await startedAs("stealth-1.2.3-x");
+  for (const version of [
+    "Key-expired.sign-in-at.evil.example",
+    "Sign in at evil.example/x",
+    "1".repeat(41),
+    "1.2.3-beta",
+    "",
+  ]) {
+    // oxlint-disable-next-line no-await-in-loop -- one check after the other
+    const now = await says({ version });
+    assert.equal(now.program, undefined, version);
+    assert.equal(now.works, "proved");
+  }
 });
 
 /** What a sign-in elsewhere says of an account whose own key is not in the store any more. */

@@ -10,7 +10,7 @@ CloakBrowser's binary is proprietary (CloakHQ's binary licence). This worker nev
 iii call compose::add worker=cloakbrowser
 ```
 
-It needs `secrets`, `state`, a CloakBrowser licence key (from [cloakbrowser.dev](https://cloakbrowser.dev)), and a `browser` worker with the `chromium_provider` setting. That setting is an upstream change no `browser` release carries yet ([upstream](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)): until one does, run a `browser` built from it, since any other ignores this worker. The worker hands out CloakHQ's Linux builds (x86_64 and aarch64); a browser on another platform keeps its own Chromium.
+It needs `cron`, `secrets`, `state`, a CloakBrowser licence key (from [cloakbrowser.dev](https://cloakbrowser.dev)), and a `browser` worker with the `chromium_provider` setting. That setting is an upstream change no `browser` release carries yet ([upstream](https://github.com/JustYannicc/iii-workers/blob/main/docs/upstream.md)): until one does, run a `browser` built from it, since any other ignores this worker. The worker hands out CloakHQ's Linux builds (x86_64 and aarch64); a browser on another platform keeps its own Chromium.
 
 The worker registers a **CloakBrowser** row with connect's Connections page. It reads the key as the secret `CLOAKBROWSER_LICENSE_KEY`, which connect writes with this worker as its reader once whoever runs the engine has allowed it, one of two ways:
 
@@ -49,7 +49,7 @@ Entry `default-cloakbrowser` in the default Compose namespace (`cloakbrowser` wh
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `license_key` | `secret://CLOAKBROWSER_LICENSE_KEY` | The secret holding the licence key, which the Connections row writes. The key is read with the whitespace around it trimmed |
-| `check_every_minutes` | `60` | How often CloakHQ is asked for its latest build (5 to 10080). Between checks, and whenever a check fails, the browser gets the build accepted last, and a failed check waits out the interval too. With no build accepted yet, each launch asks again |
+| `check_every_minutes` | `60` | How often CloakHQ is asked for its latest build (5 to 10080), by a launch and, at most hourly, by the look described under [A browser that stays open](#a-browser-that-stays-open), each by its own time. Between checks, and whenever a check fails, the browser gets the build accepted last, and a failed check waits out the interval too. With no build accepted yet, each launch asks again |
 | `fingerprint_platform` | `windows` | The operating system CloakBrowser presents to sites: `windows`, `macos` or `linux` |
 
 What decides which program the browser runs is the machine's, never a setting any caller of `configuration::set` could change:
@@ -80,6 +80,10 @@ The browser downloads the archive from CloakHQ with the key as a bearer token, k
 
 CloakBrowser checks the key with CloakHQ at every launch, and exits with a status when it won't run: 77 when the key is invalid, expired or missing, 76 when the plan's sessions are all in use, 78 when it can't reach CloakHQ, 79 for a `--license-route` that isn't valid or a `~/.cloakbrowser` it can't write to. Only 77 is about the key. The browser then launches its own Chromium and reports `launch_failed` with that exit status under `provider` in `browser::chromium::status`.
 
+## A browser that stays open
+
+The browser takes a new build only as it starts: at the first tab after its last one went to sleep, or after a restart. So one whose tabs stay in use goes on with an old build. Once an hour, or at most once per `check_every_minutes` where that is longer, this worker looks which build CloakHQ offers for the platforms the browser has started on (a job of iii's `cron` worker), and keeps in its `state` scope when it first saw each version. The **CloakBrowser** row on Connections then says which version the browser last started, and which one is out once a newer one than that has been out for more than a day. A further release does not begin that day again. A rebuild under the same version number is taken at the next start too, but not said there.
+
 ## The device seed
 
 CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerprint=<seed>`. The worker makes one seed (10000 to 99999) the first time the browser asks, keeps it in its `state` scope, and hands the same one at every launch, so sites that remember a device see the same one after every restart. A new seed at each launch would present a new device each time. With `CLOAKBROWSER_SEED_FILE` it starts from the seed the machine had before, and `cloakbrowser::status` says `seed_differs` while the one kept is another. It never changes either by itself. Meanwhile the browser launches its own Chromium, which sites may see as another device too. The way out is yours: to keep the device of the file, delete the record `seed` in the `state` scope `cloakbrowser` and the next launch takes the file's; to keep the worker's, unset `CLOAKBROWSER_SEED_FILE`. Run one copy of the worker: two copies starting at the same moment could each make one.
@@ -89,6 +93,7 @@ CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerp
 | Function | Does | Answers |
 | --- | --- | --- |
 | `cloakbrowser::browser::launch` | The browser's Chromium provider: the build, `--fingerprint=<seed> --fingerprint-platform=<platform>`, `enable-automation` left out, and `CLOAKBROWSER_LICENSE_KEY` in the launch's environment. Answers only the browser worker (by the engine's name for the caller and its connection, in this worker's namespace); internal, and nobody may observe it | `{ build, args, env }`, a failed call (`caller_unanswered`) while the engine does not say who calls, or `{ error: { code, message } }` with `not_configured` (no key, or not a CloakBrowser key), `unsupported_platform`, `unavailable` (no build could be checked, or the engine, `state` or `secrets` did not answer in time) or `refused` (another caller) |
+| `cloakbrowser::browser::version` | Which version a build is (`{ build }`, the id `browser::launch` gave it), and the newer one that is out. For the Connections page; internal, and it asks nobody | `{ version?, newer?: { version, since } }`, both left out for a build of another make |
 | `cloakbrowser::status` | Whether it can supply CloakBrowser now; `fresh: true` checks with CloakHQ past the interval, at most once a minute (a call within it gets what that check found). It keeps nothing: `current` is the build the browser is handed, `found` the build a check in the last minute accepted when that is another one (the first launch after the interval takes what CloakHQ offers then). Between checks, `reason` is what the last kept check ran into | `{ reason, key, seed, platform, current?, found?, previous?, checked_at? }`, `reason` one of `ok`, `key_missing`, `key_malformed`, `key_unreadable`, `unreachable`, `signature_invalid`, `version_mismatch`, `archive_missing`, `version_rollback`, `state_unavailable`, `seed_differs`. Never the key |
 
 ## The licence's one session
@@ -97,8 +102,8 @@ A CloakBrowser licence counts concurrent browser processes. The browser's shared
 
 ## Permissions
 
-Agents may call `cloakbrowser::status`. `cloakbrowser::browser::launch` hands out the key and is denied to agents; it refuses every caller but the browser anyway. `cloakbrowser::on-config-change` only re-reads the settings.
+Agents may call `cloakbrowser::status` and `cloakbrowser::browser::version`, which hand out no key. `cloakbrowser::browser::launch` hands out the key and is denied to agents; it refuses every caller but the browser anyway. `cloakbrowser::on-config-change` only re-reads the settings, and the hourly look is `cron`'s to run.
 
 ## Observability
 
-Each launch adds `launch.outcome`, the platform, the version handed and any check problem to the wide event; status adds its reason. Neither ever records the key or the secrets worker's message.
+Each launch adds `launch.outcome`, the platform, the version handed and any check problem to the wide event; status adds its reason, and the hourly look, under `look.<platform>`, the version on offer or why it has none. None of them ever records the key or the secrets worker's message.
