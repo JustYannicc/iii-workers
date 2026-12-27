@@ -15,6 +15,8 @@ jobs:
             folder: cron
             run: |-
               printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > $RUNNER_TEMP/e.yaml; (cd $RUNNER_TEMP && exec $III_ENGINE_BIN --config e.yaml --no-update-check > e.log 2>&1) & for i in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49555) 2>/dev/null && break; sleep 1; done; III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 timeout 1200 cargo test --locked --all-features --test e2e_schedule
+          - { name: waits cron tests, commit: 66354309bff28add1fbf46b1521ed2da6ef223c7, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: waits cron lint, commit: 66354309bff28add1fbf46b1521ed2da6ef223c7, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: page, commit: bfe6f3e2f43986b2511c3ebf8da5a061e39d26c0, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
