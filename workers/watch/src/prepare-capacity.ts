@@ -130,7 +130,10 @@ export const prepareCapacity = (
   const codex = countsCodex
     ? undatedCodex(recorded)
     : { rows: recorded, startsWithUse: false };
-  const captured = bridgeReadings(codex.rows);
+  const captured = bridgeReadings(
+    codex.rows,
+    countsCodex ? ["claude", "codex"] : undefined
+  );
   const { others, rows: readings, seats } = keepApart(captured);
   const apart = seats.size;
   // Both the plan and the share of the seats rest on settled balances. The
