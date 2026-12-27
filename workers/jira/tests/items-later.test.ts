@@ -2,7 +2,7 @@
 // two pages, another person under the same name. And what a site is asked at all.
 import assert from "node:assert/strict";
 
-import type { Answer } from "connect/testing";
+import type { Answer, Sent } from "connect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -68,8 +68,11 @@ test("a list asked right after a change is not kept, since Jira's search may be 
   assert.equal(before.refresh_after_ms, 59_000);
   old = undefined;
   shop.fields.summary = "Moved on";
-  await there.later(5);
+  // For a moment it is good for every window, and no longer.
   there.take();
+  await listed(there);
+  assert.deepEqual(there.take(), []);
+  await there.later(6);
   const after = await listed(there);
   assert.equal(after.items[0]?.title, "Moved on");
   assert.equal(there.take().length, 1);
@@ -121,6 +124,41 @@ test("what a site owes of a page on which it failed comes when that page is aske
   );
 });
 
+const SAME = {
+  accounts: { home: { hosts: [HOME] }, second: { hosts: [HOME] } },
+  instead: ({ account }: Sent, { rest }: { rest: string }) =>
+    account === "home" && rest === SEARCH && isHomeDown ? DOWN : undefined,
+  sites: {
+    [HOME]: new JiraSite([
+      issue("SHOP-1", { updated: minute(-1) }),
+      issue("SHOP-2", { updated: minute(-2) }),
+    ]),
+  },
+};
+let isHomeDown = false;
+
+test("a list that another account gave whole is at its end, though one fails; of mine something is owed", async () => {
+  for (const [mine, isOwed] of [
+    [undefined, false],
+    ["any", true],
+  ] as const) {
+    const there = world(SAME);
+    const input = {
+      limit: 1,
+      places: ["SHOP"],
+      ...(mine !== undefined && { mine }),
+    };
+    isHomeDown = false;
+    // oxlint-disable-next-line no-await-in-loop -- each on a worker of its own, one after another.
+    const { next = "" } = await listed(there, input);
+    isHomeDown = true;
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    const second = await listed(there, { ...input, cursor: next });
+    assert.deepEqual(keys(second), ["SHOP-2"]);
+    assert.equal(second.next, isOwed ? next : undefined, String(mine));
+  }
+});
+
 test("two sites that give an older answer each say why", async () => {
   let isDown = false;
   const there = world({
@@ -158,6 +196,23 @@ test("a saved filter with a project of another site says that nothing of it can 
     [["invalid", "OPS"]]
   );
   assert.deepEqual(there.take(), []);
+});
+
+test("a project on a site that is not among the chosen sources is said, and asked of nobody", async () => {
+  const there = world(BOTH);
+  const { sources } = await there.run(call(itemSources, {}));
+  const home = sources.find(({ host }) => host === HOME)?.id ?? "";
+  there.take();
+  const answer = await listed(there, {
+    places: [`${WORK}/OPS`, `${HOME}/SHOP`],
+    sources: [home],
+  });
+  assert.deepEqual(keys(answer), ["SHOP-1"]);
+  assert.deepEqual(
+    answer.problems.map(({ code, place }) => [code, place]),
+    [["invalid", "OPS"]]
+  );
+  assert.deepEqual(hostsIn(there), [HOME]);
 });
 
 test("somebody else who signs in under the same name gets nothing the one before had read", async () => {

@@ -1,11 +1,12 @@
 // One issue whole: its text as it is, its comments, what it is tied to, and what is missing.
 import assert from "node:assert/strict";
 
+import { Effect } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
-import { readItem } from "../src/contracts.ts";
+import { itemChoices, readItem } from "../src/contracts.ts";
 import { textToAdf } from "../src/rich-text.ts";
 import { askedFor, ID, theIssue } from "./items-issue.ts";
 import { HOME, issue, JiraSite, minute, world } from "./items-world.ts";
@@ -288,6 +289,40 @@ test("what hangs beside the issue does not take it along", async () => {
   assert.equal(answer.item.key, "SHOP-1");
   assert.deepEqual(answer.unread, ["ties", "moves"]);
   assert.equal(answer.problems[0]?.code, "timeout");
+});
+
+test("an issue and the names for it take 20 seconds in all, however slow the accounts are", async () => {
+  const there = world({
+    accounts: { home: { hosts: [HOME] }, work: { hosts: [HOME] } },
+    instead: ({ account }, { host }) => {
+      if (host === "") {
+        return;
+      }
+      return account === "home"
+        ? { after: 15, answer: { body: {}, status: 404 } }
+        : "hangs";
+    },
+    sites: { [HOME]: new JiraSite([]) },
+  });
+  const id = `issue:${HOME}/shop#shop-1`;
+  const done: string[] = [];
+  const read = there.run(Effect.result(call(readItem, { id }))).finally(() => {
+    done.push("read");
+  });
+  const names = there
+    .run(call(itemChoices, { field: "label", id, kind: "issue" }))
+    .finally(() => {
+      done.push("names");
+    });
+  await there.later(22);
+  assert.deepEqual(done.toSorted(), ["names", "read"]);
+  const { problems } = await names;
+  assert.deepEqual(
+    problems.map(({ account, code }) => [account, code]),
+    [["work", "timeout"]]
+  );
+  const answer = await read;
+  assert.equal(answer._tag, "Failure");
 });
 
 test("without knowing what may be done nothing is offered, and it says why", async () => {

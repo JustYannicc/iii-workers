@@ -16,6 +16,8 @@ import { asPage } from "./problems.ts";
 /** How old a list may be: a change made here is told at once. */
 const AGE = 110_000;
 
+const A_MOMENT = 5000;
+
 const lists = keeping<Found>();
 
 /** The rows that lists were asked for lately. */
@@ -50,16 +52,19 @@ const listOnce = (
 ) =>
   Effect.gen(function* askOnce() {
     const { cursor: _, fresh, places: __, sources: ___, ...question } = input;
+    const now = yield* Clock.currentTimeMillis;
+    // An answer Jira may not have known all of is good for a moment: for all the windows that ask at once.
+    const keepFrom = Math.min(yield* settledOn(who.host), now - A_MOMENT);
     return yield* lists(
       who,
       JSON.stringify([question, place, scopes?.toSorted()]),
-      { age: AGE, fresh, isList: true, keepFrom: yield* settledOn(who.host) },
+      { age: AGE, fresh, isList: true, keepFrom },
       listAs(who, input, place, scopes, view).pipe(
         asPage(who, {
           // Of several projects none in particular.
           place: scopes?.length === 1 ? scopes[0] : undefined,
           what: `the issues on ${who.host}`,
-          within: ends - (yield* Clock.currentTimeMillis),
+          within: ends - now,
         })
       )
     );
@@ -165,7 +170,10 @@ const askPlaces = (
     }
     return {
       answers: heard.flatMap(({ answers }) => answers),
-      isCut: heard.some(({ isCut }) => isCut),
+      // Where another account gave all there is, nothing is owed. Of "mine" each has a list of its own.
+      isCut:
+        (question.input.mine !== undefined || missing.length > 0) &&
+        heard.some(({ isCut }) => isCut),
       problems: [
         ...heard.flatMap(({ problems }) => problems),
         ...(isSure ? notShown(there, missing) : []),
@@ -221,13 +229,19 @@ export const placesByHost = (
   return { byHost, problems };
 };
 
-/** A saved filter finds nothing on another site than its own. */
-const notInView = (host: string, scopes: readonly string[]): Heard => ({
+/** Projects on a site that is not asked: no rows, and said why. A saved filter is on its own site alone. */
+const outside = (
+  host: string,
+  scopes: readonly string[],
+  isView: boolean
+): Heard => ({
   answers: [],
   isCut: false,
   problems: scopes.map((scope) => ({
     code: "invalid",
-    message: `This view is of another site than ${host}/${scope}, so nothing of that project is in it.`,
+    message: isView
+      ? `This view is of another site than ${host}/${scope}, so nothing of that project is in it.`
+      : `${host}/${scope} is on none of the sources that were chosen.`,
     place: scope,
   })),
 });
@@ -255,8 +269,8 @@ export const askAll = (
     byHost,
     ([host, scopes]) => {
       const there = chosen.filter((each) => each.host === host);
-      return there.length === 0 && question.view !== undefined
-        ? Effect.succeed(notInView(host, scopes))
+      return there.length === 0
+        ? Effect.succeed(outside(host, scopes, question.view !== undefined))
         : askPlaces(there, question, scopes);
     },
     { concurrency: "unbounded" }

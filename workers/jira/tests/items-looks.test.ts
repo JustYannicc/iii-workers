@@ -89,6 +89,40 @@ test("a look asks nothing while the account has to wait, and nor does the naming
   ]);
 });
 
+test("an account that stood in for another once begins with now when it does so again", async () => {
+  const all = many(2);
+  const [one, two] = all;
+  assert.ok(one !== undefined && two !== undefined);
+  let isDown = false;
+  const there = observed({
+    accounts: { home: { hosts: [HOME] }, second: { hosts: [HOME] } },
+    instead: ({ account }, { rest }) =>
+      isDown && account === "home" && rest === search
+        ? { body: {}, status: 503 }
+        : undefined,
+    observers: [{ places: [SHOP] }],
+    sites: { [HOME]: new JiraSite(all) },
+  });
+  await there.later(1);
+  isDown = true;
+  await there.later(A_ROUND);
+  isDown = false;
+  one.fields.updated = minute(3);
+  await there.later(A_ROUND);
+  assert.equal(there.told().length, 1);
+  // Much later home fails again: what it told in between is no news.
+  isDown = true;
+  await there.later(A_ROUND);
+  assert.deepEqual(there.told(), []);
+  // And what changes from then on is.
+  two.fields.updated = minute(7);
+  await there.later(A_ROUND);
+  assert.deepEqual(
+    there.told().map(({ items }) => items),
+    [[`issue:${HOME}/shop#shop-2`]]
+  );
+});
+
 test("a round on a site that hangs ends before the next one begins", async () => {
   const names = ["a", "b", "c", "d", "e", "f", "g"];
   const there = observed({

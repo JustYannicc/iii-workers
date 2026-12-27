@@ -113,6 +113,63 @@ const BUSY: Answer = {
   status: 429,
 };
 
+test("names come from the next account when the first has to wait or fails", async () => {
+  const places = [`${HOME}/SHOP`];
+  for (const status of [429, 503]) {
+    const made = there({
+      accounts: { home: { hosts: [HOME] }, second: { hosts: [HOME] } },
+      instead: ({ account }, { host, rest }) => {
+        if (host === "") {
+          return;
+        }
+        if (account === "home") {
+          return { body: {}, status };
+        }
+        return rest === "/label"
+          ? ok({ isLast: true, values: ["wet"] })
+          : people(BOB);
+      },
+    });
+    for (const [input, expected] of [
+      [{ field: "assignee", places }, "bob"],
+      [ISSUE, "bob"],
+      [{ field: "label", places }, "wet"],
+      [{ ...ISSUE, field: "label" }, "wet"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, for a readable failure.
+      const answer = await chosen(made, input);
+      assert.deepEqual(
+        [answer.choices.map(({ id }) => id), answer.problems],
+        [[expected], []]
+      );
+    }
+  }
+});
+
+test("when nobody gives the names, what may pass is said and not that nobody is shown them", async () => {
+  const made = there({
+    accounts: { home: { hosts: [HOME] }, second: { hosts: [HOME] } },
+    instead: ({ account }, { host }) =>
+      host === ""
+        ? undefined
+        : { body: {}, status: account === "home" ? 403 : 503 },
+  });
+  const { problems } = await chosen(made, ISSUE);
+  assert.deepEqual(
+    problems.map(({ account, code }) => [account, code]),
+    [["second", "unavailable"]]
+  );
+  const none = there({
+    instead: (_, { host }) =>
+      host === "" ? undefined : { body: {}, status: 403 },
+  });
+  const shut = await chosen(none, ISSUE);
+  assert.deepEqual(
+    shut.problems.map(({ code, place }) => [code, place]),
+    [["not_found", "SHOP"]]
+  );
+});
+
 test("a limit on the search for people stops no list, and holds for that search", async () => {
   const made = there({
     instead: (_, { rest }) => (rest.startsWith("/user/") ? BUSY : undefined),

@@ -255,14 +255,19 @@ export interface Reaching {
   readonly me?: string;
 }
 
+interface Slow {
+  readonly after: number;
+  readonly answer: Answer;
+}
+
 export interface WorldOptions {
   /** The accounts by name, the default first, each with the sites it reaches. */
   readonly accounts?: Readonly<Record<string, Reaching>>;
-  /** In place of the site's own answer; `hangs` for one that never comes. */
+  /** In place of the site's own answer; `hangs` for one that never comes, `after` for one that takes seconds. */
   readonly instead?: (
     sent: Sent,
     at: { readonly host: string; readonly rest: string }
-  ) => Answer | "hangs" | undefined;
+  ) => Answer | "hangs" | Slow | undefined;
   /** Served beside the worker's functions. */
   readonly more?: Layer.Layer<never, never, IIIWorker>;
   readonly sites: Readonly<Record<string, JiraSite>>;
@@ -297,11 +302,12 @@ export const world = ({
   const sent: Sent[] = [];
   const events: WideEvent[] = [];
   const over = Promise.withResolvers<Answer>();
+  let isOver = false;
   const rows = () =>
     Object.entries(accounts).map(([name, one], index) =>
       accountRow(name, one, index === 0)
     );
-  const answerOf = (input: Sent): Answer | "hangs" => {
+  const answerOf = (input: Sent): Answer | "hangs" | Slow => {
     const account = input.account ?? Object.keys(accounts)[0] ?? "";
     const reaching = accounts[account];
     assert.ok(reaching, `no account ${account}`);
@@ -354,6 +360,11 @@ export const world = ({
           ...one,
         });
         const answer = answerOf(input);
+        if (answer !== "hangs" && "after" in answer) {
+          return Effect.succeed(said(answer.answer)).pipe(
+            Effect.delay(`${isOver ? 0 : answer.after} seconds`)
+          );
+        }
         return answer === "hangs"
           ? Effect.promise(async () => said(await over.promise))
           : Effect.succeed(said(answer));
@@ -401,6 +412,7 @@ export const world = ({
     }
   };
   onTestFinished(async () => {
+    isOver = true;
     over.resolve({ body: {}, status: 504 });
     const standing = await runtime.runPromise(
       TestClock.testClockWith(Effect.succeed)

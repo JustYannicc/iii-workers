@@ -106,8 +106,13 @@ export const lookAt = (
           ...(projects.length === 0 ? [] : [inProjects(projects)]),
           ...(isMine ? [CONCERNS_ME] : []),
         ].join(" OR ");
-      const hold = yield* holdOf(who.source, true);
-      if (hold !== undefined || parts(left) === "") {
+      if (parts(left) === "") {
+        // Nothing is left for this one. Asked again some day it begins with then: what is told until then is
+        // told by the others.
+        looked.delete(who.source);
+        continue;
+      }
+      if ((yield* holdOf(who.source, true)) !== undefined) {
         continue;
       }
       const asked = left;
