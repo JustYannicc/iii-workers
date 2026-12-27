@@ -81,3 +81,25 @@ jobs:
         run: |
           F=$(git diff --relative --name-only --diff-filter=d 338d8fc0349e4a6d545737126fdef6a80df8c888 HEAD -- '*.ts' '*.tsx')
           pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
+  phone:
+    name: "a page opened by its address on a phone: fails without the fix, passes with it"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      III_ENGINE_URL: ws://127.0.0.1:9
+      III_CONSOLE_URL: http://127.0.0.1:9
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 8977ef1fe2aa8a7d789f58d14b7add311be01e5d 804d403ef44304a73e4edc5e3790481fbcccd362 && git checkout -q 8977ef1fe2aa8a7d789f58d14b7add311be01e5d && git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Without the fix the test must fail
+        working-directory: ade/web
+        run: |
+          git show 804d403ef44304a73e4edc5e3790481fbcccd362:ade/web/src/App.tsx > src/App.tsx
+          if pnpm exec vitest run src/App.address-on-a-phone.test.tsx; then echo "passes without the fix"; exit 1; fi
+          git checkout src/App.tsx
+      - name: Types, lint and every test
+        if: ${{ !cancelled() }}
+        working-directory: ade/web
+        run: git checkout src/App.tsx && pnpm exec tsc -b --noEmit && pnpm exec biome check --diagnostic-level=error src/App.tsx src/App.address-on-a-phone.test.tsx && pnpm exec eslint src/App.tsx src/App.address-on-a-phone.test.tsx && pnpm exec vitest run
