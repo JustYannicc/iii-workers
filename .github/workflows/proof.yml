@@ -1,0 +1,98 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  worker:
+    name: worker ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        of:
+          - {name: card, commit: aa1f91986b47ae9bc1117f5034a0bd3b96c9cd9f}
+          - {name: kiro, commit: 6d8d8cbdf041e0b93b435bda617750337e51e4a1}
+          - {name: opencode, commit: 298bf76a35ecb240c426f06afa5851a611414774}
+          - {name: pi, commit: 0446deb5b271d81a76e28113812b371cbbda547b}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Format
+        working-directory: acp-client
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: acp-client
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  real:
+    name: real ${{ matrix.of.name }} with a made-up model
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: opencode-1.15, agent: opencode, npm: "opencode-ai@1.15.0"}
+          - {name: opencode-1.19, agent: opencode, npm: "opencode-ai@1.19.6"}
+          - {name: opencode-2, agent: opencode, npm: "@opencode/cli@2.6.7"}
+          - {name: pi, agent: pi, npm: "@earendil-works/pi-coding-agent@1.12.0 pi-acp@0.0.36"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: 0446deb5b271d81a76e28113812b371cbbda547b
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      REAL_AGENT: ${{ matrix.of.agent }}
+      REAL_ONE: ${{ startsWith(matrix.of.name, 'opencode-1') }}
+      MODEL_LOG: /tmp/model.jsonl
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: proof}
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          cp ../proof/try/real.rs acp-client/tests/real.rs
+          sed -i 's/Duration::from_secs(5);/Duration::from_secs(90);/' acp-client/tests/support/mod.rs
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Get the agent
+        run: |
+          npm install -g ${{ matrix.of.npm }}
+          if [ "$REAL_AGENT" = pi ]; then
+            mkdir -p ~/.pi/agent
+            echo '{"providers":{"fake":{"baseUrl":"http://127.0.0.1:18080/v1","api":"openai-completions","apiKey":"x","models":[{"id":"m","name":"m"}]}}}' > ~/.pi/agent/models.json
+            echo '{"defaultProvider":"fake","defaultModel":"m","quietStartup":true}' > ~/.pi/agent/settings.json
+            pi --version
+          else
+            opencode --version; opencode agent list | head -40 || true; opencode debug agents --standalone | head -60 || true
+          fi
+      - name: Try it
+        working-directory: code/acp-client
+        run: |
+          node ../../proof/try/model.mjs & sleep 1
+          cargo test --locked --all-features --test real -- --nocapture
+      - name: What the model was asked
+        if: always()
+        run: cut -c1-700 "$MODEL_LOG" | tail -30
