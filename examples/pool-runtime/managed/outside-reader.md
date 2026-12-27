@@ -56,7 +56,7 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool waits for its secret store | The store has turned the pool down, or could not be reached or was over its request limit for so long that the last reads no longer count. Sent and repeated like the two above. |
 | The pool keeps losing one of its own workers | The same worker was found missing three times within an hour. The [host history](supervisor.md#read-the-private-host-history) names it. |
 | Watch has not reported for 120 seconds | Counted from the last valid reading, or from readiness if there is none. Damaged and future readings count as none. |
-| Watch reports that the pool needs attention | `healthy` is false. Ignored for readings from the first two minutes after a start. |
+| Watch reports that the pool needs attention | `healthy` is false. Ignored for readings from the first two minutes after a start. Read `accountsOut` in the [operator report](supervisor.md#monitor-the-task-and-stop-it) first: an account may need a new sign-in. If it is empty, check capacity and quota readings. |
 | Watch could not deliver a notice | `deliveryFailed` stays true for 45 seconds. |
 | The pool's writer has not updated its health files | `audit.json` or `usage.json` is older than 90 seconds. |
 | Delivery of administrative records is delayed | `audit.json` stays unhealthy for 45 seconds. |

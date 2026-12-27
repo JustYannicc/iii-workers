@@ -40,7 +40,8 @@ DIGEST = re.compile(r"INFO · Service checks for week starting [0-9]{4}-[0-9]{2}
                     r"codex: (?:no )?disconnect observed, coverage (?:complete|unknown)\n" + FOOTER)
 SUMMARIES = {
     "heartbeat": ("pool", r"No current inventory\.", r"Inventory reporting again\."),
-    "readings": ("codex", r"Readings stale or unavailable\.", r"Readings current again\."),
+    "readings": ("codex", r"Readings stale or unavailable\. Look first at \"accountsOut\" in the "
+                          r"operator report: an account may need a new sign-in\.", r"Readings current again\."),
 }
 INCIDENTS = {
     kind: re.compile(

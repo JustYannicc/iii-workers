@@ -74,7 +74,7 @@ export const weeklyActions = Effect.gen(function* repeatedWeeks() {
   const [message] = next.messages;
   assert.match(
     message ?? "",
-    /^INFO · Service checks for week starting 2035-01-01\nexample: disconnect observed, coverage unknown\nStill needs action:\nexample · Slot disconnected · open 2 days\. Credential renewal was interrupted\. Disconnect it with pools admin disconnect, then sign in again\.\nSign in: https:\/\/example\.org\/sign-in\nOn-call: Operations · Runbook: https:\/\/example\.org\/runbook\nEvent [a-f0-9-]{36}$/u
+    /^INFO · Service checks for week starting 2035-01-01\nexample: disconnect observed, coverage unknown\nStill needs action:\nexample · Slot disconnected · open 2 days\. Credential renewal was interrupted\. Disconnect it with pools admin disconnect, then sign in again\.\nSee "accountsOut" in the operator report for which account\.\nSign in: https:\/\/example\.org\/sign-in\nOn-call: Operations · Runbook: https:\/\/example\.org\/runbook\nEvent [a-f0-9-]{36}$/u
   );
   assert.doesNotMatch(
     next.messages.join("\n"),
@@ -222,6 +222,8 @@ export const boundedActions = Effect.gen(function* bounded() {
   );
   assert.match(text, /and 3 more, see administrator status/u);
   assert.doesNotMatch(text, /unrelated|peer-[1-9]|[a-f0-9]{64}/u);
+  // Some of those shown are not in the list of slots.
+  assert.equal(text.match(/accountsOut/gu)?.length, 1);
   const later = at + 7 * day;
   yield* watch.sample(later, fresh);
   yield* watch.send(later + 120_000);
@@ -250,6 +252,8 @@ export const boundedActions = Effect.gen(function* bounded() {
     watch.messages.at(-1) ?? "",
     /Disconnect it with pools admin disconnect/u
   );
+  // The only one shown has its name.
+  assert.doesNotMatch(watch.messages.at(-1) ?? "", /accountsOut/u);
   yield* watch.sample(later + 21 * day, newest);
   yield* watch.send(later + 21 * day);
   assert.match(watch.messages.at(-1) ?? "", /Service checks for week/u);

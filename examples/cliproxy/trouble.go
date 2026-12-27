@@ -24,6 +24,16 @@ const (
 	unconfirmedSignIn = "unconfirmed"
 )
 
+// Why an account has no working sign-in, as its last look found it. Beside
+// these unconfirmedSignIn, for a renewal that nobody finished.
+const (
+	neverSignedIn    = "no_sign_in"
+	signedOut        = "signed_out"
+	refusedSignIn    = "refused"
+	deniedSignIn     = "denied"
+	unreadableRecord = "unreadable"
+)
+
 // gone reports a sign-in that was out or in doubt. A readable one ends that.
 func (t *trouble) gone() bool {
 	return t != nil && (t.reason == signInLost || t.reason == unconfirmedSignIn)

@@ -174,7 +174,8 @@ export const actionLines = (
     return [];
   }
   const lines = ["Still needs action:"];
-  for (const row of rows.slice(0, limit)) {
+  const shown = rows.slice(0, limit);
+  for (const row of shown) {
     const who = row.slot === undefined ? "Slot" : `Slot ${row.slot}`;
     const guidance = row.reconcile
       ? "Credential renewal was interrupted. Disconnect it with pools admin disconnect, then sign in again."
@@ -185,6 +186,9 @@ export const actionLines = (
   }
   if (rows.length > limit) {
     lines.push(`and ${rows.length - limit} more, see administrator status`);
+  }
+  if (shown.some((row) => row.slot === undefined)) {
+    lines.push('See "accountsOut" in the operator report for which account.');
   }
   lines.push(`Sign in: ${config.signInUrl}`);
   return lines;
