@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: ad182e412166a85996e741e0f55ca5b4ed755fc0
+  COMMIT: e3ef32a368dd653106ee51fc65b09ecb3c646112
 jobs:
   checks:
     strategy:
@@ -15,7 +15,7 @@ jobs:
         run:
           - pnpm --filter chat-app test
           - pnpm --filter chat-app typecheck
-          - pnpm --filter chat-app lint:design && npx --yes @biomejs/biome@2.4.10 ci ade/web/src/pages/Configuration
+          - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/pages/Configuration src/pages/Workers/components
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -27,8 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { side: before, commit: ea21885890c1b3df562394b620a72c7cf10d399a }
-          - { side: after, commit: ad182e412166a85996e741e0f55ca5b4ed755fc0 }
+          - { side: after, commit: e3ef32a368dd653106ee51fc65b09ecb3c646112 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
