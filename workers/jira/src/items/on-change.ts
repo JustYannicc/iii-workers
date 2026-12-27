@@ -16,7 +16,8 @@ import {
   holdOf,
   lookedAt,
   roundsOf,
-  tellAccounts,
+  sourcesOf,
+  tellingAccounts,
   tellStanding,
   willPass,
 } from "item-pages";
@@ -98,10 +99,7 @@ const changeOf = (news: News) =>
     } satisfies Change;
   });
 
-/** The sources pages were given a list of. */
-const givenBy = givenLists.pipe(
-  Effect.map((all) => new Set(all.map(({ source }) => source)))
-);
+const givenBy = sourcesOf(givenLists);
 
 /** One site: what changed there. Its pages hear, too, when it stops answering, and when it answers again. */
 const lookOn = (one: Watched, ends: number) =>
@@ -130,8 +128,13 @@ const lookOn = (one: Watched, ends: number) =>
       });
     }
     // A look finds no issue that left a list, as one that was deleted from here.
-    const isSettled =
-      isSeen && failed.size === 0 && began >= (yield* settledOn(host));
+    const missed = unsettled.get(host);
+    const isSettled = isSeen && missed !== undefined && began >= missed;
+    if (isSettled) {
+      // Whoever reads too early again, because of a later change, is told once more.
+      unsettled.delete(host);
+    }
+    const sources = there.map(({ source }) => source);
     const places = isMine
       ? undefined
       : one.scopes.map((scope) => ({ host, scope }));
@@ -142,14 +145,15 @@ const lookOn = (one: Watched, ends: number) =>
         {
           answered,
           failed,
-          isSettled: isSettled && unsettled.delete(host),
+          isSettled,
           key,
           places,
+          there: sources,
         },
       ],
       {
         given: yield* givenBy,
-        lists: [{ places, sources: there.map(({ source }) => source) }],
+        lists: [{ places, sources }],
       }
     );
     return items.length;
@@ -162,18 +166,15 @@ const lookAround = Effect.gen(function* lookAround() {
     return 0;
   }
   const observers = yield* observerArgs(itemsChanged, ChangeArgs);
-  const { problems, sources } = yield* known.pipe(
-    Effect.tapError(() =>
-      givenBy.pipe(
-        Effect.flatMap((given) => tellAccounts(itemsChanged, undefined, given))
-      )
+  const { sources } = yield* known.pipe(
+    tellingAccounts(itemsChanged, givenBy, (found) =>
+      // While one can't say which sites it reaches, nobody knows whether they are others.
+      found.problems.some(willPass)
+        ? undefined
+        : found.sources.map(({ source }) => source)
     )
   );
   const there = new Set(sources.map(({ source }) => source));
-  // While one can't say which sites it reaches, nobody knows whether they are others.
-  if (!problems.some(willPass)) {
-    yield* tellAccounts(itemsChanged, [...there], yield* givenBy);
-  }
   for (const source of looked.keys()) {
     if (!there.has(source)) {
       looked.delete(source);

@@ -62,9 +62,13 @@ const eventIn = Schema.decodeUnknownSync(ItemsChanged);
 const down = new ItemsFailed({ code: "unavailable", said: "It is down." });
 
 interface Now {
+  /** The item the service gives no new answer. */
+  brokenId: string | undefined;
   failure: ItemsFailed | undefined;
   /** The account the service gives no new answer. */
   failsFor: string | undefined;
+  /** Each answer is good for a minute, to the millisecond. */
+  isEven: boolean;
   /** Less than a tenth of the limit is left: a look gets the last answer. */
   isLow: boolean;
   isLate: boolean;
@@ -74,8 +78,10 @@ interface Now {
 }
 const world = (observers: readonly ChangeArgs[] = []) => {
   const now: Now = {
+    brokenId: undefined,
     failsFor: undefined,
     failure: undefined,
+    isEven: false,
     isLate: false,
     isLow: false,
     movedTo: undefined,
@@ -95,6 +101,7 @@ const world = (observers: readonly ChangeArgs[] = []) => {
         const isLate =
           now.isLate ||
           isHeld ||
+          now.brokenId === input.id ||
           (now.failsFor !== undefined && now.failsFor === input.account);
         return now.failure === undefined
           ? Effect.succeed({
@@ -110,7 +117,7 @@ const world = (observers: readonly ChangeArgs[] = []) => {
               }),
               // Another one every time: an answer is not another one for it.
               read_at: String(asked.length),
-              refresh_after_ms: 60_000 + asked.length,
+              refresh_after_ms: 60_000 + (now.isEven ? 0 : asked.length),
               text: now.text,
             })
           : Effect.fail(now.failure);
@@ -249,6 +256,25 @@ test("when the service stops answering that is told once, and once more when it 
   }
 });
 
+test("a change in an older answer is told too, once, and then that there is a new one", async () => {
+  const there = world([{ ids: [ID] }]);
+  await there.read();
+  there.now.isLate = true;
+  await there.later(70);
+  assert.deepEqual(there.told(), [NEWS]);
+  await there.read();
+  // Only a part of it can't be read, and the rest changed.
+  there.now.text = "Fast";
+  await there.later(70);
+  assert.deepEqual(there.told(), [NEWS]);
+  await there.read();
+  await there.later(600);
+  assert.deepEqual(there.told(), []);
+  there.now.isLate = false;
+  await there.later(70);
+  assert.deepEqual(there.told(), [NEWS]);
+});
+
 test("whoever got no good answer yet is told only once there is one", async () => {
   const there = world([{ ids: [ID] }]);
   there.now.failure = down;
@@ -367,6 +393,47 @@ test("with many open the wait for a service that does not answer is no longer th
   there.asked.splice(0);
   await there.later(80);
   assert.equal(there.asked.length, 50);
+});
+
+test("with a hundred open an outage costs no more than the usual pace, and the return is found soon", async () => {
+  const ids = Array.from({ length: 100 }, (_, index) => idOf(index));
+  const there = world([{ ids: ids.slice(0, 50) }, { ids: ids.slice(50) }]);
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop -- as a page opens one after another.
+    await there.read(id);
+  }
+  const countIn = async (seconds: number) => {
+    there.asked.splice(0);
+    await there.later(seconds);
+    return there.asked.length;
+  };
+  const usual = await countIn(1200);
+  there.now.failure = down;
+  const during = await countIn(1200);
+  assert.ok(during <= usual, `${during}, ${usual}`);
+  // Once all of them have failed, one a minute tries.
+  assert.ok((await countIn(600)) <= 11);
+  there.told();
+  there.now.failure = undefined;
+  await there.later(75);
+  assert.equal(new Set(there.told().flatMap(({ items }) => items)).size, 100);
+});
+
+test("one that never gets an answer keeps no other one waiting", async () => {
+  const other = "issue:example.com/shop#8";
+  const there = world([{ ids: [ID, other] }]);
+  // So both of them are due whenever one may try.
+  there.now.isEven = true;
+  there.now.isLate = true;
+  await there.read();
+  await there.read(other);
+  there.now.isLate = false;
+  there.now.brokenId = ID;
+  await there.later(200);
+  assert.deepEqual(
+    there.told().map(({ items }) => items),
+    [[other]]
+  );
 });
 
 test("an id that is none is refused when somebody observes, and so are more than fifty", () => {

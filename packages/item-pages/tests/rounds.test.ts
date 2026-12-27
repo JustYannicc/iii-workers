@@ -9,12 +9,14 @@ import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { ItemsChanged } from "../src/change.ts";
+import { ItemsFailed } from "../src/format.ts";
 import {
+  deskOf,
   dueOf,
   lookedAt,
   owes,
   owing,
-  tellAccounts,
+  tellingAccounts,
   tellStanding,
 } from "../src/index.ts";
 import type { Looked } from "../src/index.ts";
@@ -72,6 +74,7 @@ const seen = (key: string): Looked => ({
   failed: NONE,
   key,
   places: placesOf(key),
+  there: ["home"],
 });
 const missed = (key: string): Looked => ({
   ...seen(key),
@@ -154,13 +157,24 @@ test("whoever was given no list knows that there is none, and hears of no return
 test("accounts that can't be read, are back or are others are told once each", async () => {
   const { run, told } = world();
   const accountsAre = async (sources: readonly string[] | undefined) => {
-    await run(tellAccounts(changed, sources, HOME));
+    const read =
+      sources === undefined
+        ? Effect.fail("not now" as const)
+        : Effect.succeed(sources);
+    const telling = tellingAccounts(
+      changed,
+      Effect.succeed(HOME),
+      (found: readonly string[]) => (found.length === 0 ? undefined : found)
+    );
+    await run(read.pipe(telling, Effect.result));
     return told();
   };
   assert.deepEqual(await accountsAre(["home"]), []);
   assert.deepEqual(await accountsAre(undefined), [[]]);
   assert.deepEqual(await accountsAre(undefined), []);
   assert.deepEqual(await accountsAre(["home"]), [[]]);
+  // Nobody knows whether these are all.
+  assert.deepEqual(await accountsAre([]), []);
   assert.deepEqual(await accountsAre(["work", "home"]), [[]]);
   assert.deepEqual(await accountsAre(["home", "work"]), []);
 });
@@ -181,4 +195,23 @@ test("with more lists than fit each waits longer, but not for a limit or an outa
   await run(lookedAt("till", 600_000, false));
   assert.deepEqual(await dueAfter(50), []);
   assert.deepEqual(await dueAfter(10), ["shop"]);
+});
+
+test("an account that nobody had to ask is told of as well, but not while it has to wait", async () => {
+  const { run, told } = world();
+  const look: Looked = { ...seen("shop"), there: ["home", "work"] };
+  const lists = [{ places: placesOf("shop"), sources: ["home", "work"] }];
+  const round = async () => {
+    await run(tellStanding(changed, HOST, [look], { given: HOME, lists }));
+    return told();
+  };
+  const work = { source: "work" };
+  await run(owes(work, "a question"));
+  const failure = new ItemsFailed({ code: "rate_limited", said: "Later." });
+  const { low } = await run(deskOf);
+  low.set("work", { failure, until: 1_800_000_060_000 });
+  assert.deepEqual(await round(), []);
+  await run(TestClock.adjust("1 minute"));
+  assert.deepEqual(await round(), [["shop"]]);
+  assert.deepEqual(await round(), []);
 });

@@ -5,11 +5,11 @@ import { Clock, Effect } from "effect";
 import { tellPages } from "./announce.ts";
 import type { ChangeEvent } from "./announce.ts";
 import type { ItemsChanged } from "./change.ts";
-import { ACCOUNTS, changedOn, deskOf } from "./desk.ts";
+import { ACCOUNTS, changedOn, deskOf, holdOf } from "./desk.ts";
 import type { Kept } from "./desk.ts";
 import type { ItemsFailed } from "./format.ts";
 import { willPass } from "./kept.ts";
-import type { Got } from "./kept.ts";
+import type { Got, Known } from "./kept.ts";
 
 /** The usual time between two looks. A list that goes on failing is told of after twice that, and so on. */
 const LEAST = 120_000;
@@ -104,7 +104,22 @@ export interface Looked {
   readonly isExtra?: boolean;
   readonly key: string;
   readonly places: Places | undefined;
+  /** Who may see it. Not everybody is asked once somebody did. */
+  readonly there: readonly string[];
 }
+
+/** Those that answered, and those nobody had to ask, unless they have to wait. */
+const answeringIn = ({ answered, failed, there }: Looked) =>
+  Effect.gen(function* findAnswering() {
+    const sources = [...answered];
+    for (const source of answered.size === 0 ? [] : there) {
+      const isAsked = answered.has(source) || failed.has(source);
+      if (!isAsked && (yield* holdOf(source, true)) === undefined) {
+        sources.push(source);
+      }
+    }
+    return sources;
+  });
 
 /** Tells the pages with lists of these places to read them again, and that nothing read before counts. */
 const tellLists = (
@@ -145,25 +160,22 @@ export const tellStanding = (
     const backs: Pick<Looked, "places">[] = [];
     for (const look of looks) {
       const { answered, failed, isSettled, key } = look;
-      if (failed.size > 0) {
-        // One nobody was told of is not told to be back either.
-        if (!stopped.has(key) && [...failed].some((one) => given.has(one))) {
-          stopped.add(key);
-          stops.push(look);
-        }
-      } else if (answered.size > 0) {
-        const isBack = stopped.delete(key);
-        if (isBack || isSettled === true) {
-          backs.push(look);
-        }
+      const isBack =
+        failed.size === 0 && answered.size > 0 && stopped.delete(key);
+      // One nobody was told of is not told to be back either.
+      if (!stopped.has(key) && [...failed].some((one) => given.has(one))) {
+        stopped.add(key);
+        stops.push(look);
+      } else if (isBack || isSettled === true) {
+        backs.push(look);
       }
     }
     // Of these a page was given an older list, or none, whichever it was.
     const own = looks.filter(({ isExtra }) => isExtra !== true);
     const failing = new Set(own.flatMap(({ failed }) => [...failed]));
-    const answering = own.flatMap(({ answered }) =>
-      [...answered].filter((source) => !failing.has(source))
-    );
+    const answering = (yield* Effect.all(own.map(answeringIn)))
+      .flat()
+      .filter((source) => !failing.has(source));
     for (const source of yield* takeOwed(new Set(answering))) {
       backs.push(...lists.filter(({ sources }) => sources.includes(source)));
     }
@@ -175,16 +187,16 @@ export const tellStanding = (
  * The same for the accounts themselves, which every list needs: undefined when they could not be read. When
  * they are others than at the last round, as after a person signed in again, the lists are too.
  */
-export const tellAccounts = (
+const tellAccounts = <R>(
   event: ChangeEvent,
   sources: readonly string[] | undefined,
-  given: ReadonlySet<string>
+  given: Effect.Effect<ReadonlySet<string>, never, R>
 ) =>
   Effect.gen(function* tellIfOther() {
     const { rounds } = yield* deskOf;
     const { source: key } = ACCOUNTS;
     if (sources === undefined) {
-      if (!rounds.stopped.has(key) && given.size > 0) {
+      if (!rounds.stopped.has(key) && (yield* given).size > 0) {
         rounds.stopped.add(key);
         yield* tellLists(event, "", [{ places: undefined }]);
       }
@@ -202,3 +214,29 @@ export const tellAccounts = (
     );
     yield* settles(ACCOUNTS, "");
   });
+
+/** The sources a page was given a list of, of all lists that are kept. */
+export const sourcesOf = <R>(
+  lists: Effect.Effect<readonly Known<unknown>[], never, R>
+) => lists.pipe(Effect.map((all) => new Set(all.map(({ source }) => source))));
+
+/**
+ * Reads the accounts for a round, and tells the pages with lists when that stops working, works again, or
+ * they are others. `named` are their sources; undefined while nobody knows whether these are all.
+ */
+export const tellingAccounts =
+  <A, R1>(
+    event: ChangeEvent,
+    given: Effect.Effect<ReadonlySet<string>, never, R1>,
+    named: (found: A) => readonly string[] | undefined
+  ) =>
+  <E, R2>(read: Effect.Effect<A, E, R2>) =>
+    read.pipe(
+      Effect.tapError(() => tellAccounts(event, undefined, given)),
+      Effect.tap((found) => {
+        const sources = named(found);
+        return sources === undefined
+          ? Effect.void
+          : tellAccounts(event, sources, given);
+      })
+    );

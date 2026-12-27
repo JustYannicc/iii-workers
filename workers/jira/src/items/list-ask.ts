@@ -73,9 +73,15 @@ const listOnce = (
         })
       )
     ).pipe(owing(who, asks));
-    if (got.at < (yield* settledOn(who.host))) {
-      // Its page is told once the search is taken to know (on-change.ts).
-      (yield* deskOf).unsettled.add(who.host);
+    const settled = yield* settledOn(who.host);
+    const { unsettled } = yield* deskOf;
+    // Its page is told once the search is taken to know (on-change.ts). An older answer is owed already.
+    if (
+      got.late === undefined &&
+      got.at < settled &&
+      !unsettled.has(who.host)
+    ) {
+      unsettled.set(who.host, settled);
     }
     return got;
   });
