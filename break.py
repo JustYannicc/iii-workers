@@ -3,18 +3,36 @@ import subprocess, sys
 K = 'ade/web/src/components/chat/pasted-keys/use-pasted-keys.tsx'; S = 'ade/web/src/lib/pasted-keys/store.ts'
 R = 'harness/ui/src/ask/secret/SecretRequestCard.tsx'
 ADE = ('ade/web', ['src/lib/pasted-keys', 'src/components/chat/Composer.pasted-keys.test.tsx']); UI = ('harness/ui', ['src/ask/secret.test.tsx'])
+C = 'ade/web/src/components/chat/pasted-keys/PastedKeys.tsx'; H = 'harness/ui/src/ask/secret/SecretRequestParts.tsx'
+N = 'mcp-client/ui/src/sign-in-call.ts'; Q = 'mcp-client/ui/src/SignInCall.tsx'; MCP = ('mcp-client/ui', ['tests/sign-in-call.test.tsx'])
 CASES = [
+ ('loses the words beside a key in Firefox', K, "Object.defineProperty(event, 'clipboardData', { value: rest })", '', ADE),
+ ('offers keeping to an agent that cannot ask', C, '{canKeep ? (', '{canKeep || true ? (', ADE),
+ ('calls one key two', S, 'seen.has(name) && seen.get(name) !== value', 'seen.has(name)', ADE),
+ ('does not tell an open card of a kept key', K, "    tellSecretCards(shell.current?.closest('[data-chat-session-id]'))\n", '', ADE),
+ ('an open card does not ask again', R, 'return onKeptKeys(formRef.current, () => askChat())', '', UI),
+ ('says the person typed it', R, "        props.onTyped(Object.values(values).some((value) => value !== ''))\n", '', UI),
+ ('a card takes what is pasted as text', H, 'if (Date.now() < asTextUntil.current) return', '', UI),
  ('sends with an undecided key', K, 'if (pending.length === 0) return false', 'if (pending.length >= 0) return false', ADE),
  ('gives a key to another chat', K, 'if (card.sessionId !== sessionId) return', '', ADE),
  ('ignores paste as text', K, "|| asText) return", ") return", ADE),
  ('catches keys nobody can ask for', K, "if (!enabled || ", "if (", ADE),
  ('keeps a saved key', K, "return forgetKept(sessionId, card.names)", "return", ADE),
  ('keeps a key for good', S, 'export const KEPT_MS = 60 * 60 * 1000', 'export const KEPT_MS = 60 * 60 * 1000\nconst LONGER = 9e9', ADE, 'Date.now() + KEPT_MS', 'Date.now() + LONGER'),
- ('keeps two keys of one name', S, 'if (doubledNames(chat).size > 0) return []', '', ADE),
+ ('keeps two keys of one name', C, 'disabled={doubled.size > 0}', 'disabled={false}', ADE),
  ('asks for open fields too', R, 'const hidden = inputs.filter((input) => input.secret)', 'const hidden = inputs', UI),
- ('says it is that key after a change', R, '    setFilledIn([])\n', '', UI),
+ ('says it is that key after a change', R, '    setFilledIn([])\n    setValues(next)\n', '    setValues(next)\n', UI),
  ('does not tell the chat it was saved', R, "tellChat(formRef.current, { sessionId, names, state: 'saved' })", '', UI),
 ]
+MCP_CASES = [
+ ('claims every MCP call', Q, "asked.has(serverOf(functionId) ?? '')", 'serverOf(functionId) !== null', MCP),
+ ('offers it under every call', N, 'latest.has(name) && latest.get(name) !== callId', 'false', MCP),
+ ('offers a sign-in that is another worker\'s', N, 'config && !Object.hasOwn(config, name)', 'false', MCP),
+ ('reads for every line of a log', N, "if (kind !== 'stderr' && kind", "if (kind", MCP),
+ ('forgets the servers when a read fails', N, '        // The worker is away or the read was lost: what stands stays.\n', '        set({ servers: [] })\n', MCP),
+ ('leaves the renderer behind', Q, '    stop()\n    off()\n', '    stop()\n', MCP),
+]
+if sys.argv[1:] == ['mcp']: CASES = MCP_CASES
 survived = []
 for name, path, a, b, (folder, tests), *more in CASES:
     whole = open(path).read(); s = whole; pairs = [(a, b)] + ([tuple(more)] if more else [])

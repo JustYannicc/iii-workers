@@ -13,12 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "console types and design", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx" }
-          - { name: "console tests 1 of 2", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
-          - { name: "console tests 2 of 2", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
-          - { name: "harness page", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test" }
-          - { name: "each guard broken once", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
-          - { name: "MCP client page", commit: cc4839d4e0b87bd0e79679c2aca885566711afa4, run: "pnpm --dir mcp-client/ui build && pnpm --dir mcp-client/ui test" }
+          - { name: "console types and design", commit: 442ae10eccf6c66dcfffdc7265f26223a51ec3ae, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx" }
+          - { name: "console tests 1 of 2", commit: 442ae10eccf6c66dcfffdc7265f26223a51ec3ae, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { name: "console tests 2 of 2", commit: 442ae10eccf6c66dcfffdc7265f26223a51ec3ae, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "harness page", commit: 442ae10eccf6c66dcfffdc7265f26223a51ec3ae, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test" }
+          - { name: "each guard broken once", commit: 442ae10eccf6c66dcfffdc7265f26223a51ec3ae, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+          - { name: "MCP client page", commit: 746dd0ce5c62ae5df4f3e513b58128a8c3d743b0, run: "pnpm --dir mcp-client/ui build && pnpm --dir mcp-client/ui test && python3 ../break.py mcp" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
