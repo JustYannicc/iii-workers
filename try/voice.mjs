@@ -134,19 +134,22 @@ async function mic(scheme, phone) {
 }
 async function rec(scheme, phone) {
   // The console from source: the released one doesn't lend its Send yet.
-  const { p, ctx, until, step, press, send } = await open(scheme, phone, recUrl)
+  const { p, ctx, until, step: plain, press, send } = await open(scheme, phone, recUrl)
   const mid = async (l) => { const b = await l.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
   const box = p.locator('[data-lexical-editor="true"]').locator('visible=true').first(); const text = () => box.innerText().then((t) => t.trim())
   const name = (l) => p.getByRole('button', { name: l, exact: true }).locator('visible=true').first()
   const start = async () => { await press(await mid(name('Dictate'))); await name('Finish dictation').waitFor(); await p.waitForTimeout(700) }
   const wipe = async () => { await box.click(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.press('Backspace'); await p.waitForTimeout(150) }
+  // What an earlier step left behind is none of the next one's business.
+  const calm = async () => { breaks = ''; slow = 0; for (const l of ['Cancel dictation', 'Discard dictation', 'Discard']) await name(l).click({ timeout: 300 }).catch(() => {}); await p.waitForTimeout(200) }
+  const step = (label, f, goesOn = false) => plain(label, async () => { if (!goesOn) await calm(); return f() })
   const user = (t) => p.locator('[data-message-role="user"]', { hasText: t }).first()
   await step('speak and send in one press', async () => { heard = 'and some milk'; await box.click(); await p.keyboard.type('Bring bread'); await start(); await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-rec-bar.png` }); await press(await mid(name('Send with what you said'))); await user('Bring bread and some milk').waitFor(); need(!(await text()), 'the draft is still there') })
   if (!phone) {
     await step('Enter takes the words along', async () => { heard = 'by Enter'; await wipe(); await p.keyboard.type('Sent'); await start(); await box.focus(); await p.keyboard.press('Enter'); await user('Sent by Enter').waitFor() })
     await step('Finish and then Enter sends the words once', async () => { heard = 'just once'; slow = 900; await wipe(); await p.keyboard.type('Say it'); await start(); await press(await mid(name('Finish dictation'))); await box.focus(); await p.keyboard.press('Enter'); await p.keyboard.press('Enter'); await user('Say it just once').waitFor(); slow = 0; await p.waitForTimeout(800); const n1 = await p.locator('[data-message-role="user"]', { hasText: 'just once' }).count(); need(n1 === 1, `${n1} messages have the words`); need(!(await text()), `the draft holds ${await text()}`) })
     await step('Escape ends the recording and not the agent', async () => { heard = 'NO'; await send('slow please'); await p.getByRole('button', { name: 'stop generating' }).waitFor(); await start(); await box.focus(); await p.keyboard.press('Escape'); await name('Finish dictation').waitFor({ state: 'hidden' }); await p.waitForTimeout(500); need(!/NO/.test(await text()), 'it wrote it'); need(await p.getByRole('button', { name: 'stop generating' }).isVisible(), 'the agent was stopped') })
-    await step('and the next Escape stops the agent', async () => { await p.keyboard.press('Escape'); await p.getByRole('button', { name: 'stop generating' }).waitFor({ state: 'hidden' }) })
+    await step('and the next Escape stops the agent', async () => { await p.keyboard.press('Escape'); await p.getByRole('button', { name: 'stop generating' }).waitFor({ state: 'hidden' }) }, true)
     await step('an open menu takes Escape first', async () => { await start(); await p.getByRole('button', { name: /model|gpt/i }).locator('visible=true').first().click({ timeout: 3000 }).catch(() => {}); const pop = p.locator('[role="dialog"], [role="menu"], [role="listbox"]').locator('visible=true').first(); if (!(await pop.isVisible().catch(() => false))) { await p.keyboard.press('Escape'); return 'no menu could be opened over the bar' } await p.keyboard.press('Escape'); await p.waitForTimeout(300); need(await p.locator('.voice-recording-bar, .voice-pill').count(), 'the recording ended too'); await box.focus(); await p.keyboard.press('Escape') })
   }
   await step('sound that got lost is written again', async () => { await wipe(); heard = 'all of it'; breaks = 'push'; await start(); await press(await mid(name('Finish dictation'))); await until(async () => /all of it/i.test(await text()), 'nothing came') })
