@@ -71,7 +71,9 @@ test('a chat whose folder is gone', async ({ page, stack }) => {
     await expect(composer).toBeVisible({ timeout: 45_000 })
     await startReady(page, stack, say, () => picture('0-no-model'))
     await page.getByText('Shop', { exact: true }).first().hover()
-    await page.getByRole('button', { name: 'New chat in Shop' }).click()
+    // By keyboard: the row's card covers the button while the mouse is there.
+    await page.getByRole('button', { name: 'New conversation in Shop' }).focus()
+    await page.keyboard.press('Enter')
     await write('Water the plums')
     await send.click()
     let id = ''
