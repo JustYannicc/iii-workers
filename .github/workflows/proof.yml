@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 8a3f1315d816633a562a407fa3f1186553659653
+      COMMIT: 6025d1907b8b5b2f8be3815cefb1f43a3cac06c8
       FOLDER: ${{ matrix.folder }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
@@ -71,9 +71,9 @@ jobs:
       - name: Build the tests with a count over folders that are named when it runs
         env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_TEST_DEBUG: "0" }
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a3f1315d816633a562a407fa3f1186553659653 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6025d1907b8b5b2f8be3815cefb1f43a3cac06c8 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:count.rs.txt >> ide/src/functions/workspace_icon/wider/tests.rs
-          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           rustup show active-toolchain || rustup toolchain install
           cd ide && cargo test --locked --all-features --bin ide --no-run --message-format=json | jq -r 'select(.executable != null and .profile.test) | .executable' | tail -1 | xargs -I{} cp {} ../ide-tests && ls -la ../ide-tests
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -84,7 +84,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a3f1315d816633a562a407fa3f1186553659653 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6025d1907b8b5b2f8be3815cefb1f43a3cac06c8 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-wider.spec.ts > ade/web/e2e/zz-wider.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
@@ -103,7 +103,7 @@ jobs:
           wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
           cp target/stack/debug/harness-integration bin/harness-integration
           cargo build --locked --manifest-path harness/Cargo.toml --bin harness && cp target/stack/debug/harness bin/harness
-          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           cargo build --locked --manifest-path ide/Cargo.toml --bin ide && cp target/stack/debug/ide bin/ide
       - name: Made-up folders
         run: sudo mkdir -p /home/ada && sudo chown -R "$USER" /home/ada && mkdir -p /home/ada/{two-themes,phone-app,readme-logo,site,one-black,own-dark,garden}
