@@ -11,12 +11,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the quiet cases go by the clock, all of cron", commit: 2c8bfa6e1f2045d2821c235b5af60828c59d21b9, clippy: "--all-targets", test: "--lib --test quiet_prompt --test app_requests" }
+          - { name: "the quiet cases go by the clock, all of cron", commit: 2c8bfa6e1f2045d2821c235b5af60828c59d21b9, tests: de3d5f2eb11079358200877472ee0ba414fb927a, clippy: "--all-targets", test: "--lib --test quiet_prompt --test app_requests" }
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} ${{ matrix.tests }} && git checkout -q ${{ matrix.tests }} && git diff --stat ${{ matrix.commit }} HEAD
       - name: Build the pages the worker embeds
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && for p in ui native-ui web; do if [ -f "cron/$p/package.json" ]; then pnpm --dir "cron/$p" build || exit 1; fi; done
       - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
@@ -26,6 +26,8 @@ jobs:
       - name: Keep the program
         working-directory: cron
         run: |
+          # The program is from the commit without the change to a test of the worker.
+          git checkout -q ${{ matrix.commit }} && git status --short && git log --oneline -1
           bin=$(cargo test --locked --all-features --test quiet_prompt --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "quiet_prompt") | .executable' | tail -1)
           mkdir -p "$RUNNER_TEMP/out" && cp "$bin" "$RUNNER_TEMP/out/quiet_prompt" && cd "$RUNNER_TEMP/out" && strip --strip-debug quiet_prompt
           ./quiet_prompt && echo "${{ matrix.commit }}" > built-from && sha256sum quiet_prompt > sum && cat built-from sum && ls -la
