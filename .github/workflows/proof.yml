@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/config-expected-2"]
+    branches: ["proof/config-expected-3"]
 permissions:
   contents: read
 jobs:
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 50
     env:
       REPOSITORY: JustYannicc/iii
-      COMMIT: cce4de8a4eef51f8f33dbdd2190ce918a1630954
+      COMMIT: 282748d3d67c26269c17f33dfc69ca0131406b2f
       BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -41,7 +41,7 @@ jobs:
       - name: Get the commit and the script
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/bridge.sh" -o "$RUNNER_TEMP/bridge.sh"
+          curl -fsSL --retry 5 --retry-all-errors "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/bridge.sh" -o "$RUNNER_TEMP/bridge.sh"
       - name: Build the page the engine carries
         run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir engine/src/workers/observability/ui build
       - name: Get a released engine
