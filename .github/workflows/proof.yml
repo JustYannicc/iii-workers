@@ -22,6 +22,19 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
       - run: ${{ matrix.run }}
+  # The change on top of it: the provider settings beside the model picker.
+  provider-panel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { COMMIT: 944229598e827ea5c5e68993aa3d72fe8c1c503a }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - run: pnpm --filter chat-app test
+      - if: always()
+        run: pnpm --filter chat-app lint:design && pnpm --filter chat-app typecheck
+      - if: always()
+        run: cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/components/chat
   try:
     strategy:
       fail-fast: false
