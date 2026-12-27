@@ -5682,7 +5682,7 @@ export const request = defineFunction({
     reads: Schema.optionalKey(
       Schema.Literal(true).annotate({
         description:
-          "On a POST that only reads, such as a search. Any other request but a GET is taken for one that changes something: when its answer is missing and it may have gone out, the failure says that nobody can tell whether the change was made.",
+          "On a POST that only reads, such as a search; with any other method it counts for nothing. Any other request but a GET is taken for one that changes something. That decides two things when its answer is missing and it may have gone out: the failure says that nobody can tell whether the change was made, and with target it is not sent to the item's next address, where one that reads is. So a change marked as a read can be made twice.",
       })
     ),
     redirects: Schema.optionalKey(

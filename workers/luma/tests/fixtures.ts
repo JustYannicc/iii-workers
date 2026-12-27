@@ -38,6 +38,8 @@ export interface Options {
    * landed, `FORBIDDEN` never did); it lands when this answers nothing.
    */
   readonly raiseFails?: (change: Change) => string | undefined;
+  /** Connect does not answer a request to this path. */
+  readonly silentAt?: string;
   /** The calls come from the agent harness, as a call the gate released does. */
   readonly byAgent?: boolean;
   /** The worker's clock, in ms since the epoch; the real clock unless given. */
@@ -90,6 +92,19 @@ export const luma = (
   return {
     ...withConnect(functions, answer, {
       intercept: (made, proceed) => {
+        if (
+          options.silentAt !== undefined &&
+          made.functionId === "connect::request" &&
+          JSON.stringify(made.payload).includes(`"${options.silentAt}"`)
+        ) {
+          return Effect.fail(
+            new CallFailed({
+              code: "TIMEOUT",
+              functionId: made.functionId,
+              message: "too late",
+            })
+          );
+        }
         const code =
           made.functionId === onChange.id
             ? options.raiseFails?.(

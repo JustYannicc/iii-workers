@@ -88,7 +88,7 @@ What a subscriber may rely on, from `changes()` in [`iii-effect-adapters`](https
 | --- | --- | --- |
 | `AccountNotFound` | No Sample Service account is connected, or none has that name | A person opens its `sign_in_url` |
 | `SignInRequired` | Sample Service refused the key, or the key is gone from the secret store | A person links a working key |
-| `ServiceUnavailable` | Sample Service or connect could not be reached | Try again later. For an order, the person's approval was used up and nothing was ordered: ask the person again |
+| `ServiceUnavailable` | No usable answer from Sample Service or connect | Try a read again later. After a change, look first: it may have been made. An order's approval is used up either way, so ask the person again only once it is clear that nothing was ordered |
 | `ServiceRefused` | Sample Service answered with an error | Read its `status` and `code` (`item_not_found`, `out_of_stock`, else `other`); its `reason` is connect's phrase for the status, never the service's words |
 | `UnexpectedAnswer` | Sample Service answered with something this worker cannot read | For a change, look before sending it again: it may have happened |
 | `NeedsPersonApproval` | No person approved exactly this order, the approval was already used, or the arguments changed | Ask again with the arguments the person should approve |

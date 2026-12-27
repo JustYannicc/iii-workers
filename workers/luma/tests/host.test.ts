@@ -113,6 +113,13 @@ test("the preview says what cancelling would do, and cancels nothing", async () 
   ]);
 });
 
+test("the preview says nothing of a change when connect does not answer", async () => {
+  const { run } = luma(answer, { silentAt: "/v1/events/cancel/request" });
+  const result = await run(call(previewCancel, { event_id: EVENT.id }));
+  assert.ok(result._tag === "Failure");
+  assert.match(String(result.failure), /connect did not answer$/u);
+});
+
 test("an approved cancellation asks Luma for a token, cancels with it, and never returns it", async () => {
   const { result, sent } = await asked(cancelEvent, cancelling);
   assert.ok(result._tag === "Success", JSON.stringify(result));

@@ -3,7 +3,12 @@
 // read, not a failure. Connect withholds the fields that hold a credential, and one inside a text or
 // an address is blanked here.
 import { request, ServiceUnavailable } from "connect/contracts";
-import { given, ServiceRefused, statusMeant } from "connect/service";
+import {
+  given,
+  ServiceRefused,
+  statusMeant,
+  unansweredMeant,
+} from "connect/service";
 import type { ServiceCall } from "connect/service";
 import { Effect, pipe, Record, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
@@ -65,10 +70,11 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
     { reads: method === "GET" }
   ).pipe(
     Effect.catchTags({
-      CallFailed: ({ message }) =>
+      // Never the engine's own words, and for a write what a missing answer leaves open.
+      CallFailed: (failure) =>
         Effect.fail(
           new ServiceUnavailable({
-            reason: `connect did not answer: ${message}`,
+            reason: unansweredMeant(failure, method),
             service: service.id,
           })
         ),
