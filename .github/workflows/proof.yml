@@ -1,0 +1,27 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 780340334b98a24f103c50a4688a9a432e6376e7 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Write the schemas, then test, lint and format as they stand
+        working-directory: code/crates/device-contract
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal -c clippy,rustfmt && rustup default 1.97.1
+          UPDATE_SCHEMAS=1 cargo test --locked; w=$?
+          cargo test --locked; t=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?
+          cargo fmt --all -- --check; f=$?
+          echo "write $w tests $t clippy $c fmt $f"; [ "$w$t$c$f" = 0000 ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: schemas, path: code/crates/device-contract/schemas, if-no-files-found: ignore, retention-days: 3 }
