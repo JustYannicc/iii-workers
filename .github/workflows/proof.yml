@@ -13,31 +13,31 @@ jobs:
       matrix:
         include:
           - name: "list: tests"
-            commit: ff1f1d4af863f637b8699e0e208af831e5c96fe3
+            commit: de6c63c93c7f481314089c7980f8d37e153b9f39
             dir: harness
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list: clippy"
-            commit: ff1f1d4af863f637b8699e0e208af831e5c96fe3
+            commit: de6c63c93c7f481314089c7980f8d37e153b9f39
             dir: harness
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list ide: tests"
-            commit: ff1f1d4af863f637b8699e0e208af831e5c96fe3
+            commit: de6c63c93c7f481314089c7980f8d37e153b9f39
             dir: ide
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list ide: clippy"
-            commit: ff1f1d4af863f637b8699e0e208af831e5c96fe3
+            commit: de6c63c93c7f481314089c7980f8d37e153b9f39
             dir: ide
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "lost: tests"
-            commit: 4359fea6913cdf76d9805a66813e1be87ad3ccc0
+            commit: c300b682114947693a44561c1e67163166fe1433
             dir: harness
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "lost ide: tests"
-            commit: 4359fea6913cdf76d9805a66813e1be87ad3ccc0
+            commit: c300b682114947693a44561c1e67163166fe1433
             dir: ide
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "lost ide: clippy"
-            commit: 4359fea6913cdf76d9805a66813e1be87ad3ccc0
+            commit: c300b682114947693a44561c1e67163166fe1433
             dir: ide
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
     runs-on: ubuntu-24.04
