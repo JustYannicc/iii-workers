@@ -27,6 +27,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import * as Schema from "effect/Schema";
 import { registerWorker } from "iii-sdk";
 
+import { drawnFrom } from "./cloak-proof-page.ts";
 import { exitUnlessScratch } from "./scratch-engine.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -126,7 +127,17 @@ const seedFile = path.join(out, "seed");
 const browserSettings = path.join(out, "browser.yaml");
 writeFileSync(descriptions, `{ "services": [${entry}] }`);
 writeFileSync(seedFile, `${SEED}\n`);
-writeFileSync(browserSettings, "chromium_provider:\n  worker: cloakbrowser\n");
+// What the browser starts when the program did not: nothing, so nothing else opens the profile.
+const nothing = path.join(out, "nothing");
+writeFileSync(
+  nothing,
+  '#!/bin/bash\ncase " $* " in *" --version "*) echo "nothing"; exit 0;; esac\necho "nothing starts in its place" >&2\nexit 1\n',
+  { mode: 0o755 }
+);
+writeFileSync(
+  browserSettings,
+  `chromium_provider:\n  worker: cloakbrowser\nexecutable: ${nothing}\n`
+);
 
 const children: ChildProcess[] = [];
 const start = (
@@ -206,6 +217,7 @@ const Chromium = Schema.decodeUnknownSync(
   Schema.Struct({
     provider: Schema.optionalKey(
       Schema.Struct({
+        code: Schema.optionalKey(Schema.NullOr(Schema.String)),
         exit_code: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
         state: Schema.String,
       })
@@ -274,24 +286,111 @@ const readOr = (file: string) => {
     return "";
   }
 };
+/** A process's group, the third field of its stat past the name, which may hold spaces. */
+const groupOf = (pid: string) =>
+  readOr(`/proc/${pid}/stat`).split(") ").at(-1)?.split(" ")[2] ?? "";
 /** Whose arguments and whose environment hold the key now. */
 const processes = () => {
   const all = readdirSync("/proc")
     .filter((each) => /^\d+$/u.test(each))
     .map((pid) => ({
       env: readOr(`/proc/${pid}/environ`),
+      group: groupOf(pid),
       line: readOr(`/proc/${pid}/cmdline`).replaceAll("\0", " "),
+      pid: Number(pid),
     }));
+  const holders = all.filter(({ env }) => env.includes(KEY));
   return {
+    groups: [...new Set(holders.map(({ group }) => group))],
     inArguments: all.filter(({ line }) => line.includes(KEY)).length,
-    inEnvironment: all
-      .filter(({ env }) => env.includes(KEY))
-      .map(({ line }) => line.split(" ")[0] ?? ""),
+    names: [...new Set(holders.map(({ line }) => line.split(" ")[0] ?? ""))],
+    ofWorkers: holders.filter(({ pid }) =>
+      children.some((child) => child.pid === pid)
+    ).length,
   };
 };
+const page = async () =>
+  drawnFrom(
+    await call("connect::services::list"),
+    await call("connect::accounts::list")
+  );
 
 const open = async () =>
   await call("browser::sessions::start", { url: `${origin}/page` }, 120_000);
+
+/** One start while the program refuses the key, and what the page says of it. */
+const refusedStart = async (account: string) => {
+  const tab = await attempt(open);
+  const { code, exit_code: exit, state } = await provider();
+  await checkRow(account);
+  const { said, state: drawn } = await page();
+  return { code, drawn, exit, opened: tab.why === "", said, state };
+};
+type RefusedStart = Awaited<ReturnType<typeof refusedStart>>;
+
+const refusedStarts = async (
+  account: string,
+  left: number,
+  made: readonly RefusedStart[] = []
+): Promise<readonly RefusedStart[]> =>
+  left === 0
+    ? made
+    : await refusedStarts(account, left - 1, [
+        ...made,
+        await refusedStart(account),
+      ]);
+
+/** The program refuses the key at every start, then takes it again. */
+const whileItRefuses = async (account: string, first: ChildProcess) => {
+  writeFileSync(refuse, "");
+  first.kill("SIGTERM");
+  await until("the browser worker stopped", async () =>
+    (await has("browser::chromium::status")) ? undefined : true
+  );
+  startBrowser("browser-again");
+  await there("browser::chromium::status");
+  const starts = await refusedStarts(account, 20);
+  const withStatus = starts.filter(({ exit }) => exit === 77);
+  say(
+    `      ${starts.length} refused starts: the browser named exit status 77 for ${withStatus.length} of them`
+  );
+  check(
+    "every refused start failed, and nothing else opened the profile",
+    starts.every(
+      ({ code, opened, state }) =>
+        state === "failed" && code === "launch_failed" && !opened
+    )
+  );
+  check(
+    "the page never says Connected while the key is refused",
+    starts.every(({ drawn }) => drawn !== "connected"),
+    [...new Set(starts.map(({ drawn }) => drawn))].join(" ")
+  );
+  const named = starts.findIndex(({ exit }) => exit === 77);
+  const before = named === -1 ? starts : starts.slice(0, named);
+  check(
+    "without the exit status it says that the program did not start",
+    before.every(
+      ({ drawn, said }) => drawn === "error" && said.includes("didn't start")
+    ),
+    before.at(0)?.said ?? "never seen"
+  );
+  check(
+    "from the exit status on it asks for another key",
+    named === -1 ||
+      starts.slice(named).every(({ drawn }) => drawn === "needs_sign_in"),
+    named === -1 ? "never seen" : starts.at(named)?.said
+  );
+  rmSync(refuse);
+  await open();
+  await checkRow(account);
+  const back = await page();
+  check(
+    "once the program takes the key again the page says Connected",
+    back.state === "connected",
+    back.state
+  );
+};
 
 const throughTheBrowser = async (account: string) => {
   const first = startBrowser("browser");
@@ -319,10 +418,9 @@ const throughTheBrowser = async (account: string) => {
   const now = processes();
   check("no process has it in its arguments", now.inArguments === 0);
   check(
-    "only the browser program's own processes have it in their environment",
-    now.inEnvironment.length > 0 &&
-      now.inEnvironment.every((each) => each.includes("chrome")),
-    [...new Set(now.inEnvironment)].join(" ")
+    "only the program and what it started have it in their environment",
+    now.groups.length === 1 && now.ofWorkers === 0,
+    `${now.names.join(" ")} (${now.groups.length} process group)`
   );
   const works = await checkRow(account);
   check(
@@ -331,30 +429,9 @@ const throughTheBrowser = async (account: string) => {
     `${works?.status ?? "none"} ${works?.proof ?? ""}`
   );
 
-  // The program refuses the key at the next start.
-  writeFileSync(refuse, "");
-  first.kill("SIGTERM");
-  await until("the browser worker stopped", async () =>
-    (await has("browser::chromium::status")) ? undefined : true
-  );
-  startBrowser("browser-again");
-  await there("browser::chromium::status");
-  const tab = await attempt(open);
-  say(
-    `      a tab without the program: ${tab.why === "" ? "opened" : tab.why}`
-  );
-  const refused = await provider();
-  check(
-    "a refused start says so, with its exit status",
-    refused.state === "failed" && refused.exit_code === 77,
-    refused.shown
-  );
-  const asks = await checkRow(account);
-  check(
-    "the row asks for another key",
-    asks?.status === "needs_sign_in",
-    asks?.status
-  );
+  const drawn = await page();
+  check("the page says Connected", drawn.state === "connected", drawn.state);
+  await whileItRefuses(account, first);
 };
 
 const ASKED: readonly (readonly [string, Schema.Json])[] = [
@@ -435,6 +512,12 @@ const proof = async () => {
     "connect took the key over, and its row waits for the first start",
     taken.trouble === "awaits_launch",
     taken.trouble
+  );
+  const first = await page();
+  check(
+    "before the first start the page doesn't say Connected",
+    first.state !== "connected" && first.said.includes("next time"),
+    first.said
   );
   const ready = await until("cloakbrowser may read it", async () => {
     const said = Cloak(await call("cloakbrowser::status", { fresh: true }));
