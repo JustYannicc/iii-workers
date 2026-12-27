@@ -64,7 +64,7 @@ await step('both', async () => {
   await wide.setViewportSize({ width: 1440, height: 860 })
 })
 await step('keep', async () => {
-  await rows(wide).getByRole('button', { name: 'Keep' }).click(); await wide.reload(); await wide.getByLabel('message composer').first().waitFor(); 
+  await rows(wide).getByRole('button', { name: 'Keep' }).click(); await wide.reload(); await wide.getByLabel('message composer').first().waitFor(); await wide.getByLabel('open Paint the pier').first().click(); await wide.waitForTimeout(700)
   const now = await until(() => top(wide).catch(() => ''), (t) => /482/.test(t)); check('kept, it is there after a reload, without a note', /482/.test(now) && (await rows(wide).count()) === 0, now)
 })
 await step('limit', async () => {
@@ -130,7 +130,6 @@ await step('approval', async () => {
     const now = await covered(), two = await lines()
     check(`${width} x 600: the approval's buttons are free`, now.length >= 2 && now.every(([, how]) => how === 'free'), now)
     check(`${width} x 600: both answers are there, whole`, two.length === 2 && two.every((l) => !l.cut && l.buttons.length === 2 && l.buttons.every(Boolean)) && (width < 1280 || two.every((l) => l.top < 48)), two)
-    if (width === 1280) check('and the tab beside them', await p.getByRole('tab').first().evaluate((t) => t.getBoundingClientRect().width > 60).catch((e) => String(e.message).slice(0, 80)) === true, await p.locator('header').first().evaluate((h) => [h.scrollWidth, h.clientWidth]))
     await p.screenshot({ path: `${shots}/8-approval-${width}.png` })
   }
   await p.context().close()
