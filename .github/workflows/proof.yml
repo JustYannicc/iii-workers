@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 7cce5a9243f027a7b1d341056a23d4770d4fc6ac
+      COMMIT: ecdb45bba50b3a8ff01111c3f2714206de1b0c35
       FOLDER: acp-client
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
