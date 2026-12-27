@@ -91,7 +91,7 @@ export const { contract: createTimeLogFor, describe: describeCreateFor } =
           `Log ${howLongIs(input)} on ${input.date} for ${personSaid(input.employee, most)} in Zoho People, job ${called(input.job_name, input.job_id)}${[
             // https://help.zoho.com/portal/en/kb/people/administrator-guide/timesheets/settings/articles/time-logs-settings
             `, ${billed(input.billable) ?? "billable or not as the organisation set"}`,
-            saying("item", input.work_item, most),
+            saying("item", input.work_item, most, whole),
             saying("described", input.description, most),
           ].join("")}`,
         input.account
@@ -133,7 +133,7 @@ export const { contract: updateTimeLogFor, describe: describeUpdateFor } =
           input.job_id !== undefined &&
             `job ${called(input.job_name ?? "", input.job_id)}`,
           billed(input.billable),
-          said("item", input.work_item, most),
+          said("item", input.work_item, most, false, whole),
           said("described", input.description, most)
         );
       const log = `time log of ${input.date_now} on ${whole(input.job_name_now)}`;

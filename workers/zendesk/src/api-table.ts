@@ -5,6 +5,7 @@
 // what another function does. From Zendesk's reference (`page`, under
 // https://developer.zendesk.com/api-reference/ticketing/). Data, and pure.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { saying } from "./on-ticket.ts";
 import { addressSaid, quoted, whole } from "./words.ts";
@@ -26,7 +27,7 @@ export const plain = (value: Json) =>
   isText(value) ? value : JSON.stringify(value);
 const text: Kind = {
   is: isText,
-  shown: (value, most) => quoted(plain(value), most),
+  shown: (value, most) => quoted(plain(value), most, quotedText),
   takes: "a text",
 };
 const said: Kind = {

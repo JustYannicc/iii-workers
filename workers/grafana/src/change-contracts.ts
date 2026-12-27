@@ -206,7 +206,7 @@ export const { contract: runQuery, describe: describeRunQuery } = asking({
       named !== input.datasource &&
       named !== input.datasourceName
     ) {
-      return `its model names another data source, ${quoted(named, 40)}, than the call`;
+      return `its model names another data source, ${quoted(named, 40, whole)}, than the call`;
     }
     return Object.hasOwn(input.model, "datasourceId")
       ? "its model names a data source by its number, which may be another than the call's: leave datasourceId out"

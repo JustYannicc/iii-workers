@@ -4,6 +4,7 @@ import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
+import { idAsShown } from "person-approval/line";
 
 import {
   asAsked,
@@ -143,6 +144,10 @@ export const deleteLabelLive = implement(deleteLabel, (label) =>
   })
 );
 
+/** A color as Trello names it, or that there is none. */
+const colorSaid = (color: string | null) =>
+  color === null ? "no color" : idAsShown(color);
+
 export const describeDeleteLabelLive = implementDescription(
   describeDeleteLabel,
   ({
@@ -154,7 +159,7 @@ export const describeDeleteLabelLive = implementDescription(
   }: typeof deleteLabel.input.Type) =>
     fitted(
       (most) =>
-        `Delete the label ${quoted(name_now, most)} (${color_now ?? "no color"}) of the Trello board ${quoted(board_name, most)} for good and take it off every card`,
+        `Delete the label ${quoted(name_now, most)} (${colorSaid(color_now)}) of the Trello board ${quoted(board_name, most)} for good and take it off every card`,
       account,
       id
     )

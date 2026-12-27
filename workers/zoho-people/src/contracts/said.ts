@@ -1,5 +1,7 @@
 // The pieces the lines of the functions that ask share: whose it is, over which days, and what the
 // call says to the approver.
+import type { Whole } from "person-approval/line";
+
 import { inMinutes } from "../dates.ts";
 import { personSaid, quoted, whole } from "../words.ts";
 
@@ -22,18 +24,26 @@ export const days = ({
   readonly to: string;
 }) => (from === to ? from : `${from} to ${to}`);
 
-/** A text the call gives, and what it is; undefined when it gives none. */
+/** A text the call gives, and what it is; undefined when it gives none. For a name `inQuotes` is `whole`. */
 export const said = (
   how: string,
   words: string | undefined,
   most: number,
-  isBrief = false
+  isBrief = false,
+  inQuotes?: Whole
 ) =>
-  words === undefined ? undefined : `${how} ${quoted(words, most, isBrief)}`;
+  words === undefined
+    ? undefined
+    : `${how} ${quoted(words, most, isBrief, inQuotes)}`;
 
 /** The same after a comma; nothing when the call gives none. */
-export const saying = (how: string, words: string | undefined, most: number) =>
-  words === undefined ? "" : `, ${said(how, words, most)}`;
+export const saying = (
+  how: string,
+  words: string | undefined,
+  most: number,
+  inQuotes?: Whole
+) =>
+  words === undefined ? "" : `, ${said(how, words, most, false, inQuotes)}`;
 
 /** How long, as hours or as a range of the day. */
 export const howLongIs = (input: {

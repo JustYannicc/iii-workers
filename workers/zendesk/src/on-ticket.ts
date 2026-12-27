@@ -1,6 +1,7 @@
 // What every function that changes a ticket shares: the ticket as the person knows it, whom it
 // reaches, and the texts it cannot send.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { ZendeskId } from "./shapes.ts";
 import { addressSaid, cut, quoted, whole } from "./words.ts";
@@ -100,7 +101,7 @@ const mentionsIn = (text: string) => new Set(text.match(MENTION));
 
 /** What a call says on a ticket: a mention the cut would hide is named after it. */
 export const saying = (text: string, most: number) => {
-  const shown = quoted(text, most);
+  const shown = quoted(text, most, quotedText);
   const seen = mentionsIn(shown);
   const hidden = [...mentionsIn(text)].filter((name) => !seen.has(name));
   return hidden.length === 0 ? shown : `${shown} naming ${named(hidden)}`;

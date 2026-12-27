@@ -5,7 +5,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { approvalLine, asked, cut, line } from "person-approval/line";
+import { approvalLine, asked, cutName, line } from "person-approval/line";
 
 import {
   account,
@@ -102,7 +102,7 @@ export const filterDeletion = asked(
   Schema.Struct({ ...ById.fields, name_now: nameNow("filter") }),
   ({ account: of, id, name_now }) =>
     approvalLine(
-      line`Delete your saved Todoist filter ${cut(name_now)} for good; the tasks it showed stay`,
+      line`Delete your saved Todoist filter ${cutName(name_now)} for good; the tasks it showed stay`,
       { account: of, id }
     )
 );

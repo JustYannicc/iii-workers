@@ -2,39 +2,36 @@
 // long text is shortened here, where it can be seen, and never pushes out what the call does. People,
 // jobs, projects, leave types, addresses and accounts are never shortened: two may differ only in
 // what would be left out. A line that does not fit then refuses the call (contracts/asking.ts).
-import { address, atLength, firstShown } from "person-approval/line";
+import {
+  address,
+  atLength,
+  firstShown,
+  fittingStart,
+  quotedName,
+  quotedText,
+} from "person-approval/line";
+import type { Whole } from "person-approval/line";
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
-
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
+/** A name in quotes, whole, with all that nobody sees in it by its number (`quotedName`). */
+export const whole = quotedName;
 
 /**
  * A text in quotes, or its start, at most `room` characters as shown, cut between characters, and
  * how long the whole of it is: `(25 characters)`, or `(of 25)` in brief.
  */
-export const quoted = (words: string, room: number, isBrief = false) => {
+export const quoted = (
+  words: string,
+  room: number,
+  isBrief = false,
+  inQuotes: Whole = quotedText
+) => {
   const most = Math.max(room, LEAST);
-  if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
+  // Of a name the first character is always there.
+  const start = fittingStart(words, most, inQuotes, inQuotes === whole);
+  if (start === undefined) {
+    return inQuotes(words);
   }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
-  }
-  return `${whole(`${start}…`)} (${isBrief ? `of ${words.length}` : `${words.length} characters`})`;
+  return `${inQuotes(`${start}…`)} (${isBrief ? `of ${words.length}` : `${words.length} characters`})`;
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */

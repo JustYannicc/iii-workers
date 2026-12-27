@@ -1,5 +1,6 @@
 // A file put into Zendesk for a comment, which others there can open before it is on one.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { AskFailure, asking } from "./asking.ts";
 import { service } from "./service.ts";
@@ -34,7 +35,7 @@ const textOf = (base64: string): string | undefined => {
 const fileOf = (base64: string, most: number) => {
   const size = Math.floor((base64.replaceAll("=", "").length * 3) / 4);
   const text = textOf(base64);
-  return `${size} bytes${text === undefined ? "" : `, beginning ${quoted(text.slice(0, START), most)}`}`;
+  return `${size} bytes${text === undefined ? "" : `, beginning ${quoted(text.slice(0, START), most, quotedText)}`}`;
 };
 
 export const { contract: createUpload, describe: describeCreateUpload } =
