@@ -6,7 +6,7 @@ import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { approvalLine, asked, cut, line } from "person-approval/line";
+import { approvalLine, asked, cutName, line } from "person-approval/line";
 
 import {
   account,
@@ -169,7 +169,7 @@ export const reminderDeletion = asked(
   }),
   ({ account: of, id, task_now, when_now }) =>
     approvalLine(
-      line`Delete your Todoist reminder of ${cut(task_now)} for good; the task stays. It goes off ${cut(when_now)}`,
+      line`Delete your Todoist reminder of ${cutName(task_now)} for good; the task stays. It goes off ${cutName(when_now)}`,
       { account: of, id }
     )
 );

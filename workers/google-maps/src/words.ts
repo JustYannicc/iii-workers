@@ -2,39 +2,37 @@
 // long text is shortened here, where it can be seen, with its length. Nothing a call sends or loses
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
-import { address, atLength, firstShown } from "person-approval/line";
+import {
+  address,
+  atLength,
+  firstShown,
+  quotedName,
+  quotedText,
+} from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
 
 /** Below this a title says too little: the wording is cut before the texts are. */
 const READABLE = 30;
 
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
+/** A name in quotes, whole, with all that nobody sees in it by its number (`quotedName`). */
+export const whole = quotedName;
 
 /** Whether all of a text shows in `most` characters. */
 const fits = (words: string, most: number) =>
-  words.length <= most && whole(words).length <= most;
+  words.length <= most && quotedText(words).length <= most;
 
 /** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
 const startOf = (words: string, most: number) => {
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
   for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
+    if (quotedText(`${start}${segment}…`).length > most) {
       break;
     }
     start += segment;
   }
-  return whole(`${start}…`);
+  return quotedText(`${start}…`);
 };
 
 /**
@@ -43,7 +41,7 @@ const startOf = (words: string, most: number) => {
  */
 export const beginning = (starts: string, more: number, most: number) =>
   more === 0 && fits(starts, most)
-    ? whole(starts)
+    ? quotedText(starts)
     : `${startOf(starts, most)} (${starts.length + more}${most < READABLE ? "" : " characters"})`;
 
 /** A text in quotes, or its start and how long the whole of it is. */

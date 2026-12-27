@@ -72,7 +72,7 @@ const oneSaid = (item: Json) => {
 
 /** A value that goes: a text of several words may be cut, where it can be seen, with its length. */
 const goesSaid = (item: Json, most: number) =>
-  isWords(item) ? quoted(item, most) : oneSaid(item);
+  isWords(item) ? quoted(item, most, whole) : oneSaid(item);
 
 const valueSaid = (
   value: Json,
@@ -370,7 +370,7 @@ export const deleteTokenLine = lineOf(
     }: OnUser & { readonly app_now: string | null; readonly client_id: string },
     most
   ) =>
-    `Take the app ${named(app_now)} (${quoted(client_id, most)}) its access to the account of ${person(user)}, until they allow it again`
+    `Take the app ${named(app_now)} (${quoted(client_id, most, whole)}) its access to the account of ${person(user)}, until they allow it again`
 );
 
 export const deleteAspLine = lineOf(

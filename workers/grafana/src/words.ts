@@ -3,44 +3,37 @@
 // dashboards, data sources, labels, addresses and accounts are never shortened: two may differ only
 // in what would be left out. A line that does not fit then refuses the call (asking.ts).
 import type { Schema } from "effect";
-import { address, atLength, firstShown } from "person-approval/line";
+import {
+  address,
+  atLength,
+  firstShown,
+  fittingStart,
+  quotedText,
+  unseenInJson,
+} from "person-approval/line";
+import type { Whole } from "person-approval/line";
 
 const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
 
 /** As much of an id as is shown where the whole of it leaves no room. */
 const ID_START = 8;
 
-const writtenOut = (one: string) => {
-  const code = (one.codePointAt(0) ?? 0).toString(16);
-  return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`;
-};
-/** A text with what turns its direction or hides in it written out. */
-const seen = (words: string) => words.replaceAll(TURNING, writtenOut);
-
-/** What looks like a space or like nothing: two texts that differ only there read the same. */
-const BLANKS = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]|[^\S ]/gu;
-
 /** Of a text longer than a whole line no more than that is worked on: with it no line fits. */
-const inQuotes = (words: string) => JSON.stringify(words.slice(0, SHOWN + 1));
+const asJson = (words: string) => JSON.stringify(words.slice(0, SHOWN + 1));
 
 /** Every space after another: where the line is shown, several may fold into one. */
 const FOLDING = /(?<= ) /gu;
 
 /** An address in quotes, whole; what it holds may be a query, whose spaces stay as they are. */
-export const wholeAddress = (words: string) =>
-  inQuotes(words).replaceAll(BLANKS, writtenOut);
+export const wholeAddress = (words: string) => unseenInJson(asJson(words));
 
 /** A name in quotes, whole, with what could pass for the end of it or for another name written out. */
 export const whole = (words: string) =>
-  wholeAddress(words).replaceAll(FOLDING, writtenOut);
+  wholeAddress(words).replaceAll(FOLDING, "\\u0020");
 
 /** A value as JSON, whole: its own quotes hold every text in it. */
 export const wholeJson = (value: typeof Schema.Json.Type) =>
-  seen(JSON.stringify(value).slice(0, SHOWN + 1));
+  unseenInJson(JSON.stringify(value).slice(0, SHOWN + 1));
 
 /** The longest start of a text that is no longer than `most` as shown, cut between characters. */
 const startOf = (
@@ -84,15 +77,20 @@ const within = (
 
 /**
  * A text in quotes, or its start, at most `room` characters as shown, cut between characters, and
- * how long the whole of it is. Whole when that is no longer.
+ * how long the whole of it is. Whole when that is no longer. For a name `inQuotes` is `whole`.
  */
-export const quoted = (words: string, room: number) =>
-  within(
-    words,
-    room,
-    (all) => seen(inQuotes(all)),
-    (start) => seen(inQuotes(`${start}…`))
-  );
+export const quoted = (
+  words: string,
+  room: number,
+  inQuotes: Whole = quotedText
+) => {
+  const most = Math.min(Math.max(room, LEAST), SHOWN);
+  // Of a name the first character is always there.
+  const start = fittingStart(words, most, inQuotes, true);
+  return inQuotes === whole && start !== undefined
+    ? `${inQuotes(`${start}…`)}${lengthOf(words.length)}`
+    : within(words, room, inQuotes, (some) => inQuotes(`${some}…`));
+};
 
 /** The start of a JSON text, the string it is cut in closed: what follows is not in its quotes. */
 const closed = (start: string) => {
@@ -100,12 +98,12 @@ const closed = (start: string) => {
   const isHalf = /(?<!\\)(?:\\\\)*\\$/u.test(start);
   const kept = isHalf ? start.slice(0, -1) : start;
   const quotes = kept.replaceAll(/\\./gsu, "").split('"').length - 1;
-  return seen(`${kept}…${quotes % 2 === 1 ? '"' : ""}`);
+  return unseenInJson(`${kept}…${quotes % 2 === 1 ? '"' : ""}`);
 };
 
 /** The same for JSON, whose own quotes hold every text in it. */
 export const json = (written: string, room: number) =>
-  within(written, room, seen, closed);
+  within(written, room, unseenInJson, closed);
 
 /** The start of a text of at most `room` characters, cut between them, where it is longer. */
 export const startIfLonger = (words: string, room: number) =>

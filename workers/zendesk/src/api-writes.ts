@@ -207,7 +207,7 @@ const calledIn = (
   }
   const name = call.now?.[thing] ?? "";
   const isFirst = entry.named.find((each) => each.id === one.id) === one;
-  // A subject is a text: its number and its people say which ticket it is.
+  // A subject may be cut: its number and its people say which ticket it is.
   const other = one.people === undefined ? whole(name) : cut(name, most);
   return [
     one.isPerson === true ? personSaid(name, most) : other,

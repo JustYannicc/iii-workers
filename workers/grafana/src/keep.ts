@@ -203,7 +203,7 @@ export const { contract: createToken, describe: describeCreateToken } = refused(
     line: (input) =>
       fitted(
         (most) =>
-          `Make the token ${quoted(input.name, most)} for the Grafana service account ${input.serviceAccount}, which acts with its rights ${input.secondsToLive === undefined ? "FOR EVER" : `for ${input.secondsToLive} seconds`}`,
+          `Make the token ${quoted(input.name, most, whole)} for the Grafana service account ${input.serviceAccount}, which acts with its rights ${input.secondsToLive === undefined ? "FOR EVER" : `for ${input.secondsToLive} seconds`}`,
         input.account
       ),
     onBehalf: "sends",
