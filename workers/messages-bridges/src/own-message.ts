@@ -1,78 +1,19 @@
 // The message an edit or a deletion is about, read before either is sent: that the account sent it,
 // and that the network would carry the change to everybody who has the message, and to nothing else.
 // The homeserver takes both in any case, and says nothing of what the bridge then makes of them.
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect } from "effect";
 import { Refused } from "messages/backend";
 
+import { changesIn } from "./features.ts";
 import { isEdit } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { Machine } from "./machine.ts";
-import { around, editsOf, event, MESSAGE_TYPES, sync } from "./matrix.ts";
+import { around, editsOf, event, MESSAGE_TYPES } from "./matrix.ts";
 import type { RoomEvent } from "./matrix.ts";
 import { networkOf } from "./networks/index.ts";
 import { selfOf } from "./portals.ts";
 import type { PortalInfo } from "./portals.ts";
 import { onePortal, refuse } from "./shared.ts";
-
-/** What a bridge writes into each of its rooms of what the network does there. */
-const FEATURES = "com.beeper.room_features";
-const Age = Schema.optionalKey(Schema.Finite);
-/** mautrix-go v0.34.0 event/capabilities.go L50-58, L226-232: one that is left out is 0, not done. */
-const Level = Schema.Finite.pipe(
-  Schema.withDecodingDefaultKey(Effect.succeed(0))
-);
-const Features = Schema.Struct({
-  delete: Level,
-  delete_max_age: Age,
-  edit: Level,
-  edit_max_age: Age,
-  edit_max_count: Schema.optionalKey(Schema.Int),
-  max_text_length: Schema.optionalKey(Schema.Int),
-});
-
-/** What the bridge says of a room; undefined for one it says nothing of. */
-const featuresOf = (chat: string) =>
-  sync({
-    filter: {
-      account_data: { types: [] },
-      presence: { types: [] },
-      room: {
-        account_data: { types: [] },
-        ephemeral: { types: [] },
-        rooms: [chat],
-        state: { types: [FEATURES] },
-        timeline: { limit: 1, types: [FEATURES] },
-      },
-    },
-    fullState: true,
-    seconds: 0,
-    since: undefined,
-  }).pipe(
-    Effect.flatMap(({ rooms }) => {
-      const room = rooms?.join?.[chat];
-      // One the timeline holds is not in the state beside it.
-      const [said] = [
-        ...(room?.timeline?.events ?? []),
-        ...(room?.state?.events ?? []),
-      ]
-        .filter(
-          (each) => each.type === FEATURES && each.state_key !== undefined
-        )
-        .toSorted((a, b) => b.origin_server_ts - a.origin_server_ts);
-      return said === undefined
-        ? Effect.succeed(undefined)
-        : Schema.decodeUnknownEffect(Features)(said.content).pipe(
-            Effect.mapError(
-              () =>
-                new Refused({
-                  backend: BACKEND,
-                  reason:
-                    "the bridge says what this chat allows in a shape this version does not know, so the message is left as it is",
-                })
-            )
-          );
-    })
-  );
 
 type Change = "delete" | "edit";
 interface Target {
@@ -113,7 +54,7 @@ const whyNotCarried = (
   { chat, text = "" }: Target
 ) =>
   Effect.gen(function* asking() {
-    const features = yield* featuresOf(chat);
+    const features = yield* changesIn(chat);
     if (features === undefined) {
       return;
     }
@@ -141,7 +82,7 @@ const whyNotCarried = (
     if (change === "delete" || times <= 0) {
       return;
     }
-    const { chunk } = yield* editsOf(chat, original.event_id);
+    const { chunk } = yield* editsOf(chat, original.event_id, times);
     return chunk.length >= times
       ? notPossible(
           `the network lets a message be edited ${times} times, and this one was`

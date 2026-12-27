@@ -9,6 +9,7 @@ import { Refused } from "messages/backend";
 import { fromHub } from "messages/hub-only";
 
 import { edit, markRead, react, remove, send } from "./contracts.ts";
+import { whyNotWhole } from "./features.ts";
 import { relation } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { Machine } from "./machine.ts";
@@ -41,6 +42,16 @@ const msgtypeOf = (mime: string) => {
   return "m.file";
 };
 
+/** Refuses a message the network would not pass on as it is, before anything is uploaded or sent. */
+const whole = (chat: string, sent: Parameters<typeof whyNotWhole>[1]) =>
+  Effect.gen(function* asking() {
+    const why = yield* whyNotWhole(chat, sent);
+    if (why !== undefined) {
+      const { info } = yield* onePortal(chat);
+      return yield* refuse("send", "not_possible", why, info.network);
+    }
+  });
+
 /** Sends a message: a file goes up to the homeserver's media store first, with text as its caption. */
 const sendMessage = (input: In<typeof send>) =>
   Effect.gen(function* sending() {
@@ -58,24 +69,36 @@ const sendMessage = (input: In<typeof send>) =>
       }
       return yield* writeAs(
         input,
-        sendEvent(input.chat, "m.room.message", {
-          body: input.text,
-          msgtype: "m.text",
-          ...reply,
-        }),
+        whole(input.chat, { text: input.text }).pipe(
+          Effect.andThen(
+            sendEvent(input.chat, "m.room.message", {
+              body: input.text,
+              msgtype: "m.text",
+              ...reply,
+            })
+          )
+        ),
         [input.text]
       );
     }
     // The file's name stands for a caption that is not there.
     const words = [input.text ?? "", file.file_name];
     const data = Buffer.from(file.base64, "base64");
+    const msgtype = msgtypeOf(file.mime_type);
     const url = yield* writeAs(
       input,
-      upload({
-        data,
-        name: file.file_name,
-        type: file.mime_type,
-      }),
+      whole(input.chat, {
+        file: { mime: file.mime_type, msgtype, size: data.byteLength },
+        text: input.text ?? "",
+      }).pipe(
+        Effect.andThen(
+          upload({
+            data,
+            name: file.file_name,
+            type: file.mime_type,
+          })
+        )
+      ),
       words
     );
     return yield* writeAs(
@@ -85,7 +108,7 @@ const sendMessage = (input: In<typeof send>) =>
         body: input.text ?? file.file_name,
         filename: file.file_name,
         info: { mimetype: file.mime_type, size: data.byteLength },
-        msgtype: msgtypeOf(file.mime_type),
+        msgtype,
         url,
         ...reply,
       }),
