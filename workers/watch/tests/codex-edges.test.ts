@@ -149,6 +149,43 @@ test("without an answer a second missing minute stays missing", () => {
   );
 });
 
+// Two minutes in a row without a balance. The second one's answer comes this long
+// after the date of the five hours.
+const filledPast = (late: number, provider = "codex") => {
+  const answered = start + 2 * minute - 30_000;
+  const ends = [answered - late, start + week] as const;
+  const rows = [0, 1, 2].map((i) => {
+    const at = start + i * minute;
+    const own = {
+      ...codex(at - 30_000, "a", [5000, 1000], ends),
+      provider,
+    };
+    return sample(at, [
+      i === 0
+        ? own
+        : { ...own, healthy: false, unavailable: true as const, windows: [] },
+    ]);
+  });
+  return bridgeReadings(rows, [provider]).map(
+    (r) => r.routes[0]?.windows.length
+  );
+};
+
+test("a date up to five seconds before the answer explains a second missing minute", () => {
+  assert.deepEqual(filledPast(5000), [2, 2, 2]);
+  assert.deepEqual(filledPast(6000), [2, 2, 0]);
+});
+
+test("a failed read without a date nearby stays missing in the second minute", () => {
+  // The five hours end an hour later.
+  assert.deepEqual(filledPast(-60 * minute), [2, 2, 0]);
+});
+
+test("Claude's second missing minute still takes a date after its answer", () => {
+  assert.deepEqual(filledPast(-1000, "claude"), [2, 2, 2]);
+  assert.deepEqual(filledPast(1000, "claude"), [2, 2, 0]);
+});
+
 // A failed capture as it is stored now, packed, and as older ones were.
 const failedAt = (at: number, packed: boolean): Reading =>
   packed
