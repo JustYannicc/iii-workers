@@ -36,6 +36,7 @@ jobs:
         if: matrix.what == 'test'
         env:
           III_RELEASE_TAG: iii/v0.28.0
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
