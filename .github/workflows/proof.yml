@@ -11,14 +11,14 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "look tests 1", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "look tests 2", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "look types, lint", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
-          - { name: "pictures after", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "pictures after look" }
+          - { name: "look tests 1", commit: adbc60344e835e3946b546b5359f2bcb8468d776, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "look tests 2", commit: adbc60344e835e3946b546b5359f2bcb8468d776, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "look types, lint", commit: adbc60344e835e3946b546b5359f2bcb8468d776, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
+          - { name: "pictures after", commit: adbc60344e835e3946b546b5359f2bcb8468d776, run: "pictures after look" }
           - { name: "pictures before", commit: ea21885890c1b3df562394b620a72c7cf10d399a, run: "pictures before look" }
-          - { name: "pickers types, lint", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
-          - { name: "pickers tests 1", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "pickers tests 2", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "pickers types, lint", commit: 99d459d4229c510a894390651b749e55b62e8045, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
+          - { name: "pickers tests 1", commit: 99d459d4229c510a894390651b749e55b62e8045, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "pickers tests 2", commit: 99d459d4229c510a894390651b749e55b62e8045, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
           - { name: "context types, tests", commit: b468622c418a496f38352aeec2c3c1b58e24d2e0, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/chat/Context src/components/chat/Chat src/lib/typography src/lib/viewport'" }
           - { name: "pictures context", commit: b468622c418a496f38352aeec2c3c1b58e24d2e0, run: "pictures context look" }
     name: ${{ matrix.name }}
