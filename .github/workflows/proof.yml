@@ -1,4 +1,4 @@
-name: Pull requests page, seven commits
+name: Pull requests page
 on:
   push:
     branches: ["proof/n36-seven"]
@@ -11,17 +11,24 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
         include:
-          - { name: no-clock, commit: 2a15a7c21602521397c91ad7ce01da90581304a4 }
-          - { name: beside, commit: 913e9b8e968028ee7eb286960c148be1c9a054f0 }
-          - { name: start-folded, commit: 6deb3ffd2ccfa8f2ea32c3538faeac25b515a3a7 }
-          - { name: hide-tests, commit: 454163f3f757ff8960152fdb40260889932e4807 }
-          - { name: linked-words, commit: 83fffa7655925a44fb9f53ccd71410f7b1a3cd48 }
-          - { name: keep-order, commit: 502fccbc0c8688e632bda2c7a921d3fa2afd68d2 }
+          - { name: list, commit: 1fb3c8f7010d0d65ed3a82a70caf6b8563cdc9c6 }
+          - { name: find, commit: 8018e388443b7553072dc234401db76ca85e98b6 }
+          - { name: read-one, commit: dd23024c1d514b8715b71ea7256c7397ceef750b }
+          - { name: read-code, commit: 8d9e3ae239c78eef8f53f85584c2b0c4cf3b6adc }
+          - { name: act, commit: 4f6f5b01a68f12217caa264481ef7dcae72221d1 }
+          - { name: comment-on-lines, commit: cf4e5939abf9afd49c4bdec7aeceffb634ad1578 }
+          - { name: jira-read, commit: b1c12659ac041ab3f63f9129b95e55c4d85df48a }
+          - { name: no-clock, commit: e07c80076a078b5b896d877fb886dcc638b5e2be }
+          - { name: beside, commit: 273036753aee491a3dd4e6d0be7ff03ca33ba836 }
+          - { name: start-folded, commit: 03a136f4bf68987b705edf10da822dc632a379ac }
+          - { name: hide-tests, commit: 67fd446073e14965fa9af477964980bc1df15d4d }
+          - { name: linked-words, commit: dca9ce3236d94e627059f2155f9a3279da0c8a42 }
+          - { name: keep-order, commit: 94dec069aca7aa9c362f06451d62b75e979507f2 }
+          - { name: artifacts, commit: ddf2fd5ec2bebc48b22fee7590f98518aef5ecf2 }
           - { name: diff-settings, commit: 179787e67a7e6311f250c9bfeccec08788352ef0 }
-          - { name: artifacts, commit: 39d5f232129c1a12aeff7e1e509288d2a6c4c84c }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
@@ -52,8 +59,15 @@ jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: jira-read, commit: b1c12659ac041ab3f63f9129b95e55c4d85df48a }
+          - { name: no-clock, commit: e07c80076a078b5b896d877fb886dcc638b5e2be }
+    name: browser ${{ matrix.name }}
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2a15a7c21602521397c91ad7ce01da90581304a4 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "52033723629", github-token: "${{ github.token }}" }
       - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/* && ls bin
@@ -70,4 +84,4 @@ jobs:
           pnpm exec playwright test $(ls e2e/items-*.spec.ts) --reporter=line --workers=2 --repeat-each=2
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: failure()
-        with: { name: pics, path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
+        with: { name: "pics-${{ matrix.name }}", path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
