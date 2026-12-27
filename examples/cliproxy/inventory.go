@@ -126,10 +126,10 @@ type reading struct {
 	// When a complete answer showed no limit, or did not say whether there is
 	// a week. Asking again for every request would only get the reads paused.
 	unlimitedAt int64
-	Connected  bool     `json:"connected"`
-	Healthy    bool     `json:"healthy"`
-	ObservedAt int64    `json:"observedAt"`
-	Windows    []window `json:"windows"`
+	Connected   bool     `json:"connected"`
+	Healthy     bool     `json:"healthy"`
+	ObservedAt  int64    `json:"observedAt"`
+	Windows     []window `json:"windows"`
 	// The provider said in so many words that this plan has no limit shorter
 	// than a week. Never inferred from a window that is merely absent.
 	NoSession bool `json:"noSession,omitempty"`

@@ -1,7 +1,11 @@
 import { resetLead } from "pool-routing/claude-windows";
 
 import { nextBoundary } from "./calendar.ts";
-import { claudeAlternatives, hasClaudeWeek } from "./claude-weeks.ts";
+import {
+  claudeAlternatives,
+  hasClaudeWeek,
+  lacksClaudeWeek,
+} from "./claude-weeks.ts";
 import { consistentOwnership, DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
@@ -190,7 +194,7 @@ export const projection = (
     if (
       !connected(r, close.at, end) ||
       r.windows.length === 0 ||
-      !hasClaudeWeek(r)
+      !(hasClaudeWeek(r) || lacksClaudeWeek(r))
     ) {
       rank = worse(rank, "unknown");
     } else {

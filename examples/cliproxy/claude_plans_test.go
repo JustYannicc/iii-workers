@@ -205,10 +205,13 @@ func TestSharedClaudeSeatWithoutAWeek(t *testing.T) {
 	a, b := makeSlot("one"), makeSlot("two")
 	p := &pool{slots: map[string]*slot{"one": a, "two": b}, order: []string{"one", "two"}}
 	observed := func(at int64, healthy bool) reading {
+		if !healthy {
+			return reading{Connected: true, Windows: []window{}}
+		}
 		limit := func(name string, period int64) window {
 			return window{Cadence: "fixed", Bucket: "shared-" + name, Unit: "basis_points", Kind: "quota", Limit: 10000, Remaining: 9000, PeriodMs: period, ResetAt: now + sessionMs, ObservedAt: at, Shared: true}
 		}
-		return reading{Connected: true, Healthy: healthy, NoWeek: true, ObservedAt: at, Windows: []window{limit("five_hour", sessionMs), limit("seven_day_fable", weekMs)}}
+		return reading{Connected: true, Healthy: true, NoWeek: true, ObservedAt: at, Windows: []window{limit("five_hour", sessionMs), limit("seven_day_fable", weekMs)}}
 	}
 	for _, healthy := range []bool{true, false} {
 		for _, row := range p.routes(map[string]reading{"one": observed(now, true), "two": observed(now+2, healthy)}, time.UnixMilli(now+2)) {

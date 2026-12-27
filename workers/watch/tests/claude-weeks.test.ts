@@ -77,6 +77,20 @@ test("a seat without a week is neither an ordinary account nor an unread one", (
   }
 });
 
+test("the spent week of a seat without a common one is shown, not missing", () => {
+  const row = partial("a");
+  const seat = {
+    ...row,
+    windows: row.windows.filter((w) => w.claudeWindow !== "seven_day"),
+  };
+  assert.deepEqual(weekReport(sample(start, [seat]), start), {
+    expiresAt: start + 2 * minute,
+    incomplete: false,
+    groups: [{ accounts: 1, blocked: "opus", alternative: "sonnet" }],
+    resets: [{ accounts: 1, family: "opus", at: reset }],
+  });
+});
+
 // A pool that turned incomplete for a minute would show that somebody has
 // just started.
 test("a session dated up to a minute late changes nothing on the page", () => {
