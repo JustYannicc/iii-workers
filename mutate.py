@@ -30,8 +30,8 @@ SECRETS = [
     ("a forgotten request can still be saved", "src/store/once.rs", "        file.admit(&request.request_id, now)?;\n", ""),
 ]
 HARNESS = [
-    ("an earlier card with the same words counts", "src/ask_store.rs", "!on_path || card.settled_at", "true || !on_path || card.settled_at"),
-    ("an edit is not looked out for", "src/ask_store.rs", "!on_path || card.settled_at", "card.settled_at"),
+    ("an earlier card with the same words counts", "src/ask_store.rs", "                !closed_without_message(card)\n", "                !closed_without_message(card) || card.settled_at.is_some()\n"),
+    ("one that a message closed doesn't count", "src/ask_store.rs", "    entry.answers.is_some() || entry.outcome == Some(Outcome::Withdrawn)\n", "    !entry.is_open()\n"),
     ("waiting pictures are not counted", "src/ask_store.rs", "if waiting + bytes > MAX_WAITING_IMAGE_BYTES {", "if waiting * 0 + bytes > MAX_WAITING_IMAGE_BYTES {"),
     ("a card opened again may take other files", "src/ask_store.rs", "        && entry.takes_files == takes_files(req, deliver_to)\n", ""),
     ("time up: forgotten only once told", "src/ask_store.rs", "        secret::let_go(deps, &next);\n        deliver_once(deps, next).await?;", "        deliver_once(deps, next).await?;"),

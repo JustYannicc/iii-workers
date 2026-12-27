@@ -16,13 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "keep_working harness tests", commit: 60a46908bac09aeed5063db3f385755a021f1de8, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "keep_working harness clippy", commit: 60a46908bac09aeed5063db3f385755a021f1de8, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "answer files harness tests", commit: 9b82e6eef7f1691825366e68e9f2bfbe493d6c55, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "answer files harness clippy", commit: 9b82e6eef7f1691825366e68e9f2bfbe493d6c55, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "card harness tests", commit: 099bd3a0cf8b0dd063febcb8ab955e3d30b625f2, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "card harness clippy", commit: 099bd3a0cf8b0dd063febcb8ab955e3d30b625f2, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "harness broken on purpose", commit: 099bd3a0cf8b0dd063febcb8ab955e3d30b625f2, folder: harness, run: "python3 $RUNNER_TEMP/mutate.py harness" }
+          - { name: "keep_working harness tests", commit: b9c202351e409dca0d54b3d8789ca3d1c4e34445, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "keep_working harness clippy", commit: b9c202351e409dca0d54b3d8789ca3d1c4e34445, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "answer files harness tests", commit: 1c510e4533e4d09402230782495d0b057836bf59, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "answer files harness clippy", commit: 1c510e4533e4d09402230782495d0b057836bf59, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "card harness tests", commit: 7e1ced969a9f03d4f6444d45f19d49f2b189cfdc, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "card harness clippy", commit: 7e1ced969a9f03d4f6444d45f19d49f2b189cfdc, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "harness broken on purpose", commit: 7e1ced969a9f03d4f6444d45f19d49f2b189cfdc, folder: harness, run: "python3 $RUNNER_TEMP/mutate.py harness" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -68,7 +68,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 099bd3a0cf8b0dd063febcb8ab955e3d30b625f2 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 7e1ced969a9f03d4f6444d45f19d49f2b189cfdc && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Engine
         env:
@@ -94,7 +94,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the card", commit: 099bd3a0cf8b0dd063febcb8ab955e3d30b625f2, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "the card", commit: 7e1ced969a9f03d4f6444d45f19d49f2b189cfdc, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
