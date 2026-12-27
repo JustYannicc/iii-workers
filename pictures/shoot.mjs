@@ -35,6 +35,8 @@ await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['pho
       await page.screenshot({ path: `${out}/sent-${theme}-${name}.png` })
     }
   }
+  await page.goto('http://ade.test/?show=context'); await page.locator('button').first().click(); await page.locator('[data-slot="popover-content"]').waitFor({ timeout: 10000 }); await page.waitForTimeout(400)
+  await page.screenshot({ path: `${out}/context-${theme}-${name}.png` })
   console.log(theme, name, 'done')
 })))
 await browser.close(); process.exit(bad ? 1 : 0)

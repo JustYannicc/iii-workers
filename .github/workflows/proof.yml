@@ -19,6 +19,8 @@ jobs:
           - { name: "pickers types, lint", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
           - { name: "pickers tests 1", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
           - { name: "pickers tests 2", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "context types, tests", commit: b468622c418a496f38352aeec2c3c1b58e24d2e0, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/chat/Context src/components/chat/Chat src/lib/typography src/lib/viewport'" }
+          - { name: "pictures context", commit: b468622c418a496f38352aeec2c3c1b58e24d2e0, run: "pictures context look" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
