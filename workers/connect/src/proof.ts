@@ -179,6 +179,7 @@ export const KEY_REPLACING = "credentials.key-renewal-unknown";
 
 const TROUBLES = new Map<string, AccountTrouble>([
   ["check.launch-failed", "launch_failed"],
+  ["check.launch-refused", "key_refused"],
   ["check.not-launched", "awaits_launch"],
   [KEY_REPLACING, "key_replacing"],
   ["check.refused", "access_missing"],

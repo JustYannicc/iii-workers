@@ -367,6 +367,12 @@ const saidNo = Effect.fnUntraced(function* saidNo(
   return "needs_sign_in";
 });
 
+/** Why an account asks for another key when its own program did not take it at a launch. */
+const LAUNCH_REFUSED = "check.launch-refused";
+
+const refusedAtLaunch = ({ reason, status }: AccountRecord) =>
+  status === "needs_sign_in" && reason?.id === LAUNCH_REFUSED;
+
 /**
  * What the latest launch of a key's own program says of the account (browser-launch.ts). One that
  * says nothing takes nothing back: the last launch with the key still counts, and an account that
@@ -378,14 +384,15 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
 ) {
   const launch = yield* latestLaunch(service, record);
   const at = yield* now;
-  // The key was refused, and the program takes it now: its person sorted it out at the service, as
-  // with a licence renewed under the same key.
+  // The program refused the key at a launch, and takes it now: its person sorted it out at the service,
+  // as with a licence renewed under the same key. What else an account asks its person for, such as
+  // for a key that is gone, no launch answers.
   if (record.status === "needs_sign_in") {
-    if (launch?.said !== "took") {
+    if (launch?.said !== "took" || !refusedAtLaunch(record)) {
       return "needs_sign_in";
     }
     const back = yield* modifyAccount(record, (current) =>
-      current.status === "needs_sign_in" &&
+      refusedAtLaunch(current) &&
       sameAccount(current, record) &&
       sameKey(current, record)
         ? Option.some({
@@ -404,7 +411,7 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     yield* (yield* Credentials).broken(
       service,
       record,
-      say("credentials.key-refused", { service: nameOf(service) })
+      say(LAUNCH_REFUSED, { service: nameOf(service) })
     );
     return "needs_sign_in";
   }
@@ -1090,12 +1097,7 @@ const due = (
     return paidDue(record, service, at, wake);
   }
   // The browser may have started with the key a moment ago, and asking it costs nothing.
-  if (
-    service !== undefined &&
-    launchCheckOf(service) !== undefined &&
-    (record.status === "needs_sign_in" ||
-      provedAt(record, service) === undefined)
-  ) {
+  if (service !== undefined && launchCheckOf(service) !== undefined) {
     return true;
   }
   if (
@@ -1283,9 +1285,7 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
   const every = yield* accountsOf();
   // One whose key its own program refused may be fine again, which only the next launch says.
   const mayComeBack = (record: AccountRecord) =>
-    ordinary &&
-    record.status === "needs_sign_in" &&
-    record.secret !== undefined;
+    ordinary && refusedAtLaunch(record);
   const known = every.some(
     (record) => record.status === "connected" || mayComeBack(record)
   )

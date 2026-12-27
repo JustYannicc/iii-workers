@@ -4,14 +4,15 @@
 // connect's own, so Replace key and Remove work as for any key. Its value is read here and handed to
 // the store and the service alone.
 //
-// Only while the service has no account, and each key once: when the person removes the account, the
+// Only while the service has no account, or for the account it has when the key was given once on the
+// page since. Each key once: when the person removes the account, the
 // key is deleted with it, and one the store did not let go of is not taken over again.
 import { Clock, Effect, Option, Redacted, Schema } from "effect";
 
 import { accountsOf, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { keptAccess } from "./declared-copies.ts";
+import { accountsFor, keptAccess } from "./declared-copies.ts";
 import { copies } from "./declared-copy-records.ts";
 import { claimKept } from "./declared-copy-writes.ts";
 import { acceptedEntries } from "./declared-entries.ts";
@@ -55,7 +56,7 @@ const taken = collection(
 const keptKey = Effect.fnUntraced(function* keptKey(
   service: Service,
   { secret }: Handover,
-  fits: (value: string) => boolean
+  form: Parameters<typeof fitsValue>[0]
 ) {
   if (
     (yield* keptAccess(secret)) !== "open" ||
@@ -68,7 +69,10 @@ const keptKey = Effect.fnUntraced(function* keptKey(
     return Option.none<Redacted.Redacted>();
   }
   const kept = yield* (yield* TokenStore).read(secret);
-  if (Option.isNone(kept) || !fits(Redacted.value(kept.value).trim())) {
+  if (
+    Option.isNone(kept) ||
+    !fitsValue(form, Redacted.value(kept.value).trim())
+  ) {
     return Option.none<Redacted.Redacted>();
   }
   const known = yield* keyMark(kept.value);
@@ -77,10 +81,14 @@ const keptKey = Effect.fnUntraced(function* keptKey(
     : kept;
 });
 
-/** Connects the kept key as a pasted one is, unless this very key did not connect a while ago. */
+/**
+ * Connects the kept key as a pasted one is, for `account` in place of its own when one is named,
+ * unless this very key did not connect a while ago.
+ */
 const connectKept = Effect.fnUntraced(function* connectKept(
   service: Service,
-  value: Redacted.Redacted
+  value: Redacted.Redacted,
+  account?: string
 ) {
   const key = Redacted.value(value).trim();
   const known = yield* keyMark(value);
@@ -91,7 +99,9 @@ const connectKept = Effect.fnUntraced(function* connectKept(
   }
   yield* pasteNew(
     service,
-    { key, service: service.id },
+    account === undefined
+      ? { key, service: service.id }
+      : { account, key, service: service.id },
     { takenOver: true }
   ).pipe(
     Effect.tapError(() =>
@@ -105,14 +115,28 @@ const connectKept = Effect.fnUntraced(function* connectKept(
   yield* Effect.logInfo(`a key kept before was taken over: ${service.id}`);
 });
 
-/** An account whose key was taken over and whose copy is not connect's yet. */
+/**
+ * The account a kept key belongs to and whose copy is not connect's yet: one whose key was taken
+ * over, or the one the copy follows when the key was given once on the page since.
+ */
 const unclaimed = Effect.fnUntraced(function* unclaimed(
   service: Service,
-  records: readonly AccountRecord[]
+  handover: Handover
 ) {
-  const record = records.find(holdsTakenOver);
   const copy = Option.getOrUndefined(yield* copies.get(service.id));
-  return copy === undefined || copy.account === "" ? record : undefined;
+  if (copy === undefined) {
+    return (yield* accountsOf(suiteOf(service))).find(holdsTakenOver);
+  }
+  return copy.account === ""
+    ? (yield* accountsFor(service, handover)).at(0)
+    : undefined;
+});
+
+const readKey = Effect.fnUntraced(function* readKey(record: AccountRecord) {
+  const name = keyName(record.secret);
+  return name === undefined
+    ? Option.none<Redacted.Redacted>()
+    : yield* (yield* TokenStore).read(name);
 });
 
 /** The copy becomes connect's own, while it still holds the very key the account has. */
@@ -121,13 +145,39 @@ const claim = Effect.fnUntraced(function* claim(
   handover: Handover,
   record: AccountRecord
 ) {
-  const name = keyName(record.secret);
-  const held =
-    name === undefined
-      ? Option.none<Redacted.Redacted>()
-      : yield* (yield* TokenStore).read(name);
+  const held = yield* readKey(record);
   if (Option.isSome(held)) {
     yield* claimKept(service, handover, record, held.value);
+  }
+});
+
+/** The account takes the key given once since, when that is another one than its own. */
+const takeNewer = Effect.fnUntraced(function* takeNewer(
+  service: Service,
+  handover: Handover,
+  record: AccountRecord,
+  form: Parameters<typeof fitsValue>[0]
+) {
+  const copy = Option.getOrUndefined(yield* copies.get(service.id));
+  if (
+    copy?.account !== "" ||
+    (yield* nameTaken(handover.secret)) !== undefined
+  ) {
+    return;
+  }
+  const kept = yield* (yield* TokenStore).read(handover.secret);
+  if (
+    Option.isNone(kept) ||
+    !fitsValue(form, Redacted.value(kept.value).trim())
+  ) {
+    return;
+  }
+  const own = yield* readKey(record);
+  const same =
+    Option.isSome(own) &&
+    (yield* keyMark(own.value)) === (yield* keyMark(kept.value));
+  if (!same) {
+    yield* connectKept(service, kept.value, record.account);
   }
 });
 
@@ -145,16 +195,19 @@ export const takeOverKept = Effect.fn("connect.takeOverKept")(
         continue;
       }
       yield* Effect.gen(function* takeOver() {
-        const suite = suiteOf(service);
-        if ((yield* accountsOf(suite)).length === 0) {
-          const kept = yield* keptKey(service, handover, (value) =>
-            fitsValue(entry.value, value)
-          );
+        if ((yield* accountsOf(suiteOf(service))).length === 0) {
+          const kept = yield* keptKey(service, handover, entry.value);
           if (Option.isSome(kept)) {
             yield* connectKept(service, kept.value);
           }
+        } else {
+          const before = yield* unclaimed(service, handover);
+          if (before !== undefined) {
+            yield* takeNewer(service, handover, before, entry.value);
+          }
         }
-        const record = yield* unclaimed(service, yield* accountsOf(suite));
+        // Read again: its key may be another one now.
+        const record = yield* unclaimed(service, handover);
         if (record !== undefined) {
           yield* claim(service, handover, record);
         }

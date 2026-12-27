@@ -3,18 +3,26 @@
 // a key only its own program can check: the browser says how that program's last launch went.
 import assert from "node:assert/strict";
 
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Option, Redacted } from "effect";
 import { implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { saveAccount, services } from "../src/accounts.ts";
+import {
+  accountsOf,
+  saveAccount,
+  services,
+  storedAccount,
+} from "../src/accounts.ts";
 import { browserChromium, workersList } from "../src/callees.ts";
 import type { Service } from "../src/contracts.ts";
+import { Credentials } from "../src/credentials.ts";
 import { copies } from "../src/declared-copy-records.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { takeOverKept } from "../src/declared-takeover.ts";
-import { registerDeclared } from "../src/declared.ts";
+import { registerDeclared, replaceConsentLive } from "../src/declared.ts";
+import { deliveries, keepCurrent } from "../src/delivery-records.ts";
+import { fingerprintOf } from "../src/delivery-secrets.ts";
 import {
   checkAccountLive,
   checkAccountsLive,
@@ -22,6 +30,7 @@ import {
   removeAccountLive,
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
+import { say } from "../src/said.ts";
 import { listServicesLive } from "../src/services.ts";
 import { statusFrom } from "../ui/src/one-flow/account-status.ts";
 import { suitesOf } from "../ui/src/suites.ts";
@@ -120,7 +129,14 @@ const world = (entry: Entry = ENTRY) => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  return { browser, engine: running, made, row, run: opened.run, within };
+  /** The name of the secret its one account keeps its key in. */
+  const ownKey = async () => {
+    const exit = await opened.run(accountsOf("stealth"));
+    assert.ok(Exit.isSuccess(exit), String(exit));
+    return exit.value[0]?.secret?.replace("secret://", "") ?? "";
+  };
+  const { run } = opened;
+  return { browser, engine: running, made, ownKey, row, run, within };
 };
 
 const succeeded = <A, E>(exit: Exit.Exit<A, E>): A => {
@@ -255,6 +271,18 @@ test("a launch the program ended because of the key asks for another; one that f
   );
   assert.equal(await says(launched(at + 4000)), "connected");
 });
+
+/** What a sign-in elsewhere says of an account whose own key is not in the store any more. */
+const saidMissing = (account: string) =>
+  Effect.gen(function* missing() {
+    const stored = yield* storedAccount({ account, service: "stealth" });
+    assert.ok(Option.isSome(stored));
+    yield* (yield* Credentials).broken(
+      licence,
+      stored.value,
+      say("credentials.no-key")
+    );
+  });
 
 /** What a round leaves of a key kept under the name of `entry`: all of it, or a failed test. */
 const leavesAlone = async (entry: Entry, value: string) => {
@@ -396,6 +424,158 @@ test("an account the person removed does not come back from a key the store did 
   succeeded(await run(within(round)));
   const gone = await row();
   assert.equal(gone.accounts, 0);
+});
+
+test("only a key its program refused comes back by a launch: one that is gone still asks for it", async () => {
+  const { browser, made, ownKey, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  browser.launch = launched(Date.now() + 1000);
+  succeeded(await run(within(round)));
+  const { account } = await row();
+  const name = await ownKey();
+  assert.ok(made.secrets.delete(name), "the account's own key is gone");
+  succeeded(
+    await run(
+      within(
+        saidMissing(account).pipe(
+          Effect.andThen(round),
+          Effect.andThen(round),
+          Effect.andThen(round)
+        )
+      )
+    )
+  );
+  // The check by itself, before the copy is looked at, which would ask for the key again.
+  const checked = succeeded(
+    await run(within(checkAccountLive.handler(named(account))))
+  );
+  assert.equal(checked.status, "needs_sign_in");
+  const asks = await row();
+  assert.equal(asks.status?.state, "needs_sign_in");
+});
+
+test("a round looks at every start: a key that worked and is refused now asks for another without waiting for its hours", async () => {
+  const { browser, made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const at = Date.now() + 1000;
+  browser.launch = launched(at);
+  succeeded(await run(within(round)));
+  browser.launch = refusedAt(at + 1000);
+  succeeded(await run(within(round)));
+  const refused = await row();
+  assert.equal(refused.status?.state, "needs_sign_in");
+  browser.launch = launched(at + 2000);
+  succeeded(await run(within(round)));
+  const back = await row();
+  assert.equal(back.status?.state, "connected");
+});
+
+test("a key given once after going back to the entry before is the account's own from then on, never written over", async () => {
+  const { engine, made, ownKey, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const { takes_kept: _taken, ...rest } = ENTRY;
+  const before = Effect.provideService(
+    Declared,
+    declarationsOf({ ...rest, kind: "one_time" })
+  );
+  // The account's copy goes with its entry, and the person gives a newer key there.
+  succeeded(
+    await run(
+      engine(
+        registerDeclared.pipe(
+          Effect.andThen(
+            linkNewKeyLive.handler({ key: "st_newer-2", service: "stealth" })
+          ),
+          before
+        )
+      )
+    )
+  );
+  assert.equal(made.secrets.get(LICENCE), "st_newer-2");
+  succeeded(await run(within(registerDeclared)));
+  assert.equal(made.secrets.get(LICENCE), "st_newer-2", "kept at the start");
+  succeeded(await run(within(round)));
+  const now = await row();
+  assert.equal(now.accounts, 1);
+  assert.equal(now.keptElsewhere, false);
+  assert.equal(made.secrets.get(LICENCE), "st_newer-2");
+  const name = await ownKey();
+  assert.equal(made.secrets.get(name), "st_newer-2", "and it is the account's");
+});
+
+test("a yes to replace the kept key still replaces it when a round took it over meanwhile", async () => {
+  const { made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(
+    await run(
+      within(
+        Effect.gen(function* replaces() {
+          yield* registerDeclared;
+          const { consent } = yield* replaceConsentLive.handler({
+            service: "stealth",
+          });
+          yield* round;
+          yield* linkNewKeyLive.handler({
+            key: "st_given-2",
+            replace: consent,
+            service: "stealth",
+          });
+        })
+      )
+    )
+  );
+  const one = await row();
+  assert.equal(one.accounts, 1);
+  assert.equal(made.secrets.get(LICENCE), "st_given-2");
+});
+
+test("a key handed over on the Allow page before connect kept when it wrote it is Connected by the next launch", async () => {
+  const { browser, engine, made, run } = world();
+  const undeclared = Effect.provideService(Declared, declarationsOf());
+  made.secrets.set("OWN", KEY);
+  made.secrets.set("HANDED", KEY);
+  const account = {
+    account: "main",
+    account_id: "a1",
+    connected_at: new Date().toISOString(),
+    identity: { id: "someone", name: "someone" },
+    scopes: [],
+    secret: "secret://OWN",
+    service: "stealth",
+    status: "connected" as const,
+  };
+  const read = await run(
+    engine(
+      Effect.gen(function* handed() {
+        yield* services.set("stealth", licence);
+        yield* saveAccount(account);
+        const allowed = {
+          account: "main",
+          account_id: "a1",
+          bindings: [],
+          confirmed_at: new Date().toISOString(),
+          key: "stealth",
+          secret: "HANDED",
+          service: "stealth",
+          suite: "stealth",
+          worker: "stealth",
+          written: yield* fingerprintOf(Redacted.make(KEY)),
+        };
+        yield* deliveries.set("stealth", allowed);
+        const stored = yield* storedAccount(account);
+        assert.ok(Option.isSome(stored));
+        yield* keepCurrent(allowed, stored.value, Redacted.make(KEY));
+        browser.launch = launched(Date.now() + 1000);
+        yield* checkAccountLive.handler(named("main"));
+        return yield* listAccountsLive.handler({});
+      }).pipe(undeclared)
+    )
+  );
+  const [listed] = succeeded(read).accounts;
+  assert.equal(listed?.proof, "proved");
 });
 
 test("a kept key that is not this service's is left alone, and so is one whose entry does not say so", async () => {

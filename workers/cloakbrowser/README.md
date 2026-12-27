@@ -82,7 +82,7 @@ CloakBrowser checks the key with CloakHQ at every launch, and exits with a statu
 
 ## The device seed
 
-CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerprint=<seed>`. The worker makes one seed (10000 to 99999) the first time the browser asks, keeps it in its `state` scope, and hands the same one at every launch, so sites that remember a device see the same one after every restart. A new seed at each launch would present a new device each time. With `CLOAKBROWSER_SEED_FILE` it starts from the seed the machine had before, and `cloakbrowser::status` says `seed_differs` while the one kept is another. Run one copy of the worker: two copies starting at the same moment could each make one.
+CloakBrowser derives the device it presents (GPU, screen, fonts) from `--fingerprint=<seed>`. The worker makes one seed (10000 to 99999) the first time the browser asks, keeps it in its `state` scope, and hands the same one at every launch, so sites that remember a device see the same one after every restart. A new seed at each launch would present a new device each time. With `CLOAKBROWSER_SEED_FILE` it starts from the seed the machine had before, and `cloakbrowser::status` says `seed_differs` while the one kept is another. It never changes either by itself. Meanwhile the browser launches its own Chromium, which sites may see as another device too. The way out is yours: to keep the device of the file, delete the record `seed` in the `state` scope `cloakbrowser` and the next launch takes the file's; to keep the worker's, unset `CLOAKBROWSER_SEED_FILE`. Run one copy of the worker: two copies starting at the same moment could each make one.
 
 ## Functions
 
