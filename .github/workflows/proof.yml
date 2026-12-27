@@ -16,14 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "ide tests", commit: 6f64461120af584b7d52e71f59a87630e10ad70a, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ide clippy", commit: 6f64461120af584b7d52e71f59a87630e10ad70a, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ide tests", commit: ecf829789ffd64de0554955e9d5a09ba633b2e53, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ide clippy", commit: ecf829789ffd64de0554955e9d5a09ba633b2e53, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: "env tests", commit: 82335f305db1a9e7821477d9c993e5c625d7f58b, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "env clippy", commit: 82335f305db1a9e7821477d9c993e5c625d7f58b, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "secrets tests", commit: cbe431bb9239c8f0a879b8c581dd2ff706666f63, folder: secrets, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "secrets clippy", commit: cbe431bb9239c8f0a879b8c581dd2ff706666f63, folder: secrets, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "ide broken on purpose", commit: 6f64461120af584b7d52e71f59a87630e10ad70a, folder: ide, run: "python3 $RUNNER_TEMP/mutate.py ide" }
-          - { name: "secrets broken on purpose", commit: cbe431bb9239c8f0a879b8c581dd2ff706666f63, folder: secrets, run: "python3 $RUNNER_TEMP/mutate.py secrets" }
+          - { name: "secrets tests", commit: 253fd1119f0ebaf0262cd728b88a3a2216911292, folder: secrets, run: "cargo test --locked --all-features --no-fail-fast -- --include-ignored" }
+          - { name: "secrets clippy", commit: 253fd1119f0ebaf0262cd728b88a3a2216911292, folder: secrets, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ide broken on purpose", commit: ecf829789ffd64de0554955e9d5a09ba633b2e53, folder: ide, run: "python3 $RUNNER_TEMP/mutate.py ide" }
+          - { name: "secrets broken on purpose", commit: 253fd1119f0ebaf0262cd728b88a3a2216911292, folder: secrets, run: "python3 $RUNNER_TEMP/mutate.py secrets" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -69,9 +69,9 @@ jobs:
       - name: Get the test and both commits
         run: |
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" proof
-          for c in cbe431bb9239c8f0a879b8c581dd2ff706666f63 6f64461120af584b7d52e71f59a87630e10ad70a; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
+          for c in 253fd1119f0ebaf0262cd728b88a3a2216911292 ecf829789ffd64de0554955e9d5a09ba633b2e53; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
           mkdir -p "$RUNNER_TEMP/person" run/workers/secrets run/workers/ide && cp proof/worker-compose.yaml run/
-          mkdir -p 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist && touch 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist/page.js 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist/styles.css 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist/xterm.js
+          mkdir -p ecf829789ffd64de0554955e9d5a09ba633b2e53/ide/ui/dist && touch ecf829789ffd64de0554955e9d5a09ba633b2e53/ide/ui/dist/page.js ecf829789ffd64de0554955e9d5a09ba633b2e53/ide/ui/dist/styles.css ecf829789ffd64de0554955e9d5a09ba633b2e53/ide/ui/dist/xterm.js
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -89,10 +89,10 @@ jobs:
         env:
           SKIP_UI_BUILD: "1"
         run: |
-          (cd cbe431bb9239c8f0a879b8c581dd2ff706666f63/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
-          (cd 6f64461120af584b7d52e71f59a87630e10ad70a/ide && cargo build --locked)
-          cp cbe431bb9239c8f0a879b8c581dd2ff706666f63/secrets/target/debug/secrets run/workers/secrets/ && cp cbe431bb9239c8f0a879b8c581dd2ff706666f63/secrets/iii.worker.yaml run/workers/secrets/
-          cp 6f64461120af584b7d52e71f59a87630e10ad70a/ide/target/debug/ide run/workers/ide/ && cp 6f64461120af584b7d52e71f59a87630e10ad70a/ide/iii.worker.yaml run/workers/ide/
+          (cd 253fd1119f0ebaf0262cd728b88a3a2216911292/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
+          (cd ecf829789ffd64de0554955e9d5a09ba633b2e53/ide && cargo build --locked)
+          cp 253fd1119f0ebaf0262cd728b88a3a2216911292/secrets/target/debug/secrets run/workers/secrets/ && cp 253fd1119f0ebaf0262cd728b88a3a2216911292/secrets/iii.worker.yaml run/workers/secrets/
+          cp ecf829789ffd64de0554955e9d5a09ba633b2e53/ide/target/debug/ide run/workers/ide/ && cp ecf829789ffd64de0554955e9d5a09ba633b2e53/ide/iii.worker.yaml run/workers/ide/
       - name: Save, use, look for it everywhere
         run: |
           cd run

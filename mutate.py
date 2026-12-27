@@ -10,7 +10,7 @@ IDE = [
     ("a saved secret is taken for one of one use", "src/exec/secret_env.rs", 'if !is("once") {', 'if !is("once") && open {'),
     ("a stopped call reads on", "src/exec/secret_env.rs", "if stopped() {", "if stopped() && values.len() > 99 {"),
     ("the core limit stays", "src/exec/secret_env.rs", "if libc::setrlimit(libc::RLIMIT_CORE, &limit) == -1 {", "if size > 9 && libc::setrlimit(libc::RLIMIT_CORE, &limit) == -1 {"),
-    ("a dump holds the memory", "src/exec/secret_env.rs", "if !no_memory_in_dumps() && limit.rlim_max != size {", "if size > 9 && !no_memory_in_dumps() {"),
+    ("a crash service may get the program", "src/exec/secret_env.rs", "    hard == 0 && pattern", "    hard == 9 && pattern"),
     ("a reserved job can't be stopped", "src/jobs.rs", "    let stop = reserved.get_mut(id)?;\n", "    let stop = reserved.get_mut(id).filter(|_| id.is_empty())?;\n"),
     ("the command isn't named to the secrets worker", "src/exec/secret_env.rs", 'json!({ "ref": self.reference, "for": self.identity })', 'json!({ "ref": self.reference, "for": self.identity["var"] })'),
     ("env and stdin may be added", "src/exec/secret_env.rs", "if self.has_stdin || self.env.is_some_and(|env| !env.is_empty()) {", "if self.has_stdin && self.env.is_some_and(|env| env.is_empty()) {"),
@@ -26,11 +26,14 @@ SECRETS = [
     ("a forgotten request can still be saved", "src/store/once.rs", "        file.admit(&request.request_id, now)?;\n", ""),
 ]
 name = sys.argv[1]
-mutants, tests = {"ide": (IDE, ["--lib", "--test", "secret_env"]), "secrets": (SECRETS, [])}[name]
+mutants, tests = {"ide": (IDE, ["--lib", "--test", "secret_env"]), "secrets": (SECRETS, ["--", "--include-ignored"])}[name]
 
 
 def run():
-    done = subprocess.run(["cargo", "test", "--locked", "--no-fail-fast", *tests], capture_output=True, text=True)
+    try:
+        done = subprocess.run(["cargo", "test", "--locked", "--no-fail-fast", *tests], capture_output=True, text=True, timeout=900)
+    except subprocess.TimeoutExpired:
+        return 1, [], "it hangs"
     out = done.stdout + done.stderr
     return done.returncode, sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED", out, re.M))), out
 
@@ -48,8 +51,10 @@ for what, path, old, new in mutants:
         bad += 1
         continue
     open(path, "w").write(text.replace(old, new))
-    code, failed, out = run()
-    open(path, "w").write(text)
+    try:
+        code, failed, out = run()
+    finally:
+        open(path, "w").write(text)
     if failed:
         print(f"caught {what}: {len(failed)}, " + ", ".join(failed[:6]), flush=True)
     else:
