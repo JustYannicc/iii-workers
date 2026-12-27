@@ -900,8 +900,11 @@ export const homeserver = (
   /** How many syncs are held now. */
   const held = () => waiting.size;
 
-  /** What a bridge writes into a room of what the network does there. */
-  const features = (room: string, content: Content) =>
+  /**
+   * What a bridge writes into a room of what the network does there. The newest event of a room is in
+   * a sync's timeline, and then not in its state.
+   */
+  const features = (room: string, content: Content, where = state) =>
     add(
       room,
       {
@@ -913,7 +916,7 @@ export const homeserver = (
         state_key: `features-${seq + 1}`,
         type: "com.beeper.room_features",
       },
-      state
+      where
     );
 
   return {
@@ -939,6 +942,7 @@ export const homeserver = (
     refusedJoins,
     seenByBridge,
     setMembership,
+    timeline,
     setPortal: (room: string, network: string, receiver: string) => {
       const info = stateOf(room).find((each) => each.type === "m.bridge");
       assert.ok(info !== undefined);

@@ -94,7 +94,7 @@ export const reader: Effect.Effect<
   };
 });
 
-const refused = (reason: string) =>
+export const refused = (reason: string) =>
   new Refused({ backend: manifest.name, reason, status: 403 });
 
 /** Refuses a network that is closed to the call. */

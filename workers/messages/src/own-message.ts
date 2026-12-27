@@ -4,7 +4,7 @@
 // be the person's own: where they are an admin, a network lets them delete somebody else's.
 import { Effect } from "effect";
 
-import { hidingFrom, reader } from "./agents.ts";
+import { hidingFrom, reader, refused } from "./agents.ts";
 import { ask } from "./backends.ts";
 import { split } from "./ids.ts";
 import { isStart, isWords } from "./lines.ts";
@@ -23,11 +23,23 @@ const begins = (text: string, shown: string) =>
 export const checkedMessage = (input: {
   readonly chat: string;
   readonly message: string;
+  readonly message_kind?: MessageKind;
   readonly message_text?: string;
   readonly network: string;
   readonly sent_at: string;
 }) =>
   Effect.gen(function* checking() {
+    const { closed, why } = yield* reader;
+    const isClosed = closed(input.network);
+    // Refused whether it is right or not, before the message is read, so that nothing can be guessed.
+    if (
+      isClosed &&
+      (input.message_text !== undefined || input.message_kind !== undefined)
+    ) {
+      return yield* refused(
+        `leave out message_text and message_kind: ${why(input.network)}`
+      );
+    }
     const { backend, native } = yield* split(input.chat);
     const { message } = yield* ask(backend, (b) => b.get, {
       chat: native,
@@ -48,11 +60,8 @@ export const checkedMessage = (input: {
     if (message.sent_at !== input.sent_at) {
       return yield* differs("sent_at", input.sent_at, message.sent_at);
     }
-    // Its text may go unsaid only by a caller who cannot know it; the line then says so.
-    if (
-      input.message_text === undefined &&
-      (yield* reader).closed(input.network)
-    ) {
+    // Its text goes unsaid only by a caller who cannot know it; the line then says so.
+    if (isClosed) {
       return message;
     }
     const { message_text: shown = "" } = input;
@@ -73,37 +82,32 @@ const kindOf = ({ attachments, kind }: Message) =>
 
 /**
  * Before a deletion: that the call shows what goes with the message beside its words, which is lost
- * with it. That may go unsaid only where the text may too; the line then says that it is not given.
+ * with it. Only a caller who may not read the network leaves that unsaid, and the line says so.
  */
 export const checkedKind = (
-  input: {
+  {
+    message: id,
+    message_kind: shown = "text",
+    network,
+  }: {
     readonly message: string;
     readonly message_kind?: MessageKind;
-    readonly message_text?: string;
     readonly network: string;
   },
   message: Message
 ) =>
   Effect.gen(function* comparing() {
-    const { message_kind, message_text: text, network } = input;
-    const { closed } = yield* reader;
-    const isClosed = closed(network);
-    if (message_kind === undefined && text === undefined && isClosed) {
-      return;
-    }
-    const shown = message_kind ?? "text";
     const actual = kindOf(message);
-    if (shown !== actual && !(isWords(shown) && isWords(actual))) {
-      // Word for word what a wrong text gets, or a caller who may not read it learns that it is right.
-      const [field, said] =
-        isClosed && text !== undefined
-          ? ["message_text", text]
-          : ["message_kind", shown];
+    if (
+      shown !== actual &&
+      !(isWords(shown) && isWords(actual)) &&
+      !(yield* reader).closed(network)
+    ) {
       return yield* new NotWhatWasShown({
         actual,
-        field,
-        id: input.message,
-        shown: said,
+        field: "message_kind",
+        id,
+        shown,
       });
     }
-  }).pipe(hidingFrom(input.network));
+  });

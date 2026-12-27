@@ -42,7 +42,8 @@ const LIMITS = [
 
 /**
  * Why the network no longer takes the change, by the time the call gives, which the hub then holds
- * to the message. In a chat of the person's own Signal has no limit, so there the backend says.
+ * to the message; one that is no time can be no message's. In a chat of the person's own Signal has
+ * no limit, so there the backend says.
  */
 export const tooLate = (
   change: "delete" | "edit",
@@ -57,6 +58,9 @@ export const tooLate = (
   }
 ) => {
   const age = Date.now() - Date.parse(sent_at);
+  if (Number.isNaN(age)) {
+    return "sent_at is no time; messages::get gives it as it has to stand";
+  }
   return recipients === NOBODY_ELSE
     ? undefined
     : LIMITS.find(

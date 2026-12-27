@@ -229,23 +229,36 @@ test("a deletion that does not say what goes with the message is refused, and to
   }
 });
 
-test("on a closed network what goes with a message may go unsaid with its text, and a wrong guess is not corrected", async () => {
+test("on a closed network a call that gives the text or the kind is refused alike, right or wrong, and the message is not read", async () => {
   const captioned = { ...CLOSED_CHAT, message: CAPTIONED };
   const silent = await deleting(captioned);
-  const said = await deleting({ ...captioned, message_kind: "image" });
-  assert.deepEqual([silent.reached, said.reached], [true, true]);
-  // A right text without the kind is told no more than a wrong one.
-  const told = async (message_text: string) => {
-    const { failure, reached } = await deleting({ ...captioned, message_text });
-    assert.equal(reached, false);
-    return JSON.stringify(failure).replace(message_text, "");
-  };
-  assert.equal(await told(textOfMine("tg")), await told("a guess"));
-  const wrong = await deleting({ ...captioned, message_kind: "voice" });
-  assert.equal(wrong.reached, false);
-  assert.ok(wrong.failure instanceof c.NotWhatWasShown);
-  assert.match(wrong.failure.actual, /^not said: /u);
-  saysNothingClosed(JSON.stringify(wrong.failure), wrong.events, CLOSED_WORDS);
+  assert.equal(silent.reached, true);
+  const told: string[] = [];
+  for (const shown of [
+    { message_text: textOfMine("tg") },
+    { message_text: "a guess" },
+    { message_kind: "image" },
+    { message_kind: "voice" },
+    { message_kind: "image", message_text: textOfMine("tg") },
+  ] as const) {
+    const { as, asked, events, gate, run } = twoNetworks();
+    const input = { ...captioned, ...shown };
+    gate.allow(c.remove, input, "s_1");
+    // oxlint-disable-next-line no-await-in-loop -- one hub at a time.
+    const failure = await run(
+      Effect.flip(as(AGENT, (sent) => call(c.remove, input, sent)))
+    );
+    told.push(JSON.stringify(failure));
+    // The chat was looked up, never the message, and nothing was done.
+    assert.deepEqual(
+      asked.map(({ id }) => id),
+      ["messages-mix::chats::get"]
+    );
+    saysNothingClosed(JSON.stringify(failure), events, CLOSED_WORDS);
+  }
+  const [first = ""] = told;
+  assert.match(first, /"Refused".*leave out message_text and message_kind/u);
+  assert.deepEqual([...new Set(told)], [first]);
 });
 
 test("on a network closed to agents the text may go unsaid, and a wrong word is not corrected", async () => {
@@ -253,7 +266,6 @@ test("on a network closed to agents the text may go unsaid, and a wrong word is 
   assert.ok(answers.every(Result.isSuccess), JSON.stringify(answers));
   saysNothingClosed(JSON.stringify(answers), events, CLOSED_WORDS);
   for (const [field, shown] of [
-    ["message_text", { ...CLOSED_CHAT, message_text: "a guess" }],
     ["sent_at", { ...CLOSED_CHAT, sent_at: "2026-12-01T10:50:01.000Z" }],
     ["message", { ...CLOSED_CHAT, message: "closedroom-1-m0" }],
   ] as const) {
