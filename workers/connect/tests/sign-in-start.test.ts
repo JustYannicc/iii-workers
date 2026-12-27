@@ -2,8 +2,10 @@
 // of its own. A connection that broke once goes unseen; a no is not said as an outage; and the log says
 // which step went wrong and how, with no address and none of the service's words.
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 
-import { Effect, Exit, Logger } from "effect";
+import { Effect, Exit, Logger, Schema } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
@@ -12,9 +14,38 @@ import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 import type { Provider } from "./provider.ts";
 
+const Port = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Int }));
+
+/** A port of this machine nothing listens at. */
+const freePort = async () => {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = Port(server.address());
+  server.close();
+  await once(server, "close");
+  return port;
+};
+
 /** A press on Sign in at a provider whose first requests go wrong this way. */
-const press = async (wrong: Partial<Provider["startsWrong"]>) => {
+const press = async (
+  wrong: Partial<Provider["startsWrong"]>,
+  where?: { readonly registration_endpoint: string }
+) => {
   const provider = await startProvider();
+  const { origin } = new URL(provider.service.api.base_url);
+  const service =
+    where === undefined
+      ? provider.service
+      : {
+          ...provider.service,
+          auth: {
+            ...provider.service.auth,
+            ...where,
+            authorization_endpoint: `${origin}/authorize`,
+            token_endpoint: `${origin}/token`,
+          },
+        };
   provider.startsWrong.addresses.push(...(wrong.addresses ?? []));
   provider.startsWrong.registration.push(...(wrong.registration ?? []));
   const { run, close } = open(makeWorld());
@@ -23,10 +54,10 @@ const press = async (wrong: Partial<Provider["startsWrong"]>) => {
   const logger = Logger.make(({ message }) => {
     lines.push(JSON.stringify(message));
   });
-  const input = { account: "work", service: provider.service.id };
+  const input = { account: "work", service: service.id };
   const exit = await run(
     Effect.gen(function* pressed() {
-      yield* services.set(provider.service.id, provider.service);
+      yield* services.set(service.id, service);
       const review = yield* signInTabLive.handler(input);
       assert.ok("confirm" in review);
       return yield* signInTabLive.handler({
@@ -46,30 +77,57 @@ const press = async (wrong: Partial<Provider["startsWrong"]>) => {
   };
 };
 
-test("a connection that broke at either step is asked once more, and the person sees nothing of it", async () => {
-  const pressed = await press({
-    addresses: ["dropped"],
-    registration: ["dropped"],
-  });
+const BROKEN = /"network":"(?:ECONNRESET|UND_ERR_SOCKET)"/u;
+
+test("a connection that broke while its addresses were asked for is made once more, and the person sees nothing of it", async () => {
+  const pressed = await press({ addresses: ["dropped"] });
   assert.ok(Exit.isSuccess(pressed.exit), pressed.said);
   assert.ok("url" in pressed.exit.value);
   assert.equal(pressed.registrations, 1);
-  assert.equal(pressed.log.length, 2);
+  assert.equal(pressed.log.length, 1);
   assert.match(pressed.log[0] ?? "", /second try.*"step":"addresses"/u);
-  assert.match(pressed.log[1] ?? "", /second try.*"step":"registration"/u);
-  assert.match(
-    pressed.log.join(","),
-    /"network":"(?:ECONNRESET|UND_ERR_SOCKET)"/u
-  );
+  assert.match(pressed.log[0] ?? "", BROKEN);
+
+  const twice = await press({ addresses: ["dropped", "dropped"] });
+  assert.match(twice.said, /sign-in\.not-reached/u);
 });
 
-test("one that broke twice could not be reached, and the log says where and how", async () => {
-  const pressed = await press({ registration: ["dropped", "dropped"] });
+test("a registration that may have arrived is not sent again, or the service would keep a second app", async () => {
+  // Dropped once: a second one would be answered.
+  const pressed = await press({ registration: ["dropped"] });
   assert.match(pressed.said, /sign-in\.not-reached/u);
+  assert.equal(pressed.registrations, 0);
   assert.equal(pressed.log.length, 1);
+  assert.match(pressed.log[0] ?? "", /start failed.*"step":"registration"/u);
+  assert.match(pressed.log[0] ?? "", BROKEN);
+});
+
+test("a registration for which no connection came about goes once more", async () => {
+  // Nothing listens there yet, and does a moment later.
+  const apps = createServer((_request, response) => {
+    response.writeHead(201, { "content-type": "application/json" });
+    response.end(JSON.stringify({ client_id: "at-the-second-try" }));
+  });
+  onTestFinished(() => {
+    apps.close();
+  });
+  const port = await freePort();
+  const opens = setTimeout(() => {
+    apps.listen(port, "127.0.0.1");
+  }, 100);
+  onTestFinished(() => {
+    clearTimeout(opens);
+  });
+  const pressed = await press(
+    {},
+    { registration_endpoint: `http://127.0.0.1:${port}/register` }
+  );
+  assert.ok(Exit.isSuccess(pressed.exit), pressed.said);
+  assert.ok("url" in pressed.exit.value);
+  assert.match(pressed.exit.value.url, /client_id=at-the-second-try/u);
   assert.match(
     pressed.log[0] ?? "",
-    /start failed.*"network":"(?:ECONNRESET|UND_ERR_SOCKET)".*"step":"registration"/u
+    /second try.*"network":"ECONNREFUSED".*"step":"registration"/u
   );
 });
 

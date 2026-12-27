@@ -1,6 +1,8 @@
 // The requests a sign-in's start makes before its person sees a page: where the service's addresses are,
 // and an app of its own where the service takes one. One that got no answer goes once more, since a
-// connection that broke is over a moment later and the person is waiting. What went wrong is logged by
+// connection that broke is over a moment later and the person is waiting; but a registration only when
+// it surely never arrived, or the service would keep a second app. Nothing after that page is ever sent
+// twice: a code and a refresh token count once. What went wrong is logged by
 // its step and kind, in words fixed here: never an address, nor what the service wrote.
 import { Effect, Predicate } from "effect";
 
@@ -77,9 +79,24 @@ export interface StartFailure {
 /** How long a request that got no answer waits before it goes once more. */
 const AGAIN_AFTER = "300 millis";
 
+/** No connection came about, so what was to be sent never left. */
+const NEVER_ARRIVED = new Set([
+  "EAI_AGAIN",
+  "ECONNREFUSED",
+  "EHOSTUNREACH",
+  "ENETDOWN",
+  "ENETUNREACH",
+  "ENOTFOUND",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
 /** One that waited its whole time is not asked again: the person waits already. */
-const goesAgain = ({ network }: StartFailure) =>
-  network !== undefined && network !== "timeout";
+const goesAgain =
+  (step: StartStep) =>
+  ({ network }: StartFailure) =>
+    network !== undefined &&
+    network !== "timeout" &&
+    (step === "addresses" || NEVER_ARRIVED.has(network));
 
 /** Makes a start's request, once more where it got no answer, and logs how it went wrong. */
 export const startRequest = <A>(
@@ -87,7 +104,7 @@ export const startRequest = <A>(
   request: Effect.Effect<A, StartFailure>
 ) =>
   request.pipe(
-    Effect.catchIf(goesAgain, ({ network }) =>
+    Effect.catchIf(goesAgain(step), ({ network }) =>
       Effect.sleep(AGAIN_AFTER).pipe(
         Effect.andThen(request),
         Effect.tap(() =>
