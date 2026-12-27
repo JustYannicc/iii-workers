@@ -36,7 +36,7 @@ test('the top of the chat list and New', async ({ page, stack }) => {
     }
   }
   const list = page.getByRole('combobox', { name: /^New chat in/ })
-  const search = page.getByRole('combobox', { name: 'Search the ADE' }).or(page.getByRole('textbox', { name: 'Search the ADE' }))
+  const field = page.locator('input[aria-label="Search the ADE"]')
   const create = page.getByRole('button', { name: 'New chat', exact: true }).first()
   const seen = () => page.getByRole('option').allInnerTexts()
 
@@ -49,9 +49,11 @@ test('the top of the chat list and New', async ({ page, stack }) => {
     ]
     for (const [name, color, chats] of projects) {
       const folder = `${HOME}/${name}`
-      await call('harness::projects::create', { name, color, folders: [folder] })
+      const made = (await call('harness::projects::create', { name, color, folders: [folder] })) as { project?: { id?: string }; id?: string }
+      const project_id = made.project?.id ?? made.id
+      if (!project_id) say('no project id in', made)
       for (const [index, title] of chats.entries())
-        await call('session::ensure', { session_id: `c-${name}-${index}`, title, metadata: { surface: 'console', title_manual: true, fs_scope: { root: folder } } })
+        await call('session::ensure', { session_id: `c-${name}-${index}`, title, metadata: { surface: 'console', title_manual: true, project_id, fs_scope: { root: folder } } })
     }
     for (const name of ['notes', 'weather-app', 'shop'])
       await call('harness::folders::upsert', { path: `${HOME}/${name}` }).catch((error) => say('upsert', String(error).slice(0, 200)))
@@ -76,7 +78,7 @@ test('the top of the chat list and New', async ({ page, stack }) => {
       await step('Backspace leads to the whole palette', async () => {
         await page.keyboard.press('Backspace')
         await expect(list).toHaveCount(0)
-        await expect(page.getByLabel('Search the ADE')).toBeFocused()
+        await expect(field).toBeFocused()
         await picture('4-desktop-back')
         await page.keyboard.press('Escape')
         await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -160,7 +162,7 @@ test('the top of the chat list and New', async ({ page, stack }) => {
       await picture('9-phone-new')
       if (NEW) {
         await page.getByRole('button', { name: 'Back to search' }).click()
-        await expect(page.getByLabel('Search the ADE')).toBeVisible()
+        await expect(field).toBeVisible()
         await picture('10-phone-back')
       }
     })
