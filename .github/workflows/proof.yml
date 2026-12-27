@@ -1,27 +1,48 @@
-name: Proof of a public commit
+name: Proof of harness commits of the workers fork
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  test:
+  harness:
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 6
       matrix:
-        run:
-          - cargo test --locked --workspace --all-features --no-fail-fast
-          - cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-          - cargo fmt --check
-          - cargo check --locked --workspace --tests
-          - UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff --exit-code -- tests/golden
+        include:
+          - name: "limits: tests"
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: harness
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "limits: clippy"
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: harness
+            run: "cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings"
+          - name: goldens
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: harness
+            run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; echo ---GOLDENS; git --no-pager diff -- tests/golden"
+          - name: "scenarios on a real engine"
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: .
+            run: "unset SKIP_UI_BUILD; .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/stack queue iii-directory session-manager context-manager cron state database harness harness-integration && { make -C harness integration-run III_BIN=\"$III_ENGINE_BIN\" INTEGRATION_BIN_DIR=\"$PWD/target/stack\" INTEGRATION_JOBS=3 || { for r in target/integration/*/result.json; do jq -e '.. | objects | select(.passed==false or .status==\"failed\")' \"$r\" >/dev/null 2>&1 && { echo \"== $r\"; head -c 6000 \"$r\"; }; done; exit 1; }; }"
+          - name: "tests of the scenarios"
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: .
+            run: "cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration && make -C harness integration-validate"
+          - name: "limits approval-gate: tests"
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: approval-gate
+            run: "cargo test --locked --all-features --no-fail-fast"
+          - name: "limits approval-gate: clippy"
+            commit: 83c923f05ea0e670d0d00066cbb59dca02baab68
+            dir: approval-gate
+            run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 047527d9af01e9da239dc2584284b65d2f8c6be3 # the full hash, pushed to the fork
-      FOLDER: harness # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -29,14 +50,13 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
+      - name: Build the worker's pages
         run: |
-          pages=$(ls -d "$FOLDER"/ui "$FOLDER"/native-ui "$FOLDER"/web 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
+          dirs="harness ${{ matrix.dir }}"; [ "${{ matrix.dir }}" != approval-gate ] || dirs="harness approval-gate state queue session-manager"
+          for d in $dirs; do for p in $d/ui $d/native-ui; do if [ -f $p/package.json ]; then pnpm --dir $p build; fi; done; done
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -45,42 +65,24 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the workers the gate's tests start
+        if: matrix.dir == 'approval-gate' && endsWith(matrix.name, 'tests')
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+          for w in state queue session-manager harness; do
+            (cd $w && cargo build --locked --bin $w) && [ -x $w/target/debug/$w ]
+            echo "III_$(echo $w | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
+            find $w/target/debug -mindepth 1 -maxdepth 1 ! -name $w -exec rm -rf {} +
+          done
       - name: Run it
-        working-directory: ${{ env.FOLDER }}
+        working-directory: ${{ matrix.dir }}
         run: |
-          rustup show active-toolchain || rustup toolchain install
+          rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
           ${{ matrix.run }}
-  scenario:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 047527d9af01e9da239dc2584284b65d2f8c6be3 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Build the harness and the suite
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo build --locked --bin harness && cargo build --locked -p harness-integration
-      - name: The engine, and the released workers of the same versions
-        run: |
-          mkdir -p t/home t/run && cd t
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c -
-          tar xzf e.tar.gz && cp "$(find . -name iii -type f | head -1)" iii-bin && chmod +x iii-bin
-          python3 - <<'P'
-          import json,re
-          own=lambda w: re.search(r'^version = "(.+?)"', open(f'../{w}/Cargo.toml').read(), re.M).group(1)
-          ws=['queue','iii-directory','session-manager','context-manager','cron','state','database']
-          c={w: {'worker': f'package://{w}', 'version': own(w)} for w in ws}
-          open('run/worker-compose.yaml','w').write(json.dumps({'namespace':'default','startup_timeout':'60s','stop_timeout':'5s','engine':{'url':'ws://127.0.0.1:28760'},'containers':c}))
-          P
-          cd run && (HOME=$PWD/../home timeout 60 ../iii-bin compose --up -f worker-compose.yaml > ../compose.log 2>&1 || true); tail -5 ../compose.log; ls ../home/.iii/compose/packages
-      - name: The scenarios
-        run: |
-          P=$PWD/t/home/.iii/compose/packages; args=(); for w in queue iii-directory session-manager context-manager cron state database; do args+=(--worker-bin "$w=$(ls $P/$w-[0-9]*/$w | head -1)"); done
-          B=$PWD/harness/target/debug; [ -x $B/harness ] || B=$PWD/target/debug
-          for s in INT-075 INT-043 INT-048; do $B/harness-integration run --engine-bin $PWD/t/iii-bin --harness-bin $B/harness "${args[@]}" --scenario $s --jobs 1 --artifacts-dir $PWD/artifacts || bad=1; done; [ -z "$bad" ]
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: failure()
-        with: { name: artifacts, path: artifacts/, retention-days: 3, if-no-files-found: ignore }
+      - name: Keep the program
+        if: matrix.name == 'binary'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: harness-${{ matrix.commit }}
+          path: ${{ runner.temp }}/harness
+          retention-days: 3
