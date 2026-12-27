@@ -53,7 +53,7 @@ const saidOf = (chat: string) =>
 /** What it says, read as `schema`; one this version cannot read is refused, never passed over. */
 const readAs =
   <A, I>(schema: Schema.Codec<A, I>) =>
-  (content: RoomEvent["content"] | undefined) =>
+  (content: RoomEvent["content"][string]) =>
     content === undefined
       ? Effect.succeed(undefined)
       : Schema.decodeUnknownEffect(schema)(content).pipe(
@@ -84,18 +84,33 @@ export const changesIn = (chat: string) =>
     )
   );
 
-const Files = Schema.Record(
-  Schema.String,
-  Schema.Struct({
-    caption: Level,
-    max_caption_length: Count,
-    max_size: Most,
-    mime_types: Schema.optionalKey(
-      Schema.NullOr(Schema.Record(Schema.String, Schema.Finite))
-    ),
-  })
-);
-type FileFeatures = (typeof Files.Type)[string];
+/** What it says of files, by what they are sent as; left out, the bridge takes none. */
+const filesIn = (chat: string) =>
+  saidOf(chat).pipe(
+    Effect.flatMap(
+      readAs(
+        Schema.Struct({
+          file: Schema.optionalKey(
+            Schema.Record(Schema.String, Schema.Unknown)
+          ),
+        })
+      )
+    )
+  );
+
+/** What it says of one kind of file. */
+const OneKind = Schema.Struct({
+  caption: Level,
+  max_caption_length: Count,
+  max_size: Most,
+  mime_types: Schema.optionalKey(
+    Schema.NullOr(Schema.Record(Schema.String, Schema.Finite))
+  ),
+});
+type FileFeatures = typeof OneKind.Type;
+
+/** L227 there: refused. A level above it may still go, in another form. */
+const REJECTED = -2;
 
 /** Whether the network takes a file of that type: by its whole name, without what follows, its kind, any. */
 const takes = ({ mime_types }: FileFeatures, mime: string) => {
@@ -105,70 +120,74 @@ const takes = ({ mime_types }: FileFeatures, mime: string) => {
     .find((each) => each !== undefined);
   return level !== undefined && level > REJECTED;
 };
-/** L227 there; a level above it may still go in another form. */
-const REJECTED = -2;
 
 const MEGABYTE = 1_000_000;
+const number = new Intl.NumberFormat("en");
 
-/** What a message is, as the bridge judges it. */
-interface Sent {
-  readonly text: string;
-  readonly file?: {
-    readonly mime: string;
-    readonly msgtype: string;
-    readonly size: number;
-  };
-}
-
-/** Why a caption would not arrive as it was written. */
-const whyNoCaption = (features: FileFeatures, text: string) => {
-  if (text === "") {
-    return;
+/** Why a file the network takes by its type would not arrive as it was approved, with its caption. */
+const whyNotCarried = (features: FileFeatures, size: number, text: string) => {
+  const largest = features.max_size ?? 0;
+  if (largest > 0 && size > largest) {
+    return `the network takes files of this type up to ${(largest / MEGABYTE).toFixed(1)} MB (${number.format(largest)} bytes) in this chat, and this one has ${number.format(size)}`;
   }
-  if (features.caption < 1) {
+  // Below 0 it is lost; 0, or nothing said, is a caption that goes in another form (Signal, audio).
+  if (text !== "" && features.caption < 0) {
     return "the network takes no caption with a file of this type and would leave it out; send the text as a message of its own";
   }
-  const most = features.max_caption_length ?? 0;
-  return most > 0 && text.length > most
-    ? `the network takes ${most} characters at most beside a file and would cut the rest; send the text as a message of its own`
+  const longest = features.max_caption_length ?? 0;
+  return longest > 0 && text.length > longest
+    ? `the network takes ${number.format(longest)} characters at most beside a file; send the text as a message of its own`
     : undefined;
 };
 
-/** Why the network would not take a file, or not with its caption. */
-const whyNoFile = (
-  files: typeof Files.Type,
-  { mime, msgtype, size }: NonNullable<Sent["file"]>,
-  text: string
-) => {
-  const features = files[msgtype];
-  if (features === undefined || !takes(features, mime)) {
-    return "the network takes no file of this type in this chat";
-  }
-  const most = features.max_size ?? 0;
-  return most > 0 && size > most
-    ? `the network takes files of this type up to ${Math.floor((most / MEGABYTE) * 10) / 10} MB in this chat, and this one is larger`
-    : whyNoCaption(features, text);
-};
-
 /**
- * Why a message would not arrive as it was approved: cut, without its file or without its caption.
- * Undefined when it would, and for a room whose bridge says nothing of it.
+ * How a file goes out: as what it is (`msgtype`), or as a plain file where the network does not take
+ * its type as a picture, a video or sound (WhatsApp: a HEIC photo). Or why it would not arrive as it
+ * was approved. As what it is in a room whose bridge says nothing.
  */
-export const whyNotWhole = (chat: string, { file, text }: Sent) =>
+export const goingOut = (
+  chat: string,
+  {
+    mime,
+    msgtype,
+    size,
+    text,
+  }: {
+    readonly mime: string;
+    readonly msgtype: string;
+    readonly size: number;
+    readonly text: string;
+  }
+) =>
   Effect.gen(function* asking() {
-    const content = yield* saidOf(chat);
-    if (file !== undefined) {
-      const read = yield* readAs(Schema.Struct({ file: Files }))(
-        content !== undefined && "file" in content ? content : undefined
-      );
-      return read === undefined ? undefined : whyNoFile(read.file, file, text);
+    const said = yield* filesIn(chat);
+    if (said === undefined) {
+      return { msgtype };
     }
-    const most = Option.getOrUndefined(
-      Schema.decodeUnknownOption(Schema.Struct({ max_text_length: Count }))(
-        content
-      )
-    )?.max_text_length;
-    return most !== undefined && most > 0 && text.length > most
-      ? `the network takes ${most} characters at most in one message and would cut the rest; send it in parts`
-      : undefined;
+    for (const sentAs of new Set([msgtype, "m.file"])) {
+      const features = yield* readAs(OneKind)(said.file?.[sentAs]);
+      if (features !== undefined && takes(features, mime)) {
+        const why = whyNotCarried(features, size, text);
+        return why === undefined ? { msgtype: sentAs } : { why };
+      }
+    }
+    return {
+      why: "the network takes no file of this type in this chat",
+    };
   });
+
+/** Why a text would not arrive whole: the bridge says how long one may be. */
+export const whyTooLong = (chat: string, text: string) =>
+  saidOf(chat).pipe(
+    Effect.map((content) => {
+      const most =
+        Option.getOrUndefined(
+          Schema.decodeUnknownOption(Schema.Struct({ max_text_length: Count }))(
+            content
+          )
+        )?.max_text_length ?? 0;
+      return most > 0 && text.length > most
+        ? `the network takes ${number.format(most)} characters at most in one message, and this one has ${number.format(text.length)}; send it in parts`
+        : undefined;
+    })
+  );

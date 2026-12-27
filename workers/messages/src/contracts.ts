@@ -328,7 +328,7 @@ export const chatsOwnCandidates = defineFunction({
 export const notesSend = defineFunction({
   ...write,
   description:
-    "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. To write to anyone else, messages::send.",
+    "Tells the person something: sends a plain text to their own chat, the first chat named in MESSAGES_OWN_CHATS that holds nobody but the account when it is sent. It takes no chat and no recipient and reaches nobody else, so it needs no approval and a worker or a schedule may call it unattended; it keeps the pace of other sends. A text over 4,000 characters arrives in several messages. To write to anyone else, messages::send.",
   error: Schema.Union([OwnWriteFailure, NoOwnChat]),
   id: "messages::notes::send",
   // Other workers tell the person something through it, and are installed apart from the hub: a field
