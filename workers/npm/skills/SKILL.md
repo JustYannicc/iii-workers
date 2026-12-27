@@ -13,7 +13,7 @@ It needs `connect` and iii's `storage` worker on the same engine.
 ## When to Use
 
 - A person asks to publish a package: run `npm pack --json` in its folder, put the `.tgz` into storage with `storage::presignUrl`, then call `npm::packages::publish` with the `integrity` that `npm pack` printed. For a new scoped package everyone should get, pass `access: "public"`; leave `access` out for an existing one, since npm applies it to all its versions.
-- A publish ends in `ServiceUnavailable`: read `npm::packages::get` before trying again; the version may be out already.
+- A publish ends in `ServiceUnavailable`, or in a `ServiceRefused` whose reason says that nobody can tell (a server error): read `npm::packages::get` before trying again; the version may be out already.
 - People get the wrong version: `npm::tags::set` moves `latest` to another published version.
 - A version is broken: `npm::packages::deprecate` it with a message that names the one to use.
 - A person asks what they have on npm: `npm::packages::list`, then `npm::packages::get`.

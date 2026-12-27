@@ -214,7 +214,8 @@ test("What to do before a mail is sent again keeps that it may have gone out", (
   });
   for (const why of [refused, lost]) {
     const said = lookFirst(why);
-    assert.match(said.message, /look for it under Sent in Gmail/u);
+    assert.match(said.message, /under Sent in Gmail/u);
+    assert.equal(said.message.match(/\blook/giu)?.length, 1, said.message);
     assert.doesNotMatch(said.message, /\.\./u);
     assert.ok("may_have_run" in said && said.may_have_run);
   }

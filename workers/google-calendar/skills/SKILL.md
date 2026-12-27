@@ -39,7 +39,7 @@ It needs `connect` running on the same engine and a Google account with Calendar
 - `google-calendar::calendars::delete` and `google-calendar::calendars::clear` delete events for good; `google-calendar::acl::create` with `scope_type` `default` makes a calendar public.
 - An all-day event's end is the day after its last day, in what it answers and what it takes.
 - `google-calendar::free-busy` answers busy intervals, not free slots, and never event titles.
-- A create or answer that fails with `UnexpectedAnswer` or `ServiceUnavailable` may have happened: look before sending it again. A create given its own `id` cannot be made twice.
+- A create or answer that fails with `UnexpectedAnswer`, `ServiceUnavailable`, or a `ServiceRefused` whose reason says so (a server error), may have happened: look before sending it again. A create given its own `id` cannot be made twice.
 - Guests who use Google Calendar see every change there. `send_updates` only decides whom Google emails: guests not on Google Calendar unless given, `all`, or `none`.
 - A new event's Meet link may not be there yet: read the event again with `google-calendar::events::get`. The link makes another `version` once it is there, so read again before you invite guests or change the event; a guest's answer, how many they bring along, the event's page address and how far Google is with the link make none.
 

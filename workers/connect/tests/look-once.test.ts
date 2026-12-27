@@ -12,7 +12,13 @@ import {
   toolFailed,
   toolRefused,
 } from "../src/failures.ts";
-import { ServiceUnavailable, wasNotAsked, wasNotSent } from "../src/kit.ts";
+import {
+  ServiceRefused,
+  ServiceUnavailable,
+  wasNotAsked,
+  wasNotSent,
+  withoutAdvice,
+} from "../src/kit.ts";
 import { say } from "../src/said.ts";
 import { signedIn } from "./redirecting.ts";
 
@@ -70,4 +76,22 @@ test("so it is through the kit: the connection broke off, the answer did, or it 
     assert.ok(!wasNotAsked(failure) && !wasNotSent(failure), failure.message);
   }
   assert.ok(failures[0] instanceof ServiceUnavailable);
+});
+
+test("a worker that knows where to look takes connect's advice off, by its phrase alone", async () => {
+  const failures = await changing(["/gone", "/half", "/to/302", "/no/502"]);
+  for (const failure of failures) {
+    assert.ok(
+      failure instanceof ServiceRefused || failure instanceof ServiceUnavailable
+    );
+    const { reason } = failure;
+    const first = withoutAdvice(failure);
+    assert.ok(first !== "" && reason.startsWith(first), reason);
+    assert.doesNotMatch(first, /change was made|look before/u);
+    // The same words without the phrase are somebody else's.
+    assert.equal(withoutAdvice({ reason }), reason);
+  }
+  const [refused] = await changing(["/no/400"]);
+  assert.ok(refused instanceof ServiceRefused);
+  assert.equal(withoutAdvice(refused), refused.reason);
 });

@@ -1,9 +1,10 @@
 // Writing: drafts (and replies through them), sending a draft, changing messages, filters.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/service";
 import type { Sent } from "connect/testing";
-import { Predicate } from "effect";
-import { call } from "iii-effect";
+import { Effect, Predicate } from "effect";
+import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -555,6 +556,45 @@ test("a send for which connect found nobody at Gmail did not go out, and is not 
     sent.map(({ method }) => method),
     ["GET"]
   );
+});
+
+test("a send nobody can tell the end of says once to look, and where, after why", async () => {
+  const LOST = "connect did not answer";
+  for (const [answer, why] of [
+    [refused(500, "Backend Error"), "had trouble answering"],
+    [refused(302, "Found"), "answered with a redirect that was not followed"],
+    [undefined, LOST],
+  ] as const) {
+    const { run } = gmail(
+      (request) => (request.method === "GET" ? DRAFT : (answer ?? DRAFT)),
+      {
+        intercept: ({ functionId, payload }, proceed) =>
+          answer === undefined &&
+          functionId === "connect::request" &&
+          JSON.stringify(payload).includes("/drafts/send")
+            ? Effect.fail(
+                new CallFailed({
+                  code: "TIMEOUT",
+                  functionId,
+                  message: "too late",
+                })
+              )
+            : proceed,
+      }
+    );
+    // oxlint-disable-next-line no-await-in-loop -- one send after the other.
+    const result = await run(once(sendDraft, { ...SENDABLE, id: "r1" }));
+    assert.ok(
+      result._tag === "Failure" &&
+        (result.failure instanceof ServiceRefused ||
+          result.failure instanceof ServiceUnavailable)
+    );
+    assert.equal(
+      result.failure.reason,
+      `${why}. The mail may have gone out: look for it under Sent in Gmail before sending it again.`
+    );
+    assert.equal(result.failure.message.match(/\blook/giu)?.length, 1);
+  }
 });
 
 test("listing drafts reads each one's headers", async () => {

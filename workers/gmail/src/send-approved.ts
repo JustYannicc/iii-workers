@@ -9,6 +9,7 @@ import {
   ServiceUnavailable,
   UnexpectedAnswer,
   wasNotAsked,
+  withoutAdvice,
 } from "connect/service";
 import type { toolFailures } from "connect/tool-contract";
 import { Clock, Effect, Result, Semaphore } from "effect";
@@ -50,8 +51,13 @@ export type SendResult =
 
 const LOOK_FIRST =
   "The mail may have gone out: look for it under Sent in Gmail before sending it again.";
+/** Before what a failure with `may_have_run` says itself: to look before trying again. */
+const WHERE = "A mail that went out is under Sent in Gmail.";
 
-/** Why nobody knows whether a mail went out, with what to do before it is sent again. */
+/**
+ * Why nobody knows whether a mail went out, with what to do before it is sent again: said once, and
+ * as exactly as Gmail allows, in place of connect's own advice.
+ */
 export const lookFirst = (why: Failure): Failure => {
   if (
     why._tag !== "ServiceRefused" &&
@@ -61,7 +67,8 @@ export const lookFirst = (why: Failure): Failure => {
     return why;
   }
   const { service: name } = why;
-  const reason = `${why.reason.replace(/\.$/u, "")}. ${LOOK_FIRST}`;
+  const isSaidBeside = "may_have_run" in why && why.may_have_run;
+  const reason = `${withoutAdvice(why).replace(/\.$/u, "")}. ${isSaidBeside ? WHERE : LOOK_FIRST}`;
   if (why._tag === "ServiceUnavailable") {
     return new ServiceUnavailable({
       ...given({ may_have_run: why.may_have_run }),

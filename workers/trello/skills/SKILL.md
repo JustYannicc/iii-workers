@@ -20,7 +20,7 @@ It needs `connect` running on the same engine, with Trello's OAuth app set up th
 - A person asks for a card and names no board: `trello::search::find`.
 - A person wants a checklist made or ticked: `trello::checklists::list` gives the items' ids and words.
 - A person asks what is new for them: `trello::notifications::list`.
-- A change fails with `ServiceUnavailable`, `UnexpectedAnswer` or times out: look whether it happened before making it again.
+- A change fails with `ServiceUnavailable`, `UnexpectedAnswer`, or a `ServiceRefused` whose reason says that nobody can tell (a server error), or times out: look whether it happened before making it again.
 - A function fails with `AccountNotFound` or `SignInRequired`: give the person the `sign_in_url` it carries; only they can sign in.
 
 ## Boundaries
