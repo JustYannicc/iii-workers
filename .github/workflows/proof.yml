@@ -1,0 +1,73 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/ide-conflicts-1"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { what: conflicts, commit: d34edf8a11cfaf4b41db591daeb0590f852c6ba4 }
+          - { what: brackets, commit: da7b709a3a0df14aea7e0a336c424f4858d676d9 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm --filter '@iii-workers/shell-ui...' install --frozen-lockfile
+      - name: Types and the page's bundle
+        if: always()
+        run: pnpm --dir ide/ui build
+      - name: All tests of the page
+        if: always()
+        run: pnpm --dir ide/ui test
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: before, commit: ea21885890c1b3df562394b620a72c7cf10d399a }
+          - { side: after, commit: da7b709a3a0df14aea7e0a336c424f4858d676d9 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      # Only the IDE's page differs between the two sides; the programs are the same.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got && chmod +x bin/* && ls bin ade/web/dist/index.html
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The IDE's page
+        run: pnpm --dir ide/ui build && ls ide/ui/dist
+      - name: The ide worker, if the stack has none
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
+        run: |
+          [ -x bin/ide ] && exit 0
+          for p in $(ls -d */ui/package.json | xargs -n1 dirname); do pnpm --dir "$p" build || true; done
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path ide/Cargo.toml && cp target/all/debug/ide bin/
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: Try
+        working-directory: ade/web
+        env: { TRY_SIDE: "${{ matrix.side }}" }
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ matrix.side }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
