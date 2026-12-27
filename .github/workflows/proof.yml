@@ -54,7 +54,8 @@ jobs:
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
       - name: Get the script that breaks things
         if: contains(matrix.name, 'broken')
-        run: curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github.raw" -o "$RUNNER_TEMP/mutate.py" "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/mutate.py?ref=$GITHUB_SHA"
+        run: |
+          curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github.raw" -o "$RUNNER_TEMP/mutate.py" "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/mutate.py?ref=$GITHUB_SHA"
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
