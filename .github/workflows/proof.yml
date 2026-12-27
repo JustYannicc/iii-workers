@@ -12,7 +12,16 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "home, and the test fails when a line moves", commit: 40d974adeac41052ac6852c6eeb3536d00520768, dir: home, run: "cargo fmt --all -- --check; f=$?; cargo test --locked --all-features --lib; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; c=$?; python3 -c \"import sys;p,a,b=sys.argv[1:];t=open(p).read();assert t.count(a)==1;open(p,'w').write(t.replace(a,b))\" src/chat/lines.rs '    \"harness::retry\",' '' && cargo test --locked --all-features --lib no_function_in_the_list 2>&1 | tee /tmp/red; grep -q 'harness::retry: each time, now asks' /tmp/red; r=$?; git checkout -q -- src; sed -i 1d tests/golden/lines.txt; cargo test --locked --all-features --lib no_function_in_the_list; exit $((f + t + c + r + $?))" }
+          - { name: "harness tests", commit: 18604740a852298ae2191fc976e3c2b207784dd7, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: 18604740a852298ae2191fc976e3c2b207784dd7, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "real engine scenarios", commit: bdbd01eb4369da6eca98a48617174d7d183da833, dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
+          - { name: "2677 alone", commit: eb9e83f0cbcd616fdbf4cf81e3ccea19b0edda15, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
+          - { name: "2698 alone", commit: 224b66bac037c63baaa2915ae0ad0114b436a838, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
+          - { name: "2744 alone", commit: cf6d672e7d92e887058c39bdea6030205176b49b, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
+          - { name: "2745 alone", commit: c88a56f85d472ef80cb9c082841d8560d4224e72, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
+          - { name: "2762 alone", commit: 6fa15dce46a8e6164b197f210680135b047dd574, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
+          - { name: "2969 alone", commit: 6a661f8a2da93ce52bf31519dcb64d8707748829, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
+          - { name: "2970 alone", commit: 9d3c53ebf7b4501025b5287df956d0b9b03f136a, dir: harness, run: "cargo check --locked --all-targets --all-features; c=$?; cargo test --locked --all-features --test schemas; exit $((c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
