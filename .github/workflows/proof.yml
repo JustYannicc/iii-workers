@@ -1,0 +1,90 @@
+name: Schedules beside a chat, on their page, and timers after a sleep
+on:
+  push:
+    branches: ["proof/schedules-3"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: timers cron tests, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved --test e2e_schedule" }
+          - { name: timers cron lint, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: timers harness tests, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: timers harness lint, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: block, commit: 6004d41c259a36f08121352064fcd98e91de9879, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: page, commit: 862ee276063507914e630755896408611b045f2b, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: reminders cron, commit: c78c81d3383c9fd944aef5c21dd20f8d32233d23, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: reminders console, commit: c78c81d3383c9fd944aef5c21dd20f8d32233d23, folder: ade/web, pages: only, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+          - { name: sender console, commit: 7d9676b8ff234c1df756386385b129fae90b5b48, folder: ade/web, pages: only, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      ALSO: ${{ matrix.also }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install the packages, and build the pages of everything that is compiled
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          [ "${{ matrix.pages }}" != only ] || exit 0
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null || true; done | xargs -r -n1 dirname > pages.txt
+          echo "compiled:$seen"; cat pages.txt
+          while read -r p; do pnpm --dir "$p" build; done < pages.txt
+      - name: Get the engine some tests start
+        if: matrix.pages != 'only'
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: matrix.also != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          [ "${{ matrix.pages }}" = only ] || rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7d9676b8ff234c1df756386385b129fae90b5b48 && git checkout -q FETCH_HEAD
+      - name: Install
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && timeout 600 pnpm exec playwright install --with-deps chromium
+      - name: The story of the kinds of sender, dark, light and narrow
+        run: |
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:shot.mjs > ade/web/shot.mjs
+          mkdir -p shots; cd ade/web
+          STORYBOOK_DISABLE_TELEMETRY=1 pnpm exec storybook dev --host 127.0.0.1 -p 6006 --exact-port --ci > ../../shots/storybook.log 2>&1 &
+          for _ in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:6006/iframe.html && break; sleep 1; done
+          node shot.mjs http://127.0.0.1:6006 ../../shots
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: shots, retention-days: 3 }
