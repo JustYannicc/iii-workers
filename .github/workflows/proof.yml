@@ -1,0 +1,72 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  worker:
+    name: worker ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        of:
+          - {name: muse, commit: 9bfed1402b26d8de1612c053dd58df73602c8db1}
+          - {name: more-agents, commit: 19613c622fa6ff1749c2370757d29a96ef62377f}
+          - {name: fx, commit: d242eedce693509b46b1801684dbb29682315f84}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Format
+        working-directory: acp-client
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: acp-client
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  pages:
+    name: pages ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: more-agents, commit: 19613c622fa6ff1749c2370757d29a96ef62377f, tests: "src/lib/logos", style: "src/lib/logos src/components/chat/Logos.stories.tsx"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Tests
+        working-directory: ade/web
+        run: node_modules/.bin/vitest run ${{ matrix.of.tests }}
+      - name: Types
+        if: always()
+        working-directory: ade/web
+        run: node_modules/.bin/tsc -b --noEmit
+      - name: Style
+        if: always()
+        working-directory: ade/web
+        run: node_modules/.bin/biome check ${{ matrix.of.style }}
