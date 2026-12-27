@@ -213,8 +213,17 @@ export const recordMarks = (
   const marks = new Map<string, Mark>();
   const pauses = new Map<string, Pause>();
   const turns = new Map<string, Semaphore.Semaphore>();
-  // Records that are being read beside their callers.
+  // Records that are being read beside their callers. Such a read can end after
+  // one that began later. `judged`: when the latest that said anything began.
   const beside = new Set<string>();
+  const judged = new Map<string, bigint>();
+  const overtaken = (name: string, at: bigint) => {
+    if ((judged.get(name) ?? at) > at) {
+      return true;
+    }
+    judged.set(name, at);
+    return false;
+  };
   const retries = retryBudget(2 * records);
   const asking = Semaphore.makeUnsafe(1);
   let store: Store | undefined;
@@ -481,7 +490,8 @@ export const recordMarks = (
     /** The mark of a read young enough, while `secrets` shows no change. */
     fresh: (name: string, stamp: string | undefined) =>
       youngerThan(name, stamp, () => shorter(roundNanos, rules().vouches)),
-    /** The same for a read that is due and did not succeed. */
+    /** The same for a record that is due: while it is read beside, and after a
+     * read that did not succeed. */
     held: (name: string, stamp: string | undefined) =>
       youngerThan(name, stamp, () => rules().vouches),
     /** Whether the record named is the one this writer read last, whatever
@@ -532,6 +542,9 @@ export const recordMarks = (
       if (revoked !== undefined && revoked >= at) {
         return;
       }
+      if (overtaken(name, at)) {
+        return;
+      }
       revoked = undefined;
       const { kind, value } = record;
       marks.set(name, { digest: digest(value), kind, stamp, at, wall });
@@ -548,12 +561,12 @@ export const recordMarks = (
     },
     /** Before a write is sent, and whenever a read proves nothing. The answer
      * puts the mark back, for a write that is known not to have happened. A
-     * read begun at `since` says nothing against the mark of a later one. */
+     * read begun at `since` says nothing against what a later one found. */
     drop(name: string, since?: bigint) {
-      const mark = marks.get(name);
-      if (since !== undefined && mark !== undefined && mark.at > since) {
+      if (since !== undefined && overtaken(name, since)) {
         return constUndefined;
       }
+      const mark = marks.get(name);
       marks.delete(name);
       return () => {
         if (mark && !marks.has(name)) {

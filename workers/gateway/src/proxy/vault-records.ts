@@ -281,9 +281,12 @@ export const readUnlessKnown = (
     if (sure) {
       return sure;
     }
-    const counts = heldEmpty
-      ? undefined
-      : vouched(yield* marks.held(name, shown), known);
+    const lastRead = yield* marks.held(name, shown);
+    // A signed-out slot goes on with its empty marker, and with nothing else.
+    const counts =
+      heldEmpty && lastRead?.kind !== "marker"
+        ? undefined
+        : vouched(lastRead, known);
     if (counts) {
       const read = Effect.gen(function* readDue() {
         // Another caller's read may have ended since this one looked.
