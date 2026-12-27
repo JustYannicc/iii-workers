@@ -19,8 +19,8 @@ jobs:
         include:
           - { name: one-window, windows: 1, background: "0", traces: "1", profile: "0", label: still, commit: 59dbf238f9387d52a67aa77079416bccec10e4b0 }
           - { name: six-side-by-side, windows: 6, background: "0", traces: "1", profile: "0", label: still, commit: 59dbf238f9387d52a67aa77079416bccec10e4b0 }
-          - { name: thirty-behind-chat-only, windows: 30, background: "1", traces: "0", profile: "0", label: hidden, commit: 08c65e299bb3eca370ce60bfd054719fb52214b6, base: e38a524e6d28010d458f261ae1b02b547780faee }
-          - { name: thirty-behind, windows: 30, background: "1", traces: "1", profile: "0", label: hidden, commit: 08c65e299bb3eca370ce60bfd054719fb52214b6, base: e38a524e6d28010d458f261ae1b02b547780faee }
+          - { name: thirty-behind-chat-only, windows: 30, background: "1", traces: "0", profile: "0", label: hidden, commit: 742676dc0fa4bdc38da7defa7fdbbb186fd7a2bc, base: e38a524e6d28010d458f261ae1b02b547780faee }
+          - { name: thirty-behind, windows: 30, background: "1", traces: "1", profile: "0", label: hidden, commit: 742676dc0fa4bdc38da7defa7fdbbb186fd7a2bc, base: e38a524e6d28010d458f261ae1b02b547780faee }
     env:
       NEW: "${{ matrix.commit || 'c988c57a6f232b371cd72c144163829183ef62db' }}"
       NAME: "${{ matrix.label || 'own' }}"
@@ -68,7 +68,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { part: ["1/3", "2/3", "3/3"], commit: [59dbf238f9387d52a67aa77079416bccec10e4b0, 08c65e299bb3eca370ce60bfd054719fb52214b6] }
+      matrix: { part: ["1/3", "2/3", "3/3"], commit: [59dbf238f9387d52a67aa77079416bccec10e4b0, 742676dc0fa4bdc38da7defa7fdbbb186fd7a2bc] }
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
