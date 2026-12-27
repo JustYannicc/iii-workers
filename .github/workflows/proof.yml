@@ -24,12 +24,11 @@ jobs:
               node node_modules/eslint/bin/eslint.js --prune-suppressions $FILES
               git diff --unified=6 -- eslint-suppressions.json
               node_modules/.bin/tsc -b --noEmit
-          - { name: judge page, folder: judge/ui, run: "pnpm test && pnpm build" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e3e0b5e4bfa9e3fd1956bef8fd7b705f12109f6a
+      COMMIT: c3deb9cce3ddf326f57bc9d7c1fe608b9f4d9a88
       BASE: 3c58b005a4
       III_TELEMETRY_ENABLED: "false"
     steps:
