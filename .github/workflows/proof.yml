@@ -18,7 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { worker: harness, what: with a clear in the queue, commit: d48a8a218e3431810a611186ad3d3699a2b30410 }
+          - { worker: harness, what: with a clear in the queue, commit: f12d91e9250ddb044b7dc422b24dc823d69040c4 }
+          - { worker: harness, what: and with a goal on top, commit: 5da9c07965d01716ff64cfa182d8c3fa1b70553b }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
