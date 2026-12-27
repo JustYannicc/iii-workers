@@ -15,7 +15,12 @@ const (
 	conflictingWindows
 	additionalLimit
 	additionalBlocked
+	creditsAvailable
+	creditsUnclear
 )
+
+// A complete answer that keeps the account out, whatever the plan has left.
+const paidUsage = extraEnabled | creditsAvailable | creditsUnclear
 
 func usageHeader(rows []route) string {
 	parts := []string{"v1"}
@@ -43,6 +48,7 @@ func usageHeader(rows []route) string {
 			{unknownField, "unknown_field"}, {unknownExhausted, "unknown_exhausted"},
 			{conflictingWindows, "conflicting_windows"}, {additionalLimit, "additional_limit"},
 			{additionalBlocked, "additional_blocked"},
+			{creditsAvailable, "credits_available"}, {creditsUnclear, "credits_unclear"},
 		} {
 			if flags&code.flag != 0 {
 				state += "," + code.name
