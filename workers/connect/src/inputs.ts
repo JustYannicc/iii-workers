@@ -325,6 +325,10 @@ const refuse = (service: Service, reason: Said) =>
 export const notGivenFor = (service: Service) =>
   refuse(service, say("inputs.not-given-for"));
 
+/** The same while what is given waits for somebody else, which asking again does not change. */
+export const givenForAnother = (service: Service) =>
+  refuse(service, say("inputs.given-for-another"));
+
 /**
  * What the store holds of an input: `sent` as it is kept, and `text`, the value a request may carry,
  * which there is only while the secret is connect's alone and for this very person. Fails when the
@@ -392,7 +396,7 @@ const valueOf = Effect.fnUntraced(function* valueOf(
       return yield* notGivenFor(service);
     }
     if (ahead.for?.id !== whom) {
-      return yield* refuse(service, say("inputs.given-for-another"));
+      return yield* givenForAnother(service);
     }
   }
   // A store that cannot say is no reason to ask the person for what they gave.

@@ -110,6 +110,7 @@ export {
   BLANKED,
   blanked,
   Id,
+  InputNotGiven,
   RedirectHost,
   serviceContract,
   serviceFailures,
@@ -424,7 +425,8 @@ export const defineService = (service: Service) => {
         // Only the worker that registered the service sends for it, or one whoever runs the engine
         // lists beside it (CONNECT_SENDERS): any other is a fault in it.
         NotOwner: Effect.die,
-        // An input for one person whose hour is over is no fault: whoever calls asks for it again.
+        // An input for one person whose hour is over, or that waits for another one, is no fault: whoever
+        // calls asks for it, now or once that one is through.
         // Any other request connect refuses, or the service not being registered, is one in the worker.
         RequestRefused: (refused) =>
           isNotGivenFor(refused.said)
@@ -585,9 +587,10 @@ export const defineService = (service: Service) => {
 
   /**
    * `send` for a request that carries an input given for one person (`inputFor`). While it is not
-   * given for them, never or no longer, nothing is sent and it fails with `InputNotGiven`
-   * (`connect/contracts`), which the function names among its failures: its caller has it asked for,
-   * and calls again.
+   * given for them, never or no longer, or what is given waits for somebody else, nothing is sent and it
+   * fails with `InputNotGiven` (`connect/service-contract`), which the function names among its failures:
+   * its caller has it asked for, and calls again. Its reason says which; an ask for the second answers
+   * `taken`.
    */
   const sendGiven = (input: AccountCall) =>
     exchanged(input, "json").pipe(Effect.map((response) => response.body));

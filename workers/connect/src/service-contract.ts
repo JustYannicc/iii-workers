@@ -4,7 +4,7 @@
 // function contract and no logging, so a page that imports its worker's contracts carries none of
 // connect's (`connect/service-contract`). `connect/service` re-exports all of it;
 // `connect/contracts` re-exports what connect's own functions use (`AccountLabel`,
-// `AccountNotFound`, `AnswerTooLarge`, `ServiceUnavailable`, `SignInRequired`).
+// `AccountNotFound`, `AnswerTooLarge`, `InputNotGiven`, `ServiceUnavailable`, `SignInRequired`).
 import * as Schema from "effect/Schema";
 
 import { MayHaveRun } from "./may-have-run.ts";
@@ -177,6 +177,21 @@ export class UnexpectedAnswer extends Schema.TaggedError<UnexpectedAnswer>()(
 ) {
   override get message() {
     return `${this.service}'s answer could not be read, though the request reached it and may have taken effect: ${this.reason}`;
+  }
+}
+
+/**
+ * A request that carries an input given for one person, while it is not given for this one: never, or
+ * its hour is over, or another request took it, or what is given waits for somebody else. The worker's
+ * kit answers it (`sendGiven`), and a function names it among its failures, since its caller can do
+ * something about it: ask first.
+ */
+export class InputNotGiven extends Schema.TaggedError<InputNotGiven>()(
+  "InputNotGiven",
+  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
+) {
+  override get message() {
+    return `Nothing was sent: ${this.reason}`;
   }
 }
 

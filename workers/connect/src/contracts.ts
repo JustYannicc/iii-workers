@@ -40,6 +40,7 @@ export {
   AccountLabel,
   AccountNotFound,
   AnswerTooLarge,
+  InputNotGiven,
   ServiceUnavailable,
   SignInRequired,
 } from "./service-contract.ts";
@@ -3413,20 +3414,6 @@ export class InputRefused extends Schema.TaggedError<InputRefused>()(
 ) {
   override get message() {
     return `The input was not kept: ${this.reason}`;
-  }
-}
-
-/**
- * A request that carries an input given for one person, while it is not given for this one: never, or
- * its hour is over, or another request took it. The worker's kit answers it (`sendGiven`), and a
- * function names it among its failures, since its caller can do something about it: ask first.
- */
-export class InputNotGiven extends Schema.TaggedError<InputNotGiven>()(
-  "InputNotGiven",
-  { reason: SaidReason, said: Schema.optionalKey(SaidSpec) }
-) {
-  override get message() {
-    return `Nothing was sent: ${this.reason}`;
   }
 }
 

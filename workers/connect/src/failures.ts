@@ -4,7 +4,6 @@
 // reading the reason. No other file of connect's builds one, which a test of connect's holds
 // (tests/said-boundary.test.ts).
 import {
-  InputNotGiven,
   InputRefused,
   NotAKeeper,
   NotOwner,
@@ -22,6 +21,7 @@ import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Code, Said, suiteNameOf } from "./said.ts";
 import {
   AnswerTooLarge,
+  InputNotGiven,
   ServiceRefused,
   ServiceUnavailable,
   SignInRequired,
