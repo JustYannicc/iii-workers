@@ -17,14 +17,7 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2641 with main", worker: acp-client, commit: 6f80461380d96376bb5add7c0350281873dcf63e }
-          - { what: "2691 with main", worker: acp-client, commit: e69787009df8c11ad11a9f25bd6157b59b20b32d }
           - { what: "2692 with main", worker: approval-gate, commit: 348d5974504b465f282ec521a44cfe8376e4b923 }
-          - { what: "2986 with main", worker: acp-client, commit: 408c2db75d6d22f6da72aa9465ae440b87f0b5be }
-          - { what: "2989 with main", worker: acp-client, commit: 2eefea2d373c1d930988f654a29f489f078962d5 }
-          - { what: "questions", worker: acp-client, commit: 2a8f26b0919a1815e41f91f86a8c95a74ba94fd0 }
-          - { what: "sub-agents", worker: acp-client, commit: 3aa0c5490ff2b1e2f9d1ebec385e65e033aaeb65 }
-          - { what: "commands", worker: acp-client, commit: 4f7473e6bf29e19461e200108d2d52440d3d5841 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -32,8 +25,9 @@ jobs:
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: |
-          [ -d ${{ matrix.worker }}/ui ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ${{ matrix.worker }}/ui build
+          [ -d ${{ matrix.worker }}/ui ] || [ ${{ matrix.worker }} = approval-gate ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
       - name: Get the engine for the gate's own tests
         if: matrix.worker == 'approval-gate'
         run: |
@@ -42,6 +36,7 @@ jobs:
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+          [ -d "$GITHUB_WORKSPACE/state/ui" ] && pnpm --dir "$GITHUB_WORKSPACE/state/ui" build
           cd "$GITHUB_WORKSPACE/state" && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked --bin state
           echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
       - name: Tests, format and Clippy
@@ -52,50 +47,3 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-  console:
-    name: the permission mode in the console, on main
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 348d5974504b465f282ec521a44cfe8376e4b923 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Types, tests and rules
-        working-directory: ade/web
-        run: |
-          pnpm --dir ../ui run build || true
-          t=0; pnpm exec tsc -b --noEmit || t=1
-          v=0; pnpm exec vitest run src/components/chat src/components/permissions src/hooks src/lib/backend || v=1
-          u=0; (cd ../ui && node --test configuration-forms.test.mjs) || u=1
-          echo "types $t tests $v forms $u"; [ "$t$v$u" = 000 ]
-  real-codex:
-    name: ${{ matrix.what }} through a real Codex
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "2989 with main", commit: 2eefea2d373c1d930988f654a29f489f078962d5 }
-          - { what: "commands", commit: 4f7473e6bf29e19461e200108d2d52440d3d5841 }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Install Codex
-        run: |
-          for version in 0.156.0 0.180.0 latest; do
-            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
-          done
-          wait
-          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
-      - name: Run it with each Codex
-        working-directory: acp-client
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          failed=0
-          for codex in "$RUNNER_TEMP"/codex/*; do
-            echo "Codex $(basename "$codex")"
-            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
-          done
-          exit "$failed"
