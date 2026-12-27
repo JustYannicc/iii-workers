@@ -1773,7 +1773,7 @@ const GIVEN_FIELDS = [
  */
 export const keepingGiven = (
   record: AccountRecord,
-  stored: Pick<AccountRecord, (typeof GIVEN_FIELDS)[number]>
+  stored: Partial<Pick<AccountRecord, (typeof GIVEN_FIELDS)[number]>>
 ): AccountRecord => ({
   ...Struct.omit(record, GIVEN_FIELDS),
   ...Struct.pick(stored, GIVEN_FIELDS),
