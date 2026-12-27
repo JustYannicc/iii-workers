@@ -12,9 +12,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "ide, a worktree comes back: clippy", os: ubuntu-24.04, commit: "495da6c3264edebdd18512a36440ea4b06fe679e", folder: ide, run: "lint && cargo fmt --all -- --check" }
-          - { name: "ide, a worktree comes back: all tests", os: ubuntu-24.04, commit: "495da6c3264edebdd18512a36440ea4b06fe679e", folder: ide, run: "cargo test --locked --no-fail-fast" }
-          - { name: "ide, a worktree comes back: on a Mac", os: macos-15, commit: "495da6c3264edebdd18512a36440ea4b06fe679e", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
+          - { name: "ide, a worktree comes back: clippy", os: ubuntu-24.04, commit: "948be812424d4b3fa123f64f3465b25156e59f1d", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "ide, a worktree comes back: all tests", os: ubuntu-24.04, commit: "948be812424d4b3fa123f64f3465b25156e59f1d", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide, a worktree comes back: on a Mac", os: macos-15, commit: "948be812424d4b3fa123f64f3465b25156e59f1d", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
