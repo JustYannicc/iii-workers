@@ -1,0 +1,34 @@
+name: Proof of a public page change
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  pages:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "console types and tests 1 of 2", commit: 8ab81d222d73023ce07487cc6d36fc68bc12abc8, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { name: "console tests 2 of 2", commit: 8ab81d222d73023ce07487cc6d36fc68bc12abc8, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "each guard broken once", commit: 8ab81d222d73023ce07487cc6d36fc68bc12abc8, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github.raw" -o ../break.py "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/break.py?ref=$GITHUB_SHA"
+      - name: Packages
+        working-directory: code
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: code
+        run: ${{ matrix.run }}
