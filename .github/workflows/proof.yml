@@ -54,7 +54,7 @@ jobs:
       SKIP_UI_BUILD: "1"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 475b312035ca3f17e46dde70170ef76e1bfbe001 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git af2c2c6ced5bf3ad01a15fdc6d714d9df8149e91 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install Codex
         run: |
           for version in 0.156.0 0.180.0 latest; do
