@@ -14,6 +14,7 @@ jobs:
           - { what: keys, commit: 69b588bcd82973872e2cc4a9c2912728612184c2 }
           - { what: archive, commit: b60af052b5e2be8ec8d159c335b41f62e170f03b }
           - { what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { what: pinkeys, commit: a82d46611346e1d4761d6ebb88e08c6394b0fad3 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -56,10 +57,11 @@ jobs:
         include:
           - { run: lint, what: keys, commit: 69b588bcd82973872e2cc4a9c2912728612184c2 }
           - { run: lint, what: archive, commit: b60af052b5e2be8ec8d159c335b41f62e170f03b }
-          - { run: types, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { run: types, what: pinkeys, commit: a82d46611346e1d4761d6ebb88e08c6394b0fad3 }
           - { run: lint, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
-          - { run: tests-1, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
-          - { run: tests-2, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { run: lint, what: pinkeys, commit: a82d46611346e1d4761d6ebb88e08c6394b0fad3 }
+          - { run: tests-1, what: pinkeys, commit: a82d46611346e1d4761d6ebb88e08c6394b0fad3 }
+          - { run: tests-2, what: pinkeys, commit: a82d46611346e1d4761d6ebb88e08c6394b0fad3 }
           - { run: types, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
           - { run: lint, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
           - { run: tests-1, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
