@@ -364,8 +364,11 @@ const silent = async (
   const result = await run(call(contract, {}));
   assert.ok(Result.isFailure(result));
   assert.ok(result.failure instanceof ServiceUnavailable);
-  return result.failure.may_have_run;
+  const { may_have_run: maybe = false, said } = result.failure;
+  return { maybe, said: said?.id };
 };
+const NOT_ASKED = { maybe: false, said: "kit.connect-not-asked" };
+const SILENT = { maybe: true, said: "kit.connect-silent" };
 
 test.each([
   { reply: toolReply.result({ content: [] }), what: "no data" },
@@ -437,31 +440,31 @@ test("a read whose answer is too large leaves nothing open", async () => {
 });
 
 test("a connect without the function sent nothing; one that fell silent may have", async () => {
-  assert.equal(await silent(Layer.empty), undefined);
-  assert.equal(
+  assert.deepEqual(await silent(Layer.empty), NOT_ASKED);
+  assert.deepEqual(
     await silent(
       serve(implement(callTool, () => Effect.die(new Error("it stopped"))))
     ),
-    true
+    SILENT
   );
 });
 
 test.each([
-  ["connect never began it", callTool.id, undefined],
-  ["connect passes it on from further in", "elsewhere::gone", true],
+  ["connect never began it", callTool.id, NOT_ASKED],
+  ["connect passes it on from further in", "elsewhere::gone", SILENT],
 ] as const)(
   "a call the engine did not start for want of its caller: %s",
-  async (_, functionId, mayHaveRun) => {
+  async (_, functionId, expected) => {
     const refused = new CallFailed({
       code: "caller_unanswered",
       functionId,
       message: "the engine did not say who called",
     });
-    assert.equal(
+    assert.deepEqual(
       await silent(Layer.empty, (asked, proceed) =>
         asked.functionId === callTool.id ? Effect.fail(refused) : proceed
       ),
-      mayHaveRun
+      expected
     );
   }
 );

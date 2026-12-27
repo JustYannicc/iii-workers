@@ -26,8 +26,12 @@ import { say } from "./said.ts";
  */
 export type Mark = "reads" | "repeatable" | "once";
 
-/** Longer than connect takes (CALL_DEADLINE), shorter than whoever called the worker waits: 30 s. */
-const WAITS = "27 seconds";
+/**
+ * Longer than connect takes, which may first wait for the caller's name (iii-effect's CallerWait) and
+ * then has CALL_DEADLINE: its own word of what was done has to arrive. Shorter than whoever called
+ * the worker waits: 30 s.
+ */
+export const KIT_WAITS = "27 seconds";
 
 const PAYLOADS_ON =
   'connect::call-tool refused before sending: this worker keeps function payloads in traces, which would copy what the person wrote and reads into them. Make import "iii-effect/private"; the first line of its src/index.ts.';
@@ -138,7 +142,7 @@ export const defineTools = <const Name extends string>(
       const sent = call(
         callTool,
         account === undefined ? asked : { ...asked, account },
-        { timeout: WAITS }
+        { timeout: KIT_WAITS }
       ).pipe(
         Effect.catchTags({
           CallFailed: (failure) =>

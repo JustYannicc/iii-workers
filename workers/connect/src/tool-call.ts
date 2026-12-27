@@ -45,8 +45,11 @@ import { ToolSignIns, toolSignInRequired } from "./tool-sign-in.ts";
 import type { ToolSignIn } from "./tool-sign-in.ts";
 import { exchange } from "./tool-wire.ts";
 
-/** Everything one call does, from its account to its answer; the kit waits longer (tool-kit.ts). */
-export const CALL_DEADLINE = "22 seconds";
+/**
+ * Everything one call does, from its account to its answer. The wait for the caller's name comes
+ * before it, and the kit waits longer than both together (tool-kit.ts).
+ */
+export const CALL_DEADLINE = "18 seconds";
 const LIST_WITHIN = "5 seconds";
 
 type ToolCall = Pick<typeof callTool.input.Type, "arguments" | "tool">;
