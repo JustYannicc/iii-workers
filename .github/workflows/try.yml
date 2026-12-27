@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: a52e6f5c7e08b52736bbc61fe3293caa6fed6a2d, voice: "" }
+          - { what: rec, commit: 0efce13bc9277d84d7318a35d0b950780e9924fc, voice: "" }
           - { what: taps, commit: df23c5bcf22be92f311be621e241ea32d95150fa, voice: "" }
           # iii's main, where the same taps are to be lost: green when they are.
           - { what: taps, commit: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2, voice: "", lost: "1" }
@@ -62,8 +62,8 @@ jobs:
       matrix:
         include:
           - { name: escape, commit: df23c5bcf22be92f311be621e241ea32d95150fa }
-          - { name: kept dictation, commit: 3533ddcbf47d15d4b8a43deb2e0c36732e174388 }
-          - { name: speak and send, commit: a52e6f5c7e08b52736bbc61fe3293caa6fed6a2d }
+          - { name: kept dictation, commit: 3275fcb248734753a88cf42a6fa42eedb9b9a651 }
+          - { name: speak and send, commit: 0efce13bc9277d84d7318a35d0b950780e9924fc }
           - { name: mic, commit: 60378098fc34905549b9d90401ea9014251d7b76 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
