@@ -50,8 +50,9 @@ const address = async (to, ms = 0) => {
   const server = net.createServer((a) => {
     open.add(a); a.on('close', () => open.delete(a)); a.on('error', () => {})
     a.once('data', async (first) => {
-      if (first.toString('latin1').startsWith('GET /ws') && state.holdSocket) await sleep(state.holdSocket)
-      const b = net.connect(state.to, '127.0.0.1'); b.on('error', () => a.destroy()); if (ms) { a.setNoDelay(true); b.setNoDelay(true); await sleep(ms) } b.write(first); later(a, b); later(b, a)
+      const isEngine = /^GET \/ws[? ]/.test(first.toString('latin1'))
+      if (isEngine && state.holdSocket) await sleep(state.holdSocket)
+      const b = net.connect(isEngine && state.engineTo ? state.engineTo : state.to, '127.0.0.1'); b.on('error', () => a.destroy()); if (ms) { a.setNoDelay(true); b.setNoDelay(true); await sleep(ms) } b.write(first); later(a, b); later(b, a)
     })
   })
   const cut = () => { for (const s of open) s.destroy() }
@@ -95,7 +96,8 @@ try {
   check('a deleted chat is gone from the copy, two tabs open', !(await page.locator('nav, aside, body').first().innerText()).includes('Garden 7\n'))
   await second.close(); await answered(page)
 
-  const who = (p) => p.evaluate(async () => (await (await fetch('./copy-id', { cache: 'no-store' })).json()).id?.slice(0, 8))
+  const who = (p) => p.evaluate(() => new Promise((ok) => { const w = new WebSocket(`ws://${location.host}/ws/copy-id`); w.onmessage = (e) => ok(e.data.slice(0, 8)); w.onerror = () => ok(null) }))
+  const shows = (p) => p.evaluate(() => document.body.innerText)
   const first = await who(page)
   at.takeOver(two.port)
   await page.reload(); await sleep(2_000)
@@ -114,6 +116,23 @@ try {
   at.takeOver(one.port)
   at.state.holdSocket = 3_000; await page.goto(url); await sleep(2_000)
   check('taken over under an open page: nothing of the second is saved', !(await page.evaluate(() => document.body.innerText)).includes('Kitchen'))
+
+  // The three moments in which two connections of a page reach two projects.
+  const fresh = async () => { at.state.engineTo = undefined; at.state.holdSocket = 0; at.takeOver(one.port); await page.goto('about:blank'); await page.goto(url); await answered(page); await sleep(4_000) }
+  await fresh(); check('the first project is saved again', (await page.evaluate(async () => { const db = await new Promise((r) => { const q = indexedDB.open('iii-ade-saved-copy'); q.onsuccess = () => r(q.result) }); const all = await new Promise((r) => { const q = db.transaction('values').objectStore('values').getAll(); q.onsuccess = () => r(q.result) }); db.close(); return JSON.stringify(all) })).includes('Garden 1'))
+  at.state.to = two.port; at.state.holdSocket = 3_000 // open connections to the first one live on
+  await page.reload(); await sleep(2_000)
+  check('old connections live on: nothing of the first before the engine answers', !(await shows(page)).includes('Garden'))
+  await answered(page); await sleep(4_000); await fresh()
+  at.state.holdSocket = 8_000; await page.reload(); await note(page).waitFor({ timeout: 2_500 })
+  const there = (await shows(page)).includes('Garden'); at.takeOver(two.port); await sleep(4_000)
+  check('taken over while the saved list is on screen: it goes before the new engine answers', there && !(await shows(page)).includes('Garden') && !(await shows(page)).includes('Kitchen'))
+  await fresh()
+  at.state.engineTo = two.port; at.state.holdSocket = 500 // the id is the first one's, the list the second one's
+  await page.reload(); await until('the second list', async () => (await shows(page)).includes('Kitchen')); await sleep(4_000)
+  at.state.engineTo = undefined; at.state.holdSocket = 3_000; at.takeOver(one.port); await page.goto('about:blank'); await page.goto(url); await sleep(2_000)
+  const back = await shows(page)
+  check('taken over between the id and the list: the second one\'s list is not saved under the first', back.includes('Garden') && !back.includes('Kitchen'))
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true }); const small = await phone.newPage()
   at.state.holdSocket = 0; await small.goto(url); await sleep(3_000); at.state.holdSocket = 3_000; await small.reload(); await sleep(1_800); await small.screenshot({ path: `${pics}/phone.png` }); await phone.close()

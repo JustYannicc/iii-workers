@@ -1,48 +1,47 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/speed-4"]
+    branches: ["proof/speed-5"]
 permissions:
   contents: read
   actions: read
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
 jobs:
-  # The browser SDK: all its tests, then a real engine behind a line that goes silent without closing.
-  sdk:
-    strategy: { fail-fast: false, matrix: { node: [22, 26] } }
+  ade:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: rust, run: "cd ade && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cargo build --locked && mkdir -p ../out && cp target/debug/ade ../out/ade" }
+          - { name: pages, run: "cd ade/web && pnpm exec tsc -b --noEmit && pnpm test" }
+    name: ade (${{ matrix.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git e94f9642cc27fa3a1eb19331cf6e406be52a60ab && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: "${{ matrix.node }}", package-manager-cache: false }
-      - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...' --filter . && node --version
-      - name: The engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-      - run: cd sdk/packages/node/iii-browser && pnpm exec tsc --noEmit -p . && pnpm exec vitest run && pnpm build
-      - name: A line that goes dead
-        run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > "$RUNNER_TEMP/try.mjs"
-          node "$RUNNER_TEMP/try.mjs" "$PWD/sdk/packages/node/iii-browser/dist/index.mjs" change | tee out
-          [ "$(grep -c 'works again after | [0-9.]* s, its own function answers "watered"' out)" = 2 ] && grep -q 'connections replaced | 0' out
-  # The saved list in a browser: the ADE of run 52129921035 beside the released one, both on real engines.
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1506387d9565dc0ab4667f255584b2e3380c897 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: ade
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.name == 'rust'
+        with: { name: ade, path: out/ade, retention-days: 3 }
+  # The saved list in a browser: the ADE built above beside the released one, both on real engines.
   list:
+    needs: ade
+    if: "!cancelled()"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1be0b5c3be8a784e1835eaa24f70b036ae18b536 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1506387d9565dc0ab4667f255584b2e3380c897 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try-list.mjs > "$RUNNER_TEMP/try-list.mjs"
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
       # A debug build of the ADE reads its page from this folder, it isn't in the binary.
       - run: pnpm --dir ade/web build && ls ade/web/dist/index.html
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: ade, path: new, run-id: "52129921035", github-token: "${{ github.token }}" }
+        with: { name: ade, path: new }
       - name: The engine and iii's released workers
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
