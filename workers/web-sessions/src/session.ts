@@ -73,7 +73,7 @@ export const classify = (matched: readonly string[]): Seen => {
 
 export const FIX: Record<Why, string> = {
   captcha:
-    "the site shows a captcha: sign the account in again with web-sessions::accounts::sign-in and solve it in iii's Browser app",
+    "the site shows a security check: sign the account in again once with web-sessions::accounts::sign-in, for the person to finish the check in iii's Browser app; when it comes back, the site does not let this sign-in through in iii's browser for now, so do not ask them again, nor when they have just tried",
   confirm_identity:
     "the site wants the person to confirm it is them: sign in again with web-sessions::accounts::sign-in and confirm in iii's Browser app",
   consent:

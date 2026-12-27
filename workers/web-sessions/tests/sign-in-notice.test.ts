@@ -9,6 +9,7 @@ import { test } from "vitest";
 import { register, signIn } from "../src/contracts.ts";
 import type { Site } from "../src/contracts.ts";
 import { firstWords } from "../src/sign-in-banner.ts";
+import { endedAs } from "../src/sign-in-notice.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness } from "./harness.ts";
 import {
@@ -63,10 +64,12 @@ const walk = async (
   const w = world();
   const { browser, h, visit } = shopAt(answers);
   const states: string[] = [];
+  const whys: (string | undefined)[] = [];
   const row = w.row.pipe(
     Effect.tap((found) =>
       Effect.sync(() => {
         states.push(found?.state ?? "none");
+        whys.push(found?.why);
       })
     )
   );
@@ -93,7 +96,7 @@ const walk = async (
     })
   );
   assert.ok(result._tag === "Success", JSON.stringify(result));
-  return { browser, h, states };
+  return { browser, h, states, whys };
 };
 
 test("a page that shows the member connects the account and closes the tab, with nothing pressed", async () => {
@@ -606,6 +609,82 @@ test.each([
     assert.deepEqual(lastPage(named.h), says);
   }
 );
+
+/** How the row of an unfinished sign-in reads, by the last page and what the person did there. */
+const endsAs = async (
+  shown: string,
+  path = `${provider}/authorize`,
+  last: "closes" | "nothing" = "closes"
+) => {
+  const { h, whys } = await walk(
+    plain,
+    on(shown),
+    [path],
+    last,
+    last === "closes" ? 5 : 460
+  );
+  assert.equal(h.kept.size, 0);
+  return whys.at(-1);
+};
+
+test("a sign-in that ends at a security check says so, and not that the tab was closed", async () => {
+  assert.equal(await endsAs(WALL), "captcha");
+  assert.equal(await endsAs(WALL, undefined, "nothing"), "captcha");
+  assert.equal(await endsAs(BOX), "captcha");
+  // The form was there: they could have gone on, also when the time ran out.
+  for (const form of [SHOWS.form, `${SHOWS.form}${BOX}`]) {
+    // oxlint-disable-next-line no-await-in-loop -- one browser and one clock at a time
+    assert.equal(await endsAs(form), "sign_in_incomplete");
+    // oxlint-disable-next-line no-await-in-loop -- one browser and one clock at a time
+    const late = await endsAs(form, undefined, "nothing");
+    assert.equal(late, "sign_in_incomplete");
+  }
+  assert.equal(await endsAs(`<input type="text">${BOX}`), "sign_in_incomplete");
+  assert.equal(await endsAs(SHOWS.unsure), "sign_in_incomplete");
+  // The site's own pages can have a captcha for something else.
+  assert.equal(await endsAs(BOX, "/"), "sign_in_incomplete");
+  assert.equal(
+    await endsAs(cloudflare(BESIDE, SHOWS.visitor), "/"),
+    "sign_in_incomplete"
+  );
+});
+
+/** Why a sign-in ends whose time runs out on a page the site's own check meets too. */
+const late = async (shown: string) => {
+  const paths = [`${provider}/authorize`];
+  const { whys } = await walk(plain, () => shown, paths, "nothing", 460);
+  return whys.at(-1);
+};
+
+test("a captcha the site's own check meets too counts, unless it stands beside a form to sign in with", async () => {
+  assert.equal(await late(`${SHOWS.form}${BOX}`), "sign_in_incomplete");
+  // The field is where the captcha's answer goes.
+  assert.equal(await late(`<input type="text">${BOX}`), "captcha");
+});
+
+/** A page of the provider's, as iii last saw it. */
+const seen = (shows: string, asksWho = false) => ({
+  asksWho,
+  page: { at: "elsewhere", captcha: false, shows },
+});
+
+test("only a reason that says little gives way to the page they were on", () => {
+  const wall = seen("security_check");
+  for (const why of [
+    "captcha",
+    "check_refused",
+    "sign_in_incomplete",
+    "unexpected_redirect",
+  ] as const) {
+    assert.equal(endedAs(why, wall), "captcha");
+    assert.equal(endedAs(why, seen("nothing_known")), why);
+    assert.equal(endedAs(why, undefined), why);
+  }
+  for (const why of ["confirm_identity", "consent", "second_factor"] as const) {
+    assert.equal(endedAs(why, wall), why);
+  }
+  assert.equal(endedAs("check_refused", seen("form", true)), "check_refused");
+});
 
 test("a sign-in whose time runs out says what page it waited on", async () => {
   const { h, states } = await walk(
