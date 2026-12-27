@@ -30,8 +30,8 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-          # The worker holds its pages; these tests don't look at what is in them.
-          mkdir -p tmux/ui/dist && touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir tmux/ui build
           command -v tmux || { [ "$RUNNER_OS" = macOS ] && brew install tmux || { sudo apt-get update && sudo apt-get install -y tmux; }; }
       - name: Format
         working-directory: tmux
