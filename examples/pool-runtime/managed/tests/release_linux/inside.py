@@ -281,4 +281,5 @@ def exercise(work, host, tasks, install, node_trust, supervise, wait_ready, *, s
             import inside_provisioning
             inside_provisioning.exercise(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)
             return
-        scenarios(host, tasks, candidate, one, cluster, supervise, wait_ready, rollback, check)
+        import provoke
+        provoke.members(host, tasks, candidate, one, supervise, wait_ready)

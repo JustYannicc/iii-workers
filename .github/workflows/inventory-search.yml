@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        machine: [1, 2, 3, 4]
+        machine: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       MACHINE: ${{ matrix.machine }}
     steps:
@@ -40,4 +40,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = aarch64
-          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py --build "$(git rev-parse HEAD^)" "$(git rev-parse HEAD)"
+          # 1 to 4 look for the missed inventory, 5 to 8 are one member of a quiet pool.
+          mode=--build
+          if [ "$MACHINE" -gt 4 ]; then mode=--build-supervised-front; fi
+          python3 -IBSu examples/pool-runtime/managed/tests/release_linux/check.py $mode "$(git rev-parse HEAD^)" "$(git rev-parse HEAD)"

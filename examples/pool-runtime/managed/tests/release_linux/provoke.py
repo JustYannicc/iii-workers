@@ -44,3 +44,57 @@ def cycle(host, first, tasks, supervise, wait_ready, number, second):
 def run(host, first, tasks, supervise, wait_ready):
     for number in range(8):
         cycle(host, first, tasks, supervise, wait_ready, number, STARTS[MACHINE] + number / 10)
+
+
+PAUSES = (*(11 + quarter / 4 for quarter in range(9)), 30, 60)
+MINUTES = 38
+
+
+def members(host, tasks, candidate, previous, supervise, wait_ready):
+    """One member of a pool that nobody else uses sends single requests, each after a pause."""
+    import inside
+    import inside_calls
+
+    task = tasks / "quiet"
+    replies, printed = {}, 0
+    with supervise(host, candidate.directory, task, "--sampling-inputs", supervised_front=True,
+                   previous=previous) as (child, log):
+        project, token = wait_ready(child, task, log, supervised_front=True)
+        inside.private_only(project, child, token)
+        (host / "engine/state/serve-turns").touch(exist_ok=True)
+        notes, end, signed = task / "pools-health/notes.log", time.monotonic() + MINUTES * 60, None
+        print("QUIET POOL begins")
+        order = 0
+        while time.monotonic() < end:
+            assert child.poll() is None
+            if signed is None or time.monotonic() - signed > 600:
+                # A member's key is valid for 15 minutes. The sign-in itself isn't quiet.
+                key, signed = inside_calls.signed_in_key(host), time.monotonic()
+                time.sleep(20)
+            # Another order in each round, so that no pause always meets the same second.
+            pause = PAUSES[(order * 4 + order // len(PAUSES)) % len(PAUSES)]
+            order += 1
+            time.sleep(pause)
+            at, began = time.strftime("%H:%M:%S", time.gmtime()), time.monotonic()
+            try:
+                status, _, body = inside_calls.request(inside_calls.MODEL, inside_calls.TURN,
+                                                       inside_calls.gateway_cases.headers(key), timeout=40)
+            except OSError as error:
+                status, body = type(error).__name__, b""
+            took = round((time.monotonic() - began) * 1000)
+            replies.setdefault(pause, []).append((status, took))
+            if status != 200 or took > 500:
+                print(f"REQUEST at {at} after {pause} s: {status} in {took} ms", body[:160] if status != 200 else "")
+                # What the pool noted around it
+                for line in notes.read_text().splitlines()[-12:]:
+                    print("  pool:", line)
+        for pause, rows in sorted(replies.items()):
+            times = sorted(took for _, took in rows)
+            print(f"PAUSE {pause} s: {len(rows)} requests, {sum(status != 200 for status, _ in rows)} not served,",
+                  f"median {times[len(times) // 2]} ms, slowest {times[-1]} ms")
+        for line in notes.read_text().splitlines():
+            if "proxy answered" not in line:
+                print("pool:", line)
+        for line in log.read_text().splitlines():
+            if "ready" in line or "closed" in line:
+                print("terminal:", line[:160])
