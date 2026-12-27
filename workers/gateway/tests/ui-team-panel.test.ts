@@ -282,4 +282,15 @@ test("a provider that lost an account on purpose says so, without naming or coun
     lines?.line,
     "2 of 3 healthy, next reset Mon 12:00 · Disconnected by an administrator"
   );
+  const [both] = healthModel(
+    {
+      ...view,
+      providers: [{ ...provider, adminDisconnected: true, paidUsage: true }],
+    },
+    UTC
+  ).providers;
+  assert.equal(
+    both?.line,
+    "2 of 3 healthy, next reset Mon 12:00 · Disconnected by an administrator · Left out, since use beyond the plan would be paid"
+  );
 });

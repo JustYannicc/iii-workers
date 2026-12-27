@@ -87,8 +87,13 @@ func (a *slot) rememberDuring(r reading, owner *rotation, order observationOrder
 	// A side read may outlive the rotation or return after a newer
 	// observation under the same gate, including a provider rejection.
 	if !r.paused && !g.observer.invalidated && (owner == nil || g.view == owner) {
-		if g.observer.record(r, order.snapshot) && r.Healthy {
-			g.observer.activeAt = r.ObservedAt
+		if g.observer.record(r, order.snapshot) {
+			// An answer that keeps the account out needs no second look either.
+			if r.Healthy {
+				g.observer.activeAt = r.ObservedAt
+			} else if r.paidAt != 0 {
+				g.observer.activeAt = r.paidAt
+			}
 		}
 	}
 }

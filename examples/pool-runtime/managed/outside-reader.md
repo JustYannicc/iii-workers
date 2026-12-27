@@ -1,6 +1,6 @@
 # Report the pool from outside
 
-The outside reader is one small process on the pool's host. It runs outside the pool's containers and posts a fixed sentence to one webhook when something changes. It has no engine access. The only secrets it holds are its own two addresses. Its messages contain a time, one of the sentences below and at most the name of a service, never a prompt, an account, a project name or a path.
+The outside reader is one small process on the pool's host. It runs outside the pool's containers and posts a fixed sentence to one webhook when something changes. It has no engine access. The only secrets it holds are its own two addresses. Its messages contain a time, one of the sentences below and at most the name of a service, never a prompt, which account it is, a project name or a path.
 
 **Nothing restarts by itself after a crash of the engine or the proxy.** The reader reports it and a person [restarts the pool by hand](supervisor.md#restart-by-hand-after-a-crash). Only a verified writer fault is [replaced automatically](supervisor.md#automatic-replacement-after-a-serving-fault).
 
@@ -62,6 +62,12 @@ Start it before the pool and leave it running across planned stops, replacements
 | Delivery of administrative records is delayed | `audit.json` stays unhealthy for 45 seconds. |
 | Some usage records expired | `expiredPending` is true. |
 | The sign-in of an account could not be renewed | A due renewal has not worked, and the account's access ends within 15 minutes or has ended. The pool keeps trying. Read `renewals` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
+| The pool leaves out an account | A provider's answer says that use beyond the plan of an account would be paid, so the pool does not use it. Said once per account, also across restarts. Read `leftOut` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
+| An account that was left out because of paid use is used again | Its readings have been in order for three minutes. Its plan can still be used up. An account that was signed out or removed meanwhile gets no such message. |
+| Nobody can use Claude now | At least one Claude account is left out like that, and no other one has been read for four minutes. Said once. |
+| Nobody can use Codex now | The same for Codex. |
+| An account serves Claude again | Three minutes with an account that has something left, after the message above. |
+| An account serves Codex again | The same for Codex. |
 | The supervised Gateway is not available | The Gateway was retired, raised an alarm or stopped reporting. Only with that profile. |
 | The supervisor could not write its record | `publicationFailed` is true. |
 | The health folders of this run cannot be found | The running release does not announce them, for example after a rollback to one without this reader. |
@@ -69,6 +75,8 @@ Start it before the pool and leave it running across planned stops, replacements
 | The pool is serving and the reported problems have cleared | Three minutes of service without any problem after a report. After a start also one Watch reading that is at least two minutes younger than the start. Once an account's sign-in was reported, an account that is out counts as a problem, also after a restart, until it is signed out or in again. A release from before this rule forgets the account when it restarts. While such a release runs, check with `pools admin status` before you trust this message. |
 
 Each message is sent once per problem, except the reminders above. One that comes back within three minutes belongs to the same report. After three minutes without it, or once the pool has replaced itself, the next one is reported again, whatever else is still open. A clean planned stop is silent. If an account that was reported is still out in the next run, its all-clear comes there. A pool that is down gives one message about that, not one for each reading that stops with it.
+
+An account left out because of paid use is no fault. Neither that message nor the one about its provider holds back the all-clear of another problem. The reader keeps what it said in `left-out.json` in its private folder and knows an account by its place in the accounts file. After you move or remove entries there while one is left out, delete that file and restart the reader. It then says once what is out now.
 
 ## What it cannot do
 

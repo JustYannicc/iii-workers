@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 
+import { leftOutHeader, rememberLeftOut } from "./left-out.ts";
 import { rememberTroubles, renewalsHeader } from "./renewal-trouble.ts";
 import { readRoutes, strictRoutes } from "./route-list.ts";
 import { rememberUsageCheck, usageHeader } from "./usage-shape.ts";
@@ -24,6 +25,7 @@ const capability = Schema.Struct({
     "disconnected",
     "admin_disconnected",
     "unknown_quota",
+    "paid_usage",
     "not_rotated",
     "unavailable",
     "missing_permission",
@@ -246,7 +248,9 @@ export const proxyClient = (
           "retry-after",
           "x-pool-empty",
           refusalHeader,
-          ...(path === "/inventory" ? [usageHeader, renewalsHeader] : []),
+          ...(path === "/inventory"
+            ? [usageHeader, renewalsHeader, leftOutHeader]
+            : []),
         ]) {
           const value = res.headers[name];
           if (Schema.is(Schema.String)(value)) {
@@ -446,6 +450,11 @@ export const proxyClient = (
       rememberTroubles(
         list.routes,
         response.headers.get(renewalsHeader),
+        expected ?? []
+      );
+      rememberLeftOut(
+        list.routes,
+        response.headers.get(leftOutHeader),
         expected ?? []
       );
       return list.routes;

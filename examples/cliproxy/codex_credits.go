@@ -42,7 +42,14 @@ func spendingLimit(control json.RawMessage) usageFlags {
 	if json.Unmarshal(control, &c) != nil {
 		return creditsUnclear
 	}
-	if absent(c.Limit) || c.Reached != nil && *c.Reached {
+	if absent(c.Limit) {
+		return 0
+	}
+	var limit map[string]json.RawMessage
+	if c.Reached == nil || json.Unmarshal(c.Limit, &limit) != nil {
+		return creditsUnclear
+	}
+	if *c.Reached {
 		return 0
 	}
 	return creditsAvailable

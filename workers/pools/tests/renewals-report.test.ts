@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import { onTestFinished, test } from "vitest";
 
 import { proxyClient } from "../../gateway/src/proxy/client.ts";
+import { leftOut } from "../../gateway/src/proxy/left-out.ts";
 import { renewalTroubles } from "../../gateway/src/proxy/renewal-trouble.ts";
 import { idleProbe } from "../../gateway/src/team/idle-probe.ts";
 import { managedInventory } from "../../gateway/src/team/managed-recovery.ts";
@@ -81,7 +82,7 @@ test("a writer that cannot read its journal says so with the list's own file", a
   assert.equal(accounts, null);
 });
 
-test("what the proxy says of its renewals ends up in the operator report's file", async () => {
+test("what the proxy says of its accounts ends up in the operator report's files", async () => {
   // A socket's path has to be short.
   const dir = await mkdtemp("/tmp/renewals-");
   const socket = path.join(dir, "in");
@@ -93,6 +94,7 @@ test("what the proxy says of its renewals ends up in the operator report's file"
   const server = createServer((_request, response) => {
     // As the proxy spells it.
     response.setHeader("X-Pool-Renewals", "v1;second=lost,7");
+    response.setHeader("X-Pool-Left-Out", "v1;first=extra_usage_enabled");
     response.end(
       JSON.stringify(
         slots.map(({ account, provider }) => ({
@@ -136,6 +138,7 @@ test("what the proxy says of its renewals ends up in the operator report's file"
           },
           {
             read,
+            leftOut,
             renewals: (routes) => Effect.succeed(renewalTroubles(routes)),
           },
           () => false,
@@ -163,4 +166,15 @@ test("what the proxy says of its renewals ends up in the operator report's file"
   assert.deepEqual(accounts, [
     { position: 2, provider: "codex", reason: "lost", until: 7 },
   ]);
+  const out = json(await readFile(`${file}.left-out`, "utf-8"));
+  assert.deepEqual(out.accounts, [
+    { position: 1, provider: "claude", reason: "extra_usage_enabled" },
+  ]);
+  // Their made-up readings hold no limit, so nothing shows that any is left.
+  assert.deepEqual(out.read, [
+    { position: 1, provider: "claude", left: false },
+    { position: 2, provider: "codex", left: false },
+  ]);
+  const report = json(await readFile(file, "utf-8"));
+  assert.equal(out.sequence, report.sequence);
 });

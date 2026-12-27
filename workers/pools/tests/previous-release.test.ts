@@ -20,7 +20,12 @@ import {
   toolWeeksAcross,
   usageAcross,
 } from "./previous-release/usage.ts";
-import { forecastAcross, warningsAcross } from "./previous-release/watch.ts";
+import {
+  forecastAcross,
+  paidUsageAcross,
+  paidUsageEndsBetween,
+  warningsAcross,
+} from "./previous-release/watch.ts";
 
 describe.each([
   ["the previous release takes over from this one", current, previous],
@@ -61,6 +66,18 @@ describe.each([
   test("held accounts stay held in the readings and no warning is sent twice", async () => {
     await warningsAcross(writes, reads);
   });
+
+  test.each([
+    ["sent", "beside another one", true, false],
+    ["still queued", "beside another one", false, false],
+    ["sent", "that is the only one", true, true],
+    ["still queued", "that is the only one", false, true],
+  ])(
+    "with its message %s, an account left out because of paid use %s is told once",
+    async (_message, _which, sent, alone) => {
+      await paidUsageAcross(writes, reads, sent, alone);
+    }
+  );
 
   test("the forecast keeps the weeks the other release measured", async () => {
     await forecastAcross(writes, reads);
@@ -110,4 +127,8 @@ test.each([
 // Last: it looks at what all tests above stored.
 test("the previous release saw a value in every stored column", () => {
   everyColumnRead();
+});
+
+test("an account that is used again under the previous release is not told days later", async () => {
+  await paidUsageEndsBetween(previous);
 });
