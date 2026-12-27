@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/jobs-after-a-crash"]
+    branches: ["proof/jobs-after-a-crash-2"]
 permissions:
   contents: read
 jobs:
@@ -14,13 +14,13 @@ jobs:
           - { os: ubuntu-24.04, part: crash }
           - { os: macos-15, part: crash }
           - { os: ubuntu-24.04, part: suite }
-          - { os: ubuntu-24.04, part: clippy }
           - { os: macos-15, part: suite }
+          - { os: ubuntu-24.04, part: clippy }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8863cf373c6276f450a563a2521b4c461bceb7a8 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 665589ecc0e11b9cb7bb6f1bef264471a56e2ce4 && echo "BEFORE=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9df92264419b16be314363dbe4939853a4a3e994 && git checkout -q FETCH_HEAD && git log --oneline -1 && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5d403e0392f95f88fb535ae9917c48dff3e92f10 && echo "BEFORE=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
       - name: A worker is killed, with the guard
@@ -35,11 +35,16 @@ jobs:
       - name: What the second process costs
         if: matrix.part == 'crash' && runner.os == 'Linux'
         run: |
-          git checkout -q FETCH_HEAD~0 2>/dev/null || true; git checkout -q 8863cf373c6276f450a563a2521b4c461bceb7a8 -- ide/src; cd ide; cargo build --locked --bin ide
+          git checkout -q FETCH_HEAD~0 2>/dev/null || true; git checkout -q 9df92264419b16be314363dbe4939853a4a3e994 -- ide/src; cd ide; cargo build --locked --bin ide
           (sleep 5) | ../ide/target/debug/ide job-guard & sleep 2; for p in $(pgrep -f 'ide job-guard'); do grep -H -E 'Rss|Pss' /proc/$p/smaps_rollup | head -2; done; wait
       - name: The whole suite, program and library
         if: matrix.part == 'suite'
         run: cd ide && cargo test --locked --lib --bins --no-fail-fast -- --skip ui::tests && cargo test --locked --no-fail-fast --test function_handlers --test jobs_lifecycle --test nofile_limit
+      - name: Without the change a dropped task leaves the job's server
+        if: matrix.part == 'suite' && runner.os == 'Linux'
+        run: |
+          sed -i 's/let unfinished = EndsGroup(pid);/let unfinished = EndsGroup(None);/' ide/src/functions/exec_bg.rs; test "$(git diff --numstat ide/src/functions/exec_bg.rs | cut -f1)" = 1
+          cd ide; cargo test --locked --lib --no-run; if cargo test --locked --lib -- a_job_whose_task_is_dropped; then echo "green without it"; exit 1; fi
       - name: Clippy and format
         if: matrix.part == 'clippy'
         run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
