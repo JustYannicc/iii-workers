@@ -4,7 +4,7 @@
 // and says why in a line the check reads (`OPT_OUT`). Setting or reading the switch by hand lets an
 // environment decide: `??=` and `||=` keep a "0" or "" the host set, and a read that branches on it
 // does too. Pure, so the rule is tested without a worker on disk; check-worker.ts reads the
-// workers, and trace-payloads-codemod.ts converts what this finds.
+// workers.
 
 /** A worker's source file: its path inside the worker (`src/index.ts`) and its text. */
 export interface SourceFile {
@@ -13,8 +13,8 @@ export interface SourceFile {
 }
 
 export const SWITCH = "III_DISABLE_TRACE_PAYLOADS";
-export const HELPER = "iii-effect/private";
-export const HELPER_IMPORT = `import "${HELPER}";`;
+const HELPER = "iii-effect/private";
+const HELPER_IMPORT = `import "${HELPER}";`;
 const ENTRY = "src/index.ts";
 
 /** The line in `src/index.ts` by which a worker leaves payloads on, and why. */
@@ -65,7 +65,7 @@ const SPANNING = [
 ];
 
 /** The 1-based lines of `text` that touch the switch, comments left out. */
-export const switchLines = (text: string): number[] => {
+const switchLines = (text: string): number[] => {
   const lines = text.split("\n");
   const bare = lines.map((line) => (isComment(line) ? "" : code(line)));
   const joined = bare.join("\n");
@@ -101,7 +101,7 @@ export const optOutReason = (text: string): string | undefined =>
   OPT_OUT.exec(text)?.groups?.reason?.trim();
 
 /** What a new import of the helper says above it. */
-export const HELPER_COMMENT =
+const HELPER_COMMENT =
   "// Keeps every function's input and output out of the engine's traces, whatever the environment says.";
 
 /**
@@ -140,11 +140,11 @@ const entryProblems = (entry: string, anyHelper: boolean): string[] => {
   return helperFirst(entry)
     ? []
     : [
-        `${ENTRY} does not import ${HELPER} first, so the SDK copies every function's input and output into the engine's traces. Fix: \`${HELPER_IMPORT}\` as the first import of ${ENTRY} (node scripts/trace-payloads-codemod.ts adds it); a worker whose inputs and outputs hold nothing of a person's says so instead, with \`${OPT_OUT_PREFIX}<why>\``,
+        `${ENTRY} does not import ${HELPER} first, so the SDK copies every function's input and output into the engine's traces. Fix: \`${HELPER_IMPORT}\` as the first import of ${ENTRY}; a worker whose inputs and outputs hold nothing of a person's says so instead, with \`${OPT_OUT_PREFIX}<why>\``,
       ];
 };
 
-const FIX = `Fix: remove it and put \`${HELPER_IMPORT}\` at the top of ${ENTRY} (node scripts/trace-payloads-codemod.ts does both for a top-level \`??=\`, \`||=\` or \`=\` line); to read the switch, \`payloadsOffTraces\` from ${HELPER}`;
+const FIX = `Fix: remove it and put \`${HELPER_IMPORT}\` at the top of ${ENTRY}; to read the switch, \`payloadsOffTraces\` from ${HELPER}`;
 
 /** The problems in one worker's `src/` files. */
 export const tracePayloadProblems = (

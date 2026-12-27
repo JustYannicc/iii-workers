@@ -127,14 +127,14 @@ The licence is no obstacle: Vite+, Vitest, Rolldown, tsdown, Oxlint, Oxfmt and `
 
 ## How the move was done
 
-`scripts/to-vitest.ts [<folder>…]` moved each package: its files that imported `node:test`, rewritten on their syntax tree (`to-vitest-transform.ts`, `to-vitest-context.ts`), and its `test` script. The import moves to `vitest` (`after` and `before` becoming `afterAll` and `beforeAll`); `await test(` loses its `await`, since Vitest's `test` registers and returns nothing, and a helper left with no `await` loses its `async` and its callers their `await`; an awaited `Promise.all(xs.map(…))` that only registers tests becomes a `for … of`; a `no-await-in-loop` disable above an `await test(` goes; a context's `after(` becomes `onTestFinished(`. What has no mechanical form it prints, `<file>:<line>: <what>`, and leaves for a person:
+A codemod, deleted once every test had moved (`scripts/to-vitest.ts`, last in `74f4df8a1`), moved each package: its files that imported `node:test`, rewritten on their syntax tree, and its `test` script. The import moves to `vitest` (`after` and `before` becoming `afterAll` and `beforeAll`); `await test(` loses its `await`, since Vitest's `test` registers and returns nothing, and a helper left with no `await` loses its `async` and its callers their `await`; an awaited `Promise.all(xs.map(…))` that only registers tests becomes a `for … of`; a `no-await-in-loop` disable above an `await test(` goes; a context's `after(` becomes `onTestFinished(`. What has no mechanical form it left for a person:
 
 - **Top-level code after a test.** Vitest runs every top-level statement while it collects the tests, before any runs: a teardown at the end of a file moved into `afterAll`, and setup or a computed value between tests was read to check that it touches nothing an earlier test changes.
 - **`node:test`'s mocks** became a pass-through `vi.spyOn`, restored in `onTestFinished`, where a test only reads what was logged, and `vi.useFakeTimers` for a clock; **`context.diagnostic`** became `await context.annotate`; **a `skip` or `todo` option** became `context.skip(reason)` or `{ todo: true }`.
 - **A frame regex** that expected `(file:line:col)` also takes Vitest's frame for an anonymous function, `at file:line:col`; **an export list** read from a module is sorted by name, as Node lists a namespace's keys and Vitest's loader does not.
 - **Two tests that waited out a real interval** (five one-second retries of a flow stage; a five-second shutdown grace) take a short one through a parameter instead.
 
-Each package found and passed the same tests under Vitest as under `node --test` on the commit before. A second run of the script changes nothing; a branch that adds `node:test` files runs it again after its rebase.
+Each package found and passed the same tests under Vitest as under `node --test` on the commit before.
 
 ### What would change this
 
