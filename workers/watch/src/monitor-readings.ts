@@ -1,4 +1,6 @@
 import type { RecordedMinute } from "./contracts.ts";
+import { betweenPeriods } from "./ended-limits.ts";
+import type { Refilled } from "./ended-limits.ts";
 import { forecastWindows } from "./forecast-size.ts";
 import { coversMetered } from "./metered-coverage.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, observedInTime } from "./readings.ts";
@@ -76,10 +78,11 @@ const serves = (route: RouteReading) =>
 // It cannot itself prove a provider outage. Still alarm if this capture stops
 // arriving. A writer that says nothing excuses everyone. One renewal excuses
 // its own account, while another of that provider can serve and none is
-// unavailable without an excuse.
+// unavailable without an excuse. An account between two periods needs none.
 const excuses = (
   latest: typeof RecordedMinute.Type | undefined,
-  now: number
+  now: number,
+  between: ReadonlyMap<string, ReadonlyMap<string, Refilled>>
 ) => {
   const routes: readonly RouteReading[] = latest?.routes ?? [];
   const excused = (route: RouteReading) =>
@@ -90,10 +93,18 @@ const excuses = (
   const writerSilent = subscriptions.length > 0 && subscriptions.every(excused);
   const unconfirmed = new Set<string>();
   for (const [provider, group] of Map.groupBy(routes, (r) => r.provider)) {
+    const refilled = (route: RouteReading) =>
+      between.get(provider)?.get(route.account);
     if (
       group.some(excused) &&
-      group.every((route) => route.unavailable !== true || excused(route)) &&
-      (writerSilent || group.some(serves))
+      group.every(
+        (route) =>
+          route.unavailable !== true ||
+          excused(route) ||
+          refilled(route) !== undefined
+      ) &&
+      (writerSilent ||
+        group.some((r) => serves(r) || refilled(r)?.canServe === true))
     ) {
       unconfirmed.add(provider);
     }
@@ -118,6 +129,12 @@ export const monitorReadings = (
   const latest = history.at(-1);
   const providers = new Set(latest?.routes.map((route) => route.provider));
   const short = new Set<string>();
+  const between = new Map(
+    [...providers].flatMap((provider) => {
+      const accounts = betweenPeriods(provider, history, now);
+      return accounts.size > 0 ? [[provider, accounts] as const] : [];
+    })
+  );
   const state: Status = {
     asOf: latest?.at ?? null,
     incidents,
@@ -158,9 +175,10 @@ export const monitorReadings = (
   // Missing evidence confirms neither a disconnect nor a recovery.
   const routes =
     latest?.routes.filter((route) => route.unavailable !== true) ?? [];
-  const { unconfirmed, writerSilent } = excuses(latest, now);
+  const { unconfirmed, writerSilent } = excuses(latest, now, between);
   const warning = planningWarning(latest);
   return {
+    between: new Set(between.keys()),
     short,
     unconfirmed,
     writerSilent,

@@ -6,6 +6,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import type { ForecastRequest } from "./capacity-forecast.ts";
 import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
+import { LONGEST_BETWEEN_MS } from "./ended-limits.ts";
 import { WatchUnavailable } from "./failure.ts";
 import { gaugeView } from "./gauge-projection.ts";
 import { gaugePlan } from "./gauge-reuse.ts";
@@ -133,9 +134,12 @@ export const readPageStatus = () =>
   statusSnapshot(
     Effect.gen(function* loadPage() {
       const now = yield* Clock.currentTimeMillis;
-      const recent = now - DEFAULT_MAX_SAMPLE_GAP_MS + 1;
+      const fresh = now - DEFAULT_MAX_SAMPLE_GAP_MS + 1;
+      const recent = fresh - LONGEST_BETWEEN_MS;
       const live = yield* scheduledHistory(recent, now);
-      const latestSuccess = live.findLast((row) => row.unavailable !== true);
+      const latestSuccess = live.findLast(
+        (row) => row.at >= fresh && row.unavailable !== true
+      );
       if (!latestSuccess || latestSuccess.routes.length === 0) {
         return { history: live, now, incidents: yield* openIncidents };
       }
