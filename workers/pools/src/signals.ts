@@ -1,5 +1,6 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
+  LeftOut,
   OutsideWord,
   RenewalTrouble,
   StoreState,
@@ -192,6 +193,7 @@ export const writerSignals = (
       }
     | undefined;
   let renewals: readonly RenewalTrouble[] | null | undefined;
+  let leftOut: LeftOut | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -229,6 +231,9 @@ export const writerSignals = (
       // Null says that this writer knows of the list and can't fill it now.
       ...(renewals !== undefined && {
         renewals: JSON.stringify({ ...binding, accounts: renewals }),
+      }),
+      ...(leftOut && {
+        leftOut: JSON.stringify({ ...binding, ...leftOut }),
       }),
     };
   };
@@ -377,6 +382,9 @@ export const writerSignals = (
     // Told right before the inventory is recorded, which publishes it.
     renewals(accounts: readonly RenewalTrouble[] | null | undefined) {
       renewals = accounts;
+    },
+    leftOut(what: LeftOut | undefined) {
+      leftOut = what;
     },
     outside(what: OutsideWord | undefined) {
       if (closePromise || (what === undefined && outside === undefined)) {

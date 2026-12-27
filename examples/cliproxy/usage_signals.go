@@ -58,3 +58,25 @@ func usageHeader(rows []route) string {
 	}
 	return strings.Join(parts, ";")
 }
+
+const leftOutName = "X-Pool-Left-Out"
+
+// Which accounts are read and left out because their use would be paid, and
+// why. The operator report names them by position, never by name.
+func leftOutHeader(rows []route) string {
+	parts := []string{"v1"}
+	last := ""
+	for _, r := range rows {
+		paid := r.paid()
+		if paid == 0 || r.Inactive || r.Account == last || len(parts) > troublesAtMost {
+			continue
+		}
+		last = r.Account
+		reason := "credits_available"
+		if paid&extraEnabled != 0 {
+			reason = "extra_usage_enabled"
+		}
+		parts = append(parts, r.Account+"="+reason)
+	}
+	return strings.Join(parts, ";")
+}

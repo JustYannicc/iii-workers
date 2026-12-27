@@ -7,6 +7,7 @@ import { privateSql } from "iii-effect-adapters/private-sql";
 import { schedule } from "iii-effect-adapters/schedule";
 import { operations } from "ledger/queries";
 
+import { accountSignals, noAccounts } from "./account-signals.ts";
 import { alerts, pausedRecoveries, timeAlerts } from "./alarms.ts";
 import type { HealthSample } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
@@ -39,7 +40,6 @@ import type { PolicyValues } from "./policy.ts";
 import { exceedsFailureRate } from "./projection.ts";
 import { plan } from "./queries.ts";
 import { collectReadiness, initializeReadiness } from "./readiness.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { whenSamplingExpected, inactiveSampling } from "./sampling-mode.ts";
 import type { InventoryInput } from "./scheduled-inventory.ts";
 import { settings } from "./settings.ts";
@@ -148,6 +148,7 @@ const evaluateMinute = (
       unconfirmed,
       writerSilent,
       routes,
+      inventory,
       current,
       input,
       expected,
@@ -201,55 +202,11 @@ const evaluateMinute = (
     const signals: Signal[] = alerts(evidence).filter(
       (s) => s.kind !== "readings" || !unconfirmed.has(s.provider)
     );
-    const connected = new Set<string>();
-    // Disconnected by an administrator on purpose: one audit record, then
-    // quiet. No disconnect alarm, and an earlier one closes without a notice.
-    const withdrawn = new Set<string>();
-    for (const group of Map.groupBy(routes, (r) =>
-      JSON.stringify([r.provider, r.account])
-    ).values()) {
-      const [first] = group;
-      if (
-        !first ||
-        missing ||
-        group.some(
-          (r) =>
-            r.observedAt > now ||
-            now - r.observedAt >= DEFAULT_MAX_SAMPLE_GAP_MS
-        )
-      ) {
-        continue;
-      }
-      const key = names.incident(first.provider, first.account);
-      if (first.hold) {
-        if (first.hold.kind === "admin_disconnected") {
-          withdrawn.add(key);
-        } else if (
-          first.hold.kind === "needs_reconciliation" &&
-          first.hold.occurrence !== undefined
-        ) {
-          signals.push({
-            provider: first.provider,
-            kind: "disconnected",
-            key,
-            severity: "critical",
-            occurrence: first.hold.occurrence,
-            details:
-              "Credential renewal was interrupted. Disconnect it with pools admin disconnect, then sign in again.",
-          });
-        }
-      } else if (group.some((r) => r.connected)) {
-        connected.add(key);
-      } else {
-        signals.push({
-          provider: first.provider,
-          kind: "disconnected",
-          key,
-          severity: "critical",
-          details: "Check the account connection in Models.",
-        });
-      }
+    const accounts = accountSignals(names, routes, status.providers, now);
+    if (!missing) {
+      signals.push(...accounts.signals);
     }
+    const { connected, withdrawn } = missing ? noAccounts : accounts;
     const observedProviders = [
       "pool",
       ...status.providers.map((p) => p.provider),
@@ -301,6 +258,9 @@ const evaluateMinute = (
         return yield* evaluate({
           connected,
           withdrawn,
+          present: new Set(
+            inventory.map((r) => names.incident(r.provider, r.account))
+          ),
           at,
           signals: signals.filter(
             (signal) =>

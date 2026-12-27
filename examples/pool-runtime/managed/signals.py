@@ -394,6 +394,30 @@ def _renewals(directory, uid, snapshot, report, now):
     return sorted(rows, key=lambda row: row["until"])
 
 
+LEFT_OUT_REASONS = {"claude": "extra_usage_enabled", "codex": "credits_available"}
+
+
+def _left_out(directory, uid, snapshot, report, now):
+    """Accounts left out because use beyond their plan would be paid, or None while nobody can say."""
+    item, _ = _observation(directory, uid, snapshot, report, now, "left-out", {"accounts", "read"})
+    if item is None or any(type(item[key]) is not list or len(item[key]) > 512 for key in ("accounts", "read")):
+        return None
+    for row in item["accounts"]:
+        if (type(row) is not dict or row.keys() != {"position", "provider", "reason"}
+                or not _safe_integer(row["position"])
+                or type(row["provider"]) is not str or type(row["reason"]) is not str
+                or LEFT_OUT_REASONS.get(row["provider"]) != row["reason"]):
+            return None
+    for row in item["read"]:
+        if (type(row) is not dict or row.keys() != {"position", "provider", "left"}
+                or not _safe_integer(row["position"]) or type(row["left"]) is not bool
+                or type(row["provider"]) is not str or row["provider"] not in LEFT_OUT_REASONS):
+            return None
+    unserved = {row["provider"] for row in item["accounts"]} - {row["provider"] for row in item["read"]}
+    return {"accounts": sorted(item["accounts"], key=lambda row: row["position"]),
+            "read": sorted(item["read"], key=lambda row: row["position"]), "unserved": sorted(unserved)}
+
+
 OUTSIDE_STATES = frozenset("office_route address_check secret_store checking".split())
 # The writer publishes every five seconds. Two missed ones prove nothing about now.
 OUTSIDE_MAX_AGE_MS = 12_000
@@ -484,6 +508,7 @@ def check_writer(
     result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
     result["secretStore"] = _secret_store(health_directory, expected_uid, snapshot, result)
     result["renewals"] = _renewals(health_directory, expected_uid, snapshot, result, now_ms)
+    result["leftOut"] = _left_out(health_directory, expected_uid, snapshot, result, now_ms)
     result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)

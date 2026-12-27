@@ -161,6 +161,19 @@ func (u *usageWindows) claude(data []byte) bool {
 	if json.Unmarshal(data, &body) != nil {
 		return false
 	}
+	// Fields come in any order. Whatever another one holds, this one decides.
+	if raw := body["extra_usage"]; raw != nil && string(raw) != "null" {
+		var extra struct {
+			Enabled *bool `json:"is_enabled"`
+		}
+		if json.Unmarshal(raw, &extra) != nil || extra.Enabled == nil {
+			return false
+		}
+		if *extra.Enabled {
+			u.blocked.flags |= extraEnabled
+			return false
+		}
+	}
 	common := 0
 	for name, raw := range body {
 		if string(raw) == "null" {
@@ -174,19 +187,7 @@ func (u *usageWindows) claude(data []byte) bool {
 		case "seven_day":
 			common++
 		case "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "seven_day_oauth_apps", "seven_day_cowork":
-		case "extra_usage":
-			var extra struct {
-				Enabled *bool `json:"is_enabled"`
-			}
-			if json.Unmarshal(raw, &extra) != nil || extra.Enabled == nil {
-				return false
-			}
-			if *extra.Enabled {
-				u.blocked.flags |= extraEnabled
-				return false
-			}
-			continue
-		case "limits":
+		case "extra_usage", "limits":
 			continue
 		default:
 			u.extraField(name, raw)

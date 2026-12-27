@@ -9,6 +9,7 @@ import {
   waitingForReceipt,
 } from "./notice.ts";
 import { enqueue, initialize as initializeOutbox } from "./outbox.ts";
+import { paidUsage } from "./readings.ts";
 
 const REPEAT_AFTER_MS = 6 * 60 * 60 * 1000;
 const REPAIR_MS = 24 * 60 * 60 * 1000;
@@ -83,6 +84,14 @@ const rows = <A, I>(
   statement: Effect.Effect<readonly unknown[], SqlError.SqlError>,
   schema: Schema.Codec<A, I>
 ) => statement.pipe(Effect.flatMap(decodeRows(schema)));
+
+/** The key of what concerns a whole provider: that none of its accounts serves. */
+export const servedKey = (provider: string) => `provider:${provider}`;
+
+// Only a connection seen again ends these. Each belongs to one account, or to
+// a provider without any that serves.
+const needsConnection = (kind: string) =>
+  kind === "disconnected" || kind === paidUsage;
 
 const signalKey = (signal: Signal) =>
   `${signal.provider}\u0000${signal.kind}\u0000${signal.key ?? ""}`;
@@ -159,6 +168,15 @@ const hasRenewal = (id: string) =>
     return matches.length > 0;
   });
 
+const hasNotice = ({ incident_id: id }: IncidentRecord) =>
+  Effect.gen(function* priorNotice() {
+    const sql = yield* SqlClient.SqlClient;
+    const matches =
+      yield* sql`SELECT 1 FROM watch_outbox WHERE incident_id=${id}
+        AND dedupe_key LIKE 'notice:%' LIMIT 1`;
+    return matches.length > 0;
+  });
+
 const writeIncidentEvent = (input: {
   readonly occurrence?: string | undefined;
   readonly incidentId: string;
@@ -221,6 +239,11 @@ const createIncident = (signal: Signal, at: number) =>
 
 const shouldNotify = (row: IncidentRecord, signal: Signal, at: number) =>
   Effect.gen(function* notificationDue() {
+    // It can last for weeks and changes nothing meanwhile. Said once, and
+    // later only if nobody could be told when it began.
+    if (signal.kind === paidUsage) {
+      return (yield* Publishing) !== null && !(yield* hasNotice(row));
+    }
     if (signal.occurrence !== undefined) {
       const sql = yield* SqlClient.SqlClient;
       const key = renewalKey(signal.occurrence, (yield* Publishing) !== null);
@@ -349,15 +372,25 @@ const quietEnd = (
   at: number,
   known: boolean,
   withdrawn: ReadonlySet<string>,
-  connected: ReadonlySet<string> | undefined
+  connected: ReadonlySet<string> | undefined,
+  present: ReadonlySet<string> | undefined
 ) =>
   Effect.gen(function* endQuietly() {
     const {
       incident_id: id,
       kind,
+      provider,
       signal_key: key,
       updated_at: last,
     } = incident;
+    if (kind === paidUsage) {
+      // Out of the pool, not merely unread. A day, so that a short absence
+      // does not tell it all again.
+      const gone = present?.has(key) === false && at - last >= REPAIR_MS;
+      return withdrawn.has(key) || (gone && key !== servedKey(provider))
+        ? ("close" as const)
+        : undefined;
+    }
     if (kind !== "disconnected") {
       return;
     }
@@ -379,13 +412,14 @@ const closeVanished = (observed: ReadonlySet<string>, at: number) =>
     const sql = yield* SqlClient.SqlClient;
     const open = yield* rows(
       sql`SELECT * FROM watch_incidents
-        WHERE kind = 'disconnected' AND state = 'open' AND updated_at <= ${at - REPAIR_MS}`,
+        WHERE kind IN ('disconnected',${paidUsage}) AND state = 'open' AND updated_at <= ${at - REPAIR_MS}`,
       IncidentRow
     );
     for (const incident of open) {
       if (
         !observed.has(incident.provider) &&
-        (yield* hasRenewal(incident.incident_id))
+        (incident.kind === paidUsage ||
+          (yield* hasRenewal(incident.incident_id)))
       ) {
         yield* closeQuietly(incident, at);
       }
@@ -398,7 +432,8 @@ const recordHealthyMinute = (
   activeSignals: readonly Signal[],
   paused: ReadonlySet<string>,
   connected: ReadonlySet<string> | undefined,
-  withdrawn: ReadonlySet<string>
+  withdrawn: ReadonlySet<string>,
+  present: ReadonlySet<string> | undefined
 ) =>
   Effect.gen(function* recordKnownHealth() {
     const sql = yield* SqlClient.SqlClient;
@@ -427,7 +462,14 @@ const recordHealthyMinute = (
       const known = knownKeys.has(
         `${incident.kind}\u0000${incident.signal_key}`
       );
-      const end = yield* quietEnd(incident, at, known, withdrawn, connected);
+      const end = yield* quietEnd(
+        incident,
+        at,
+        known,
+        withdrawn,
+        connected,
+        present
+      );
       if (end === "close") {
         yield* closeQuietly(incident, at);
       }
@@ -435,7 +477,7 @@ const recordHealthyMinute = (
         continue;
       }
       if (
-        (incident.kind === "disconnected" &&
+        (needsConnection(incident.kind) &&
           connected !== undefined &&
           !connected.has(incident.signal_key)) ||
         paused.has(incident.kind) ||
@@ -480,6 +522,7 @@ const processProvider = (
   paused: ReadonlySet<string>,
   connected: ReadonlySet<string> | undefined,
   withdrawn: ReadonlySet<string>,
+  present: ReadonlySet<string> | undefined,
   failureCapture: number | undefined
 ) =>
   Effect.gen(function* processProviderSample() {
@@ -508,7 +551,8 @@ const processProvider = (
       signals,
       paused,
       connected,
-      withdrawn
+      withdrawn,
+      present
     );
   });
 
@@ -532,6 +576,7 @@ export const observeUsageSeals = (at: number, since: number | null) => {
     new Set(),
     undefined,
     new Set(),
+    undefined,
     undefined
   );
 };
@@ -556,6 +601,8 @@ export const evaluate = (input: {
   readonly connected?: ReadonlySet<string>;
   /** Accounts an administrator disconnected on purpose: their disconnect alarm closes quietly. */
   readonly withdrawn?: ReadonlySet<string>;
+  /** Every account in the inventory, read or not. */
+  readonly present?: ReadonlySet<string>;
   readonly paused?: ReadonlyMap<string, ReadonlySet<string>>;
 }) =>
   Effect.gen(function* evaluateSignals() {
@@ -596,6 +643,7 @@ export const evaluate = (input: {
         input.paused?.get(provider) ?? new Set<string>(),
         input.connected,
         input.withdrawn ?? new Set<string>(),
+        input.present,
         input.failureCaptures?.get(provider)
       );
     }

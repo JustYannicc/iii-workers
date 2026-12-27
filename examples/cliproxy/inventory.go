@@ -255,6 +255,10 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 	}
 	windows, blocked := a.windows(data, now)
 	r.blocked = blocked
+	if blocked.flags&paidUsage != 0 {
+		r.paidAt = now
+		a.usageSucceeded()
+	}
 	if blocked.all {
 		r.ObservedAt = now
 	} else if len(windows) > 0 {
@@ -263,11 +267,17 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		r.NoSession = blocked.noSession
 		r.Healthy = true
 		a.usageSucceeded()
-	} else if blocked.flags&paidUsage != 0 {
-		r.paidAt = now
-		a.usageSucceeded()
 	}
 	return r
+}
+
+// What the answer named, if use beyond the plan is paid. A form nobody knows
+// keeps the account out as well, but that is a fault for somebody to look at.
+func (r reading) paid() usageFlags {
+	if !r.Connected {
+		return 0
+	}
+	return r.blocked.flags & (extraEnabled | creditsAvailable)
 }
 
 const quotaAgeMs = 60000
@@ -421,12 +431,18 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 		mergedAt := r.ObservedAt
 		hasUndated := slices.ContainsFunc(r.Windows, func(w window) bool { return w.ResetAt == 0 })
 		mixedReset := false
+		var paid usageFlags
 		for _, other := range original {
 			if other.retired || other.Provider != a.Provider || p.slots[other.Account].Bucket != a.Bucket {
 				continue
 			}
 			if other.blocked.denies(r.Model) {
 				r.modelRefused = true
+			}
+			// Its answer holds for the whole subscription, whichever key asked first.
+			if flags := other.paid(); flags != 0 {
+				paid |= flags
+				continue
 			}
 			if !other.Healthy || len(r.Windows) != len(other.Windows) {
 				r.Healthy = false
@@ -450,6 +466,10 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 				own.ObservedAt = min(own.ObservedAt, w.ObservedAt)
 				own.ResetAt = conservativeReset(own.ResetAt, w.ResetAt)
 			}
+		}
+		if r.Healthy && paid != 0 {
+			r.Healthy = false
+			r.blocked.flags |= paid
 		}
 		if r.NoSession || hasUndated || mixedReset {
 			r.ObservedAt = mergedAt
@@ -519,6 +539,9 @@ func (p *pool) describe(rows []route, now int64) []capability {
 		case !r.Connected:
 			c.Method = "unavailable"
 			c.Status = "unavailable"
+		case r.paid() != 0:
+			// Read and left out on purpose. Without an answer it is unknown.
+			c.Status = "paid_usage"
 		case !r.Healthy || now != 0 && !r.fresh(now):
 			c.Status = "unknown_quota"
 		case r.notRotated:

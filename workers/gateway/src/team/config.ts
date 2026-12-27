@@ -235,6 +235,7 @@ const operatorCompanions = [
   ".usage-shape",
   ".secret-store",
   ".renewals",
+  ".left-out",
 ] as const;
 
 const healthReports = (

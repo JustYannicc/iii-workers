@@ -3,6 +3,7 @@ import type { Effect, Scope } from "effect";
 import { constUndefined } from "effect/Function";
 import type { RouteAway } from "iii-effect-adapters/pool-egress";
 
+import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import type { StoreState } from "../proxy/vault-marks.ts";
@@ -102,6 +103,9 @@ export interface WriterRecorder {
   readonly renewals?: (
     accounts: readonly RenewalTrouble[] | null | undefined
   ) => void;
+  /** Accounts left out because of paid use, by the last inventory. Undefined
+   * if it said nothing. */
+  readonly leftOut?: (what: LeftOut | undefined) => void;
   /** What outside the pool the last readiness check missed, if anything. */
   readonly outside?: (what: OutsideWord | undefined) => void;
 }

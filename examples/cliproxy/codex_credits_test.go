@@ -37,6 +37,9 @@ func TestCodexCredits(t *testing.T) {
 		{"other names", `,"credits":{"available":true}`, creditsUnclear},
 		{"half", `,"credits":{"has_credits":false}`, creditsUnclear},
 		{"control in another form", `,"spend_control":"none"`, creditsUnclear},
+		{"a limit that does not say if it is reached", `,"spend_control":{"individual_limit":` + month + `}`, creditsUnclear},
+		{"a limit in another form", `,"spend_control":{"reached":false,"individual_limit":false}`, creditsUnclear},
+		{"a reached limit in another form", `,"spend_control":{"reached":true,"individual_limit":"25000"}`, creditsUnclear},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := slot{account: account{Provider: "codex", Bucket: "a"}}
@@ -155,5 +158,111 @@ func TestPaidUsageReplacesOlderReading(t *testing.T) {
 	next.paidAt, next.blocked = 0, usageBlocks{}
 	if got := settle(had, next); !got.Healthy {
 		t.Fatalf("a failed read replaced %+v", got)
+	}
+}
+
+// Watch and the operator report must tell an account that is out because its
+// use would be paid from one that cannot be read. Only a new answer says so.
+func TestPaidUsageIsNamed(t *testing.T) {
+	const review = `,"additional_rate_limits":[{"limit_name":"review","rate_limit":{"allowed":false,"limit_reached":true}}]`
+	for _, tc := range []struct{ name, provider, fields, reason string }{
+		{"credits", "codex", `,"credits":{"has_credits":true,"unlimited":false}`, "credits_available"},
+		{"credits and an exhausted extra limit", "codex", `,"credits":{"has_credits":true,"unlimited":false}` + review, "credits_available"},
+		{"extra usage", "claude", `,"extra_usage":{"is_enabled":true}`, "extra_usage_enabled"},
+		// The same answer must not read differently from one time to the next.
+		{"extra usage beside a broken limit", "claude", `,"extra_usage":{"is_enabled":true},"seven_day_opus":{"utilization":700}`, "extra_usage_enabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var reads atomic.Int32
+				fields, status := tc.fields, 200
+				f, _ := quotaSlot(t, tc.provider, func(w http.ResponseWriter, _ *http.Request) {
+					reads.Add(1)
+					w.WriteHeader(status)
+					fmt.Fprint(w, strings.TrimSuffix(quotaBody(tc.provider, 10), "}")+fields+"}")
+				})
+				check := func(want, left string) {
+					t.Helper()
+					rows := f.inventory(t.Context())
+					caps := f.describe(rows, time.Now().UnixMilli())
+					if len(caps) != 1 || caps[0].Status != want {
+						t.Fatalf("got %+v, want %s", caps, want)
+					}
+					if got := leftOutHeader(rows); got != left {
+						t.Fatalf("got %q, want %q", got, left)
+					}
+				}
+				out := "v1;" + f.order[0] + "=" + tc.reason
+				check("paid_usage", out)
+				time.Sleep(30 * time.Second)
+				check("paid_usage", out)
+				if got := reads.Load(); got != 1 {
+					t.Fatalf("asked %d times within reuse", got)
+				}
+				// A failed read says nothing about paid use, whatever was said before.
+				status = 500
+				time.Sleep(time.Minute)
+				check("unknown_quota", "v1")
+				status = 200
+				time.Sleep(time.Minute)
+				check("paid_usage", out)
+				fields = ""
+				time.Sleep(time.Minute)
+				check("connected", "v1")
+			})
+		})
+	}
+}
+
+// Nobody knows what an unknown form means, so it stays a fault to look at.
+func TestUnclearCreditsAreNotNamedPaid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var reads atomic.Int32
+		f, _ := quotaSlot(t, "codex", func(w http.ResponseWriter, _ *http.Request) {
+			reads.Add(1)
+			fmt.Fprint(w, withCodex(10, `,"credits":7`))
+		})
+		for range 2 {
+			rows := f.inventory(t.Context())
+			if caps := f.describe(rows, 0); caps[0].Status != "unknown_quota" || leftOutHeader(rows) != "v1" {
+				t.Fatalf("%+v %s", caps, leftOutHeader(rows))
+			}
+		}
+		if reads.Load() != 1 {
+			t.Fatalf("asked %d times", reads.Load())
+		}
+	})
+}
+
+// Keys on one subscription share what it may spend. If one answer already says
+// so and the other is a moment older, neither is unread.
+func TestPaidUsageOfASharedSubscription(t *testing.T) {
+	now := time.Now()
+	at := now.UnixMilli()
+	a := &slot{account: account{Provider: "codex", Account: "one", Bucket: "sub", Shared: true, Models: []model{{Model: "test"}}}}
+	b := &slot{account: account{Provider: "codex", Account: "two", Bucket: "sub", Shared: true, Models: []model{{Model: "test"}}}}
+	c := &slot{account: account{Provider: "codex", Account: "three", Bucket: "sub", Shared: true, Models: []model{{Model: "test"}}}}
+	p := &pool{slots: map[string]*slot{"one": a, "two": b, "three": c}}
+	limits := []window{{Bucket: "sub-primary", Unit: "basis_points", Kind: "quota", Cadence: "fixed", Limit: 10000, Remaining: 9000, PeriodMs: sessionMs, ObservedAt: at, ResetAt: at + 1000, Shared: true}}
+	good := reading{Connected: true, Healthy: true, ObservedAt: at, Windows: limits}
+	paid := reading{Connected: true, paidAt: at, blocked: usageBlocks{flags: creditsAvailable}, Windows: []window{}}
+	failed := reading{Connected: true, Windows: []window{}}
+	for _, tc := range []struct {
+		name             string
+		one, two, three  reading
+		sOne, sTwo, sThr string
+	}{
+		{"none", good, good, good, "connected", "connected", "connected"},
+		{"one says so", paid, good, good, "paid_usage", "paid_usage", "paid_usage"},
+		{"a failed read stays one", paid, failed, good, "paid_usage", "unknown_quota", "unknown_quota"},
+	} {
+		rows := p.routes(map[string]reading{"one": tc.one, "two": tc.two, "three": tc.three}, now)
+		got := map[string]string{}
+		for _, c := range p.describe(rows, 0) {
+			got[c.Account] = c.Status
+		}
+		if got["one"] != tc.sOne || got["two"] != tc.sTwo || got["three"] != tc.sThr {
+			t.Fatalf("%s: %v", tc.name, got)
+		}
 	}
 }

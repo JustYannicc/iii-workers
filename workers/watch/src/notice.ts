@@ -2,7 +2,7 @@ import { Context, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { calendarResetAt } from "./page-reset.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, paidUsage } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import type { Projection } from "./report.ts";
 
@@ -106,7 +106,10 @@ interface Decision {
 }
 
 const projectInventory = (input: Decision, evidence: Evidence) => {
-  const { kind, action, severity, provider: name } = input;
+  const { action, severity, provider: name } = input;
+  // The previous release refuses a kind it does not know, tries again for days
+  // and alarms about that. The sender takes the words from the incident.
+  const kind = input.kind === paidUsage ? "disconnected" : input.kind;
   if (
     !(
       kind === "heartbeat" ||

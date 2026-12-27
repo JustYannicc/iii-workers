@@ -23,6 +23,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     const {
       status,
       routes,
+      inventory,
       current,
       planningWarning,
       planningInventory,
@@ -72,6 +73,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
       unconfirmed,
       writerSilent,
       routes,
+      inventory,
       current,
       input,
       expected,

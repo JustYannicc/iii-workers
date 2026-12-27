@@ -61,6 +61,9 @@ const ProviderView = Schema.Struct({
   // An administrator took one or more of its accounts out on purpose. No
   // account and no count: only that it happened, at provider granularity.
   adminDisconnected: Schema.optionalKey(Schema.Literal(true)),
+  // One or more of its accounts is read and left out, because use beyond the
+  // plan would be paid. Said the same way.
+  paidUsage: Schema.optionalKey(Schema.Literal(true)),
 });
 
 /**

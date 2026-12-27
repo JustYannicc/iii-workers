@@ -130,6 +130,33 @@ class ManagedSignals(unittest.TestCase):
                        {"extra": 1}):
             self.assertIsNone(read([late], **change))
 
+    def test_accounts_left_out_are_closed_and_join_only_their_own_inventory(self):
+        writer = sample(freshnessDeadlineAt=NOW + 25_000)
+        self.write(writer)
+        self.assertIsNone(self.check()[0]["leftOut"])
+        companion = self.health / "operator.json.left-out"
+        fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
+        binding = {**{key: writer[key] for key in fields}, "observedAt": NOW - 1000}
+        claude = {"position": 2, "provider": "claude", "reason": "extra_usage_enabled"}
+        codex = {"position": 1, "provider": "codex", "reason": "credits_available"}
+
+        other = {"position": 3, "provider": "codex", "left": True}
+
+        def read(rows, seen=(other,), **changes):
+            companion.write_text(json.dumps({**binding, "accounts": rows, "read": seen, **changes}))
+            companion.chmod(0o600)
+            return self.check()[0]["leftOut"]
+
+        self.assertEqual(read([]), {"accounts": [], "read": [other], "unserved": []})
+        self.assertEqual(read([claude, codex]), {"accounts": [codex, claude], "read": [other], "unserved": ["claude"]})
+        for change in ({"position": 0}, {"position": True}, {"provider": "private"}, {"provider": []},
+                       {"reason": "credits_available"}, {"reason": []}, {"account": "private"}):
+            self.assertIsNone(read([{**claude, **change}]))
+        for change in ({"position": 0}, {"provider": "private"}, {"provider": []}, {"left": 1}, {"account": "private"}):
+            self.assertIsNone(read([claude], [{**other, **change}]))
+        for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": None}, {"read": {}}, {"extra": 1}):
+            self.assertIsNone(read([claude], **change))
+
     def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):
         value = sample()
         self.write(value)

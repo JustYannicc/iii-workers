@@ -26,6 +26,7 @@ import {
   proxyClient,
   refusalHeader,
 } from "../proxy/client.ts";
+import { leftOut } from "../proxy/left-out.ts";
 import { refreshCommits } from "../proxy/refresh-recovery.ts";
 import { renewalTroubles } from "../proxy/renewal-trouble.ts";
 import { usageCheck } from "../proxy/usage-shape.ts";
@@ -500,6 +501,7 @@ export const recover = (
       inventory: {
         read: inventory.current,
         usageCheck,
+        leftOut,
         renewals: (routes: readonly Route[]) =>
           reportedRenewals(
             { token, slots: config.slots },

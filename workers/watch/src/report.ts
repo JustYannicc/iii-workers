@@ -34,7 +34,8 @@ export const ProviderStatus = Schema.Struct({
     "disconnected",
   ]),
   unit: Schema.NullOr(Schema.String),
-  /** Accounts an administrator disconnected on purpose: some or all of them. */
+  /** Accounts left out on purpose, some or all of them: disconnected by an
+   * administrator, or because use beyond their plan would be paid. */
   withdrawn: Schema.optionalKey(Schema.Literals(["some", "all"])),
 });
 

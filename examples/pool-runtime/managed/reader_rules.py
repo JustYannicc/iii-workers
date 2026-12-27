@@ -37,6 +37,17 @@ SENTENCES = {
     "usage": "Some usage records expired before they were confirmed. Never replay them.",
     "renewal": ("The sign-in of an account could not be renewed, and its access ends within 15 minutes or has ended. "
                 "The pool keeps trying by itself. See \"renewals\" in the operator report for the reason."),
+    # Not faults, so they never hold back an all-clear. Each is said once, whatever restarts.
+    "account": ("The pool leaves out an account, because use beyond its plan would be paid. Nothing is spent. It can "
+                "stay out for weeks and is not said again. See \"leftOut\" in the operator report for which one and "
+                "what to do."),
+    "account_back": "An account that was left out because of paid use is used again, as far as its plan goes.",
+    "unserved_claude": ("Nobody can use Claude now. None of its accounts serves, and at least one is left out because "
+                        "use beyond its plan would be paid. See \"leftOut\" in the operator report for what to do."),
+    "unserved_codex": ("Nobody can use Codex now. None of its accounts serves, and at least one is left out because "
+                       "use beyond its plan would be paid. See \"leftOut\" in the operator report for what to do."),
+    "unserved_claude_back": "An account serves Claude again.",
+    "unserved_codex_back": "An account serves Codex again.",
     "gateway": "The supervised Gateway is not available. The pool behind it still runs.",
     "unrecorded": "The supervisor could not write its record. Automatic replacement is off for this run.",
     "unfound": "The health folders of this run cannot be found. Watch and the writer are not being checked.",
@@ -73,7 +84,12 @@ HOLDS = {
     "rebooted": 120_000,
     # One failed reading is normal during a tolerated database pause.
     "audit": 45_000, "undelivered": 45_000, "gateway": 45_000,
+    # Two inventories in a row. A failed read must not pass for a provider without any account that serves.
+    "account": 90_000, "unserved_claude": 240_000, "unserved_codex": 240_000,
 }
+# What the writer says of accounts out because of paid use. One look without an answer starts no hold anew.
+LEFT_OUT = ("account", "unserved_claude", "unserved_codex")
+UNKNOWN_MS = 120_000
 # Longer than a verified replacement, and than every startup wait together.
 REPLACE_MS = 360_000
 START_MS = 1_200_000
@@ -93,6 +109,10 @@ class View:
     # False while Watch's first readings after a start cannot show a problem yet.
     judged: bool = False
     problems: frozenset = field(default_factory=frozenset)
+    # What is left out because of paid use, by name and position, or None while nobody can say.
+    left: frozenset | None = None
+    # Which of them would be over for sure.
+    back: frozenset = field(default_factory=frozenset)
 
 
 def ready_at(snapshot):
@@ -176,11 +196,14 @@ def gateway_down(front, snapshot, now, since):
 class Rules:
     """Turn views into messages. Only `state` has to survive a restart of the reader."""
 
-    def __init__(self, state=None):
+    def __init__(self, state=None, out=None):
         # `boot` is the host boot in which a supervisor was last seen at work,
         # `down` the outages already said and `reported` what still needs a "cleared".
         self.state = state or {"version": 1, "recovered": None, "down": [], "open": [],
                                "reported": "", "boot": None, "queue": [], "remind": None}
+        # What was said of accounts out because of paid use. No restart ends it.
+        self.out = out or []
+        self.answered = None
         self.looked = self.began = self.up = None
         self.awake = 0
         self.seen = {}
@@ -210,7 +233,7 @@ class Rules:
         for name in self.seen.keys() - names:
             del self.seen[name]
         return [name for name in sorted(names)
-                if now - self.seen.setdefault(name, now) >= (HOLDS.get(name, HOLD_MS) if hold is None else hold)]
+                if now - self.seen.setdefault(name, now) >= (HOLDS.get(name.split()[0], HOLD_MS) if hold is None else hold)]
 
     def step(self, view, now, boot):
         state, said = self.state, []
@@ -287,8 +310,26 @@ class Rules:
 
     def serving(self, view, now, say):
         state = self.state
-        for name in self.held(view.problems, now):
-            if name not in state["open"]:
+        left, known = view.left, view.left is not None
+        if known:
+            self.answered = now
+        recent = self.answered is not None and now - self.answered <= UNKNOWN_MS
+        if recent and not known:
+            left = {name for name in self.seen if name.split()[0] in LEFT_OUT}
+        held = self.held(view.problems | (left or frozenset()), now)
+        out = [name for name in held if known and name not in view.problems and name not in self.out]
+        for sentence in dict.fromkeys(name.split()[0] for name in out):
+            say(sentence)
+        ended = {name for name in self.out
+                 if name in view.back and now - self.absent.setdefault(name, now) >= SETTLE_MS}
+        if known or not recent:
+            for name in set(self.out) - view.back:
+                self.absent.pop(name, None)
+        for sentence in dict.fromkeys(name.split()[0] for name in sorted(ended)):
+            say(sentence + "_back")
+        self.out = [name for name in self.out if name not in ended] + out
+        for name in held:
+            if name in view.problems and name not in state["open"]:
                 say(name)
                 state["open"].append(name)
                 state["reported"] = state["reported"] or "problem"

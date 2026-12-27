@@ -282,6 +282,10 @@ Read `renewals` in the same private report. It lists each account whose due sign
 
 A lost account stays in this list until it is signed out or in again. After a restart its reason is `unconfirmed`, and `until` is when the renewal began that lost it. After three and a half minutes its status says `uncertain`, and Watch reports it if [its delivery is set up](../../../workers/watch/README.md#operations-channel). The [outside reader](outside-reader.md) sends one message when an account that still serves has 15 minutes left. While that message is open, another account in the same trouble adds none: look at the list.
 
+Read `leftOut` in the same private report. `accounts` lists each account that is read and left out on purpose, because use beyond its plan would be paid. `position` is its place in the accounts file, counted from 1, and `reason` is `extra_usage_enabled` or `credits_available`, with what to do under `codes` below. `read` lists the accounts with a usable reading and whether one has something left (`left`). `unserved` names the providers that nobody can use: such an account is out, and no other one is read. `null` means that nobody can say, as with `renewals`.
+
+Such an account can stay out for weeks, so it is told once and is no fault. Watch stays healthy, keeps judging the other accounts and sends one message if [its delivery is set up](../../../workers/watch/README.md#operations-channel). The [outside reader](outside-reader.md) sends one too. Neither repeats it after a restart. If no account of the provider serves any more, both say that as well. Only an answer of the provider that is as young as a balance has to be keeps an account in this list. If its reading fails or stops, Watch calls the readings of the provider stale, as for any other account.
+
 Read `usageShape` in the same private report. `checked` lists each provider whose inventory included a parsed usage response for every active subscription with an account. Empty or retired slots do not count. Require the provider in `checked` and no relevant warning in `codes` before relying on a clean check. Missing evidence, an older proxy or an unmatched `operator.json.usage-shape` file leaves the check unconfirmed. `counts` increases once per code until a complete check clears it. A writer restart resets the counts. The Gateway adds the `invalid_usage` code, and takes the provider out of `checked`, when the scheduled read brings a reading that the proxy accepted and the Gateway cannot use. These signals never control readiness or admission.
 
 | Code | What to check |
@@ -298,7 +302,7 @@ Read `usageShape` in the same private report. `checked` lists each provider whos
 | `codex_additional_blocked` | Check the extra limit for exhaustion, refusal or missing data. |
 | `invalid_header` | Check that the proxy and writer agree on the usage header format. |
 
-While an account is out because of `claude_extra_usage_enabled`, `codex_credits_available` or `codex_credits_unclear`, Watch has no balance for it. It then calls all quota readings of that provider stale, asks to check the provider connection and reports itself unhealthy, although the other accounts serve. Look at `codes` first, and deal with the account or take it out of the pool.
+While an account is out because of `codex_credits_unclear`, nobody can say what it may spend. Watch then calls all quota readings of that provider stale, asks to check the provider connection and reports itself unhealthy, although the other accounts serve. Look at `codes` first, and take the account out of the pool.
 
 With sampling on, Watch can open a critical capacity incident for a flat zero subscription balance even without an hour of demand. Health confirms Exhausted over two quarter ends. The healthy account count there measures connection evidence, so it can stay positive at the limit.
 
