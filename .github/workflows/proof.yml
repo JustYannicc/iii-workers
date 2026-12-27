@@ -6,18 +6,25 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: "37cafb5b1e908f23bc528bf5fce66f738992600e"
+  OURS: "37cafb5b1e908f23bc528bf5fce66f738992600e"
+  JOINED: "555640d6862c9e2c4d32a75eb4d38800565867a6"
+  INTO: "0d83a7afda50b045ace03001620253c06ef984e1"
+  SHARE: "a5231f05817212c3ea5693c4f52038777fd149bf"
   III_TELEMETRY_ENABLED: "false"
 jobs:
   web:
-    name: Console
+    name: Console, ${{ matrix.head }}
+    strategy:
+      fail-fast: false
+      matrix:
+        head: [OURS, JOINED, INTO]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - &commit
         name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ env[matrix.head] }}" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
@@ -30,16 +37,20 @@ jobs:
       - if: "!cancelled()"
         run: pnpm --dir ade/web test
   look:
-    name: ${{ matrix.page }} in ${{ matrix.browser }}
+    name: ${{ matrix.page }} in ${{ matrix.browser }}, ${{ matrix.head }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { page: ours, browser: chromium }
-          - { page: ours, browser: webkit }
-          - { page: back, browser: chromium }
+          - { head: OURS, page: ours, browser: chromium }
+          - { head: OURS, page: ours, browser: webkit }
+          - { head: OURS, page: back, browser: chromium }
+          - { head: JOINED, page: both, browser: chromium }
+          - { head: JOINED, page: both, browser: webkit }
+          - { head: INTO, page: share-into, browser: chromium }
+          - { head: SHARE, page: share, browser: chromium }
     steps:
       - *commit
       - *node
@@ -48,7 +59,7 @@ jobs:
       - name: Get the script
         run: |
           mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-      - run: cd "$RUNNER_TEMP/proof/look" && node look.mjs ${{ matrix.page }} ${{ matrix.browser }}
+      - run: cd "$RUNNER_TEMP/proof/look" && if [ "${{ matrix.page }}" = share-into ]; then node share-into.mjs; else node look.mjs ${{ matrix.page }} ${{ matrix.browser }}; fi
         env:
           WEB: ${{ github.workspace }}/ade/web
       - if: "!cancelled()"

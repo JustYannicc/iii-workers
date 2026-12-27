@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 const which = process.argv[2]
 const here = import.meta.dirname
-const web = process.env.WEB ?? `${here}/../${which}/ade/web`
+const web = process.env.WEB ?? `${here}/../${which === 'both' ? 'ours' : which}/ade/web`
 const engine = process.argv[3] ?? 'chromium'
 const req = createRequire(`${web}/package.json`)
 const load = async (name) => import(pathToFileURL(req.resolve(name)).href)
@@ -34,7 +34,7 @@ let bad = 0
 const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` (got ${JSON.stringify(got)})`}`) }
 const browser = await browsers[engine].launch()
 const phone = devices['Pixel 7']
-async function page({ keyboard, ...device }) {
+async function page({ keyboard, query = '', ...device }) {
   const options = { keyboard }
   const context = await browser.newContext(device)
   const p = await context.newPage()
@@ -57,10 +57,102 @@ async function page({ keyboard, ...device }) {
       destroy() { super.destroy(); window.watchers = window.watchers.filter((w) => w !== this) }
     }
   })
-  await p.goto('http://ade.test/')
+  await p.goto(`http://ade.test/${query}`)
   return p
 }
-if (which === 'ours') {
+if (which === 'both') {
+  // The pull and the box that folds, together: the keyboard goes during the pull, the box folds when the finger lifts.
+  const webkit = engine === 'webkit'
+  for (const [name, query] of [['classic', ''], ['rich', '?rich']]) for (const draft of ['', 'half a message']) {
+    const what = `${name}, ${draft ? 'half a message' : 'empty'}`
+    const p = await page({ ...(webkit ? devices['iPhone 15'] : phone), query })
+    const full = p.viewportSize()
+    const size = async (keyboard) => p.setViewportSize({ width: full.width, height: full.height - (keyboard ? 300 : 0) })
+    const list = p.locator('[data-message-list]')
+    const box = p.locator('[contenteditable=true]').last()
+    const folded = () => p.locator('[data-composer-folded]').count().then((n) => n > 0)
+    const typing = () => box.evaluate((e) => e === document.activeElement)
+    const words = async () => (await box.innerText()).trim()
+    await list.waitFor()
+    await p.waitForTimeout(400)
+    check(`${what}: starts folded`, await folded())
+    await box.tap()
+    if (draft) await p.keyboard.type(draft)
+    if (!webkit) await size(true)
+    await p.waitForTimeout(400)
+    check(`${what}: a tap opens it`, !(await folded()) && (await typing()))
+    const cdp = webkit ? null : await p.context().newCDPSession(p)
+    // WebKit has no way to move a real finger here: the same events, and the list moved as the finger would.
+    const touch = (type, y, by = 0) => webkit
+      ? list.evaluate((e, { type, y, by }) => { const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true }); const at = { clientX: 150, clientY: y }; Object.defineProperty(event, 'touches', { value: type === 'touchEnd' ? [] : [at] }); e.scrollTop -= by; e.querySelector('[data-message-id]').dispatchEvent(event) }, { type, y, by })
+      : cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 150, y }] })
+    // One pull; the keyboard's room comes back while the finger is still down, as on a phone.
+    const pull = async (far, withKeyboard) => {
+      await touch('touchStart', 100)
+      let gone = !withKeyboard
+      for (let i = 1; i <= 10; i++) {
+        await touch('touchMove', 100 + (far * i) / 10, far / 10)
+        await p.waitForTimeout(20)
+        if (!webkit && !gone && !(await typing())) { await size(false); gone = true }
+      }
+      await p.waitForTimeout(250)
+    }
+    // Where one message stands on the screen.
+    const mark = () => list.evaluate((e) => { const top = e.getBoundingClientRect().top; const m = [...e.querySelectorAll('[data-message-id]')].find((n) => n.getBoundingClientRect().bottom > top + 40); return m.dataset.messageId })
+    const place = (id) => list.evaluate((e, id) => Math.round(e.querySelector(`[data-message-id="${id}"]`)?.getBoundingClientRect().top ?? NaN), id)
+    // Up from the end first, or the end itself would follow the page as it grows.
+    await list.evaluate((e) => { e.scrollTop -= 900 })
+    await p.waitForTimeout(300)
+    if (name === 'rich' && !draft) await p.screenshot({ path: `${out}/both-${engine}-1-writing.png` })
+    await pull(150, true)
+    check(`${what}: the pull takes the keyboard away`, webkit ? true : !(await typing()), await typing())
+    const id = await mark()
+    const before = await place(id)
+    await touch('touchEnd', 250)
+    await p.waitForTimeout(600)
+    const after = await place(id)
+    check(`${what}: the text stays where it was when the finger lifts`, Math.abs(after - before) <= 2, [before, after])
+    check(`${what}: the box is ${draft ? 'open' : 'folded'} afterwards`, (await folded()) === (draft === '' && !(await typing())), await folded())
+    check(`${what}: the words are still there`, (await words()) === draft || (!draft && (await words()).length < 60), await words())
+    check(`${what}: the list doesn't follow`, (await list.getAttribute('data-tail-scroll')) === 'paused', await list.getAttribute('data-tail-scroll'))
+    await p.waitForTimeout(500)
+    check(`${what}: the keyboard stays away`, webkit || !(await typing()))
+    if (name === 'rich') await p.screenshot({ path: `${out}/both-${engine}-${draft ? '3-half' : '2-empty'}.png` })
+    // Return, in a box that was folded or open.
+    await box.tap()
+    await p.waitForTimeout(300)
+    await p.keyboard.press('End')
+    if (!draft) await p.keyboard.type('one')
+    if (webkit) await p.keyboard.press('Shift+Enter')
+    else {
+      const key = { key: 'Enter', code: '', windowsVirtualKeyCode: 13, text: '\r' }
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
+      await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key, text: undefined })
+    }
+    await p.keyboard.type('two')
+    const text = (await words()).replace(/\n+/g, '\n')
+    check(`${what}: Return is a new line`, (await p.evaluate(() => window.sent.length)) === 0 && text === `${draft || 'one'}\ntwo`, text)
+    if (!webkit) {
+      const back = async () => { const took = await p.evaluate(() => { const top = window.watchers.pop(); if (!top) return false; top.requestClose(); return true }); await p.waitForTimeout(500); return took }
+      const plus = p.getByRole('button', { name: /attach files, model and settings/i }).first()
+      for (const state of ['open', 'folded']) {
+        if (state === 'folded') {
+          await box.tap(); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete')
+          await list.tap({ position: { x: 5, y: 60 } }); await p.waitForTimeout(400)
+          if (!(await folded())) { check(`${what}: a tap beside the empty box folds it`, false); continue }
+        }
+        const was = await words()
+        await plus.tap()
+        await p.getByRole('dialog').first().waitFor()
+        await p.waitForTimeout(400)
+        const took = await back()
+        check(`${what}: Back closes the settings of the ${state} box`, took && (await p.getByRole('dialog').count()) === 0 && (await words()) === was, [took, await words()])
+        check(`${what}: with nothing open Back is the page's, ${state} box`, !(await back()))
+      }
+    }
+    await p.context().close()
+  }
+} else if (which === 'ours') {
   // The new message box under a chat, the way our own build has it.
   const webkit = engine === 'webkit'
   const p = await page(webkit ? { ...devices['iPhone 15'], keyboard: true } : phone)
