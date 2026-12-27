@@ -23,6 +23,7 @@ import type {
 } from "./projection.ts";
 import type { Reading } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
+import { settleBalances } from "./settled-balances.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
 import { undatedAccounts, unreadAccounts } from "./unread-accounts.ts";
@@ -112,7 +113,7 @@ export const prepareCapacity = (
   const captured = bridgeReadings(recorded);
   const { others, rows: readings, seats } = keepApart(captured);
   const apart = seats.size;
-  const history = punctualCodex(readings);
+  const history = punctualCodex(settleBalances(readings).rows);
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
   );

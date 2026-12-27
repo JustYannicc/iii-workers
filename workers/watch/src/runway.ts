@@ -15,6 +15,7 @@ import {
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import type { ProviderStatus } from "./report.ts";
+import { confirmingMinutes, settleBalances } from "./settled-balances.ts";
 
 const minute = 60_000;
 const hour = 60 * minute;
@@ -99,6 +100,10 @@ interface Usage {
   total: number;
   duration: number;
   recentDuration: number;
+  /** What the minutes took that only confirm the others. Some of it can still
+   * be booked. */
+  open: number;
+  openDuration: number;
 }
 
 const consumed = (before: Known, after: Known) => {
@@ -175,8 +180,13 @@ const sampleMeters = (
 
 // A verified refill can already show usage at the reset instant.
 // Count it in (cutoff, end] without adding any observed time.
-const addOpeningDebit = (sample: Usage, change: number, age: number) => {
-  if (age < 15 * minute) {
+const addOpeningDebit = (
+  sample: Usage,
+  change: number,
+  age: number,
+  recentAge: number
+) => {
+  if (recentAge < 15 * minute) {
     sample.recent += change;
   }
   if (age < hour) {
@@ -190,14 +200,21 @@ const recordInterval = (
   at: number,
   start: number,
   end: number,
-  whole: boolean
+  whole: boolean,
+  confirmed: number
 ) => {
   const elapsed = at - start;
-  if (elapsed === 0) {
-    addOpeningDebit(sample, change, end - at);
+  if (at > confirmed) {
+    // The newest reading can hold bookings that no other one shows.
+    sample.open += at < end ? change : 0;
+    sample.openDuration += elapsed;
     return true;
   }
-  const recent = Math.max(0, at - Math.max(start, end - 15 * minute));
+  if (elapsed === 0) {
+    addOpeningDebit(sample, change, end - at, confirmed - at);
+    return true;
+  }
+  const recent = Math.max(0, at - Math.max(start, confirmed - 15 * minute));
   const total = Math.max(0, at - Math.max(start, end - hour));
   if (whole) {
     // Prorating a sample across a cutoff could round away a deficit.
@@ -215,11 +232,31 @@ const recordInterval = (
   return true;
 };
 
+const unused = (meter: Meter): Usage => ({
+  meter,
+  recent: 0,
+  total: 0,
+  duration: 0,
+  recentDuration: 0,
+  open: 0,
+  openDuration: 0,
+});
+
+const follows = (
+  prior: ReadonlyMap<string, Meter>,
+  current: ReadonlyMap<string, Meter>,
+  elapsed: number
+) =>
+  current.size === prior.size &&
+  elapsed > 0 &&
+  elapsed < DEFAULT_MAX_SAMPLE_GAP_MS;
+
 const measure = (
   provider: string,
   history: readonly Reading[],
   end: number,
-  whole = false
+  whole = false,
+  confirmed = end
 ) => {
   let prior: Map<string, Meter> | undefined;
   let previousAt = 0;
@@ -231,23 +268,12 @@ const measure = (
     if (!current || current.size === 0) {
       return;
     }
-    if (
-      prior &&
-      (current.size !== prior.size ||
-        at <= previousAt ||
-        at - previousAt >= DEFAULT_MAX_SAMPLE_GAP_MS)
-    ) {
+    if (prior && !follows(prior, current, at - previousAt)) {
       return;
     }
     for (const [key, meter] of current) {
       if (!prior) {
-        usage.set(key, {
-          meter,
-          recent: 0,
-          total: 0,
-          duration: 0,
-          recentDuration: 0,
-        });
+        usage.set(key, unused(meter));
         continue;
       }
       const last = prior.get(key);
@@ -268,7 +294,7 @@ const measure = (
         last.window.resetAt === meter.window.resetAt
           ? previousAt
           : last.window.resetAt;
-      if (!recordInterval(sample, change, at, start, end, whole)) {
+      if (!recordInterval(sample, change, at, start, end, whole, confirmed)) {
         return;
       }
     }
@@ -296,9 +322,14 @@ const aggregate = (samples: readonly Usage[], recent: boolean) => {
   const individual = new Map<string, number>();
   let shared = 0;
   for (const s of samples) {
-    const perMinute = recent
-      ? (s.recent * minute) / s.recentDuration
-      : (s.total * minute) / s.duration;
+    const [used, duration] = recent
+      ? [s.recent, s.recentDuration]
+      : [s.total, s.duration];
+    // A rush in the newest minutes counts before they are confirmed.
+    const perMinute = Math.max(
+      (used * minute) / duration,
+      ((used + s.open) * minute) / (duration + s.openDuration)
+    );
     const { account, window } = s.meter;
     if (window.shared) {
       shared = Math.max(shared, perMinute);
@@ -342,6 +373,26 @@ const separated = (group: readonly Usage[], without: ReadonlySet<string>) => {
     : undefined;
 };
 
+// The hour as the provider saw it. Only where its bookings came back does it
+// end with the minutes that later readings confirm. What two of the newest ones
+// show counts beyond the most that came back on any of its limits.
+const measureSettled = (
+  provider: string,
+  history: readonly Reading[],
+  end: number
+) => {
+  const { lifted, rows } = settleBalances(history);
+  const back = lifted.get(provider);
+  if (back === undefined) {
+    return measure(provider, rows, end);
+  }
+  const confirmed = end - confirmingMinutes * minute;
+  return measure(provider, rows, end, false, confirmed)?.map((s) => ({
+    ...s,
+    open: Math.max(0, s.open - back * s.meter.window.limit),
+  }));
+};
+
 export const estimateBurn = (
   provider: string,
   history: readonly Reading[],
@@ -361,7 +412,7 @@ export const estimateBurn = (
         !observedInTime(r, end, now, DEFAULT_MAX_SAMPLE_GAP_MS)
     )
       ? undefined
-      : measure(provider, ordered.slice(Math.max(0, start)), end);
+      : measureSettled(provider, ordered.slice(Math.max(0, start)), end);
   const demands = new Map<string, Map<string, Rate>>();
   const totals = new Map<string, Rate>();
   const separate: Separate = new Map();
@@ -393,7 +444,9 @@ export const estimateBurn = (
     end > now ||
     start === -1 ||
     samples.some(
-      (s) => s.duration < hour - minute || s.recentDuration < 14 * minute
+      (s) =>
+        s.duration + s.openDuration < hour - minute ||
+        s.recentDuration + s.openDuration < 14 * minute
     );
   return {
     learning,

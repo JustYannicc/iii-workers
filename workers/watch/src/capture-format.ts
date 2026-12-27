@@ -4,8 +4,8 @@ import { invalidHistory } from "./aliases.ts";
 import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
 import type { Envelope, LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
-import { withPosition } from "./reading-order.ts";
-import type { Reading, RouteReading } from "./readings.ts";
+import { replayPosition, withPosition } from "./reading-order.ts";
+import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 
 type Minute = typeof RecordedMinute.Type;
 const numberAt = (values: readonly number[], i: number) => {
@@ -269,6 +269,123 @@ export const withResets = (
     }
   }
   return remember(row, { pattern, values, order });
+};
+
+/** A subscription limit, the same in each minute. */
+export interface QuotaLimit {
+  readonly key: string;
+  readonly provider: string;
+  readonly limit: number | null;
+  readonly periodMs: number | null;
+}
+interface Place extends QuotaLimit {
+  readonly offsets: number[];
+}
+const balanceKey = (provider: string, bucket: string) =>
+  JSON.stringify([provider, bucket]);
+
+// A month of minutes repeats a few layouts, and they already say where each
+// subscription limit is. One that accounts share is in several places.
+const places = new WeakMap<object, readonly Place[]>();
+const quotaPlaces = (pattern: Compact["pattern"]) => {
+  const known = places.get(pattern);
+  if (known) {
+    return known;
+  }
+  const own = new Map<string, Place>();
+  for (const { s, offset } of pattern.entries) {
+    for (const [i, { bucket, kind, limit, periodMs }] of s.windows.entries()) {
+      if (s.billing === "quota" && kind === "quota") {
+        const key = balanceKey(s.provider, bucket);
+        const { provider } = s;
+        const place = own.get(key) ?? {
+          key,
+          limit,
+          offsets: [],
+          periodMs,
+          provider,
+        };
+        place.offsets.push(offset + 2 + i * 4);
+        own.set(key, place);
+      }
+    }
+  }
+  const list = [...own.values()];
+  places.set(pattern, list);
+  return list;
+};
+
+/** The same minute with other balances of subscription limits, each asked for
+ * once. A compact capture stays one. */
+export const withBalances = (
+  row: Reading,
+  // A month at the largest size has millions of balances, so none of them
+  // becomes an object.
+  balanceOf: (
+    quota: QuotaLimit,
+    remaining: number,
+    observedAt: number,
+    resetAt: number | null
+  ) => number
+): Reading => {
+  const source = patterns.get(row);
+  if (!source) {
+    const asked = new Map<string, { from: number; to: number }>();
+    const settled = (provider: string, w: WindowReading) => {
+      const key = balanceKey(provider, w.bucket);
+      const { remaining } = w;
+      const answer = asked.get(key) ?? {
+        from: remaining,
+        to: balanceOf(
+          { key, limit: w.limit, periodMs: w.periodMs, provider },
+          remaining,
+          w.observedAt,
+          w.resetAt
+        ),
+      };
+      asked.set(key, answer);
+      // Places that disagree about a limit still do afterwards.
+      return answer.from === remaining ? answer.to : remaining;
+    };
+    return {
+      ...row,
+      routes: row.routes.map((r) => {
+        if (r.billing !== "quota") {
+          return r;
+        }
+        const windows = r.windows.map((w) =>
+          w.kind === "quota" ? { ...w, remaining: settled(r.provider, w) } : w
+        );
+        const rank = replayPosition(r);
+        return rank === undefined
+          ? { ...r, windows }
+          : withPosition({ ...r, windows }, rank);
+      }),
+    };
+  }
+  const { pattern, order } = source;
+  let values: number[] | undefined;
+  for (const place of quotaPlaces(pattern)) {
+    const { offsets } = place;
+    const [first = 0] = offsets;
+    const reset = numberAt(source.values, first + 3);
+    const remaining = numberAt(source.values, first + 1);
+    const settled = balanceOf(
+      place,
+      remaining,
+      numberAt(source.values, first),
+      reset === -1 ? null : reset
+    );
+    if (settled !== remaining) {
+      values ??= [...source.values];
+      for (const offset of offsets) {
+        if (values[offset + 1] === remaining) {
+          values[offset + 1] = settled;
+        }
+      }
+    }
+  }
+  return values ? remember(row, { pattern, values, order }) : row;
 };
 
 /** The same minutes without some accounts of a provider. */

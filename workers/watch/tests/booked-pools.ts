@@ -1,0 +1,394 @@
+// Made-up pools whose requests are booked. A request ends, its booking counts
+// until the next answer of the provider covers it, and the provider reports
+// whole percents.
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
+import { testLayer } from "iii-effect";
+import { layer as sqlClient } from "iii-effect-adapters/sql-client";
+import { databaseInMemory } from "iii-effect-adapters/testing/database";
+import { spendable } from "pool-routing";
+import type { Charge, Route, Window } from "pool-routing";
+import { vi } from "vitest";
+
+import { openCapture } from "../src/capture-format.ts";
+import type { LayoutCache } from "../src/capture-layout.ts";
+import { decodeCapture, encodeCapture } from "../src/capture-layout.ts";
+import { limit, session, week } from "../src/claude-inventory.ts";
+import { capture, initialize, readings } from "../src/collector.ts";
+import type { Reading } from "../src/readings.ts";
+import { minute, start } from "./claude-data.ts";
+
+export interface BookedPool {
+  readonly provider: "claude" | "codex";
+  readonly accounts: number;
+  readonly weeks: number;
+  /** What a request books on each limit. Zero leaves the provider alone. */
+  readonly booked: number;
+  /** What a request really takes from five hours, in basis points. */
+  readonly real: number;
+  /** Requests that end on an account in a minute of the working day. */
+  readonly busy: number;
+  /** Every midnight the gateway starts anew. It books this until it has seen 50
+   * answers on an account. */
+  readonly untilLearned?: number;
+  /** Requests that still run at each capture of the working day. */
+  readonly running?: number;
+  readonly seed?: number;
+  /** How old an answer is in its capture, at least and at most. */
+  readonly ages?: readonly [number, number];
+  /** The plan has no five-hour limit. */
+  readonly weekOnly?: true;
+  /** The local time at which a week ends, after Monday midnight. */
+  readonly weekEnds?: number;
+  /** How long after a full hour the five hours of Codex end. */
+  readonly sessionEnds?: number;
+}
+
+const random = (from: number) => {
+  let state = from;
+  return () => {
+    state = (Math.imul(state, 1_103_515_245) + 12_345) % 2_147_483_648;
+    return Math.abs(state) / 2_147_483_648;
+  };
+};
+
+const hour = 60 * minute;
+const byDay = (at: number) => {
+  const now = Math.floor(((at - start) / hour) % 24);
+  return now >= 8 && now < 18;
+};
+
+interface Turn {
+  readonly at: number;
+  readonly account: number;
+  readonly booked: number;
+}
+
+const turnsOf = (
+  { accounts, booked, busy, seed = 1, untilLearned = booked }: BookedPool,
+  count: number
+) => {
+  const draw = random(seed * 7919);
+  const turns: Omit<Turn, "booked">[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const from = start + i * minute;
+    const mean = byDay(from) ? busy : busy / 20;
+    for (let account = 0; account < accounts; account += 1) {
+      // As many as this many equal chances give.
+      for (let n = 0; n < 4 * Math.ceil(busy); n += 1) {
+        const [chance, second] = [draw(), draw()];
+        if (chance < mean / (4 * Math.ceil(busy))) {
+          turns.push({ account, at: from + Math.floor(second * minute) });
+        }
+      }
+    }
+  }
+  const answers = new Map<string, number>();
+  return turns
+    .toSorted((a, b) => a.at - b.at)
+    .map((turn): Turn => {
+      const key = `${turn.account} ${Math.floor((turn.at - start) / (24 * hour))}`;
+      const before = answers.get(key) ?? 0;
+      answers.set(key, before + 1);
+      return { ...turn, booked: before < 50 ? untilLearned : booked };
+    });
+};
+
+// The provider reports whole percents.
+const left = (used: number) =>
+  limit - Math.min(limit, Math.round(used / 100) * 100);
+
+/** The provider's side of one account. */
+const makeAccount = (pool: BookedPool, index: number) => {
+  const name = `slot-${index}`;
+  const { provider, real, sessionEnds = 0, weekEnds = 0 } = pool;
+  const [short, long] =
+    provider === "claude"
+      ? ["five_hour", "seven_day"]
+      : ["primary", "secondary"];
+  let opened = provider === "codex" ? start - session + sessionEnds : undefined;
+  let spent = 0;
+  let weekly = 0;
+  let period = -2;
+  const pass = (at: number) => {
+    if (opened !== undefined && at >= opened + session) {
+      opened =
+        provider === "codex"
+          ? opened + session * Math.floor((at - opened) / session)
+          : undefined;
+      spent = 0;
+    }
+    const current = Math.floor((at - start - weekEnds) / week);
+    if (current !== period) {
+      period = current;
+      weekly = 0;
+    }
+  };
+  return {
+    name,
+    buckets: [
+      ...(pool.weekOnly ? [] : [`${name}-${short}`]),
+      `${name}-${long}`,
+    ],
+    spend(at: number) {
+      pass(at);
+      opened ??= at;
+      spent += real;
+      weekly += real / 8;
+    },
+    read(at: number): readonly Window[] {
+      pass(at);
+      const common = {
+        cadence: "fixed",
+        kind: "quota",
+        limit,
+        observedAt: at,
+        shared: false,
+        unit: "basis_points",
+      } as const;
+      const own = {
+        ...common,
+        bucket: `${name}-${long}`,
+        periodMs: week,
+        remaining: left(weekly),
+        resetAt: start + weekEnds + (period + 1) * week,
+      };
+      return pool.weekOnly
+        ? [own]
+        : [
+            {
+              ...common,
+              bucket: `${name}-${short}`,
+              periodMs: session,
+              remaining: left(spent),
+              resetAt: opened === undefined ? null : opened + session,
+            },
+            own,
+          ];
+    },
+  };
+};
+
+const modelOf = ({ provider }: BookedPool) =>
+  provider === "claude" ? "claude-opus-5-6" : "gpt-5";
+
+const chargesFor = (
+  { provider }: BookedPool,
+  buckets: readonly string[],
+  settledAt: number | null,
+  amount: number
+) =>
+  buckets.map((bucket): Charge => ({
+    amount,
+    bucket,
+    metered: false,
+    provider,
+    resetAt: 0,
+    settledAt,
+    unit: "basis_points",
+  }));
+
+/** What the gateway hands to each capture, to be asked for in their order. */
+const minutesOf = (pool: BookedPool) => {
+  const { ages = [26_000, 58_000], booked, provider, running = 0 } = pool;
+  const [least, most] = ages;
+  const draw = random(4711 + (pool.seed ?? 1));
+  const count = (pool.weeks * week) / minute + 31;
+  const turns = turnsOf(pool, count);
+  const accounts = Array.from({ length: pool.accounts }, (_, i) =>
+    makeAccount(pool, i)
+  );
+  let covered = 0;
+  const minuteAt = (index: number) => {
+    const at = start + (index - 1) * minute + 1000;
+    const seen = at - least - Math.floor(draw() * (most - least));
+    for (; (turns[covered]?.at ?? Infinity) < seen; covered += 1) {
+      const turn = turns[covered];
+      accounts[turn?.account ?? -1]?.spend(turn?.at ?? seen);
+    }
+    const ended = turns
+      .slice(covered, covered + 2000)
+      .filter((turn) => turn.at <= at);
+    const streams = booked > 0 && byDay(at) ? running : 0;
+    const charges = [
+      ...ended.flatMap((turn) =>
+        chargesFor(
+          pool,
+          accounts[turn.account]?.buckets ?? [],
+          turn.at,
+          turn.booked
+        )
+      ),
+      ...accounts.flatMap(({ buckets }) =>
+        chargesFor(pool, buckets, null, streams * booked)
+      ),
+    ].filter((charge) => charge.amount > 0);
+    const routes = accounts.map((account): Route => ({
+      account: account.name,
+      aliases: [],
+      billing: "quota",
+      connected: true,
+      healthy: true,
+      maxStreams: 8,
+      model: modelOf(pool),
+      observedAt: seen,
+      provider,
+      restriction: null,
+      windows: account.read(seen),
+    }));
+    return { at, charges, routes, seen, streams };
+  };
+  return { count, minuteAt };
+};
+
+// A limit that ended since the answer leaves no balance.
+const current = (route: Route, at: number) =>
+  route.windows.every((w) => w.resetAt === null || w.resetAt > at);
+
+/** The first minutes of the pool, stored by the real capture. */
+export const capturedPool = async (pool: BookedPool, first = Infinity) => {
+  const folder = await mkdtemp(path.join(tmpdir(), "watch-booked-"));
+  const file = path.join(folder, "alias");
+  await writeFile(file, randomBytes(32), { mode: 0o600 });
+  vi.stubEnv("POOL_NAME", "example");
+  vi.stubEnv("POOL_WATCH_ALIAS_FILE", file);
+  const db = databaseInMemory();
+  const live = sqlClient().pipe(
+    Layer.provide(
+      db.layer.pipe(Layer.provideMerge(testLayer({ name: "watch" })))
+    )
+  );
+  try {
+    return await Effect.runPromise(
+      Effect.gen(function* record() {
+        yield* initialize;
+        const { count, minuteAt } = minutesOf(pool);
+        let through = start;
+        for (let i = 0; i < Math.min(count, first); i += 1) {
+          const { at, charges, routes, seen, streams } = minuteAt(i);
+          through = at;
+          yield* TestClock.setTime(at);
+          yield* capture(
+            routes,
+            {
+              charges,
+              streams: routes.map(({ account, provider }) => ({
+                account,
+                count: streams,
+                provider,
+                retryAt: 0,
+              })),
+            },
+            routes.map(({ account, provider }) => ({
+              account,
+              observedAt: seen,
+              provider,
+              status: "connected",
+            })),
+            "regular",
+            undefined,
+            seen,
+            current
+          );
+        }
+        return yield* readings(0, through);
+      }).pipe(Effect.provide(Layer.merge(live, TestClock.layer())))
+    );
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(folder, { force: true, recursive: true });
+  }
+};
+
+const storedAs = (
+  provider: string,
+  window: Window,
+  settled: readonly Charge[],
+  charges: readonly Charge[]
+) => {
+  const remaining = spendable(provider, window, {
+    charges: settled,
+    streams: [],
+  });
+  const free = spendable(provider, window, { charges, streams: [] });
+  return { remaining, reserved: remaining - free };
+};
+
+/** The whole pool with the arithmetic of a capture and without a database. */
+export const bookedPool = (pool: BookedPool): readonly Reading[] => {
+  const cache: LayoutCache = new Map();
+  const layouts = new Map<string, ReturnType<typeof decodeCapture>>();
+  const history: Reading[] = [];
+  const { count, minuteAt } = minutesOf(pool);
+  for (let i = 0; i < count; i += 1) {
+    const { at, charges, routes, seen, streams } = minuteAt(i);
+    const settled = charges.filter((charge) => charge.settledAt !== null);
+    const rows = routes.map((route) => {
+      const read = current(route, at);
+      const { account, billing, maxStreams, model, provider } = route;
+      return {
+        account,
+        billing,
+        connected: true,
+        healthy: read,
+        maxStreams,
+        model,
+        observedAt: seen,
+        provider,
+        streams,
+        ...(!read && { unavailable: true as const }),
+        windows: read
+          ? route.windows.map(
+              ({ cadence: _cadence, timeZone: _zone, ...w }) => ({
+                ...w,
+                // The capture stores no name that tells the limit.
+                bucket: Buffer.from(w.bucket).toString("hex"),
+                cadence: "fixed" as const,
+                ...(provider === "claude" && {
+                  claudeWindow:
+                    w.periodMs === session
+                      ? ("five_hour" as const)
+                      : ("seven_day" as const),
+                }),
+                ...storedAs(provider, w, settled, charges),
+              })
+            )
+          : [],
+      };
+    });
+    const key = rows.map((r) => r.windows.length).join(" ");
+    const raw =
+      layouts.get(key) ??
+      decodeCapture(encodeCapture({ at, regular: true, routes: rows }));
+    layouts.set(key, raw);
+    if (!("v" in raw)) {
+      throw new Error("Not a compact capture");
+    }
+    const stamps = rows.flatMap((r) => [r, ...r.windows]);
+    history.push(
+      openCapture(
+        {
+          ...raw,
+          at,
+          routes: stamps.map(({ observedAt }) => ({ observedAt })),
+          values: rows.flatMap((r) => [
+            r.streams,
+            ...r.windows.flatMap((w) => [
+              w.remaining,
+              w.reserved,
+              w.resetAt ?? -1,
+            ]),
+          ]),
+        },
+        rows.map((_, rank) => rank),
+        cache
+      )
+    );
+  }
+  return history;
+};
