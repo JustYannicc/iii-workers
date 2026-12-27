@@ -1,0 +1,308 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 93b6f693c1..bd321cb7b4 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -7,7 +7,8 @@
+ - **The way to an answer is one line.** Once a turn is over, its thoughts, calls and words in
+   between stand behind "Worked for 9s" above the answer; a click shows them. What needs you stays in
+   sight: an approval, a question, a failed call, a card such as a sub-agent's or a picture, and a
+-  turn that failed. A turn you were reading, or opened a call in, stays open.
++  turn that failed. A turn you were reading, or opened a call in, stays open. Work you wrote into the
++  middle of folds with the next answer, as "Worked for 12m so far", and its last words stay.
+ - **What the agent did reads as quiet lines.** One call is one line without a card around it; several
+   are a line that opens to their list. A long list stays about ten lines high and scrolls by itself.
+   What waits for your approval keeps its card, so it stands out.
+diff --git a/ade/web/src/components/chat/turn-folds.test.ts b/ade/web/src/components/chat/turn-folds.test.ts
+index a7b3fa196c..3d03758b7b 100644
+--- a/ade/web/src/components/chat/turn-folds.test.ts
++++ b/ade/web/src/components/chat/turn-folds.test.ts
+@@ -246,25 +246,6 @@ describe('a finished turn', () => {
+     expect(drawn(messages)).toEqual(rowsOf(messages).map(words))
+   })
+ 
+-  it('has no line above a message that came into the middle of its work', () => {
+-    const older = [
+-      ask('ask'),
+-      call('c1'),
+-      step('words', 4),
+-      call('c2'),
+-      ask('next'),
+-    ]
+-    for (const idle of [true, false]) {
+-      expect(drawn(older, { idle })).toEqual(rowsOf(older).map(words))
+-    }
+-    const goesOn = [...older, call('c3'), say('answer', 9)]
+-    expect(drawn(goesOn)).toEqual([
+-      ...rowsOf(older).map(words),
+-      '[Worked for 9s]',
+-      'answer',
+-    ])
+-  })
+-
+   it('folds an older one that does not say how its reply ended', () => {
+     const old = say('answer', 9, { stopReason: undefined })
+     expect(drawn([ask('ask'), call('c1'), old, ask('next')])).toEqual([
+@@ -291,6 +272,159 @@ describe('a finished turn', () => {
+   })
+ })
+ 
++describe('work that a message came into the middle of', () => {
++  const cut = [
++    ask('ask'),
++    call('c1'),
++    step('note', 2),
++    call('c2'),
++    step('last note', 4),
++    call('c3', { createdAt: 6000 }),
++    ask('next', 7),
++  ]
++  const answered = [...cut, call('c4'), say('answer', 16)]
++  /** Counts the lines of a chat as it grows, in one list. */
++  const counting = () => {
++    const folds = createTurnFolds()
++    return (chat: Message[], idle: boolean) =>
++      folds(rowsOf(chat), { idle, keepsInSight: () => false }).length
++  }
++
++  it('folds with the next answer, all but its last note', () => {
++    expect(drawn(answered)).toEqual([
++      'ask',
++      '[Worked for 6s so far]',
++      'last note',
++      'next',
++      '[Worked for 9s]',
++      'answer',
++    ])
++  })
++
++  it('is open until that answer is there', () => {
++    for (const idle of [true, false]) {
++      expect(drawn(cut, { idle })).toEqual(rowsOf(cut).map(words))
++      const atWork = [...cut, call('c4'), step('on it', 9), call('c5')]
++      expect(drawn(atWork, { idle })).toEqual(rowsOf(atWork).map(words))
++    }
++    const all = rowsOf(answered).map(words)
++    expect(drawn(answered, { idle: false })).toEqual(all)
++    const failed = notice('failure', { kind: 'turn-failure' })
++    expect(drawn([...answered, failed])).toEqual([...all, 'failure'])
++    // Neither is a turn that was stopped.
++    const stopped = [...cut, call('c4'), notice('e_t1_0_stopped'), ask('go on')]
++    expect(drawn(stopped)).toEqual([
++      ...rowsOf(cut).map(words),
++      '[Stopped]',
++      'go on',
++    ])
++  })
++
++  it('folds every piece above the answer, also one without a word', () => {
++    const chat = [
++      ...cut,
++      call('c4', { createdAt: 9000 }),
++      ask('third', 10),
++      ask('fourth', 11),
++      call('c5'),
++      say('answer', 16),
++    ]
++    expect(drawn(chat)).toEqual([
++      'ask',
++      '[Worked for 6s so far]',
++      'last note',
++      'next',
++      '[Worked for 2s so far]',
++      'third',
++      'fourth',
++      '[Worked for 5s]',
++      'answer',
++    ])
++  })
++
++  it('has no line where the agent had not begun', () => {
++    const told = notice('told', { kind: 'model-note' })
++    const chat = [ask('ask'), told, ask('next', 7), say('answer', 9)]
++    expect(drawn(chat)).toEqual(['ask', 'told', 'next', 'answer'])
++    // Unless it was stopped before it could.
++    chat[1] = notice('e_t1_0_stopped')
++    expect(drawn(chat)).toEqual(['ask', '[Stopped]', 'next', 'answer'])
++  })
++
++  it('stays folded once it was, whatever comes below', () => {
++    const count = counting()
++    expect(count(cut, false)).toBe(0)
++    expect(count(answered, true)).toBe(2)
++    // The chat is busy a moment before the new message is there.
++    expect(count(answered, false)).toBe(1)
++    // The answer was none after all.
++    expect(count([...answered, call('c5')], false)).toBe(1)
++  })
++
++  it('does not fold at once what went on after its answer', () => {
++    const count = counting()
++    const done = [ask('ask'), call('c1'), say('answer', 3)]
++    expect(count(done, true)).toBe(1)
++    expect(count([...done, call('c2'), ask('next')], false)).toBe(0)
++  })
++
++  it('keeps what needs the person, and every answer in it', () => {
++    const chat = [
++      ask('ask'),
++      say('cc_1:0', 1),
++      call('cc_2:0'),
++      call('waits', { pendingApproval: true }),
++      call('runs', { running: true }),
++      call('asks', { functionId: 'harness::ask' }),
++      step('last note', 4),
++      call('failed'),
++      call('c1'),
++      ask('next', 7),
++      say('answer', 9),
++    ]
++    const rows = rowsOf(chat)
++    const [fold] = turnFolds(rows, {
++      keepsInSight: ({ id }) => id === 'failed',
++    })
++    expect([...fold.hidden]).toEqual(['cc_2:0', 'c1'])
++  })
++
++  it('keeps a step whose call never came, which is its last note', () => {
++    const chat = [ask('ask'), call('c1'), step('note', 4), ask('next', 5)]
++    expect(drawn([...chat, say('answer', 9)])).toEqual([
++      'ask',
++      '[Worked for 4s so far]',
++      'note',
++      'next',
++      'answer',
++    ])
++  })
++
++  it('says "so far" once in a turn of several parts', () => {
++    const chat = [
++      ask('ask'),
++      call(of('t1', 0)),
++      ask('into it', 3),
++      call(of('t1', 1), { createdAt: 5000 }),
++      ask('next', 20),
++      say(of('t2', 0), 29),
++    ]
++    expect(drawn(chat)).toEqual([
++      'ask',
++      '[Worked for 5s so far]',
++      'into it',
++      '[Continued for 2s]',
++      'next',
++      of('t2', 0),
++    ])
++  })
++
++  it('says only "Worked so far" where nobody knows for how long', () => {
++    const chat = [ask('ask', 0, { createdAt: undefined }), ...answered.slice(1)]
++    expect(drawn(chat)[1]).toBe('[Worked so far]')
++  })
++})
++
+ describe('what is never behind the line', () => {
+   const shown = (kept: Message, options?: Options) =>
+     drawn([ask('ask'), call('c1'), kept, call('c2'), say('answer', 9)], options)
+diff --git a/ade/web/src/components/chat/turn-folds.ts b/ade/web/src/components/chat/turn-folds.ts
+index 12bad68eaf..734484625b 100644
+--- a/ade/web/src/components/chat/turn-folds.ts
++++ b/ade/web/src/components/chat/turn-folds.ts
+@@ -64,7 +64,7 @@ const messagesOf = (row: FlatTimelineRow): Message[] => {
+  * Claude Code (`e_idem_cc_wake_…`), a click on an A2UI surface. `harness::send`
+  * names its message by the sender's key, the queue, or not at all, and so does a
+  * fork every copy. One too few hides an answer. One too many, as in a fork,
+- * leaves the work above it without a line.
++ * gives the work above it a line of its own.
+  */
+ const isSentNotice = (message: Message) =>
+   message.role === 'system' &&
+@@ -296,8 +296,8 @@ function readTurn(turn: Turn, chatTellsSteps: boolean): TurnFacts {
+ 
+   const kept = new Set<Message>()
+   const end = closing[0] ?? messages.length
+-  // Stopped before it came to an answer: its last words stand in for one.
+-  if (stopped && closing.length === 0 && answer) kept.add(answer)
++  // It came to no answer: its last words stand in for one.
++  if (closing.length === 0 && answer) kept.add(answer)
+   for (const reply of earlierAnswers(messages, end)) kept.add(reply)
+   let next: Message | undefined
+   for (let index = messages.length - 1; index >= 0; index--) {
+@@ -364,7 +364,7 @@ function isStep(message: Message): boolean {
+ 
+ function foldsOf(
+   turn: Turn,
+-  { messages, end, answer, stopped, kept }: TurnFacts,
++  { messages, end, answer, wasClosed, stopped, kept }: TurnFacts,
+   keepsInSight: (call: FunctionCallMessage) => boolean,
+ ): Fold[] {
+   const lastCompaction = messages.filter(isCompaction).at(-1)
+@@ -383,7 +383,7 @@ function foldsOf(
+   const [first] = turn
+   const id =
+     first.turn ?? first.opener?.id ?? answer?.id ?? messages[0]?.id ?? ''
+-  const over = stopped ? messages.filter(isAgents).at(-1) : answer
++  const over = stopped || !wasClosed ? messages.filter(isAgents).at(-1) : answer
+   const folds: Fold[] = []
+   let index = 0
+   turn.forEach((part, partIndex) => {
+@@ -409,11 +409,12 @@ function foldsOf(
+     const time = timeBetween(part.opener, partEnd)
+     // Not "You stopped": another chat or a limit can do it as well.
+     const did = partIndex > 0 ? 'Continued' : stopped ? 'Stopped' : 'Worked'
++    const soFar = did === 'Worked' && !wasClosed ? ' so far' : ''
+     folds.push({
+       key: partIndex === 0 ? `turn:${id}` : `turn:${id}:${part.opener?.id}`,
+       label: !time
+-        ? did
+-        : `${did} ${did === 'Stopped' ? 'after' : 'for'} ${time}`,
++        ? did + soFar
++        : `${did} ${did === 'Stopped' ? 'after' : 'for'} ${time}${soFar}`,
+       anchor: part.rows[0].key,
+       hidden,
+     })
+@@ -489,6 +490,7 @@ const NO_FOLDS: readonly Fold[] = []
+  * it: the chat rests a moment before the last rows arrive, and also while a
+  * turn waits for an approval or a sub-agent. A turn that failed has none, and
+  * neither has the last one when it was stopped: there is something to look at.
++ * What a message cut off in the middle of its work folds with the next answer.
+  *
+  * A list asks on every word of a reply, so it has its own of these: a turn whose
+  * messages are the same is not read again, and the folds are the same array
+@@ -516,6 +518,7 @@ export function createTurnFolds() {
+     // Right after a message is sent nothing says yet whether it starts a turn
+     // or lands in the running one: until then the one above may be at work.
+     let atWork = !idle
++    let answeredBelow = false
+     for (let index = turns.length - 1; index >= 0; index--) {
+       const turn = turns[index]
+       const [{ turn: name, opener, rows: own }] = turn
+@@ -533,11 +536,14 @@ export function createTurnFolds() {
+           // `/compact` keeps the chat busy and the turn above it as it was.
+           (idle || facts.messages.slice(facts.end).some(isCommand))
+         : facts.stopped ||
+-          // Without closing words a message came into the middle of its work,
+-          // and all of it is above that one. With them it may go on under the
+-          // message, unless it had come to rest before, or was over when the
+-          // list first saw it.
+-          (facts.wasClosed && (!atWork || before?.over !== false))
++          // With closing words it may go on under the message, unless it had
++          // come to rest before, or was over when the list first saw it.
++          // Without them a message came into the middle of its work: it folds
++          // when a newer answer is below. Folded once, it stays so.
++          (facts.wasClosed
++            ? !atWork || before?.over !== false
++            : answeredBelow ||
++              (before?.over === true && !before.facts.wasClosed))
+       if (facts.messages.some(isAgents)) atWork = false
+       const entry: KnownTurn = {
+         turn,
+@@ -546,7 +552,9 @@ export function createTurnFolds() {
+         folds: same && askedWith === keepsInSight ? before.folds : undefined,
+       }
+       next.set(id, entry)
+-      if (!over || facts.stays || !(facts.answer || facts.stopped)) continue
++      if (!over || facts.stays) continue
++      if (!facts.stopped && !facts.messages.some(isAgents)) continue
++      if (facts.wasClosed) answeredBelow = true
+       entry.folds ??= foldsOf(turn, facts, keepsInSight)
+       found.push(entry.folds)
+     }
