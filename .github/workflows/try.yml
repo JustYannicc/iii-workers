@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fff1688747c1c155466ea79e0b951f18fd297501 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 36000ab065ecbdc82da111f28874b5a8c93dc30d && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-back.spec.ts > ade/web/e2e/zz-back.spec.ts && git show FETCH_HEAD:zz-start.ts > ade/web/e2e/zz-start.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51968857180", github-token: "${{ github.token }}" }
@@ -48,3 +48,20 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/**/logs/\ntarget/console-e2e/playwright-output/**/*.png\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: ignore }
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 36000ab065ecbdc82da111f28874b5a8c93dc30d && git checkout -q FETCH_HEAD && git log --oneline -2
+      - name: Get ready
+        working-directory: ade/web
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && node scripts/generate-vendor-shims.mjs
+      - name: Types, design rules, format, all of the console's tests
+        working-directory: ade/web
+        run: |
+          red=0; pnpm typecheck || red=1; pnpm lint:design || red=1
+          pnpm exec biome check $(git diff --relative --name-only --diff-filter=d HEAD~1 HEAD -- "*.ts" "*.tsx") || red=1
+          pnpm test || red=1
+          exit $red
