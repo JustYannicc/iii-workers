@@ -6,6 +6,8 @@ import { minute } from "./page-quarters.ts";
 import type { Reading, WindowReading } from "./readings.ts";
 
 export const week = 10_080 * minute;
+/** The last reading before a refill comes less than this before it. */
+export const lastLead = 1.5 * minute;
 
 /** An account of a provider is lost from one reading on. */
 export interface Loss {
@@ -57,8 +59,10 @@ export const valuesAt = (w: Balance, at: number, observed: number) => {
   if (remaining === limit && observedAt + RESET_LEAD_MS < opened) {
     return [observedAt, limit, 0, -1];
   }
-  // A refill before the loss ends the balance, so all of it comes first.
-  const until = Math.min(ends, resetAt ?? ends);
+  // A refill before the loss ends the balance, so all of it comes first, in
+  // time for the last reading before.
+  const refills = resetAt !== null && resetAt <= ends;
+  const until = refills ? resetAt - lastLead : ends;
   const begins = Math.min(opened, until - 1);
   const time = periodMs === undefined ? until - begins : 1;
   const part = Math.min(1, Math.max(0, (at - begins) / time));

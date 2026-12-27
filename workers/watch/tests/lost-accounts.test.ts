@@ -17,6 +17,7 @@ import { RecordedMinute } from "../src/contracts.ts";
 import { freshGauges, gaugeView } from "../src/gauge-projection.ts";
 import { gaugePlan, reuseGauges } from "../src/gauge-reuse.ts";
 import { restoreLost } from "../src/lost-accounts.ts";
+import { valuesAt } from "../src/lost-balance.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
@@ -674,6 +675,45 @@ test("a week that refilled while the account was unread gives only a minimum too
   assert.ok((lost.minimumAccounts ?? 0) > 0);
 });
 
+test("all of the estimate shows in the last reading before a refill", () => {
+  const refill = start + session;
+  const values = valuesAt(
+    {
+      ends: refill + minute,
+      limit: 10_000,
+      observedAt: refill - 5 * minute,
+      opened: refill - 5 * minute,
+      periodMs: undefined,
+      remaining: 9000,
+      resetAt: refill,
+      unseen: 600,
+    },
+    refill - 1.4 * minute,
+    refill - 1.8 * minute
+  );
+  assert.deepEqual(values.slice(1), [8400, 0, refill]);
+});
+
+test("a start just before unread minutes and the loss does not show", () => {
+  const from = minutes + 2000;
+  const { history } = readPool({
+    ...base,
+    out: (account) => (account === 0 ? [[from, never]] : []),
+    seed: 3,
+    unread: (i, account) => account === 0 && i >= from - 3 && i < from,
+  });
+  const used = changed(history, [from - 4, from - 3], (own) => ({
+    ...own,
+    windows: own.windows.map((w) => ({ ...w, remaining: w.remaining - 60 })),
+  }));
+  const [quiet, begun] = [history, used].map((rows) =>
+    restoreLost(bridgeReadings(rows))
+      .history.slice(from - 12, from + 2)
+      .map((row) => row.routes)
+  );
+  assert.deepEqual(begun, quiet);
+});
+
 test("the estimate before a five-hour refill does not fall into one minute", () => {
   const from = 11_004;
   const { history } = readPool({
@@ -744,7 +784,7 @@ test.each([
       [
         {
           certain: false,
-          from: start + 6 * minute,
+          from: start + 5 * minute,
           missing: undefined,
           used: 1,
         },

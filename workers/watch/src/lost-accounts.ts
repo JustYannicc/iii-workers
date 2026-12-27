@@ -2,7 +2,13 @@ import { RESET_LEAD_MS } from "pool-routing/claude-windows";
 
 import { patternOf, relaid } from "./capture-format.ts";
 import { accountKey } from "./capture-layout.ts";
-import { balanceOf, heaviestDraws, valuesAt, week } from "./lost-balance.ts";
+import {
+  balanceOf,
+  heaviestDraws,
+  lastLead,
+  valuesAt,
+  week,
+} from "./lost-balance.ts";
 import type { Balance } from "./lost-balance.ts";
 import { minute } from "./page-quarters.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -68,20 +74,24 @@ const refillsBy = (row: Reading, { key, provider }: Spell, at: number) =>
       r.windows.some(
         ({ resetAt }) =>
           resetAt !== null &&
-          (own ? resetAt <= row.at + hidden : resetAt <= at && resetAt > row.at)
+          (own
+            ? resetAt <= row.at + hidden + lastLead
+            : resetAt <= at && resetAt > row.at)
       )
     );
   });
 const lastReadings = (history: readonly Reading[], spell: Spell) => {
   const { from, key, said } = spell;
   const lostAt = history[said]?.at ?? 0;
+  // A start just before unread minutes stays hidden as well.
+  const shownUntil = (history[from]?.at ?? 0) - hidden;
   let start = from;
   let before: Reading | undefined;
   for (let i = from - 1; i >= 0; i -= 1) {
     const row = history[i];
     if (
       before &&
-      before.at <= lostAt - hidden &&
+      before.at <= shownUntil &&
       !refillsBy(before, spell, history[start]?.at ?? 0)
     ) {
       break;
