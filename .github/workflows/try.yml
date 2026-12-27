@@ -31,8 +31,9 @@ jobs:
             case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
             need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
           done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null || true; done | xargs -r -n1 dirname)
           echo "compiled:$seen"; echo "pages: $pages"
+          case "$pages" in *harness/ui*) ;; *) echo "::error::harness/ui not found"; exit 1 ;; esac
           for p in $pages; do pnpm --dir "$p" build; done
           cargo build --locked --manifest-path github/Cargo.toml
           F=harness/tests/integration/src/scenarios/streamed_text.rs
