@@ -1,0 +1,127 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 359fc1996d..1b869b3ba7 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -303,6 +303,10 @@
+   transcript arrived at the same moment, it showed twice: once as still running, once with the
+   buttons. It also did in a chat open in two places, and after a re-read of the transcript, which
+   could lose the buttons instead.
++- **On an iPhone the text stays where it is when the finger lifts.** Rows that turned out higher or
++  lower than expected while you scrolled were made up for all at once afterwards, and the chat jumped
++  by up to a third of the screen. The chat list and the traces use the same code.
++- **The "latest" button has a solid fill.** In the dark theme the chat's words showed through it.
+ - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
+   ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
+   page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/web/package.json b/ade/web/package.json
+index 660fb5bb72..f5459401ed 100644
+--- a/ade/web/package.json
++++ b/ade/web/package.json
+@@ -45,7 +45,7 @@
+     "@lexical/react": "^0.44.0",
+     "@pierre/diffs": "^1.3.5",
+     "@tanstack/react-query": "^5.100.10",
+-    "@tanstack/react-virtual": "^3.13.24",
++    "@tanstack/react-virtual": "^3.15.4",
+     "@tiptap/core": "3.31.3",
+     "@tiptap/extension-blockquote": "3.31.3",
+     "@tiptap/extension-bold": "3.31.3",
+diff --git a/ade/web/src/components/ui/JumpPill.tsx b/ade/web/src/components/ui/JumpPill.tsx
+index 13d165ef2e..39e915c83d 100644
+--- a/ade/web/src/components/ui/JumpPill.tsx
++++ b/ade/web/src/components/ui/JumpPill.tsx
+@@ -7,8 +7,8 @@ import { cn } from '@/lib/utils'
+ // not pane layout; see viewport-breakpoint-conformance.test.ts.
+ 
+ /**
+- * The frosted pill that floats over a scrolled list and jumps somewhere in
+- * it ("latest", "action required", "1 question to answer"). 36px on touch
++ * The pill that floats over a scrolled list and jumps somewhere in it
++ * ("latest", "action required", "1 question to answer"). 36px on touch
+  * (with a 48px hit area), 32px with a fine pointer. `tone="warn"` paints the
+  * words in the warning ink for something that blocks the agent. Callers
+  * pass layout only; the look lives here.
+@@ -31,7 +31,7 @@ export function JumpPill({
+       data-tone={tone}
+       className={cn(
+         buttonVariants({ variant: 'pill', size: 'sm' }),
+-        'iii-ui-motion-overlay relative h-9 shrink-0 rounded-lg bg-panel-raised/80 pr-3 pl-2.5 font-medium text-base shadow-raised ring-1 ring-border backdrop-blur-md sm:h-8 sm:text-body',
++        'iii-ui-motion-overlay relative h-9 shrink-0 rounded-lg bg-panel-raised pr-3 pl-2.5 font-medium text-base shadow-raised ring-1 ring-border dark:bg-panel-raised dark:hover:bg-surface-hover sm:h-8 sm:text-body',
+         tone === 'warn' && 'text-warn',
+         className,
+       )}
+diff --git a/packages/traces-ui/package.json b/packages/traces-ui/package.json
+index 7fd80c2577..9412dae5db 100644
+--- a/packages/traces-ui/package.json
++++ b/packages/traces-ui/package.json
+@@ -36,7 +36,7 @@
+     "@base-ui/react": "^1.9.0",
+     "@iii-dev/console-ui": "workspace:*",
+     "@iii-workers/icons": "workspace:*",
+-    "@tanstack/react-virtual": "^3.13.24",
++    "@tanstack/react-virtual": "^3.15.4",
+     "class-variance-authority": "^0.7.1",
+     "clsx": "^2.1.1",
+     "cn": "^0.5.0",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index f8dfdaf7c3..090d55a4a0 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -203,8 +203,8 @@ importers:
+         specifier: ^5.100.10
+         version: 5.101.3(react@19.2.8)
+       '@tanstack/react-virtual':
+-        specifier: ^3.13.24
+-        version: 3.14.7(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
++        specifier: ^3.15.4
++        version: 3.15.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       '@tiptap/core':
+         specifier: 3.31.3
+         version: 3.31.3(@tiptap/pm@3.31.3)
+@@ -1727,8 +1727,8 @@ importers:
+         specifier: workspace:*
+         version: link:../icons
+       '@tanstack/react-virtual':
+-        specifier: ^3.13.24
+-        version: 3.14.7(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
++        specifier: ^3.15.4
++        version: 3.15.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       class-variance-authority:
+         specifier: ^0.7.1
+         version: 0.7.1
+@@ -4717,14 +4717,14 @@ packages:
+     peerDependencies:
+       react: ^18 || ^19
+ 
+-  '@tanstack/react-virtual@3.14.7':
+-    resolution: {integrity: sha512-11uSrj77IDijNBqizD4lY4y1laMyRrqMLSxjnWy5CvWkCjyRDW+gGmxYq0lwQKVas/sq7zyzYWXbL/BvBzR32g==}
++  '@tanstack/react-virtual@3.15.4':
++    resolution: {integrity: sha512-8rUSxvSzWmIAHYgPx+7aQ1TKOSdHw3WfqU71Z385vBo+z8doMopmnTSqIvLw4oHIJ5Cb1R5U82f7Q1TqoikXjQ==}
+     peerDependencies:
+       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+ 
+-  '@tanstack/virtual-core@3.17.5':
+-    resolution: {integrity: sha512-AXfBC3sq6PuYSwyxYORqqgHCNjPGAvKJvZuBBJ1klhztWBB5cgqgwsq8+fNfaQJG7/K4xYBja9S90QFn2zmQAg==}
++  '@tanstack/virtual-core@3.22.2':
++    resolution: {integrity: sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg==}
+ 
+   '@testing-library/dom@10.4.1':
+     resolution: {integrity: sha512-o4PXJQidqJl82ckFaXUeoAW+XysPLauYI43Abki5hABd853iMhitooc6znOnczgbTYmEP6U6/y1ZyKAIsvMKGg==}
+@@ -9784,13 +9784,13 @@ snapshots:
+       '@tanstack/query-core': 5.101.3
+       react: 19.2.8
+ 
+-  '@tanstack/react-virtual@3.14.7(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
++  '@tanstack/react-virtual@3.15.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+     dependencies:
+-      '@tanstack/virtual-core': 3.17.5
++      '@tanstack/virtual-core': 3.22.2
+       react: 19.2.8
+       react-dom: 19.2.8(react@19.2.8)
+ 
+-  '@tanstack/virtual-core@3.17.5': {}
++  '@tanstack/virtual-core@3.22.2': {}
+ 
+   '@testing-library/dom@10.4.1':
+     dependencies:

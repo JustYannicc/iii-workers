@@ -1,0 +1,6 @@
+# The jump when the finger lifts, and the lists in Safari's engine. Red when the text jumps.
+H=$(cd "$(dirname "$0")" && pwd); export WEB=$PWD; bad=0; n=$(node -p "require(require.resolve('@tanstack/virtual-core/package.json',{paths:[require.resolve('@tanstack/react-virtual')]})).version" 2>/dev/null); echo "virtual-core $n"
+for w in "webkit" "webkit noios" "chromium"; do echo "=== the pull, $w"; (cd $H/look && node look.mjs both $w) > /tmp/look.txt 2>&1; echo "exit $?"; cat /tmp/look.txt | cut -c1-260; [ "$(grep -c 'ok .*CONTROL' /tmp/look.txt)" -ge 1 ] || bad=1; grep -q 'FAIL.*CONTROL' /tmp/look.txt && bad=1; mkdir -p "/tmp/pictures/${w// /-}"; cp -r $H/look/out/. "/tmp/pictures/${w// /-}/" 2>/dev/null; done
+sed "s/browserName: 'chromium'/browserName: 'webkit'/; s/devices\['Desktop Chrome'\]/devices['Desktop Safari']/" e2e/stress/playwright.config.ts > e2e/stress/zz-wk.config.ts; grep -n "browserName\|devices\[" e2e/stress/zz-wk.config.ts
+echo "=== the lists in Safari's engine (compared by hand with the version before)"; pnpm exec playwright test -c e2e/stress/zz-wk.config.ts transcript-window --timeout 60000 --output /tmp/w 2>&1 | grep -aE "✘|^ +[0-9]+ (passed|failed)" | cut -c1-170
+echo "=== the pull is $([ $bad = 0 ] && echo still || echo JUMPING)"; exit $bad
