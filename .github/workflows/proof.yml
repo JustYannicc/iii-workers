@@ -1,0 +1,39 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/question-kept-1"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1", WITH_FIX: 3f0b470d74572aa2379161e5b2e495e336ca8a26, RELEASED: d64e51ba571d11201b08ae7d08721ee7700b9cf9 }
+jobs:
+  context-manager:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "1.4.2 as released: the three scenarios with a notice fail", at: RELEASED }
+          - { name: "1.4.2 with the fix: everything, and Clippy", at: WITH_FIX }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ env[matrix.at] }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir context-manager/ui build
+      - run: rustup show active-toolchain || rustup toolchain install
+        working-directory: context-manager
+      - name: The five scenarios on the released code
+        if: matrix.at == 'RELEASED'
+        run: |
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$WITH_FIX"
+          git show FETCH_HEAD:context-manager/tests/features/notices.feature > "$RUNNER_TEMP/notices.feature"
+          cd context-manager && rm tests/features/*.feature && cp "$RUNNER_TEMP/notices.feature" tests/features/
+          cargo test --locked --all-features --test bdd > "$RUNNER_TEMP/out" 2>&1 || true
+          sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/plain" | tail -n 120
+          grep -q '5 scenarios (2 passed, 3 failed)' "$RUNNER_TEMP/plain"
+      - name: Everything with the fix
+        if: matrix.at == 'WITH_FIX'
+        working-directory: context-manager
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features --no-fail-fast
