@@ -3,7 +3,7 @@ import { Clock, Effect, Schema } from "effect";
 import type { Result } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { keeping, problemOf, refreshAfter, stamp } from "item-pages";
-import type { Got } from "item-pages";
+import type { Asked as Asking, Got } from "item-pages";
 // One issue whole. The issue itself comes first, under whatever key it has now, then what comes beside it,
 // side by side: only the issue has to come, and any other part that fails is named. The comments are kept
 // by themselves, so that an earlier part of them is one request and not all of them.
@@ -279,23 +279,19 @@ const wholeOf = (who: Source, { key }: Address) =>
     };
   });
 
+interface Asks extends Pick<Asking, "fresh" | "isList"> {
+  readonly within: number;
+}
+
 const issueOnce = (
   who: Source,
   address: Address,
-  {
-    age,
-    fresh,
-    within,
-  }: {
-    readonly age: number;
-    readonly fresh: boolean | undefined;
-    readonly within: number;
-  }
+  { within, ...asks }: Asks & { readonly age: number }
 ) =>
   issues(
     who,
     idOf(address),
-    { age, fresh },
+    asks,
     wholeOf(who, address).pipe(asPage(who, { what: address.key, within }))
   );
 
@@ -303,15 +299,12 @@ const talkOnce = (
   who: Source,
   address: Address,
   before: number | undefined,
-  {
-    fresh,
-    within,
-  }: { readonly fresh: boolean | undefined; readonly within: number }
+  { within, ...asks }: Asks
 ) =>
   talks(
     who,
     JSON.stringify([idOf(address), before]),
-    { age: AGE, fresh },
+    { age: AGE, ...asks },
     talkOf(who, address.key, before).pipe(
       asPage(who, { what: `the comments of ${address.key}`, within })
     )
@@ -346,48 +339,56 @@ export const readItemLive = implement(
       if (older instanceof ItemsFailed) {
         return yield* older;
       }
-      const read = asked(address, account, (who, ends) =>
-        Effect.gen(function* readWhole() {
-          const within = ends - (yield* Clock.currentTimeMillis);
-          const [{ at: time, late: itemLate, value }, said] = yield* Effect.all(
-            [
-              issueOnce(who, address, {
-                // Whoever goes back in the comments has the issue in front of them.
-                age: older === undefined ? AGE : ROOM_AGE,
-                fresh,
-                within,
-              }),
-              Effect.result(talkOnce(who, address, older, { fresh, within })),
-            ],
-            { concurrency: 2 }
-          );
-          const { room, whole } = value;
-          const { late: talkLate, unread, ...talk } = talkPart(room, said);
-          const late = itemLate ?? talkLate;
-          const missing = [...whole.unread, ...unread];
-          const log = yield* EvlogLogger;
-          log.set({
-            jira: {
-              comments: talk.talk.length,
-              late: late !== undefined,
-              unread: missing.join(","),
-            },
-          });
-          const wait = whole.item.state.category === "closed" ? DONE : REFRESH;
-          const answer = {
-            ...whole,
-            ...talk,
-            ...given({ late }),
-            read_at: stamp(time),
-            refresh_after_ms: yield* refreshAfter([who], wait, false),
-            unread: missing,
-          };
-          return { answer, source: who.source };
-        })
-      );
+      // One more look at what is open already stops before the limit is used up, as a list does.
+      const read = (isList: boolean) =>
+        asked(address, account, (who, ends) =>
+          Effect.gen(function* readWhole() {
+            const within = ends - (yield* Clock.currentTimeMillis);
+            const [{ at: time, late: itemLate, value }, said] =
+              yield* Effect.all(
+                [
+                  issueOnce(who, address, {
+                    // Whoever goes back in the comments has the issue in front of them.
+                    age: older === undefined ? AGE : ROOM_AGE,
+                    fresh,
+                    isList,
+                    within,
+                  }),
+                  Effect.result(
+                    talkOnce(who, address, older, { fresh, isList, within })
+                  ),
+                ],
+                { concurrency: 2 }
+              );
+            const { room, whole } = value;
+            const { late: talkLate, unread, ...talk } = talkPart(room, said);
+            const late = itemLate ?? talkLate;
+            const missing = [...whole.unread, ...unread];
+            const log = yield* EvlogLogger;
+            log.set({
+              jira: {
+                comments: talk.talk.length,
+                late: late !== undefined,
+                unread: missing.join(","),
+              },
+            });
+            // An older answer is asked for again once Jira may answer, also about one that is done.
+            const isDoneNow =
+              late === undefined && whole.item.state.category === "closed";
+            const wait = isDoneNow ? DONE : REFRESH;
+            return {
+              ...whole,
+              ...talk,
+              ...given({ late }),
+              read_at: stamp(time),
+              refresh_after_ms: yield* refreshAfter([who], wait, isList),
+              unread: missing,
+            };
+          })
+        );
       // An earlier part of the comments is not what a page has open.
       return yield* older === undefined
-        ? showing({ ...given({ account }), id }, read)
-        : read.pipe(Effect.map(({ answer }) => answer));
+        ? showing({ ...given({ account, fresh }), id }, read)
+        : read(false);
     })
 );

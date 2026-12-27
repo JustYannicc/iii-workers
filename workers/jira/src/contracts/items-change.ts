@@ -39,7 +39,7 @@ export const lookForItemChanges = defineFunction({
 export const itemsChanged = defineFunction({
   args: observerAsks(ChangeArgs, ItemsChanged, wants),
   description:
-    "Called by jira when issues changed or may have: read them again with `jira::items::read`, or the list they are in. At once after a change through this worker (by: worker), and when the worker sees one on Jira (by: service), for which it looks while something observes this: at each issue in ids as soon as jira::items::read would say to ask again, and at places, or what concerns the accounts, every two minutes. Also once Jira answers again after an answer that was late or missing. So a page needs no timer. Several can come one after another, and one can come twice: wait a moment, then read once. For a page or a list. To follow one issue until it is done, watch it with `jira::issues::watch` instead. Only jira calls it.",
+    "Called by jira when issues changed or may have: read them again with `jira::items::read`, or the list they are in. At once after a change through this worker (by: worker), and when the worker sees one on Jira (by: service), for which it looks while something observes this: at each issue in ids as soon as jira::items::read would say to ask again, and at places, or what concerns the accounts, every two minutes. Also once when Jira stops answering for what a page has, and once when it answers again. So a page needs no timer, and never fresh to read what it is told of. Several can come one after another, and one can come twice: wait a moment, then read once. For a page or a list. To follow one issue until it is done, watch it with `jira::issues::watch` instead. Only jira calls it.",
   id: "jira::items::on-change",
   input: ItemsChanged,
   output: ItemsChanged,

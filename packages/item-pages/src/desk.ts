@@ -17,13 +17,25 @@ export interface Hold {
   readonly until: number;
 }
 
+/** An answer to compare the next one with, as hashes. */
+export interface Said {
+  /** Without whether it can be merged, and what can be done with it. */
+  readonly rest: string;
+  /** All of it. While the service works out whether it can be merged, of the last answer that knew. */
+  readonly whole: string | undefined;
+}
+
 /** What a page was last given of an item, as one account or as whichever can see it. */
 export interface Given {
   readonly at: number;
-  /** Its answer, as a hash. Missing while nobody has a good one, or was told that it is old. */
-  readonly said: string | undefined;
-  /** Whose eyes it was read with. */
-  readonly source: string | undefined;
+  /** The service gave no new answer: whoever has it open was told, and is told again once it does. */
+  readonly isOwed: boolean;
+  /** How long it is good for is a pace, which many open items stretch, and no wait for the service. */
+  readonly isPaced: boolean;
+  /** Its answer. Missing while nobody has a good one, or was told that it is old. */
+  readonly said: Said | undefined;
+  /** A page shows that the service is still working out whether it can be merged. */
+  readonly showsUnsettled: boolean;
   /** How long it is good for, in milliseconds. */
   readonly wait: number;
 }
@@ -33,8 +45,16 @@ export interface Open {
   /** By the account that was asked for; none is the empty one. */
   readonly given: Map<string, Given>;
   isBeingRead: boolean;
-  /** The service gave no new answer: whoever has it open is told once it does. */
-  isOwed: boolean;
+  /** The accounts it is being read as by the worker itself, and not for a page. */
+  readonly looks: Set<string>;
+}
+
+/** When a list was looked at, and how long that is good for. */
+export interface Turn {
+  readonly at: number;
+  /** As in Given. */
+  readonly isPaced: boolean;
+  readonly wait: number;
 }
 
 /** How far the lists that are observed were looked at (rounds.ts). */
@@ -43,8 +63,23 @@ export interface Rounds {
   notBefore: number;
   /** What the observers asked for at the last one. */
   asks: string;
-  /** By list: when it was looked at, and how long that is good for. */
-  readonly turns: Map<string, { readonly at: number; readonly wait: number }>;
+  /** The accounts there were at the last one. */
+  sources: string | undefined;
+  /** The lists that can't be looked at now, by key, of which their pages were told. */
+  readonly stopped: Set<string>;
+  /** By list. */
+  readonly turns: Map<string, Turn>;
+}
+
+/** A page's list that came late or not at all. */
+export interface Owed extends Kept {
+  /** Not told of before this time. */
+  readonly from: number;
+  /** Its pages are not told yet that the service answers again. */
+  readonly isOwed: boolean;
+  readonly toldAt: number;
+  /** How long it waits after it was told of, since that did not help the last time. */
+  readonly wait: number;
 }
 
 /** What is owed a list when the accounts themselves could not be read. */
@@ -55,8 +90,8 @@ export interface Desk {
   readonly doors: Map<string, Semaphore.Semaphore>;
   /** By id, the one read last at the end. */
   readonly open: Map<string, Open>;
-  /** The sources of which a list came late or not at all: its pages are told once they answer. */
-  readonly owed: Set<string>;
+  /** By source and question: its pages are told once the source answers. */
+  readonly owed: Map<string, Owed>;
   readonly rounds: Rounds;
   /** By host, and under no name for all of them: when something there was last known to have changed. */
   readonly changed: Map<string, number>;
@@ -81,19 +116,30 @@ export const deskOf = Effect.gen(function* findDesk() {
     limited: new Map(),
     low: new Map(),
     open: new Map(),
-    owed: new Set(),
-    rounds: { asks: "", notBefore: 0, turns: new Map() },
+    owed: new Map(),
+    rounds: {
+      asks: "",
+      notBefore: 0,
+      sources: undefined,
+      stopped: new Set(),
+      turns: new Map(),
+    },
     shelves: new Set(),
   };
   desks.set(worker, desk);
   return desk;
 });
 
-/** What was read of a host before now is no longer how it is; without a host, of every one. */
+/**
+ * What was read of a host before now is no longer how it is; without a host, of every one. Answers the time
+ * from which on an answer knows of it.
+ */
 export const changedOn = (host = "") =>
   Effect.gen(function* markChanged() {
     const desk = yield* deskOf;
-    desk.changed.set(host.toLowerCase(), (yield* Clock.currentTimeMillis) + 1);
+    const from = (yield* Clock.currentTimeMillis) + 1;
+    desk.changed.set(host.toLowerCase(), from);
+    return from;
   });
 
 /** When something on a host was last known to have changed. */
@@ -111,10 +157,15 @@ export const keepOnly = (sources: ReadonlySet<string>) =>
         }
       }
     }
-    for (const kept of [limited, low, owed]) {
-      for (const source of kept.keys()) {
-        if (!sources.has(source) && source !== ACCOUNTS.source) {
-          kept.delete(source);
+    for (const [key, { source }] of owed) {
+      if (!sources.has(source) && source !== ACCOUNTS.source) {
+        owed.delete(key);
+      }
+    }
+    for (const holds of [limited, low]) {
+      for (const source of holds.keys()) {
+        if (!sources.has(source)) {
+          holds.delete(source);
         }
       }
     }

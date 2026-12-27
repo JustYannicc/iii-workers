@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import type { Result } from "effect";
 import { implement } from "iii-effect";
 import { keeping, problemOf, refreshAfter, stamp } from "item-pages";
-import type { Got } from "item-pages";
+import type { Asked, Got } from "item-pages";
 import type { Item, ItemsFailed, Person } from "item-pages/format";
 
 import { readItem } from "../contracts/items-read.ts";
@@ -295,12 +295,12 @@ const addressed = ({ iid, kind, scope }: Address) =>
 const itemOnce = (
   who: Account,
   address: Address,
-  { age, fresh }: { readonly age: number; readonly fresh: boolean | undefined }
+  asks: Pick<Asked, "age" | "fresh" | "isList">
 ) =>
   items(
     who,
     idOf(address),
-    { age, fresh },
+    asks,
     (address.kind === "issue" ? wholeIssue : wholeMr)(who, address).pipe(
       asPage(who, { place: address.scope, what: addressed(address) })
     )
@@ -310,12 +310,12 @@ const talkOnce = (
   who: Account,
   address: Address,
   before: string | undefined,
-  fresh: boolean | undefined
+  asks: Pick<Asked, "fresh" | "isList">
 ) =>
   talks(
     who,
     JSON.stringify([idOf(address), before]),
-    { age: AGE, fresh },
+    { age: AGE, ...asks },
     talkOf(who, address, { before }).pipe(
       asPage(who, {
         place: address.scope,
@@ -357,47 +357,51 @@ const talkPart = (
 export const readItemLive = implement(
   readItem,
   ({ account, before, fresh, id }) => {
-    const read = asked(id, account, (who, address) =>
-      Effect.gen(function* readWhole() {
-        const [{ at, late: itemLate, value }, said] = yield* Effect.all(
-          [
-            itemOnce(who, address, {
-              // Whoever goes back in the conversation has the item in front of them.
-              age: before === undefined ? AGE : ROOM_AGE,
-              fresh,
-            }),
-            Effect.result(talkOnce(who, address, before, fresh)),
-          ],
-          { concurrency: 2 }
-        );
-        const { room, whole } = value;
-        const {
-          late: talkLate,
-          unread,
-          ...talk
-        } = talkPart(address, room, said);
-        const late = itemLate ?? talkLate;
-        const missing = [...whole.unread, ...unread];
-        yield* note({
-          kind: address.kind,
-          late: late !== undefined,
-          talk: talk.talk.length,
-          unread: missing.join(","),
-        });
-        const answer = {
-          ...whole,
-          ...talk,
-          ...given({ late }),
-          read_at: stamp(at),
-          refresh_after_ms: yield* refreshAfter([who], waitOf(whole), false),
-          unread: missing,
-        };
-        return { answer, source: who.source };
-      })
-    );
+    // One more look at what is open already stops before the limit is used up, as a list does.
+    const read = (isList: boolean) =>
+      asked(id, account, (who, address) =>
+        Effect.gen(function* readWhole() {
+          const [{ at, late: itemLate, value }, said] = yield* Effect.all(
+            [
+              itemOnce(who, address, {
+                // Whoever goes back in the conversation has the item in front of them.
+                age: before === undefined ? AGE : ROOM_AGE,
+                fresh,
+                isList,
+              }),
+              Effect.result(talkOnce(who, address, before, { fresh, isList })),
+            ],
+            { concurrency: 2 }
+          );
+          const { room, whole } = value;
+          const {
+            late: talkLate,
+            unread,
+            ...talk
+          } = talkPart(address, room, said);
+          const late = itemLate ?? talkLate;
+          const missing = [...whole.unread, ...unread];
+          yield* note({
+            kind: address.kind,
+            late: late !== undefined,
+            talk: talk.talk.length,
+            unread: missing.join(","),
+          });
+          // An older answer is asked for again once the service may answer, whatever it is about.
+          const wait = late === undefined ? waitOf(whole) : REFRESH;
+          return {
+            ...whole,
+            ...talk,
+            ...given({ late }),
+            read_at: stamp(at),
+            refresh_after_ms: yield* refreshAfter([who], wait, isList),
+            unread: missing,
+          };
+        })
+      );
     // An earlier part of the conversation is not what a page has open.
     return before === undefined
-      ? showing({ ...given({ account }), id }, read)
-      : read.pipe(Effect.map(({ answer }) => answer));
+      ? showing({ ...given({ account, fresh }), id }, read)
+      : read(false);
   }
 );

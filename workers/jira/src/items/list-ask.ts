@@ -8,7 +8,7 @@ import type { ListInput } from "../contracts/items.ts";
 import type { Known, Source } from "./accounts.ts";
 // A list's question to the sites it is for, side by side. No site learns of another's project, and one
 // that hangs costs the others nothing.
-import { settledOn } from "./desk.ts";
+import { deskOf, settledOn } from "./desk.ts";
 import { listAs } from "./list-read.ts";
 import type { Found } from "./list-read.ts";
 import { asPage } from "./problems.ts";
@@ -59,9 +59,10 @@ const listOnce = (
     const now = yield* Clock.currentTimeMillis;
     // An answer Jira may not have known all of is good for a moment: for all the windows that ask at once.
     const keepFrom = Math.min(yield* settledOn(who.host), now - A_MOMENT);
-    return yield* lists(
+    const asks = JSON.stringify([question, place, scopes?.toSorted()]);
+    const got = yield* lists(
       who,
-      JSON.stringify([question, place, scopes?.toSorted()]),
+      asks,
       { age: AGE, fresh, isList: true, keepFrom },
       listAs(who, input, place, scopes, view).pipe(
         asPage(who, {
@@ -71,7 +72,12 @@ const listOnce = (
           within: ends - now,
         })
       )
-    ).pipe(owing(who));
+    ).pipe(owing(who, asks));
+    if (got.at < (yield* settledOn(who.host))) {
+      // Its page is told once the search is taken to know (on-change.ts).
+      (yield* deskOf).unsettled.add(who.host);
+    }
+    return got;
   });
 
 /** What to say of an answer that is not all of it. */

@@ -7,14 +7,15 @@ import type { IIIWorker } from "iii-effect";
 import type { ChangeEvent } from "./announce.ts";
 import { asksLists } from "./change.ts";
 import type { ChangeArgs, changeArgs } from "./change.ts";
-import { deskOf } from "./desk.ts";
+import { ACCOUNTS, deskOf } from "./desk.ts";
 import type { Kept, Rounds } from "./desk.ts";
-import type { ItemsFailed } from "./format.ts";
-import { stamp, willPass } from "./kept.ts";
-import type { Got, Known } from "./kept.ts";
+import { stamp } from "./kept.ts";
+import type { Known } from "./kept.ts";
 
 /** How often it is looked whether one is due. That asks the service nothing. */
 const EVERY = "5 seconds";
+/** Those that would be due by then go along with a round, so that their pages hear of them together. */
+const SOON = 5000;
 /** Until the next try where there was nothing to look at, such as no account, in milliseconds. */
 const AGAIN = 60_000;
 /** How old the list on a page can be when it begins to observe: kept for others until then. */
@@ -29,11 +30,17 @@ const asksOf = (observers: readonly ChangeArgs[]) =>
       .toSorted()
   );
 
-/** The lists that are due, by their keys. With more than fit in a round, each is good for longer. */
+/**
+ * The lists that are due, by their keys. With more than fit in a round, each is good for longer. A wait for
+ * a limit or an outage is not stretched.
+ */
 const dueIn = ({ turns }: Rounds, now: number, most: number) => {
   const stretch = Math.max(1, turns.size / most);
   return new Map(
-    [...turns].filter(([, { at, wait }]) => now >= at + wait * stretch)
+    [...turns].filter(
+      ([, { at, isPaced, wait }]) =>
+        now >= at + (isPaced ? wait * stretch : wait)
+    )
   );
 };
 
@@ -56,6 +63,8 @@ export const roundsOf = <R1, R2>(
     const observers = (yield* observerArgs(event, args)).filter(asksLists);
     if (observers.length === 0 || !(yield* isObserved(event))) {
       rounds.asks = "";
+      rounds.sources = undefined;
+      rounds.stopped.clear();
       rounds.turns.clear();
       yield* idle;
     } else {
@@ -84,7 +93,7 @@ export const dueOf = <L extends { readonly key: string }>(
 ) =>
   Effect.gen(function* findDue() {
     const { rounds } = yield* deskOf;
-    const { turns } = rounds;
+    const { stopped, turns } = rounds;
     const now = yield* Clock.currentTimeMillis;
     const keys = new Set(lists.map(({ key }) => key));
     for (const key of turns.keys()) {
@@ -92,15 +101,20 @@ export const dueOf = <L extends { readonly key: string }>(
         turns.delete(key);
       }
     }
+    for (const key of stopped) {
+      if (!keys.has(key) && key !== ACCOUNTS.source) {
+        stopped.delete(key);
+      }
+    }
     for (const key of keys) {
       if (!turns.has(key)) {
-        turns.set(key, { at: 0, wait: 0 });
+        turns.set(key, { at: 0, isPaced: true, wait: 0 });
       }
     }
     if (turns.size > 0) {
       rounds.notBefore = 0;
     }
-    const turnsDue = dueIn(rounds, now, most);
+    const turnsDue = dueIn(rounds, now + SOON, most);
     const lastOf = ({ key }: L) => turnsDue.get(key)?.at ?? 0;
     const due = lists
       .filter(({ key }) => turnsDue.has(key))
@@ -108,11 +122,15 @@ export const dueOf = <L extends { readonly key: string }>(
     return { due: due.slice(0, most), left: Math.max(0, due.length - most) };
   });
 
-/** A list was looked at, or could not be now: the next look is after `wait` milliseconds. */
-export const lookedAt = (key: string, wait: number) =>
+/**
+ * A list was looked at, or could not be now, which is no pace of its own: the next look is after `wait`
+ * milliseconds.
+ */
+export const lookedAt = (key: string, wait: number, isPaced = true) =>
   Effect.gen(function* noteTurn() {
     const { rounds } = yield* deskOf;
-    rounds.turns.set(key, { at: yield* Clock.currentTimeMillis, wait });
+    const at = yield* Clock.currentTimeMillis;
+    rounds.turns.set(key, { at, isPaced, wait });
   });
 
 /** Looks at a list again after `wait` milliseconds, if that is sooner than it would be. */
@@ -124,32 +142,6 @@ export const lookSooner = (key: string, wait: number) =>
       const until = (yield* Clock.currentTimeMillis) + wait - turn.at;
       turns.set(key, { ...turn, wait: Math.min(turn.wait, until) });
     }
-  });
-
-/** Remembers that this source gave a page no new list, for as long as that passes by itself. */
-export const owes = ({ source }: Kept) =>
-  Effect.gen(function* noteOwed() {
-    (yield* deskOf).owed.add(source);
-  });
-/** A list as a page gets it. When it is an older one, or none, the page is told once there is a new one. */
-export const owing =
-  (who: Kept) =>
-  <A, R>(read: Effect.Effect<Got<A>, ItemsFailed, R>) =>
-    read.pipe(
-      Effect.tap(({ late }) => (late === undefined ? Effect.void : owes(who))),
-      Effect.tapError((failure) =>
-        willPass(failure) ? owes(who) : Effect.void
-      )
-    );
-/** Whether one of these answers again, of which a page was given no new list; once. */
-export const isBack = (answered: Iterable<string>) =>
-  Effect.gen(function* takeOwed() {
-    const { owed } = yield* deskOf;
-    let isAny = false;
-    for (const source of answered) {
-      isAny = owed.delete(source) || isAny;
-    }
-    return isAny;
   });
 
 /**

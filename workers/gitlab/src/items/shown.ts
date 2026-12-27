@@ -119,6 +119,8 @@ export interface Rows {
   readonly host: string;
   readonly ids: readonly string[];
   readonly key: string;
+  /** The projects they are in. */
+  readonly scopes: readonly string[];
   readonly who: Account;
 }
 export const rowsBy = (
@@ -135,16 +137,19 @@ export const rowsBy = (
       );
       return source === who.source && isSeen ? [id] : [];
     });
-    return ids.length === 0 || who.failure !== undefined
-      ? []
-      : [
-          {
-            host: who.host,
-            ids: ids.slice(-MOST),
-            key: `rows:${who.source}`,
-            who,
-          },
-        ];
+    if (ids.length === 0 || who.failure !== undefined) {
+      return [];
+    }
+    const last = ids.slice(-MOST);
+    return [
+      {
+        host: who.host,
+        ids: last,
+        key: `rows:${who.source}`,
+        scopes: [...new Set(last.flatMap((id) => shown.get(id)?.scope ?? []))],
+        who,
+      },
+    ];
   });
 
 const nodeIn = Schema.decodeUnknownOption(LightNode);

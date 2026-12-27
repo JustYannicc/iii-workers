@@ -49,6 +49,7 @@ const reading = defineFunction({
   id: "things::items::read",
   input: Schema.Struct({
     account: Schema.optionalKey(Schema.String),
+    fresh: Schema.optionalKey(Schema.Boolean),
     id: Schema.String,
   }),
   output: Answer,
@@ -62,6 +63,10 @@ const down = new ItemsFailed({ code: "unavailable", said: "It is down." });
 
 interface Now {
   failure: ItemsFailed | undefined;
+  /** The account the service gives no new answer. */
+  failsFor: string | undefined;
+  /** Less than a tenth of the limit is left: a look gets the last answer. */
+  isLow: boolean;
   isLate: boolean;
   movedTo: string | undefined;
   observers: readonly ChangeArgs[];
@@ -69,8 +74,10 @@ interface Now {
 }
 const world = (observers: readonly ChangeArgs[] = []) => {
   const now: Now = {
+    failsFor: undefined,
     failure: undefined,
     isLate: false,
+    isLow: false,
     movedTo: undefined,
     observers,
     text: "Slow",
@@ -79,29 +86,32 @@ const world = (observers: readonly ChangeArgs[] = []) => {
   const raised: (typeof ItemsChanged.Type)[] = [];
   const { clock, showing } = openItems(changed, Args);
   const readLive = implement(reading, (input) =>
-    showing(
-      input,
+    showing(input, (isLook) =>
       Effect.suspend(() => {
-        asked.push(input.id);
+        const isHeld = now.isLow && isLook;
+        if (!isHeld) {
+          asked.push(input.id);
+        }
+        const isLate =
+          now.isLate ||
+          isHeld ||
+          (now.failsFor !== undefined && now.failsFor === input.account);
         return now.failure === undefined
           ? Effect.succeed({
-              answer: {
-                item: { ...PLACE, id: now.movedTo ?? input.id },
-                ...(now.isLate && {
-                  late: {
-                    problem: {
-                      code: "unavailable" as const,
-                      message: "It is down.",
-                    },
-                    since: "before",
+              item: { ...PLACE, id: now.movedTo ?? input.id },
+              ...(isLate && {
+                late: {
+                  problem: {
+                    code: "unavailable" as const,
+                    message: "It is down.",
                   },
-                }),
-                // Another one every time: an answer is not another one for it.
-                read_at: String(asked.length),
-                refresh_after_ms: 60_000 + asked.length,
-                text: now.text,
-              },
-              source: "home",
+                  since: "before",
+                },
+              }),
+              // Another one every time: an answer is not another one for it.
+              read_at: String(asked.length),
+              refresh_after_ms: 60_000 + asked.length,
+              text: now.text,
             })
           : Effect.fail(now.failure);
       })
@@ -155,6 +165,8 @@ const world = (observers: readonly ChangeArgs[] = []) => {
           call(reading, { id, ...(account !== undefined && { account }) })
         )
       ),
+    /** As a person who presses for it. */
+    refresh: async () => await run(call(reading, { fresh: true, id: ID })),
     told: () =>
       raised.splice(0).map(({ by, items, places }) => ({ by, items, places })),
   };
@@ -213,7 +225,7 @@ test("one that nobody has read is read once a minute is over, and is no news", a
   assert.deepEqual(there.told(), []);
 });
 
-test("after an older answer, or none, there is one call once the service answers again", async () => {
+test("when the service stops answering that is told once, and once more when it answers again", async () => {
   for (const isLate of [true, false]) {
     const there = world([{ ids: [ID] }]);
     // oxlint-disable-next-line no-await-in-loop -- each on a worker of its own, one after another.
@@ -221,14 +233,73 @@ test("after an older answer, or none, there is one call once the service answers
     there.now.isLate = isLate;
     there.now.failure = isLate ? undefined : down;
     // oxlint-disable-next-line no-await-in-loop -- as above.
-    await there.later(130);
-    assert.deepEqual(there.told(), []);
+    await there.later(70);
+    assert.deepEqual(there.told(), [NEWS], String(isLate));
+    // The page reads the older one.
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await there.read();
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await there.later(600);
+    assert.deepEqual(there.told(), [], String(isLate));
     there.now.isLate = false;
     there.now.failure = undefined;
     // oxlint-disable-next-line no-await-in-loop -- as above.
     await there.later(200);
     assert.deepEqual(there.told(), [NEWS], String(isLate));
   }
+});
+
+test("whoever got no good answer yet is told only once there is one", async () => {
+  const there = world([{ ids: [ID] }]);
+  there.now.failure = down;
+  // The worker knows by now that somebody has it open.
+  await there.later(6);
+  await there.read();
+  await there.later(130);
+  assert.deepEqual(there.told(), []);
+  there.now.failure = undefined;
+  await there.later(130);
+  assert.deepEqual(there.told(), [NEWS]);
+});
+
+test("the last of a limit: told once, whatever its pages read then, and left to what a person does", async () => {
+  const there = world([{ ids: [ID] }]);
+  await there.read();
+  there.now.isLow = true;
+  there.asked.splice(0);
+  let told = 0;
+  for (let round = 0; round < 10; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another.
+    await there.later(70);
+    const { length } = there.told();
+    told += length;
+    if (length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await there.read();
+    }
+  }
+  assert.equal(told, 1);
+  assert.deepEqual(there.asked, []);
+  // One that nobody has open yet is opened all the same, and so is one a person asks for anew.
+  await there.read("issue:example.com/shop#8");
+  await there.refresh();
+  assert.equal(there.asked.length, 2);
+  there.told();
+  there.now.isLow = false;
+  await there.later(130);
+  assert.ok(there.told().length <= 1);
+});
+
+test("an account that gets no answer beside one that does is told of once", async () => {
+  const there = world([{ ids: [ID] }]);
+  await there.read(ID, "home");
+  await there.read(ID, "work");
+  there.now.failsFor = "work";
+  await there.later(600);
+  assert.deepEqual(there.told(), [NEWS]);
+  there.now.failsFor = undefined;
+  await there.later(70);
+  assert.deepEqual(there.told(), [NEWS]);
 });
 
 test("an item that is gone is told once, and asked for seldom from then on", async () => {
@@ -282,6 +353,20 @@ test("with more open than twenty each is read less often, and all together no mo
   const twenty = await countOf(20);
   const forty = await countOf(40);
   assert.ok(twenty > 150 && forty <= twenty, `${twenty}, ${forty}`);
+});
+
+test("with many open the wait for a service that does not answer is no longer than for one", async () => {
+  const ids = Array.from({ length: 50 }, (_, index) => idOf(index));
+  const there = world([{ ids }]);
+  there.now.failure = down;
+  for (const id of ids) {
+    // oxlint-disable-next-line no-await-in-loop -- as a page opens one after another.
+    await there.read(id);
+  }
+  there.now.failure = undefined;
+  there.asked.splice(0);
+  await there.later(80);
+  assert.equal(there.asked.length, 50);
 });
 
 test("an id that is none is refused when somebody observes, and so are more than fifty", () => {

@@ -1,6 +1,7 @@
 // One reader for everybody: the same question asked by five windows is one request, and when the service
 // gives no new answer the last one stands, with its age.
-import { Clock, Effect, Semaphore } from "effect";
+import { Clock, Context, Effect, Semaphore } from "effect";
+import { constUndefined } from "effect/Function";
 import type { IIIWorker } from "iii-effect";
 
 import { changedAt, deskOf, holdOf } from "./desk.ts";
@@ -20,7 +21,17 @@ interface Slot<A> extends Kept {
   turn: number;
   /** When the service was asked for the answer, in turns. */
   asked: number;
+  /** The answer knows of every change until this time, though it was asked for before: it brought it. */
+  knows: number;
 }
+
+/** An answer on a shelf that another one is made of. */
+export type Part = Pick<Slot<unknown>, "answer" | "knows">;
+/** Where a read notes the parts it is made of, for whoever wants to know them (open.ts). */
+export const Parts = Context.Reference<Set<Part> | undefined>(
+  "item-pages/Parts",
+  { defaultValue: constUndefined }
+);
 
 export interface Got<A> {
   /** When the service was asked for it. */
@@ -82,6 +93,7 @@ export const keeping = <A>() => {
     const slot = shelf.get(key) ?? {
       asked: 0,
       gate: Semaphore.makeUnsafe(1),
+      knows: 0,
       source,
       turn: 0,
     };
@@ -121,6 +133,7 @@ export const keeping = <A>() => {
       const slot = slotOf(desk, `${who.source}\n${question}`, who.source);
       slot.turn += 1;
       const began = slot.turn;
+      (yield* Parts)?.add(slot);
       return yield* Effect.gen(function* readOnce(): Effect.fn.Return<
         Got<A>,
         ItemsFailed,
@@ -130,7 +143,8 @@ export const keeping = <A>() => {
         const { answer, failed } = slot;
         const isNew =
           answer !== undefined &&
-          (isFixed || answer.at >= changedAt(desk, who.host)) &&
+          (isFixed ||
+            Math.max(answer.at, slot.knows) >= changedAt(desk, who.host)) &&
           (slot.asked > began ||
             (!fresh && now - answer.at < age && answer.at >= keepFrom));
         if (isNew) {
@@ -147,6 +161,8 @@ export const keeping = <A>() => {
         slot.turn += 1;
         const { turn } = slot;
         return yield* ask.pipe(
+          // What it reads for itself is no part of the whole.
+          Effect.provideService(Parts, undefined),
           Effect.matchEffect({
             onFailure: (failure) =>
               Effect.suspend(() => {
