@@ -544,6 +544,7 @@ test("what may run its author's words is opaque: no registry entry, a template o
     state("humidifier.yaml_hygrostat", "off"),
     state("climate.over_switch", "heat"),
     state("climate.yaml_thermostat", "heat"),
+    state("water_heater.yaml_tank", "eco"),
     state("climate.radiator", "heat"),
     // Nor one that lists nothing.
     state("scene.yaml_empty", "unknown", { entity_id: [] }),
@@ -562,6 +563,7 @@ test("what may run its author's words is opaque: no registry entry, a template o
     "scene.yaml_empty",
     "climate.over_switch",
     "climate.yaml_thermostat",
+    "water_heater.yaml_tank",
     // These do only what they are told, or nothing.
     "sensor.template",
     "climate.radiator",
@@ -571,7 +573,7 @@ test("what may run its author's words is opaque: no registry entry, a template o
   const answer = await reached("homeassistant.turn_off", { entities }, fake);
   assert.deepEqual(
     answer.entities.flatMap(({ entity, opaque }) => (opaque ? [entity] : [])),
-    entities.slice(0, 11)
+    entities.slice(0, 12)
   );
 });
 

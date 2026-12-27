@@ -45,6 +45,7 @@ const AUTHORED_KINDS = new Set([
   "select",
   "switch",
   "vacuum",
+  "water_heater",
 ]);
 
 // Kinds that only report: an author wrote what they show, not what they do.

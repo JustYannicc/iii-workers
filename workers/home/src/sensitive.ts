@@ -9,9 +9,12 @@
 import { Effect } from "effect";
 
 import {
+  saysGuardedDevice,
   saysHeater,
   saysHeats,
   saysOpens,
+  saysOwnHeater,
+  saysRelay,
   saysSupply,
   saysValve,
 } from "./called.ts";
@@ -246,19 +249,28 @@ const calledGuarded = (entity: Judged) => {
     : all.some((name) => saysOpens(name) || saysValve(name) || saysHeats(name));
 };
 
+/** An id without its kind, as words: every light's id starts with "light". */
+const localName = (entity: Judged) =>
+  normalised(entity.entity.slice(entity.entity.indexOf(".") + 1));
+
 /**
- * Whether a light or a fan is really a gate or a heater by what it is called. An oven's own lamp is a
- * lamp: of the names of its device, only one that opens or is a heater and nothing else counts.
+ * Whether a light or a fan is really a gate or a heater by what it is called. One that calls itself a
+ * lamp is a lamp, and so is an oven's own: of the names of its device, only one that opens, holds back
+ * the home's water or gas, or is a heater and nothing else counts.
  */
 const standsInForGuarded = (entity: Judged) => {
-  if (isLamp(entity) || onHeater(entity)) {
+  const own = [localName(entity), normalised(entity.name ?? "")];
+  if (onHeater(entity)) {
+    return calledGuarded(entity) || own.some(saysOwnHeater);
+  }
+  if (isLamp(entity)) {
     return calledGuarded(entity);
   }
-  const device = normalised(entity.deviceName ?? "");
   return (
-    calledGuarded({ ...entity, deviceName: null }) ||
-    saysOpens(device) ||
-    saysHeater(device)
+    saysGuardedDevice(normalised(entity.deviceName ?? "")) ||
+    (entity.kind === "light"
+      ? own.some(saysRelay)
+      : calledGuarded({ ...entity, deviceName: null }))
   );
 };
 
