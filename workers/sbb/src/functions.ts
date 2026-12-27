@@ -1,5 +1,5 @@
-// The handlers. SBB offers a customer no API for their own account, so each capability fails with
-// NeedsAnotherRoute, naming the unavailable web or phone operation.
+// The handlers. What SBB's website shows a signed-in person is read there (tickets.ts, person.ts).
+// Every other capability fails with NeedsAnotherRoute, naming the unavailable web or phone operation.
 // Showing a ticket at inspection fails with NotPossible.
 //
 // What spends money or sends something in the person's name runs only on the person's approval of
@@ -24,14 +24,9 @@ import {
   easyRideCheckOut,
   easyRideStatus,
   easyRideTrips,
-  getProfile,
   IMPOSSIBLE,
   listFavourites,
   listOffers,
-  listPaymentMethods,
-  listTickets,
-  listTravelcards,
-  listTravellers,
   NeedsAnotherRoute,
   NotPossible,
   onJourneyDisrupted,
@@ -44,8 +39,14 @@ import {
   quoteTicket,
   refundTicket,
   reportLostProperty,
-  ticketDocument,
 } from "./contracts.ts";
+import {
+  getProfileLive,
+  listPaymentMethodsLive,
+  listTravelcardsLive,
+  listTravellersLive,
+} from "./person.ts";
+import { listTicketsLive, ticketDocumentLive } from "./tickets.ts";
 
 /** The route a function needs and does not have: its failure, on the wide event too. */
 const needsRoute = (contract: { readonly id: string }) =>
@@ -143,9 +144,9 @@ const descriptions = [
 ];
 
 export const functions = [
-  refuse(listTickets),
-  refuse(ticketDocument),
-  refuse(listTravelcards),
+  listTicketsLive,
+  ticketDocumentLive,
+  listTravelcardsLive,
   refuse(listOffers),
   refuse(quoteTicket),
   buyTicketLive,
@@ -155,9 +156,9 @@ export const functions = [
   refuse(easyRideStatus),
   easyRideCheckInLive,
   easyRideCheckOutLive,
-  refuse(getProfile),
-  refuse(listTravellers),
-  refuse(listPaymentMethods),
+  getProfileLive,
+  listTravellersLive,
+  listPaymentMethodsLive,
   refuse(listFavourites),
   refuse(quoteParking),
   buyParkingLive,

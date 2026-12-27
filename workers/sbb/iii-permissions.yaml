@@ -1,9 +1,9 @@
 # Agent permissions for the sbb worker. First match wins.
 #
 # sbb::tickets::present always refuses, and the describe lines only say what a call would do, so
-# agents may call them. Every other function reads the person's account (tickets, travelcards,
-# travels, offers priced with their travelcards) or acts in their name, and is left out so it needs
-# approval. What spends money or sends something in their name (buying a ticket or parking, a
+# agents may call them. Every other function reads the person's account (tickets and their PDFs,
+# travelcards, profile, companions, payment methods, travels, offers priced with their travelcards)
+# or acts in their name, and is left out so it needs approval. What spends money or sends something in their name (buying a ticket or parking, a
 # refund, a compensation claim, a lost-property report, an EasyRide check-in) also runs only on
 # the person's approval of exactly that call (package person-approval): the deployment puts each
 # in approval-gate's always_ask, so no mode or grant lifts it. sbb::on-config-change is the

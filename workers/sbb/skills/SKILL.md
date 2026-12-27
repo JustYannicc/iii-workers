@@ -1,40 +1,44 @@
 ---
 name: sbb
 description: >-
-  Use for SwissPass sign-in on the SBB Connections row and to explain unavailable SBB account operations. Public timetables and fares are handled by swiss-open-data.
+  Use for a person's own SBB account: the tickets and passes they bought, a ticket's PDF, travelcards, profile, companions and payment methods. It cannot buy, refund or check in. Public timetables and fares are handled by swiss-open-data.
 ---
 
 # sbb
 
-The person can sign in with SwissPass from the SBB row in Connections. Account operations below still fail with `NeedsAnotherRoute` even after sign-in. Never ask the person to sign in again to fix that failure.
+The person signs in with SwissPass from the SBB row in Connections. The reads then work as SBB's own website does. They were built from the website's scripts and have not been tried with an account, so tell the person when one fails with `UnexpectedAnswer`: the worker needs a change, and signing in again does not help. Everything else fails with `NeedsAnotherRoute` even after sign-in. Never ask the person to sign in again to fix that failure.
 
 ## When to Use
 
 - For sign-in, have the person sign in through SwissPass in the private SBB tab until SBB is back. The account then connects by itself; “I'm signed in” beside it in Connections is there in case it does not.
-- For tickets, travelcards and EasyRide, explain that the worker cannot yet read or change them. Use SBB’s site or app directly.
+- For what the person bought, holds or saved at SBB: tickets, travelcards, companions, payment methods.
+- On `NeedsPerson`, have them sign in again in Connections.
+- For buying, refunds and EasyRide, explain that the worker cannot do them yet. Use SBB’s site or app directly.
 
 ## Boundaries
 
 - Timetables, departures, delays, public fares and disruptions are `swiss-open-data::transit::*`.
+- A null or a missing detail means that SBB does not say it, such as whether a ticket was used. A failure never means there is nothing.
+- A read takes ten seconds or more, and needs the person's approval, since it is their private data.
 - Purchases, refunds, claims, reports and EasyRide check-in are unavailable. No approval is spent.
 - EasyRide check-in and check-out are valid only from the traveller's phone; a server cannot do them.
-- Showing a ticket at inspection is the traveller's (`NotPossible`); a ticket's PDF is valid printed.
+- Showing a ticket at inspection is the traveller's (`NotPossible`); a ticket's PDF is valid printed, a receipt never is.
 
 ## Functions
 
-- `sbb::tickets::list` — tickets and passes bought, with validity and price
-- `sbb::tickets::document` — a ticket's PDF, or its receipt
+- `sbb::tickets::list` — tickets, passes and subscriptions, with validity, price and state (`blocked` cannot be used; with `travel_days`, a day has to be activated at SBB first); `from` and `to` are days
+- `sbb::tickets::document` — the PDF of an order's tickets, or its receipt; `NoDocument` when SBB offers none
 - `sbb::tickets::quote` — exactly what a purchase would buy, and its total, as a quote
 - `sbb::tickets::buy` — buy what a quote describes, once a person allowed this very call
 - `sbb::refunds::quote` — whether a ticket can be refunded, for how much, as a quote
 - `sbb::tickets::refund` — refund what a refund quote describes, once a person allowed it
 - `sbb::tickets::present` — show a ticket at inspection (not possible; says what to use)
 - `sbb::offers::list` — what SBB sells the person for a journey, with their travelcards
-- `sbb::travelcards::list` — travelcards on the SwissPass and their validity
-- `sbb::profile::get` — the person's details and SwissPass number
-- `sbb::travellers::list` — the companions tickets can be bought for
-- `sbb::payment-methods::list` — how the account pays (never full card numbers)
-- `sbb::favourites::list` — journeys saved in the app
+- `sbb::travelcards::list` — travelcards on the SwissPass, with class, route or zones, validity and whether cancelled, unpaid or not activated
+- `sbb::profile::get` — name, customer number, postal address and language
+- `sbb::travellers::list` — the companions saved on the account, by name, with their travelcards
+- `sbb::payment-methods::list` — how the account pays (never full card numbers) and the default
+- `sbb::favourites::list` — journeys saved in the app (not available)
 - `sbb::parking::quote` — a quote for P+Rail parking at a station
 - `sbb::parking::buy` — buy what a parking quote describes, once a person allowed it
 - `sbb::compensation::claim` — claim compensation for a train an hour or more late

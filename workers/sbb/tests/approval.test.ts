@@ -29,7 +29,7 @@ const gate = new GateStandIn();
 
 const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) => {
   const worker = serve(...functions, gate.consume).pipe(
-    Layer.provide(settings.of({ quote_minutes: 10 })),
+    Layer.provide(settings.of({ language: "en", quote_minutes: 10 })),
     Layer.provideMerge(testLayer({ name: manifest.name }))
   );
   return await Effect.runPromise(

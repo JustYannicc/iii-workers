@@ -10,35 +10,77 @@ import {
   QuoteRefused,
 } from "person-approval/contract";
 
-import { NeedsAnotherRoute, NotPossible } from "./errors.ts";
+import {
+  NeedsAnotherRoute,
+  NoDocument,
+  NotPossible,
+  ReadFailure,
+} from "./errors.ts";
 import {
   account,
   Class,
   Day,
-  Iso,
   Journey,
   Money,
   optional,
   needs,
   IMPOSSIBLE,
   WEB,
+  When,
 } from "./shared.ts";
 
 export const Ticket = Schema.Struct({
-  id: Schema.String,
-  product: Schema.String.annotate({
-    description: "Point-to-point ticket, Supersaver, Day Pass, …",
+  id: Schema.String.annotate({
+    description:
+      "SBB's id for the order. Give it to sbb::tickets::document when kind is order.",
   }),
-  class: Class,
+  kind: Schema.Literals(["order", "subscription"]).annotate({
+    description:
+      "order: a ticket or pass that was bought, one entry for all tickets bought together. subscription: a travelcard running under a contract, which has no route, price or date of purchase here.",
+  }),
+  product: Schema.String.annotate({
+    description:
+      "Point-to-point ticket, Supersaver, Day Pass, …, as SBB names it.",
+  }),
+  class: Schema.NullOr(Class).annotate({
+    description:
+      "SBB gives it for subscriptions only, so null for an order, and for a class this worker does not know.",
+  }),
   from: Schema.NullOr(Schema.String),
   to: Schema.NullOr(Schema.String),
   via: Schema.Array(Schema.String),
-  valid_from: Iso,
-  valid_until: Iso,
-  travellers: Schema.Array(Schema.String),
-  price: Money,
-  bought: Iso,
-  state: Schema.Literals(["valid", "used", "expired", "refunded"]),
+  valid_from: Schema.NullOr(When),
+  valid_until: Schema.NullOr(When),
+  travellers: Schema.Array(Schema.String).annotate({
+    description: "Those SBB names.",
+  }),
+  price: Schema.NullOr(
+    Schema.Struct({ amount: Schema.Finite, currency: Schema.String })
+  ).annotate({ description: "What the whole order cost." }),
+  bought: Schema.NullOr(When),
+  state: Schema.NullOr(
+    Schema.Literals(["valid", "upcoming", "expired", "cancelled", "blocked"])
+  ).annotate({
+    description:
+      "By its dates, with two exceptions. blocked: SBB blocked the travelcard and it cannot be used. cancelled: also an order that was refunded whole. Null when SBB leaves it open, for a running or coming contract that is not active (see contract_status), and for a ticket whose travel days have to be activated first (see travel_days). SBB does not say whether a ticket was used.",
+  }),
+  contract_status: Schema.NullOr(Schema.String).annotate({
+    description:
+      "A subscription's standing in SBB's own word, such as ACTIVE, CANCELLED or LOCKED. Null for an order.",
+  }),
+  travel_days: Schema.NullOr(
+    Schema.Struct({
+      left: Schema.NullOr(Schema.Int),
+      total: Schema.NullOr(Schema.Int),
+    })
+  ).annotate({
+    description:
+      "For a ticket of several days that each have to be activated at SBB before use: how many are still to be activated, and how many it had, each null when SBB does not say. Null for any other ticket.",
+  }),
+  refunded: Schema.NullOr(Schema.Literals(["none", "part", "all"])).annotate({
+    description:
+      "How much of the order was refunded, null when SBB does not say.",
+  }),
 });
 
 export const Offer = Schema.Struct({
@@ -52,38 +94,70 @@ export const Offer = Schema.Struct({
   bound_to_train: Schema.Boolean,
 });
 
+const RealDay = Day.check(
+  Schema.makeFilter((day: string) => {
+    const at = Date.parse(`${day}T00:00:00Z`);
+    return !Number.isNaN(at) && new Date(at).toISOString().startsWith(day)
+      ? true
+      : "not a day of the calendar";
+  })
+);
+
 export const listTickets = defineFunction({
-  ...needs({
-    capability: "the tickets the person bought",
-    does: "The tickets and passes the person bought, with journey, validity, price and state.",
-    id: "sbb::tickets::list",
-    reads: true,
-    route: WEB,
-  }),
-  error: NeedsAnotherRoute,
-  input: Schema.Struct({ account, from: optional(Day), to: optional(Day) }),
+  description:
+    "The tickets, passes and subscriptions the person bought, as SBB's website lists them, with journey, validity, price and state.",
+  error: ReadFailure,
+  id: "sbb::tickets::list",
+  input: Schema.Struct({
+    account,
+    from: optional(
+      RealDay.annotate({
+        description:
+          "The first day of the period SBB is asked for. SBB does not say which of a ticket's dates it goes by. A year before today, or before an earlier to, when left out; SBB's own page goes no further back than a year ago.",
+      })
+    ),
+    to: optional(
+      RealDay.annotate({
+        description:
+          "The last day of that period. 90 days after today, or after a later from, when left out.",
+      })
+    ),
+  }).check(
+    Schema.makeFilter(({ from, to }) =>
+      from !== undefined && to !== undefined && from > to
+        ? "from is after to"
+        : true
+    )
+  ),
   output: Schema.Struct({ tickets: Schema.Array(Ticket) }),
+  readOnly: true,
 });
 
 export const ticketDocument = defineFunction({
-  ...needs({
-    capability: "a ticket's or receipt's PDF",
-    does: "A bought ticket as its PDF (valid printed), or its receipt for expenses.",
-    id: "sbb::tickets::document",
-    reads: true,
-    route: WEB,
-  }),
-  error: NeedsAnotherRoute,
+  description:
+    "A bought ticket as the PDF SBB's website offers to print, or the purchase receipt of a travelcard. For a ticket whose travel days have to be activated first the PDF is only a sales receipt, given as kind receipt. A receipt for any other order is a link to another site that this worker does not follow (NoDocument).",
+  error: Schema.Union([ReadFailure, NoDocument]),
+  id: "sbb::tickets::document",
   input: Schema.Struct({
     account,
-    id: Schema.String,
-    kind: optional(Schema.Literals(["ticket", "receipt"])),
+    id: Schema.NonEmptyString.annotate({
+      description: "The id of an order from sbb::tickets::list.",
+    }),
+    kind: optional(
+      Schema.Literals(["ticket", "receipt"]).annotate({
+        description: "The ticket when left out.",
+      })
+    ),
   }),
   output: Schema.Struct({
-    base64: Schema.String,
-    content_type: Schema.String,
-    filename: Schema.String,
+    documents: Schema.Array(
+      Schema.Struct({ base64: Schema.String, content_type: Schema.String })
+    ).annotate({
+      description:
+        "The files of the order's tickets and reservations, or its receipts, usually one. A file that is only for what SBB marks as refunded, exchanged or the like, even in part, is left out. Insurance papers and the travel overview are not among them.",
+    }),
   }),
+  readOnly: true,
 });
 
 export const listOffers = defineFunction({
@@ -132,7 +206,7 @@ export const quoteTicket = defineFunction({
     }),
     travellers: optional(
       Schema.Array(Schema.String).annotate({
-        description: "Companion ids from sbb::travellers::list.",
+        description: "Companions by name, as sbb::travellers::list has them.",
       })
     ),
   }),
@@ -209,7 +283,7 @@ export const refundTicket = defineFunction({
 });
 
 const presentReason =
-  "a ticket is shown at inspection by the traveller: their SwissPass card or the app's ticket on their phone, in front of the conductor. Get the ticket as a PDF with sbb::tickets::document, which is valid printed.";
+  "a ticket is shown at inspection by the traveller: their SwissPass card or the app's ticket on their phone, in front of the conductor. Get the ticket as a PDF with sbb::tickets::document, which is valid printed; a receipt is not.";
 IMPOSSIBLE.set("sbb::tickets::present", {
   capability: "showing a ticket at inspection",
   reason: presentReason,

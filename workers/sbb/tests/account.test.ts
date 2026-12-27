@@ -13,20 +13,16 @@ import {
   NeedsPersonApproval,
   QuoteRefused,
   claimCompensation,
-  getProfile,
   listFavourites,
-  listPaymentMethods,
-  listTravellers,
   onTravelcardExpiring,
   reportLostProperty,
   easyRideCheckIn,
   easyRideTrips,
-  listTickets,
-  listTravelcards,
   NeedsAnotherRoute,
   NotPossible,
   PHONE,
   presentTicket,
+  quoteRefund,
   WEB,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
@@ -35,7 +31,7 @@ import { settings } from "../src/settings.ts";
 const run = async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) => {
   const events: WideEvent[] = [];
   const worker = serve(...functions).pipe(
-    Layer.provide(settings.of({ quote_minutes: 10 })),
+    Layer.provide(settings.of({ language: "en", quote_minutes: 10 })),
     Layer.provideMerge(
       testLayer({
         name: manifest.name,
@@ -59,10 +55,10 @@ const refusal = (result: {
   return result.failure;
 };
 
-test("account reads still refuse after sign-in and explain why", async () => {
+test("what the website does not read for the worker still refuses after sign-in and explains why", async () => {
   for (const effect of [
-    call(listTickets, { account: "personal" }),
-    call(listTravelcards, {}),
+    call(listFavourites, { account: "personal" }),
+    call(quoteRefund, { ticket: "t-1" }),
     call(easyRideTrips, { from: "2026-12-01" }),
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- one test engine at a time keeps each call's events apart
@@ -153,12 +149,8 @@ test("a price outside what a ticket can cost is refused before the handler runs"
   assert.ok(!(result.failure instanceof NeedsAnotherRoute));
 });
 
-test("every capability added beside tickets waits for the web route", async () => {
+test("claims and lost property wait for the web route", async () => {
   for (const effect of [
-    call(getProfile, {}),
-    call(listTravellers, {}),
-    call(listPaymentMethods, {}),
-    call(listFavourites, {}),
     call(claimCompensation, { ticket: "t-1" }),
     call(reportLostProperty, {
       item: "a blue umbrella",
@@ -179,8 +171,11 @@ test("the events hand back what they are raised with", async () => {
     days_left: 7,
     travelcard: {
       class: "second" as const,
+      from: null,
+      kind: "renewal" as const,
       product: "Half Fare",
-      renews: false,
+      state: null,
+      to: null,
       valid_from: "2026-01-01",
       valid_until: "2026-12-18",
       zones: [],

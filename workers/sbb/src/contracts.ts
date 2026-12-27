@@ -8,7 +8,15 @@ export {
   listTravelcards,
   listTravellers,
 } from "./contracts/account.ts";
-export { NeedsAnotherRoute, NotPossible } from "./contracts/errors.ts";
+export {
+  NeedsAnotherRoute,
+  NoDocument,
+  NotPossible,
+  ReadFailure,
+  SbbRefused,
+  UnexpectedAnswer,
+} from "./contracts/errors.ts";
+export { NeedsPerson, SiteUnavailable, TooFast } from "web-sessions/contracts";
 export { NeedsPersonApproval, QuoteRefused } from "person-approval/contract";
 export {
   JourneyDisrupted,

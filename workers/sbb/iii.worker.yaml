@@ -1,7 +1,7 @@
 iii: v1
 name: sbb
 language: javascript
-description: A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it.
+description: A person's own SBB account, read as SBB's website shows it, from tickets and travelcards to companions and payment methods.
 deploy: bundle
 manifest: package.json
 license: Apache-2.0

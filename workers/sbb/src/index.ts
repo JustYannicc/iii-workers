@@ -12,7 +12,7 @@ import { settings } from "./settings.ts";
 const worker = layer({
   connections: manifest.connections,
   description:
-    "A person's own SBB account: tickets, travelcards, buying a ticket and EasyRide.",
+    "A person's own SBB account: tickets, travelcards, profile, companions and payment methods.",
   name: manifest.name,
   version: manifest.version,
 });

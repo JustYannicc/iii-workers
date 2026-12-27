@@ -1,8 +1,8 @@
 // What every contract shares: the route each capability needs, the account argument, money, dates
-// and a journey. SBB's APIs are for contracted resellers, not for a customer's own account, so each
-// function needs an unavailable web or phone operation, and fails with
-// NeedsAnotherRoute naming it; what no route can do fails with NotPossible. Public timetables and
-// fares are swiss-open-data's.
+// and a journey. SBB's APIs are for contracted resellers, not for a customer's own account. What its
+// website shows a signed-in person is read there; every other function needs an unavailable web or
+// phone operation and fails with NeedsAnotherRoute naming it, and what no route can do fails with
+// NotPossible. Public timetables and fares are swiss-open-data's.
 import { Schema } from "effect";
 
 /** The route each capability needs, by function id, for its handler. */
@@ -32,6 +32,15 @@ export const account = optional(
 export const Day = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u)
 );
+/** A day or a time as SBB gives it. */
+export const When = Schema.String.check(
+  Schema.isPattern(
+    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/u
+  )
+).annotate({
+  description:
+    "As SBB gives it: a day such as 2026-12-11, or a time such as 2026-12-11T08:32:00+01:00.",
+});
 export const Iso = Schema.String.annotate({
   description: "A time with its offset, such as 2026-12-11T08:32:00+01:00.",
 });
