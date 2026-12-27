@@ -20,9 +20,9 @@ jobs:
           - what: turns in traces
             commit: 2be3d104c96f3ea7cca54b86e82e188e2f9cf2a5
           - what: connection
-            commit: 84ab5788c085e432c82f4ba550ec4d117ea351d3
+            commit: 87e5ee10d7ceeda1ce9aceb2a9cd874d1c3444d1
           - what: app server
-            commit: 6a3ca2c6442b12198e89200d9cd288da359d5a41
+            commit: 23a231fee3ebddce66850e2ed9baf19730dcf6e0
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -56,7 +56,7 @@ jobs:
       SKIP_UI_BUILD: "1"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 299cff79d7ca9d22d8e8eba7c08d02e4b0f0d447 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dc005db6ec748d325cca5a3a0e56db1302c5dde6 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install Codex
         run: |
           for version in 0.156.0 0.180.0 latest; do
