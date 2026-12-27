@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { worker: harness, commit: ccae306ba0cee7372ebdd47d3db07fde0ca0d7e1 }
+          - { worker: harness, commit: b28a41240334eb3f32d8d9d35b184b6541ad5414 }
           - { worker: iii-directory, commit: adfc67e963d12df7e04b59cf2668552603750fd9 }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
