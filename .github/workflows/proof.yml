@@ -1,4 +1,4 @@
-name: The tab title, telemetry and the notices of what only the person can do
+name: Notices of what only the person can do, on the newest base
 on:
   push:
     branches: ["proof/**"]
@@ -10,11 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "tab title: all tests, part 1 of 2", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
-          - { what: "tab title: all tests, part 2 of 2", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
-          - { what: "tab title: types and design lint", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "tab title, in the browser", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "bash /tmp/look/go.sh try-title" }
-          - { what: "2901: telemetry and the window", commit: 6555fa4ddb65d517c69daa7662fd4a4bfce778e8, run: "cd ade/web && pnpm exec vitest run src/lib/telemetry.test.ts src/components/chat/ChatWindow src/App && pnpm exec tsc -b --noEmit" }
+          - { what: "2948: telemetry and the notices", commit: c02c1c63fc7e07e34febaef39020dfd46c6c259f, run: "cd ade/web && pnpm exec vitest run src/lib/telemetry.test.ts src/App src/lib/notices src/components/notices --passWithNoTests && pnpm exec tsc -b --noEmit" }
     name: ${{ matrix.what }}
     env:
       COMMIT: ${{ matrix.commit }}
@@ -35,12 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "notices of what only the person can do", commit: 2a56392cecb5c1e129920d9b2f2c4265ef34c7df, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "notices of what only the person can do", commit: 2a56392cecb5c1e129920d9b2f2c4265ef34c7df, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "2902", commit: 92c5adb73095386e0d11da6467da3e1695f1cb50, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "2946 and 2947", commit: 353e3aef4d3d43ba65f6e0c73d567df92d1b5f11, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "2902", commit: 92c5adb73095386e0d11da6467da3e1695f1cb50, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "2946 and 2947", commit: 353e3aef4d3d43ba65f6e0c73d567df92d1b5f11, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "notices of what only the person can do", commit: c850902f554d1b0d0edfade1c91720b1a9bc3c9b, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "notices of what only the person can do", commit: c850902f554d1b0d0edfade1c91720b1a9bc3c9b, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
     name: "${{ matrix.what }}: ${{ matrix.folder }}, ${{ matrix.kind }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
