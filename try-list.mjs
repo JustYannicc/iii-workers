@@ -68,7 +68,7 @@ try {
   const errors = []
   const tab = async () => { const p = await context.newPage(); p.on('pageerror', (e) => errors.push(e.message)); return p }
   const page = await tab()
-  const rows = (p) => p.locator('[data-conversation-id]'), note = (p) => p.getByText(/^saved (just now|\d+\w+ ago)$/)
+  const rows = (p) => p.locator('[data-conversation-id]'), note = (p) => p.getByText(/^saved( \d+\w+)?$/)
   const listed = async (p) => { await rows(p).first().waitFor({ timeout: 20_000 }); await note(p).waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {}) }
   const answered = (p) => until('the engine\'s answer', async () => (await rows(p).count()) > 0 && (await note(p).count()) === 0)
   await page.goto(url); await listed(page); await sleep(1_500)

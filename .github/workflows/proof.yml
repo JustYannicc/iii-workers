@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 202e2968de4d8564c06b6b301280bf24d611a702 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1be0b5c3be8a784e1835eaa24f70b036ae18b536 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try-list.mjs > "$RUNNER_TEMP/try-list.mjs"
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
