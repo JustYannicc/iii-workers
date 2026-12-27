@@ -42,7 +42,7 @@ async function start(page: Page, stack: HarnessStack) {
   router.registerFunction(`provider::${model.provider}::refresh_models`, async () => ({}))
   router.registerFunction('github::pending', async (payload: unknown) => {
     asked.push(payload)
-    return { repos: [{ repo: 'acme/shop', items: pulls }], refresh_ms: 120_000 }
+    return { host: 'github.com', repos: [{ repo: 'acme/shop', items: pulls }], refresh_ms: 120_000 }
   })
   await expect
     .poll(async () => ((await stack.invoke('shell::exec', { command: 'git', args: ['--version'], cwd: shop }).catch(() => ({}))) as { exit_code?: number }).exit_code, { timeout: 60_000 })
