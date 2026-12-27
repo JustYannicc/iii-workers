@@ -110,7 +110,7 @@ jobs:
   panel-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env: { COMMIT: 708fb23e34077912b830aea589972d0e19a586df }
+    env: { COMMIT: 76768eaff2360f8484052f648dfff7c7144b00de }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
@@ -121,7 +121,7 @@ jobs:
   panel:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env: { COMMIT: 708fb23e34077912b830aea589972d0e19a586df, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+    env: { COMMIT: 76768eaff2360f8484052f648dfff7c7144b00de, SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit and the scripts
         run: |
