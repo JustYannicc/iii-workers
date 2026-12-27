@@ -1600,6 +1600,14 @@ test("messages::notes::send sends a note too long for one message in parts, and 
     JSON.stringify(result)
   );
   assert.match(result.failure.reason, /only its beginning surely arrived/u);
+  // Two may go in a minute here: a note in parts is one of them.
+  const both = await run(
+    Effect.all([
+      tellThePerson({ text: `${begin} ${"b".repeat(3000)}` }),
+      tellThePerson({ text: "hi" }),
+    ])
+  );
+  assert.equal(both.result._tag, "Success", JSON.stringify(both.result));
 });
 
 test("messages::notes::send refuses when no chat is named as the person's own, and nothing is sent", async () => {
