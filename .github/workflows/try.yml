@@ -31,6 +31,8 @@ jobs:
       - name: The console's pages
         working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      # Ubuntu 24.04 lets no browser start its sandbox without this.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Try
         working-directory: ade/web
         run: |
