@@ -1,4 +1,10 @@
-import { compactCapture, patternOf, withResets } from "./capture-format.ts";
+import {
+  balanceKey,
+  compactCapture,
+  patternOf,
+  withBalances,
+  withResets,
+} from "./capture-format.ts";
 import { limit, noReset, session, week } from "./claude-inventory.ts";
 import type { StartsWithUse } from "./claude-replay.ts";
 import { closeGroup, dateOf, followBack, newTrail } from "./codex-periods.ts";
@@ -44,8 +50,8 @@ export const countsCodexLimits = (row: Reading) => {
 export const countsEachLimit = (name: string, row: Reading) =>
   name === "claude" || (name === provider && countsCodexLimits(row));
 
-// The dated limits of every account that was read, whatever the others lack.
-const datedIn = (row: Reading) => {
+/** The dated limits of every account that was read, whatever the others lack. */
+export const datedIn = (row: Reading) => {
   const capture = compactCapture(row);
   return (capture?.pattern.entries ?? []).flatMap(({ s, offset }) =>
     s.provider === provider
@@ -111,19 +117,31 @@ export const undatedCodex = (history: readonly Reading[]) => {
   }
   const rows = back.map((row) => {
     const dates = new Map<string, number | null>();
+    const whole = new Set<string>();
     for (const w of datedIn(row)) {
       const trail = trails.get(w.bucket);
       const date = trail ? dateOf(trail, w) : w.resetAt;
       if (date !== w.resetAt) {
         dates.set(w.bucket, date);
       }
+      // Only a booking can lower a limit that nobody has used. Its first period
+      // can begin with more than that.
+      if (date === null && w.remaining !== w.limit) {
+        whole.add(balanceKey(provider, w.bucket));
+      }
     }
-    return dates.size === 0
-      ? row
-      : withResets(row, provider, (bucket, resetAt) => {
-          const date = dates.get(bucket);
-          return date === undefined ? resetAt : date;
-        });
+    if (dates.size === 0) {
+      return row;
+    }
+    const dated = withResets(row, provider, (bucket, resetAt) => {
+      const date = dates.get(bucket);
+      return date === undefined ? resetAt : date;
+    });
+    return whole.size === 0
+      ? dated
+      : withBalances(dated, ({ key, limit: most }, remaining) =>
+          most !== null && whole.has(key) ? most : remaining
+        );
   });
   const open = [...lengths].filter((length) => !byUse.has(length));
   return {

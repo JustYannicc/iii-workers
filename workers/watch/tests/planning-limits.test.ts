@@ -457,7 +457,9 @@ test("a measured pool needs a positive enrollment before either capacity read ca
         });
         assert.deepEqual(scheduled, {
           projection,
+          belowReserve: [],
           breaches: [],
+          nearReserve: [],
           overBudget: false,
         });
         if (enrollment === "unobserved") {

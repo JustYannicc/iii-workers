@@ -11,6 +11,8 @@ export interface Dial {
   /** The count is a lower bound. */
   readonly atLeast?: boolean;
   readonly atMost?: boolean;
+  /** The reading can be a little off either way. */
+  readonly about?: boolean;
   /** Account count underlying this reading. No count means a continuous arc. */
   readonly accounts?: number;
 }
@@ -132,6 +134,7 @@ const valueText = ({
   percent,
   reserve,
   tone,
+  about,
   additionalAtZero,
   atLeast,
   atMost,
@@ -141,6 +144,9 @@ const valueText = ({
   }
   if (atMost === true) {
     return `At most ${Math.ceil(percent)}%`;
+  }
+  if (about === true) {
+    return `About ${Math.round(percent)}%`;
   }
   if (tone === "short") {
     return "Empty";
