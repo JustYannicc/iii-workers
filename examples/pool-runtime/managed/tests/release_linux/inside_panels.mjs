@@ -102,11 +102,13 @@ const reads = panels.map(({ name, input, seeded: alternative, waiting }) => {
   return [spec, seeded ? (alternative ?? input) : input, waiting];
 });
 
-// Each of two accounts spends six 1,000-point loads out of 10,000.
+// Each of two accounts spends six requests of 925 points out of 10,000 a week.
 // Three people share that weekly demand. Each subscription supplies
-// 8,000 points after the 20% reserve. No five-hour window binds.
-const weekly = 2 * 6 * 1000;
-const spare = 100 - (100 * weekly) / 20_000;
+// 8,000 points after the 20% reserve. No five-hour window binds, though a
+// request takes 2,300 points of one. No figure lies on a threshold, where the
+// estimate for what nobody saw at the end of a period could tip it.
+const weekly = 2 * 6 * 925;
+const spare = Math.floor(100 - (100 * weekly) / 20_000);
 const paid = 2;
 const required = (people) => Math.ceil((people * weekly) / (3 * 8000));
 // A quarter missing from the newest week leaves three complete weeks of the
