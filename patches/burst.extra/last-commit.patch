@@ -1,0 +1,47 @@
+commit c4991e77a6237472efbf363a6158a8456afa81b4
+Author: Yannic Charlon <52761674+JustYannicc@users.noreply.github.com>
+Date:   Sun Dec 27 14:59:46 2026 +0100
+
+    fix(ade): the list draws its rows at once without a glide too
+    
+    With less motion asked for, or in Safari after it has put a glide back, the
+    list goes to its end in one step. Many rows at once left a frame there without
+    any row as well. The glide also stops at once when drawing its rows ends it.
+    
+    Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 15c3bc288c..99414568ae 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -19,6 +19,7 @@ import {
+   useState,
+   type WheelEvent,
+ } from 'react'
++import { flushSync } from 'react-dom'
+ import {
+   isErrorOutput,
+   resultEnvelope,
+@@ -1128,6 +1129,11 @@ export function MessageList({
+         nextTailScrollTop(current, nextTarget, elapsed),
+         true,
+       )
++      // Drawing runs the list's effects, and one of them can stop the glide.
++      if (tailStateRef.current !== 'following') {
++        lastAnimationTimeRef.current = null
++        return
++      }
+       // The browser rounds the offset, so a step under a pixel lands nowhere:
+       // the glide would spin short of the tail, every frame, until new content.
+       if (currentContainer.scrollTop === current) {
+@@ -1287,7 +1293,9 @@ export function MessageList({
+         transitionTailState('paused')
+         return
+       }
+-      scheduleTailFollow()
++      // Without a glide this goes to the end at once: the rows there are drawn
++      // before the frame is shown.
++      flushSync(scheduleTailFollow)
+     })
+     observer.observe(container)
+     observer.observe(content)
