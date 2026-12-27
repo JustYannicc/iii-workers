@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: 4f89257816fc9d7b9fdfdc4e6e377daa964eb396
+  COMMIT: 077f7bd6da754d5859973a4333ed3ac045848406
 jobs:
   checks:
     strategy:
@@ -28,7 +28,7 @@ jobs:
       matrix:
         include:
           - { side: before, commit: ea21885890c1b3df562394b620a72c7cf10d399a }
-          - { side: after, commit: 4f89257816fc9d7b9fdfdc4e6e377daa964eb396 }
+          - { side: after, commit: 077f7bd6da754d5859973a4333ed3ac045848406 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
