@@ -18,11 +18,13 @@ jobs:
       matrix:
         of:
           - {name: library, commit: 738027b9fbe1e10fab186b7e84a5ca1eeafdef2f}
-          - {name: card, commit: 95d755911237fb15cb6f169345fa3f8db0640fa4}
-          - {name: kiro, commit: 47e15bc0fc33dafd5723bada90285e12515260ad}
-          - {name: mode, commit: a503680ed974cf21f836c18dd59d81d5c07471ea}
-          - {name: pi, commit: fcda13b1357caaad8f7e0c9599a6a8b1cd0fe37d}
-          - {name: grok, commit: 21c2bbd683672c1fd90bd8fbc2655d16fa1c75e8}
+          - {name: single, commit: 0c1ba1db51ecd6faf36d5918fc496723c8a49613}
+          - {name: fx, commit: c0b7ab3f136878f65825e3ab27c37ecc3450fde6}
+          - {name: card, commit: 0ec4c658598cdc2d7cc2f6c3c0e90044e84ed6a7}
+          - {name: kiro, commit: 8da097ad2e193320e53c74b77abcb940ce25b921}
+          - {name: mode, commit: 7ca73fdd1cb442944fdde956d5edc7514e6bf542}
+          - {name: pi, commit: a6979277fb76278b08660cb83b79565a4b44fd17}
+          - {name: grok, commit: 859cba8257451d67118f5e23082e5c1475432252}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -61,7 +63,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21c2bbd683672c1fd90bd8fbc2655d16fa1c75e8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 859cba8257451d67118f5e23082e5c1475432252 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Tests
         run: |
@@ -74,7 +76,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 95d755911237fb15cb6f169345fa3f8db0640fa4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0ec4c658598cdc2d7cc2f6c3c0e90044e84ed6a7 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
