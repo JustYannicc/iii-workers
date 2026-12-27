@@ -109,6 +109,7 @@ const readAs = (
           },
           method: "POST",
           path: `${API}/issue/bulkfetch`,
+          reads: true,
         })
         .pipe(
           service.as(Answer),

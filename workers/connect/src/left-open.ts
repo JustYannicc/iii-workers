@@ -3,14 +3,17 @@
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
 
-/** Whether a request asks for a change: any but a GET, and a POST that only reads says so. */
+/**
+ * Whether a request asks for a change: any but a GET, and but a POST whose caller says that it only
+ * reads. Of any other method `reads` is not believed.
+ */
 export const asksForChange = ({
   method,
   reads,
 }: {
   readonly method: string;
   readonly reads?: boolean | undefined;
-}) => method !== "GET" && reads !== true;
+}) => method !== "GET" && !(method === "POST" && reads === true);
 
 /** Said after `first`, a whole sentence with its full stop: nobody can tell whether it was made. */
 export const leftOpen = (first: Said) =>

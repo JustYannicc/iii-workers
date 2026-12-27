@@ -86,7 +86,8 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
     if (this.may_have_run === true) {
       return `${this.service} gave no clear answer, so it may have been done all the same: ${unended(this.reason)}. Look before trying again.`;
     }
-    return `${this.service} could not be reached, and the saved sign-in was kept: ${this.reason}`;
+    // Whatever the reason: nobody was reached, an answer broke off, one was withheld, nothing was asked.
+    return `No usable answer from ${this.service}, and the saved sign-in was kept: ${this.reason}`;
   }
 }
 

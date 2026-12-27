@@ -5,11 +5,14 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { Effect, Exit, Layer, Schema } from "effect";
-import { serve } from "iii-effect";
+import { call, serve } from "iii-effect";
 import { onTestFinished } from "vitest";
 
-import { requestLive } from "../src/functions.ts";
+import { registerService } from "../src/contracts.ts";
+import { requestLive, requestSecretLive } from "../src/functions.ts";
 import { defineService, ServiceRefused } from "../src/kit.ts";
+import { registerServiceLive } from "../src/services.ts";
+import type { Settings } from "../src/settings.ts";
 import { connect, makeWorld } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 
@@ -18,9 +21,13 @@ export const STATUSES = [301, 302, 303, 307, 308];
 /** What only the failure of a write says. */
 export const UNSURE = /Nobody can tell whether the change was made/u;
 
+/** Where it takes a request and drops the connection; an answer of `/licence` would be key material. */
+const DROPPED = new Set(["/gone", "/lapsed", "/licence"]);
 /**
- * A server here: `/to/<status>` answers with that status and `leads` as its location, `/no/<status>` refuses, `/gone` drops the
- * connection, `/half` does so in the middle of its answer, anything else answers 200 as a page.
+ * A server here: `/to/<status>` answers with that status and `leads` as its location, `/no/<status>`
+ * refuses, `/gone` and `/licence` drop the connection, `/half` does so in the middle of its answer,
+ * `/lapsed` ends the first sign-in it gets, everywhere, and drops the connection of any other,
+ * `/large` answers with 1000 letters, anything else 200 as a page.
  */
 const serverHere = async (leads: (path: string) => string) => {
   const seen: string[] = [];
@@ -31,6 +38,8 @@ const serverHere = async (leads: (path: string) => string) => {
   const accepts: string[] = [];
   /** Those that carried a condition of the caller's (If-Match), with it. */
   const conditions: string[] = [];
+  /** The sign-in that ended, refused from then on. */
+  let ended: string | undefined;
   const server = createServer((request, response) => {
     const { headers, method = "", url = "" } = request;
     const asked = `${method} ${url}`;
@@ -52,7 +61,14 @@ const serverHere = async (leads: (path: string) => string) => {
         conditions.push(`${asked} ${headers["if-match"]}`);
       }
       response.setHeader("content-type", "application/json");
-      if (url === "/gone") {
+      if (url === "/lapsed") {
+        ended ??= headers.authorization;
+      }
+      if (ended !== undefined && headers.authorization === ended) {
+        response.writeHead(401).end("{}");
+        return;
+      }
+      if (DROPPED.has(url)) {
         request.socket.destroy();
         return;
       }
@@ -61,6 +77,10 @@ const serverHere = async (leads: (path: string) => string) => {
         response.write('{"id":', () => {
           request.socket.destroy();
         });
+        return;
+      }
+      if (url === "/large") {
+        response.end(JSON.stringify("x".repeat(1000)));
         return;
       }
       const { kind, status } =
@@ -105,7 +125,7 @@ const serverHere = async (leads: (path: string) => string) => {
 };
 
 /** Connect itself, with the account main at a service here, and another host with a sign-in page. */
-export const signedIn = async () => {
+export const signedIn = async (settings: Partial<Settings> = {}) => {
   const leads = { apart: new Map<string, string>(), to: "" };
   let further = "";
   const abroad = await serverHere(() => further);
@@ -115,16 +135,24 @@ export const signedIn = async () => {
     api: {
       ...provider.service.api,
       base_url: home.origin,
+      secret_answers: ["/licence"],
       send_headers: ["if-match"],
     },
   };
-  const live = serve(requestLive).pipe(
-    Layer.provideMerge(makeWorld({ caller: { worker: "connect" } }).layer)
+  const live = serve(registerServiceLive, requestLive, requestSecretLive).pipe(
+    Layer.provideMerge(
+      makeWorld({ ...settings, caller: { worker: "connect" } }).layer
+    )
   );
   const run = async <A, E>(
     effect: Effect.Effect<A, E, Layer.Success<typeof live>>
   ) => await Effect.runPromiseExit(effect.pipe(Effect.provide(live)));
-  const ready = await run(connect(provider, "main", service));
+  // Its worker is the one that calls here: only that one gets an answer that holds key material.
+  const ready = await run(
+    call(registerService, service).pipe(
+      Effect.andThen(connect(provider, "main", service))
+    )
+  );
   assert.ok(Exit.isSuccess(ready), String(ready));
   home.seen.length = 0;
   home.signed.length = 0;

@@ -119,6 +119,7 @@ const askToCancel = (account: string | undefined, event_id: string) =>
       body: { event_id },
       method: "POST",
       path: "/v1/events/cancel/request",
+      reads: true,
     })
     .pipe(
       service.as(

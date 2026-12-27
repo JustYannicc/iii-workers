@@ -1,6 +1,7 @@
 // The way to the rest of GitLab's REST API: any read, and the writes of api-table.ts, which ask first.
 import assert from "node:assert/strict";
 
+import { ServiceUnavailable } from "connect/contracts";
 import { wentTo } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
 import { Effect, Schema } from "effect";
@@ -851,6 +852,42 @@ test("a label is read among the project's own or the group's own, and changed by
     `GET ${G}/labels/bug?include_ancestor_groups=false`,
     `PUT ${G}/labels/8`,
   ]);
+});
+
+/** What the engine says of a failed call, which nobody is told. */
+const ENGINE_SAID = "the engine's own words";
+/** What an approved write says when connect does not answer its requests of this method. */
+const onSilence = async (method: "DELETE" | "GET") => {
+  const input = { method: "DELETE", path: `${P}/labels/bug` } as const;
+  gate.allow(api, input, SESSION);
+  const asked: string[] = [];
+  const { run } = gitlab(ok({ id: 7, is_project_label: true, name: "bug" }), {
+    intercept: ({ functionId, payload }, proceed) => {
+      if (
+        functionId !== "connect::request" ||
+        !JSON.stringify(payload).includes(`"method":"${method}"`)
+      ) {
+        return proceed;
+      }
+      asked.push(method);
+      return Effect.fail(
+        new CallFailed({ code: "TIMEOUT", functionId, message: ENGINE_SAID })
+      );
+    },
+  });
+  const result = await run(call(api, input, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof ServiceUnavailable);
+  assert.deepEqual(asked, [method]);
+  assert.ok(!String(result.failure).includes(ENGINE_SAID));
+  return result.failure.reason;
+};
+test("a write connect did not answer may have been made, and a read before one says nothing of it", async () => {
+  assert.equal(
+    await onSilence("DELETE"),
+    "connect did not answer. Nobody can tell whether the change was made: look before sending it again."
+  );
+  assert.equal(await onSilence("GET"), "connect did not answer");
 });
 
 /** The line of an environment's stop with this body. */
