@@ -8,7 +8,7 @@ import { build } from 'vite'
 const [fixture, out] = process.argv.slice(2)
 mkdirSync(out, { recursive: true })
 const result = await build({ configFile: false, root: '.', base: './', publicDir: false, logLevel: 'error', plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@': resolve('src') }, dedupe: ['react', 'react-dom'] }, build: { write: false, minify: false, rollupOptions: { input: resolve(fixture) } } })
+  resolve: { alias: [...(fixture.includes('folders') ? [{ find: '@/lib/iii-client', replacement: resolve('e2e/client.ts') }] : []), { find: '@', replacement: resolve('src') }], dedupe: ['react', 'react-dom'] }, build: { write: false, minify: false, rollupOptions: { input: resolve(fixture) } } })
 const files = new Map(); let head = ''
 for (const f of result.output) {
   files.set(`/${f.fileName}`, f.type === 'chunk' ? f.code : f.source)
@@ -28,6 +28,7 @@ await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['pho
   })
   await page.goto('http://ade.test/'); await page.waitForSelector('[data-part]', { timeout: 20000 }); await page.waitForTimeout(600)
   for (const b of await page.locator('[data-part="web-answer"] button').all()) if (/header/i.test(await b.innerText())) { await b.click(); await page.waitForTimeout(300) }
+  const chip = page.locator('[data-memory-chip]'); if (await chip.count()) { await chip.click(); await page.waitForTimeout(500); console.log(theme, name, 'memory open', await chip.getAttribute('aria-expanded'), 'focus back', await page.keyboard.press('Escape').then(() => page.waitForTimeout(300)).then(() => chip.evaluate((e) => e === document.activeElement))); await chip.click(); await page.waitForTimeout(500) }
   console.log(theme, name, 'header rows', await page.locator('[data-part="web-answer"] tbody tr').count())
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   const over = await page.evaluate(() => [...document.querySelectorAll('[data-part]')].filter((part) => { const right = (part.firstElementChild ?? part).getBoundingClientRect().right; return [...part.querySelectorAll('*')].some((e) => { const range = document.createRange(); range.selectNodeContents(e); return !e.closest('.sr-only') && range.getBoundingClientRect().right > Math.max(right, part.getBoundingClientRect().right) + 1 }) }).map((part) => part.dataset.part))
