@@ -18,10 +18,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { worker: harness, what: clear, commit: d54b189a67f2f95173dcec25f878b99932c6e1bb }
-          - { worker: harness, what: goal, commit: be890643ebe5d7b877f2c62af0b8eac871ad3e22 }
-          - { worker: acp-client, what: goal, commit: be890643ebe5d7b877f2c62af0b8eac871ad3e22 }
-          - { worker: provider-claude-code, what: goal, commit: be890643ebe5d7b877f2c62af0b8eac871ad3e22 }
+          - { worker: harness, what: clear, commit: 749f2f55fb44cf12006f86a1d808699c69626e75 }
+          - { worker: harness, what: goal, commit: 196e9faa3f623eb6c24aa2328a33ebef64fffeab }
+          - { worker: acp-client, what: goal, commit: 196e9faa3f623eb6c24aa2328a33ebef64fffeab }
+          - { worker: provider-claude-code, what: goal, commit: 196e9faa3f623eb6c24aa2328a33ebef64fffeab }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git be890643ebe5d7b877f2c62af0b8eac871ad3e22 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 196e9faa3f623eb6c24aa2328a33ebef64fffeab && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install
           mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
