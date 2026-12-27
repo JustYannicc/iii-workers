@@ -182,7 +182,7 @@ const unseenUse = (
 };
 
 // A limit that refilled before the loss may have been used beyond its old
-// balance. A return within the new cycle shows all of that use.
+// balance. A return within the new cycle shows how much that was.
 const afterRefill = (
   { bucket, limit, periodMs }: Fixed,
   { after, lostAt }: Loss,
@@ -193,8 +193,10 @@ const afterRefill = (
     return { beyond: 0, shown: false };
   }
   const back = after && after.at < refilled + periodMs ? after : undefined;
-  const room = limit - (read(back, bucket)?.remaining ?? 0);
-  return { beyond: Math.min(room, beyond), shown: back !== undefined };
+  const next = read(back, bucket);
+  return next
+    ? { beyond: limit - next.remaining, shown: true }
+    : { beyond: Math.min(limit, beyond), shown: false };
 };
 
 /** The last known balance of one limit, less `draw` for the time that nobody
