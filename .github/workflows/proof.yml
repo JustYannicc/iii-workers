@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: e4f363c691bebad268a80f195f3fedf4d05a6527, scenarios: "INT-046 INT-060 INT-086", more: "" }
+          - { commit: 1f44a9b953b98e9011844f2584de500c00ce00d9, scenarios: "INT-046 INT-060 INT-086", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -41,7 +41,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: e4f363c691bebad268a80f195f3fedf4d05a6527, scenarios: "INT-046 INT-060 INT-086", more: "" }
+          - { commit: 1f44a9b953b98e9011844f2584de500c00ce00d9, scenarios: "INT-046 INT-060 INT-086", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
