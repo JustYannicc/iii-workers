@@ -24,9 +24,9 @@ jobs:
           - what: questions
             commit: 0c0a15379ce12de50f6c0e4eb0ffcaba87ed7201
           - what: sub-agents
-            commit: 46be2b822d814fdc30e83eb1ad4a48c399c69d17
+            commit: b0ae71c0469ef5a671c69e57628dd0e45da2822d
           - what: commands
-            commit: 8253187d3acd1b39ebadcf5f71798a0522bef0c7
+            commit: 9fcd2ef9d6d5a21f7cec3973417144ce258d184e
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -59,9 +59,9 @@ jobs:
           - what: questions
             commit: 0c0a15379ce12de50f6c0e4eb0ffcaba87ed7201
           - what: sub-agents
-            commit: 46be2b822d814fdc30e83eb1ad4a48c399c69d17
+            commit: b0ae71c0469ef5a671c69e57628dd0e45da2822d
           - what: commands
-            commit: 8253187d3acd1b39ebadcf5f71798a0522bef0c7
+            commit: 9fcd2ef9d6d5a21f7cec3973417144ce258d184e
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
