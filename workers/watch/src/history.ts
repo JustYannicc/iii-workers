@@ -11,6 +11,7 @@ import {
   includesProvider,
 } from "./capture-format.ts";
 import { trackFirstReset } from "./claude-first-reset.ts";
+import { countsEachLimit } from "./codex-limits.ts";
 import { deltaHistory } from "./delta-history.ts";
 import type { WindowDelta } from "./delta-history.ts";
 import { recordPeak, withWeeklyRate, weightedTotal } from "./projection.ts";
@@ -21,11 +22,12 @@ import type {
   ProjectionWeek,
 } from "./projection.ts";
 import {
+  answerThrough,
   consistentOwnership,
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
-  planBalanceAt,
+  planBalance,
   weeklyOnly,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -1186,9 +1188,14 @@ const latestRoutes = (
           observedInTime(
             route,
             latest.at,
-            now,
+            answerThrough(countsEachLimit(provider, latest), latest.at, now),
             maxSampleGapMs,
-            planBalanceAt(provider, latest.at, now)
+            ...planBalance(
+              countsEachLimit(provider, latest),
+              latest.at,
+              now,
+              maxSampleGapMs
+            )
           )
       ),
     routes,
@@ -1385,13 +1392,15 @@ const sampleFresh = (
   if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
     return false;
   }
-  const balanceAt = planBalanceAt(provider, reading.at, referenceAt);
+  const counted = countsEachLimit(provider, reading);
+  const through = answerThrough(counted, reading.at, referenceAt);
+  const balance = planBalance(counted, reading.at, referenceAt, maxSampleGapMs);
   const fresh = compactFresh(
     reading,
     provider,
-    referenceAt,
+    through,
     maxSampleGapMs,
-    balanceAt
+    ...balance
   );
   if (fresh !== undefined) {
     return fresh;
@@ -1407,13 +1416,7 @@ const sampleFresh = (
         route.unavailable !== true &&
         route.connected &&
         route.windows.length > 0 &&
-        observedInTime(
-          route,
-          reading.at,
-          referenceAt,
-          maxSampleGapMs,
-          balanceAt
-        )
+        observedInTime(route, reading.at, through, maxSampleGapMs, ...balance)
     )
   );
 };

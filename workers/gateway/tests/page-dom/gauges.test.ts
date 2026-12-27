@@ -338,7 +338,7 @@ test("withheld accounts age out on tab return without a replay", async () => {
       { provider: "codex", state: "learning", observedAt: at },
       { provider: "new", state: "waiting", observedAt: null },
       { provider: "measured", state: "unavailable", observedAt: at },
-      { ...estimate, provider: "old", observedAt: at - 120_000 },
+      { ...estimate, provider: "old", observedAt: at - 160_000 },
       { ...estimate, provider: "future", observedAt: at + 1000 },
     ],
   }));

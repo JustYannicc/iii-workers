@@ -1,8 +1,8 @@
 import { resetLead } from "pool-routing/claude-windows";
 
-import { compactWindows, patternOf, withResets } from "./capture-format.ts";
-import { limit, session, week } from "./claude-inventory.ts";
-import type { Reading } from "./readings.ts";
+import { compactCapture, patternOf, withResets } from "./capture-format.ts";
+import { limit, noReset, session, week } from "./claude-inventory.ts";
+import type { Reading, WindowReading } from "./readings.ts";
 
 const provider = "codex";
 const lead = resetLead({ billing: "quota", provider });
@@ -40,37 +40,78 @@ export const countsCodexLimits = (row: Reading) => {
   return counted;
 };
 
-type Counter = NonNullable<ReturnType<typeof compactWindows>>[number];
+/** Whether the plan counts each limit of this provider by itself. */
+export const countsEachLimit = (name: string, row: Reading) =>
+  name === "claude" || (name === provider && countsCodexLimits(row));
+
+// Codex dates in whole seconds, so answers this close can share a date.
+const sameAnswer = 2000;
+
+type Counter = Pick<
+  WindowReading,
+  "bucket" | "limit" | "observedAt" | "periodMs" | "remaining"
+> & { readonly resetAt: number };
+
+// The dated limits of every account that was read, whatever the others lack.
+const datedIn = (row: Reading) => {
+  const capture = compactCapture(row);
+  return (capture?.pattern.entries ?? []).flatMap(({ s, offset }) =>
+    s.provider === provider
+      ? s.windows.flatMap(({ bucket, limit: most, periodMs }, i): Counter[] => {
+          const at = offset + 2 + 4 * i;
+          const [observedAt = 0, remaining = 0, , resetAt = noReset] =
+            capture?.values.slice(at, at + 4) ?? [];
+          return resetAt === noReset
+            ? []
+            : [
+                {
+                  bucket,
+                  limit: most,
+                  observedAt,
+                  periodMs,
+                  remaining,
+                  resetAt,
+                },
+              ];
+        })
+      : []
+  );
+};
 
 const fullPeriodAhead = ({ observedAt, periodMs, resetAt }: Counter) =>
-  resetAt !== null &&
-  periodMs !== null &&
-  Math.abs(resetAt - observedAt - periodMs) <= lead;
+  periodMs !== null && Math.abs(resetAt - observedAt - periodMs) <= lead;
 
 /** Codex dates a limit nobody has used one whole period ahead of every answer,
  * so the date moves with the answers until the first use. The next answer
  * tells: a date it no longer gives, though it was not reached, was none. After
  * the last answer only a whole balance can tell. */
 const unused = (w: Counter, next: Counter | undefined) => {
-  if (!fullPeriodAhead(w) || w.resetAt === null) {
+  if (!fullPeriodAhead(w)) {
     return false;
   }
   return next === undefined || next.observedAt + lead >= w.resetAt
     ? w.remaining === w.limit
-    : (next.resetAt ?? Infinity) > w.resetAt;
+    : next.resetAt > w.resetAt;
 };
 
 /** The readings without the dates of unused Codex limits, for the plan only,
  * and whether any limit was seen to wait for its first use. */
 export const undatedCodex = (history: readonly Reading[]) => {
-  const next = new Map<string, Counter>();
+  // The answer after each one. Two captures can hold the same answer.
+  const answers = new Map<string, { own: Counter; next?: Counter }>();
   const latest = new Map<string, number>();
   const rows: Reading[] = [];
   let startsWithUse = false;
   for (const row of history.toReversed()) {
     const left = new Set<string>();
-    for (const w of compactWindows(row, provider) ?? []) {
-      if (w.resetAt !== null && unused(w, next.get(w.bucket))) {
+    for (const w of datedIn(row)) {
+      const later = answers.get(w.bucket);
+      const next =
+        later && later.own.observedAt - w.observedAt < sameAnswer
+          ? later.next
+          : later?.own;
+      answers.set(w.bucket, { own: w, ...(next && { next }) });
+      if (unused(w, next)) {
         left.add(w.bucket);
         const last = latest.get(w.bucket) ?? w.resetAt;
         latest.set(w.bucket, last);
@@ -79,7 +120,6 @@ export const undatedCodex = (history: readonly Reading[]) => {
       } else {
         latest.delete(w.bucket);
       }
-      next.set(w.bucket, w);
     }
     rows.push(
       left.size === 0

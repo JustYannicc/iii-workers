@@ -6,10 +6,13 @@ import { gauges } from "./panels-state.ts";
 import type { PageGauge, PageGauges } from "./panels-state.ts";
 
 const lifetime = 120_000;
+// An answer can be 71 seconds old in its capture, and the next capture is due 86
+// seconds after that one. Watch says which of it applies.
+const longestEstimate = 160_000;
 
 export const expires = (row: PageGauge) => {
   if ("expiresAt" in row) {
-    return Math.min(row.expiresAt, row.observedAt + lifetime);
+    return Math.min(row.expiresAt, row.observedAt + longestEstimate);
   }
   if (
     row.state === "unavailable" &&
