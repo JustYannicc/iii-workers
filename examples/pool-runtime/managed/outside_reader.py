@@ -289,6 +289,12 @@ class Reader:
         try:
             control, snapshot, task, front = host_store.evidence()
             view = rules.host(control, snapshot, time.time_ns() // 1_000_000)
+            if view.down == "secret_store" and (task or {}).get("runSequence") == view.run:
+                report, _ = signals.check_writer(Path(task["task"]) / "pools-health", expected_uid=UID["pools"],
+                                                 now_ms=time.time_ns() // 1_000_000)
+                store = (report.get("secretStore") or {}).get("state")
+                return replace(view, store={"not_understood": "_unclear", "not_understood_limited": "_unclear_limited"}
+                               .get(store, ""))
             if view.ready is None:
                 return view
             seen = self.problems(view, snapshot, task, front)

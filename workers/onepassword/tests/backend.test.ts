@@ -426,10 +426,10 @@ test("SDK class names and messages stay out of backend and status events", async
   const failed = await run(attempts(name, SECRETS), { port });
   refusedEvents(failed.events, "ONEPASSWORD_UNAVAILABLE");
   const checked = await run(call(status, {}), { port });
-  assert.equal(success(checked.result).reason, "unreachable");
+  assert.equal(success(checked.result).reason, "not_understood");
   assert.deepEqual(checked.events[0]?.vault, {
     cached: false,
-    reason: "unreachable",
+    reason: "not_understood",
   });
   const recorded = JSON.stringify([
     failed.events,

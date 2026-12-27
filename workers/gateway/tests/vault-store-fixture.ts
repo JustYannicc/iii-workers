@@ -57,6 +57,7 @@ type Trouble =
   | "no_answer"
   | "unreachable"
   | "auth_failed"
+  | "not_understood"
   | "permission_denied"
   | "vault_not_found"
   | "token_missing"
@@ -84,6 +85,7 @@ export const countingStore = (accounts: readonly string[]) => {
   let lateMs: number | undefined;
   let late: { at: number; run: () => void } | undefined;
   let statusGone = false;
+  let statusOdd = false;
   let readsGone = false;
   let lookFailures = 0;
   let statusMs = 0;
@@ -149,6 +151,17 @@ export const countingStore = (accounts: readonly string[]) => {
       }
       return yield* fail(functionId, "BACKEND_ERROR");
     });
+  /** What its worker says without asking the store. */
+  const knownStatus = (now: number) => {
+    if (statusOdd) {
+      return "not_understood";
+    }
+    const cooldown = cooling.read;
+    if (cooldown) {
+      return now < cooldown.until ? "rate_limited" : undefined;
+    }
+    return said && now - said.at < 15_000 ? said.reason : undefined;
+  };
   const lookUp = (functionId: string, again = false) =>
     Effect.gen(function* findVault() {
       const now = yield* Clock.currentTimeMillis;
@@ -259,11 +272,9 @@ export const countingStore = (accounts: readonly string[]) => {
           }
           const now = yield* Clock.currentTimeMillis;
           const cooldown = cooling.read;
-          if (cooldown && now < cooldown.until) {
-            return { reason: "rate_limited" };
-          }
-          if (!cooldown && said && now - said.at < 15_000) {
-            return { reason: said.reason };
+          const known = knownStatus(now);
+          if (known !== undefined) {
+            return { reason: known };
           }
           const found = yield* Effect.isSuccess(
             lookUp(functionId, cooldown !== undefined)
@@ -289,6 +300,10 @@ export const countingStore = (accounts: readonly string[]) => {
     /** How often its worker was asked for its status. */
     looks: () => looks,
     total: () => count.lookups + count.reads + count.writes,
+    /** Its worker does not understand what it hears, whatever reads bring. */
+    oddStatus: (odd = true) => {
+      statusOdd = odd;
+    },
     valueNow: (account: string) =>
       items.get(records.get(`pool.${account}`)?.item ?? ""),
     /** Another worker rotates the secret through the secrets worker. */

@@ -142,6 +142,7 @@ test("only a vault answer confirms access, even with saved records or a working 
 
 const UNCHECKED: ReadonlySet<string> = new Set([
   "unreachable",
+  "not_understood",
   "rate_limited",
   "connect_server_unreachable",
 ]);
@@ -150,6 +151,7 @@ test("the fallback explains every refusal in the same words as the installed app
   for (const reason of [
     ...ATTENTION_REASONS,
     "unreachable",
+    "not_understood",
     "rate_limited",
     "connect_server_unreachable",
   ] as const) {
