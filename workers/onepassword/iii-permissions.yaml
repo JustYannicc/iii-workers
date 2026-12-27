@@ -20,4 +20,6 @@ rules:
   # A person's website logins, for the browser worker's own sign-in picker.
   - "!onepassword::logins::find"
   - "!onepassword::logins::release"
+  # Writes, reads and deletes a secret of its own. For a person at `iii call`; it refuses anybody else.
+  - "!onepassword::round-trip"
   - onepassword::status

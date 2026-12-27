@@ -105,7 +105,7 @@ The SDK has no structured reset time. When its error includes the documented ret
 
 As a service account, all calls of `onepassword::status` together ask 1Password at most 20 times at once, and then once every five minutes, whoever calls. An answer the worker still remembers costs none of these. Calls for secrets, keys and website logins do not count and never wait for a status, and what they hear counts for it: after a secret was read, a status says `ok` again without asking.
 
-When no request is left, the status repeats the last answer, `ok` or not, and says so: `checked_at` is when 1Password was really asked, and `next_check_at` is from when on a status asks again. **An answer with `next_check_at` is not from now.** To know how 1Password is, call again after that time. The first status after a start of the worker, with a new token or for another vault always asks, except after 20 changes of the `vault` setting with one token. If nothing was heard yet for the token and vault, it says `unreachable` without `checked_at`.
+When no request is left, the status repeats the last answer, `ok` or not, and says so: `checked_at` is when 1Password was really asked, and `next_check_at` is from when on a status asks again. **An answer with `next_check_at` is not from now.** To know how 1Password is, call again after that time. A caller that reads only `reachable` or `reason` can go on showing an old answer until then. The first status after a start of the worker, with a new token or for another vault always asks, except after 20 changes of the `vault` setting with one token. If nothing was heard yet for the token and vault, it says `unreachable` without `checked_at`.
 
 ## Through a Connect server
 
