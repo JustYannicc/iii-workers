@@ -49,6 +49,8 @@ function steps(page: Page, name: string) {
         await page.keyboard.press('Escape')
         await page.keyboard.type(':qa!')
         await page.keyboard.press('Enter')
+        // vim gives the keys back only once it has quit.
+        await page.waitForTimeout(1_500)
         await page.keyboard.press('Control+KeyC')
       }
     }
@@ -76,8 +78,8 @@ async function pick(page: Page, stack: Stack) {
   const { id, title } = stack.ready.session
   const chat = page.locator(`[data-chat-session-id="${id}"]`)
   await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
-  await page.waitForTimeout(1_500)
-  const kept = (await chat.count()) > 0
+  // It may come back by itself, with the sidebar folded away.
+  const kept = await chat.first().waitFor({ state: 'attached', timeout: 8_000 }).then(() => true, () => false)
   console.log('TRY the chat stayed over the reload', kept)
   if (kept) return
   const row = page.getByRole('button', { name: `open ${title}`, exact: true })
@@ -135,7 +137,9 @@ test('engine: programs in the IDE terminal', async ({ page, stack }) => {
     await shows(page, '# shared terminal demo')
     await shot('3b-smaller')
     await page.setViewportSize({ width: 1440, height: 900 })
-    await expect.poll(() => text(page).textContent()).toBe(before)
+    // Drawn anew for the old size: all of it but the message vim opened with.
+    const screen = (from: string | null) => from?.replace('"README.md" 1L, 23B', '').replace(/ +/g, ' ')
+    await expect.poll(async () => screen(await text(page).textContent())).toBe(screen(before))
     await page.keyboard.type(':q!')
     await page.keyboard.press('Enter')
     await shows(page, /\$ *$/)
@@ -328,11 +332,15 @@ test('windows: one chat in two windows', async ({ page, stack }) => {
   await openSession(page, stack)
   await expect(button(page)).toBeVisible({ timeout: 60_000 })
   const second = await page.context().newPage()
+  second.setDefaultTimeout(15_000)
   await openSession(second, stack)
   await expect(button(second)).toBeVisible({ timeout: 60_000 })
   const other = steps(second, 'windows-second')
   await step('1 the second window asks and takes nothing', async () => {
     await page.bringToFront()
+    // Every window of this browser has the focus, unlike a person's. What counts here is
+    // that nobody has pressed anything in the second one for the last five seconds.
+    await second.waitForTimeout(6_000)
     await button(page).click()
     await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
     await run(page, 'echo FIRST-WINDOW')
