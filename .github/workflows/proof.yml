@@ -6,28 +6,48 @@ permissions:
   contents: read
 jobs:
   box:
-    name: the rich box in ${{ matrix.browser }} on ${{ matrix.os }}
+    name: the rich box in ${{ matrix.browser }} on ${{ matrix.os }}${{ matrix.note }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { browser: chromium, os: ubuntu-24.04 }
-          - { browser: firefox, os: ubuntu-24.04 }
-          - { browser: webkit, os: ubuntu-24.04 }
-          - { browser: webkit, os: macos-15 }
+          - { browser: chromium, os: ubuntu-24.04, commit: 56693cbd09d15d90baf1a9b497eca8922144a716 }
+          - { browser: firefox, os: ubuntu-24.04, commit: 56693cbd09d15d90baf1a9b497eca8922144a716 }
+          - { browser: webkit, os: ubuntu-24.04, commit: 56693cbd09d15d90baf1a9b497eca8922144a716 }
+          - { browser: webkit, os: macos-15, commit: 56693cbd09d15d90baf1a9b497eca8922144a716 }
+          - { browser: chromium, os: ubuntu-24.04, commit: a0814b1ad037b7316e64b4ccda01830b942426b4, note: ", the commit before" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    env:
-      COMMIT: a0814b1ad037b7316e64b4ccda01830b942426b4
     steps:
       - uses: actions/checkout@v4
         with: { path: proof }
       - name: Get the commit
-        run: git init -q iii && cd iii && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q iii && cd iii && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && cd iii && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }}
       - name: Type into the box
         run: cd iii/ade/web && bash ../../../proof/try/run.sh ${{ matrix.browser }}
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: "shots-${{ matrix.browser }}-${{ matrix.os }}", path: iii/ade/web/try-shots, retention-days: 2, if-no-files-found: ignore }
+        with: { name: "shots-${{ matrix.browser }}-${{ matrix.os }}${{ matrix.note }}", path: iii/ade/web/try-shots, retention-days: 2, if-no-files-found: ignore }
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: rich box tests, run: "pnpm exec vitest run src/components/chat/composer/tiptap" }
+          - { name: other tests around the box, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/composer-choice.test.ts src/lib/attachments src/components/chat/Composer --exclude 'src/components/chat/composer/tiptap/**'" }
+          - { name: types and lint, run: "F=$(git diff --relative --name-only --diff-filter=d a0814b1ad037b7316e64b4ccda01830b942426b4 HEAD -- '*.ts' '*.tsx'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $F; b=$?; pnpm exec eslint $F; e=$?; echo \"types $a biome $b eslint $e\"; exit $((a + b + e))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 56693cbd09d15d90baf1a9b497eca8922144a716 a0814b1ad037b7316e64b4ccda01830b942426b4 && git checkout -q 56693cbd09d15d90baf1a9b497eca8922144a716 && git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Test, types and lint
+        shell: bash {0}
+        working-directory: ade/web
+        run: ${{ matrix.run }}

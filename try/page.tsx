@@ -22,7 +22,7 @@ createRoot(document.getElementById('root')!).render(
         onModelChange={nothing}
         onThinkingLevelChange={nothing}
         onPermissionModeChange={nothing}
-        slashCommands={[{ name: 'tidy', description: 'Tidy up', run: nothing }] as never}
+        slashCommands={[{ command: '/tidy', description: 'Tidy up', run: nothing }] as never}
         searchFiles={(async () => files) as never}
         onTextChange={(text) => { said.text = text }}
         onAttachmentsChange={(list) => { said.files = names(list) }}
