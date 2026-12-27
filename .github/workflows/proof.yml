@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: refused, commit: d8b727e059979acc530533f827c6d87af0adeb7b }
+          - { what: refused, commit: b7296b66139fb86eea9956be73abc42cf1f428a6 }
           - { what: revert, commit: ba1e9202961c095afa4f915fee3203316bd80be4 }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
