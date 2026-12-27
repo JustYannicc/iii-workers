@@ -18,9 +18,11 @@ jobs:
       matrix:
         of:
           - {name: library, commit: 738027b9fbe1e10fab186b7e84a5ca1eeafdef2f}
-          - {name: mode, commit: e80bc401ad4b5fb4cbd0875c1c04d4e29037265c}
-          - {name: pi, commit: 54e53370f94b6d1f59ff9bdafe0ccc9320a7938e}
-          - {name: grok, commit: b8b171effa123e917a0b4fef570bd9d7e3b66de5}
+          - {name: card, commit: 0b4a74f0060a553262f42208d859eec554c013a5}
+          - {name: kiro, commit: d30b1a7cb594483820e47b8c6f04f48b2ef5c63e}
+          - {name: mode, commit: ca84da56b4ca36279bc13421ebaee538855f25d2}
+          - {name: pi, commit: 1c522e2a49ebad2f12bfae8d6ec3dfa6be542c13}
+          - {name: grok, commit: 66b579b1ad87accf3ef08dca9d0c2904d9dc01fa}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -59,7 +61,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b8b171effa123e917a0b4fef570bd9d7e3b66de5 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 66b579b1ad87accf3ef08dca9d0c2904d9dc01fa && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Tests
         run: |
