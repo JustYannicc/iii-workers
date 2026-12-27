@@ -99,6 +99,8 @@ test("a live answer learns that its record was replaced during a slow read", asy
       });
       yield* waitFor("the new read", () => store.count.reads > reads);
       yield* pass(3500);
+      // Without the old mark the answer comes only now, and is no 410.
+      yield* pass(1500);
       // 410 ends the answer at once. A plain refusal lets it go on for minutes.
       assert.equal((yield* Fiber.join(asking)).status, 410);
     })
