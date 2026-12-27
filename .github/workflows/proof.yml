@@ -12,7 +12,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: "scenarios", commit: 70fbd6aa16d95000ce2a9b7c80a6a34330332daf, dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets -- -D warnings; b=$?; cargo test --locked -p harness-integration; d=$?; make integration-build INTEGRATION_PROFILE=debug; for s in INT-060 INT-069; do make integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s III_BIN=$III_ENGINE_BIN; d=$((d + $?)); done; exit $((a + b + d))" }
+          - { name: "cron", commit: 8b5e99715ffd2be2ef91955ad5e1d20b68315308, dir: cron, run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; b=$?; cargo test --locked --all-features --lib; exit $((a + b + $?))" }
+          - { name: "scenarios", commit: 8b5e99715ffd2be2ef91955ad5e1d20b68315308, dir: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets -- -D warnings; b=$?; cargo test --locked -p harness-integration; d=$?; make integration-build INTEGRATION_PROFILE=debug; for s in INT-060 INT-069; do make integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s III_BIN=$III_ENGINE_BIN; d=$((d + $?)); done; exit $((a + b + d))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
