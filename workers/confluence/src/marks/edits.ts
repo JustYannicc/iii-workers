@@ -8,6 +8,7 @@ import {
   someone,
   textAt,
   valueAt,
+  whole,
   words,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
@@ -247,7 +248,7 @@ const unlessBack =
     IN_THE_TRASH.has(call.name("status")) ? "" : show(value, call);
 const TITLE_AND_TEXT = {
   "body.body": unlessBack(bodyText("text", true)),
-  "body.title": unlessBack(words("titled")),
+  "body.title": unlessBack(words("titled", whole)),
 };
 
 /** Atlassian documents that something comes back from the trash as current, and nothing of a draft. */
@@ -323,7 +324,7 @@ export const edits: ConfluenceMarks = {
       names: { ...titled(read("page")), status: statusNow("page") },
       said: ["body.status", "body.title", "id"],
       says: (call) =>
-        `Rename ${the(call.text("body.status") === "draft" ? "draft of" : `${call.name("status") === "archived" ? "archived " : ""}page`, call)} to ${cut(call.text("body.title"), call.most)}${call.text("body.status") === "draft" ? "" : `, ${MAILS}`}`,
+        `Rename ${the(call.text("body.status") === "draft" ? "draft of" : `${call.name("status") === "archived" ? "archived " : ""}page`, call)} to ${cut(call.text("body.title"), call.most, whole)}${call.text("body.status") === "draft" ? "" : `, ${MAILS}`}`,
     }),
     before: contentNow("page"),
     mark: "sends",

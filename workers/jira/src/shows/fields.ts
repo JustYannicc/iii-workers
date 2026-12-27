@@ -4,6 +4,7 @@ import { cut, listAt, quoted, richText, valueAt, whole } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
 import { Predicate } from "effect";
 import type { Schema } from "effect";
+import type { Whole } from "person-approval/line";
 
 import { after, eachOf, every, hasOnly, isList, isRecord } from "./parts.ts";
 
@@ -39,16 +40,20 @@ const onlyFieldOf = (value: Schema.Json) => {
   return more.length === 0 ? first : undefined;
 };
 
-/** One value of an issue's field. */
+/** The field that holds an issue's title. */
+const TITLE = "summary";
+
+/** One value of an issue's field. A text that is one of several, such as a label, is a name. */
 const fieldValue = (
   value: Schema.Json,
-  call: LineOf<string>
+  call: LineOf<string>,
+  inQuotes?: Whole
 ): string | undefined => {
   if (value === null) {
     return "none";
   }
   if (Predicate.isString(value)) {
-    return cut(value, call.most);
+    return cut(value, call.most, inQuotes);
   }
   if (Predicate.isNumber(value) || Predicate.isBoolean(value)) {
     return String(value);
@@ -56,7 +61,7 @@ const fieldValue = (
   if (isList(value)) {
     return value.length === 0
       ? "none"
-      : eachOf(value, (one) => fieldValue(one, call))?.join(" + ");
+      : eachOf(value, (one) => fieldValue(one, call, whole))?.join(" + ");
   }
   if (isRecord(value) && value.type === "doc") {
     return richText("")(value, call)?.trim();
@@ -81,7 +86,7 @@ const fieldsOf = (
   record: Schema.JsonObject,
   { most, names }: { readonly most: number; readonly names: readonly string[] },
   from: number,
-  say: (held: Schema.Json) => string | undefined
+  say: (held: Schema.Json, field: string) => string | undefined
 ) => {
   const custom = Object.keys(record).filter(isCustom);
   return every(
@@ -92,11 +97,11 @@ const fieldsOf = (
           ? undefined
           : after(
               `${quoted(name, most)} (${field.replace(CUSTOM_ID, "id ")}) `,
-              say(held)
+              say(held, field)
             );
       }
       // Jira has no field with a space or a comma in its id: such words would read as the line's.
-      return isOwn(field) ? after(`${field} `, say(held)) : undefined;
+      return isOwn(field) ? after(`${field} `, say(held, field)) : undefined;
     })
   )?.join(", ");
 };
@@ -106,8 +111,12 @@ export const issueFields =
   (names: NamesOf): Show =>
   (value, call) =>
     isRecord(value)
-      ? fieldsOf(value, { most: call.most, names: names(call) }, 0, (held) =>
-          fieldValue(held, call)
+      ? fieldsOf(
+          value,
+          { most: call.most, names: names(call) },
+          0,
+          (held, field) =>
+            fieldValue(held, call, field === TITLE ? whole : undefined)
         )
       : undefined;
 
@@ -119,7 +128,10 @@ const change = (value: Schema.Json, call: LineOf<string>) => {
   return operation !== undefined &&
     held !== undefined &&
     OPERATIONS.has(operation)
-    ? after(`${operation} `, fieldValue(held, call))
+    ? after(
+        `${operation} `,
+        fieldValue(held, call, operation === "set" ? undefined : whole)
+      )
     : undefined;
 };
 
@@ -151,7 +163,8 @@ export const manyIssues: Show = (value, call) => {
             fields,
             { most: call.most, names: call.names("fields") },
             before(at),
-            (held) => fieldValue(held, call)
+            (held, field) =>
+              fieldValue(held, call, field === TITLE ? whole : undefined)
           )
         )
       : undefined;

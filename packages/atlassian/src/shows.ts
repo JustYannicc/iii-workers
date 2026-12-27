@@ -2,6 +2,7 @@
 // or undefined when it cannot, and then the call is refused: what nobody was shown is never sent.
 import { Predicate } from "effect";
 import type { Schema } from "effect";
+import type { Whole } from "person-approval/line";
 
 import type { LineOf } from "./marks.ts";
 import { shownText } from "./shown-adf.ts";
@@ -19,15 +20,17 @@ const textOf = (value: Schema.Json) =>
     ? String(value)
     : undefined;
 
-/** A text of the person's: cut where it is long, with how long it is. */
+/** A text of the person's: cut where it is long, with how long it is. A name's `inQuotes` is `whole`. */
 export const words =
-  (label: string): Show =>
+  (label: string, inQuotes?: Whole): Show =>
   (value, { most }) => {
     const text = value === null ? undefined : textOf(value);
     if (value === null) {
       return `${label} ${NOTHING}`;
     }
-    return text === undefined ? undefined : `${label} ${cut(text, most)}`;
+    return text === undefined
+      ? undefined
+      : `${label} ${cut(text, most, inQuotes)}`;
   };
 
 /** A formatted text, or a plain one that may mention people: the line names them at its end. */

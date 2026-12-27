@@ -173,7 +173,7 @@ export const rows: ConfluenceMarks = {
           const changed = cells
             .filter((cell) => cell.row === row)
             .map(({ field, gets, was }) => `${field} from ${was} to ${gets}`);
-          return `in ${name === "" ? `the row ${whole(textAt(entry, "id") ?? "")}` : cut(name, call.most)} ${changed.join(", ")}`;
+          return `in ${name === "" ? `the row ${whole(textAt(entry, "id") ?? "")}` : cut(name, call.most, whole)} ${changed.join(", ")}`;
         });
         return `Change ${rowCount(each.length)} of ${the("database", call)}, for everyone who sees it: ${inShort(call) ?? each.join("; ")}`;
       },

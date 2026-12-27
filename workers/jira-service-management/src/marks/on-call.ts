@@ -15,6 +15,7 @@ import {
   words,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
+import { quotedText } from "person-approval/line";
 
 import { idOf, kept, keptOf } from "../before.ts";
 import { sameEscalation, sameRotation } from "../filled.ts";
@@ -261,7 +262,9 @@ const pings: DeskMarks[string] = {
 /** Why, cut without its length: a maintenance says a lot in one line. */
 const because: Show = (value, { most }) => {
   const why = textAt({ value }, "value");
-  return why === undefined ? undefined : `because ${quoted(why, most)}`;
+  return why === undefined
+    ? undefined
+    : `because ${quoted(why, most, quotedText)}`;
 };
 export const maintenance = {
   "body.description": because,

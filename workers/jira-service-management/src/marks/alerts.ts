@@ -15,6 +15,7 @@ import {
 } from "atlassian";
 import type { LineOf, Show } from "atlassian";
 import { Effect } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { idOf, kept } from "../before.ts";
 import { lacks } from "../lacks.ts";
@@ -272,7 +273,7 @@ export const alerts: DeskMarks = {
       names: { alert: alertName("alertId"), note: noteNow },
       said: ["alertId", "id"],
       says: (call) =>
-        `Change the note ${quoted(call.name("note"), call.most)} on ${theAlert(call)}`,
+        `Change the note ${quoted(call.name("note"), call.most, quotedText)} on ${theAlert(call)}`,
     }),
     before: (given, at) =>
       noteAt(given, at).pipe(Effect.map((note) => ({ note: note ?? null }))),

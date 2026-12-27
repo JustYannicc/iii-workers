@@ -8,6 +8,7 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
   words,
 } from "atlassian";
 import type { Given, Show } from "atlassian";
@@ -211,7 +212,7 @@ const NO_PLACE =
 
 const GADGET = {
   "body.color": exact("colour"),
-  "body.title": words("titled"),
+  "body.title": words("titled", whole),
 };
 
 export const sharedViews: JiraMarks = {
@@ -220,7 +221,7 @@ export const sharedViews: JiraMarks = {
       also: {
         "body.color": exact("colour"),
         "body.moduleKey": exact("kind"),
-        "body.title": words("titled"),
+        "body.title": words("titled", whole),
         "body.uri": exact("from"),
       },
       names: { dashboard: dashboardName("dashboardId") },
@@ -387,7 +388,7 @@ export const sharedViews: JiraMarks = {
       names: { projects, scope: shareScope },
       said: ["body.name"],
       says: ({ name, text }) =>
-        `Save the Jira filter ${whole(text("body.name"))}. Without its own shares it is shared by the person's default, now ${name("scope")}`,
+        `Save the Jira filter ${whole(text("body.name"))}. Without its own shares it is shared by the person's default, now ${wholeId(name("scope"))}`,
     }),
     mark: "sends",
     why: "It can be opened to others, also by the person's default.",
@@ -484,7 +485,7 @@ export const sharedViews: JiraMarks = {
           scope === "PRIVATE"
             ? "the person alone"
             : "EVERYONE who signs in to this Jira";
-        return `Show every new filter and dashboard of the person to ${who} (${scope}), now ${name("scope")}`;
+        return `Show every new filter and dashboard of the person to ${who} (${scope}), now ${wholeId(name("scope"))}`;
       },
     }),
     before: kept(

@@ -10,6 +10,7 @@ import {
   textAt,
   textsAt,
   whole,
+  wholeId,
   words,
 } from "atlassian";
 import type { LineOf, Show } from "atlassian";
@@ -62,7 +63,7 @@ const sprintNow = kept(
 const SPRINT = {
   "body.endDate": exact("ending"),
   "body.goal": words("goal"),
-  "body.name": words("named"),
+  "body.name": words("named", whole),
   "body.startDate": exact("starting"),
 } satisfies Readonly<Record<string, Show>>;
 const state = meaning({
@@ -76,8 +77,8 @@ const SPRINT_CHANGES = { ...SPRINT, "body.state": state };
 const EPIC = {
   "body.color.key": exact("colour"),
   "body.done": either("done", "not done"),
-  "body.name": words("named"),
-  "body.summary": words("titled"),
+  "body.name": words("named", whole),
+  "body.summary": words("titled", whole),
 } satisfies Readonly<Record<string, Show>>;
 /** The sprint and the epic each issue is in, to put it back. */
 const placesNow = plannedNow(
@@ -119,7 +120,7 @@ const theVersion = ({ name }: Pick<LineOf<"project" | "version">, "name">) =>
   `the version ${whole(name("version"))} of the project ${whole(name("project"))}`;
 const version = { project: versionProject, version: versionName("id") };
 
-const VERSION_CHANGES = { ...VERSION, "body.name": words("named") };
+const VERSION_CHANGES = { ...VERSION, "body.name": words("named", whole) };
 
 const COMPONENT = {
   "body.assigneeType": exact("new issues to"),
@@ -141,11 +142,11 @@ const theComponent = ({
   `the component ${whole(name("component"))} of the project ${whole(name("project"))}`;
 const component = { component: componentName("id"), project: componentProject };
 
-const COMPONENT_CHANGES = { ...COMPONENT, "body.name": words("named") };
+const COMPONENT_CHANGES = { ...COMPONENT, "body.name": words("named", whole) };
 
 const RELATED = {
   "body.category": exact("as"),
-  "body.title": words("titled"),
+  "body.title": words("titled", whole),
   "body.url": address("to"),
 } satisfies Readonly<Record<string, Show>>;
 const PLANNED = "A team plans its work with it.";
@@ -274,7 +275,7 @@ export const planning: JiraMarks = {
       names: { epic: issueTitle("epicIdOrKey"), issues: issueTitles() },
       said: ["body.issues", "epicIdOrKey"],
       says: (call) =>
-        `Put into the epic ${call.text("epicIdOrKey")} ${quoted(call.name("epic"), call.most)}, out of any other: ${theirs(call)}`,
+        `Put into the epic ${wholeId(call.text("epicIdOrKey"))} ${quoted(call.name("epic"), call.most)}, out of any other: ${theirs(call)}`,
     }),
     before: placesNow,
     mark: "sends",
@@ -301,7 +302,7 @@ export const planning: JiraMarks = {
       names: { epic: issueTitle("epicIdOrKey") },
       said: ["epicIdOrKey"],
       says: ({ most, name, text }) =>
-        `Change the epic ${text("epicIdOrKey")} ${quoted(name("epic"), most)}`,
+        `Change the epic ${wholeId(text("epicIdOrKey"))} ${quoted(name("epic"), most)}`,
     }),
     before: kept(
       (at, given) =>
@@ -338,7 +339,7 @@ export const planning: JiraMarks = {
       names: { epic: issueTitle("epicIdOrKey") },
       said: ["epicIdOrKey"],
       says: ({ most, name, text }) =>
-        `Move the epic ${text("epicIdOrKey")} ${quoted(name("epic"), most)} in the team's order`,
+        `Move the epic ${wholeId(text("epicIdOrKey"))} ${quoted(name("epic"), most)} in the team's order`,
     }),
     mark: "sends",
     why: PLANNED,

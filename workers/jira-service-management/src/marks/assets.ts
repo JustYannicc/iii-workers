@@ -59,7 +59,7 @@ const attributes: Show = (value, { given, most, names }) => {
       return;
     }
     return reads === sent
-      ? cut(sent, most)
+      ? cut(sent, most, whole)
       : `${whole(reads)} (${whole(sent)})`;
   };
   return every(

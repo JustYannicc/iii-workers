@@ -9,6 +9,7 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
   words,
 } from "atlassian";
 import type { Given, LineOf, Show } from "atlassian";
@@ -54,7 +55,7 @@ export const theIssue = ({
   name,
   text,
 }: Pick<LineOf<"issue">, "most" | "name" | "text">) =>
-  `${text("issueIdOrKey")} ${quoted(name("issue"), most)}`;
+  `${wholeId(text("issueIdOrKey"))} ${quoted(name("issue"), most)}`;
 
 /** Several issues, each by key and title. */
 export const theIssues = (
@@ -62,7 +63,9 @@ export const theIssues = (
   titles: readonly string[],
   most: number
 ) =>
-  keys.map((key, at) => `${key} ${quoted(titles[at] ?? "", most)}`).join(", ");
+  keys
+    .map((key, at) => `${wholeId(key)} ${quoted(titles[at] ?? "", most)}`)
+    .join(", ");
 
 const customOf = ({ names }: LineOf<string>) => names("fields");
 const customIn = customFieldsAt("body.fields", "body.update");
@@ -155,7 +158,9 @@ const moved = (given: Given) =>
 
 /** The subtasks many issues take along, by key. */
 const andSubtasks = (keys: readonly string[]) =>
-  keys.length === 0 ? "" : `, and their subtasks ${keys.join(", ")}`;
+  keys.length === 0
+    ? ""
+    : `, and their subtasks ${keys.map(wholeId).join(", ")}`;
 
 /** What a step's transition says of itself, the same for all of its issues; undefined when they differ. */
 const saidOfAll = (at: Site, step: Schema.Json, says: "name" | "to") => {
@@ -183,7 +188,7 @@ const ofEachStep = (says: "name" | "to", description: string) =>
 
 /** A transition as a line names it: where it leads, its own name, and its id. */
 export const taking = (status: string, transition: string, id: string) =>
-  `to ${whole(status)} by the transition ${whole(transition)}${id === "" ? "" : ` (${id})`}`;
+  `to ${whole(status)} by the transition ${whole(transition)}${id === "" ? "" : ` (${wholeId(id)})`}`;
 
 /** Many issues to their new statuses. */
 const transitions: Show = (_value, { given, most, names }) => {
@@ -378,7 +383,9 @@ export const issues: JiraMarks = {
       says: (call) => {
         const below = call.names("subtasks");
         const also =
-          below.length === 0 ? "" : ` and its subtasks ${below.join(", ")}`;
+          below.length === 0
+            ? ""
+            : ` and its subtasks ${below.map(wholeId).join(", ")}`;
         return `Delete ${theIssue(call)}${also} for good, for everyone (deleteSubtasks ${call.text("deleteSubtasks") || "left out"})`;
       },
     }),

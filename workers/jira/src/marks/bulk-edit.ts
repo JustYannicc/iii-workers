@@ -1,6 +1,6 @@
 // One change made on many issues at once. A call can name more issues than a line has room for, so the
 // line then says how many and in which projects, and every call runs only once the person was shown all of it.
-import { quoted, whole, wholeList } from "atlassian";
+import { quoted, whole, wholeId, wholeList } from "atlassian";
 import type { LineOf } from "atlassian";
 
 import {
@@ -33,7 +33,7 @@ const onIssues = ({ counted, given, most, names }: Call) => {
         const values = had
           .filter((said) => said.startsWith(`${key} `))
           .map((said) => whole(said.slice(said.indexOf(": ") + 2)));
-        return `${key} ${quoted(titles[at] ?? "", most)}${values.length === 0 ? "" : ` (now ${values.join(", ")})`}`;
+        return `${wholeId(key)} ${quoted(titles[at] ?? "", most)}${values.length === 0 ? "" : ` (now ${values.join(", ")})`}`;
       })
       .join(", ");
   }
