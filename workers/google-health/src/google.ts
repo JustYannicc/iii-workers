@@ -76,7 +76,9 @@ export const ask = Effect.fn("google-health.send")(function* ask(
   if (input.params !== undefined) {
     sent.params = queryOf(input.params);
   }
-  const response = yield* call(request, sent).pipe(
+  const response = yield* call(request, sent, {
+    reads: input.method === "GET",
+  }).pipe(
     Effect.catchTags({
       // Connect is not running or did not answer in time: the sign-in is untouched.
       CallFailed: ({ message }) =>

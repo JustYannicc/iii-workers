@@ -132,7 +132,7 @@ const guestRead = (request: GuestRead) => {
   return answered(
     "guest",
     "GET",
-    call(json, input, { timeout: SESSION_TIMEOUT_MS + 5000 })
+    call(json, input, { reads: true, timeout: SESSION_TIMEOUT_MS + 5000 })
   ).pipe(
     Effect.catchTag("SignInRequired", ({ reason }) =>
       Effect.fail(refused("guest", reason))
@@ -177,7 +177,10 @@ const throughWebSessions = (account: string | undefined, request: Request) =>
         input,
         // Past the worker's own limit on a signed-in request, so that limit, which says whether
         // a change may have happened, is the one that ends the wait.
-        { timeout: SESSION_TIMEOUT_MS + 5000 }
+        {
+          reads: request.method === "GET",
+          timeout: SESSION_TIMEOUT_MS + 5000,
+        }
       )
     );
   });

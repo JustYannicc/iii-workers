@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect } from "effect";
-import { call } from "iii-effect";
+import { Effect, Schema } from "effect";
+import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 
 import {
@@ -17,7 +17,14 @@ import {
 } from "../src/contracts.ts";
 import type { Json } from "../src/json.ts";
 import { lineOf } from "./change.ts";
-import { fromSession, gate, gitlab, ok, SESSION } from "./fixtures.ts";
+import {
+  fromSession,
+  gate,
+  gitlab,
+  ok,
+  SESSION,
+  signingGate,
+} from "./fixtures.ts";
 
 type Write = typeof api.input.Type;
 
@@ -877,4 +884,55 @@ test("a rebase that skips CI says that it runs no pipeline, any other what one m
   assert.match(skipping, /Runs no pipeline unless a policy forces one/u);
   assert.doesNotMatch(skipping, /fork|deploy/u);
   assert.match(await lineOf(describeApi, rebase), /fork's code.*May deploy/u);
+});
+
+const Asked = Schema.Struct({ method: Schema.String });
+
+/** Deletes a page on the person's approval, while connect never takes the first request with `method`. */
+const removingWhile = async (method: "DELETE" | "GET") => {
+  const input: Write = {
+    method: "DELETE",
+    path: "/api/v4/projects/team%2Fengine/wikis/home",
+  };
+  const steps: string[] = [];
+  gate.clear();
+  signingGate();
+  gate.allow(api, input, SESSION);
+  const { run } = gitlab(
+    (asked) =>
+      asked.method === "GET"
+        ? ok({ id: 42, path_with_namespace: "team/engine", slug: "home" })
+        : { body: null, status: 204 },
+    {
+      intercept: ({ functionId, payload }, proceed) => {
+        if (functionId !== "connect::request") {
+          return proceed;
+        }
+        const asked = Schema.decodeUnknownSync(Asked)(payload);
+        const isFirst = !steps.includes(asked.method);
+        steps.push(asked.method);
+        return isFirst && asked.method === method
+          ? Effect.fail(
+              new CallFailed({
+                code: "caller_unanswered",
+                functionId,
+                message: "the engine did not say who called",
+              })
+            )
+          : proceed;
+      },
+    }
+  );
+  const result = await run(call(api, input, fromSession));
+  return { steps, tag: result._tag };
+};
+
+test("a look connect never took goes again under the same approval, and a write does not", async () => {
+  const look = await removingWhile("GET");
+  assert.equal(look.tag, "Success");
+  assert.deepEqual(look.steps.slice(0, 2), ["GET", "GET"]);
+  assert.equal(look.steps.filter((step) => step === "DELETE").length, 1);
+  const write = await removingWhile("DELETE");
+  assert.equal(write.tag, "Failure");
+  assert.equal(write.steps.filter((step) => step === "DELETE").length, 1);
 });

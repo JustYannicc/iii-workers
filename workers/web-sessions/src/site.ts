@@ -66,7 +66,12 @@ export const defineSite = (site: Site) => ({
   ) =>
     wireIntent(site.id, input.intent, input, site.origins[0]).pipe(
       Effect.flatMap((intent) =>
-        call(run, { ...input, intent, site: site.id }, options)
+        call(
+          run,
+          { ...input, intent, site: site.id },
+          // A run that says so may not act: web-sessions refuses its steps otherwise.
+          { ...options, reads: input.intent === "read" }
+        )
       )
     ),
 
@@ -93,7 +98,11 @@ export const defineSite = (site: Site) => ({
             site: site.id,
           })
         )
-      : call(json, { ...input, site: site.id });
+      : call(
+          json,
+          { ...input, site: site.id },
+          { reads: input.method === "GET" }
+        );
   },
 
   /**

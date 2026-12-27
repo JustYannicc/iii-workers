@@ -53,13 +53,17 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
   where: Where,
   { account, body, method, query }: Sending
 ) {
-  const answer = yield* call(request, {
-    ...where,
-    ...given({ account, body, query }),
-    method,
-    redirects: "none",
-    service: service.id,
-  }).pipe(
+  const answer = yield* call(
+    request,
+    {
+      ...where,
+      ...given({ account, body, query }),
+      method,
+      redirects: "none",
+      service: service.id,
+    },
+    { reads: method === "GET" }
+  ).pipe(
     Effect.catchTags({
       CallFailed: ({ message }) =>
         Effect.fail(

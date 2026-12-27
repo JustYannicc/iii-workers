@@ -85,14 +85,18 @@ const send = (
     readonly body?: unknown;
   }
 ) =>
-  call(request, {
-    ...(input.account === undefined ? {} : { account: input.account }),
-    ...(input.body === undefined ? {} : { body: input.body }),
-    method: input.method,
-    path: `${API}/${input.resource}`,
-    query: queryOf(input.query),
-    service: through.id,
-  }).pipe(
+  call(
+    request,
+    {
+      ...(input.account === undefined ? {} : { account: input.account }),
+      ...(input.body === undefined ? {} : { body: input.body }),
+      method: input.method,
+      path: `${API}/${input.resource}`,
+      query: queryOf(input.query),
+      service: through.id,
+    },
+    { reads: input.method === "GET" }
+  ).pipe(
     Effect.catchTags({
       // Connect not answering is nothing a caller can fix, as in connect's kit.
       CallFailed: ({ message }) =>

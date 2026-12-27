@@ -71,7 +71,9 @@ export const send = (input: Helix) =>
     if (input.query !== undefined) {
       asked.query = queryOf(input.query);
     }
-    const response = yield* call(connectRequest, asked).pipe(
+    const response = yield* call(connectRequest, asked, {
+      reads: input.method === "GET",
+    }).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix.
         CallFailed: ({ message }) =>
