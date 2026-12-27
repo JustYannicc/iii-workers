@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 344565b7e6c882ce85b462ce41cb6aa6a24cb600 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 219807cc60a05946468c910663cc9adc7eec66c5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: "${{ matrix.node }}" }
       - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...' --filter . && node --version
@@ -28,7 +28,7 @@ jobs:
         run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > "$RUNNER_TEMP/try.mjs"
           node "$RUNNER_TEMP/try.mjs" "$PWD/sdk/packages/node/iii-browser/dist/index.mjs" change | tee out
-          grep -q 'works again after | [0-9.]* s, its own function answers "watered"' out && grep -q 'connections replaced | 0' out
+          [ "$(grep -c 'works again after | [0-9.]* s, its own function answers "watered"' out)" = 2 ] && grep -q 'connections replaced | 0' out
   ade:
     strategy:
       fail-fast: false

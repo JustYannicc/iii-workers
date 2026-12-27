@@ -5,6 +5,9 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 const [dist, name] = process.argv.slice(2)
+// What a page has and Node hasn't: the event of a network that is back.
+const page = new EventTarget()
+for (const each of ['addEventListener', 'removeEventListener', 'dispatchEvent']) globalThis[each] = page[each].bind(page)
 const { registerWorker } = await import(dist)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const listen = (s) => new Promise((ok, no) => { s.once('error', no); s.listen(0, '127.0.0.1', () => ok(s.address().port)) })
@@ -35,7 +38,10 @@ const backAfter = async (kill, limit) => {
   const water = await sdk.call({ function_id: 'garden::water', payload: {}, timeoutMs: 5_000 })
   return `${(replaced / 1000).toFixed(1)} s, its own function answers "${water}"`
 }
-say('line dead, a call goes out: works again after', await backAfter(() => { for (const p of pairs) p.dead = true }, 25_000))
+const cut = () => { for (const p of pairs) p.dead = true }
+say('line dead, a call goes out: works again after', await backAfter(cut, 40_000))
+await sleep(2_500)
+say('line dead, the network changes: works again after', await backAfter(() => { cut(); setTimeout(() => globalThis.dispatchEvent(new Event('online')), 50) }, 40_000))
 const healthy = pairs.length; await sleep(36_000)
 say('healthy and quiet for 36 s: connections replaced', pairs.length - healthy)
 engine.kill('SIGKILL'); process.exit(0)
