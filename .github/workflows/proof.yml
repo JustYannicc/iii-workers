@@ -4,7 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# L13 after its fix: format, clippy and the unit tests; and two workers no run had since L11 and L12. The rest is green in run 52012333519.
+# Only acp-client at L11, after a change to one of its tests. The rest is green in runs 52012333519 and 52017169926.
 # iii's main (L0) is merged in at L5: what it changed beside this stack is run again.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
@@ -19,7 +19,7 @@ env:
   L8: 18807d6603650855296ba2fa157315e196f7d860
   L9: 8f3e7e7f68a538d23f3fd61d8ac8b924727614e6
   L10: 357aac6bb5ac6ae93ec9d1b63ca3ddfa1aa290d0
-  L11: 378ac96fcee9f758029c84f657ed2a975e120f38
+  L11: 8dc97c1ed8de41676ee854ce8fa76fee392a69a0
   L12: 24d62a06d994aa0e274d35032ea6fe7afb5d342a
   L13: 14f1f0509ce96fc12d12d389b6e8cefb9a82a075
 
@@ -31,9 +31,7 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: defaults, layers: "13", kind: units, pages: harness }
-          - { name: copilot, layers: "11", kind: merged, crates: provider-github-copilot, pages: "llm-router provider-github-copilot", engine: true }
-          - { name: codex, layers: "12", kind: merged, crates: codex, pages: codex, engine: true }
+          - { name: acp-client, layers: "11", kind: merged, crates: acp-client, pages: "llm-router acp-client", engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -49,7 +47,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L11" "$L12" "$L13"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12"; git log --oneline "$L9..$L13"
       - name: Build the pages the crates carry
