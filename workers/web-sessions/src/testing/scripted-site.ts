@@ -39,7 +39,14 @@ export type Answer =
       /** A path, or an address on one of the description's origins. */
       readonly redirect?: string;
       readonly headers?: Readonly<Record<string, string>>;
+      /** Without leave for another origin's page to read it (CORS): its cookies are set all the same. */
+      readonly unreadable?: true;
+      /** Cut off after its headers: its cookies are set, and nobody gets the rest. */
+      readonly cut?: true;
     };
+
+/** Marks an answer another origin's page may not read, for the stand-in browser. */
+export const UNREADABLE = "x-stand-in-unreadable";
 
 /**
  * The site's pages, by path on the description's first origin (`/cart`), or by address on
@@ -119,10 +126,20 @@ const answer = (
     return;
   }
   const a = Predicate.isString(given) ? { html: given } : given;
-  const headers = { ...a.headers };
+  const headers =
+    a.unreadable === true
+      ? { ...a.headers, [UNREADABLE]: "1" }
+      : { ...a.headers };
   if (a.redirect !== undefined) {
     res.writeHead(a.status ?? 302, { ...headers, location: local(a.redirect) });
     res.end();
+    return;
+  }
+  if (a.cut === true) {
+    res.writeHead(a.status ?? 200, { ...headers, "content-length": "2" });
+    res.write("{", () => {
+      res.destroy();
+    });
     return;
   }
   const json = a.json !== undefined;

@@ -92,6 +92,9 @@ const pageOf =
       : { headers: VISITOR, redirect: sign_in.path };
   };
 
+/** A path without its query, as a request has it. */
+const bare = (at: string) => at.split("?")[0] ?? at;
+
 const isPage = (request: SiteRequest) =>
   !(request.headers.accept ?? "").includes("json");
 
@@ -101,14 +104,16 @@ type Kit = Awaited<ReturnType<typeof withWebSessions>>;
 const asked = async (
   site: Site,
   ask: (kit: Kit) => Promise<object>,
-  answer: (request: SiteRequest) => Answer = () => refused
+  answer: (request: SiteRequest) => Answer = () => refused,
+  /** A page that is no visitor's, such as the sign-in host's while a code is traded for a token. */
+  other: (request: SiteRequest) => Answer | undefined = () => {}
 ) => {
   const page = pageOf(site);
   const pages: Pages = new Proxy(
     {},
     {
       get: () => (request: SiteRequest) =>
-        isPage(request) ? page(request) : answer(request),
+        isPage(request) ? (other(request) ?? page(request)) : answer(request),
     }
   );
   const kit = await withWebSessions({ site }, pages);
@@ -129,11 +134,27 @@ for (const { site, worker } of sites) {
       : (site.pages.find((p) => !p.includes("*")) ?? "/");
   const withTokens = (site.apis ?? []).flatMap(({ auth = [], origin }) =>
     auth.flatMap((one) =>
-      "token" in one ? [{ ...one.token, on: origin }] : []
+      "token" in one
+        ? [{ ...one.token, inBody: one.in_body !== undefined, on: origin }]
+        : []
     )
   );
-  const isToken = (asks: string) =>
-    withTokens.some((token) => token.path === asks);
+  const codes = withTokens.flatMap(({ code_from: code }) =>
+    code === undefined ? [] : [code]
+  );
+  // What web-sessions calls itself for a token: its endpoint, and where its one-use code comes from.
+  const tokenPaths = new Set(
+    [...withTokens, ...codes].map((one) => bare(one.path))
+  );
+  const isToken = (asks: string) => tokenPaths.has(asks);
+  /** The sign-in host sends the frame back with a code, to a page of the site's that waits for it. */
+  const trading = ({ origin, path: at }: SiteRequest): Answer | undefined => {
+    const from = codes.find(({ provider }) => provider === origin);
+    if (from !== undefined && at === "/code") {
+      return { redirect: `${site.origins[0]}${from.back}?code=1&state=1` };
+    }
+    return codes.some(({ back }) => back === at) ? "" : undefined;
+  };
 
   test(`${worker}, ${site.id}: a page that asks to sign in replaces nothing`, async () => {
     const seen = await asked(
@@ -181,6 +202,12 @@ for (const { site, worker } of sites) {
     assert.ok(seen.length > 0);
   });
 
+  /** What a call to an API needs whose token goes into the body: a body to go into. */
+  const bodyFor = (origin = site.origins[0]) =>
+    withTokens.some((token) => token.on === origin && token.inBody)
+      ? { body: {} }
+      : {};
+
   // One that reads and one that writes on each of its hosts: they all go the same way.
   const kinds = new Map(
     site.endpoints
@@ -194,6 +221,7 @@ for (const { site, worker } of sites) {
       method: endpoint.method,
       path: endpoint.path.replaceAll("*", "1"),
       site: site.id,
+      ...bodyFor(endpoint.origin),
     };
     if (endpoint.origin !== undefined) {
       input.origin = endpoint.origin;
@@ -212,9 +240,19 @@ for (const { site, worker } of sites) {
                     "token-1",
                   ])
                 ),
-                json: { access_token: "token-1" },
+                json: Object.fromEntries([
+                  ...withTokens.map(({ field = "access_token" }) => [
+                    field,
+                    "token-1",
+                  ]),
+                  ...codes.map(({ field, provider }) => [
+                    field,
+                    `${provider}/code`,
+                  ]),
+                ]),
               }
-            : refused
+            : refused,
+        trading
       );
       assert.ok(
         seen.some((request) => !isPage(request) && request.path === input.path),
@@ -239,6 +277,7 @@ for (const { site, worker } of sites) {
               method: needsToken.method,
               path: needsToken.path.replaceAll("*", "1"),
               site: site.id,
+              ...bodyFor(needsToken.origin),
             })
           )
       );

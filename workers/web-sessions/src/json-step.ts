@@ -3,12 +3,13 @@
 import { Clock, Effect } from "effect";
 
 import { headersFor } from "./auth.ts";
+import { takesTokens, withTokens } from "./body-tokens.ts";
 import { BrowserFailed } from "./browser.ts";
 import { NotAllowed } from "./contracts.ts";
 import { endpointUrl, limited, onlyJson, signedOut } from "./rules.ts";
 import { needsPerson } from "./session.ts";
 import type { Run, StepOf } from "./steps.ts";
-import { forgetTokens, tokensFromPage } from "./tokens.ts";
+import { refusedCall, sentOf, tokenSaysWho, tokensFromPage } from "./tokens.ts";
 
 export const json = (r: Run, step: StepOf<"json">) =>
   Effect.gen(function* jsonStep() {
@@ -30,13 +31,24 @@ export const json = (r: Run, step: StepOf<"json">) =>
         site: r.site.id,
       });
     }
+    yield* takesTokens(r.site, url, step.body);
     yield* r.take;
     const nowMs = yield* Clock.currentTimeMillis;
     // The tokens the page would fetch for this host, fetched from the page itself.
     const tokens = yield* tokensFromPage({ ...r, nowMs, url });
-    r.used.push(...Object.values(tokens));
-    const answer = yield* r.tab.fetch(step.method, url.href, step.body, {
-      headers: { ...headersFor(r.site, r.saved, url, nowMs), ...tokens },
+    r.used.push(...sentOf(tokens));
+    const body = withTokens(step.body, tokens.fields);
+    // What a refusal that needs nobody goes back to: that one ends the run with its session saved. Any
+    // other end keeps what the tab holds, since the page's own host renews the person's cookies too.
+    const before =
+      !r.visitor && tokenSaysWho(r.site, url.origin)
+        ? yield* r.snapshot
+        : undefined;
+    const answer = yield* r.tab.fetch(step.method, url.href, body, {
+      headers: {
+        ...headersFor(r.site, r.saved, url, nowMs),
+        ...tokens.headers,
+      },
     });
     if (answer.status === 0) {
       return yield* new BrowserFailed({
@@ -47,8 +59,14 @@ export const json = (r: Run, step: StepOf<"json">) =>
       return yield* needsPerson(r.site, r.account, "captcha");
     }
     if (!r.visitor && signedOut(r.site, answer)) {
-      forgetTokens(r.site.id, r.account);
-      return yield* needsPerson(r.site, r.account, "signed_out");
+      r.undo.before = before;
+      r.undo.failed = true;
+      return yield* refusedCall(
+        r.site,
+        r.account,
+        { method: step.method, status: answer.status },
+        url.origin
+      );
     }
     yield* limited(r.site, answer, r.gapMs);
     yield* onlyJson(r.site, answer);

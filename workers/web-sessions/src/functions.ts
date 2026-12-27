@@ -36,6 +36,7 @@ import { stepsRefusal } from "./run-rules.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
 import { isOrigin, leastContract } from "./site-shape.ts";
+import type { Auth } from "./site-shape.ts";
 import { spendingOf } from "./spent.ts";
 import { commitsAt } from "./step-shape.ts";
 import { runSteps } from "./steps.ts";
@@ -281,6 +282,54 @@ const checkCodes = (site: typeof register.input.Type) => {
     : Effect.void;
 };
 
+/** Whether no two tokens one call carries go into the same field of its body, or one inside another. */
+const areApart = (auths: readonly Auth[]) => {
+  const placed = auths.flatMap((auth) =>
+    "token" in auth && auth.in_body !== undefined
+      ? [{ field: `${auth.in_body}.`, only: auth.only }]
+      : []
+  );
+  return placed.every((one, i) =>
+    placed.slice(i + 1).every(
+      (other) =>
+        // An account's call never carries a visitor's token.
+        (one.only !== undefined &&
+          other.only !== undefined &&
+          one.only !== other.only) ||
+        !(
+          one.field.startsWith(other.field) || other.field.startsWith(one.field)
+        )
+    )
+  );
+};
+
+/** Where a token goes and what says there is none: one place each, and one party that says so. */
+const checkTokens = (site: typeof register.input.Type) => {
+  const tokens = (site.apis ?? [])
+    .flatMap((api) => api.auth ?? [])
+    .filter((auth) => "token" in auth);
+  const placed = tokens.every(
+    (auth) => (auth.header === undefined) !== (auth.in_body === undefined)
+  );
+  const heard = tokens.every(
+    ({ token }) =>
+      token.signed_out_status === undefined || token.code_from === undefined
+  );
+  const apart = (site.apis ?? []).every((api) => areApart(api.auth ?? []));
+  const wrong = [
+    placed ? [] : ["a token goes into exactly one of header and in_body"],
+    heard
+      ? []
+      : [
+          "signed_out_status is for a token without code_from, whose sign-in host says who is signed in",
+        ],
+    apart ? [] : ["two tokens of one call go into the same field of its body"],
+  ].flat();
+  return wrong.length === 0
+    ? Effect.void
+    : Effect.fail(new NotAllowed({ reason: wrong.join("; "), site: site.id }));
+};
+
 export const registerLive = implement(register, (site) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
@@ -297,6 +346,7 @@ export const registerLive = implement(register, (site) =>
     }
     yield* checkCookiePaths(site);
     yield* checkCodes(site);
+    yield* checkTokens(site);
     // Every path the description names, its own sign-in and probe pages included, is a plain
     // path on the site: nothing it names may resolve to another host.
     const named = [
@@ -337,7 +387,9 @@ export const registerLive = implement(register, (site) =>
     // or a method override, and never one the description also derives.
     const derived = new Set(
       (site.apis ?? []).flatMap((api) =>
-        (api.auth ?? []).flatMap((a) => ("header" in a ? [a.header] : []))
+        (api.auth ?? []).flatMap((a) =>
+          "header" in a && a.header !== undefined ? [a.header] : []
+        )
       )
     );
     const headerNames = [
