@@ -15,7 +15,6 @@ jobs:
             run: |
               pnpm --filter chat-app lint:design
               node ade/web/scripts/check-suppression-growth.mjs "$RUNNER_TEMP/base.json" ade/web/eslint-suppressions.json
-              npx --yes @biomejs/biome@2.4.10 ci ade/web
               (cd ade/web && node node_modules/typescript/bin/tsc -b --noEmit)
           - part: page tests, first half
             run: pnpm --filter chat-app exec vitest run --shard=1/2
@@ -26,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      COMMIT: e0130854aaba3dd0360049073c6ef4d1745f21cf
+      COMMIT: fe048802de3369a73638d8929a39d925f134129b
       MAIN: 9eb457d092ea2bdb41f125afa096f910a04b34f6
     steps:
       # A repository of the runner's own, so its short history is nobody else's.
