@@ -16,21 +16,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "answered once harness tests", commit: 61a6b9c85c53c014c0ef2f6f1e5c0ead114b745c, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "previews harness tests", commit: 988d391206df51e42649cf4e8d1a5e917cddba7e, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "keep_working harness tests", commit: 1fb32cfefd978586173d7e34243ba7ae2d7f79a4, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "answer files harness tests", commit: 0f8a6d39fb4fb4af379b62de0798c6dcad2e583a, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "card harness tests", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "answered once harness clippy", commit: 61a6b9c85c53c014c0ef2f6f1e5c0ead114b745c, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "previews harness clippy", commit: 988d391206df51e42649cf4e8d1a5e917cddba7e, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "keep_working harness clippy", commit: 1fb32cfefd978586173d7e34243ba7ae2d7f79a4, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "answer files harness clippy", commit: 0f8a6d39fb4fb4af379b62de0798c6dcad2e583a, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "card harness clippy", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "Claude Code", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "ACP agents", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "terminal client", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "scenario crate", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "permissions", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: "answered once harness tests", commit: c7b106f51cc1251c31e90e508380c9e0641afd8a, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "previews harness tests", commit: d73555adf9e586a9a39abeb94dab823eb4bfb6d5, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "keep_working harness tests", commit: ba095d39658b190caf2d8605410f1b9c8610871b, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "answer files harness tests", commit: 5e5de1ac1103b26bfee66bbab042cb5615d26960, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "card harness tests", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "answered once harness clippy", commit: c7b106f51cc1251c31e90e508380c9e0641afd8a, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "previews harness clippy", commit: d73555adf9e586a9a39abeb94dab823eb4bfb6d5, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "keep_working harness clippy", commit: ba095d39658b190caf2d8605410f1b9c8610871b, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "answer files harness clippy", commit: 5e5de1ac1103b26bfee66bbab042cb5615d26960, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "card harness clippy", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "Claude Code", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ACP agents", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "terminal client", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "scenario crate", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "permissions", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -72,7 +72,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" c08804e3f22fd71a584ddc49b33efa873436ffb6 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 4413a42b825df4c0e8e8faafb0209d818353d1f4 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Engine
         env:
@@ -98,8 +98,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the card", commit: c08804e3f22fd71a584ddc49b33efa873436ffb6, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
-          - { name: "questions in the composer", commit: 525d8abac97a884c4d6870823580783a4a6534dd, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "the card", commit: 4413a42b825df4c0e8e8faafb0209d818353d1f4, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "questions in the composer", commit: f3edf0dff4ebf77f419a8cf6ae87e4ac906a3472, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "pasted key: types, console and harness page", commit: 58563ce1f01227698161b741ebb0369817e3bad8, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
