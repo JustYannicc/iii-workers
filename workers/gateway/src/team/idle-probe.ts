@@ -4,6 +4,7 @@ import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import { withRenewals } from "../proxy/accounts-out.ts";
 import type { AccountOut } from "../proxy/accounts-out.ts";
 import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
@@ -37,9 +38,7 @@ interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
   readonly leftOut?: (routes: A) => LeftOut | undefined;
-  readonly accountsOut?: (
-    routes: A
-  ) => readonly AccountOut[] | null | undefined;
+  readonly accountsOut?: (routes: A) => readonly AccountOut[] | undefined;
   readonly renewals?: (
     routes: A
   ) => Effect.Effect<readonly RenewalTrouble[] | null | undefined>;
@@ -58,7 +57,11 @@ const observationsOf = <A>(
     const { routes } = result;
     const renewals = yield* inventory.renewals?.(routes) ?? Effect.undefined;
     return {
-      accountsOut: inventory.accountsOut?.(routes),
+      accountsOut: withRenewals(
+        inventory.accountsOut?.(routes),
+        renewals,
+        yield* Clock.currentTimeMillis
+      ),
       leftOut: inventory.leftOut?.(routes),
       renewals,
       usage: inventory.usageCheck?.(routes),
