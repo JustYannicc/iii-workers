@@ -7,7 +7,12 @@ import { call, defineFunction, neverLanded } from "iii-effect";
 import type { CallFailed } from "iii-effect/contract";
 
 import type { Refused } from "./contracts/errors.ts";
-import { BackendFailed, NotFound, Unavailable } from "./contracts/errors.ts";
+import {
+  BackendFailed,
+  MAY_HAVE_HAPPENED,
+  NotFound,
+  Unavailable,
+} from "./contracts/errors.ts";
 import {
   CONTRACT,
   parseProviderId,
@@ -159,7 +164,7 @@ export const askToAct = (
         NOT_RUN.has(failure.code)
           ? asLayerFailure(backend)(failure)
           : new Unavailable({
-              reason: `${backend} ${failure.code === "TIMEOUT" ? `did not answer within ${timeoutSeconds} seconds` : `failed: ${failure.message}`}; it may have happened, so look before trying again`,
+              reason: `${backend} ${failure.code === "TIMEOUT" ? `did not answer within ${timeoutSeconds} seconds` : `failed: ${failure.message}`}; ${MAY_HAVE_HAPPENED}`,
             })
       )
     );
