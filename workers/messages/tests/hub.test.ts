@@ -356,7 +356,7 @@ const backend = (
     ),
     implement(b.send, (input: { chat: string; text?: string }) => {
       asked.push({ id: b.send.id, input });
-      return failing
+      return failing || input.text?.startsWith("… this part is lost") === true
         ? Effect.die("down")
         : Effect.succeed({ chat: input.chat, message: "pending-1" });
     }),
@@ -1575,6 +1575,31 @@ test("messages::notes::send tells the person in their own chat, and keeps the wo
     },
   ]);
   assert.ok(!JSON.stringify(events).includes("the parcel came"));
+});
+
+test("messages::notes::send sends a note too long for one message in parts, and says so when only its beginning arrived", async () => {
+  gate.clear();
+  const begin = "a".repeat(3500);
+  const long = await run(
+    tellThePerson({ text: `${begin} ${"b".repeat(3000)}` })
+  );
+  assert.ok(long.result._tag === "Success", JSON.stringify(long.result));
+  assert.deepEqual(
+    sends().map(({ input }) => input),
+    [begin, `… ${"b".repeat(3000)}`].map((text) => ({
+      account: "acc",
+      chat: "self",
+      text,
+    }))
+  );
+  const { result } = await run(
+    tellThePerson({ text: `${begin}\nthis part is lost ${"b".repeat(3000)}` })
+  );
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof OutcomeUnknown,
+    JSON.stringify(result)
+  );
+  assert.match(result.failure.reason, /only its beginning surely arrived/u);
 });
 
 test("messages::notes::send refuses when no chat is named as the person's own, and nothing is sent", async () => {

@@ -9,7 +9,7 @@ import { Refused } from "messages/backend";
 import { fromHub } from "messages/hub-only";
 
 import { edit, markRead, react, remove, send } from "./contracts.ts";
-import { whyNotWhole } from "./features.ts";
+import { goingOut, whyTooLong } from "./features.ts";
 import { relation } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { Machine } from "./machine.ts";
@@ -22,6 +22,7 @@ import {
   upload,
 } from "./matrix.ts";
 import { ownMessage } from "./own-message.ts";
+import { accountParts } from "./portals.ts";
 import { note, onePortal, refuse } from "./shared.ts";
 import type { In } from "./shared.ts";
 import { writeAs } from "./write-account.ts";
@@ -42,15 +43,9 @@ const msgtypeOf = (mime: string) => {
   return "m.file";
 };
 
-/** Refuses a message the network would not pass on as it is, before anything is uploaded or sent. */
-const whole = (chat: string, sent: Parameters<typeof whyNotWhole>[1]) =>
-  Effect.gen(function* asking() {
-    const why = yield* whyNotWhole(chat, sent);
-    if (why !== undefined) {
-      const { info } = yield* onePortal(chat);
-      return yield* refuse("send", "not_possible", why, info.network);
-    }
-  });
+/** Refuses a message the network would not pass on as it was approved. */
+const notWhole = (account: string, why: string) =>
+  refuse("send", "not_possible", why, accountParts(account)?.network);
 
 /** Sends a message: a file goes up to the homeserver's media store first, with text as its caption. */
 const sendMessage = (input: In<typeof send>) =>
@@ -61,7 +56,8 @@ const sendMessage = (input: In<typeof send>) =>
         : { "m.relates_to": { "m.in_reply_to": { event_id: input.reply_to } } };
     const file = input.attachment;
     if (file === undefined) {
-      if (input.text === undefined || input.text === "") {
+      const { text = "" } = input;
+      if (text === "") {
         return yield* new Refused({
           backend: BACKEND,
           reason: "a message needs text or a file",
@@ -69,36 +65,40 @@ const sendMessage = (input: In<typeof send>) =>
       }
       return yield* writeAs(
         input,
-        whole(input.chat, { text: input.text }).pipe(
-          Effect.andThen(
-            sendEvent(input.chat, "m.room.message", {
-              body: input.text,
-              msgtype: "m.text",
-              ...reply,
-            })
-          )
-        ),
-        [input.text]
+        Effect.gen(function* saying() {
+          const why = yield* whyTooLong(input.chat, text);
+          return why === undefined
+            ? yield* sendEvent(input.chat, "m.room.message", {
+                body: text,
+                msgtype: "m.text",
+                ...reply,
+              })
+            : yield* notWhole(input.account, why);
+        }),
+        [text]
       );
     }
     // The file's name stands for a caption that is not there.
     const words = [input.text ?? "", file.file_name];
     const data = Buffer.from(file.base64, "base64");
-    const msgtype = msgtypeOf(file.mime_type);
-    const url = yield* writeAs(
+    // One blank before what follows a type: WhatsApp's bridge knows no other form of a voice note's.
+    const mime = file.mime_type.replaceAll(/\s*;\s*/gu, "; ");
+    const { msgtype, url } = yield* writeAs(
       input,
-      whole(input.chat, {
-        file: { mime: file.mime_type, msgtype, size: data.byteLength },
-        text: input.text ?? "",
-      }).pipe(
-        Effect.andThen(
-          upload({
-            data,
-            name: file.file_name,
-            type: file.mime_type,
-          })
-        )
-      ),
+      Effect.gen(function* uploading() {
+        const going = yield* goingOut(input.chat, {
+          mime,
+          msgtype: msgtypeOf(mime),
+          size: data.byteLength,
+          text: input.text ?? "",
+        });
+        return going.why === undefined
+          ? {
+              msgtype: going.msgtype,
+              url: yield* upload({ data, name: file.file_name, type: mime }),
+            }
+          : yield* notWhole(input.account, going.why);
+      }),
       words
     );
     return yield* writeAs(
@@ -107,7 +107,7 @@ const sendMessage = (input: In<typeof send>) =>
         // A caption is the body beside the file's own name (Matrix 1.10).
         body: input.text ?? file.file_name,
         filename: file.file_name,
-        info: { mimetype: file.mime_type, size: data.byteLength },
+        info: { mimetype: mime, size: data.byteLength },
         msgtype,
         url,
         ...reply,

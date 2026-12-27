@@ -18,14 +18,14 @@ const FEATURES = {
       caption: 2,
       max_caption_length: 10,
       max_size: 1_500_000,
-      mime_types: { "*/*": 2 },
+      mime_types: { "*/*": 2, "application/x-never": -2 },
     },
     "m.image": {
       caption: 2,
       max_size: 4,
       mime_types: { "image/*": 1, "image/heic": -2 },
     },
-    "m.video": { caption: 2, mime_types: null },
+    "m.video": { mime_types: { "video/mp4": 2 } },
   },
   max_text_length: 10,
 };
@@ -51,7 +51,7 @@ const chat = async () => {
       .filter(({ method }) => method !== "GET").length;
     if (result._tag === "Success") {
       assert.equal(wrote, sent.attachment === undefined ? 1 : 2);
-      return "sent";
+      return `sent as ${JSON.stringify(w.hs.all().at(-1)?.content.msgtype).slice(1, -1)}`;
     }
     assert.equal(wrote, 0);
     return JSON.stringify(result.failure);
@@ -68,31 +68,50 @@ const file = (mime_type: string, bytes = 3) => ({
 test("a text goes up to the length the network takes, and not beyond", async () => {
   const { sending, w } = await chat();
   w.hs.features(ROOM, FEATURES);
-  assert.equal(await sending({ text: "1234567890" }), "sent");
+  assert.equal(await sending({ text: "1234567890" }), "sent as m.text");
   assert.match(
     await sending({ text: "12345678901" }),
     /"NotSupported".*10 characters at most in one message/u
   );
 });
 
-for (const [what, sent, why] of [
-  ["a file", { attachment: file("application/pdf") }, undefined],
+for (const [what, sent, end] of [
+  ["a file", { attachment: file("application/pdf") }, "sent as m.file"],
   [
     "a file with a caption",
     { attachment: file("application/pdf"), text: "1234567890" },
-    undefined,
+    "sent as m.file",
   ],
   [
     "a file with an empty caption",
     { attachment: file("audio/ogg"), text: "" },
-    undefined,
+    "sent as m.audio",
   ],
   [
     "a voice note, whatever follows its type",
-    { attachment: file("audio/ogg; codecs=opus") },
-    undefined,
+    { attachment: file("audio/ogg;codecs=opus") },
+    "sent as m.audio",
   ],
-  ["a picture by its kind", { attachment: file("image/png") }, undefined],
+  [
+    "a picture by its kind",
+    { attachment: file("image/png") },
+    "sent as m.image",
+  ],
+  [
+    "a caption of which nothing is said",
+    { attachment: file("video/mp4"), text: "look" },
+    "sent as m.video",
+  ],
+  [
+    "a picture of a type the network does not take as one",
+    { attachment: file("image/heic", 5), text: "look" },
+    "sent as m.file",
+  ],
+  [
+    "sound of a type it does not name",
+    { attachment: file("audio/flac") },
+    "sent as m.file",
+  ],
   [
     "a file with a caption that is too long",
     { attachment: file("application/pdf"), text: "12345678901" },
@@ -104,58 +123,65 @@ for (const [what, sent, why] of [
     /takes no caption with a file of this type/u,
   ],
   [
-    "a type it refuses among a kind it takes",
-    { attachment: file("image/heic") },
-    /takes no file of this type/u,
-  ],
-  [
-    "a type it does not name",
-    { attachment: file("audio/flac") },
-    /takes no file of this type/u,
-  ],
-  [
-    "a kind without types",
-    { attachment: file("video/mp4") },
+    "a type it does not take at all",
+    { attachment: file("application/x-never") },
     /takes no file of this type/u,
   ],
   [
     "a file that is too large",
     { attachment: file("image/png", 5) },
-    /up to 0 MB in this chat, and this one is larger/u,
+    /up to 0\.0 MB \(4 bytes\) in this chat, and this one has 5/u,
   ],
 ] as const) {
-  test(`${what} ${why === undefined ? "is sent" : "is refused, and nothing is uploaded"}`, async () => {
+  test(`${what} ${end instanceof RegExp ? "is refused, and nothing is uploaded" : "is sent"}`, async () => {
     const { sending, w } = await chat();
     w.hs.features(ROOM, FEATURES);
-    const end = await sending(sent);
-    if (why === undefined) {
-      assert.equal(end, "sent");
+    const ended = await sending(sent);
+    if (end instanceof RegExp) {
+      assert.match(ended, /"_tag":"NotSupported"/u);
+      assert.match(ended, end);
     } else {
-      assert.match(end, /"_tag":"NotSupported"/u);
-      assert.match(end, why);
+      assert.equal(ended, end);
     }
   });
 }
 
+test("a voice note's type is written as the bridge knows it", async () => {
+  const { sending, w } = await chat();
+  await sending({ attachment: file("audio/ogg;codecs=opus") });
+  assert.deepEqual(w.hs.all().at(-1)?.content.info, {
+    mimetype: "audio/ogg; codecs=opus",
+    size: 3,
+  });
+});
+
 test("a room whose bridge says nothing of it is not held to it", async () => {
   const { sending, w } = await chat();
   const long = "x".repeat(5000);
-  assert.equal(await sending({ text: long }), "sent");
+  assert.equal(await sending({ text: long }), "sent as m.text");
   assert.equal(
     await sending({ attachment: file("audio/ogg"), text: long }),
-    "sent"
+    "sent as m.audio"
   );
+  // One that writes, but nothing of files, takes none (mautrix-go v0.34.0 bridgev2/portal.go L1240).
   w.hs.features(ROOM, { delete: 2 });
-  assert.equal(await sending({ text: long }), "sent");
-  assert.equal(await sending({ attachment: file("audio/flac") }), "sent");
+  assert.equal(await sending({ text: long }), "sent as m.text");
+  assert.match(
+    await sending({ attachment: file("application/pdf") }),
+    /takes no file of this type/u
+  );
 });
 
-test("what it says of files that cannot be read holds a file back, and no text", async () => {
+test("what it says of a file that cannot be read holds that kind back, and nothing else", async () => {
   const { sending, w } = await chat();
-  w.hs.features(ROOM, { file: { "m.file": "all" } });
+  w.hs.features(ROOM, { file: { ...FEATURES.file, "m.file": "all" } });
   assert.match(
     await sending({ attachment: file("application/pdf") }),
     /"Refused".*in a shape this version does not know/u
   );
-  assert.equal(await sending({ text: "hello" }), "sent");
+  assert.equal(
+    await sending({ attachment: file("image/png") }),
+    "sent as m.image"
+  );
+  assert.equal(await sending({ text: "hello" }), "sent as m.text");
 });
