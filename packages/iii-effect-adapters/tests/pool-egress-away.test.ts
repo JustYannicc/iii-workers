@@ -58,6 +58,8 @@ test("only the route worker's own word names something outside", async () => {
           undefined,
         ],
         ["no exit", { ...down, exit_node: null }, {}, undefined],
+        ["not locked", { locked: false }, {}, undefined],
+        ["lock not said", { locked: null }, {}, undefined],
         [
           "wrong address",
           {},

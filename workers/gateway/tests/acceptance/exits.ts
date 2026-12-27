@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createConnection, createServer as listen } from "node:net";
 import path from "node:path";
 
 import { isString } from "effect/Predicate";
@@ -58,6 +59,35 @@ const checkPage = async (scope: AsyncDisposableStack, body: () => string) => {
   const address = server.address();
   assert.ok(address !== null && !isString(address));
   return address.port;
+};
+
+/**
+ * What stands behind the exit, in this process, since the route's locked daemon can open no
+ * connection itself. It takes six digits, a port of this machine, and leads there.
+ */
+const beyond = async (scope: AsyncDisposableStack, file: string) => {
+  const server = listen((client) => {
+    client.on("error", () => {
+      client.destroy();
+    });
+    client.once("readable", () => {
+      const port: unknown = client.read(6);
+      if (!Buffer.isBuffer(port)) {
+        client.destroy();
+        return;
+      }
+      const onward = createConnection(Number(port.toString()), "127.0.0.1");
+      onward.on("error", () => {
+        client.destroy();
+      });
+      client.pipe(onward).pipe(client);
+    });
+  });
+  server.listen(file);
+  await once(server, "listening");
+  scope.defer(() => {
+    server.close();
+  });
 };
 
 export const exits = async (
@@ -137,12 +167,12 @@ export const exits = async (
   const cli = fixture(
     root,
     "tailscale",
-    "9373d23100fd4c64eaae324238b940efead0f84edab9c508b00a80d44932af4b"
+    "0e325ed66d366df5cb2ce42a9b23671a9dcfa6170aabb334fe88c653e715d3b7"
   );
   const daemon = fixture(
     root,
     "tailscaled",
-    "3baea8da9033944ea7513294628ee0e6af8a1906d43109c5a3600d77d9bf012f"
+    "467e40718dc33b868f000e20d3199cc6e93e7255a162f66be38e2fd6ea1db4d9"
   );
   const targets = Object.entries(destinations).map(([host, destination]) => {
     assert.ok(
@@ -150,11 +180,13 @@ export const exits = async (
     );
     return `(${JSON.stringify(host)},443):${destination}`;
   });
-  // The upstream test daemon normally dials the requested host. Confine every
-  // connection to a local test endpoint, including the exit address probe.
+  // The upstream test daemon normally dials the requested host itself. The lock forbids that, so
+  // it hands every connection to the exit, which leads to local test endpoints only.
   const dial = "socket.create_connection((addr, dport))";
   assert.equal(daemon.split(dial).length, 2);
-  const local = `socket.create_connection(("127.0.0.1", {("127.0.0.1",${direct}):${routed},${targets.join(",")}}.get((addr,dport),${sink.port})))`;
+  const exit = path.join(dir, "exit.sock");
+  await beyond(scope, exit);
+  const local = `through_exit({("127.0.0.1",${direct}):${routed},${targets.join(",")}}.get((addr,dport),${sink.port}))`;
   const tailscale = path.join(dir, "tailscale");
   const tailscaled = path.join(dir, "tailscaled");
   assert.equal(daemon.split(bindListener).length, 2);
@@ -174,6 +206,11 @@ export const exits = async (
     "    while not os.path.exists(path):",
     '        if time.time() > end: raise SystemExit("status never read")',
     "        time.sleep(0.01)",
+    "def through_exit(port):",
+    "    s = socket.socket(socket.AF_UNIX)",
+    `    s.connect(${JSON.stringify(exit)})`,
+    '    s.sendall(b"%06d" % port)',
+    "    return s",
     "",
   ].join("\n");
   const pause =
@@ -228,6 +265,7 @@ export const exits = async (
       III_URL: engine.url,
       III_TAILSCALE_API_LOOPBACK: "1",
       III_TAILSCALE_NODE_GUARD: "required",
+      III_TAILSCALE_LOCK_ROUTES: `443,${direct}`,
     },
     recordExit,
     owned

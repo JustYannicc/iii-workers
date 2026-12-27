@@ -65,9 +65,12 @@ const status = (o: RouteOptions) =>
     if (!state.up && state.daemon === true) {
       return yield* away("office_route");
     }
+    // Without its lock the route's own program can connect past the exit before anybody
+    // hears of it, so such a route is never used.
     if (
       !(
         state.up &&
+        state.locked === true &&
         exit.in_use &&
         exit.online &&
         state.since !== null &&

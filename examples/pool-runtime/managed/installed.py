@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from managed import console_host, console_port, docker_version, launch, provisioning_port, slack_alarms
+from managed import console_host, console_port, docker_version, launch, office_lock, provisioning_port, slack_alarms
 from managed.trace_policy import InstalledPolicy, POLICY
 from managed.task_files import RESERVATION, RESERVED_PORTS, UID, bind, require
 from supervise import unique_fields
@@ -287,6 +287,8 @@ def main():
         raise InvalidStart("engine_layout_invalid") from None
     # Any published port, whichever option asked for it. Nothing on this host has changed yet.
     if any("ports" in service for service in plan["services"].values()) and (refused := docker_version.refusal()):
+        raise InvalidStart(refused)
+    if refused := office_lock.refusal():
         raise InvalidStart(refused)
     if args.slack:
         with checking("engine_layout_invalid"):

@@ -120,6 +120,7 @@ class ManagedEngine(unittest.TestCase):
         self.assertEqual(compose.count("worker: package://secrets"), 1)
         self.assertIn("key_file: /private/secrets.key", compose)
         self.assertIn("./tailscale --config /private/tailscale.yaml", compose)
+        self.assertIn('III_TAILSCALE_NODE_GUARD: required\n      III_TAILSCALE_LOCK_ROUTES: "443"\n', compose)
         self.assertIn("EVENTS_DATA_DIR: /run/pool/state/events", compose)
         self.assertIn("EVENTS_ADMIN_KEY_FILE: /identity/admin.key", compose)
         self.assertEqual((project / "worker-compose.lock").read_bytes(),

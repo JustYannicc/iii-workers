@@ -46,6 +46,7 @@ const egressStatus = defineFunction({
       })
     ),
     proxy: maybe(Schema.String),
+    locked: Schema.Boolean,
     up: Schema.Boolean,
   }),
   readOnly: true,
@@ -82,6 +83,7 @@ runMain(
         exit_node: { name: config.exit, online: true, in_use: true },
         listening: { http: null, socks: true },
         proxy: `socks5h://127.0.0.1:${config.port}`,
+        locked: true,
         up: route === config.route,
       })
     ),

@@ -292,6 +292,7 @@ def main():
              "test_managed_console_release.py",
              "test_managed_provisioning_port.py",
              "test_managed_docker_version.py",
+             "test_managed_office_lock.py",
              "test_managed_gateway_supervision.py", "test_managed_gateway_readiness.py",
              "test_managed_restart.py", "test_managed_restart_files.py",
              "test_managed_restart_loop.py", "test_managed_restart_stop.py", "test_managed_membership.py",
