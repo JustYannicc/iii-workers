@@ -32,13 +32,11 @@ jobs:
           mkdir "$RUNNER_TEMP/drill"
           for f in reference rand; do cp ".github/drill/$f.ts.in" "$RUNNER_TEMP/drill/$f.ts"; done
           now="$PWD/workers/watch"
-          for v in before own before-own; do
+          for v in own mid bare; do
             mkdir "$now/.$v"
             cp -r "$now/src" "$now/tests" "$now/package.json" "$now/.$v/"
+            (cd "$now/.$v" && patch -p3 < "$GITHUB_WORKSPACE/.github/drill/$v.patch.in")
           done
-          (cd "$now/.before" && patch -p3 < "$GITHUB_WORKSPACE/.github/drill/before.patch.in")
-          (cd "$now/.own" && patch -p3 < "$GITHUB_WORKSPACE/.github/drill/own.patch.in")
-          (cd "$now/.before-own" && cat "$GITHUB_WORKSPACE"/.github/drill/{before,own}.patch.in | patch -p3)
           pids=()
           for i in 0 1 2 3; do
             (
@@ -46,8 +44,7 @@ jobs:
               export PART=$((HALF * 4 + i))
               for kind in "week 600" "session 600" "unread 300" "unread-session 300" "all 1850"; do
                 read -r name last <<< "$kind"
-                CODE=now WATCH="$now" node "$RUNNER_TEMP/drill/reference.ts" "$name" 1 "$last"
-                for v in before own before-own; do
+                for v in own mid bare; do
                   CODE="$v" WATCH="$now/.$v" node "$RUNNER_TEMP/drill/reference.ts" "$name" 1 "$last"
                 done
               done

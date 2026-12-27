@@ -1,0 +1,610 @@
+diff -ruN a/workers/watch/src/claude-replay.ts b/workers/watch/src/claude-replay.ts
+--- a/workers/watch/src/claude-replay.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/claude-replay.ts	2026-12-27 14:59:08.000000000 +0100
+@@ -1,13 +1,14 @@
+-import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+-
+-import { limit, noReset, valueAt } from "./claude-inventory.ts";
++import { limit, noReset, session, valueAt } from "./claude-inventory.ts";
+ import type { Frame, Slot } from "./claude-inventory.ts";
+ import type { Step } from "./claude-usage.ts";
+ import { reserveUnits, scaledBalance } from "./projection.ts";
+ import type { Balance, ProjectionReplayRequest } from "./projection.ts";
+ 
+ interface Credit extends Balance {
++  readonly period: number;
+   resetAt: number | null;
++  /** The first end that a reading shows is still to come. */
++  undated: boolean;
+   initialized: boolean;
+   available: number;
+   minutes: number;
+@@ -41,6 +42,10 @@
+   credit.initialized = true;
+ };
+ 
++// Five hours run from the first use, and the plan uses every account at other
++// times than people did. So after the opening reading a session has a clock of
++// the plan's own. A week ends at a fixed time of the account, used or not:
++// https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work
+ const refreshCredit = (
+   credit: Credit,
+   reset: number,
+@@ -48,29 +53,21 @@
+   opening: number,
+   reserve: number
+ ) => {
++  const { period } = credit;
++  const weekly = period > session;
+   if (!credit.initialized) {
+     restoreCycle(credit, reset, opening, reserve);
+-    return;
+-  }
+-  if (reset === noReset) {
+-    if (
+-      credit.resetAt !== null &&
+-      credit.resetAt !== noReset &&
+-      credit.resetAt - RESET_LEAD_MS <= at
+-    ) {
+-      restoreCycle(credit, reset, limit, reserve);
+-      return;
+-    }
+-    credit.resetAt = noReset;
+-    return;
+-  }
+-  if (credit.resetAt === noReset) {
+-    // The first real date starts the clock without opening a new cycle.
++    credit.undated = reset === noReset && (weekly || opening < limit);
++  } else if (credit.undated && reset !== noReset) {
++    // It says when a week or a session in use ends, not that it did. Until
++    // then, the plan counts from its own first use.
+     credit.resetAt = reset;
+-    return;
++    credit.undated = false;
+   }
+-  if (reset !== credit.resetAt) {
+-    restoreCycle(credit, reset, limit, reserve);
++  const { resetAt } = credit;
++  if (resetAt !== null && resetAt !== noReset && resetAt <= at) {
++    const next = resetAt + period * Math.ceil((at + 1 - resetAt) / period);
++    restoreCycle(credit, weekly ? next : noReset, limit, reserve);
+   }
+ };
+ 
+@@ -93,8 +90,10 @@
+       rank: clone ? i - count : 0,
+       streams: 0,
+       rate: 0,
+-      credits: slot.counters.map(() => ({
++      credits: slot.counters.map(({ period }) => ({
++        period,
+         resetAt: null,
++        undated: false,
+         initialized: false,
+         remaining: 0,
+         enrolled: 1,
+@@ -139,11 +138,16 @@
+       // Closing loads share the last poll. Earlier refills in that gap
+       // have already restored credit, with outstanding holds still due.
+       const next = valueAt(values, w.offset + 3);
+-      const reset = resetAfter(next, at, w.period);
++      // A new account starts without a session.
++      const first =
++        account.clone && w.period === session
++          ? noReset
++          : resetAfter(next, at, w.period);
+       const opening = account.clone
+         ? limit
+         : valueAt(values, w.offset + 1) + valueAt(step.debit, slot.start + i);
+-      refreshCredit(credit, reset, at, opening, reserve);
++      refreshCredit(credit, first, at, opening, reserve);
++      const reset = credit.resetAt ?? noReset;
+       const held = account.clone ? 0 : valueAt(values, w.offset + 2);
+       credit.available = scaledBalance(credit, enrolled) - held * enrolled;
+       credit.minutes =
+@@ -202,6 +206,20 @@
+   return best;
+ };
+ 
++const spend = (row: Candidate, step: Step, start: number, share: number) => {
++  row.rate = Number.POSITIVE_INFINITY;
++  for (const [index, credit] of row.credits.entries()) {
++    const units = valueAt(step.debit, start + index) * share;
++    // An estimate costs units, but nobody made that use, so it starts no clock.
++    if (step.estimated !== true && units > 0 && credit.resetAt === noReset) {
++      credit.resetAt = step.at + credit.period;
++    }
++    credit.remaining -= units;
++    credit.available -= units;
++    row.rate = Math.min(row.rate, credit.available / credit.minutes);
++  }
++};
++
+ export const replayClaude = (
+   steps: readonly Step[],
+   trial: ProjectionReplayRequest,
+@@ -264,16 +282,7 @@
+               : ("template" as const),
+           };
+         }
+-        selected.rate = Number.POSITIVE_INFINITY;
+-        for (const [index, credit] of selected.credits.entries()) {
+-          const units = valueAt(debit, start + index) * share;
+-          credit.remaining -= units;
+-          credit.available -= units;
+-          selected.rate = Math.min(
+-            selected.rate,
+-            credit.available / credit.minutes
+-          );
+-        }
++        spend(selected, step, start, share);
+       }
+     }
+   }
+diff -ruN a/workers/watch/src/claude-usage.ts b/workers/watch/src/claude-usage.ts
+--- a/workers/watch/src/claude-usage.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/claude-usage.ts	2026-12-27 14:59:08.000000000 +0100
+@@ -35,6 +35,8 @@
+ 
+ export interface Step {
+   readonly frame: Frame;
++  /** What a limit may still have taken at its end, unlike a measured use. */
++  readonly estimated?: boolean;
+   readonly debit: Uint16Array;
+   readonly at: number;
+ }
+@@ -380,7 +382,12 @@
+       if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
+         return refusal.enrollment;
+       }
+-      steps.push({ frame: { ...frame, enrolled }, at, debit: tail });
++      steps.push({
++        frame: { ...frame, enrolled },
++        at,
++        debit: tail,
++        estimated: true,
++      });
+     }
+     return undefined;
+   };
+diff -ruN a/workers/watch/src/gauge-projection.ts b/workers/watch/src/gauge-projection.ts
+--- a/workers/watch/src/gauge-projection.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/gauge-projection.ts	2026-12-27 14:59:29.397102727 +0100
+@@ -199,9 +199,6 @@
+   reserve: number
+ ) => {
+   const { sparePercent, binding } = headroom(capacity.test);
+-  if (binding?.blocked === "time") {
+-    return;
+-  }
+   // Report complete points for both shares. A fractional policy can
+   // still fail at the same displayed point. Keep its exact decision.
+   const below = capacity.additional > 0;
+diff -ruN a/workers/watch/src/lost-accounts.ts b/workers/watch/src/lost-accounts.ts
+--- a/workers/watch/src/lost-accounts.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/lost-accounts.ts	2026-12-27 14:59:29.397229416 +0100
+@@ -1,17 +1,9 @@
+-import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+-
+ import { patternOf, relaid } from "./capture-format.ts";
+ import { accountKey } from "./capture-layout.ts";
+-import {
+-  balanceOf,
+-  heaviestDraws,
+-  lastLead,
+-  valuesAt,
+-  week,
+-} from "./lost-balance.ts";
++import { balanceOf, heaviestDraws, valuesAt, week } from "./lost-balance.ts";
+ import type { Balance } from "./lost-balance.ts";
+ import { minute } from "./page-quarters.ts";
+-import type { Reading, RouteReading, WindowReading } from "./readings.ts";
++import type { Reading, RouteReading } from "./readings.ts";
+ 
+ type Pattern = NonNullable<ReturnType<typeof patternOf>>;
+ 
+@@ -27,8 +19,6 @@
+   readonly from: number;
+   after: Reading | undefined;
+   to: number;
+-  /** The first minute that says so. Unread ones before it may hide use. */
+-  said: number;
+   /** At least one of them says that it is signed out or held. */
+   lost: boolean;
+   /** How many in a row only say that it could not be read. */
+@@ -63,9 +53,8 @@
+ // Nobody may see from the page that somebody had just started when an account
+ // was lost. Its last minutes count as unseen, whatever they show.
+ const hidden = 3 * minute;
+-// Use before a refill needs as many minutes before it, since all of it in one
+-// could be more than an account takes. And planning cannot date Codex use in a
+-// minute in which any other account refills.
++// A balance that refills before the next reading has nowhere to show its use.
++// Nor can planning date Codex use while any other account refills.
+ const refillsBy = (row: Reading, { key, provider }: Spell, at: number) =>
+   row.routes.some((r) => {
+     const own = accountKey(r) === key;
+@@ -73,25 +62,20 @@
+       (own || (r.provider === provider && provider !== "claude")) &&
+       r.windows.some(
+         ({ resetAt }) =>
+-          resetAt !== null &&
+-          (own
+-            ? resetAt <= row.at + hidden + lastLead
+-            : resetAt <= at && resetAt > row.at)
++          resetAt !== null && resetAt <= at && (own || resetAt > row.at)
+       )
+     );
+   });
+ const lastReadings = (history: readonly Reading[], spell: Spell) => {
+-  const { from, key, said } = spell;
+-  const lostAt = history[said]?.at ?? 0;
+-  // A start just before unread minutes stays hidden as well.
+-  const shownUntil = (history[from]?.at ?? 0) - hidden;
++  const { from, key } = spell;
++  const lostAt = history[from]?.at ?? 0;
+   let start = from;
+   let before: Reading | undefined;
+   for (let i = from - 1; i >= 0; i -= 1) {
+     const row = history[i];
+     if (
+       before &&
+-      before.at <= shownUntil &&
++      before.at <= lostAt - hidden &&
+       !refillsBy(before, spell, history[start]?.at ?? 0)
+     ) {
+       break;
+@@ -133,7 +117,6 @@
+         from: index,
+         longest: 0,
+         lost,
+-        said: index,
+         to: index,
+       };
+       if (!open.has(key)) {
+@@ -141,7 +124,6 @@
+         spells.push(spell);
+       }
+       spell.to = index + 1;
+-      spell.said = spell.lost ? spell.said : index;
+       spell.lost ||= lost;
+       spell.blind = lost ? 0 : spell.blind + 1;
+       spell.longest = Math.max(spell.longest, spell.blind);
+@@ -161,14 +143,6 @@
+ 
+ type LostSpell = ReturnType<typeof spellsIn>[number];
+ 
+-/** What a plan assumes about the minutes before a loss that count as unseen. */
+-interface Assumed {
+-  /** Somebody had just begun on each account without a running limit. */
+-  readonly begun?: boolean;
+-  /** It was used at the pool's heaviest rate. */
+-  readonly estimated?: boolean;
+-}
+-
+ /** Use that the plan cannot date to one week, or that may never have been. */
+ export interface Doubt {
+   readonly provider: string;
+@@ -181,26 +155,11 @@
+   readonly certain: boolean;
+ }
+ 
+-// The clock of a Claude week runs from its first use, and the plan places work
+-// by it. After a refill just before the loss, that use may be unseen. Where the
+-// last minutes show it, the page must not tell.
+-const weekUnclear = (
+-  windows: Iterable<WindowReading>,
+-  { lostAt, provider }: LostSpell
+-) =>
+-  provider === "claude" &&
+-  [...windows].some(
+-    (w) =>
+-      w.periodMs === week &&
+-      w.resetAt !== null &&
+-      w.resetAt - RESET_LEAD_MS <= lostAt
+-  );
+-
+ const balancesOf = (
+   history: readonly Reading[],
+   spell: LostSpell,
+   spells: readonly LostSpell[],
+-  { begun = true, estimated = true }: Assumed
++  estimated: boolean
+ ) => {
+   const { account, after, before, donor, key, longest, provider } = spell;
+   if (!before || longest > longestBlind) {
+@@ -211,9 +170,6 @@
+       r.account === account ? r.windows.map((w) => [w.bucket, w] as const) : []
+     )
+   );
+-  if (weekUnclear(last.values(), spell)) {
+-    return;
+-  }
+   const drawOf = estimated ? heaviestDraws(history, spell, spells) : undefined;
+   const doubts: Doubt[] = [];
+   const slots: Balance[][] = [];
+@@ -221,7 +177,7 @@
+     const slot: Balance[] = [];
+     for (const { bucket, claudeWindow = "seven_day", periodMs } of s.windows) {
+       const w = last.get(bucket);
+-      const own = w && balanceOf(history, spell, w, drawOf?.(w), begun);
++      const own = w && balanceOf(history, spell, w, drawOf?.(w));
+       if (!own) {
+         return;
+       }
+@@ -268,7 +224,7 @@
+   history: readonly Reading[],
+   spell: LostSpell,
+   spells: readonly LostSpell[],
+-  assumed: Assumed
++  estimated: boolean
+ ) => {
+   const { before, donor, from, key, provider, start } = spell;
+   const waits = (route: RouteReading) =>
+@@ -283,7 +239,7 @@
+     .at(-1)
+     ?.routes.some((r) => r.provider === provider && !waits(r));
+   const joins = !before && others === true;
+-  const known = balancesOf(history, spell, spells, assumed);
++  const known = balancesOf(history, spell, spells, estimated);
+   const slots = known?.slots ?? slotsOf(history[from], key).map(() => []);
+   // As old as the last answer was, or a cycle would end with a smaller
+   // estimate than for an idle account. A bridged answer is older still.
+@@ -294,7 +250,7 @@
+   return {
+     ...spell,
+     doubts: known?.doubts ?? [],
+-    from: start,
++    from: known ? start : from,
+     /** Whether the plan counts it, or leaves it out until it signs in. */
+     kind: joins ? ("waiting" as const) : found,
+     pattern: joins ? undefined : layout,
+@@ -314,13 +270,14 @@
+ /** An account that is signed out or held does nothing until it is back, so its
+  * missing minutes are known. Plan with its last balance, unused. One whose
+  * balances cannot be followed counts as not read, which gives a minimum. One
+- * without any earlier reading has not joined the pool yet. */
++ * without any earlier reading has not joined the pool yet. Without the
++ * estimate, only measured use counts. */
+ export const restoreLost = (
+   history: readonly Reading[],
+-  assumed: Assumed = {}
++  estimated = true
+ ) => {
+   const spells = spellsIn(history).map((spell, _i, all) =>
+-    standIn(history, spell, all, assumed)
++    standIn(history, spell, all, estimated)
+   );
+   /** The accounts of a provider that somebody has to sign in now. */
+   const out = (provider: string, kind?: Kind) =>
+diff -ruN a/workers/watch/src/lost-balance.ts b/workers/watch/src/lost-balance.ts
+--- a/workers/watch/src/lost-balance.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/lost-balance.ts	2026-12-27 14:59:29.397346738 +0100
+@@ -6,8 +6,6 @@
+ import type { Reading, WindowReading } from "./readings.ts";
+ 
+ export const week = 10_080 * minute;
+-/** The last reading before a refill comes less than this before it. */
+-export const lastLead = 1.5 * minute;
+ 
+ /** An account of a provider is lost from one reading on. */
+ export interface Loss {
+@@ -59,12 +57,10 @@
+   if (remaining === limit && observedAt + RESET_LEAD_MS < opened) {
+     return [observedAt, limit, 0, -1];
+   }
+-  // A refill before the loss ends the balance, so all of it comes first, in
+-  // time for the last reading before.
+-  const refills = resetAt !== null && resetAt <= ends;
+-  const until = refills ? resetAt - lastLead : ends;
+-  const begins = Math.min(opened, until - 1);
+-  const time = periodMs === undefined ? until - begins : 1;
++  const begins = Math.min(opened, ends - 1);
++  // A refill before the loss ends the balance, so all of it comes first.
++  const spread = periodMs === undefined && (resetAt ?? ends) >= ends;
++  const time = spread ? ends - begins : 1;
+   const part = Math.min(1, Math.max(0, (at - begins) / time));
+   const left = remaining - Math.ceil(unseen * part);
+   return [observedAt, left, 0, resetAt ?? -1];
+@@ -129,8 +125,7 @@
+ const cycleOf = (
+   history: readonly Reading[],
+   { after, lostAt, start }: Loss,
+-  { bucket, limit, observedAt, periodMs, remaining, resetAt }: Fixed,
+-  begun: boolean
++  { bucket, limit, observedAt, periodMs, resetAt }: Fixed
+ ) => {
+   if (resetAt !== null) {
+     return { opened: observedAt, resetAt };
+@@ -149,7 +144,7 @@
+     first = w?.observedAt ?? first;
+   }
+   const none = after ? after.at < first + periodMs : false;
+-  return none || (remaining === limit && !begun)
++  return none
+     ? { opened: observedAt, resetAt: null }
+     : { opened: first, resetAt: first + periodMs };
+ };
+@@ -210,8 +205,7 @@
+   history: readonly Reading[],
+   loss: Loss,
+   last: WindowReading,
+-  draw: number | undefined,
+-  begun: boolean
++  draw: number | undefined
+ ) => {
+   const { after, lostAt } = loss;
+   const claude = loss.provider === "claude";
+@@ -219,7 +213,7 @@
+     return;
+   }
+   const { limit, observedAt, periodMs, remaining } = last;
+-  const { opened, resetAt } = cycleOf(history, loss, last, begun);
++  const { opened, resetAt } = cycleOf(history, loss, last);
+   const balance = {
+     ends: lostAt,
+     limit,
+diff -ruN a/workers/watch/src/prepare-capacity.ts b/workers/watch/src/prepare-capacity.ts
+--- a/workers/watch/src/prepare-capacity.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/prepare-capacity.ts	2026-12-27 14:59:29.397446096 +0100
+@@ -44,8 +44,6 @@
+     ? reference
+     : undefined;
+ 
+-const unfit = { bindingAt: null, feasible: false, peakGap: 0, weeklyGap: 0 };
+-
+ const usableWeeks = (prior: ProjectionProvider, named: boolean) =>
+   prior.periods.length > 0 &&
+   (named || !prior.unknownLimit) &&
+@@ -110,8 +108,7 @@
+   teamSizes: readonly number[],
+   gauge: boolean,
+   minima = false,
+-  followLost = true,
+-  late = () => false
++  followLost = true
+ ) => {
+   const readings = bridgeReadings(recorded);
+   const punctual = punctualCodex(readings);
+@@ -167,7 +164,7 @@
+   const measuredView = () => {
+     kept ??= {
+       ...everything,
+-      closed: closedIn(restoreLost(punctual, { estimated: false }).history),
++      closed: closedIn(restoreLost(punctual, false).history),
+       partial: true,
+     };
+     return kept;
+@@ -480,39 +477,15 @@
+     const least = { ...current, partial: true as const };
+     return planWeeks(least, weeks, cutoff, false, view).plan;
+   };
+-  // Routing places work differently once an account has a running limit. When
+-  // nobody can know whether one had just begun, a count has to be enough for
+-  // both. Several such accounts all had, or none had: no mixture is planned.
+-  // Every pool with a lost account does the same work and has the same time, or
+-  // running out of it would show that somebody had started.
+-  const planTwice = (current: Omit<ProjectionProvider, "periods">): Planned => {
+-    const first = planWeeks(current, training, cutoff, false, everything);
+-    const { replay } = first;
+-    const claude = current.provider === "claude";
+-    if (!replay || !claude || !follows("claude")) {
+-      return first;
+-    }
+-    const rows = restoreLost(punctual, { begun: false }).history;
+-    const latest = rows.at(-1);
+-    const view = { ...everything, closed: closedIn(rows), latest };
+-    const second = planWeeks(current, training, cutoff, true, view);
+-    const { replay: other } = second;
+-    return other
+-      ? {
+-          plan: first.plan,
+-          replay: (trial) => {
+-            if (late()) {
+-              return { ...unfit, blocked: "time" };
+-            }
+-            const result = replay(trial);
+-            return result.feasible ? other(trial) : result;
+-          },
+-        }
+-      : second;
+-  };
+   const providers = aggregate.providers.map((current): ProjectionProvider => {
+     const { provider: name } = current;
+-    const { plan, replay } = planTwice(current);
++    const { plan, replay } = planWeeks(
++      current,
++      training,
++      cutoff,
++      false,
++      everything
++    );
+     const since = closed.find((row) => includesProvider(row, name))?.at;
+     const expected = training.periods.filter(
+       (week) => since !== undefined && week.from >= since
+@@ -574,7 +547,12 @@
+     })),
+   };
+   const verify: ProjectionReplay = (trial) =>
+-    checks.get(trial.provider)?.(trial) ?? unfit;
++    checks.get(trial.provider)?.(trial) ?? {
++      feasible: false,
++      weeklyGap: 0,
++      peakGap: 0,
++      bindingAt: null,
++    };
+   return {
+     request,
+     verify,
+diff -ruN a/workers/watch/src/projection.ts b/workers/watch/src/projection.ts
+--- a/workers/watch/src/projection.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/projection.ts	2026-12-27 14:59:29.397609235 +0100
+@@ -151,7 +151,7 @@
+ export interface ProjectionReplayResult {
+   readonly limitingWeek?: "fable";
+   /** A larger inventory cannot repair this trial. */
+-  readonly blocked?: "shared" | "template" | "indivisible" | "time";
++  readonly blocked?: "shared" | "template" | "indivisible";
+   readonly feasible: boolean;
+   readonly weeklyGap: number;
+   readonly peakGap: number;
+@@ -1088,15 +1088,6 @@
+   bindingAt: initial.bindingAt,
+ });
+ 
+-const stopReason = ({ blocked }: ProjectionReplayResult) => {
+-  if (blocked === "time") {
+-    return "Not enough time to plan while an account is signed out";
+-  }
+-  return blocked === "shared"
+-    ? "Shared quota needs a limit review"
+-    : "No feasible account count was verified within the replay bound";
+-};
+-
+ const makeProviderPlan = (
+   provider: ProjectionProvider,
+   headcount: number,
+@@ -1204,9 +1195,10 @@
+         provider,
+         forecast: initialForecast(forecast, initial),
+         quality: "review",
+-        reason: stopReason(
+-          sharedOnly ? { ...result, blocked: "shared" } : result
+-        ),
++        reason:
++          sharedOnly || result.blocked === "shared"
++            ? "Shared quota needs a limit review"
++            : "No feasible account count was verified within the replay bound",
+         required: null,
+         replay: result,
+       },
+diff -ruN a/workers/watch/src/queries.ts b/workers/watch/src/queries.ts
+--- a/workers/watch/src/queries.ts	2026-12-27 04:36:32.000000000 +0100
++++ b/workers/watch/src/queries.ts	2026-12-27 14:59:29.397737888 +0100
+@@ -157,16 +157,12 @@
+   readonly capture: number | null;
+ }
+ 
+-// The page gives up after 20 seconds, and one trial takes about one.
+-const planTimeMs = 16_000;
+-
+ const prepare = (
+   input: ForecastRequest,
+   view: View | "gauges",
+   cutoffForTick?: PlanningCutoff
+ ) =>
+   Effect.gen(function* buildProjection() {
+-    const started = yield* Clock.currentTimeMillis;
+     const { teamSizes } =
+       yield* Schema.decodeUnknownEffect(ProjectInput)(input);
+     const {
+@@ -217,8 +213,7 @@
+       gauge,
+       input.minimumMode !== undefined,
+       // Alarms keep today's evidence: an account out means no verdict.
+-      view !== "scheduled",
+-      () => Date.now() - started > planTimeMs
++      view !== "scheduled"
+     );
+     if (prepared.request.enrolled === null) {
+       return { enrollment: "unobserved" } as const;

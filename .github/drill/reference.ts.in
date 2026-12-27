@@ -38,13 +38,14 @@ const enough = (loads: readonly { t: number; w: number; s: number }[], copies: n
 const [kind, from, to] = [process.argv[2]!, Number(process.argv[3]), Number(process.argv[4])];
 
 for (let seed = from; seed <= to; seed += 1) {
-  if (seed % Number(process.env.PARTS) !== Number(process.env.PART) || seed % 5 < 3) continue;
+  if (seed % Number(process.env.PARTS) !== Number(process.env.PART)) continue;
   const pool = makePool(seed);
+  if (kind !== "all" && pool.provider !== "claude") continue;
   if (kind !== "all" && !pool.aim(kind)) continue;
   const plain = pool.run(false);
   const rows = { lost: pool.run(true).history, stayed: plain.history };
   const closed = plain.taken.filter((l: any) => l.t < pool.closed);
-  const real = process.env.CODE === "own" ? [enough(closed, 1), enough(closed, (pool.people + Math.ceil(pool.people / 2)) / pool.people)] : undefined;
+  const real = process.env.CODE === "own" && pool.provider === "claude" ? [enough(closed, 1), enough(closed, (pool.people + Math.ceil(pool.people / 2)) / pool.people)] : undefined;
   let wide = true;
   const need = (history: unknown[], reference: string) => {
     const evidence = evidenceFor(history, pool.people, pool.provider, reference);
@@ -54,5 +55,5 @@ for (let seed = from; seed <= to; seed += 1) {
   const other = `account-${pool.accounts - 1}`;
   const stayedOther = need(rows.stayed, other);
   wide = typeof stayedOther[0] === "number" && stayedOther[0] <= 15;
-  console.log(`REF ${JSON.stringify({ code: process.env.CODE, real, kind, seed, accounts: pool.accounts, people: pool.people, losses: pool.losses.map((l) => [l.account, l.kind, Number.isFinite(l.to) ? Math.round((l.to - l.from) / 60_000) : "gone"]), stayedOther, lostOther: need(rows.lost, other), stayedOwn: need(rows.stayed, "account-0"), lostOwn: need(rows.lost, "account-0") })}`);
+  console.log(`REF ${JSON.stringify({ code: process.env.CODE, provider: pool.provider, real, kind, seed, accounts: pool.accounts, people: pool.people, losses: pool.losses.map((l) => [l.account, l.kind, Number.isFinite(l.to) ? Math.round((l.to - l.from) / 60_000) : "gone"]), stayedOther, lostOther: need(rows.lost, other), stayedOwn: need(rows.stayed, "account-0"), lostOwn: need(rows.lost, "account-0") })}`);
 }
