@@ -26,6 +26,7 @@ jobs:
           - {name: fx, commit: 3b1035680fbeb76d3fb65da68ce5b503d065ac9f}
           - {name: registry, commit: e0bbeff31d74f13e611df07cdbe5d2359699b894}
           - {name: library, commit: 7b79a1e362bb877cbf3d209f82038ebf3ef96fef}
+          - {name: grok, commit: 82f1ff623d6b442cef3b83a4fc560507d785260a}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -38,7 +39,12 @@ jobs:
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+          for p in acp-client/ui acp-client/native-ui acp-client/web acp-client/cursor; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Adapter tests
+        if: always()
+        run: |
+          [ -d acp-client/cursor ] || exit 0
+          node --version && pnpm --dir acp-client/cursor test && npx --yes @biomejs/biome@2.4.10 ci acp-client/cursor
       - name: Format
         working-directory: acp-client
         run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
