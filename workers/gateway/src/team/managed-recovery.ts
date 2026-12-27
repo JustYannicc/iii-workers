@@ -22,6 +22,7 @@ import {
   journalExclusions,
   requireReadCommitted,
 } from "../proxy/account-audit.ts";
+import { accountsOut } from "../proxy/accounts-out.ts";
 import {
   isBlockedBeforeSend,
   proxyClient,
@@ -506,6 +507,7 @@ export const recover = (
       inventory: {
         read: inventory.current,
         usageCheck,
+        accountsOut,
         leftOut,
         renewals: (routes: readonly Route[]) =>
           reportedRenewals(

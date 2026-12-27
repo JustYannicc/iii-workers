@@ -204,28 +204,32 @@ func says(value any) bool {
 // One that is used up carries its end, any other one zero. It reads what it
 // can from an answer that is refused for something else. A week that has ended
 // says nothing, and one without a usable date lasts for its whole period.
-func listedWeeks(data []byte, now int64) map[string]int64 {
+func listedWeeks(data []byte, now int64) map[string]emptyWeek {
 	var body map[string]json.RawMessage
 	if json.Unmarshal(data, &body) != nil {
 		return nil
 	}
-	weeks := map[string]int64{}
+	weeks := map[string]emptyWeek{}
 	note := func(scope string, used *float64, reset json.RawMessage) {
 		if used == nil {
 			return
 		}
-		var until int64
+		var week emptyWeek
 		if spent(*used) {
-			until = now + weekMs
+			week = emptyWeek{until: now + weekMs, estimated: true}
 			var at time.Time
 			if !explicitNull(reset) && json.Unmarshal(reset, &at) == nil {
 				if at.UnixMilli() <= now {
 					return
 				}
-				until = min(until, at.UnixMilli())
+				if at.UnixMilli() <= week.until {
+					week = emptyWeek{until: at.UnixMilli()}
+				}
 			}
 		}
-		weeks[scope] = max(weeks[scope], until)
+		if week.until >= weeks[scope].until {
+			weeks[scope] = week
+		}
 	}
 	for _, name := range []string{"seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_fable"} {
 		var w struct {
@@ -273,6 +277,8 @@ func inCatalog(scope string) bool {
 type emptyWeek struct {
 	until int64
 	order uint64
+	// The end of a full period, for want of a reset.
+	estimated bool
 }
 
 // On a seat without a common week nothing stands behind a week that vanishes
@@ -290,15 +296,16 @@ func (a *slot) rememberWeeks(data []byte, u *usageWindows, ok bool, order uint64
 	defer g.mu.Unlock()
 	shown := listedWeeks(data, u.now)
 	if order >= a.quota.signedIn {
-		for scope, until := range shown {
-			if until > 0 {
+		for scope, week := range shown {
+			if week.until > 0 {
 				if g.weeks == nil {
 					g.weeks = map[int]map[string]emptyWeek{}
 				}
 				if g.weeks[a.quota.index] == nil {
 					g.weeks[a.quota.index] = map[string]emptyWeek{}
 				}
-				g.weeks[a.quota.index][scope] = emptyWeek{until, a.quota.begin()}
+				week.order = a.quota.begin()
+				g.weeks[a.quota.index][scope] = week
 			} else if ok && order >= g.weeks[a.quota.index][scope].order {
 				delete(g.weeks[a.quota.index], scope)
 			}
@@ -311,6 +318,7 @@ func (a *slot) rememberWeeks(data []byte, u *usageWindows, ok bool, order uint64
 		for scope, week := range weeks {
 			if _, listed := shown[scope]; !listed && week.until > u.now {
 				u.blocked.refuseFamily(scope)
+				u.blocked.held = append(u.blocked.held, heldLimit{scope, week.until, week.estimated})
 			}
 		}
 	}

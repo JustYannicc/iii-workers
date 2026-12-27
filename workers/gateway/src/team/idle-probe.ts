@@ -4,6 +4,7 @@ import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { AccountOut } from "../proxy/accounts-out.ts";
 import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
@@ -36,6 +37,9 @@ interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
   readonly leftOut?: (routes: A) => LeftOut | undefined;
+  readonly accountsOut?: (
+    routes: A
+  ) => readonly AccountOut[] | null | undefined;
   readonly renewals?: (
     routes: A
   ) => Effect.Effect<readonly RenewalTrouble[] | null | undefined>;
@@ -52,9 +56,11 @@ const observationsOf = <A>(
       return;
     }
     const { routes } = result;
+    const renewals = yield* inventory.renewals?.(routes) ?? Effect.undefined;
     return {
+      accountsOut: inventory.accountsOut?.(routes),
       leftOut: inventory.leftOut?.(routes),
-      renewals: yield* inventory.renewals?.(routes) ?? Effect.undefined,
+      renewals,
       usage: inventory.usageCheck?.(routes),
     };
   });
@@ -112,12 +118,15 @@ const readOnce = <A>(
   });
 
 const publishScheduled = (
-  signals: Pick<WriterRecorder, "leftOut" | "record" | "renewals"> | undefined,
+  signals:
+    | Pick<WriterRecorder, "accountsOut" | "leftOut" | "record" | "renewals">
+    | undefined,
   observed: Effect.Success<ReturnType<typeof observationsOf>>,
   ok: boolean
 ) => {
   signals?.renewals?.(observed?.renewals);
   signals?.leftOut?.(observed?.leftOut);
+  signals?.accountsOut?.(observed?.accountsOut);
   signals?.record(
     ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable",
     observed?.usage

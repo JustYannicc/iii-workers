@@ -180,6 +180,7 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Pool-Usage-Shape", usageHeader(rows))
 		w.Header().Set(renewalsHeader, p.troubles())
 		w.Header().Set(leftOutName, leftOutHeader(rows))
+		nameAccountsOut(w.Header(), rows)
 		json.NewEncoder(w).Encode(rows)
 		return
 	}

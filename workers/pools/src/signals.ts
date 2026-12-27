@@ -1,5 +1,6 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
+  AccountOut,
   LeftOut,
   MissedReason,
   OutsideWord,
@@ -198,6 +199,7 @@ export const writerSignals = (
     | undefined;
   let renewals: readonly RenewalTrouble[] | null | undefined;
   let leftOut: LeftOut | undefined;
+  let accountsOut: readonly AccountOut[] | null | undefined;
   const usage = usageHistory();
   let observation = 0;
   let sample:
@@ -238,6 +240,9 @@ export const writerSignals = (
       }),
       ...(leftOut && {
         leftOut: JSON.stringify({ ...binding, ...leftOut }),
+      }),
+      ...(accountsOut !== undefined && {
+        accountsOut: JSON.stringify({ ...binding, accounts: accountsOut }),
       }),
     };
   };
@@ -397,6 +402,9 @@ export const writerSignals = (
     },
     leftOut(what: LeftOut | undefined) {
       leftOut = what;
+    },
+    accountsOut(accounts: readonly AccountOut[] | null | undefined) {
+      accountsOut = accounts;
     },
     outside(what: OutsideWord | undefined) {
       if (closePromise || (what === undefined && outside === undefined)) {
