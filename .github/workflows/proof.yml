@@ -11,8 +11,8 @@ jobs:
       max-parallel: 7
       matrix:
         commit:
-          - ea21885890c1b3df562394b620a72c7cf10d399a
-          - b7cc7e09d672e8b4755e2946c0e04cde60fb0f2f
+          - 804d403ef44304a73e4edc5e3790481fbcccd362
+          - 9cc10a21bf08505d080e345adf32d3397275e1e8
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
