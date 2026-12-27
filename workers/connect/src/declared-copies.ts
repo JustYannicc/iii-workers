@@ -498,7 +498,9 @@ const stillWanted = Effect.fn("connect.declared.stillWanted")(
       return false;
     }
     const { entry, handover } = declared;
-    return entry.kind === "one_time"
+    // One given once, before its entry kept accounts, waits to be taken over (declared-takeover.ts).
+    const waits = entry.takes_kept === true && copy.account === "";
+    return entry.kind === "one_time" || waits
       ? copy.key === copy.service
       : (yield* accountsFor(service, handover)).some(
           (record) =>

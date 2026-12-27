@@ -10,7 +10,7 @@
 import { Effect, Option, Schema, Semaphore, Struct } from "effect";
 import type { Redacted } from "effect";
 
-import { sameAccount, storedAccount } from "./accounts.ts";
+import { now, sameAccount, storedAccount } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
 import { grantOf } from "./declared-copy-records.ts";
@@ -28,6 +28,8 @@ const Allowed = Schema.Struct({
   key: Schema.String,
   service: Schema.String,
   written: Schema.String,
+  /** When connect last wrote it. Missing on a delivery from before connect recorded it. */
+  written_at: Schema.optionalKey(Schema.String),
   /**
    * The id of the account the person allowed it for (account_id), as it was on the Allow page: an
    * account removed and made again under the same name is not the one allowed. Missing on a
@@ -185,7 +187,10 @@ export const accountGone = (service: Service) =>
  */
 export const handOver = Effect.fn("connect.handOver")(function* handOver(
   service: Service,
-  allowed: Omit<AllowedDelivery, "account_id" | "grant" | "written">,
+  allowed: Omit<
+    AllowedDelivery,
+    "account_id" | "grant" | "written" | "written_at"
+  >,
   record: AccountRecord,
   token: Redacted.Redacted
 ) {
@@ -223,6 +228,7 @@ export const handOver = Effect.fn("connect.handOver")(function* handOver(
     ...Struct.pick(record, ["account_id"]),
     grant: grantOf(record),
     written: yield* fingerprintOf(token),
+    written_at: yield* now,
   });
   if (Option.isSome(already) && already.value.secret !== allowed.secret) {
     yield* dropSecret(already.value);
@@ -264,7 +270,10 @@ export const keepCurrent = Effect.fn("connect.keepCurrent")(
         kept.worker,
       ]));
     if (isNew || kept.account_id !== still.value.account_id) {
-      yield* deliveries.set(kept.key, isNew ? { ...kept, written } : kept);
+      yield* deliveries.set(
+        kept.key,
+        isNew ? { ...kept, written, written_at: yield* now } : kept
+      );
     }
     if (isNew) {
       yield* Effect.logInfo(

@@ -26,6 +26,7 @@ import {
   someoneElses,
   storedAccount,
   suiteName,
+  suiteOf,
   updateAccount,
   withNewAccountId,
   workedNow,
@@ -377,13 +378,48 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
 ) {
   const launch = yield* latestLaunch(service, record);
   const at = yield* now;
-  if (launch?.took === false) {
+  // The key was refused, and the program takes it now: its person sorted it out at the service, as
+  // with a licence renewed under the same key.
+  if (record.status === "needs_sign_in") {
+    if (launch?.said !== "took") {
+      return "needs_sign_in";
+    }
+    const back = yield* modifyAccount(record, (current) =>
+      current.status === "needs_sign_in" &&
+      sameAccount(current, record) &&
+      sameKey(current, record)
+        ? Option.some({
+            ...workedNow(Struct.omit(current, ["reason"]), service, launch.at),
+            checked_at: at,
+            status: "connected" as const,
+          })
+        : Option.none()
+    );
+    if (Option.isSome(back)) {
+      yield* announceConnected(suiteName(service), back.value.after, at);
+    }
+    return "connected";
+  }
+  if (launch?.said === "refused") {
     yield* (yield* Credentials).broken(
       service,
       record,
       say("credentials.key-refused", { service: nameOf(service) })
     );
     return "needs_sign_in";
+  }
+  // The browser runs without it now, which its person should know: another program is another device
+  // to every site. The key itself may be fine, so nothing is asked of them.
+  if (launch?.said === "failed") {
+    yield* saveCheck(record, (current) => ({
+      ...withoutMisses(current),
+      ...proofKept(current, service),
+      checked_at: at,
+      last_error: sayingOf(
+        say("check.launch-failed", { service: nameOf(service) })
+      ),
+    }));
+    return "unreachable";
   }
   if (launch !== undefined) {
     yield* saveCheck(record, (current) => ({
@@ -397,11 +433,14 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     return "connected";
   }
   if (provedAt(record, service) !== undefined) {
-    yield* saveCheck(record, (current) => ({ ...current, checked_at: at }));
+    yield* saveCheck(record, (current) => ({
+      ...Struct.omit(current, ["check_retry"]),
+      checked_at: at,
+    }));
     return "connected";
   }
   yield* saveCheck(record, (current) => ({
-    ...current,
+    ...Struct.omit(current, ["check_retry"]),
     checked_at: at,
     last_error: sayingOf(say("check.not-launched")),
   }));
@@ -528,9 +567,9 @@ export const checkAccount = (
   /** Asked for by someone now, not by the schedule. */
   onDemand?: boolean
 ) =>
-  launchCheckOf(service) !== undefined && record.status === "connected"
-    ? checkLaunch(service, record)
-    : askService(service, record, wake, onDemand);
+  launchCheckOf(service) === undefined
+    ? askService(service, record, wake, onDemand)
+    : checkLaunch(service, record);
 
 /** Whether two services ask the provider for exactly the same, so a grant can't tell them apart. */
 const asksTheSame = (a: Service, b: Service) =>
@@ -1054,7 +1093,8 @@ const due = (
   if (
     service !== undefined &&
     launchCheckOf(service) !== undefined &&
-    provedAt(record, service) === undefined
+    (record.status === "needs_sign_in" ||
+      provedAt(record, service) === undefined)
   ) {
     return true;
   }
@@ -1240,15 +1280,31 @@ const sweep = Effect.fnUntraced(function* sweep(round: Round) {
   if (round === "start") {
     checkedSinceStart.clear();
   }
-  const records = (yield* accountsOf()).filter(
-    (record) =>
-      record.status === "connected" &&
-      (ordinary ||
-        record.check_retry !== undefined ||
-        (record.proved_at === undefined && record.last_error === undefined) ||
-        unprovedSinceStart(record))
+  const every = yield* accountsOf();
+  // One whose key its own program refused may be fine again, which only the next launch says.
+  const mayComeBack = (record: AccountRecord) =>
+    ordinary &&
+    record.status === "needs_sign_in" &&
+    record.secret !== undefined;
+  const known = every.some(
+    (record) => record.status === "connected" || mayComeBack(record)
+  )
+    ? yield* services.list
+    : [];
+  const launched = new Set(
+    known
+      .filter((service) => launchCheckOf(service) !== undefined)
+      .map((service) => suiteOf(service))
   );
-  const known = records.length === 0 ? [] : yield* services.list;
+  const records = every.filter(
+    (record) =>
+      (mayComeBack(record) && launched.has(record.service)) ||
+      (record.status === "connected" &&
+        (ordinary ||
+          record.check_retry !== undefined ||
+          (record.proved_at === undefined && record.last_error === undefined) ||
+          unprovedSinceStart(record)))
+  );
   // A web account's session is web-sessions' to check and renew; its list keeps the record.
   const web = new Set(
     known

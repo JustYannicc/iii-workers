@@ -99,6 +99,13 @@ const answer = (input: typeof launch.input.Type) =>
       })
     );
     if (found._tag === "Failure") {
+      if (found.failure._tag === "SeedDiffers") {
+        log.set({ launch: { outcome: "seed_differs", platform: tag } });
+        return refuse(
+          "unavailable",
+          "the device seed kept in state is not the one CLOAKBROWSER_SEED_FILE holds, so no build was handed out"
+        );
+      }
       log.set({ launch: { outcome: "state_unavailable", platform: tag } });
       return refuse(
         "unavailable",
