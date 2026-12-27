@@ -90,7 +90,7 @@ jobs:
       matrix:
         of:
           - {name: quiet, commit: b2bacd1139fa2cb0d5518ef4d0a6e0a34dd24d5e, tests: "src/components/chat src/components/sidebar src/hooks src/lib src/pages/Configuration", style: "src/components/chat/ChatView.tsx src/hooks/use-conversations.ts src/lib/chat-capabilities.ts"}
-          - {name: replies, commit: 4b05166bfdb5404010d443778cd23dcfb4697f43, tests: "src/components/chat src/lib/turn-summary", style: "src/components/chat/MessageList.tsx src/components/chat/MessageList.interaction.test.tsx src/components/chat/ChatView.tsx"}
+          - {name: replies, commit: c51d9ce36ce085a7ff4500808f40f6d32c2d748f, tests: "src/components/chat src/lib/turn-summary", style: "src/lib/turn-summary.ts src/lib/turn-summary.test.ts src/components/chat/MessageList.tsx src/components/chat/MessageList.interaction.test.tsx src/components/chat/ChatView.tsx"}
           - {name: opencode-and-pi, commit: 6c688e234398882147e24f0d68dccb07dea52466, tests: "src/lib/backend src/components/chat", style: "src/lib/backend/acp-options.ts src/components/chat/agent-options"}
           - {name: rows, commit: 9b7e3b045d8e87d40638739b1e0c1e29aee18bc2, tests: "src/lib/logos", style: "src/lib/logos src/components/chat/Logos.stories.tsx"}
     runs-on: ubuntu-24.04
