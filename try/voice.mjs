@@ -5,7 +5,7 @@ const { chromium, webkit } = await import(process.env.PLAYWRIGHT); const { regis
 import { readFileSync } from 'node:fs'
 const iii = registerWorker(engine, { workerName: 'voice' })
 const fn = (id, f) => iii.registerFunction(id, f)
-let dist = [wordsDist, playerDist, settingsDist, micDist, recDist, process.env.UNDER, process.env.HERE, process.env.TAPS].find((d) => d && d !== '-'), timed = true, heard = '', n = 0, breaks = '', slow = 0; const said = []; const WORD = 0.4
+let dist = [wordsDist, playerDist, settingsDist, micDist, recDist, process.env.UNDER, process.env.HERE, process.env.TAPS, process.env.LETTER].find((d) => d && d !== '-'), timed = true, heard = '', n = 0, breaks = '', slow = 0; const said = []; const WORD = 0.4
 const wav = (seconds) => { const size = Math.ceil(seconds * 8000), b = Buffer.alloc(44 + size, 128); b.write('RIFF', 0); b.writeUInt32LE(36 + size, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(size, 40); return b.toString('base64') }
 // As the worker prepares it: no code, links by their label or host.
 const prose = (t) => t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/([^/\s]+)\S*/g, '$1').replace(/^#+ |^[-*] |\*\*/gm, '').replace(/\s+/g, ' ').trim()
@@ -208,5 +208,16 @@ async function taps(scheme) {
   await step('a tap on Discard', async () => { const was = await text(); heard = 'NO'; if (!(await name('Finish dictation').isVisible().catch(() => false))) await tap('Dictate'); await p.waitForTimeout(800); await tap('Cancel dictation'); await name('Finish dictation').waitFor({ state: 'hidden' }); need((await text()) === was, 'the text changed') })
   await ctx.close()
 }
-for (const [f, d] of [[words, wordsDist], [player, playerDist], [settings, settingsDist], [mic, micDist], [rec, recDist], [under, process.env.UNDER], [here, process.env.HERE], [taps, process.env.TAPS]]) { if (!d || d === '-') continue; dist = d; observe(); await new Promise((r) => setTimeout(r, 1200)); await f('dark', false); if (f !== here && f !== taps) await f('light', true) }
+/** A letter with Shift while a recording runs that the mouse started, after the shortcut had started one. */
+async function letter(scheme) {
+  const { p, ctx, step } = await open(scheme, false, recUrl)
+  const box = p.locator('[data-lexical-editor="true"]').locator('visible=true').first(); const bar = p.locator('.voice-recording-bar')
+  const own = p.locator('.voice-composer-btn').locator('visible=true').first(); await own.waitFor({ timeout: 30000 })
+  const discard = async () => { await p.getByRole('button', { name: 'Cancel dictation' }).locator('visible=true').first().click(); await bar.waitFor({ state: 'hidden' }); await p.waitForTimeout(900) }
+  await step('the shortcut starts one, and a tap leaves it listening', async () => { heard = 'NO'; await box.click(); await p.keyboard.press('Alt+Shift+D'); await bar.waitFor(); await p.waitForTimeout(900); await discard() })
+  await step('a capital letter ends no recording', async () => { await own.click(); await bar.waitFor(); await p.waitForTimeout(900); await box.focus(); await p.keyboard.press('Shift+A'); await p.waitForTimeout(900); need(await bar.count() && !(await bar.getAttribute('data-status'))?.includes('stopping'), 'the recording ended'); await discard() })
+  await step('the held shortcut still finishes as it is let go', async () => { heard = 'by holding'; await box.click(); await p.keyboard.down('Alt'); await p.keyboard.down('Shift'); await p.keyboard.down('D'); await bar.waitFor(); await p.waitForTimeout(1000); await p.keyboard.up('D'); await p.keyboard.up('Shift'); await p.keyboard.up('Alt'); await box.getByText('by holding').waitFor() })
+  await ctx.close()
+}
+for (const [f, d] of [[words, wordsDist], [player, playerDist], [settings, settingsDist], [mic, micDist], [rec, recDist], [under, process.env.UNDER], [here, process.env.HERE], [taps, process.env.TAPS], [letter, process.env.LETTER]]) { if (!d || d === '-') continue; dist = d; observe(); await new Promise((r) => setTimeout(r, 1200)); await f('dark', false); if (f !== here && f !== taps && f !== letter) await f('light', true) }
 console.log(bad ? `${bad} BAD` : 'ALL GOOD'); await browser.close(); process.exit(bad ? 1 : 0)
