@@ -16,7 +16,7 @@ const query = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = query.get('theme') ?? 'dark'
 document.documentElement.classList.toggle('dark', query.get('theme') !== 'light')
 localStorage.setItem('iii-chat-grouping-chosen', '1')
-if (query.has('folded')) localStorage.setItem('iii-chat-groups-collapsed', JSON.stringify(['chat-project:orchard', 'chat-project:harbor', 'chat-project:fieldnotes', 'chat-group:trip', 'chat-group:tax']))
+if (query.has('folded')) localStorage.setItem('iii-chat-groups-collapsed', JSON.stringify(['chat-project:orchard', 'chat-project:harbor', 'chat-project:garden', 'chat-project:fieldnotes', 'chat-group:trip', 'chat-group:tax']))
 localStorage.setItem('iii-chat-list-view', JSON.stringify({ kinds: ['user'], sort: 'activity', grouping: query.get('by') ?? 'project', ...(query.get('rows') ? { rows: query.get('rows') } : {}) }))
 const only = query.get('only') === 'iii'
 setChatCapabilitiesForTests({ harnesses: true, needsYou: true })
@@ -26,7 +26,7 @@ setHarnessCatalogForTests({
 })
 const project = (id: string, name: string, color: ChatProject['color']): ChatProject => ({ id, name, color, folders: [`/home/me/${id}`], created_at_ms: 0, updated_at_ms: 0 })
 const long = 'Orchard and the long lane behind it'
-const projects = [project('orchard', long, 'green'), project('harbor-api', 'harbor-api', 'purple'), project('harbor', 'harbor', 'teal'), project('fieldnotes', 'fieldnotes', 'green')]
+const projects = [project('orchard', long, 'green'), project('garden', 'Garden planner', 'orange'), project('harbor-api', 'harbor-api', 'purple'), project('harbor', 'harbor', 'teal'), project('fieldnotes', 'fieldnotes', 'green')]
 const since = (status: 'working' | 'done', minutes: number) => ({ status, since: NOW - minutes * MIN, reasonSince: NOW - minutes * MIN })
 const link = (number: number, category: string) => ({ id: `pull_request:github.com/acme/harbor#${number}`, kind: 'pull_request', provider: 'github', host: 'github.com', scope: 'acme/harbor', key: `${number}`, label: `#${number}`, url: `https://github.com/acme/harbor/pull/${number}`, title: 'Offline sync', state: { category } })
 const chat = (id: string, title: string, minutes: number, extra: Partial<Conversation> = {}): Conversation => ({ id, title, model: 'anthropic::claude-opus-5-6', messages: [], createdAt: NOW - minutes * MIN, updatedAt: NOW - minutes * MIN, ...(only ? { ...extra, harness: undefined, projectId: undefined } : extra) })
@@ -38,6 +38,7 @@ const chats = [
   chat('h1', 'Order new ropes', 6, { projectId: 'harbor' }), chat('h2', 'Paint the pier', 7, { projectId: 'harbor' }), chat('h3', 'Shorten the ferry timetable', 8, { projectId: 'harbor' }),
   chat('h4', 'Check the tide table', 9, { projectId: 'harbor', ...asks }),
   chat('f1', 'Write up the walk', 9, { projectId: 'fieldnotes' }),
+  chat('p1', 'Plan the beds', 9, { projectId: 'garden' }),
   chat('g1', 'Book the ferry', 9, { chatGroup: group('trip', 'Trip to the islands', 1), ...asks }),
   chat('g2', 'Sort the receipts', 9, { chatGroup: group('tax', 'Tax', 2) }),
 ]
