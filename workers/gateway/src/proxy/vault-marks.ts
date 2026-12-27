@@ -248,6 +248,8 @@ export const recordMarks = (
   let outage:
     | { readonly at: bigint; readonly missed: boolean; readonly back?: bigint }
     | undefined;
+  // How many of its worker's answers in a row did not come.
+  let unheard = 0;
   // Since when its worker is being asked.
   let asked: bigint | undefined;
   // When the store last refused a write, until it takes one.
@@ -439,6 +441,7 @@ export const recordMarks = (
           })
         )
       );
+      unheard = reason === undefined ? unheard + 1 : 0;
       if (reason !== undefined) {
         const said = wordOf(reason);
         const word = said === "not_understood" ? doubted(at) : said;
@@ -574,6 +577,18 @@ export const recordMarks = (
           caseNow() === "limited" ||
           (outage !== undefined &&
             (outage.back === undefined || now - outage.back < returnNanos))
+      )
+    ),
+    /** Whether the store refused the last write, although its worker says that
+     * it is well, and took none since. A due renewal is tried again within a
+     * quarter of an hour, and a waiting second write within 40 minutes, so an
+     * older refusal is not what stops them. */
+    refusesWrites: Clock.monotonicTimeNanos.pipe(
+      Effect.map(
+        (now) =>
+          writesRefused !== undefined &&
+          now - writesRefused < 3n * longestWaitNanos &&
+          unheard < 2
       )
     ),
     /** Asks for the store's own word once the last one is 15 seconds old.
@@ -722,9 +737,14 @@ export const recordMarks = (
     },
     /** Whether the store took the last write. While it answers reads, a limit
      * on writes alone shows nowhere else. */
-    wrote: (accepted: boolean) =>
+    /** `known`: the store is well as far as anybody can say, so the refusal is
+     * about the write. Without that it only goes on with one from before. */
+    wrote: (accepted: boolean, known = true) =>
       Effect.gen(function* noteWrite() {
         const before = writesRefused;
+        if (!accepted && !known && before === undefined) {
+          return;
+        }
         writesRefused = accepted ? undefined : yield* Clock.monotonicTimeNanos;
         if ((before === undefined) !== accepted) {
           tell();

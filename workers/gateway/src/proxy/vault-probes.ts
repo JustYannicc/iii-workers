@@ -6,8 +6,9 @@ import { Effect, Schema } from "effect";
 import { denied } from "./vault-records.ts";
 import type { VaultPolicy, VaultRefused } from "./vault-records.ts";
 
-/** A readiness check that found nothing wrong but records only the store could
- * vouch for, and no other slot that can serve. */
+/** A readiness check that found nothing wrong but what only the store can mend,
+ * and no slot that can serve: records it alone could vouch for, or accounts
+ * whose access has ended and which it keeps from being renewed. */
 export class StoreAway extends Schema.TaggedError<StoreAway>()(
   "StoreAway",
   {}
@@ -26,11 +27,17 @@ export const probeReads = (options: ProbeOptions) => {
     {
       reads: Set<string>;
       controller: AbortController;
-      /** A slot nobody can vouch for now, and one that can serve. */
+      /** A slot nobody can vouch for now, one whose access has ended while
+       * nothing else is against it, one whose access goes on while a change
+       * holds it for a moment, and one that can serve. */
       doubted?: true;
+      ended?: true;
+      held?: true;
       serving?: true;
     }
   >();
+  /** Answers whether some access has ended and no slot can serve. That is no
+   * fault while the store takes renewals. */
   const verify = Effect.acquireUseRelease(
     Effect.sync(() => {
       const ticket = randomBytes(32).toString("hex");
@@ -46,16 +53,19 @@ export const probeReads = (options: ProbeOptions) => {
         try: async (signal) => await options.readiness(signal, ticket),
         catch: denied,
       }).pipe(
-        Effect.flatMap((ok): Effect.Effect<void, StoreAway | VaultRefused> => {
-          const { doubted, serving } = live.get(ticket) ?? {};
-          if (!ok) {
-            return Effect.fail(denied());
+        Effect.flatMap(
+          (ok): Effect.Effect<boolean, StoreAway | VaultRefused> => {
+            const { doubted, ended, held, serving } = live.get(ticket) ?? {};
+            if (!ok) {
+              return Effect.fail(denied());
+            }
+            // A slot in doubt is out alone, as long as another one can serve.
+            // One whose access has ended can again once it is renewed.
+            return doubted && !ended && !serving
+              ? Effect.fail(new StoreAway())
+              : Effect.succeed(ended === true && !serving && !held);
           }
-          // A slot in doubt is out alone, as long as another one can serve.
-          return doubted && !serving
-            ? Effect.fail(new StoreAway())
-            : Effect.void;
-        })
+        )
       ),
     (ticket) =>
       Effect.sync(() => {
@@ -63,7 +73,10 @@ export const probeReads = (options: ProbeOptions) => {
         live.delete(ticket);
       })
   );
-  const note = (req: IncomingMessage, found: "doubted" | "serving") => {
+  const note = (
+    req: IncomingMessage,
+    found: "doubted" | "ended" | "held" | "serving"
+  ) => {
     const ticket = req.headers["x-pool-probe"];
     const probe = Schema.is(Schema.String)(ticket)
       ? live.get(ticket)

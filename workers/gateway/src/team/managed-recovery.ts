@@ -431,6 +431,8 @@ export const recover = (
           expectedBackend: config.expectedBackend,
           readiness: proxy.vaultReady,
           onStore: signals?.secretStore,
+          // Without a pause the supervisor stops a pool that is not ready.
+          waits: config.pauseMs === 10_000,
           audit,
           commitProof: commits.prepare,
           matchesSlots: proxy.matchesSlots,

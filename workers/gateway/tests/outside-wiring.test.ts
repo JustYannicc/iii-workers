@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { setTimeout } from "node:timers/promises";
 
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
 import type { Duration } from "effect";
 import { SqlClient } from "effect/sql";
 import { test } from "vitest";
 
+import type { TeamConfig } from "../src/team/config.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
 import type { WriterRecorder } from "../src/team/writer-signals.ts";
 import { owner } from "./team-managed-owner.ts";
@@ -13,32 +15,34 @@ import { proxySocket } from "./team-takeover.ts";
 import { configFor, directory, vaultFixture } from "./team-vault-fixture.ts";
 import { collectSignals } from "./writer-signals.ts";
 
-const started = Effect.gen(function* start() {
-  const told: Parameters<NonNullable<WriterRecorder["outside"]>>[0][] = [];
-  const recorder: WriterRecorder = {
-    ...collectSignals().signals,
-    outside: (what) => {
-      told.push(what);
-    },
-  };
-  const config = configFor(yield* directory);
-  const proxy = yield* proxySocket(config);
-  const vault = yield* vaultFixture;
-  const writer = yield* owner(config, vault, 1).pipe(
-    Effect.provideService(WriterSignals, recorder)
-  );
-  const { status, elapsed } = writer;
-  const probe = Effect.promise(async () => await status.probe());
-  // A line that comes back needs a new proof. Its next look is a second away.
-  const comeBack = Effect.gen(function* comeBack() {
-    vault.route.up = false;
-    assert.equal(yield* probe, "starting");
-    assert.equal(told.at(-1), "office_route");
-    vault.route.up = true;
-    yield* elapsed.adjust("3 seconds");
+const startWith = (changes: Partial<TeamConfig>) =>
+  Effect.gen(function* start() {
+    const told: Parameters<NonNullable<WriterRecorder["outside"]>>[0][] = [];
+    const recorder: WriterRecorder = {
+      ...collectSignals().signals,
+      outside: (what) => {
+        told.push(what);
+      },
+    };
+    const config = { ...configFor(yield* directory), ...changes };
+    const proxy = yield* proxySocket(config);
+    const vault = yield* vaultFixture;
+    const writer = yield* owner(config, vault, 1).pipe(
+      Effect.provideService(WriterSignals, recorder)
+    );
+    const { status, elapsed } = writer;
+    const probe = Effect.promise(async () => await status.probe());
+    // A line that comes back needs a new proof. Its next look is a second away.
+    const comeBack = Effect.gen(function* comeBack() {
+      vault.route.up = false;
+      assert.equal(yield* probe, "starting");
+      assert.equal(told.at(-1), "office_route");
+      vault.route.up = true;
+      yield* elapsed.adjust("3 seconds");
+    });
+    return { ...writer, told, proxy, vault, probe, comeBack };
   });
-  return { ...writer, told, proxy, vault, probe, comeBack };
-});
+const started = startWith({});
 
 test("a running writer reports what its route check found, and a slow page only when all else passed", async () => {
   await Effect.runPromise(
@@ -117,6 +121,60 @@ test("a running writer at the store's limit is ready for 25 hours and then names
       vault.limit(false);
       yield* later("5 minutes");
       assert.equal(yield* settled, undefined);
+      assert.equal(told.at(-1), undefined);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
+test("a running writer at the store's limit names it as soon as no access is left", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const { told, proxy, vault, elapsed, scheduler, probe } =
+        yield* startWith({ ttlMs: 30_000, renewMs: 5000, pauseMs: 10_000 });
+      // Five seconds on, in which the writer renews its lease. Whatever a look
+      // then waits for, also a heartbeat that has to be tried again, gets the
+      // time it needs. Nothing here may wait for a clock that stands still.
+      const look = Effect.gen(function* lookLater() {
+        yield* elapsed.adjust("5 seconds");
+        yield* scheduler.adjust("5 seconds");
+        const looking = yield* Effect.forkChild(probe, {
+          startImmediately: true,
+        });
+        while (looking.pollUnsafe() === undefined) {
+          yield* Effect.promise(async () => {
+            await setTimeout(5);
+          });
+          yield* scheduler.adjust("50 millis");
+        }
+        return yield* Fiber.join(looking);
+      });
+      const until = (reason: string | undefined) =>
+        look.pipe(
+          Effect.repeat({ until: (found) => found === reason, times: 20 }),
+          Effect.tap((found) =>
+            Effect.sync(() => {
+              assert.equal(found, reason);
+            })
+          )
+        );
+      proxy.readRecords();
+      // Past its start.
+      yield* Effect.repeat(look, { times: 121 });
+      yield* until(undefined);
+      // Their renewals are on their way, and the store is well.
+      proxy.endAccess(true);
+      yield* Effect.repeat(look, { times: 3 });
+      yield* until(undefined);
+      proxy.endAccess(false);
+      vault.limit(true);
+      yield* Effect.repeat(look, { times: 5 });
+      yield* until(undefined);
+      assert.ok(!told.includes("secret_store"));
+      proxy.endAccess(true);
+      yield* until("starting");
+      assert.equal(told.at(-1), "secret_store");
+      proxy.endAccess(false);
+      yield* until(undefined);
       assert.equal(told.at(-1), undefined);
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
