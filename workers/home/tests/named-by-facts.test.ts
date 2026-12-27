@@ -276,6 +276,15 @@ test("a name says it with its number, its ending and its motor", async () => {
     "Key lock",
     "Herdplatte",
     "Kaffeemaschine",
+    "Ofenschalter",
+    "Saunarelais",
+    "Herdschalter",
+    "Backofensteuerung",
+    "Türverriegelung",
+    "Türriegel",
+    "Toröffnung",
+    "Gartenpforte",
+    "Türschließer",
   ];
   const lines = await Promise.all(
     guarded.map(async (name) =>
@@ -323,6 +332,68 @@ test("a radiator's own valve switch is counted beside it", async () => {
   }
   const words = await wordsOf(turnOffTheDen, flat);
   assert.match(firstLine(words), /"Radiator c" \(climate\); 3 switches\./u);
+});
+
+test("a home's water and gas valves are named, also on a controller that has a heater", async () => {
+  const flat = flatWith([
+    ...lights(9),
+    ["climate.den", "Heating circuit"],
+    ["switch.den_1", "Main water valve"],
+    ["switch.den_2", "Gasventil"],
+    ["switch.den_3", "Valve detection"],
+  ]);
+  for (const entity of ["switch.den_1", "switch.den_2", "switch.den_3"]) {
+    flat.facts.set(entity, {
+      deviceName: "Controller",
+      siblings: [{ deviceClass: null, entity: "climate.den", kind: "climate" }],
+    });
+  }
+  const line = firstLine(await wordsOf(turnOffTheDen, flat));
+  assert.match(line, /"Main water valve" \(switch\)/u);
+  assert.match(line, /"Gasventil" \(switch\)/u);
+  assert.match(line, /; 9 lights, 1 switch\./u);
+});
+
+test("lamps that dim are counted, whatever the floor's rules say of their ids, but by the person's own", async () => {
+  const lamps = ["garage_door", "server_room"].flatMap((room) =>
+    Array.from({ length: 8 }, (_, index): Entity => [
+      `light.${room}_${index}`,
+      `Lamp ${room} ${index}`,
+    ])
+  );
+  const flat = flatWith(lamps);
+  for (const [entity] of lamps) {
+    flat.facts.set(entity, { dimmable: true });
+  }
+  assert.match(firstLine(await wordsOf(turnOffTheDen, flat)), /: 16 lights\./u);
+  const own = await wordsOf(turnOffTheDen, flat, {
+    sensitive: { entities: ["light.server_room_3"] },
+  });
+  assert.match(
+    firstLine(own),
+    /: "Lamp server_room 3" \(light\); 15 lights\./u
+  );
+});
+
+test("a heater on a dimmer is named; a lamp in the boiler room or over the stove is not", async () => {
+  const names = [
+    "Infrarotheizung Terrasse",
+    "Patio heater",
+    "Heizraum Decke",
+    "Stove light",
+    "Kaffeetisch",
+  ];
+  const flat = flatWith([
+    ...lights(9),
+    ...names.map((name, index): Entity => [`light.den_x${index}`, name]),
+  ]);
+  for (const index of names.keys()) {
+    flat.facts.set(`light.den_x${index}`, { dimmable: true });
+  }
+  assert.match(
+    firstLine(await wordsOf(turnOffTheDen, flat)),
+    /: "Infrarotheizung Terrasse" \(light\), "Patio heater" \(light\); 12 lights\./u
+  );
 });
 
 test("a call that names one backend and would run on another is refused", async () => {

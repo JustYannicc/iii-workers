@@ -1,5 +1,6 @@
 // What a plug, a button, a fan or a lamp is called that opens or heats something. Only a hint: it adds
-// to what a question names (question.ts), and decides nothing else. Names come as one word after
+// to what a question names (question.ts) and to the lights and fans that ask in spite of an exception
+// (sensitive.ts), and lets nothing through. Names come as one word after
 // another, without accents (`gartentur_vorne`), in English and German.
 
 const OPENING_WORDS = new Set([
@@ -9,21 +10,27 @@ const OPENING_WORDS = new Set([
   "gates",
   "lock",
   "locks",
+  "riegel",
   "schloss",
   "schranke",
   "unlock",
+  "verriegelung",
 ]);
 // Whole words that end so: Gartentür, Balkontüre, Haustueren, Hoftor, Tiefgarage.
 const OPENING =
-  /(?:doors?|doorlock|garagen?|openers?|oe?ffner|tue?r(?:en?|schloss)?|tore?s?)$/u;
+  /(?:doors?|doorlock|garagen?|openers?|oe?ffner|pforten?|tue?r(?:en?|schloss)?|tore?s?)$/u;
 // And those that end so by chance.
 const NO_OPENING =
   /^(?:out|in)doors?$|(?:adap|ak|ac|detek|detec|dok|doc|fak|fac|genera|humidifica|indika|indica|kondensa|condensa|moni|mo|projek|projec|refrigera|reflek|reflec|regula|sek|sec|sta|trak|trac|transforma|ventila|radia)tore?s?$|(?:arma|kul|minia|na|repara|signa|struk|tasta|tempera|tex)tur(?:en)?$|(?:adven|agricul|aper|arma|cap|crea|cul|fea|fix|frac|fu|furni|ges|lec|litera|minia|mix|mois|na|over|pas|pic|pos|sculp|signa|struc|tempera|tex|ven)tures?$|^(?:re)?stores?$/u;
-// What drives a door or a gate, written as one word with it: Tormotor, Türsummer, Garagenantrieb.
+// What drives, locks or switches a thing, written as one word with it: Tormotor, Türsummer,
+// Türverriegelung, Ofenschalter, Saunarelais.
 const DRIVE =
-  /(?:motor|aktuator|aktor|antrieb|kontakt|relais|relay|schalter|schliesser|steuerung|summer|taster)$/u;
+  /(?:motor|(?:schalt)?(?:aktuator|aktor)|antrieb|kontakt|oe?ffnung|relais|relay|(?:ver)?riegel(?:ung)?|schalter|schliesser|steckdose|stecker|steuerung|summer|taster)$/u;
 
 const VALVE = /(?:valves?|ventile?|hahn)$/u;
+// What a valve holds back when it is the home's and not a radiator's: Main water valve, Gasventil.
+const SUPPLY =
+  /wae?sser|water|absperr|shut_?off|(?:^|_)mains?_?valve|haupt_?(?:hahn|ventil)|(?:^|_)(?:erd)?gas(?:_|$|haupt|hahn|valve|ventil)/u;
 
 const HEATING_WORDS = new Set([
   "airfryer",
@@ -55,6 +62,11 @@ const HEATING_WORDS = new Set([
 const HEATING =
   /heiz|^(?:espresso|kaffee)|(?:heaters?|radiators?|boilers?|ofen|ovens?|herd|kocher|erhitzer|(?:herd|koch|wae?rme)platten?|garer|(?:bue?gel|waffel)eisen)$/u;
 
+// A heater and nothing else, for a light, which can be named for the stove it hangs over or the
+// boiler room it is in: Infrarotheizung, Heizstrahler, Patio heater, Heat lamp.
+const HEATER =
+  /heiz(?!(?:ungs?)?(?:keller|rae?um))|heaters?$|^heat(?:ing)?$|radiators?$|^infrarot(?:panel|strahler)|^wae?rme(?:lampe|strahler)/u;
+
 // A child lock keeps a hand off the buttons: it opens nothing.
 const BUTTON_LOCK = /(?:child|kinder|tasten)_?(?:locks?|sicherung|sperre)/gu;
 
@@ -80,6 +92,19 @@ export const saysValve = (name: string) =>
     (word) => VALVE.test(word) || VALVE.test(word.replace(DRIVE, ""))
   );
 
+/** Whether a name says that it is a valve of the home's water or gas, not of a radiator. */
+export const saysSupply = (name: string) =>
+  saysValve(name) && SUPPLY.test(name);
+
+const isHeating = (word: string) =>
+  HEATING_WORDS.has(word) || HEATING.test(word);
+
 /** Whether a name says that it heats or cooks. */
 export const saysHeats = (name: string) =>
-  wordsOf(name).some((word) => HEATING_WORDS.has(word) || HEATING.test(word));
+  wordsOf(name).some(
+    (word) => isHeating(word) || isHeating(word.replace(DRIVE, ""))
+  );
+
+/** Whether a light's name says that it is a heater: on a dimmer, an infrared one is a light. */
+export const saysHeater = (name: string) =>
+  wordsOf(name).some((word) => HEATER.test(word));

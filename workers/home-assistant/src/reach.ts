@@ -21,6 +21,7 @@ const OPAQUE = new Set(["automation", "script"]);
 const AUTHORED = new Set([
   "command_line",
   "generic_hygrostat",
+  "generic_thermostat",
   "switch",
   "switch_as_x",
   "template",
@@ -33,6 +34,7 @@ const AUTHORED = new Set([
 const AUTHORED_KINDS = new Set([
   "alarm_control_panel",
   "button",
+  "climate",
   "cover",
   "fan",
   "humidifier",
@@ -147,9 +149,14 @@ const deviceClassOf = (
   return known?.device_class ?? known?.original_device_class ?? text(fromState);
 };
 
+const listsMembers = (state: RawState | undefined) => {
+  const members = state?.attributes.entity_id;
+  return Array.isArray(members) && members.length > 0;
+};
+
 /** Whether using it runs actions its author chose: a script, an automation, a template entity or one
  * that may be, a scene from an integration (whose scenes Home Assistant cannot see into). Home
- * Assistant's own scenes list what they set; one that does not is an integration's. */
+ * Assistant's own scenes list what they set; one that does not, or lists nothing, is an integration's. */
 const isOpaque = (
   registry: Registry,
   byId: ReadonlyMap<string, RawState>,
@@ -162,19 +169,28 @@ const isOpaque = (
     OPAQUE.has(domain) ||
     (domain === "scene" &&
       ((platform ?? "homeassistant") !== "homeassistant" ||
-        !Array.isArray(byId.get(entity)?.attributes.entity_id))) ||
+        !listsMembers(byId.get(entity)))) ||
     (AUTHORED_KINDS.has(domain) && known === undefined) ||
     (!REPORTING.has(domain) && AUTHORED.has(platform ?? ""))
   );
 };
 
+// Home Assistant's colour modes but "onoff" and "unknown".
+const DIMS = new Set<unknown>([
+  "brightness",
+  "color_temp",
+  "hs",
+  "rgb",
+  "rgbw",
+  "rgbww",
+  "white",
+  "xy",
+]);
+
 /** Whether a light's brightness or colour can be set: a relay behind a light only goes on and off. */
 const isDimmable = (state: RawState | undefined) => {
   const modes = state?.attributes.supported_color_modes;
-  return (
-    Array.isArray(modes) &&
-    modes.some((mode) => mode !== "onoff" && mode !== "unknown")
-  );
+  return Array.isArray(modes) && modes.some((mode) => DIMS.has(mode));
 };
 
 // The kinds whose setpoint the layer reads in a unit.
