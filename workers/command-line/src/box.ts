@@ -60,6 +60,8 @@ export const lineTo = (
           unended = end === -1 ? unended + part.length : part.length - end;
           if (unended > LONGEST_LINE) {
             child.kill("SIGKILL");
+            // A container program may leave the other end to a process of its own, which writes on.
+            child.stdout.destroy();
           }
         });
         const lines = createInterface({ input: child.stdout });
