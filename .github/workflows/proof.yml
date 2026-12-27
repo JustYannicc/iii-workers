@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 7832d6a21de2679a47e80d094327bd275f64e590
+      COMMIT: 665589ecc0e11b9cb7bb6f1bef264471a56e2ce4
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
