@@ -18,7 +18,11 @@ if (chromium) await context.grantPermissions(['clipboard-read', 'clipboard-write
 const page = await context.newPage(); page.setDefaultTimeout(20_000)
 page.on('pageerror', (e) => problems.push(e.message.slice(0, 300)))
 const part = async (name, run) => { try { await run() } catch (e) { await page.screenshot({ path: join(shots, `${which}-failed-${name.replace(/\W+/g, '-')}.png`) }).catch(() => {}); check(name, false, e.message.split('\n').slice(0, 6).join(' ')) } }
-const shot = (name) => page.screenshot({ path: join(shots, `${which}-${name}.png`) })
+const shot = async (name) => {
+  await page.waitForTimeout(700) // popovers and cards fade in
+  await page.screenshot({ path: join(shots, `${which}-${name}.png`) })
+  await page.locator('[data-chat-session-id]').first().screenshot({ path: join(shots, `${which}-${name}-chat.png`) }).catch(() => {})
+}
 const box = page.getByLabel('message composer').first()
 const draft = () => box.evaluate((n) => n.innerText.replace(/\u200b|\ufeff/g, '').trim())
 const strip = page.locator('[data-pasted-keys]')
@@ -45,7 +49,7 @@ await part('a pasted key', async () => {
   await shot('chip')
   await page.keyboard.press('Enter'); await page.waitForTimeout(600)
   check('Enter sends nothing and says why', /then send/.test(await strip.innerText()) && (await draft()) === 'Publish the package.', await strip.innerText())
-  await page.getByRole('button', { name: 'NPM_TOKEN' }).click(); await page.getByLabel('Key name').waitFor(); await shot('chip-open'); await page.keyboard.press('Escape')
+  await strip.getByRole('button', { name: 'NPM_TOKEN' }).click(); await page.getByLabel('Key name').waitFor(); await shot('chip-open'); await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Keep out of the chat' }).click()
   await page.waitForTimeout(400)
   check('one press leaves the name behind the words', /^Publish the package\.\s+NPM_TOKEN \(a secret kept/.test(await draft()) && !(await strip.isVisible()), await draft())
@@ -72,11 +76,11 @@ await part('the card', async () => {
 })
 await part('kept while the card is open', async () => {
   await newChat(); await box.click(); await paste(OTHER); await strip.waitFor()
-  await page.getByRole('button', { name: 'GITHUB_TOKEN' }).click(); await page.getByLabel('Key name').fill('DEPLOY_KEY'); await page.keyboard.press('Enter')
-  await page.getByRole('button', { name: 'DEPLOY_KEY' }).waitFor(); await page.keyboard.press('Escape')
+  await strip.getByRole('button', { name: 'GITHUB_TOKEN' }).click(); await page.getByLabel('Key name').fill('DEPLOY_KEY'); await page.keyboard.press('Enter')
+  await strip.getByRole('button', { name: 'DEPLOY_KEY' }).waitFor(); await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Remove' }).waitFor({ state: 'hidden' }).catch(() => {})
   check('a chip can be renamed', true)
-  await page.getByRole('button', { name: 'DEPLOY_KEY' }).click(); await page.getByRole('button', { name: 'Remove' }).click()
+  await strip.getByRole('button', { name: 'DEPLOY_KEY' }).click(); await page.getByRole('button', { name: 'Remove' }).click()
   check('and removed', !(await strip.isVisible()))
   await send(ask()); await until('the card', () => card.isVisible())
   const field = card.getByLabel('npm token', { exact: true }); await field.waitFor()
@@ -88,6 +92,12 @@ await part('kept while the card is open', async () => {
   await card.getByRole('button', { name: 'Not now' }).click()
   await until('declined', async () => /declined/.test(await page.locator('body').innerText()))
 })
+await part('one key under two names', async () => {
+  await newChat(); await box.click(); await paste(`OPENAI_API_KEY=${KEY}\nEMBEDDINGS_KEY=${KEY}`); await strip.waitFor()
+  const said = await strip.innerText()
+  check('both names are kept', /OPENAI_API_KEY/.test(said) && /EMBEDDINGS_KEY/.test(said) && /Keep all 2/.test(said), said)
+  for (const name of ['OPENAI_API_KEY', 'EMBEDDINGS_KEY']) { await strip.getByRole('button', { name }).click(); await page.getByRole('button', { name: 'Remove' }).click() }
+})
 await part('paste as text', async () => {
   await newChat(); await box.click(); await paste(KEY, 'Control+Shift+V'); await page.waitForTimeout(500)
   check('Ctrl+Shift+V pastes the key as text', (await draft()) === KEY && !(await strip.isVisible()), await draft())
@@ -98,7 +108,7 @@ if (chromium) {
     await page.setViewportSize({ width: 390, height: 780 }); await box.click(); await paste(KEY); await strip.waitFor(); await shot('chip-phone')
     const wide = await page.evaluate(() => document.documentElement.scrollWidth); check('nothing sticks out at 390 px', wide <= 390, wide)
     await page.setViewportSize({ width: 1180, height: 860 })
-    await page.getByRole('button', { name: 'NPM_TOKEN' }).click(); await page.getByRole('button', { name: 'Remove' }).click()
+    await strip.getByRole('button', { name: 'NPM_TOKEN' }).click(); await page.getByRole('button', { name: 'Remove' }).click()
   })
   await part('an MCP server that wants a sign-in', async () => {
     const mcp = `http://127.0.0.1:${mcpPort}`
@@ -119,7 +129,7 @@ if (chromium) {
     await send('call mcp::orchard::count {}'); await until('the second notice', async () => (await notice.count()) === 2)
     await page.waitForTimeout(500)
     const both = await notice.allInnerTexts()
-    check('only the latest call offers it', /The latest call/.test(both[0]) && /Turn off/.test(both[1]), both)
+    check('only the latest call offers it', /Another call in this chat/.test(both[0]) && /Turn off/.test(both[1]), both)
     const last = notice.last()
     await last.getByRole('button', { name: 'Sign in' }).click()
     const link = await last.getByRole('link', { name: /Open sign-in page/ }).getAttribute('href')
