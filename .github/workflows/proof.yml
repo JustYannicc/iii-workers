@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n37-small"]
+    branches: ["proof/n37-main-2"]
 permissions:
   contents: read
 jobs:
@@ -25,9 +25,9 @@ jobs:
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; for d in harness/ui harness/native-ui harness/web; do [ ! -d $d ] || { mkdir -p $d/dist; touch $d/dist/page.js $d/dist/styles.css; }; done
       - name: Get the engine
         if: matrix.part == 'tests'
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        env: { GITHUB_TOKEN: "${{ github.token }}", III_RELEASE_TAG: "iii/v0.28.0" }
         run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; B=$(readlink -f "$(command -v iii)"); echo "III_BIN=$B" >> "$GITHUB_ENV"; echo "III_ENGINE_BIN=$B" >> "$GITHUB_ENV"; echo "$(dirname "$B")" >> "$GITHUB_PATH"; iii --version
       - run: |
           cd harness
