@@ -22,7 +22,7 @@ import { RecordedMinute } from "./contracts.ts";
 import { WatchUnavailable, invalidCapture } from "./failure.ts";
 import { minute, quarter } from "./page-quarters.ts";
 import { ranks } from "./reading-order.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS, paidUsage } from "./readings.ts";
 import { verifyReading } from "./stored-reading.ts";
 
 export { initializeHistory as initialize } from "./aliases.ts";
@@ -200,6 +200,24 @@ const unmeasuredSlots = (capabilities: readonly Capability[]) => {
   return first ? { unmeasured: [first, ...rest] as const } : {};
 };
 
+// The proxy answered for this account, and the answer keeps it out. It has to be
+// as young as a balance would have to be, so that silence is noticed as soon.
+const leftOut = (
+  route: Route,
+  capability: Capability | undefined,
+  at: number,
+  balanceCurrent?: (route: Route, at: number) => boolean
+) => {
+  const { observedAt } = capability ?? {};
+  return (
+    route.billing === "quota" &&
+    capability?.status === paidUsage &&
+    capability.hold === undefined &&
+    observedAt !== undefined &&
+    balanceCurrent?.({ ...route, observedAt, windows: [] }, at) !== false
+  );
+};
+
 const observation = (route: Route, capabilities: readonly Capability[]) => {
   const matches = capabilities.filter(
     (row) => row.provider === route.provider && row.account === route.account
@@ -275,7 +293,7 @@ export const capture = (
     const available = routes.flatMap<
       Route & {
         unavailable: boolean;
-        hold?: Capability["hold"];
+        hold?: Capability["hold"] | { readonly kind: typeof paidUsage };
         unavailableReason?: Capability["unavailableReason"];
       }
     >((route) => {
@@ -300,6 +318,9 @@ export const capture = (
         (row) =>
           row.account === route.account && row.provider === route.provider
       );
+      const hold = leftOut(route, capability, at, balanceCurrent)
+        ? { kind: paidUsage }
+        : capability?.hold;
       return [
         {
           ...route,
@@ -311,8 +332,8 @@ export const capture = (
           healthy: false,
           observedAt: capability?.observedAt ?? stateAt,
           windows: [],
-          unavailable: !capability?.hold && state !== "disconnected",
-          hold: capability?.hold,
+          unavailable: !hold && state !== "disconnected",
+          hold,
           unavailableReason: capability?.unavailableReason,
         },
       ];

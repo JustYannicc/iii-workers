@@ -54,12 +54,20 @@ const capabilities = [
   { account: "unread", status: "unknown_quota" },
 ] as const;
 
-const observe = async (db: Database, release: Release) => {
+type Observed = Omit<
+  Parameters<Release["collector"]["capture"]>[2][number],
+  "observedAt" | "provider"
+>;
+const observe = async (
+  db: Database,
+  release: Release,
+  accounts: readonly Observed[] = capabilities
+) => {
   const now = db.now();
   await db.as(
     "pool_sampler",
     release.collector.capture(
-      capabilities.map(({ account }) => route(account, now)),
+      accounts.map(({ account }) => route(account, now)),
       {
         streams: [{ provider, account: "serving", count: 2, retryAt: 0 }],
         // One request is paid for, and one is still under way.
@@ -73,7 +81,7 @@ const observe = async (db: Database, release: Release) => {
           settledAt,
         })),
       },
-      capabilities.map((row) => ({
+      accounts.map((row) => ({
         ...row,
         provider,
         observedAt: db.now(),
@@ -223,12 +231,10 @@ const laterObservation = async (
   );
 };
 
-export const warningsAcross = async (writes: Release, reads: Release) => {
-  const db = await installed();
-  const owned = async <A>(
-    release: Release,
-    use: (token: Generation) => Promise<A>
-  ) => {
+// One release at a time runs the pool, and hands it over when it stops.
+const ownedBy =
+  (db: Database) =>
+  async <A>(release: Release, use: (token: Generation) => Promise<A>) => {
     await takeOver(db, release);
     db.at(db.now() + minute);
     const token = await lease(db, release);
@@ -241,12 +247,23 @@ export const warningsAcross = async (writes: Release, reads: Release) => {
     await giveUp(db, release, token);
     return result;
   };
-  const tick = async (release: Release, token: Generation) => {
+const ticking =
+  (db: Database) =>
+  async (
+    release: Release,
+    token: Generation,
+    accounts?: readonly Observed[]
+  ) => {
     db.at(db.now() + minute);
-    await observe(db, release);
+    await observe(db, release, accounts);
     supervise(token, db.now());
     await check(db, release, token);
   };
+
+export const warningsAcross = async (writes: Release, reads: Release) => {
+  const db = await installed();
+  const owned = ownedBy(db);
+  const tick = ticking(db);
   await owned(writes, async (token) => {
     await tick(writes, token);
     await tick(writes, token);
@@ -322,6 +339,191 @@ export const warningsAcross = async (writes: Release, reads: Release) => {
   assert.deepEqual(await incidents(db), opened);
   assert.deepEqual(await history(db, reads), await history(db, writes));
   await laterObservation(db, writes, reads);
+};
+
+// An account that is read and left out because use beyond its plan would be paid. The previous
+// release knows no such state and calls the readings stale, as it always did. It must neither send
+// this release's message again nor choke on it, and coming back must not tell it anew.
+const saidOfAccounts = (texts: readonly string[]) =>
+  texts.filter((text) =>
+    /left out on purpose|Nobody can use|disconnected/u.test(text)
+  );
+const knowsPaidUsage = (release: Release) => release === current;
+export const paidUsageAcross = async (
+  writes: Release,
+  reads: Release,
+  sentBefore: boolean,
+  alone: boolean
+) => {
+  const db = await installed();
+  const owned = ownedBy(db);
+  const tick = ticking(db);
+  const serves = { account: "serving", status: "connected" };
+  const beside = alone ? [] : [serves];
+  const out = [...beside, { account: "paid", status: "paid_usage" }];
+  // Without any other account it is also said that nobody can use the provider.
+  const told = alone ? 2 : 1;
+  const minutes = async (
+    release: Release,
+    token: Generation,
+    accounts = out
+  ) => {
+    await tick(release, token, accounts);
+    await tick(release, token, accounts);
+    await tick(release, token, accounts);
+  };
+  const open = async () =>
+    await db.query(
+      `SELECT incident_id FROM pool_watch.watch_incidents WHERE kind = 'paid_usage' AND state = 'open' ORDER BY incident_id`
+    );
+
+  const first = await owned(writes, async (token) => {
+    await minutes(writes, token);
+    return sentBefore ? await send(db, writes, token) : [];
+  });
+  assert.equal(
+    saidOfAccounts(first).length,
+    sentBefore && knowsPaidUsage(writes) ? told : 0
+  );
+  const opened = await open();
+  assert.equal(opened.length, knowsPaidUsage(writes) ? told : 0);
+  assert.deepEqual(await history(db, reads), await history(db, writes));
+  assert.deepEqual(
+    states(await history(db, reads))?.map(({ model, hold, unavailable }) => [
+      model,
+      hold,
+      unavailable,
+    ]),
+    [
+      ...beside.map(({ account }) => [account, undefined, undefined]),
+      knowsPaidUsage(writes)
+        ? ["paid", "paid_usage", undefined]
+        : ["paid", undefined, true],
+    ]
+  );
+
+  const second = await owned(reads, async (token) => {
+    const owed = await send(db, reads, token);
+    await minutes(reads, token);
+    return [...owed, ...(await send(db, reads, token))];
+  });
+  // Told once: by whichever of the two knows it, or late by the one that has only to pass it on.
+  assert.equal(
+    saidOfAccounts(second).length,
+    sentBefore && knowsPaidUsage(writes) ? 0 : told
+  );
+  await checkForRestore(db, reads);
+
+  const third = await owned(writes, async (token) => {
+    await minutes(writes, token);
+    return await send(db, writes, token);
+  });
+  assert.deepEqual(saidOfAccounts(third), []);
+  const still = await open();
+  assert.equal(still.length, told);
+  if (knowsPaidUsage(writes)) {
+    assert.deepEqual(still, opened);
+  }
+  // Nothing was refused or given up on the way.
+  assert.deepEqual(
+    await db.query(
+      `SELECT count(*)::int AS failed FROM pool_watch.watch_outbox
+       WHERE failed_at IS NOT NULL OR status = 'dead'`
+    ),
+    [{ failed: 0 }]
+  );
+
+  const back = await owned(current, async (token) => {
+    await minutes(current, token, [
+      ...beside,
+      { account: "paid", status: "connected" },
+    ]);
+    return await send(db, current, token);
+  });
+  assert.equal(back.filter((text) => text.includes("used again")).length, 1);
+  assert.equal(
+    back.filter((text) => text.includes("serves again")).length,
+    alone ? 1 : 0
+  );
+  assert.deepEqual(await open(), []);
+};
+
+const about = (texts: readonly string[]) =>
+  texts.filter((text) =>
+    /left out|used again|Nobody can use|serves again|disconnected|reconnected/u.test(
+      text
+    )
+  );
+
+// The account is used again while the previous release runs. That one closes what it does not know
+// and keeps the news to itself. This release must not tell it days later, and must tell the next
+// time as if it were the first.
+export const paidUsageEndsBetween = async (previous: Release) => {
+  const db = await installed();
+  const owned = ownedBy(db);
+  const tick = ticking(db);
+  const serves = { account: "serving", status: "connected" };
+  const minutes = async (release: Release, token: Generation, now: string) => {
+    const accounts = [serves, { account: "paid", status: now }];
+    await tick(release, token, accounts);
+    await tick(release, token, accounts);
+    await tick(release, token, accounts);
+    // Readings that were called stale are news as well, and go out first.
+    return [
+      ...(await send(db, release, token)),
+      ...(await send(db, release, token)),
+    ];
+  };
+  const incident = async () =>
+    await db.query(
+      `SELECT state FROM pool_watch.watch_incidents WHERE kind = 'paid_usage' ORDER BY opened_at`
+    );
+
+  const first = await owned(
+    current,
+    async (token) => await minutes(current, token, "paid_usage")
+  );
+  assert.equal(about(first).length, 1);
+  const between = await owned(previous, async (token) => [
+    ...(await minutes(previous, token, "paid_usage")),
+    ...(await minutes(previous, token, "connected")),
+  ]);
+  assert.deepEqual(about(between), []);
+  assert.deepEqual(await incident(), [{ state: "closed" }]);
+  // The news it never sends.
+  const unsent = async () =>
+    await db.query(
+      `SELECT kind, status, attempts, failed_at FROM pool_watch.watch_outbox
+       WHERE dedupe_key NOT LIKE 'notice:%'`
+    );
+  const left = [
+    { kind: "recovery", status: "pending", attempts: 0, failed_at: null },
+  ];
+  assert.deepEqual(await unsent(), left);
+
+  db.at(db.now() + 3 * 1440 * minute);
+  const later = await owned(current, async (token) => {
+    const quiet = await minutes(current, token, "connected");
+    assert.equal(
+      await db.as("pool_watch", current.dispatch.deliveryFailed),
+      false
+    );
+    return {
+      quiet,
+      again: await minutes(current, token, "paid_usage"),
+      over: await minutes(current, token, "connected"),
+    };
+  });
+  assert.deepEqual(about(later.quiet), []);
+  assert.equal(about(later.again).length, 1);
+  assert.match(about(later.again)[0] ?? "", /is left out on purpose/u);
+  assert.equal(about(later.over).length, 1);
+  assert.match(about(later.over)[0] ?? "", /is used again/u);
+  assert.deepEqual(await incident(), [
+    { state: "closed" },
+    { state: "closed" },
+  ]);
+  assert.deepEqual(await unsent(), left);
 };
 
 // Two Claude accounts over two weeks and half an hour, as a provider really answers: a session is

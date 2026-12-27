@@ -1,0 +1,63 @@
+// Accounts that are read and left out on purpose, because use beyond their
+// plan would be paid. Kept with that exact inventory, as usage-shape.ts does.
+import type { Route } from "pool-routing";
+import { hasQuotaLeft } from "pool-routing/claude-windows";
+
+import type { ExpectedSlot } from "./client.ts";
+import { readNamed } from "./named-accounts.ts";
+
+export const leftOutHeader = "x-pool-left-out";
+const reasons = ["extra_usage_enabled", "credits_available"] as const;
+
+interface Place {
+  /** The account's place in the deployment's accounts file, from one. */
+  readonly position: number;
+  readonly provider: string;
+}
+export interface LeftOut {
+  readonly accounts: readonly (Place & {
+    readonly reason: (typeof reasons)[number];
+  })[];
+  /** Subscriptions with a reading, and whether it has something left. */
+  readonly read: readonly (Place & { readonly left: boolean })[];
+}
+
+const hasLeft = ({ model, windows }: Route) =>
+  hasQuotaLeft(
+    model,
+    windows.map(({ bucket, remaining, shared }) => ({
+      name: bucket.slice(bucket.lastIndexOf("-") + 1),
+      remaining,
+      shared,
+    }))
+  );
+
+const kept = new WeakMap<readonly Route[], LeftOut>();
+export const rememberLeftOut = (
+  routes: readonly Route[],
+  raw: string | null,
+  slots: readonly ExpectedSlot[]
+) => {
+  const accounts = readNamed(raw, slots, (detail) => {
+    const reason = reasons.find((each) => each === detail);
+    return reason && { reason };
+  });
+  if (!accounts) {
+    return;
+  }
+  const read = slots.flatMap(({ account, provider }, index) => {
+    const own = routes.filter(
+      (r) =>
+        r.account === account &&
+        r.billing === "quota" &&
+        r.connected &&
+        r.healthy
+    );
+    return own.length === 0
+      ? []
+      : [{ left: own.some(hasLeft), position: index + 1, provider }];
+  });
+  kept.set(routes, { accounts, read });
+};
+/** Undefined if the proxy said nothing that could be understood. */
+export const leftOut = (routes: readonly Route[]) => kept.get(routes);

@@ -4,6 +4,7 @@
 import type { Route } from "pool-routing";
 
 import type { ExpectedSlot } from "./client.ts";
+import { readNamed } from "./named-accounts.ts";
 
 export const renewalsHeader = "x-pool-renewals";
 const reasons = [
@@ -31,36 +32,18 @@ export interface RenewalTrouble {
 export const isGone = ({ reason }: RenewalTrouble) =>
   reason === "lost" || reason === "unconfirmed";
 
-const entry =
-  /^(?<account>[a-z][a-z0-9-]{0,47})=(?<reason>[a-z_]+),(?<until>\d{1,15})$/u;
+const parse = (detail: string) => {
+  const { reason, until } =
+    /^(?<reason>[a-z_]+),(?<until>\d{1,15})$/u.exec(detail)?.groups ?? {};
+  const known = reasons.find((each) => each === reason);
+  return known && { reason: known, until: Number(until) };
+};
 
 /** Undefined for a header that is missing or not entirely understood. */
 export const readTroubles = (
   raw: string | null,
   slots: readonly ExpectedSlot[]
-): readonly RenewalTrouble[] | undefined => {
-  const [version, ...parts] = raw?.split(";") ?? [];
-  if (version !== "v1" || parts.length > slots.length) {
-    return;
-  }
-  const found: RenewalTrouble[] = [];
-  for (const part of parts) {
-    const { account, reason, until } = entry.exec(part)?.groups ?? {};
-    const index = slots.findIndex((slot) => slot.account === account);
-    const known = reasons.find((each) => each === reason);
-    const slot = slots[index];
-    if (!slot || !known || found.some((row) => row.position === index + 1)) {
-      return;
-    }
-    found.push({
-      position: index + 1,
-      provider: slot.provider,
-      reason: known,
-      until: Number(until),
-    });
-  }
-  return found;
-};
+): readonly RenewalTrouble[] | undefined => readNamed(raw, slots, parse);
 
 const kept = new WeakMap<
   readonly Route[],

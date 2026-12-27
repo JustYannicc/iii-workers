@@ -44,6 +44,24 @@ export const claudeWindowApplies = (model: string, name: string) => {
   return true;
 };
 
+/** Whether a model has something left of every limit it needs. Another
+ * family's empty week does not count unless keys share it, since routing then
+ * allows no last resort. No limit at all is no evidence. */
+export const hasQuotaLeft = (
+  model: string,
+  limits: readonly {
+    readonly name: string | undefined;
+    readonly remaining: number;
+    readonly shared: boolean;
+  }[]
+) =>
+  limits.length > 0 &&
+  limits.every(
+    ({ name, remaining, shared }) =>
+      remaining > 0 ||
+      (!shared && name !== undefined && !claudeWindowApplies(model, name))
+  );
+
 const names = new Set([
   "five_hour",
   "seven_day",

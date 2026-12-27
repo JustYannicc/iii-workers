@@ -49,7 +49,7 @@ const run = async (
 ) => {
   const events: WideEvent[] = [];
   const result = await Effect.runPromise(
-    deliver(input, config, slot).pipe(
+    deliver(input, config, { slot }).pipe(
       Effect.provide(
         testLayer({
           name: "watch",

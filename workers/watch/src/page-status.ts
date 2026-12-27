@@ -6,7 +6,11 @@ import {
   quarter,
 } from "./page-quarters.ts";
 import { calendarResetAt } from "./page-reset.ts";
-import { DEFAULT_MAX_SAMPLE_GAP_MS, withdrawnByAdmin } from "./readings.ts";
+import {
+  DEFAULT_MAX_SAMPLE_GAP_MS,
+  outForPaidUsage,
+  withdrawnByAdmin,
+} from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import type { Status, StatusView } from "./report.ts";
 
@@ -102,9 +106,13 @@ export const pageStatus = ({
         unit: null,
       };
       // Said once per provider: never which account, never how many.
-      return routes.some(withdrawnByAdmin)
-        ? { ...shown, adminDisconnected: true as const }
-        : shown;
+      return {
+        ...shown,
+        ...(routes.some(withdrawnByAdmin) && {
+          adminDisconnected: true as const,
+        }),
+        ...(routes.some(outForPaidUsage) && { paidUsage: true as const }),
+      };
     });
   return {
     asOf: current ? boundary(current.at) : null,

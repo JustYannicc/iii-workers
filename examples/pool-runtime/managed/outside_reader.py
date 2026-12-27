@@ -169,11 +169,27 @@ def remembered():
         return None
 
 
+def left_out():
+    """Which accounts out because of paid use were already said. In a file of its own, which an earlier reader ignores."""
+    try:
+        names = load("left-out.json")
+        if type(names) is not list or not all(
+                type(name) is str and name.split()[:1] and name.split()[0] in rules.SENTENCES for name in names):
+            raise ValueError
+        return names
+    except FileNotFoundError:
+        return []
+    except BROKEN:
+        print("The reader's record of accounts left out was unusable. Starting without it.", file=sys.stderr, flush=True)
+        return []
+
+
 class Reader:
     def __init__(self, settings, state=None):
         self.webhook, self.heartbeat = settings["webhook"], settings["heartbeat"]
-        self.rules = rules.Rules(state)
+        self.rules = rules.Rules(state, left_out())
         self.saved = json.dumps(state)
+        self.saved_out = list(self.rules.out)
         self.last = {}
         self.said = set()
         self.delay = POLL_SECONDS
@@ -207,7 +223,7 @@ class Reader:
         # A reported account stays reported while nobody can say how it is.
         reported = {"renewal"} & set(self.rules.state["open"])
         if (task or {}).get("runSequence") != view.run:
-            return found | reported | {"unfound"}, True
+            return {"problems": found | reported | {"unfound"}, "judged": True}
         folder = Path(task["task"])
         self.last = {key: value for key, value in self.last.items() if key[0] == folder}
         watch = self.reading(folder, "watch", "watch", ("healthy", "deliveryFailed"))
@@ -254,7 +270,17 @@ class Reader:
             found.add("renewal")
         if task["gateway"] and rules.gateway_down(front, snapshot, now, since):
             found.add("gateway")
-        return found, judged
+        return {"problems": found, "judged": judged, **self.left(report.get("leftOut"))}
+
+    def left(self, report):
+        """What the writer says is left out because of paid use. An account that merely can't be read is not back."""
+        if report is None:
+            return {}
+        read = {f"account {row['position']}" for row in report["read"]}
+        serving = {f"unserved_{row['provider']}" for row in report["read"] if row["left"]}
+        return {"left": frozenset([*(f"account {row['position']}" for row in report["accounts"]),
+                                   *(f"unserved_{name}" for name in report["unserved"])]),
+                "back": frozenset(read | serving)}
 
     def view(self):
         try:
@@ -262,8 +288,8 @@ class Reader:
             view = rules.host(control, snapshot, time.time_ns() // 1_000_000)
             if view.ready is None:
                 return view
-            problems, judged = self.problems(view, snapshot, task, front)
-            return replace(view, problems=frozenset(problems), judged=judged)
+            seen = self.problems(view, snapshot, task, front)
+            return replace(view, **{**seen, "problems": frozenset(seen["problems"])})
         except FileNotFoundError:
             # Nothing was ever started here, unless a trace of it is left.
             started = self.rules.state["recovered"] is not None or (host_control.ROOT / host_control.CONTROL).exists()
@@ -291,7 +317,15 @@ class Reader:
                 self.saved = data
             except OSError:
                 pass
-        self.once("state", data != self.saved, "The reader cannot save its own record. A restart may repeat a message.")
+        # After the queue: a crash in between repeats a message and never loses one.
+        if data == self.saved and self.rules.out != self.saved_out:
+            try:
+                save("left-out.json", self.rules.out)
+                self.saved_out = list(self.rules.out)
+            except OSError:
+                pass
+        self.once("state", data != self.saved or self.rules.out != self.saved_out,
+                  "The reader cannot save its own record. A restart may repeat a message.")
 
     def deliver(self):
         queue, now = self.rules.state["queue"], time.monotonic()

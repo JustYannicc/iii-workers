@@ -8,12 +8,14 @@ import { test } from "vitest";
 
 import { bridgeReadings } from "../src/bridged-readings.ts";
 import { recapture, withoutAccounts } from "../src/capture-format.ts";
+import type { LayoutCache } from "../src/capture-layout.ts";
 import { limit, week } from "../src/claude-inventory.ts";
 import { gaugeView, observation } from "../src/gauge-projection.ts";
 import { gaugePlan, reuseGauges } from "../src/gauge-reuse.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
+import { paidUsage } from "../src/readings.ts";
 import type { Reading } from "../src/readings.ts";
 import { minute, start } from "./claude-data.ts";
 import { evidenceFor, readPool } from "./session-pools.ts";
@@ -159,6 +161,46 @@ test.each(unreadCases)(
         minimumAccounts <= (forecastOf(full).required ?? 0)
     );
     assert.deepEqual([healthy, paid], [now ? 4 : 5, 5]);
+  }
+);
+
+// The minutes of an unread account, as they are stored for one that is read and
+// left out because use beyond its plan would be paid.
+const leftOut = (history: readonly Reading[]) => {
+  const cache: LayoutCache = new Map();
+  return history.map((row) =>
+    row.routes.some((r) => r.unavailable === true)
+      ? recapture(
+          row,
+          row.routes.map(({ unavailable, ...r }) =>
+            unavailable === true
+              ? {
+                  ...r,
+                  connected: false,
+                  healthy: false,
+                  hold: { kind: paidUsage },
+                }
+              : { ...r }
+          ),
+          cache
+        )
+      : row
+  );
+};
+test.each(unreadCases)(
+  "an account left out because of paid use %s plans like an unread one",
+  (_name, unread) => {
+    const { history } = readPool({
+      accounts: 5,
+      people: 5,
+      weeks: 3,
+      unread: (i, a) => a === 0 && unread(i),
+    });
+    const out = leftOut(history);
+    assert.ok(out.some((row) => row.routes.some((r) => r.hold)));
+    const [today, held] = [evidenceFor(history, 5), evidenceFor(out, 5)];
+    assert.deepEqual(shareOf(held), shareOf(today));
+    assert.deepEqual(forecastOf(held), forecastOf(today));
   }
 );
 
