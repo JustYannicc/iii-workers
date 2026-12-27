@@ -51,6 +51,8 @@ export interface BookedPool {
   readonly weekEnds?: number;
   /** How long after a full hour the five hours of Codex end. */
   readonly sessionEnds?: number;
+  /** How much later than that they end for each account. */
+  readonly sessionEndsLater?: (account: number) => number;
   /** Requests that end on an account in the minute from this time, at most four
    * times `busy`. Without it, the working day decides. */
   readonly load?: (at: number, account: number) => number;
@@ -61,6 +63,12 @@ export interface BookedPool {
   readonly fableUsed?: (account: number) => number;
   /** Whether an account is signed out at this time. */
   readonly signedOut?: (at: number, account: number) => boolean;
+  /** Whether the provider gives no usable answer for an account at this time.
+   * The proxy then dates the account by the attempt. Only for `capturedPool`. */
+  readonly failing?: (at: number, account: number) => boolean;
+  /** Whether the credential of an account is being renewed at this time. Only for
+   * `capturedPool`. */
+  readonly renewing?: (at: number, account: number) => boolean;
 }
 
 const random = (from: number) => {
@@ -126,7 +134,8 @@ const makeAccount = (pool: BookedPool, index: number) => {
     provider === "claude"
       ? ["five_hour", "seven_day"]
       : ["primary", "secondary"];
-  let opened = provider === "codex" ? start - session + sessionEnds : undefined;
+  const ends = sessionEnds + (pool.sessionEndsLater?.(index) ?? 0);
+  let opened = provider === "codex" ? start - session + ends : undefined;
   let spent = 0;
   let weekly = 0;
   let period: number | undefined;
@@ -297,6 +306,27 @@ const minutesOf = (pool: BookedPool) => {
 const current = (route: Route, at: number) =>
   route.windows.every((w) => w.resetAt === null || w.resetAt > at);
 
+/** What the proxy says of an account beside its balances. */
+const statusOf = (
+  { failing, renewing, signedOut }: BookedPool,
+  at: number,
+  seen: number,
+  account: number
+) => {
+  if (signedOut?.(at, account) === true) {
+    return { status: "disconnected" };
+  }
+  if (renewing?.(at, account) === true) {
+    return {
+      status: "unavailable",
+      unavailableReason: "writer_unconfirmed" as const,
+    };
+  }
+  return {
+    status: failing?.(seen, account) === true ? "unknown_quota" : "connected",
+  };
+};
+
 /** The first minutes of the pool, stored by the real capture. */
 export const capturedPool = async (pool: BookedPool, first = Infinity) => {
   const folder = await mkdtemp(path.join(tmpdir(), "watch-booked-"));
@@ -337,10 +367,7 @@ export const capturedPool = async (pool: BookedPool, first = Infinity) => {
               account,
               observedAt: seen,
               provider,
-              status:
-                pool.signedOut?.(at, index) === true
-                  ? "disconnected"
-                  : "connected",
+              ...statusOf(pool, at, seen, index),
             })),
             "regular",
             undefined,

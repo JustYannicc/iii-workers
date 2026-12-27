@@ -1,3 +1,4 @@
+import { betweenPeriods } from "./ended-limits.ts";
 import {
   boundary,
   firstClose,
@@ -83,14 +84,20 @@ export const pageStatus = ({
       now - row.at < DEFAULT_MAX_SAMPLE_GAP_MS
   );
   const closes = closingReadings(history, now);
+  const recorded = history.filter(
+    (row) =>
+      current !== undefined && row.regular !== false && row.at <= current.at
+  );
   const groups = Map.groupBy(current?.routes ?? [], (r) => r.provider);
   const providers = [...groups]
     .toSorted(([a], [b]) => byName(a, b))
     .map(([provider, routes]) => {
       // The collector's healthy bit includes router decisions and retry holds.
       // Only capability evidence belongs in the published account count.
+      // An account whose limit just ended is as connected as before.
+      const between = betweenPeriods(provider, recorded, now);
       const connected = routes.filter(
-        (r) => r.connected && r.unavailable !== true
+        (r) => r.connected && (r.unavailable !== true || between.has(r.account))
       );
       const healthy = new Set(connected.map((r) => r.account)).size;
       const paid = new Set(routes.map((r) => r.account)).size;

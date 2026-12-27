@@ -1,5 +1,6 @@
 import { bridgeReadings } from "./bridged-readings.ts";
 import { claudeAlternatives } from "./claude-weeks.ts";
+import { betweenPeriods } from "./ended-limits.ts";
 import { sharedFixedProject } from "./fixed-project.ts";
 import {
   advance,
@@ -786,6 +787,34 @@ const statusOf = (
   return null;
 };
 
+// An account between two periods is not unread, so the others decide whether the
+// readings are stale. Only while its last balances are current can the forecast
+// go on with them.
+const providerState = (
+  routes: readonly RouteReading[],
+  last: Reading | undefined,
+  now: number,
+  consistent: boolean,
+  between: ReadonlySet<string>
+) => {
+  if (!last || last.unavailable === true || routes.length === 0) {
+    return "stale";
+  }
+  const unseen = routes.filter(
+    (r) =>
+      between.has(r.account) &&
+      (r.unavailable === true ||
+        !observedInTime(r, last.at, now, DEFAULT_MAX_SAMPLE_GAP_MS))
+  );
+  const others = routes.filter((r) => !unseen.includes(r));
+  if (others.some((r) => r.unavailable === true)) {
+    return "stale";
+  }
+  const state =
+    others.length === 0 ? null : statusOf(others, last.at, now, consistent);
+  return unseen.length > 0 && state !== "stale" ? "learning" : state;
+};
+
 // Call only after checking a single model with identical shared counters.
 // Validate every alias before selecting one copy of the balances.
 export const sharedProjection = (
@@ -1040,13 +1069,14 @@ export const staysShort = (
   return !someLeft(routes) || (further !== undefined && !lasts(further));
 };
 
-export const forecast = (
+const assess = (
   provider: string,
   history: readonly Reading[],
   now: number,
+  between: ReadonlySet<string>,
   ...coverage: [] | [expected: MeteredInventory | null]
 ): typeof ProviderStatus.Type => {
-  const ordered = bridgeReadings(history.toSorted((a, b) => a.at - b.at));
+  const ordered = bridgeReadings(history);
   const last = ordered.at(-1);
   const { routes, paid, withdrawn, retired } = serving(last, provider, now);
   const consistent = consistentOwnership(routes);
@@ -1079,13 +1109,7 @@ export const forecast = (
   if (retired) {
     return { ...status, state: "disconnected" };
   }
-  const state =
-    !last ||
-    last.unavailable === true ||
-    !routes.length ||
-    routes.some((r) => r.unavailable === true)
-      ? "stale"
-      : statusOf(routes, last.at, now, consistent);
+  const state = providerState(routes, last, now, consistent, between);
   // Check the independent inventory before a saturated route can report an ETA.
   const checked = coverage.length
     ? checkedProjection(provider, history, now, coverage[0])
@@ -1124,4 +1148,27 @@ export const forecast = (
     return { ...status, state: "exhausted", exhaustionAt: now };
   }
   return measuredStatus(status, simulation, now);
+};
+
+export const forecast = (
+  provider: string,
+  history: readonly Reading[],
+  now: number,
+  ...coverage: [] | [expected: MeteredInventory | null]
+): typeof ProviderStatus.Type => {
+  const recorded = history.toSorted((a, b) => a.at - b.at);
+  const between = betweenPeriods(provider, recorded, now);
+  const status = assess(provider, recorded, now, between, ...coverage);
+  // A limit that has just ended was refilled. Whether anything is left with the
+  // account is unknown until its next answer.
+  return status.state === "exhausted" && between.size > 0
+    ? {
+        ...status,
+        deficit: null,
+        exhaustionAt: null,
+        nextResetAt: null,
+        state: "learning",
+        unit: null,
+      }
+    : status;
 };
