@@ -54,15 +54,18 @@ jobs:
                 echo "$1 fails without: $2"
                 cp /tmp/functions.rs src/functions.rs; touch src/functions.rs
               }
-              without a_claim_is_saved_before_it_answers 'Ok(()) => ctx.adapter.flush_durable(CLAIMS_SCOPE).await,' 'Ok(()) => Ok(()),'
-              without a_claim_that_cannot_be_saved_leaves_nothing_behind 'take_back(ctx, functions_prefix, &fresh).await;' 'ctx.private.release(functions_prefix, &fresh);'
+              flush='ctx.adapter.flush_durable(CLAIMS_SCOPE).await'
+              without a_claim_is_saved_before_it_answers $'claim)\n        .await?;\n    '"$flush" $'claim)\n        .await?;\n    Ok(())'
+              without a_claim_that_cannot_be_saved_leaves_nothing_behind $'    let owned = ctx.private.owned_scopes(functions_prefix);\n    if !owned' $'    if true { anyhow::bail!("not undone") }\n    let owned = ctx.private.owned_scopes(functions_prefix);\n    if !owned'
+              without a_failed_claim_is_taken_off_the_disk_too $'functions_prefix).await?;\n    '"$flush" $'functions_prefix).await?;\n    Ok(())'
+              without a_scope_opens_for_its_worker_when_its_claim_is_saved 'claims.unsaved.insert(scope.clone());' ''
               without a_second_claim_waits_for_the_first 'let _one_at_a_time = ctx.private.claiming.lock().await;' 'let _ = ctx.private.claiming.lock().await;'
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 5f129dd045051fc3242fb92a1e34f7cae5ce204c
+      COMMIT: 1b9cf5d901afceed547ba2c38c0961b2fa8a9694
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       GITHUB_TOKEN: ${{ github.token }} # read-only, for the installer's download limit
