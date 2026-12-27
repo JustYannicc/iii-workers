@@ -89,6 +89,11 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
   }
   const sessions = async () => ((await call('session::list')).sessions ?? []) as Session[]
   const root = (s?: Session) => s?.metadata?.fs_scope?.root
+  // Without `version: 2` it answers the old list of folders, which has no scripts.
+  const yeses = async () => {
+    const { projects } = (await call('harness::projects::list', { version: 2 })) as { projects?: { scripts?: Json[] }[] }
+    return (projects ?? []).flatMap((p) => p.scripts ?? []).map((x) => [x.id, x.confirmed ?? false])
+  }
   const known = new Set<string>()
   const newSession = () =>
     until('a new session', async () => {
@@ -192,8 +197,7 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
       await page.getByRole('menuitem', { name: /Tidy/ }).click()
       await page.locator('[data-script-run="done"]').getByRole('button', { name: 'Run', exact: true }).click()
       await until('it ran once by hand', () => existsSync(`${dir}/done.txt`))
-      const list = (await call('harness::projects::list')).projects as { scripts?: Json[] }[]
-      const yes = list.flatMap((p) => p.scripts ?? []).map((x) => [x.id, x.confirmed ?? false])
+      const yes = await yeses()
       say('confirmed', yes)
       expect(yes).toContainEqual(['done', true])
     })
@@ -261,8 +265,8 @@ test('chats in worktrees of their own, in a running console', async ({ page, sta
 
     await step('6 archiving a chat runs the done script once, in its worktree', async () => {
       if (!first) throw new Error('step 1 made no chat')
-      const scripts = ((await call('harness::projects::list')).projects as { scripts?: Json[] }[]).flatMap((p) => p.scripts ?? [])
-      if (scripts.find((x) => x.id === 'done')?.confirmed !== true) throw new Error('nobody said yes to the done script: step 2 has to')
+      // Should nobody have said yes, the script is skipped, and this step fails by that.
+      say('the yeses', await yeses())
       rmSync(`${dir}/done.txt`, { force: true })
       say('archive', await call('session::archive', { session_id: first.session_id }))
       await until('the script ran', () => existsSync(`${dir}/done.txt`))
