@@ -76,14 +76,18 @@ def reads(project, cluster, mode="young", *, console=False):
     captured = closing_capture(cluster) and captured
     records = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|waiting|ready [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
+        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|waiting|(?:ready|bound|minimum) [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
         if match and match[1] in names:
             print(line)
             records.append(match.groups())
     if b"[iii] Worker registered with ID:" in result.stdout:
         print("SDK WorkerRegistered debug")
-    figures = {"gauges": "ready 40", "forecast": "ready 2 3"} if mode == "complete" else {
-        "gauges": "learning", "forecast": "learning"}
+    figures = {
+        "young": {"gauges": "learning", "forecast": "learning"},
+        "complete": {"gauges": "ready 40", "forecast": "ready 2 3"},
+        # At most 40% spare and at least so many accounts. inside_panels.mjs has the arithmetic.
+        "damaged": {"gauges": "bound 40", "forecast": "minimum 1 3"},
+    }[mode]
     # Balances may wait only until this pool has captured a quarter-hour close.
     if not captured and ("live-limits", "waiting") in records:
         figures["live-limits"] = "waiting"

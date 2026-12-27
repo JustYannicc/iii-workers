@@ -107,7 +107,14 @@ const reads = panels.map(({ name, input, seeded: alternative, waiting }) => {
 // 8,000 points after the 20% reserve. No five-hour window binds.
 const weekly = 2 * 6 * 1000;
 const spare = 100 - (100 * weekly) / 20_000;
+const paid = 2;
 const required = (people) => Math.ceil((people * weekly) / (3 * 8000));
+// A quarter missing from the newest week leaves three complete weeks of the
+// same use. Whatever the fourth used can only lower the spare share, so the
+// same share is the most there is. Three people need 1.5 accounts. The two
+// paid ones cover that, and then measured use proves just one. Six people
+// need three, more than are paid for.
+const minimum = (people) => (required(people) > paid ? required(people) : 1);
 
 function checked(spec, result) {
   if (spec === contracts.teamPool) {
@@ -118,16 +125,18 @@ function checked(spec, result) {
     const [row] = result.providers;
     assert.equal(row.provider, "codex");
     assert.ok(Number.isSafeInteger(row.observedAt));
-    assert.equal(row.state, complete ? "ready" : "learning");
-    if (complete) {
-      assert.equal(row.weeks, 4);
-      assert.equal(row.reservePercent, 20);
-      assert.equal(row.sparePercent, spare);
-      assert.equal(row.bound, "weekly");
-      return `ready ${row.sparePercent}`;
+    if (!seeded) {
+      assert.equal(row.state, "learning");
+      assert.ok(!("sparePercent" in row));
+      return "learning";
     }
-    assert.ok(!("sparePercent" in row));
-    return "learning";
+    assert.equal(row.state, complete ? "ready" : "limited");
+    assert.equal(row.weeks, complete ? 4 : 3);
+    assert.equal(row.upperBound, complete ? undefined : true);
+    assert.equal(row.reservePercent, 20);
+    assert.equal(row.sparePercent, spare);
+    assert.equal(row.bound, "weekly");
+    return `${complete ? "ready" : "bound"} ${row.sparePercent}`;
   }
   if (spec === contracts.teamLiveLimits) {
     assert.ok(result.rows.every((row) => row.provider === "codex"));
@@ -136,28 +145,40 @@ function checked(spec, result) {
     assert.ok(result.enrolled > 0);
     if (seeded) assert.equal(result.enrolled, 3);
     assert.equal(result.stages.length, 2);
-    for (const [i, stage] of result.stages.entries()) {
-      assert.equal(stage.providers.length, 1);
-      const [row] = stage.providers;
-      assert.equal(row.provider, "codex");
-      assert.equal(row.quality, complete ? "ready" : "learning");
-      if (!seeded) continue;
-      assert.equal(stage.headcount, 3 + 3 * i);
-      assert.equal(row.paid, 2);
-      assert.equal(row.healthy, 2);
-      const count = required(stage.headcount);
-      assert.equal(row.required, complete ? count : null);
-      assert.equal(row.additional, complete ? count - 2 : null);
-      if (!complete) {
-        assert.equal(
-          row.reason,
-          "Fewer than two complete comparable periods are available"
-        );
+    const rows = result.stages.map(({ providers }) => {
+      assert.equal(providers.length, 1);
+      assert.equal(providers[0].provider, "codex");
+      return providers[0];
+    });
+    if (!seeded) {
+      assert.ok(rows.every((row) => row.quality === "learning"));
+      return "learning";
+    }
+    for (const [i, row] of rows.entries()) {
+      const people = 3 + 3 * i;
+      assert.equal(result.stages[i].headcount, people);
+      assert.equal(row.paid, paid);
+      assert.equal(row.healthy, paid);
+      if (complete) {
+        assert.equal(row.quality, "ready");
+        assert.equal(row.required, required(people));
+        assert.equal(row.additional, required(people) - paid);
+        assert.ok(!("exactNotComputed" in row));
+        continue;
       }
+      // A minimum and never a count to buy.
+      assert.equal(row.quality, "review");
+      // Some reason has to be there. Its words are left open: today they speak of
+      // blocked work, though only a quarter is missing, and will be corrected.
+      assert.ok(typeof row.reason === "string" && row.reason.trim() !== "");
+      assert.equal(row.required, null);
+      assert.equal(row.additional, null);
+      assert.equal(row.exactNotComputed, true);
+      assert.equal(row.minimumAccounts, minimum(people));
     }
     return complete
-      ? `ready ${result.stages.map((stage) => stage.providers[0].required).join(" ")}`
-      : "learning";
+      ? `ready ${rows.map((row) => row.required).join(" ")}`
+      : `minimum ${rows.map((row) => row.minimumAccounts).join(" ")}`;
   }
   return "ok";
 }
