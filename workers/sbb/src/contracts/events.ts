@@ -23,7 +23,7 @@ export const TravelcardExpiring = Schema.Struct({
 
 export const onTravelcardExpiring = defineFunction({
   description:
-    "Raised when a travelcard that does not renew by itself is 30, 7 and 1 days from running out. Observe it with a filter on input.days_left.",
+    "Raised when a travelcard is 30, 7 and 1 days from running out. Observe it with a filter on input.days_left.",
   id: "sbb::on-travelcard-expiring",
   input: TravelcardExpiring,
   output: TravelcardExpiring,

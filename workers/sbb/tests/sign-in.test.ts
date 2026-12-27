@@ -18,7 +18,16 @@ test("SBB offers the registered site to Connect without a route or app", () => {
   assert.equal(site.site.id, manifest.name);
   assert.equal(site.site.origins[0], "https://www.sbb.ch");
   assert.equal(site.site.require_egress, undefined);
-  assert.deepEqual(site.site.endpoints, []);
+  // The token's address, and the one address of SBB's API: nothing else can be called.
+  assert.deepEqual(
+    site.site.endpoints.map(
+      ({ method, origin, path }) => `${method} ${origin}${path}`
+    ),
+    [
+      "GET https://login.sbb.ch/access-token",
+      "POST https://graphql.www.sbb.ch/",
+    ]
+  );
 });
 
 // The site's own header: a visitor's sign-in button and a signed-in person's account menu.
