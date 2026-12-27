@@ -213,6 +213,8 @@ export const recordMarks = (
   const marks = new Map<string, Mark>();
   const pauses = new Map<string, Pause>();
   const turns = new Map<string, Semaphore.Semaphore>();
+  // Records that are being read beside their callers.
+  const beside = new Set<string>();
   const retries = retryBudget(2 * records);
   const asking = Semaphore.makeUnsafe(1);
   let store: Store | undefined;
@@ -545,9 +547,13 @@ export const recordMarks = (
       }
     },
     /** Before a write is sent, and whenever a read proves nothing. The answer
-     * puts the mark back, for a write that is known not to have happened. */
-    drop(name: string) {
+     * puts the mark back, for a write that is known not to have happened. A
+     * read begun at `since` says nothing against the mark of a later one. */
+    drop(name: string, since?: bigint) {
       const mark = marks.get(name);
+      if (since !== undefined && mark !== undefined && mark.at > since) {
+        return constUndefined;
+      }
       marks.delete(name);
       return () => {
         if (mark && !marks.has(name)) {
@@ -564,6 +570,28 @@ export const recordMarks = (
         if ((before === undefined) !== accepted) {
           tell();
         }
+      }),
+    /** Reads a due record while its last read still counts, so nobody waits for
+     * the store. One such read of a record at a time. It takes no turn: whoever
+     * needs the record itself, a replaced one for example, does not wait. */
+    readBeside: <E, R>(name: string, read: Effect.Effect<unknown, E, R>) =>
+      Effect.suspend(() => {
+        if (beside.has(name)) {
+          return Effect.void;
+        }
+        beside.add(name);
+        return Effect.forkDetach(
+          read.pipe(
+            // `begin` was told how it ended, and the next caller asks for more.
+            Effect.ignore,
+            Effect.ensuring(
+              Effect.sync(() => {
+                beside.delete(name);
+              })
+            )
+          ),
+          { startImmediately: true }
+        ).pipe(Effect.asVoid);
       }),
     /** One full read of a record at a time: whoever waited finds its mark. */
     turn: (name: string) => {
