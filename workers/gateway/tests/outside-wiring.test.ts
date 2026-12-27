@@ -78,6 +78,50 @@ test("a running writer reports what its route check found, and a slow page only 
   );
 });
 
+test("a running writer at the store's limit is ready for 25 hours and then names the store", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const { told, proxy, vault, elapsed, scheduler, probe } = yield* started;
+      const later = (by: Duration.Input) =>
+        Effect.andThen(elapsed.adjust(by), scheduler.adjust("1 second"));
+      // A check's answer is reused for half a second. The proxy has to have read
+      // its record before the limit, or it has none to name.
+      proxy.readRecords();
+      vault.calls.length = 0;
+      yield* later("1 second");
+      assert.equal(yield* probe, undefined);
+      assert.ok(vault.calls.includes("secrets::resolve"));
+      // After such a jump the writer first has to renew its lease.
+      const settled = scheduler.adjust("15 seconds").pipe(
+        Effect.andThen(probe),
+        Effect.andThen(
+          probe.pipe(
+            Effect.repeat({
+              until: (reason) => reason === undefined,
+              times: 200,
+            })
+          )
+        )
+      );
+      vault.limit(true);
+      yield* later("61 minutes");
+      yield* probe;
+      yield* later("15 seconds");
+      assert.equal(yield* settled, undefined);
+      assert.equal(told.at(-1), undefined);
+      yield* later("24 hours");
+      yield* probe;
+      yield* later("15 seconds");
+      assert.equal(yield* settled, "starting");
+      assert.equal(told.at(-1), "secret_store");
+      vault.limit(false);
+      yield* later("5 minutes");
+      assert.equal(yield* settled, undefined);
+      assert.equal(told.at(-1), undefined);
+    }).pipe(Effect.scoped, Effect.provide(postgres))
+  );
+});
+
 test("a running writer names the store only while nothing of the pool's own is wrong", async () => {
   await Effect.runPromise(
     Effect.gen(function* exercise() {

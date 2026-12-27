@@ -1101,18 +1101,15 @@ export const serveVault = (supplied: Options) =>
                   () => Effect.succeed<typeof notSent>(notSent)
                 ),
                 // After one full proof, an account whose record can't be read
-                // is out alone. Before it, or for a plain read, this is a
-                // refusal like any other. Unless the store is at its limit,
-                // another account has to be left that can serve.
+                // is out alone, as long as another one can serve. Before it,
+                // or for a plain read, this is a refusal like any other.
                 Effect.catchIf(
                   (error) =>
                     error instanceof RecordUnread &&
                     proven &&
                     req.headers["x-pool-probe"] !== undefined,
-                  (error) => {
-                    if (!(error instanceof RecordUnread && error.limited)) {
-                      probes.note(req, "doubted");
-                    }
+                  () => {
+                    probes.note(req, "doubted");
                     return Effect.succeed<typeof limited>(limited);
                   }
                 ),

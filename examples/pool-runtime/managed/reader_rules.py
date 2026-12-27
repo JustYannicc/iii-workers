@@ -24,8 +24,10 @@ SENTENCES = {
                       "line, then this host's own connection, then the check page, then that the route's Tailscale "
                       "node is signed in. " + WAIT),
     "secret_store": ("The pool waits for its secret store and refuses requests. It serves again by itself, usually "
-                     "within five minutes of the store's return. Leave it running: a new start needs the store too. "
-                     "Check the store's own status, then the pool's token and its access to the vault. " + WAIT),
+                     "within five minutes of the store's return. After a request limit it can take an hour or more. Leave it "
+                     "running: a new start needs the store too. See \"secretStore\" in the operator report for what is "
+                     "wrong. Check the store's own status and its request limit, then the pool's token and its access "
+                     "to the vault. " + WAIT),
     # A serving pool that needs attention.
     "losing": ("The pool keeps losing one of its own workers. It refuses requests for seconds each time and serves "
                "again by itself. The host history names the worker."),

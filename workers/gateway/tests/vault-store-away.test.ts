@@ -75,6 +75,137 @@ test("a store that is away is the cause once the last reads are too old", async 
   );
 });
 
+/** At its limit until the last reads are 25 hours old. The worker is asked as
+ * often as a pool that is watched asks it. */
+const outlastLimit = (pool: Pool, store: Store) =>
+  Effect.gen(function* outlast() {
+    store.trouble("limited");
+    for (let step = 0; step < 299; step += 1) {
+      yield* pass(5 * minute);
+      assert.equal(yield* pool.cause, "none", `${step * 5} minutes`);
+    }
+    yield* pass(10 * minute);
+    yield* settle(pool);
+  });
+
+test("a store at its limit is the cause once the last reads are 25 hours old", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* exhaust() {
+      yield* outlastLimit(pool, store);
+      const before = store.total();
+      for (let look = 0; look < 12 * 60; look += 1) {
+        assert.equal(yield* pool.cause, "store", `minute ${look}`);
+        yield* pass(minute);
+      }
+      assert.deepEqual(yield* pool.inventory, []);
+      assert.equal(pool.states.at(-1), "limited");
+      // Its worker tries once an hour, and the closed pool adds nothing.
+      assert.ok(store.total() - before <= 14, `${store.total() - before}`);
+      store.trouble(undefined);
+      let cause = yield* pool.cause;
+      for (let minutes = 0; cause !== "none"; minutes += 1) {
+        assert.equal(cause, "store", `${minutes} minutes back`);
+        assert.ok(minutes <= 66, "it never came back");
+        yield* pass(minute);
+        cause = yield* pool.cause;
+      }
+      assert.deepEqual(yield* pool.inventory, accounts);
+    })
+  );
+});
+
+// Its worker tries again once an hour. A slow 1Password is unreachable then.
+test.each(["silent", "unreachable"])(
+  "after 25 hours at the limit one %s status answer does not end the wait",
+  async (answer) => {
+    await exercise((pool, store) =>
+      Effect.gen(function* missOne() {
+        yield* outlastLimit(pool, store);
+        assert.equal(yield* pool.cause, "store");
+        if (answer === "silent") {
+          store.loseStatus();
+        } else {
+          store.trouble("unreachable");
+        }
+        for (let look = 0; pool.states.at(-1) === "limited"; look += 1) {
+          assert.ok(look < 14 * 60, "nobody looked");
+          yield* pass(5000);
+          assert.equal(yield* pool.cause, "store");
+        }
+        assert.equal(pool.states.at(-1), "unreachable");
+        store.loseStatus(false);
+        store.trouble("limited");
+        for (let look = 0; look < 140; look += 1) {
+          assert.equal(yield* pool.cause, "store");
+          yield* pass(5000);
+        }
+        assert.equal(pool.states.at(-1), "limited");
+      })
+    );
+  }
+);
+
+test("a store worker that falls silent at the limit ends the wait within minutes", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* fallSilent() {
+      yield* outlastLimit(pool, store);
+      assert.equal(yield* pool.cause, "store");
+      store.loseStatus();
+      let cause = "store";
+      let seconds = 0;
+      while (cause === "store" && seconds < 10 * 60) {
+        yield* pass(5000);
+        seconds += 5;
+        cause = yield* pool.cause;
+      }
+      assert.equal(cause, "other");
+      assert.ok(seconds <= 6 * 60, `${seconds} s`);
+    })
+  );
+});
+
+// Then its worker says ok from the vault alone, until the next item is refused.
+test("a limit on items alone never ends the wait, whatever the vault says", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* refuseItems() {
+      yield* pass(46 * minute);
+      store.trouble("limited_reads");
+      const words = new Set<string | undefined>();
+      const causes = new Set<string>();
+      for (let look = 0; look < 30 * 60; look += 1) {
+        yield* pass(minute);
+        const cause = yield* pool.cause;
+        assert.notEqual(cause, "other", `minute ${look}`);
+        if (look > 26 * 60) {
+          causes.add(cause);
+          words.add(pool.states.at(-1));
+        }
+      }
+      assert.deepEqual([...causes], ["store"]);
+      assert.ok(words.has("limited"), [...words].join(" "));
+      store.trouble(undefined);
+      yield* pass(10 * minute);
+      yield* settle(pool);
+      yield* pass(minute);
+      assert.equal(yield* pool.cause, "none");
+    })
+  );
+});
+
+test("at the limit the pool waits as soon as its last account is in doubt, and no earlier", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* loseAll() {
+      store.trouble("limited");
+      yield* settle(pool);
+      for (const [index, name] of accounts.entries()) {
+        assert.equal(yield* pool.cause, "none", name);
+        store.rotate(name, sealed(), index + 1);
+      }
+      assert.equal(yield* pool.cause, "store");
+    })
+  );
+});
+
 test("a store whose worker says nothing is never the cause, one missed answer aside", async () => {
   await exercise((pool, store) =>
     Effect.gen(function* silence() {
