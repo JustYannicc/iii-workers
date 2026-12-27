@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 48d16d3941c1a286853e35e0d4c79b210ac8268b && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 078fa7aec9f91220990694f1a6f4a081f4b14ee6 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir acp-client/ui build
       - name: Tests, format and Clippy
