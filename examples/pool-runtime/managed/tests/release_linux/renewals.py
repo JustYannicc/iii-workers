@@ -76,18 +76,20 @@ def excuse(slot, word, reading):
 
 def begin_pair(cluster, startup, inventories, reading):
     first_inventory(inventories)
-    while True:
+    for _ in range(4):
         # Pools starts before the supervisor publishes readiness. Keep the
         # startup challenge but count lookups only across two future ticks.
         # The previous tick can start through second 6 and run for 30 seconds.
         phase = time.time() % 60
         if phase < 40 or phase >= 55:
             time.sleep((40 - phase) % 60)
+        slot = int(time.time() // 60)
+        while inventories().good != slot and time.time() % 60 < 53:
+            time.sleep(1)
         start = time.time_ns() // 1_000_000
         lookups = settled(cluster, inventories)[2:]
         now = time.time_ns() // 1_000_000
-        slot = start // 60_000
-        assert 40_000 <= start % 60_000 < 55_000 and slot == now // 60_000
+        assert 40_000 <= start % 60_000 < 55_000 and slot == start // 60_000 == now // 60_000
         if lookups[-1].good == slot:
             return (*startup[:2], *lookups), now
         # Count only from a good inventory, or a missed one here would go unseen.
@@ -97,6 +99,7 @@ def begin_pair(cluster, startup, inventories, reading):
         assert found.last == slot, "The writer made no inventory in the minute before the count"
         if found.missed == slot:
             excuse(slot, found.word, reading)
+    raise TimeoutError("No scheduled inventory ended in time to begin the count")
 
 
 def confirm(cluster, before, ticks, inventories, reporting, reading):
@@ -104,6 +107,9 @@ def confirm(cluster, before, ticks, inventories, reporting, reading):
     challenge, answer, checks, reports = (end - start for start, end in zip(before[:-1], after[:-1], strict=True))
     was, now = before[-1], after[-1]
     slots, misses = now.last - was.last, now.misses - was.misses
+    if now.missed is not None and now.missed > was.last:
+        # The writer's number stays if it was at this word before the count already.
+        misses = max(misses, 1)
     finished = slots - misses
     print("Sampler challenges", challenge, "writer confirmations", answer, "renewal queries", checks,
           "report queries", reports, "scheduled inventories", finished)
