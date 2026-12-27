@@ -10,12 +10,13 @@ import {
   LastUpdate,
   PageScroll,
   useAtom,
-  useAtomMount,
   useAtomRefresh,
   useAtomValue,
+  useUnsaved,
 } from "iii-effect-ui/react";
 import { AlertCircle, Inbox as InboxIcon } from "lucide-react";
 
+import { unsent } from "./answer-draft.ts";
 import { ItemList } from "./inbox-item.tsx";
 import { emptyStateFor, errorStateFor } from "./list-state.ts";
 import { Notices } from "./notices.tsx";
@@ -48,14 +49,16 @@ const StockWarning = ({ available }: { readonly available: boolean }) => {
 export const Page = ({
   host,
   onRequestClose,
+  setDirty,
 }: PageRenderProps & { readonly host: ConsoleHost }) => {
-  // Keep drafts mounted while the history view hides the question forms.
-  useAtomMount(drafts);
+  // Reading the drafts here keeps them while the history view hides the question forms.
+  const draftMap = useAtomValue(drafts);
   const result = useAtomValue(queue);
   const refresh = useAtomRefresh(queue);
   const [wantsHistory, setHistory] = useAtom(showHistory);
 
   const last = Option.getOrUndefined(AsyncResult.value(result));
+  useUnsaved(setDirty, unsent(draftMap, last));
   let body;
   if (last !== undefined) {
     const openItems = last.items.filter((item) => item.status === "open");

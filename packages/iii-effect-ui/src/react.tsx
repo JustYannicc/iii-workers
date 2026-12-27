@@ -4,7 +4,7 @@
 // Components stay iii's own (`@iii-dev/console-ui`); every one that takes `value` and
 // `onValueChange` (or `open` and `onOpenChange`) is driven by `useAtom` with no adapter.
 import { RegistryProvider } from "@effect/atom-react";
-import type { ExtensionIii } from "@iii-dev/console-ui";
+import type { ExtensionIii, PageRenderProps } from "@iii-dev/console-ui";
 import { useEffect } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -69,6 +69,21 @@ export const ConsolePage = ({
       {children}
     </RegistryProvider>
   );
+};
+
+/**
+ * While `unsaved`, the console asks before it closes the page's pane or workspace, or the tab. Give it the page's
+ * own `setDirty`, which a page shown alone or on an older console does not have, and call it once per
+ * page.
+ */
+export const useUnsaved = (
+  setDirty: PageRenderProps["setDirty"],
+  unsaved: boolean
+) => {
+  useEffect(() => {
+    setDirty?.(unsaved);
+    return () => setDirty?.(false);
+  }, [setDirty, unsaved]);
 };
 
 /**

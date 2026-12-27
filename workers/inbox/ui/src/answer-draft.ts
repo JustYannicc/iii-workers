@@ -1,5 +1,5 @@
 import { InboxError } from "../../src/contracts.ts";
-import type { Reply } from "../../src/contracts.ts";
+import type { Item, Reply } from "../../src/contracts.ts";
 
 interface Prompt {
   readonly choices: readonly string[];
@@ -25,6 +25,32 @@ export const choose = (prompt: Prompt, reply: Reply, choice: string): Reply => {
 
 /** Free text replaces choices because the answer contract accepts one form per prompt. */
 export const write = (text: string): Reply => ({ choices: [], text });
+
+/** Whether a question can still be answered here. One that expired in its chat stays open, without prompts. */
+const takesAnswer = ({ prompts, status }: Item) =>
+  status === "open" && prompts.length > 0;
+
+/**
+ * Whether an answer was begun and not sent. A question the list does not have is over, unless the
+ * list could not be read, or came without what waits in chats: then it may be back at the next read.
+ */
+export const unsent = (
+  drafts: Readonly<Record<string, readonly Reply[]>>,
+  list:
+    | { readonly items: readonly Item[]; readonly stockAvailable: boolean }
+    | undefined
+) =>
+  Object.entries(drafts).some(([id, replies]) => {
+    const item = list?.items.find((listed) => listed.id === id);
+    const waits =
+      item === undefined ? list?.stockAvailable !== true : takesAnswer(item);
+    return (
+      waits &&
+      replies.some(
+        ({ choices, text = "" }) => choices.length > 0 || text.trim() !== ""
+      )
+    );
+  });
 
 /** Every prompt needs an answer accepted by its offered controls before the form can submit. */
 export const ready = (prompts: readonly Prompt[], replies: readonly Reply[]) =>
