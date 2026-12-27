@@ -1,7 +1,7 @@
 name: Schedules beside a chat, on their page, and timers after a sleep
 on:
   push:
-    branches: ["proof/schedules-4"]
+    branches: ["proof/schedules-5"]
 permissions:
   contents: read
 jobs:
@@ -10,11 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: waits cron tests, commit: ebb1830c8a503bbb42526d1005450202dc232336, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved" }
-          - { name: waits cron lint, commit: ebb1830c8a503bbb42526d1005450202dc232336, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "new chat, quiet and the wait shown", commit: 823f2267fce5a0afca09e5a13a185cf96bc5b23f, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: page, commit: 2d1111d747ece5a8f60cd18925c3619b234e2873, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: reminders cron, commit: d9833795c2103994d23e90e8da95b6f718464581, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - name: timers on a real engine
+            commit: 45ad0a7a4163bd54366dcfb31513d9ec61c8d05e
+            folder: cron
+            run: |-
+              printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > $RUNNER_TEMP/e.yaml; (cd $RUNNER_TEMP && exec $III_ENGINE_BIN --config e.yaml --no-update-check > e.log 2>&1) & for i in $(seq 60); do (echo > /dev/tcp/127.0.0.1/49555) 2>/dev/null && break; sleep 1; done; III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 timeout 1200 cargo test --locked --all-features --test e2e_schedule
+          - { name: page, commit: bfe6f3e2f43986b2511c3ebf8da5a061e39d26c0, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -64,3 +65,34 @@ jobs:
         run: |
           [ "${{ matrix.pages }}" = only ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: the page, commit: bfe6f3e2f43986b2511c3ebf8da5a061e39d26c0, script: page.mjs }
+    name: look at ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit and the scripts
+        run: |
+          mkdir -p ../look && git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git archive FETCH_HEAD look | tar -x -C ..
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get iii, the packages and a browser
+        run: |
+          mkdir -p "$RUNNER_TEMP/iii" && cd "$RUNNER_TEMP/iii"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.27.1/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o iii.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  iii.tar.gz" | sha256sum -c -
+          tar xzf iii.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+          cd "$GITHUB_WORKSPACE" && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && timeout 600 pnpm exec playwright install --with-deps chromium
+      - name: Look at it
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: ../look/run.sh "$PWD" ${{ matrix.script }}
+      - name: Keep the pictures
+        if: always()
+        run: cp -r ../look/shots shots || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pictures of ${{ matrix.name }}", path: shots, retention-days: 3 }
