@@ -18,11 +18,11 @@ jobs:
       matrix:
         of:
           - {name: library, commit: 738027b9fbe1e10fab186b7e84a5ca1eeafdef2f}
-          - {name: card, commit: 0b4a74f0060a553262f42208d859eec554c013a5}
-          - {name: kiro, commit: d30b1a7cb594483820e47b8c6f04f48b2ef5c63e}
-          - {name: mode, commit: ca84da56b4ca36279bc13421ebaee538855f25d2}
-          - {name: pi, commit: 1c522e2a49ebad2f12bfae8d6ec3dfa6be542c13}
-          - {name: grok, commit: 66b579b1ad87accf3ef08dca9d0c2904d9dc01fa}
+          - {name: card, commit: agents/card-says-what}
+          - {name: kiro, commit: agents/kiro-sub-agents}
+          - {name: mode, commit: agents/mode-at-start}
+          - {name: pi, commit: agents/pi-asks}
+          - {name: grok, commit: agents/grok-build-cursor}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -61,9 +61,22 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 66b579b1ad87accf3ef08dca9d0c2904d9dc01fa && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git agents/grok-build-cursor && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Tests
         run: |
           python3 -m venv "$RUNNER_TEMP/v" && "$RUNNER_TEMP/v/bin/pip" -q install pytest pyyaml requests
           cd .github/scripts && "$RUNNER_TEMP/v/bin/python" -m pytest -q tests/test_worker_compose.py tests/test_unused_deps.py tests/test_ci_cache.py
+  card-ui:
+    name: harness card
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git agents/card-says-what && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, build and tests
+        run: pnpm --dir harness/ui build && pnpm --dir harness/ui test
