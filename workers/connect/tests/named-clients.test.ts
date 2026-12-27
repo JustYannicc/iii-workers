@@ -166,11 +166,17 @@ test("an app without a secret signs in and renews by its id alone", async () => 
 });
 
 test.each([
-  ["without a secret", { no_secret: true }, ""],
-  ["with one", {}, "old-secret"],
+  ["without a secret", { no_secret: true }, {}, ""],
+  [
+    "without a secret, given one",
+    { no_secret: true },
+    { secret: { pasted: "new-secret" } },
+    "new-secret",
+  ],
+  ["with one", {}, {}, "old-secret"],
 ] as const)(
   "an app changed to another where apps are made %s leaves the right secret",
-  async (_what, from, secret) => {
+  async (_what, from, given, secret) => {
     provider.person = ADA;
     const { run } = worldOf();
     const exit = await run(
@@ -186,6 +192,7 @@ test.each([
           client_id: "second-app",
           client_ref: added.client_ref,
           suite: "desk",
+          ...given,
         });
         const at = provider.clientIds.length;
         yield* signInWith("main", added.client_ref);

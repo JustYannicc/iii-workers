@@ -125,7 +125,7 @@ test("a service whose apps have no secret is asked for the client ID alone", () 
   // One given with a secret before can still get another.
   assert.equal(
     draw(known, secretless).field("Client Secret").placeholder,
-    "Leave empty to keep it"
+    "Leave empty to keep it for this Client ID"
   );
 });
 

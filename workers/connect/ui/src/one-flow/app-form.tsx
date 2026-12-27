@@ -53,8 +53,15 @@ export const Said = ({ said }: { readonly said: string | undefined }) =>
     </p>
   );
 
-const secretHint = ({ noSecret }: App): string =>
-  noSecret === true ? "None saved" : "Leave empty to keep it";
+const secretHint = ({ noSecret }: App, { appFrom }: Service): string => {
+  if (noSecret === true) {
+    return "None saved";
+  }
+  // Another client ID there is an app without one, so connect drops it.
+  return appFrom?.noSecret === true
+    ? "Leave empty to keep it for this Client ID"
+    : "Leave empty to keep it";
+};
 
 /** An app made without a secret is asked for none; one that has a secret can still get another. */
 const asksForSecret = (service: Service, editing: App | undefined): boolean =>
@@ -374,7 +381,7 @@ export const AppForm = ({
           <SecretInput
             fieldRef={fieldRef}
             label="Client Secret"
-            placeholder={editing && secretHint(editing)}
+            placeholder={editing && secretHint(editing, service)}
           />
         )}
         {editing !== undefined && <Default app={editing} others={others} />}
