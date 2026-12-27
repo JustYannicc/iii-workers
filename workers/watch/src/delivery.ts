@@ -149,7 +149,7 @@ const paidSummary = (
   const { why, act } = name === "claude" ? spends.claude : spends.codex;
   return paid === "provider"
     ? `Nobody can use ${name} now. None of its accounts serves, and at least one is left out because use beyond its plan would be paid. ${act}, or sign in another account: ${signInUrl}`
-    : `${who} is left out on purpose. ${why}. ${act}. Then it is used again without a new sign-in.`;
+    : `${who} is left out on purpose. ${why}. ${act}. Then it is used again without a new sign-in.${slot === undefined ? ' "leftOut" in the operator report says which one.' : ""}`;
 };
 
 const summary = (

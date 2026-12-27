@@ -8,7 +8,7 @@ import path from "node:path";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { release } from "iii-effect-adapters/generation";
-import { afterAll, test } from "vitest";
+import { afterAll, onTestFinished, test } from "vitest";
 
 import { capture, readings } from "../src/collector.ts";
 import { openIncidents } from "../src/incidents.ts";
@@ -32,7 +32,8 @@ import {
 } from "./support/notice-pool.ts";
 
 const roster = path.join(directory, "roster.json");
-writeFileSync(roster, JSON.stringify([slot.account, "peer"]), { mode: 0o600 });
+const names = JSON.stringify([slot.account, "peer"]);
+writeFileSync(roster, names, { mode: 0o600 });
 process.env.POOL_WATCH_ROSTER_FILE = roster;
 afterAll(() => {
   delete process.env.POOL_WATCH_ROSTER_FILE;
@@ -276,6 +277,30 @@ test("what began before anybody could be told is told once delivery is set up", 
       assert.equal(messages.length, 2);
       assert.equal(count(messages, "Nobody can use codex now"), 1);
       assert.equal(count(messages, "is left out on purpose"), 1);
+    }).pipe(Effect.provide(client))
+  );
+});
+
+test("without a list of the slots the notice says where to look", async () => {
+  const { client, connect, messages } = await fixture();
+  writeFileSync(roster, "[]");
+  onTestFinished(() => {
+    writeFileSync(roster, names);
+  });
+  await Effect.runPromise(
+    Effect.gen(function* unnamed() {
+      const { sample, send } = yield* connect;
+      yield* sample(0, paid, serving);
+      yield* sample(1, paid, serving);
+      // The week's digest goes first.
+      yield* send;
+      yield* send;
+      assert.equal(messages.length, 1);
+      assert.match(
+        messages[0] ?? "",
+        /opened\. A slot is left out on purpose\..*"leftOut" in the operator report says which one\./u
+      );
+      assert.doesNotMatch(messages[0] ?? "", /private-slot/u);
     }).pipe(Effect.provide(client))
   );
 });
