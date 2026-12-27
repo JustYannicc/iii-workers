@@ -249,7 +249,8 @@ const closingEstimate = (
   refilledAt: number | undefined,
   through: number,
   cutoff: number,
-  readOn: boolean
+  readOn: boolean,
+  hidden: number
 ) => {
   const end = valueAt(frame.values, window.offset + 3);
   if (end === noReset) {
@@ -266,18 +267,40 @@ const closingEstimate = (
   const began = opened === observed ? observed - minute : opened;
   // Real readings can follow the last one of training. Never estimate there,
   // whichever limit refills. Leaving it out can only lower the bound.
-  const extra =
-    observed === boundary - 1 || (readOn && through === cutoff)
+  if (readOn && through === cutoff) {
+    return { boundary, end, extra: 0 };
+  }
+  const spent = limit - valueAt(frame.values, window.offset + 1);
+  const unseen =
+    observed === boundary - 1
       ? 0
-      : closingDebit(
-          limit - valueAt(frame.values, window.offset + 1),
-          boundary - began,
-          boundary - observed
-        );
-  if (extra === undefined) {
+      : closingDebit(spent, boundary - began, boundary - observed);
+  if (unseen === undefined) {
     return refusal.reset;
   }
+  const extra = Math.min(limit - spent, unseen + (spent > 0 ? hidden : 0));
   return { boundary, end, extra };
+};
+
+// A provider that answers in whole percents can hide almost one more of each
+// limit in use. A single fraction shows that it doesn't.
+const wholePercent = limit / 100;
+const hiddenIn = (frames: readonly Frame[], rounded = false) => {
+  const hidden = (frames[0]?.slots ?? []).flatMap((slot) =>
+    slot.counters.map(() => (rounded ? wholePercent : 0))
+  );
+  for (const frame of frames) {
+    let index = 0;
+    for (const slot of frame.slots) {
+      for (const w of slot.counters) {
+        if (valueAt(frame.values, w.offset + 1) % wholePercent !== 0) {
+          hidden[index] = 0;
+        }
+        index += 1;
+      }
+    }
+  }
+  return hidden;
 };
 
 // Each account-minute is one load with a component for each *reported*
@@ -287,7 +310,9 @@ export const measureUsage = (
   ranges: readonly EpochRange[],
   enrolledAt: (at: number) => number,
   readOn = false,
-  unread?: readonly UnreadPlan[]
+  unread?: readonly UnreadPlan[],
+  /** Count what whole percents can hide, once at the end of each period. */
+  rounded?: boolean
 ) => {
   const [first] = frames;
   const [opening] = ranges;
@@ -306,6 +331,7 @@ export const measureUsage = (
   const steps: Step[] = [];
   const size = first.slots.reduce((n, s) => n + s.counters.length, 0);
   const totals = new Uint32Array(size);
+  const hidden = hiddenIn(frames, rounded);
   // Count a draw immediately. Only a real clock covering it can place
   // that debit in a cycle. Never let a later week date a closed one.
   const undated = new Map<number, number>();
@@ -345,7 +371,8 @@ export const measureUsage = (
           next && refilledBefore(frame, next, i, j, w),
           through,
           cutoff,
-          readOn
+          readOn,
+          valueAt(hidden, index)
         );
         if (estimate === undefined) {
           index += 1;
