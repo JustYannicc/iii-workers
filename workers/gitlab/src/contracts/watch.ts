@@ -5,6 +5,7 @@
 // the caller named it.
 import { Schema } from "effect";
 import { defineWatch } from "iii-effect-adapters/watch-contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, Iid, NumericId, ProjectId } from "./shapes.ts";
 
@@ -71,6 +72,7 @@ export const mrWatch = defineWatch({
   prefix: "gitlab::mr",
   readWith: "gitlab::mr::view",
   snapshot: MrState,
+  takesOnly,
   thing: WatchedMr,
 });
 
@@ -102,6 +104,7 @@ export const issueWatch = defineWatch({
   prefix: "gitlab::issue",
   readWith: "gitlab::issue::view",
   snapshot: IssueState,
+  takesOnly,
   thing: WatchedIssue,
 });
 
@@ -134,6 +137,7 @@ export const pipelineWatch = defineWatch({
   prefix: "gitlab::pipeline",
   readWith: "gitlab::pipeline::view",
   snapshot: PipelineState,
+  takesOnly,
   thing: WatchedPipeline,
 });
 

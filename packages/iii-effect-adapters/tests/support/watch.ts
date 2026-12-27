@@ -23,6 +23,8 @@ export const card = defineWatch({
     comments: Schema.Int,
     state: Schema.String,
   }),
+  // What a worker hands over is person-approval's, and tested with each worker's own watch.
+  takesOnly: (input) => input,
   thing: Schema.Struct({ card_id: Schema.String }),
 });
 type Told = typeof card.onEvent.input.Type;

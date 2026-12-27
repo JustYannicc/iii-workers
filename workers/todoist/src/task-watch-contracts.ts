@@ -4,6 +4,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineWatch } from "iii-effect-adapters/watch-contract";
+import { takesOnly } from "person-approval/line";
 
 import { account } from "./fields.ts";
 
@@ -46,6 +47,7 @@ export const taskWatch = defineWatch({
   prefix: "todoist::tasks",
   readWith: "todoist::tasks::get",
   snapshot: TaskState,
+  takesOnly,
   thing: WatchedTask,
 });
 

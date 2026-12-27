@@ -6,9 +6,10 @@ import { sitesLayer } from "atlassian";
 import type { Answer } from "atlassian/stand-in";
 import { productTestWorker } from "atlassian/testing";
 import { wentTo } from "connect/testing";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
 import { createLogger } from "evlog";
 import { call, EvlogLogger } from "iii-effect";
+import { droppedByWrites } from "person-approval/testing";
 import { test } from "vitest";
 
 import { issueWatch } from "../src/contracts/watch.ts";
@@ -314,4 +315,24 @@ test("while Jira wants to be left alone, a watch without an account does not eve
   assert.ok(refused._tag === "WatchUnreadable", refused._tag);
   assert.match(refused.reason, /left alone/u);
   assert.equal(sent.length, 1);
+});
+
+test("a field the watch does not take is refused by its name", () => {
+  const sent = {
+    expires_at: "2026-12-30T12:00:00Z",
+    thing: { key: "ABC-1" },
+    watch_id: "w1",
+  };
+  const calls = {
+    "jira::issues::unwatch": { watch_id: "w1" },
+    "jira::issues::watch": sent,
+    "jira::issues::watch-look": {},
+  };
+  const exported = Object.values(issueWatch);
+  assert.deepEqual(droppedByWrites({ calls, exported }), []);
+  const inside = { ...sent, thing: { ...sent.thing, project: "x" } };
+  assert.throws(
+    () => Schema.decodeUnknownSync(issueWatch.watch.input)(inside),
+    /it takes no field thing\.project/u
+  );
 });

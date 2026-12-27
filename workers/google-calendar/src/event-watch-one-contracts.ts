@@ -4,6 +4,7 @@
 import { Id } from "connect/service";
 import { Schema } from "effect";
 import { defineWatch } from "iii-effect-adapters/watch-contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, calendarId } from "./common.ts";
 
@@ -53,6 +54,7 @@ export const eventWatchOne = defineWatch({
   prefix: "google-calendar::event",
   readWith: "google-calendar::events::get",
   snapshot: EventState,
+  takesOnly,
   thing: WatchedEvent,
 });
 
