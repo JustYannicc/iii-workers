@@ -28,6 +28,8 @@ const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stre
 let bad = 0; const need = (ok, why) => { if (!ok) throw new Error(why) }
 const open = async (scheme, phone, page = url) => {
   const ctx = await browser.newContext({ colorScheme: scheme, permissions: ['microphone'], ...(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 } }) })
+  // A console from source brings a developer's toolbar, which lies over Send on a phone.
+  await ctx.route(/deps\/agentation\.js/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const Agentation = () => null' }))
   const p = await ctx.newPage(); p.setDefaultTimeout(8000)
   p.on('pageerror', (e) => { bad++; console.log(`PAGE ERROR ${e.message}`) })
   await p.goto(page, { waitUntil: 'domcontentloaded', timeout: 60000 })
@@ -141,7 +143,7 @@ async function rec(scheme, phone) {
   const start = async () => { await press(await mid(name('Dictate'))); await name('Finish dictation').waitFor(); await p.waitForTimeout(700) }
   const wipe = async () => { await box.click(); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.press('Backspace'); await p.waitForTimeout(150) }
   // What an earlier step left behind is none of the next one's business.
-  const calm = async () => { breaks = ''; slow = 0; for (const l of ['Cancel dictation', 'Discard dictation', 'Discard']) await name(l).click({ timeout: 300 }).catch(() => {}); await p.waitForTimeout(200) }
+  const calm = async () => { breaks = ''; slow = 0; for (const l of ['Cancel dictation', 'Discard dictation', 'Throw the dictation away', 'Close']) await name(l).click({ timeout: 300 }).catch(() => {}); await p.waitForTimeout(200) }
   const step = (label, f, goesOn = false) => plain(label, async () => { if (!goesOn) await calm(); return f() })
   const user = (t) => p.locator('[data-message-role="user"]', { hasText: t }).first()
   await step('speak and send in one press', async () => { heard = 'and some milk'; await box.click(); await p.keyboard.type('Bring bread'); await start(); await p.screenshot({ path: `${shots}/${scheme}${phone ? '-phone' : ''}-rec-bar.png` }); await press(await mid(name('Send with what you said'))); await user('Bring bread and some milk').waitFor(); need(!(await text()), 'the draft is still there') })
