@@ -1,0 +1,42 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/switches-project-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 68789171f0672e7c5753925af146eb75da37a8d9
+  III_TELEMETRY_ENABLED: "false"
+  FILES: e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
+jobs:
+  page:
+    name: the settings, their tests, types and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec biome check $FILES
+          pnpm exec vitest run src/pages/Configuration src/components/projects src/hooks src/lib
+          pnpm lint:design
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
+  browser:
+    name: the table in a browser, with pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm test:e2e:tool-switches --reporter=line
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: "target/*-e2e/", retention-days: 3, if-no-files-found: ignore }
