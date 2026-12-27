@@ -1,0 +1,95 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/tailscale-routes-5"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: all tests
+            run: |
+              cargo test --locked --all-features --no-fail-fast
+          - name: format and clippy
+            run: |
+              cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: each of five old faults turns its own test red
+            run: |
+              cat > /tmp/mutations.py <<'EOF'
+              import subprocess,sys,re
+              M=[('returned','src/egress/gate.rs','            removed.remove(&id);\n            gate.cut();\n','            removed.remove(&id);\n            gate.close();\n','--lib','an_exit_node_that_went_and_came_back_may_have_been_dialled_past'),
+               ('lost','src/egress/gate.rs','goes unseen.\n            gate.cut();\n','goes unseen.\n            gate.close();\n','--lib','what_a_lost_bus_did_not_tell_counts_as_dialled'),
+               ('connect','src/egress/gate.rs','        _ = admission.ended() => {}\n        _ = passing => {}\n','        _ = passing => {}\n','--lib','a_connection_still_waiting_for_the_daemon_ends_with_the_close'),
+               ('limits','src/egress/config.rs','if !(1..=MAX_CHECK_SECONDS).contains(&self.check_seconds) {','if self.check_seconds == 0 {','--lib','times_too_long_to_reckon_with_are_refused'),
+               ('named','src/egress/mod.rs','if !runtime.named && !status.hostname.is_empty() {','if false {','--test egress','a_node_that_was_signed_in_already_takes_the_name_its_route_gives_it')]
+              def put(m):
+                  name,p,a,b,sel,test=m; old=open(p).read(); assert old.count(a)==1,(name,old.count(a)); open(p,'w').write(old.replace(a,b)); return p,old
+              if len(sys.argv)>2:  # apply NAME
+                  m=next(m for m in M if m[0]==sys.argv[2]); put(m); print(m[5]); sys.exit()
+              wrong=0
+              for m in M:
+                  p,old=put(m); name,sel,test=m[0],m[4],m[5]
+                  if '--dry' not in sys.argv:
+                      out=subprocess.run(f'cargo test --locked {sel} egress' if sel=='--lib' else f'cargo test --locked {sel} {test}',shell=True,capture_output=True,text=True)
+                      red=re.findall(r'^test (?:\S*::)?(\w+) \.\.\. FAILED$',out.stdout,re.M); ok=red==[test]; wrong+=not ok
+                      print(('as it should: ' if ok else 'WRONG: ')+name,'->',red or out.stderr[-1500:],flush=True)
+                  open(p,'w').write(old)
+              sys.exit(wrong)
+              EOF
+              python3 /tmp/mutations.py
+          - name: the egress tests eight times in a row
+            run: |
+              cargo test --locked --test egress --no-run
+              for n in $(seq 1 8); do cargo test --locked --test egress || exit 1; done
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 0a3544479346c226d9522d575c92b7b3dfb7e070
+      FOLDER: tailscale
+      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
