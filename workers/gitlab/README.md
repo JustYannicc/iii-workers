@@ -123,14 +123,15 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both run in the person's own |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All run in the person's own |
-| `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, a finished export, an avatar, the latest artifacts of a branch, or one report of a job ([below](#downloading-a-file)) |
+| `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, a finished export, an avatar, or one report of a job ([below](#downloading-a-file)) |
 | `gitlab::linked-items::read` | How up to 50 merge requests and issues stand at once: title, state, check counts |
 | `gitlab::linked-items::find` | The merge requests of a branch, for what works on it to link to |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
 | `gitlab::pipeline::list`, `gitlab::pipeline::view` | A project's or merge request's pipelines; one with all its jobs |
 | `gitlab::pipeline::run`, `gitlab::pipeline::retry`, `gitlab::pipeline::cancel` | Start one on a ref with variables; retry its failed jobs; cancel it. All ask |
 | `gitlab::job::view`, `gitlab::job::log` | A job; the end of its log without colours |
-| `gitlab::job::artifact`, `gitlab::job::artifacts` | A file from a job's artifacts; all of them as one zip |
+| `gitlab::job::artifact`, `gitlab::job::artifacts` | A file from a job's artifacts; all of them as one zip, both by the job's number |
+| `gitlab::job::latest-artifacts` | The same of a branch's or tag's latest pipeline that passed, by the job's name: the file at `path`, or all as one zip without it ([below](#what-a-build-left-behind)) |
 | `gitlab::job::retry`, `gitlab::job::cancel`, `gitlab::job::play` | Run again; cancel; start a manual job. All ask |
 | The same names with `-any`, such as `gitlab::mr::create-any` | What each of those does, in any project, once the person approved it |
 | `gitlab::release::list`, `gitlab::release::view` | Releases and their notes |
@@ -144,7 +145,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
 | `gitlab::mr::watch`, `gitlab::issue::watch`, `gitlab::pipeline::watch` | Follow one of them for this chat until it is done ([Events](#events)); each has `::unwatch`, which stops it, and `::watch-status`, which says how it stands |
-| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same. That function gets [the kinds it takes](#downloading-a-file), and anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab |
+| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same. That function gets [the kinds it takes](#downloading-a-file), `gitlab::job::artifacts` [what a job left behind](#what-a-build-left-behind), and anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
 
 ### A review sent as one
@@ -223,7 +224,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | `export` | `project` or `group` | The export that is finished; `ServiceRefused` with 404 when there is none. A person starts one in GitLab, which mails them about it |
 | `avatar` | `project` or `group` | Its picture |
 | `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `junit` or `sast`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. `dotenv`, `sarif` and `secret_detection` can hold secrets in clear (a job's variables, what a scanner found) and fail with `NotOffered`: a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query` |
-| `job_artifacts` | `project`, `ref`, `job`, `path` | The artifacts of the job called `job` in the latest pipeline of the branch or tag that passed: all as one zip, or the file at `path` |
+| `job_artifacts` |  | Not here any more: always `NotOffered`, naming `gitlab::job::latest-artifacts`, which takes the same `project`, `ref`, `job` and `path` |
 
 Every file comes as it is, JSON and pages too. An answer says `blanked: true` when something in the file was changed on the way, such as the account's own token blanked in it, so it is not byte for byte what GitLab sent.
 
@@ -232,6 +233,17 @@ GitLab leaves CI/CD variables, webhooks, integrations and encrypted tokens out o
 Where GitLab keeps files in an object store it sends the request on there. Connect follows over HTTPS, without anything of the account's; a store without HTTPS refuses with `NotOffered`.
 
 No function reads these where GitLab keeps them in an object store: a Helm channel's `index.yaml`, the metadata of an RPM repository, the indexes and specs of RubyGems, and the files of a relations export. A person downloads them, or a package manager does.
+
+### What a build left behind
+
+A build can leave anything among its artifacts, a `.env` with its secrets too, and GitLab does not look into them. So they come only through functions of their own, which a deployment can keep from agents without closing the other downloads: `gitlab::job::artifact` and `gitlab::job::artifacts` by a job's number, `gitlab::job::latest-artifacts` by a branch and the job's name. Close all three or none. `gitlab::api::get` refuses the paths of single files, of a branch's latest and of their list (`/jobs/{id}/artifacts/…`, `/jobs/artifacts/{ref}/…`), and any answer that is a zip.
+
+Other reads can still hand on what a build made or printed, since nobody can tell from outside what is in it:
+
+- **A job's log** (`gitlab::job::log`, or `/jobs/{id}/trace` through `gitlab::api::get`) has what the build printed. GitLab replaces the variables marked as masked in it, and only in the form they have.
+- **A package or an upload** can be a build's result, or hold a secret somebody put there.
+- **A report** is the file the pipeline's configuration names as one, whatever that holds.
+- **A release's links and Pages** come as addresses only: `gitlab::release::view` and `gitlab::api::get` read where they lead, and no function fetches it.
 
 ### What runs in the person's own projects
 
@@ -671,7 +683,7 @@ GraphQL is not offered. The worker itself sends queries of its own, never a call
 | `gitlab::job::terminal` | A job's terminal is a WebSocket session, connect carries one request and its answer, and a command in it does whatever the job may, with its secrets | None for an agent: a person opens the terminal in GitLab |
 | `gitlab::token::create` | GitLab shows a new token once, and connect blanks it rather than keeping it | connect writing that field to the secret store and answering with its `secret://` name |
 | `gitlab::variable::set` with `masked` | A secret never passes through a function | connect filling a body field from a `secret://` name as it sends |
-| `gitlab::file::download`, `gitlab::job::log`, `gitlab::job::artifact`, `gitlab::job::artifacts`, `gitlab::repo::archive` above 10 MB | Larger than connect hands on | raise connect's `most_answer_megabytes`; a `Range` header per call for logs |
+| `gitlab::file::download`, `gitlab::job::log`, `gitlab::job::artifact`, `gitlab::job::artifacts`, `gitlab::job::latest-artifacts`, `gitlab::repo::archive` above 10 MB | Larger than connect hands on | raise connect's `most_answer_megabytes`; a `Range` header per call for logs |
 
 **What no route will do for an agent.** These fail with `NotPossible`, saying why: they hand over or change the account itself, which only the person does, on GitLab's own pages.
 

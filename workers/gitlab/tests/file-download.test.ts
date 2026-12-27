@@ -20,6 +20,7 @@ import {
   downloadRepo,
   HELD_REPORTS,
   jobArtifact,
+  latestArtifacts,
   NotOffered,
 } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
@@ -49,18 +50,24 @@ const KINDS: readonly Asked[] = [
   { group: "team/tools", kind: "export" },
   { kind: "avatar", project },
   { group: "team/tools", kind: "avatar" },
-  { job: "build", kind: "job_artifacts", project, ref: "fix/a" },
-  {
-    job: "build",
-    kind: "job_artifacts",
-    path: "coverage/index.html",
-    project,
-    ref: "fix/a",
-  },
   { file_type: "sast", job_id: 5001, kind: "job_report", project },
 ];
-const called = (asked: Asked) =>
-  `${asked.kind}${"group" in asked ? " of a group" : ""}${"path" in asked ? ` at ${asked.path}` : ""}`;
+const latest = { job: "build", project, ref: "fix/a" };
+/** Every file that comes this way: each kind, and what a branch's latest pipeline left, whole or one file. */
+const DOWNLOADS = [
+  ...KINDS.map((asked) => ({
+    asked: call(downloadFile, asked),
+    what: `${asked.kind}${"group" in asked ? " of a group" : ""}${"path" in asked ? ` at ${asked.path}` : ""}`,
+  })),
+  {
+    asked: call(latestArtifacts, latest),
+    what: "the latest artifacts of a branch",
+  },
+  {
+    asked: call(latestArtifacts, { ...latest, path: "coverage/index.html" }),
+    what: "one file of the latest artifacts of a branch",
+  },
+];
 
 const TOKEN = "made-up-token";
 const STORE = "https://store.example.net/kept/1?signature=x";
@@ -132,10 +139,10 @@ const throughConnect = async <A, E>(
 const kept = (bytes: Body, type: string) => (url: URL) =>
   url.host === "gitlab.com" ? toStore() : file(bytes, type);
 
-for (const asked of KINDS) {
-  test(`${called(asked)} comes whole from the store GitLab sends to, which gets nothing of the account's`, async () => {
+for (const { asked, what } of DOWNLOADS) {
+  test(`${what} comes whole from the store GitLab sends to, which gets nothing of the account's`, async () => {
     const { result, went } = await throughConnect(
-      call(downloadFile, asked),
+      asked,
       kept(BYTES, "application/octet-stream")
     );
     assert.ok(result._tag === "Success", String(result));
@@ -188,9 +195,9 @@ for (const [what, text, type] of AS_THEY_ARE) {
   });
 }
 
-for (const asked of KINDS) {
-  test(`${called(asked)} is on the list of files connect hands on as they are`, async () => {
-    const { result } = await throughConnect(call(downloadFile, asked), () =>
+for (const { asked, what } of DOWNLOADS) {
+  test(`${what} is on the list of files connect hands on as they are`, async () => {
+    const { result } = await throughConnect(asked, () =>
       file(JSON_FILE, "application/json")
     );
     assert.ok(result._tag === "Success", String(result));
@@ -380,11 +387,8 @@ test("a call that names no one place, another kind's field or a way out of its p
     { ...upload, filename: "a\uD800" },
     { kind: "lfs_file", path: "/a", project },
     { kind: "lfs_file", path: "a//b", project },
-    { job: "a", kind: "job_artifacts", project, ref: "/main" },
     { file_type: "archive", job_id: 1, kind: "job_report", project },
     { kind: "lfs_file", path: "%2e%2e", project },
-    { job: "a", kind: "job_artifacts", project, ref: "%2e%2e" },
-    { job: "a", kind: "job_artifacts", project, ref: "../x" },
   ];
   for (const given of refused) {
     assert.equal(asGiven(given)._tag, "None", JSON.stringify(given));

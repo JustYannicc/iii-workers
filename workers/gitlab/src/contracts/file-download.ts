@@ -1,12 +1,12 @@
 // The files GitLab hands out that no other function reads, one kind each with the fields it is found
 // by: never a path of the API, so what is refused elsewhere (secure files, Terraform state, a release's
-// links) has no kind here either.
-import { blanked } from "connect/service-contract";
+// links) has no kind here either. What a job left behind has functions of its own (files.ts, ci.ts).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { closed } from "./asking.ts";
 import type { Fielded } from "./asking.ts";
+import { FileContent } from "./files.ts";
 import { Refusal } from "./planned.ts";
 import {
   account,
@@ -117,20 +117,14 @@ const avatar = Schema.Struct({
   kind: Schema.Literal("avatar"),
 });
 
-const jobArtifacts = Schema.Struct({
-  account,
-  job: Schema.NonEmptyString.annotate({ description: "The job's name." }),
-  kind: Schema.Literal("job_artifacts"),
-  path: Schema.optionalKey(
-    ArtifactPath.annotate({
-      description:
-        "One file inside the artifacts, such as coverage/index.html; all of them as one zip unless given.",
-    })
-  ),
-  project: ProjectId,
-  ref: Ref.annotate({
+/**
+ * What a build left behind has a function of its own, which a deployment can keep from agents without
+ * closing this one. A call as it was before is told where, whatever else it gives.
+ */
+const movedArtifacts = Schema.Struct({
+  kind: Schema.Literal("job_artifacts").annotate({
     description:
-      "The branch or tag, not a commit: its latest pipeline that passed is taken.",
+      "Not here any more: call gitlab::job::latest-artifacts with the same job, path, project and ref. Always fails with NotOffered.",
   }),
 });
 
@@ -175,7 +169,7 @@ const jobReport = Schema.Struct({
 
 export const downloadFile = defineFunction({
   description:
-    "Downloads one file from GitLab, by its kind: package_file, generic_package_file, upload (a file attached to a text or a comment, by its link) or upload_by_id, lfs_file (the file itself, not its pointer), export (the one of a project or group that is finished; 404 without one, and this starts none), avatar, job_artifacts of the latest pipeline that passed on a branch, or job_report (one report of a job by its type, from GitLab 19.4). An export holds people's names and addresses too: public ones, those invited to the project and those of its commits. Text comes back as text; anything else as base64. By a job's number: gitlab::job::artifact and gitlab::job::artifacts.",
+    "Downloads one file from GitLab, by its kind: package_file, generic_package_file, upload (a file attached to a text or a comment, by its link) or upload_by_id, lfs_file (the file itself, not its pointer), export (the one of a project or group that is finished; 404 without one, and this starts none), avatar, or job_report (one report of a job by its type, from GitLab 19.4). An export holds people's names and addresses too: public ones, those invited to the project and those of its commits. Text comes back as text; anything else as base64. What a job left behind (its artifacts) is not here: gitlab::job::latest-artifacts by a branch and the job's name, gitlab::job::artifact and gitlab::job::artifacts by its number.",
   error: Refusal,
   id: "gitlab::file::download",
   input: Schema.Union([
@@ -186,14 +180,9 @@ export const downloadFile = defineFunction({
     closed(lfsFile),
     inOnePlace(finishedExport),
     inOnePlace(avatar),
-    closed(jobArtifacts),
     closed(jobReport),
+    movedArtifacts,
   ]),
-  output: Schema.Struct({
-    blanked,
-    content: Schema.String,
-    content_type: Schema.NullOr(Schema.String),
-    encoding: Schema.Literals(["text", "base64"]),
-  }),
+  output: FileContent,
   readOnly: true,
 });

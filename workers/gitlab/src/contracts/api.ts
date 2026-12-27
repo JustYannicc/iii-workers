@@ -27,6 +27,14 @@ const holdsSecretsWhole = (segments: readonly string[]) =>
   segments[0]?.startsWith("projects/") === true ||
   SECRETS_WHOLE.test(belowProject(segments) ?? "");
 
+/**
+ * One file a build left behind, by the job's number or a branch's latest, or their list, with whatever
+ * ending. They have functions of their own, which a deployment can keep from agents: a build can leave a
+ * file of secrets. All of them at once, and one report by file_type, lie at /artifacts itself, whose zip
+ * api.ts refuses.
+ */
+const BUILD_FILES = /^jobs(?:\.[^/]*)?\/(?:[^/]+\/)?artifacts(?:\.[^/]*)?\/./su;
+
 /** The PIN by which GitLab's support knows the person: the account's own, or a user's for an admin. */
 const isSupportPin = ([first = "", ...rest]: readonly string[]) =>
   ["user", "users"].includes(first) &&
@@ -42,6 +50,9 @@ const wrongPath = (path: string) => {
   }
   if (leadsElsewhere(segments)) {
     return "a release's downloads lead to another address: gitlab::release::view reads the release, and its links are under /releases/{tag}/assets/links";
+  }
+  if (BUILD_FILES.test(belowProject(segments) ?? "")) {
+    return "what a build left behind has functions of its own: gitlab::job::artifact and gitlab::job::artifacts by a job's number, gitlab::job::latest-artifacts by a branch and the job's name";
   }
   return holdsSecretsWhole(segments)
     ? "secure files and Terraform state hold secrets whole, and a secret never reaches an agent: read them in GitLab"
@@ -94,7 +105,7 @@ const Query = optional(
 
 export const apiGet = defineFunction({
   description:
-    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked, and so does a token inside a text or an address; secure files, Terraform state, a release's downloads and the support PIN are not offered. For files (packages, uploads, LFS files, exports, avatars, artifacts) use gitlab::file::download: one whose bytes text cannot hold is refused here, unless GitLab calls it a text, and so is one GitLab keeps at another host.",
+    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked, and so does a token inside a text or an address; secure files, Terraform state, a release's downloads, a job's artifacts (gitlab::job::artifact, gitlab::job::artifacts, gitlab::job::latest-artifacts) and the support PIN are not offered. For files (packages, uploads, LFS files, exports, avatars, a job's reports) use gitlab::file::download: one whose bytes text cannot hold is refused here, unless GitLab calls it a text, and so is one GitLab keeps at another host.",
   error: Refusal,
   id: "gitlab::api::get",
   input: closed(

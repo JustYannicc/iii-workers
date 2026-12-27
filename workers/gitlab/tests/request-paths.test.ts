@@ -22,6 +22,7 @@ import {
   findLinkedItems,
   jobArtifact,
   jobLog,
+  latestArtifacts,
   listBranches,
   listCommits,
   listEvents,
@@ -437,9 +438,8 @@ const cases: readonly (readonly [
   ],
   [
     "downloading the latest artifacts of a branch",
-    call(downloadFile, {
+    call(latestArtifacts, {
       job: "test: unit",
-      kind: "job_artifacts",
       project: PROJECT,
       ref: BRANCH,
     }),
@@ -449,9 +449,8 @@ const cases: readonly (readonly [
   ],
   [
     "downloading one file of the latest artifacts of a branch",
-    call(downloadFile, {
+    call(latestArtifacts, {
       job: "test",
-      kind: "job_artifacts",
       path: "coverage/Q3 plan+a@b/index.html",
       project: PROJECT,
       ref: BRANCH,
