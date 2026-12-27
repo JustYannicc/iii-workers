@@ -21,6 +21,7 @@ import { openOutbox } from "../src/team/outbox.ts";
 import { proveBookingRestarts } from "./live-booking-restart.ts";
 import { proveDatabaseRestarts } from "./live-database-restart.ts";
 import { proveLeaseLook } from "./live-lease-look.ts";
+import { proveQuarterCloses } from "./live-quarter-close.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
 const port = Number(process.env.OUTBOX_TEST_PORT);
@@ -281,4 +282,8 @@ await Effect.runPromise(
     )
   )
 );
-await Promise.all([proveDatabaseRestarts(), proveBookingRestarts()]);
+await Promise.all([
+  proveDatabaseRestarts(),
+  proveBookingRestarts(),
+  proveQuarterCloses(),
+]);

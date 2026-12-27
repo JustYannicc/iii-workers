@@ -160,3 +160,23 @@ export const advanceProgress = (generation: number, bucket: number) =>
       return yield* invalid;
     }
   });
+
+// Only while this writer doesn't know whether its close of `bucket` was saved.
+// The quarter's lock has excluded that transaction, so its result is visible
+// now: undefined if nothing was saved, or whether there is a certificate.
+export const savedClose = (generation: number, bucket: number) =>
+  Effect.gen(function* findLostClose() {
+    const sql = yield* SqlClient.SqlClient;
+    const [cursor] = yield* sql<{
+      next: number;
+      sealed: boolean;
+    }>`SELECT next_bucket::float8 AS next, EXISTS (
+        SELECT FROM ledger_intervals WHERE bucket=${bucket}) AS sealed
+      FROM gateway_usage_progress WHERE generation=${generation}`;
+    if (cursor?.next === bucket) {
+      return;
+    }
+    return cursor?.next === bucket + quarter
+      ? { sealed: cursor.sealed }
+      : yield* invalid;
+  });
