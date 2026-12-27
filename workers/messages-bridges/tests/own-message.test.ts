@@ -127,11 +127,48 @@ test("what the worker cannot read of it lets neither through", async () => {
   assert.match(removal, /"Refused".*in a shape this version does not know/u);
 });
 
-test("a poll and dice, which a bridge writes as text, are not edited", async () => {
+test("a text the network would cut is no edit it takes", async () => {
+  const chat = await chatOn("whatsapp");
+  chat.w.hs.features(ROOM, { delete: 2, edit: 2, max_text_length: 10 });
+  const edit = async (words: string) =>
+    await chat.w.run(
+      call(c.edit, { ...chat.target, message: chat.message, text: words })
+    );
+  const long = await edit("12345678901");
+  assert.match(
+    JSON.stringify(long),
+    /"NotSupported".*takes 10 characters at most/u
+  );
+  const fits = await edit("1234567890");
+  assert.equal(fits._tag, "Success");
+});
+
+test("Telegram's poll and game are known by how its bridge writes them", async () => {
+  const chat = await chatOn("whatsapp");
+  for (const [body, plain] of [
+    ["Poll: Lunch?\n1. Yes\n2. No\nOpen the Telegram app to vote.", false],
+    ["Game: Chess. Open the Telegram app to play.", false],
+    ["Poll: who is for lunch?", true],
+  ] as const) {
+    const { event_id } = chat.w.hs.arriveAt(
+      chat.at + 1,
+      ROOM,
+      chat.me,
+      text(body)
+    );
+    // oxlint-disable-next-line no-await-in-loop -- they share one homeserver.
+    const { edit } = await changing(chat, event_id);
+    assert.equal(edit === "sent", plain, body);
+  }
+});
+
+test("what a bridge marks as no text is not edited", async () => {
   const chat = await chatOn("signal");
   for (const mark of [
     "org.matrix.msc3381.poll.start",
     "fi.mau.telegram.dice",
+    "fi.mau.telegram.contact",
+    "fi.mau.whatsapp.invite",
   ]) {
     const { event_id } = chat.w.hs.arriveAt(chat.at + 1, ROOM, chat.me, {
       ...text("Lunch?"),
