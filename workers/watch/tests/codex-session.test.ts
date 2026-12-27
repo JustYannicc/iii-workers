@@ -11,7 +11,7 @@ import { gaugeView } from "../src/gauge-projection.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
 import type { Reading } from "../src/readings.ts";
-import { bookedPool } from "./booked-pools.ts";
+import { bookedPool, capturedPool } from "./booked-pools.ts";
 import type { BookedPool } from "./booked-pools.ts";
 import { minute, route, sample, start } from "./claude-data.ts";
 import { evidenceFor } from "./session-pools.ts";
@@ -108,6 +108,18 @@ test.each([
   );
 });
 
+// A real team uses several models of one account, and they share its limits.
+test.each([
+  { limits: "the week only", plan: { weekOnly: true } },
+  { limits: "five hours and a week", plan: {} },
+] as const)("three models on $limits give the figures of one", ({ plan }) => {
+  const recorded = { ...pool, ...plan, ages: [26_000, 71_000] } as const;
+  const one = figuresOf(bookedPool(recorded));
+  assert.equal(one.required, pool.accounts);
+  assert.equal(one.dial, 71);
+  assert.deepEqual(figuresOf(bookedPool({ ...recorded, models: 3 })), one);
+});
+
 // One account through the capture's arithmetic, minute by minute.
 const minuteOf = (
   at: number,
@@ -142,6 +154,34 @@ const minuteOf = (
     },
   ]);
 
+// A capture gives accounts and limits other names. Everything else has to match.
+const storedIn = (history: readonly Reading[]) =>
+  history.map((row) => ({
+    at: row.at,
+    routes: row.routes.map(({ account: _name, windows, ...r }) => ({
+      ...r,
+      windows: windows.map(({ bucket: _bucket, ...w }) => w),
+    })),
+  }));
+
+test("the made-up pool stores what the real capture stores", async () => {
+  // Over the first refill of joined five hours, with a missing minute.
+  const recorded = {
+    ...pool,
+    ages: [26_000, 71_000],
+    joined: true,
+    models: 2,
+  } as const;
+  const first = 310;
+  const captured = await capturedPool(recorded, first);
+  assert.equal(captured.length, first);
+  assert.ok(captured.some((row) => row.routes[0]?.windows.length === 0));
+  assert.deepEqual(
+    storedIn(captured),
+    storedIn(bookedPool(recorded).slice(0, first))
+  );
+});
+
 test("a filled minute never carries the next one", () => {
   const ends = start + 10 * hour;
   const rows = Array.from({ length: 6 }, (_, i) => {
@@ -153,6 +193,20 @@ test("a filled minute never carries the next one", () => {
     (row) => row.routes[0]?.windows.length
   );
   assert.deepEqual(read, [1, 1, 0, 0, 0, 0]);
+});
+
+const filledAfter = (gap: number) => {
+  const rows = [0, gap].map((later) => {
+    const at = start + later;
+    const left = [{ left: 9000, periodMs: week, resetAt: start + 10 * hour }];
+    return minuteOf(at, at - 5000, later === 0 ? left : []);
+  });
+  return bridgeReadings(rows, ["codex"])[1]?.routes[0]?.windows.length;
+};
+
+test("nothing is filled when nobody looked for a minute and a half", () => {
+  const filled = [60_000, 86_000, 90_000, 180_000].map(filledAfter);
+  assert.deepEqual(filled, [1, 1, 0, 0]);
 });
 
 test("the ends of two limits explain two missing minutes in a row", () => {
@@ -200,6 +254,10 @@ test("a limit carried on keeps the time of its real answer", () => {
   assert.equal(bridged?.routes[0]?.windows[0]?.observedAt, start - 40_000);
 });
 
+// Whether five hours and a week start with use under each clock.
+const clocksOf = (clocks: ReturnType<typeof undatedCodex>["clocks"]) =>
+  new Set(clocks.map((byUse) => `${byUse(session)} ${byUse(week)}`));
+
 test("a date that moves with the answers is none, whatever another account lacks", () => {
   const rows = Array.from({ length: 5 }, (_, i) => {
     const at = start + i * minute;
@@ -217,13 +275,42 @@ test("a date that moves with the answers is none, whatever another account lacks
       ...idle.routes,
     ]);
   });
-  const { rows: undated, startsWithUse } = undatedCodex(rows);
-  assert.equal(startsWithUse, true);
+  const { clocks, rows: undated } = undatedCodex(rows);
+  // The week never waited, and before the five hours did no period had ended. So
+  // both can still begin either way.
+  assert.equal(clocksOf(clocks).size, 4);
   assert.deepEqual(
     undated.map((row) => row.routes.at(-1)?.windows.map((w) => w.resetAt)),
     rows.map(() => [null, start + 3 * hour])
   );
 });
+
+// The first use falls between two answers. Its date can lie anywhere between the
+// last one that moved and a whole gap later.
+test.each([1, 20, 59, 60, 61, 63, 64, 90, 125])(
+  "the first use %i seconds after an unused limit's last answer keeps one period",
+  (seconds) => {
+    const answers = [0, 60_000, 186_000, 200_000, 500_000];
+    const first = answers[1] ?? 0;
+    const rows = answers.map((later, i) => {
+      const answered = start + later;
+      const from = i < 2 ? answered : start + first + seconds * 1000;
+      return minuteOf(answered + 1000, answered, [
+        { left: limit, periodMs: session, resetAt: from + session },
+        { left: 9000, periodMs: week, resetAt: start + 3 * hour },
+      ]);
+    });
+    const dates = undatedCodex(rows).rows.map(
+      (row) => row.routes[0]?.windows[0]?.resetAt
+    );
+    const real = start + first + seconds * 1000 + session;
+    // A whole limit may lack its date in its first minute. No other date ever
+    // stands for this period.
+    assert.ok(dates.every((date) => date === null || date === real));
+    assert.equal(dates[0], null);
+    assert.equal(dates.at(-1), real);
+  }
+);
 
 test("periods that join keep their dates and prove no first use", () => {
   const rows = Array.from({ length: 700 }, (_, i) => {
@@ -234,10 +321,14 @@ test("periods that join keep their dates and prove no first use", () => {
       { left: 9000, periodMs: week, resetAt: start + week },
     ]);
   });
-  const { rows: dated, startsWithUse } = undatedCodex(rows);
-  assert.equal(startsWithUse, false);
+  const { clocks, rows: dated } = undatedCodex(rows);
+  assert.deepEqual(
+    clocksOf(clocks),
+    new Set(["true true", "true false", "false true", "false false"])
+  );
   assert.ok(
+    // The first minute of each of the three periods, seen by up to two answers.
     dated.filter((row) => row.routes[0]?.windows[0]?.resetAt === null).length <=
-      4
+      6
   );
 });

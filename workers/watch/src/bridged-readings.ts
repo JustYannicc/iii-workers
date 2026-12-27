@@ -1,3 +1,5 @@
+import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+
 import { recapture } from "./capture-format.ts";
 import type { LayoutCache } from "./capture-layout.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
@@ -21,7 +23,11 @@ const carried = (w: WindowReading, at: number): WindowReading =>
   ended(w, at)
     ? {
         ...w,
-        observedAt: w.resetAt ?? w.observedAt,
+        // The date can lie up to a minute late, and the next answer before it.
+        observedAt: Math.max(
+          w.observedAt,
+          (w.resetAt ?? w.observedAt) - RESET_LEAD_MS
+        ),
         remaining: w.limit ?? w.remaining,
         reserved: 0,
         resetAt: null,
@@ -31,8 +37,12 @@ const carried = (w: WindowReading, at: number): WindowReading =>
 const current = (observedAt: number, at: number, longest: number) =>
   observedAt <= at && at - observedAt < longest;
 
-// The provider did answer, and only a limit that ended after its answer kept
-// the balances out of the capture.
+// A capture follows after a minute and may be 26 seconds late. If the last one is
+// further back, nobody looked at the account in between.
+const longestApart = 90_000;
+
+// The account is still connected, and a limit that ended after its last answer
+// explains why the capture has no balances. A failed read looks the same.
 const endedSince = (route: RouteReading, prior: RouteReading, at: number) =>
   route.connected &&
   current(route.observedAt, at, DEFAULT_MAX_SAMPLE_GAP_MS) &&
@@ -50,8 +60,8 @@ const bridgeRoute = (
     prior === undefined ||
     prior.windows.length === 0 ||
     route.unavailableReason !== undefined ||
-    // One missing minute can have any reason. Two in a row take the end of a
-    // second limit to explain, or the account can't be read any more.
+    // One missing minute can have any reason. A second one in a row takes a limit
+    // that ended to explain it, or the account can't be read any more.
     (kept.missed > 1 && (kept.missed > 2 || !endedSince(route, prior, at))) ||
     prior.windows.some((w) => !current(w.observedAt, at, LONGEST_CARRIED_MS))
   ) {
@@ -87,7 +97,11 @@ const bridgeProvider = (history: readonly Reading[], provider: string) => {
     const stored = before;
     before = row;
     const unread = unreadAccounts(row, provider);
-    if (row.unavailable === true || !stored) {
+    if (
+      row.unavailable === true ||
+      !stored ||
+      row.at - stored.at >= longestApart
+    ) {
       kept.clear();
       return row;
     }
