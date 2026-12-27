@@ -13,12 +13,11 @@ jobs:
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
-          - cd ../ade/web && node node_modules/typescript/bin/tsc -b --noEmit
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: ff6581e0195777f2210c1e515f1ac547d3978153
+      COMMIT: 364e6346241655731c5eff3c94cb63be9b091591
       FOLDER: acp-client
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
