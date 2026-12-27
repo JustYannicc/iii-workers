@@ -29,7 +29,7 @@ export const checkedMessage = (input: {
   readonly sent_at: string;
 }) =>
   Effect.gen(function* checking() {
-    const { closed, why } = yield* reader;
+    const { closed, decided, why } = yield* reader;
     const isClosed = closed(input.network);
     // Refused whether it is right or not, before the message is read, so that nothing can be guessed.
     if (
@@ -37,7 +37,9 @@ export const checkedMessage = (input: {
       (input.message_text !== undefined || input.message_kind !== undefined)
     ) {
       return yield* refused(
-        `leave out message_text and message_kind: ${why(input.network)}`
+        decided
+          ? `leave out message_text and message_kind: ${why(input.network)}`
+          : "Messages has not read its settings yet: make the same call again in a moment"
       );
     }
     const { backend, native } = yield* split(input.chat);
@@ -62,7 +64,7 @@ export const checkedMessage = (input: {
     }
     // Its text goes unsaid only by a caller who cannot know it; the line then says so.
     if (isClosed) {
-      return message;
+      return { isClosed, message };
     }
     const { message_text: shown = "" } = input;
     const { text = "" } = message;
@@ -73,7 +75,7 @@ export const checkedMessage = (input: {
         START.exec(text.trimStart())?.[0] ?? ""
       );
     }
-    return message;
+    return { isClosed, message };
   }).pipe(hidingFrom(input.network));
 
 /** Its kind, or, of a text with an attachment, that one's: a deletion takes both. */
@@ -88,26 +90,13 @@ export const checkedKind = (
   {
     message: id,
     message_kind: shown = "text",
-    network,
-  }: {
-    readonly message: string;
-    readonly message_kind?: MessageKind;
-    readonly network: string;
-  },
-  message: Message
-) =>
-  Effect.gen(function* comparing() {
-    const actual = kindOf(message);
-    if (
-      shown !== actual &&
-      !(isWords(shown) && isWords(actual)) &&
-      !(yield* reader).closed(network)
-    ) {
-      return yield* new NotWhatWasShown({
-        actual,
-        field: "message_kind",
-        id,
-        shown,
-      });
-    }
-  });
+  }: { readonly message: string; readonly message_kind?: MessageKind },
+  { isClosed, message }: Effect.Success<ReturnType<typeof checkedMessage>>
+) => {
+  const actual = kindOf(message);
+  return isClosed || shown === actual || (isWords(shown) && isWords(actual))
+    ? Effect.void
+    : Effect.fail(
+        new NotWhatWasShown({ actual, field: "message_kind", id, shown })
+      );
+};

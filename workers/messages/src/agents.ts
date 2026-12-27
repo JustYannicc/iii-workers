@@ -49,6 +49,8 @@ export interface Reader {
   readonly all: boolean;
   /** Whether a network is closed to it. */
   readonly closed: (network: string) => boolean;
+  /** Whether that is what was decided; until the settings are read every network is closed. */
+  readonly decided: boolean;
   /** Why, in words that name the network and nothing else. */
   readonly why: (network: string) => string;
 }
@@ -78,7 +80,7 @@ export const reader: Effect.Effect<
   Effect.Services<typeof settings.get>
 > = Effect.gen(function* deciding() {
   if (yield* trusted) {
-    return { all: true, closed: () => false, why: () => "" };
+    return { all: true, closed: () => false, decided: true, why: () => "" };
   }
   // Asked before the value: read the other way round, the defaults could pass for what is stored.
   const loaded = yield* settings.loaded;
@@ -87,6 +89,7 @@ export const reader: Effect.Effect<
     all: loaded && Object.values(agentsMayRead).every(Boolean),
     closed: (network) =>
       !loaded || network.trim() === "" || !agentsMayRead[switchOf(network)],
+    decided: loaded,
     why: (network) =>
       loaded
         ? `agents are not allowed to read ${network}, and this call could be an agent's; ${WHERE}`

@@ -27,6 +27,7 @@ const Features = Schema.Struct({
   edit: Level,
   edit_max_age: Age,
   edit_max_count: Schema.optionalKey(Schema.Int),
+  max_text_length: Schema.optionalKey(Schema.Int),
 });
 
 /** What the bridge says of a room; undefined for one it says nothing of. */
@@ -54,7 +55,9 @@ const featuresOf = (chat: string) =>
         ...(room?.timeline?.events ?? []),
         ...(room?.state?.events ?? []),
       ]
-        .filter((each) => each.type === FEATURES)
+        .filter(
+          (each) => each.type === FEATURES && each.state_key !== undefined
+        )
         .toSorted((a, b) => b.origin_server_ts - a.origin_server_ts);
       return said === undefined
         ? Effect.succeed(undefined)
@@ -72,6 +75,11 @@ const featuresOf = (chat: string) =>
   );
 
 type Change = "delete" | "edit";
+interface Target {
+  readonly chat: string;
+  /** What an edit makes of the message. */
+  readonly text?: string;
+}
 
 interface Why {
   readonly route: "another_route" | "not_possible";
@@ -99,7 +107,11 @@ const notPossible = (why: string): Why => ({ route: "not_possible", why });
  * the person's own copy in a chat without its encryption (mautrix-twitter v0.2612.0
  * pkg/connector/handlematrix.go L1048-1054), and WhatsApp takes no deletion after two days.
  */
-const whyNotCarried = (change: Change, original: RoomEvent, chat: string) =>
+const whyNotCarried = (
+  change: Change,
+  original: RoomEvent,
+  { chat, text = "" }: Target
+) =>
   Effect.gen(function* asking() {
     const features = yield* featuresOf(chat);
     if (features === undefined) {
@@ -117,6 +129,12 @@ const whyNotCarried = (change: Change, original: RoomEvent, chat: string) =>
     if (most > 0 && age > most * 1000) {
       return notPossible(
         `the network takes ${change === "delete" ? "a deletion for everyone" : "an edit"} only within ${limitSaid(most)}, and the message is older`
+      );
+    }
+    const longest = features.max_text_length ?? 0;
+    if (longest > 0 && text.length > longest) {
+      return notPossible(
+        `the network takes ${longest} characters at most, and the bridge would cut the new text`
       );
     }
     const times = features.edit_max_count ?? 0;
@@ -160,8 +178,16 @@ const otherParts = (original: RoomEvent, chat: string) =>
  * with `bridge_notices` off as shipped).
  */
 const TEXT_KINDS: ReadonlySet<unknown> = new Set(["m.text", "m.emote"]);
-/** What bridges write as text though it is none: a poll, and Telegram's dice. */
-const NO_TEXT = ["org.matrix.msc3381.poll.start", "fi.mau.telegram.dice"];
+/** What bridges mark that they write as text though it is none. */
+const NO_TEXT = [
+  "fi.mau.telegram.contact",
+  "fi.mau.telegram.dice",
+  "fi.mau.whatsapp.invite",
+  "org.matrix.msc3381.poll.start",
+];
+/** Telegram's polls and games have no mark (v0.2612.0 pkg/connector/tomatrix.go L1312, L1429). */
+const UNMARKED =
+  /^(?:Poll: .*\nOpen the Telegram app to vote\.|Game: .*\. Open the Telegram app to play\.)$/su;
 
 /** Why the event itself is none that the change is made of, if so. */
 const whyNotThis = (change: Change, original: RoomEvent): Why | undefined => {
@@ -176,7 +202,8 @@ const whyNotThis = (change: Change, original: RoomEvent): Why | undefined => {
   const plainText =
     original.type === "m.room.message" &&
     TEXT_KINDS.has(original.content.msgtype) &&
-    !NO_TEXT.some((mark) => mark in original.content);
+    !NO_TEXT.some((mark) => mark in original.content) &&
+    !UNMARKED.test(String(original.content.body));
   return change === "delete" || plainText
     ? undefined
     : {
@@ -188,16 +215,17 @@ const whyNotThis = (change: Change, original: RoomEvent): Why | undefined => {
 const whyNot = (
   change: Change,
   original: RoomEvent,
-  { chat, info }: { readonly chat: string; readonly info: PortalInfo }
+  target: Target,
+  info: PortalInfo
 ) =>
   Effect.gen(function* asking() {
     const refusal =
       whyNotThis(change, original) ??
-      (yield* whyNotCarried(change, original, chat));
+      (yield* whyNotCarried(change, original, target));
     if (refusal !== undefined || !networkOf(info.network).sendsAsOne) {
       return refusal;
     }
-    const others = yield* otherParts(original, chat);
+    const others = yield* otherParts(original, target.chat);
     return others === 0
       ? undefined
       : ({
@@ -213,11 +241,7 @@ const whyNot = (
  */
 export const ownMessage = (
   change: Change,
-  input: {
-    readonly account: string;
-    readonly chat: string;
-    readonly message: string;
-  }
+  input: Target & { readonly account: string; readonly message: string }
 ) =>
   Effect.gen(function* reading() {
     const { user } = yield* Machine;
@@ -230,7 +254,7 @@ export const ownMessage = (
       });
     }
     const { info } = yield* onePortal(input.chat);
-    const refusal = yield* whyNot(change, original, { chat: input.chat, info });
+    const refusal = yield* whyNot(change, original, input, info);
     return refusal === undefined
       ? original
       : yield* refuse(change, refusal.route, refusal.why, info.network);

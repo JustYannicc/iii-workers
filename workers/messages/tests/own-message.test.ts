@@ -259,6 +259,16 @@ test("on a closed network a call that gives the text or the kind is refused alik
   const [first = ""] = told;
   assert.match(first, /"Refused".*leave out message_text and message_kind/u);
   assert.deepEqual([...new Set(told)], [first]);
+  // An edit is told the same.
+  const { answers, written } = await changing({
+    ...captioned,
+    message_text: textOfMine("tg"),
+  });
+  assert.deepEqual(written, []);
+  for (const answer of answers) {
+    assert.ok(Result.isFailure(answer));
+    assert.equal(JSON.stringify(answer.failure), first);
+  }
 });
 
 test("on a network closed to agents the text may go unsaid, and a wrong word is not corrected", async () => {
@@ -278,6 +288,17 @@ test("on a network closed to agents the text may go unsaid, and a wrong word is 
       CLOSED_WORDS
     );
   }
+});
+
+test("until the settings are read a right call is asked for again, not to leave out what the person reads", async () => {
+  const world = twoNetworks();
+  world.now.stored = undefined;
+  world.gate.allow(c.remove, OPEN, "s_1");
+  const failed = await world.run(
+    Effect.flip(world.as(AGENT, (sent) => call(c.remove, OPEN, sent)))
+  );
+  assert.match(JSON.stringify(failed), /make the same call again in a moment/u);
+  assert.doesNotMatch(JSON.stringify(failed), /leave out/u);
 });
 
 /** What a caller of the closed chat is told of a message, but for the id they gave. */
