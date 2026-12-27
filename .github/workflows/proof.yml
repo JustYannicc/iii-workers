@@ -12,7 +12,7 @@ jobs:
       matrix:
         run:
           - >-
-            for w in state queue session-manager harness; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w || exit 1; done && export III_STATE_BIN=$PWD/state/target/debug/state III_QUEUE_BIN=$PWD/queue/target/debug/queue III_SESSION_MANAGER_BIN=$PWD/session-manager/target/debug/session-manager III_HARNESS_BIN=$PWD/harness/target/debug/harness && ls -l $III_STATE_BIN $III_QUEUE_BIN $III_SESSION_MANAGER_BIN $III_HARNESS_BIN && cd approval-gate && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+            for w in state queue session-manager harness; do env -u SKIP_UI_BUILD cargo build --locked --manifest-path $w/Cargo.toml --bin $w || exit 1; done && export III_STATE_BIN=$PWD/state/target/debug/state III_QUEUE_BIN=$PWD/queue/target/debug/queue III_SESSION_MANAGER_BIN=$PWD/session-manager/target/debug/session-manager III_HARNESS_BIN=$PWD/harness/target/debug/harness && ls -l $III_STATE_BIN $III_QUEUE_BIN $III_SESSION_MANAGER_BIN $III_HARNESS_BIN && cd approval-gate && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
