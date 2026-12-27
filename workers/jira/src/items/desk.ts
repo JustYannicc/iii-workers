@@ -35,7 +35,7 @@ export const deskOf = Effect.gen(function* findDesk() {
  * How long Jira's search may still give the state before a change. Atlassian says "a few seconds to
  * minutes": https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/
  */
-const BEHIND = 60_000;
+export const BEHIND = 60_000;
 /** From when on a search of this site is taken to know every change that was made from here. */
 export const settledOn = (host: string) =>
   deskOf.pipe(

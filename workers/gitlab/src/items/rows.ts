@@ -112,7 +112,7 @@ const ANY_APPROVAL: Part = {
   uses: ["approvedBy"],
 };
 const APPROVED: Part = { text: "approved", uses: ["approved"] };
-const STATUS: Part = {
+export const STATUS: Part = {
   text: "detailedMergeStatus",
   uses: ["detailedMergeStatus"],
 };
@@ -247,7 +247,9 @@ const GOES_ON = new Set([
   "WAITING_FOR_RESOURCE",
 ]);
 
-const mergeState = (mr: MrNode): Merge["state"] => {
+export const mergeState = (
+  mr: Pick<MrNode, "conflicts" | "detailedMergeStatus" | "headPipeline">
+): Merge["state"] => {
   const status = mr.detailedMergeStatus;
   // GitLab says no conflict while it has not looked, and draft for a draft that has one.
   if (status === "CONFLICT" || mr.conflicts === true) {

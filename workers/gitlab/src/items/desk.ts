@@ -6,6 +6,7 @@ import { keepOnly as keepReadsOf } from "item-pages";
 
 import type { Place } from "../changed-since.ts";
 import type { News } from "../contracts/items-change.ts";
+import type { Shown } from "./shown.ts";
 
 interface Desk {
   /** Where each list that is looked at was read to, the one looked at last at the end (looks.ts). */
@@ -16,8 +17,8 @@ interface Desk {
   readonly missing: Map<string, Set<string>>;
   /** Changes nobody was told of yet; the oldest go where nobody takes them. */
   readonly news: Queue.Queue<News>;
-  /** When each list that is observed was last looked at (looks.ts). */
-  readonly turns: Map<string, number>;
+  /** The merge requests on the lists that were given out, by id, the newest last (shown.ts). */
+  readonly shown: Map<string, Shown>;
 }
 
 /** Changes that wait to be told. */
@@ -36,7 +37,7 @@ export const deskOf = Effect.gen(function* findDesk() {
     looked: new Map(),
     missing: new Map(),
     news,
-    turns: new Map(),
+    shown: new Map(),
   };
   desks.set(worker, desk);
   return desk;
@@ -46,7 +47,12 @@ export const deskOf = Effect.gen(function* findDesk() {
 export const keepOnly = (sources: ReadonlySet<string>) =>
   Effect.gen(function* forgetOthers() {
     yield* keepReadsOf(sources);
-    const { lighter, missing } = yield* deskOf;
+    const { lighter, missing, shown } = yield* deskOf;
+    for (const [id, { source }] of shown) {
+      if (!sources.has(source)) {
+        shown.delete(id);
+      }
+    }
     for (const map of [lighter, missing]) {
       for (const key of map.keys()) {
         if (!sources.has(key.split(" ")[0] ?? "")) {

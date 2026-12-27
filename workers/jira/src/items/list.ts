@@ -2,15 +2,18 @@ import { given } from "connect/service";
 import { Clock, Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import {
+  ACCOUNTS,
   ANSWERS_WITHIN,
   invalid,
   merged,
   nextOf,
+  owes,
   placeOf,
   problemOf,
   refreshAfter,
   stamp,
   stillLate,
+  willPass,
 } from "item-pages";
 import { ItemsFailed } from "item-pages/format";
 import type { Problem } from "item-pages/format";
@@ -21,11 +24,8 @@ import { chosenFrom, known } from "./accounts.ts";
 // line in `problems` while the others' rows are there.
 import { settledOn } from "./desk.ts";
 import { unsupportedIn } from "./jql.ts";
-import { askAll } from "./list-ask.ts";
+import { askAll, REFRESH } from "./list-ask.ts";
 import { viewIn } from "./views.ts";
-
-/** When a page asks again. */
-const REFRESH = 120_000;
 
 /** Each line once. */
 const once = (problems: readonly Problem[]) => [
@@ -56,9 +56,13 @@ export const listItemsLive = implement(listItems, (input) =>
     }
     const found = yield* Effect.result(known);
     if (found._tag === "Failure") {
+      yield* owes(ACCOUNTS);
       return { ...nothing, problems: [problemOf(found.failure)] };
     }
     const { problems } = found.success;
+    if (problems.some(willPass)) {
+      yield* owes(ACCOUNTS);
+    }
     const wanted = yield* chosenFrom(found.success, input.sources);
     // A saved filter is on one site and one person's: nobody else is asked for it.
     const chosen = wanted.filter(

@@ -15,6 +15,8 @@ import { graph } from "./graph.ts";
 import { streamsOf, written } from "./list-asked.ts";
 import type { Stream } from "./list-asked.ts";
 import { IssueNode, listedIssue, MrNode, mrRow } from "./rows.ts";
+import { standingOf } from "./shown.ts";
+import type { Standing } from "./shown.ts";
 
 export interface Found {
   /** GitLab found the jobs too costly: no row has checks. */
@@ -23,6 +25,8 @@ export interface Found {
   readonly isPartial: boolean;
   /** The projects GitLab showed nothing of. */
   readonly missing: readonly string[];
+  /** How each merge request stands, by its id. */
+  readonly standings: ReadonlyMap<string, Standing>;
   readonly streams: readonly Rows[];
   /** Rows that could not be read. */
   readonly unreadable: number;
@@ -57,10 +61,19 @@ const Answer = Schema.Struct({
 
 const mrIn = Schema.decodeUnknownOption(MrNode);
 const issueIn = Schema.decodeUnknownOption(IssueNode);
-const itemIn = (who: Who, kind: Kind, node: Schema.Json) =>
+const itemIn = (
+  who: Who,
+  kind: Kind,
+  node: Schema.Json,
+  standings: Map<string, Standing>
+) =>
   kind === "issue"
     ? Option.map(issueIn(node), (issue) => listedIssue(who, issue))
-    : Option.map(mrIn(node), (mr) => mrRow(who, mr));
+    : Option.map(mrIn(node), (mr) => {
+        const row = mrRow(who, mr);
+        standings.set(row.id, standingOf(mr));
+        return row;
+      });
 
 /** What is left to go by of a row that can't be shown. */
 const tracesIn = Schema.decodeUnknownOption(
@@ -106,6 +119,7 @@ const readOnce = (
   return graph(who, query, variables, Answer).pipe(
     Effect.flatMap(({ data, errors }) => {
       const isFailed = errors.length > 0;
+      const standings = new Map<string, Standing>();
       let unreadable = 0;
       let lost = 0;
       const rowsOf = (list: typeof Rowed.Type): Rows => {
@@ -117,7 +131,7 @@ const readOnce = (
           // A page without rows is the end, whatever GitLab says of more.
           more: list.pageInfo.hasNextPage && nodes.length > 0,
           rows: nodes.flatMap((node) => {
-            const item = itemIn(who, input.kind, node);
+            const item = itemIn(who, input.kind, node, standings);
             unreadable += Option.isNone(item) ? 1 : 0;
             return rowIn(input, Option.getOrUndefined(item), node);
           }),
@@ -165,6 +179,7 @@ const readOnce = (
           (isFailed && (lost > 0 || found.length < asked)) ||
           (paths === undefined && lost > 0),
         missing,
+        standings,
         streams: found.flatMap(({ lists }) => lists),
         unreadable,
       });
@@ -215,6 +230,9 @@ export const listAs = (
           isLight: answers.some(({ isLight }) => isLight),
           isPartial: answers.some(({ isPartial }) => isPartial),
           missing: answers[0]?.missing ?? [],
+          standings: new Map(
+            answers.flatMap(({ standings }) => [...standings])
+          ),
           streams: answers.flatMap(({ streams: rows }) => rows),
           unreadable: answers.reduce((sum, one) => sum + one.unreadable, 0),
         } satisfies Found;

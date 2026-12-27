@@ -22,6 +22,7 @@ import type { Address } from "./address.ts";
 import { canDo, mayIn, PERMISSIONS } from "./can.ts";
 import type { Permission } from "./can.ts";
 import { movesIn, offeredFor } from "./moves.ts";
+import { showing } from "./open.ts";
 import { asPage } from "./problems.ts";
 import type { Readers } from "./readers.ts";
 import { isDone, issueIn, ROW_FIELDS, rowOf } from "./rows.ts";
@@ -345,7 +346,7 @@ export const readItemLive = implement(
       if (older instanceof ItemsFailed) {
         return yield* older;
       }
-      return yield* asked(address, account, (who, ends) =>
+      const read = asked(address, account, (who, ends) =>
         Effect.gen(function* readWhole() {
           const within = ends - (yield* Clock.currentTimeMillis);
           const [{ at: time, late: itemLate, value }, said] = yield* Effect.all(
@@ -373,7 +374,7 @@ export const readItemLive = implement(
             },
           });
           const wait = whole.item.state.category === "closed" ? DONE : REFRESH;
-          return {
+          const answer = {
             ...whole,
             ...talk,
             ...given({ late }),
@@ -381,7 +382,12 @@ export const readItemLive = implement(
             refresh_after_ms: yield* refreshAfter([who], wait, false),
             unread: missing,
           };
+          return { answer, source: who.source };
         })
       );
+      // An earlier part of the comments is not what a page has open.
+      return yield* older === undefined
+        ? showing({ ...given({ account }), id }, read)
+        : read.pipe(Effect.map(({ answer }) => answer));
     })
 );

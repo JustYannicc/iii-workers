@@ -3,7 +3,14 @@
 // their projects.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-import { Item, ItemsFailed, Kind, Problem, age } from "item-pages/format";
+import {
+  Item,
+  ItemsFailed,
+  Kind,
+  Problem,
+  Watches,
+  age,
+} from "item-pages/format";
 
 import { Labels, optional, Username } from "./shapes.ts";
 
@@ -52,6 +59,7 @@ export const itemSources = defineFunction({
   output: Schema.Struct({
     problems: Schema.Array(Problem),
     sources: Schema.Array(Source),
+    watches: Watches,
   }),
   readOnly: true,
 });

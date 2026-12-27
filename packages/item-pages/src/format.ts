@@ -219,6 +219,14 @@ export const age = {
   }),
 };
 
+/** What a page needs no timer for. */
+export const Watches = Schema.Array(Schema.Literals(["item", "list"])).annotate(
+  {
+    description:
+      "What the worker itself looks at again while its items::on-change is observed: item, those an observer names in ids; list, those of its places or accounts. For these nobody else has to ask on a timer.",
+  }
+);
+
 export const Need = Schema.Struct({
   field: Schema.String.annotate({
     description:

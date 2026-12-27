@@ -2,8 +2,14 @@
 // The event for a page or a list: these issues changed, read them again. Ids and places only.
 import { Schema } from "effect";
 import { defineFunction, observerAsks } from "iii-effect/contract";
-import { ChangeArgs, ItemsChanged, wants } from "item-pages/change";
+import { changeArgs, ItemsChanged, wants } from "item-pages/change";
 import { optional } from "item-pages/format";
+
+/** What a page may ask for; an id is one of jira::items::list. */
+export const ChangeArgs = changeArgs(
+  /^issue:[^/#\s]+\/[A-Za-z][A-Za-z0-9_]*#[A-Za-z][A-Za-z0-9_]*-[1-9][0-9]{0,9}$/u
+);
+export type ChangeArgs = typeof ChangeArgs.Type;
 
 /** A change on its way to the event, as the request or the watch named it. */
 const News = Schema.Struct({
@@ -33,7 +39,7 @@ export const lookForItemChanges = defineFunction({
 export const itemsChanged = defineFunction({
   args: observerAsks(ChangeArgs, ItemsChanged, wants),
   description:
-    "Called by jira when issues changed or may have: read them again with `jira::items::read`, or the list they are in. At once after a change through this worker (by: worker), and when the worker sees one on Jira (by: service), for which it looks every two minutes while something observes this. Several can come one after another, and one can come twice: wait a moment, then read once. For a page or a list. To follow one issue until it is done, watch it with `jira::issues::watch` instead. Only jira calls it.",
+    "Called by jira when issues changed or may have: read them again with `jira::items::read`, or the list they are in. At once after a change through this worker (by: worker), and when the worker sees one on Jira (by: service), for which it looks while something observes this: at each issue in ids as soon as jira::items::read would say to ask again, and at places, or what concerns the accounts, every two minutes. Also once Jira answers again after an answer that was late or missing. So a page needs no timer. Several can come one after another, and one can come twice: wait a moment, then read once. For a page or a list. To follow one issue until it is done, watch it with `jira::issues::watch` instead. Only jira calls it.",
   id: "jira::items::on-change",
   input: ItemsChanged,
   output: ItemsChanged,

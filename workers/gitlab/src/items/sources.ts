@@ -27,11 +27,18 @@ const sourceOf = (
   states: ["open", "closed", "merged", "all"],
 });
 
+/** What on-change looks at by itself, so that no page has to (open.ts, looks.ts, shown.ts). */
+const WATCHES = ["item", "list"] as const;
+
 export const itemSourcesLive = implement(itemSources, () =>
   accounts.pipe(
     Effect.match({
       // An answer too: a failed call has only a sentence.
-      onFailure: (failure) => ({ problems: [problemOf(failure)], sources: [] }),
+      onFailure: (failure) => ({
+        problems: [problemOf(failure)],
+        sources: [],
+        watches: WATCHES,
+      }),
       onSuccess: (all) => ({
         problems: [],
         sources: all.map((each) =>
@@ -40,6 +47,7 @@ export const itemSourcesLive = implement(itemSources, () =>
             all.filter(({ host }) => host === each.host).length === 1
           )
         ),
+        watches: WATCHES,
       }),
     })
   )

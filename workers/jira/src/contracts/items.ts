@@ -10,6 +10,7 @@ import {
   Kind,
   optional,
   Problem,
+  Watches,
 } from "item-pages/format";
 
 export const FILTERS = ["author", "assignee", "labels", "not_labels"] as const;
@@ -48,6 +49,7 @@ export const itemSources = defineFunction({
   output: Schema.Struct({
     problems: Schema.Array(Problem),
     sources: Schema.Array(Source),
+    watches: Watches,
   }),
   readOnly: true,
 });

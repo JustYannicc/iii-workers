@@ -1,56 +1,66 @@
 // `gitlab::items::on-change`: told at once after a change through this worker, and when a look at GitLab
 // or a watch finds one. It asks GitLab nothing while nobody observes it.
-import { createHash } from "node:crypto";
-
 import { Clock, Effect, Layer, Queue, Schema } from "effect";
 import {
   call,
   implement,
   isObserved,
   observerArgs,
-  raise,
   sayingChanges,
   serve,
 } from "iii-effect";
-import { keeping } from "item-pages";
-import type { Who } from "item-pages";
-import { ChangeArgs } from "item-pages/change";
-import type { ItemsChanged } from "item-pages/change";
+import {
+  ACCOUNTS,
+  announce,
+  changedOn,
+  dueOf,
+  holdOf,
+  isBack,
+  keeping,
+  lookedAt,
+  refreshAfter,
+  roundsOf,
+} from "item-pages";
+import type { Change, Who } from "item-pages";
+import { isAbout } from "item-pages/change";
 
-import { itemsChanged, lookForChanges } from "../contracts/items-change.ts";
+import {
+  ChangeArgs,
+  itemsChanged,
+  lookForChanges,
+} from "../contracts/items-change.ts";
 import type { News } from "../contracts/items-change.ts";
+import { readItem } from "../contracts/items-read.ts";
 import { get, projectAt } from "../requests.ts";
 import { note } from "../service.ts";
 import { accounts } from "./accounts.ts";
 import { idOf } from "./address.ts";
 import { deskOf } from "./desk.ts";
-import { lookAt, roundOf } from "./looks.ts";
+import { REFRESH } from "./list-ask.ts";
+import { lookAt, MOST, watchedBy } from "./looks.ts";
 import type { Watched } from "./looks.ts";
+import { openClock } from "./open.ts";
 import { asPage } from "./problems.ts";
+import { lookAtRows, rowsBy } from "./shown.ts";
+import type { Rows } from "./shown.ts";
 
-/** The least between two looks. */
-const EVERY = "2 minutes";
 /** After this long a round begins no other list, in milliseconds; the one it is at may take 20 seconds. */
 const ROUND = 90_000;
 /** So a round is always over before its call is given up, and before the next one. */
 const OVER_WITHIN = "2 minutes";
 const DAY = 24 * 60 * 60_000;
 
-type Change = Pick<ItemsChanged, "by" | "items" | "places">;
-
-/** Tells the pages. One that can't be told now reads again by itself. */
-const announce = ({ by, items, places }: Change) =>
+/** Tells the pages. How the rows they show stand now is what the next look finds, and no news by then. */
+const tellOf = (change: Change) =>
   Effect.gen(function* tellPages() {
-    const at = new Date(yield* Clock.currentTimeMillis).toISOString();
-    const event_id = createHash("sha256")
-      .update(JSON.stringify([at, by, items, places]))
-      .digest("hex")
-      .slice(0, 24);
-    yield* raise(itemsChanged, { at, by, event_id, items, places });
-  }).pipe(
-    sayingChanges("Telling pages of a change", { say: "kind" }),
-    Effect.ignore
-  );
+    const { shown } = yield* deskOf;
+    for (const [id, row] of shown) {
+      if (isAbout(id, change)) {
+        shown.set(id, { ...row, standing: undefined });
+      }
+    }
+    yield* announce(itemsChanged, change);
+  });
 
 const paths = keeping<string>();
 /** A project by its path: the functions that run without asking name it by its number. */
@@ -96,50 +106,96 @@ const changeOf = ({ account, by, iid, kind, project }: News) =>
     Effect.orElseSucceed((): Change => ({ by, items: [], places: [] }))
   );
 
+/** One list: what was updated in it. Its pages hear, too, that GitLab answers again. */
+const lookAtList = (one: Watched, silent: Set<string>) =>
+  Effect.gen(function* lookOnce() {
+    const { host, key, scope } = one;
+    const { answered, items, scopes, wait } = yield* lookAt(
+      one,
+      (yield* deskOf).looked,
+      silent
+    );
+    yield* lookedAt(key, wait);
+    if (items.length > 0) {
+      yield* tellOf({
+        by: "service",
+        items,
+        places: scopes.map((each) => ({ host, scope: each })),
+      });
+    }
+    if (yield* isBack(answered)) {
+      yield* tellOf({
+        by: "service",
+        items: [],
+        places: scope === undefined ? [] : [{ host, scope }],
+      });
+    }
+    return items.length;
+  });
+
+/** The rows on the lists of one account: what a look by the time of the last change misses. */
+const lookAtShown = (rows: Rows, silent: Set<string>) =>
+  Effect.gen(function* lookOnce() {
+    const { host, key, who } = rows;
+    const isHeld = (yield* holdOf(who.source, true)) !== undefined;
+    const changed =
+      isHeld || silent.has(who.source)
+        ? []
+        : yield* lookAtRows(rows).pipe(
+            sayingChanges("Looking at the rows of lists", { say: "kind" }),
+            // They are asked again the next time.
+            Effect.orElseSucceed(() => [])
+          );
+    yield* lookedAt(key, yield* refreshAfter([who], REFRESH, true));
+    if (changed.length > 0) {
+      yield* changedOn(host);
+      yield* announce(itemsChanged, {
+        by: "service",
+        items: changed.map(({ id }) => id),
+        places: [...new Set(changed.map(({ scope }) => scope))].map(
+          (scope) => ({ host, scope })
+        ),
+      });
+    }
+    return changed.length;
+  });
+
 /** The lists of one GitLab, one after another, for as long as a round may take. */
-const lookOn = (host: string, lists: readonly Watched[]) =>
+const lookOn = (lists: readonly (Rows | Watched)[]) =>
   Effect.gen(function* lookOnHost() {
-    const { looked, turns } = yield* deskOf;
     const ends = (yield* Clock.currentTimeMillis) + ROUND;
     const silent = new Set<string>();
     let told = 0;
     for (const one of lists) {
-      const now = yield* Clock.currentTimeMillis;
-      if (now >= ends) {
+      if ((yield* Clock.currentTimeMillis) >= ends) {
         break;
       }
-      turns.set(one.key, now);
-      const { items, scopes } = yield* lookAt(one, looked, silent);
-      told += items.length;
-      if (items.length > 0) {
-        yield* announce({
-          by: "service",
-          items,
-          places: scopes.map((scope) => ({ host, scope })),
-        });
-      }
+      told += yield* "who" in one
+        ? lookAtShown(one, silent)
+        : lookAtList(one, silent);
     }
     return told;
   });
 
-/** One look at what is observed, as far as each list was read before, the GitLabs side by side. */
+/** One look at what is observed and due, as far as each list was read before, the GitLabs side by side. */
 const lookAround = Effect.gen(function* lookAround() {
-  const { looked, turns } = yield* deskOf;
   if (!(yield* isObserved(itemsChanged))) {
-    // Whoever comes next begins with what is there then.
-    looked.clear();
-    turns.clear();
     return 0;
   }
-  const { hosts, left } = roundOf(
-    yield* accounts,
-    yield* observerArgs(itemsChanged, ChangeArgs),
-    turns
+  const all = yield* accounts;
+  if (yield* isBack([ACCOUNTS.source])) {
+    yield* tellOf({ by: "service", items: [], places: [] });
+  }
+  const observers = yield* observerArgs(itemsChanged, ChangeArgs);
+  const { shown } = yield* deskOf;
+  const { due, left } = yield* dueOf<Rows | Watched>(
+    [...watchedBy(all, observers), ...rowsBy(all, observers, shown)],
+    MOST
   );
   yield* note({ lists_left_for_later: left });
   const told = yield* Effect.forEach(
-    hosts,
-    ([host, lists]) => lookOn(host, lists),
+    Map.groupBy(due, ({ host }) => host).values(),
+    lookOn,
     { concurrency: "unbounded" }
   );
   return told.reduce((sum, one) => sum + one, 0);
@@ -159,7 +215,7 @@ export const lookForChangesLive = implement(lookForChanges, ({ news }) =>
       return { told: 0 };
     }
     const change = yield* changeOf(news);
-    yield* announce(change);
+    yield* tellOf(change);
     return { told: change.items.length };
   })
 );
@@ -176,21 +232,24 @@ const telling = Effect.gen(function* tellNews() {
   yield* run({ news: yield* Queue.take(news) });
 }).pipe(Effect.forever);
 
-const looking = Effect.gen(function* lookIfObserved() {
-  if (yield* isObserved(itemsChanged)) {
-    yield* run({});
-  } else {
-    const { looked, turns } = yield* deskOf;
-    looked.clear();
-    turns.clear();
-  }
-  yield* Effect.sleep(EVERY);
-}).pipe(Effect.forever);
+const looking = roundsOf(itemsChanged, ChangeArgs, {
+  // Whoever comes next begins with what is there then.
+  idle: deskOf.pipe(
+    Effect.andThen(({ looked }) =>
+      Effect.sync(() => {
+        looked.clear();
+      })
+    )
+  ),
+  most: MOST,
+  round: run({}),
+});
 
-/** The event, the function that raises it, and its clock. */
+/** The event, the function that raises it, and its clocks: for the lists, and for what somebody has open. */
 export const itemChanges = Layer.mergeAll(
   Layer.effectDiscard(Effect.forkScoped(telling)),
-  Layer.effectDiscard(Effect.forkScoped(looking))
+  Layer.effectDiscard(Effect.forkScoped(looking)),
+  Layer.effectDiscard(Effect.forkScoped(openClock(readItem, (asked) => asked)))
 ).pipe(
   Layer.provideMerge(
     serve(implement(itemsChanged, Effect.succeed), lookForChangesLive)
