@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/says-the-day-4"]
+    branches: ["proof/says-the-day-5"]
 permissions:
   contents: read
 env:
@@ -16,8 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "scripted model", also: "queue iii-directory session-manager context-manager cron state database", commit: 4604637aa0ddddbef3dfc7e556f982db1f280298, folder: harness, run: "cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration && make integration-build INTEGRATION_PROFILE=debug && make integration-run INTEGRATION_PROFILE=debug III_BIN=$III_ENGINE_BIN INTEGRATION_JOBS=4" }
-          - { name: "approval-gate, eval and terminal client", also: "harness approval-gate eval state", commit: 4604637aa0ddddbef3dfc7e556f982db1f280298, folder: harness-tui, run: "cargo test --locked && cd ../eval && cargo metadata --locked --format-version 1 > /dev/null && cargo build --locked --manifest-path ../state/Cargo.toml --bin state && cd ../approval-gate && cargo test --locked" }
+          - { name: "harness tests", commit: a76c17617638cd501242f14afa35c22068f80299, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: a76c17617638cd501242f14afa35c22068f80299, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ade pages", commit: a76c17617638cd501242f14afa35c22068f80299, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/time-zone.ts src/lib/time-zone.test.ts src/lib/backend src/lib/sessions src/pages/Configuration && pnpm test" }
+          - { name: "approval-gate with this harness", also: "harness state queue session-manager", commit: a76c17617638cd501242f14afa35c22068f80299, folder: approval-gate, run: "for w in state queue session-manager harness; do cargo build --locked --manifest-path ../$w/Cargo.toml --bin $w || exit 1; done; cargo test --locked --no-fail-fast" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
