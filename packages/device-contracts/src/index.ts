@@ -1,3 +1,10 @@
+export {
+  Ability,
+  describeDevices,
+  Device,
+  DeviceEntry,
+  registersFor,
+} from "./abilities.ts";
 export { Namespace } from "./namespace.ts";
 export {
   audioTarget,
