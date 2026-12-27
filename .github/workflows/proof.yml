@@ -1,0 +1,59 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/config-expected-1"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: tests
+            run: cargo test --locked -p iii --lib configuration --no-fail-fast && cargo test --locked -p iii --test configuration_e2e --test configuration_memory_schemas --test stream_configuration_e2e --test observability_configuration_e2e --test config_reload_e2e --no-fail-fast
+          - what: format and clippy, held against the base
+            run: |
+              set -o pipefail
+              cargo fmt --all -- --check
+              lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
+              lint "$RUNNER_TEMP/this"
+              git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BASE" && git checkout -q FETCH_HEAD
+              lint "$RUNNER_TEMP/base"
+              comm -23 "$RUNNER_TEMP/this" "$RUNNER_TEMP/base" > "$RUNNER_TEMP/new"; echo "only here:"; cat "$RUNNER_TEMP/new"
+              [ ! -s "$RUNNER_TEMP/new" ]
+          - what: two real engines and the bridge, also to an older one
+            run: |
+              cargo build --locked -p iii --bin iii
+              NEW=$(find target/debug -maxdepth 1 -name iii -type f) bash "$RUNNER_TEMP/bridge.sh"
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      REPOSITORY: JustYannicc/iii
+      COMMIT: f06dfd38653b178f8d2d2ef8999cf5c79a66a55f
+      BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/bridge.sh" -o "$RUNNER_TEMP/bridge.sh"
+      - name: Build the page the engine carries
+        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir engine/src/workers/observability/ui build
+      - name: Get a released engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "OLD=$bin" >> "$GITHUB_ENV"
+      - name: Run it
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
