@@ -15,11 +15,19 @@ jobs:
             cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - >-
             cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration --lib
+          - >-
+            cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - >-
+            cd provider-claude-code && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - >-
+            cd session-manager && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cd ../approval-gate && cargo test --locked --test repository_permissions
+          - >-
+            npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm run typecheck; T=$?; pnpm exec vitest run src/components/chat src/components/sidebar src/hooks src/lib; V=$?; pnpm exec biome check src/components/chat/go-back.tsx src/components/chat/go-back.test.tsx src/components/chat/ChatView.tsx src/components/chat/Message.tsx src/hooks/use-conversations.ts src/lib/sessions/entry-mapper.ts src/lib/backend/real.ts; [ "$T$V$?" = 000 ]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 55ecabf604d74163b5fad81050de952db1aaa08d # the full hash, pushed to the fork
+      COMMIT: bc4726c4d72b456fb9a079f5e6d27ce60682dd9e # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -32,7 +40,7 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          pages=$(ls -d harness/ui 2>/dev/null || true)
+          pages=$(ls -d harness/ui acp-client/ui provider-claude-code/ui session-manager/ui approval-gate/ui 2>/dev/null || true)
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
