@@ -2,10 +2,12 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -18,7 +20,7 @@ ENOUGH = office_lock.TCP_SINCE
 
 
 class OfficeLock(unittest.TestCase):
-    def asked(self, version=ENOUGH, engines="one\n", answer=("https://tailscale.com/cap/ssh",)):
+    def asked(self, version=ENOUGH, engines="one\n", answer=("https://tailscale.com/cap/ssh",), page=443):
         """What the check says, with Docker and the pool's own node as stand-ins."""
         self.commands = []
 
@@ -26,7 +28,7 @@ class OfficeLock(unittest.TestCase):
             self.commands.append(command)
             if isinstance(answer, Exception) and command[1] == "exec":
                 raise answer
-            return subprocess.CompletedProcess(command, 0, engines if command[1] == "ps" else json.dumps(answer))
+            return subprocess.CompletedProcess(command, 0, engines if command[1] == "ps" else json.dumps([answer, page]))
 
         with patch.object(office_lock, "version", return_value=version), patch.object(subprocess, "run", run), \
                 redirect_stdout(StringIO()) as said:
@@ -50,6 +52,29 @@ class OfficeLock(unittest.TestCase):
         code, said = self.asked(answer=("https://tailscale.com/cap/ssh", office_lock.FLOW_LOGS))
         self.assertRegex(code, "^Not ready: .*network flow logs")
         self.assertEqual(said, "")
+
+    def test_an_address_page_the_locked_route_cannot_reach_is_named(self):
+        code, said = self.asked(page=8443)
+        self.assertRegex(code, "^Not ready: the page at check_url .* port 8443")
+        self.assertEqual(said, "")
+
+    def test_the_question_reads_the_pools_own_files(self):
+        """The script itself, with a folder in place of the container's."""
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder)
+            (place / "office").mkdir()
+            (place / "office/tailscaled.sock").touch()
+            (place / "tailscale").write_text("#!/bin/sh\necho '{\"Self\": {\"CapMap\": {\"one\": null}}}'\n")
+            (place / "tailscale").chmod(0o755)
+            script = office_lock.ASK.replace(repr(office_lock.SOCKETS), repr(folder + "/*/tailscaled.sock")) \
+                .replace(repr(office_lock.SETTINGS), repr(folder + "/settings.yaml"))
+            for line, port in (("  check_url: https://api.ipify.org", 443), ("  check_url: 'https://address.example.com:8443/x'", 8443),
+                               ("  check_seconds: 5", 443)):
+                (place / "settings.yaml").write_text(f"value:\n  egress:\n  {line}\n    routes: {{}}\n")
+                with self.subTest(line=line):
+                    done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, check=True,
+                                          env={"PATH": folder + os.pathsep + os.environ["PATH"]})
+                    self.assertEqual(json.loads(done.stdout), [["one"], port])
 
     def test_a_kernel_that_cannot_ends_the_check(self):
         code, _ = self.asked(version=3)

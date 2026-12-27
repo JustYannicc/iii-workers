@@ -30,7 +30,7 @@ Skip to step 2 if you received an approved archive. Use a clean Linux ARM64 GNU 
 
 - `RUNTIME` names a reviewed Linux ARM64 GNU image by repository and SHA-256 digest, with a shell, coreutils, Node 26.15.0, Python 3.10 or newer at `/usr/bin/python3`, CA certificates and matching Tailscale CLI and daemon. Use a clean image without inherited startup options, volumes or credentials. Include Python’s standard `ctypes` module for the build check.
 - Supply the shared libraries too. The pinned Linux GNU Node binary needs `libatomic.so.1`, `libstdc++.so.6`, `libgcc_s.so.1` and glibc (the loader, libc, libm, libdl and libpthread). On Debian and Ubuntu install `libatomic1 libstdc++6 libgcc-s1 libc6` when preparing the base, before pinning its digest. The pinned engine and stock workers also use glibc and libgcc. Verify `node --version` prints `v26.15.0` in that image and on each host that runs the commands. All seven image builds run the same offline check and report a missing runtime library by name. Correct the base, pin its new digest and stage again.
-- `III` is the pinned Linux ARM64 iii 0.28.0 executable. `TAILSCALE_WORKER` and `TAILSCALE_SHA256` are the executable and independently obtained lowercase digest from the [pinned Tailscale worker build](https://github.com/JustYannicc/workers/tree/f058083102e3afc98a8a57b0ee8e02ede7112572). Supply the [three stock archives and original receipts](../README.md#use-verified-stock-packages-offline) in `ARCHIVES` and `RECEIPTS`. No live cache or home directory.
+- `III` is the pinned Linux ARM64 iii 0.28.0 executable. `TAILSCALE_WORKER` and `TAILSCALE_SHA256` are the executable and independently obtained lowercase digest from the [pinned Tailscale worker build](https://github.com/JustYannicc/workers/tree/24de0cd9c6e7009fe26e231137e98700c88358b7). Supply the [three stock archives and original receipts](../README.md#use-verified-stock-packages-offline) in `ARCHIVES` and `RECEIPTS`. No live cache or home directory.
 - `SLACK_WORKER` is the executable `slack` from the stock slack 0.2.10 package for Linux ARM64. The address and both checksums are in `managed/slack_alarms.py`. The build refuses any other file. Every release carries it. It runs only after [an administrator turns it on](#send-watchs-alarms-to-slack).
 - `NOTICES` names the reviewed dependency notices for the two proxy binaries. Check license and distribution rights separately. `VAULT_LABEL` is a public 1Password vault label safe to embed in an image. For a different compatible self-contained backend with independent workload identity, pack that worker instead, change `--backend` and omit `--vault`.
 - `REPOSITORY` is a private registry and namespace, without tag or trailing slash. Configure registry authentication separately. Preserve untagged manifests. Keep all credential files and deployment inputs outside the build.
@@ -178,18 +178,19 @@ Tailscale's own program connects straight from the host whenever none of its pee
 
 **The release switches it on by itself.** There is nothing to set in `tailscale.yaml`, an upgrade changes no stored settings, and no call to the running pool can switch it off. An earlier release ignores it, so the way back stays open. The pool asks the running route for its lock before every connection and opens none without it.
 
-It needs two things from a site:
+It needs three things from a site:
 
 - **Linux 6.7 or newer with Landlock** on every host that runs the pool. `start` and `upgrade` refuse a kernel without it before anything on the host changes.
 - **A Tailscale network that does not require its machines to send logs.** With [network flow logs](https://tailscale.com/kb/1219/network-flow-logs) switched on, a locked route stays down, because its program cannot send any. The pool then waits, closed, and the route's `reason` says why. It serves again by itself once they are off.
+- **The address page on port 443.** The page at `check_url`, if a site runs its own, cannot be on another port: a locked route can be asked for 443 only and stays down otherwise.
 
-**Check both before you stop a running pool for an upgrade.** Run this from the new release's directory as root, on the host where the old pool serves. It changes nothing:
+**Check all three before you stop a running pool for an upgrade.** Run this from the new release's directory as root, on the host where the old pool serves. It changes nothing:
 
 ```sh
 python3 -IBS managed/office_lock.py
 ```
 
-It ends with exit code 0 when this host can run the release. Otherwise it names what is missing. If no running pool answers it can check the kernel only, and says so. Then look in the Tailscale admin console yourself whether network flow logs are on.
+It ends with exit code 0 when this host can run the release. Otherwise it names what is missing. If no running pool answers it can check the kernel only, and says so. Then look in the Tailscale admin console yourself whether network flow logs are on, and at the port in `check_url`.
 
 **Keep the firewall.** The lock covers TCP. Tailscale reaches the exits over UDP, so that stays open to its program, and the lock says nothing about the host's other programs.
 

@@ -20,7 +20,7 @@ Run `pnpm exec node workers/gateway/tests/acceptance/personal-sockets.ts` from t
 
 Run as an unprivileged user on Linux 6.7 or newer with Landlock, with the workspace installed. The pool uses no route without its lock, which other systems don't have. Put PostgreSQL 18's `initdb`, `postgres` and `pg_ctl`, Python 3.8 or newer, Rust with Cargo, `ps`, `lsof` and pnpm on `PATH`. If the pinned engine is not cached yet, its installer also needs `tar` on `PATH`.
 
-Check out the full [Tailscale worker repository](https://github.com/JustYannicc/workers/tree/f058083102e3afc98a8a57b0ee8e02ede7112572) at the linked commit. Cargo references sibling sources, and the runner uses the worker's test fixtures. Set `TAILSCALE_ROOT` to the absolute path of the checkout's `tailscale` directory and `TAILSCALE_BINARY_SHA256` to the expected 64-digit hexadecimal SHA-256 of `target/debug/tailscale` from a trusted build for your platform. The runner checks the binary before starting anything and again immediately before launching the worker. From the root of this repository, run
+Check out the full [Tailscale worker repository](https://github.com/JustYannicc/workers/tree/24de0cd9c6e7009fe26e231137e98700c88358b7) at the linked commit. Cargo references sibling sources, and the runner uses the worker's test fixtures. Set `TAILSCALE_ROOT` to the absolute path of the checkout's `tailscale` directory and `TAILSCALE_BINARY_SHA256` to the expected 64-digit hexadecimal SHA-256 of `target/debug/tailscale` from a trusted build for your platform. The runner checks the binary before starting anything and again immediately before launching the worker. From the root of this repository, run
 
 ```sh
 cargo build --locked --manifest-path "$TAILSCALE_ROOT/Cargo.toml"
@@ -28,7 +28,7 @@ TAILSCALE_ROOT="$TAILSCALE_ROOT" TAILSCALE_BINARY_SHA256="$TAILSCALE_BINARY_SHA2
   pnpm exec node workers/gateway/tests/acceptance/egress.ts
 ```
 
-An earlier worker commit, `716691d8f`, left its daemon running after SIGTERM. Runs on it ended with `The test daemon outlived the worker`. The pinned commit `f05808310` is intended to stop its daemon on shutdown. This acceptance run checks that behavior.
+An earlier worker commit, `716691d8f`, left its daemon running after SIGTERM. Runs on it ended with `The test daemon outlived the worker`. The pinned commit `24de0cd9c` is intended to stop its daemon on shutdown. This acceptance run checks that behavior.
 
 Preflight checks that `lsof` sees a listener held open by the runner and that both startup and shutdown checks handle a timeout. It then runs the generated Python watchdog alone. A Python audit hook checks the order of lease reads, temporary writes, renames and socket binds and rejects direct writes on the normal path. The test compares both listener receipts with the bound sockets. It also checks renewal, expiry, revocation between intent publication and binding, blocked writes, direct-write fallbacks and heartbeat failures. Run just this preflight with `pnpm exec node workers/gateway/tests/acceptance/watchdog-check.ts`.
 
