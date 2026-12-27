@@ -62,7 +62,7 @@ export const unsizedWithApart =
 /** Whether large requests fit beside each other within five hours changes with
  * their order, so no exact number holds. The week alone gives the least. */
 export const largeRequests =
-  "This is what the week alone needs. Large requests within five hours can need more accounts, so watch the dial";
+  "This is what the week alone needs. Large requests within five hours can need more accounts, so watch the dial" as const;
 
 /** What a client that doesn't know that reason gets. */
 export const notVerified =

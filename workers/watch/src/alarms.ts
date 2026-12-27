@@ -54,6 +54,8 @@ interface Signals {
   readonly projection: Projection;
   readonly overBudget?: boolean | undefined;
   readonly breaches: ReadonlySet<string>;
+  /** Providers whose dial is below the reserve. */
+  readonly belowReserve?: readonly string[] | undefined;
   readonly failures: ReadonlyMap<string, boolean> | null;
   readonly annualLimit: number | null;
   readonly missing: boolean;
@@ -103,6 +105,10 @@ const poolAlerts = (
   return signals;
 };
 
+// A dial that is below the reserve for a moment says little. So many minutes in a
+// row do.
+const dialMinutes = 15;
+
 const shortage = {
   grown:
     "The accounts with a weekly limit miss the configured reserve at the use of past weeks. The team has grown since.",
@@ -112,6 +118,9 @@ const shortage = {
   refused:
     "Measured weekly demand alone exceeds capacity at the configured reserve.",
   week: "Weekly demand exceeds capacity at the configured reserve.",
+  // The calculation gave nothing, and the forecast says why.
+  weekAlone:
+    "Accounts are probably running short. The weekly limits alone need more accounts than there are at the configured reserve.",
   // The page can name fewer accounts than there are while this warns.
   largeRequests:
     "Accounts are probably running short. Large requests within five hours can need more accounts than the week alone, and the least the forecast names counts only the week.",
@@ -186,12 +195,14 @@ const reserveDetails = ({
   if (reason === quotaReasons.grown) {
     return shortage.grown;
   }
-  return quality === "ready"
-    ? `Repeated or projected reserve breach. Limiting interval ${when(bindingAt)}. Additional accounts ${count(additional)}. Incremental monthly USD ${count(monthlyUsd)}.`
-    : undefined;
+  if (quality !== "ready") {
+    return shortLimit === "week" ? shortage.weekAlone : undefined;
+  }
+  return `Repeated or projected reserve breach. Limiting interval ${when(bindingAt)}. Additional accounts ${count(additional)}. Incremental monthly USD ${count(monthlyUsd)}.`;
 };
 
 export const alerts = ({
+  belowReserve,
   status,
   projection,
   breaches,
@@ -244,6 +255,13 @@ export const alerts = ({
       plan && breaches.has(provider) ? reserveDetails(plan) : undefined;
     if (details !== undefined) {
       signals.push({ ...common, kind: "reserve", details });
+    } else if (belowReserve?.includes(provider) === true) {
+      signals.push({
+        ...common,
+        details: shortage.largeRequests,
+        kind: "reserve",
+        observations: dialMinutes,
+      });
     }
   }
   return signals;
