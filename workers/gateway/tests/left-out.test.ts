@@ -69,6 +69,7 @@ test("accounts left out are passed on by position, with the ones that are read",
   assert.notEqual(leftOut(moved)?.order, found?.order);
   assert.deepEqual(found, {
     order: found?.order,
+    withoutWeek: [],
     accounts: [
       { position: 1, provider: "codex", reason: "credits_available" },
       { position: 2, provider: "claude", reason: "extra_usage_enabled" },

@@ -1,16 +1,24 @@
 // A Claude seat whose plan has no weekly limit for all models: only the proxy's proof in the same
 // reading makes it one, from the row that arrives to the declaration it is held against.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { Schema } from "effect";
 import type { Route } from "pool-routing";
 import { validUndatedLimits } from "pool-routing/claude-windows";
-import { test } from "vitest";
+import { onTestFinished, test } from "vitest";
 
+import { leftOut, rememberLeftOut } from "../src/proxy/left-out.ts";
 import { readRoutes } from "../src/proxy/route-list.ts";
 import { reserve } from "../src/routing/reservations.ts";
 import { RoutingError } from "../src/routing/router.ts";
 import type { State } from "../src/routing/store.ts";
+import { draftInventory } from "../src/team/draft-inventory.ts";
 import {
   agrees,
   decodeInventory,
@@ -188,4 +196,92 @@ test.each([
   const { inventory, capabilities } = reply(row);
   assert.equal(agrees(declaration, inventory, capabilities), fits);
   assert.equal(withoutMisfits(declaration, reply(row)).misfits, fits ? 0 : 1);
+});
+
+test("the draft declares the week, and the declaration fits the seat it came from", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "seat-"));
+  const at = Date.now();
+  const recent = (row: Route): Route => ({
+    ...row,
+    aliases: [],
+    observedAt: at,
+    windows: row.windows.map((w) => ({
+      ...w,
+      observedAt: at,
+      resetAt: at + 3_600_000,
+    })),
+  });
+  const rows = [
+    recent(withLimits(seat, noWeek)),
+    recent(withLimits(["five_hour", "seven_day"], {}, { account: "two" })),
+  ];
+  const slots = rows.map(({ account, provider }) => ({
+    account,
+    provider,
+    service: false,
+    inactive: false,
+  }));
+  const server = createServer((req, res) => {
+    req.resume();
+    res.setHeader("content-type", "application/json");
+    res.end(
+      JSON.stringify({
+        inventory: rows,
+        capabilities: slots.map(({ account, provider }) => ({
+          account,
+          provider,
+          method: "loopback",
+          status: "connected",
+          observedAt: at,
+        })),
+      })
+    );
+  });
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const file = (name: string, text: string) => {
+    const target = path.join(dir, name);
+    writeFileSync(target, text, { mode: 0o600 });
+    return target;
+  };
+  const socket = path.join(dir, "proxy");
+  server.listen(socket);
+  await once(server, "listening");
+  const { text } = await draftInventory(
+    {
+      POOL_NAME: "example",
+      POOL_PROXY_SOCKET: socket,
+      POOL_PROXY_KEY_FILE: file("key", randomBytes(32).toString("hex")),
+      POOL_ACCOUNTS_FILE: file("accounts", JSON.stringify(slots)),
+    },
+    at - 1000,
+    at + 600_000
+  );
+  const draft = decodeInventory(JSON.parse(text));
+  assert.deepEqual(
+    draft.accounts.map((a) =>
+      "unsupported" in a ? undefined : new Set(a.claudeWindows)
+    ),
+    [
+      new Set(["five_hour", "seven_day", "seven_day_fable"]),
+      new Set(["five_hour", "seven_day"]),
+    ]
+  );
+  assert.ok(agrees(draft, rows));
+});
+
+test("the operator report names every account without a week by its place", () => {
+  const rows = [
+    withLimits(["five_hour", "seven_day"], {}, { account: "two" }),
+    withLimits(seat, noWeek),
+  ];
+  rememberLeftOut(
+    rows,
+    "v1",
+    rows.map(({ account, provider }) => ({ account, provider }))
+  );
+  assert.deepEqual(leftOut(rows)?.withoutWeek, [2]);
 });

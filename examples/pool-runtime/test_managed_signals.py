@@ -145,20 +145,24 @@ class ManagedSignals(unittest.TestCase):
         order = "0123456789abcdef"
 
         def read(rows, seen=(other,), **changes):
-            companion.write_text(json.dumps({**binding, "accounts": rows, "read": seen, "order": order, **changes}))
+            companion.write_text(json.dumps({**binding, "accounts": rows, "read": seen, "withoutWeek": [], "order": order,
+                                             **changes}))
             companion.chmod(0o600)
             return self.check()[0]["leftOut"]
 
-        self.assertEqual(read([]), {"accounts": [], "read": [other], "unserved": [], "order": order})
+        self.assertEqual(read([]), {"accounts": [], "read": [other], "unserved": [], "withoutWeek": [],
+                                    "order": order})
+        self.assertEqual(read([], withoutWeek=[4, 2])["withoutWeek"], [2, 4])
         self.assertEqual(read([claude, codex]), {"accounts": [codex, claude], "read": [other], "unserved": ["claude"],
-                                                "order": order})
+                                                "withoutWeek": [], "order": order})
         for change in ({"position": 0}, {"position": True}, {"provider": "private"}, {"provider": []},
                        {"reason": "credits_available"}, {"reason": []}, {"account": "private"}):
             self.assertIsNone(read([{**claude, **change}]))
         for change in ({"position": 0}, {"provider": "private"}, {"provider": []}, {"left": 1}, {"account": "private"}):
             self.assertIsNone(read([claude], [{**other, **change}]))
         for change in ({"sequence": 18}, {"generation": 8}, {"observedAt": NOW}, {"accounts": None}, {"read": {}}, {"order": "private"},
-                       {"order": None}, {"extra": 1}):
+                       {"order": None}, {"withoutWeek": None}, {"withoutWeek": [0]}, {"withoutWeek": ["private"]},
+                       {"extra": 1}):
             self.assertIsNone(read([claude], **change))
 
     def test_secret_store_state_is_closed_and_joins_only_its_own_snapshot(self):

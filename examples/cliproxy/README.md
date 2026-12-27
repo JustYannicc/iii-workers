@@ -58,10 +58,22 @@ A plan may have no five-hour limit. The proxy accepts one only when the provider
 
 | Provider | Accepted without a five-hour limit | Refused |
 | --- | --- | --- |
-| Claude | `five_hour` is null, `seven_day` is valid and `limits` has no row that names a session | `five_hour` missing or malformed, no valid `seven_day`, or a session row beside the null |
+| Claude | `five_hour` is null, the week is valid and `limits` has no row that names a session | `five_hour` missing or malformed, no valid week, or a malformed session row beside the null |
 | Codex | `primary_window` or `secondary_window` is null and the other is a valid window of exactly 604,800 seconds | Either name missing or malformed, both null, or a single window of any other length |
 
 A missing name is refused because it can also mean that the answer changed. An answer that would count as a plan without the limit is refused as well if it repeats the name of a limit field, since a decoder keeps only one of the values, or if it holds a balance under another name that mentions a session or hours. For Codex, any further window counts. A refused reading raises the `invalid_usage` warning for its provider. An accepted one raises none.
+
+A Claude seat may have no weekly limit for all models, only weeks for single ones. The proxy sets `noWeek: true` on its inventory row if one answer proves all of this:
+
+- `seven_day` is null, and the five-hour limit is valid.
+- `limits` has a week with a reset date for Opus, Sonnet or Fable, and apart from the session no row for anything else.
+- No other field could be such a week: none that the proxy does not know holds a number or a reset, and there are no shares of a common week.
+
+An empty week of one model then stops that model’s family alone. A model without a week of its own has only the session as its limit. If the running proxy saw a week empty, for all models or for one family, and a later answer no longer names it, the limit holds until that week ends, until the account’s own answer shows the week again, or until a new sign-in.
+
+A `limits` row supplies the value of `five_hour` or `seven_day` if that field is null. If both are null and `limits` is empty, the account is refused with `claude_no_limits`: a seat billed by use answers like that, and so does a free organization. If the week is null without the proof, the code is `claude_week_unclear`. Both answers are reused for 45 seconds, and the scheduled inventory asks again every minute.
+
+An old Enterprise seat can show a week that stays at 0% although it is used. The proxy cannot tell and takes the week as it is, so only the five-hour limit holds such a seat back.
 
 Codex buckets end in `-primary` and `-secondary`. A week alone or beside a shorter window is always `-secondary`, wherever the answer lists it, so its history, reservations and declaration stay with the same counter when a plan gains or loses the shorter limit. Any other pair keeps the names of its positions. When Codex reports `allowed: false` or `limit_reached: true`, every reported window reads as empty.
 
