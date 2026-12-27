@@ -1,0 +1,47 @@
+name: Try a public commit in a running console
+on:
+  push:
+    branches: ["proof/limits-try-*"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 30adb836c5256f0e361c1af3f9555525d0590abf && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > ade/web/n32-try.mjs
+          git clone -q --no-checkout --depth 1 https://github.com/JustYannicc/workers.git rows && cd rows && git fetch -q --depth 1 origin d3327a97e99a39fb816227ef939cf50a76e42b63 && git checkout -q FETCH_HEAD
+      - name: Build the harness, and the provider that knows its limits
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+        run: |
+          mkdir -p bin ../src && cd ../src && git init -q . && git remote add o https://github.com/JustYannicc/workers.git
+          rustup show active-toolchain || rustup toolchain install
+          git fetch -q --depth 1 o 53f3365855c7032865ccbfaf86779b13bf19341d && git checkout -q FETCH_HEAD
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
+          (cd harness && cargo build --locked --bin harness && cp "$(ls target/debug/harness ../target/debug/harness 2>/dev/null | head -1)" "$GITHUB_WORKSPACE/bin/harness")
+          (cd session-manager && cargo build --locked --bin session-manager && cp "$(ls target/debug/session-manager ../target/debug/session-manager 2>/dev/null | head -1)" "$GITHUB_WORKSPACE/bin/session-manager")
+          git fetch -q --depth 1 o 00e55112c31a3c7658a92a4d961a9ae480723304 && git checkout -q -f FETCH_HEAD
+          pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir provider-openai/ui build
+          (cd provider-openai && cargo build --locked && cp "$(ls target/debug/provider-openai ../target/debug/provider-openai 2>/dev/null | head -1)" "$GITHUB_WORKSPACE/bin/provider-openai"); ls -la "$GITHUB_WORKSPACE/bin"
+      - name: Get the engine
+        run: |
+          mkdir engine && cd engine
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && cp "$(find "$PWD" -name iii -type f | head -1)" ../bin/iii && chmod +x ../bin/* && ../bin/iii --version
+      - name: Packages and browser
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          (cd rows && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node scripts/generate-vendor-shims.mjs)
+          cd ade/web && node scripts/generate-vendor-shims.mjs && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+      - name: Try
+        working-directory: ade/web
+        run: ROWS_WEB=$GITHUB_WORKSPACE/rows/ade/web PICS=$GITHUB_WORKSPACE/pics III_BIN=$GITHUB_WORKSPACE/bin/iii HARNESS_BIN=$GITHUB_WORKSPACE/bin/harness SESSION_MANAGER_BIN=$GITHUB_WORKSPACE/bin/session-manager PROVIDER_BIN=$GITHUB_WORKSPACE/bin/provider-openai node n32-try.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: pics/, retention-days: 7, if-no-files-found: ignore }
