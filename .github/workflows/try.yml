@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  OWN: 83da4b843703c291584a1d9deecd970354a00362
+  OWN: 59dbf238f9387d52a67aa77079416bccec10e4b0
   MAIN: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2
 jobs:
   measure:
@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: one-window, windows: 1, background: "0", traces: "1", profile: "0", label: still, commit: 83da4b843703c291584a1d9deecd970354a00362 }
-          - { name: six-side-by-side, windows: 6, background: "0", traces: "1", profile: "0", label: still, commit: 83da4b843703c291584a1d9deecd970354a00362 }
+          - { name: one-window, windows: 1, background: "0", traces: "1", profile: "0", label: still, commit: 59dbf238f9387d52a67aa77079416bccec10e4b0 }
+          - { name: six-side-by-side, windows: 6, background: "0", traces: "1", profile: "0", label: still, commit: 59dbf238f9387d52a67aa77079416bccec10e4b0 }
     env:
       NEW: "${{ matrix.commit || 'c988c57a6f232b371cd72c144163829183ef62db' }}"
       NAME: "${{ matrix.label || 'own' }}"
