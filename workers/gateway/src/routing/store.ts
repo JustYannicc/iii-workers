@@ -6,6 +6,7 @@ import { Effect, Option, Redacted, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 import { lockCreation } from "iii-effect-adapters/generation";
 
+import type { Patience } from "./outage.ts";
 import { unexpired } from "./settlements.ts";
 import type { CommitObserver } from "./transaction.ts";
 import { transaction as runTransaction } from "./transaction.ts";
@@ -115,8 +116,16 @@ export const makeStore = (options: RouterOptions) => {
   const keyId =
     grantExclusions === undefined ? original : `grants:v1:${original}`;
   const lock = Semaphore.makeUnsafe(1);
-  const transaction = <A>(work: Work<A>, observer?: CommitObserver<A>) =>
-    guarded(lock.withPermits(1)(runTransaction(options, work, observer)));
+  // A patient write waits for the database while it holds the lock, so one
+  // caller asks for it and the others queue behind that one.
+  const transaction = <A>(
+    work: Work<A>,
+    observer?: CommitObserver<A>,
+    patience?: Patience<A>
+  ) =>
+    guarded(
+      lock.withPermits(1)(runTransaction(options, work, observer, patience))
+    );
 
   const read = (mode: "read" | "write" | "initialize") =>
     Effect.gen(function* load() {
@@ -219,7 +228,8 @@ export const makeStore = (options: RouterOptions) => {
   const locked = <A>(
     work: (state: State) => Work<A>,
     recovering = false,
-    observer?: CommitObserver<A>
+    observer?: CommitObserver<A>,
+    patience?: Patience<A>
   ) =>
     transaction(
       Effect.gen(function* underLock() {
@@ -229,13 +239,15 @@ export const makeStore = (options: RouterOptions) => {
         }
         return yield* work(state);
       }),
-      observer
+      observer,
+      patience
     );
   const inspect = <A>(work: (state: State) => Work<A>) => locked(work);
   const update = <A>(
     change: (state: State, now: number) => Work<readonly [State, A]>,
     recovering = false,
-    observer?: CommitObserver<A>
+    observer?: CommitObserver<A>,
+    patience?: Patience<A>
   ) =>
     locked(
       (state) =>
@@ -267,7 +279,8 @@ export const makeStore = (options: RouterOptions) => {
           return result;
         }),
       recovering,
-      observer
+      observer,
+      patience
     );
   const readCurrent = Effect.gen(function* readUnderLease() {
     yield* check;

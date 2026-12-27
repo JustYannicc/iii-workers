@@ -1,6 +1,8 @@
-import { Cause, Context, Effect, Exit, Fiber, Option, Schema } from "effect";
+import { Cause, Context, Effect, Exit, Fiber, Option } from "effect";
 import { SqlClient, SqlError } from "effect/sql";
 
+import { outage, rejected } from "./outage.ts";
+import type { Patience } from "./outage.ts";
 import type { RouterOptions } from "./types.ts";
 
 type Register = (release: () => void) => void;
@@ -16,7 +18,8 @@ const current = Context.Reference<Attempt | null>("gateway/RouteAttempt", {
 });
 
 // Only a hook on this transaction's connection and generation participates.
-// A standalone write (including a denial) has no routing retry.
+// A standalone write has no routing retry. A denial made again after an outage
+// keeps its first reservation, which leaves its quarter uncertified.
 export const onRouteRetry = (owner: Owner) =>
   Effect.gen(function* registerRetry() {
     const attempt = yield* current;
@@ -49,37 +52,6 @@ export interface CommitObserver<A> {
   readonly committed: (value: A) => void;
 }
 
-// A PostgreSQL rejection, including a serialization failure at COMMIT,
-// rolls the attempt back. A lost connection can hide a successful commit.
-const serverRefusal = Schema.is(
-  Schema.Struct({
-    severityUnlocalized: Schema.Literal("ERROR"),
-    code: Schema.String.check(Schema.isPattern(/^[0-9A-Z]{5}$/u)),
-  })
-);
-const rejected = (cause: Cause.Cause<unknown>) => {
-  const [only] = cause.reasons;
-  if (
-    cause.reasons.length !== 1 ||
-    !only ||
-    !Cause.isFailReason(only) ||
-    !SqlError.isSqlError(only.error)
-  ) {
-    return false;
-  }
-  const { reason } = only.error;
-  if (reason._tag !== "UnknownError") {
-    return reason._tag !== "ConnectionError";
-  }
-  // PgClient marks a ROLLBACK command tag as a commit error. A deferred
-  // trigger can also reject COMMIT with an unclassified SQLSTATE.
-  const detail = reason.cause;
-  return (
-    reason.operation === "commit" ||
-    (serverRefusal(detail) && detail.code !== "40003")
-  );
-};
-
 export const transaction = <A>(
   {
     pool,
@@ -87,16 +59,19 @@ export const transaction = <A>(
     check,
   }: Pick<RouterOptions, "pool" | "generation" | "check">,
   work: Effect.Effect<A, unknown, SqlClient.SqlClient>,
-  observer?: CommitObserver<A>
+  observer?: CommitObserver<A>,
+  patience?: Patience<A>
 ) =>
   Effect.gen(function* run() {
     const sql = yield* SqlClient.SqlClient;
     // Local to this execution, even when the same Effect is run again.
     const releases: (() => void)[] = [];
     let committing = false;
+    const attempts = outage(patience);
     const fenced = Effect.gen(function* fenced() {
       yield* check;
-      // Only a fresh attempt after a definite rollback gets here again.
+      // Only a fresh attempt gets here again. If the last one was saved after
+      // all, the seal misses its delivery and leaves a gap, never a wrong sum.
       // Never release on the last failure or before rechecking the lease.
       for (const release of releases.splice(0)) {
         release();
@@ -127,7 +102,7 @@ export const transaction = <A>(
       }
       return result;
     });
-    const write = sql.withTransaction(fenced);
+    const write = attempts.transaction(fenced);
     // Cancellation must still stop acquisition and the body. Once COMMIT
     // starts, let this attempt finish cleanup and read its own exit before
     // delivering cancellation. Otherwise interruption can hide a rejection.
@@ -151,6 +126,6 @@ export const transaction = <A>(
     return yield* observed.pipe(
       Effect.sandbox,
       Effect.retry({ times: 3, while: serialized }),
-      Effect.catch(Effect.failCause)
+      attempts.repeat
     );
   });

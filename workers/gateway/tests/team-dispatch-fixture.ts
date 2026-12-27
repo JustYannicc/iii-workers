@@ -181,18 +181,22 @@ export const fixture = (
     check: recordStep("lease"),
     router: {
       ...router,
-      admit: (input, begin) =>
-        router.admit(input, (ticket, verified) =>
-          begin(
-            ticket,
-            controls?.admissionCaller === undefined
-              ? verified
-              : { ...verified, caller: controls.admissionCaller }
-          )
+      admit: (input, begin, persistence) =>
+        router.admit(
+          input,
+          (ticket, verified) =>
+            begin(
+              ticket,
+              controls?.admissionCaller === undefined
+                ? verified
+                : { ...verified, caller: controls.admissionCaller }
+            ),
+          persistence
         ),
       discover: (...args) =>
         recordStep("catalog").pipe(Effect.andThen(router.discover(...args))),
-      retry: (ticket, rejection, input, onDispatch, onFinish, onSettled) => {
+      retry: (ticket, rejection, input, onDispatch, onFinish, ...rest) => {
+        const [onSettled] = rest;
         if (controls) {
           calls.push("retry");
         }
@@ -203,7 +207,7 @@ export const fixture = (
             input,
             onDispatch,
             onFinish,
-            onSettled
+            ...rest
           );
         }
         // Simulate a selector returning the previous account despite its cooldown.
@@ -228,9 +232,9 @@ export const fixture = (
           await controls?.beforeCheck?.();
         }).pipe(Effect.andThen(router.checkDispatch(...args)));
       },
-      finish: (ticket, outcome, onFinish) => {
+      finish: (ticket, outcome, onFinish, persistence) => {
         calls.push(outcome.kind);
-        return router.finish(ticket, outcome, onFinish);
+        return router.finish(ticket, outcome, onFinish, persistence);
       },
     },
     outbox: {

@@ -1,5 +1,7 @@
 import { Effect, Exit } from "effect";
 
+import type { Persistence } from "../routing/outage.ts";
+
 // A write this owner cannot resolve: admission or the retry's first
 // settlement may have committed, or a settlement failed or never returned.
 // Each is named only by its phase, never by a ticket, caller or count.
@@ -20,8 +22,25 @@ export type Fault = (phase: Unresolved) => Effect.Effect<void>;
 export interface Phase {
   started: boolean;
   done: boolean;
+  // Something it wrote may be saved. A new try can prove that nothing was.
+  writing: boolean;
+  late: boolean;
 }
-export const phase = (): Phase => ({ started: false, done: false });
+export const phase = (): Phase => ({
+  started: false,
+  done: false,
+  writing: false,
+  late: false,
+});
+
+// A phase may write again after a database outage, but only within its own
+// deadline, which goes on from its first try.
+export const persistence = (state: Phase): Persistence => ({
+  open: () => state.writing && !state.done && !state.late,
+  again: () => {
+    state.writing = false;
+  },
+});
 
 /**
  * Start a phase's deadline once. The timer runs in a fiber of its own, so
@@ -29,6 +48,7 @@ export const phase = (): Phase => ({ started: false, done: false });
  */
 export const arm = (fault: Fault, state: Phase, label: Unresolved) =>
   Effect.suspend(() => {
+    state.writing = true;
     if (state.started) {
       return Effect.void;
     }
@@ -36,7 +56,10 @@ export const arm = (fault: Fault, state: Phase, label: Unresolved) =>
     return Effect.forkDetach(
       Effect.sleep(unresolvedDeadlineMs).pipe(
         Effect.andThen(
-          Effect.suspend(() => (state.done ? Effect.void : fault(label)))
+          Effect.suspend(() => {
+            state.late = true;
+            return state.done ? Effect.void : fault(label);
+          })
         )
       )
     ).pipe(Effect.asVoid);
@@ -58,16 +81,16 @@ export const close =
       )
     );
 
-// A write that is possibly committed from its start.
+// A write that is possibly committed from its start. It gets the time it has.
 export const watched = <A, E, R>(
   fault: Fault,
   late: Unresolved,
   failed: Unresolved,
-  effect: Effect.Effect<A, E, R>
+  write: (time: Persistence) => Effect.Effect<A, E, R>
 ) => {
   const state = phase();
   return arm(fault, state, late).pipe(
-    Effect.andThen(effect),
+    Effect.andThen(Effect.suspend(() => write(persistence(state)))),
     close(fault, state, failed, () => true)
   );
 };

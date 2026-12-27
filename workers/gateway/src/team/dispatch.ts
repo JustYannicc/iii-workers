@@ -3,8 +3,9 @@ import { isDeepStrictEqual } from "node:util";
 
 import { AccessVerificationError } from "access/client";
 import { Effect, Result as Attempt } from "effect";
-import { SqlClient } from "effect/sql";
+import type { SqlClient } from "effect/sql";
 
+import { outlast } from "../routing/outage.ts";
 import { reselectable, RoutingError } from "../routing/router.ts";
 import type { Outcome, Principal, Request, Ticket } from "../routing/router.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
@@ -22,7 +23,7 @@ import type { Inference } from "./request.ts";
 import { confirmFresh, StaleOwnerError } from "./stream-guard.ts";
 import type { DoorOptions, Output, Refusal } from "./transport.ts";
 import { confirmed, UnconfirmedTurnError } from "./unconfirmed-turn.ts";
-import { arm, close, phase, watched } from "./unresolved.ts";
+import { arm, close, persistence, phase, watched } from "./unresolved.ts";
 import type { Phase } from "./unresolved.ts";
 import {
   unavailableVerifier,
@@ -89,43 +90,45 @@ const recordDenial = (
     if (!(yield* confirm(services, request.signal))) {
       return yield* Effect.fail(unavailable());
     }
-    const sql = yield* SqlClient.SqlClient;
     const id = randomUUID();
     // The denial's delivery may commit without this process knowing, as a
-    // settlement may: it is watched the same way.
+    // settlement may: it is watched the same way. Cut off before COMMIT, it is
+    // written again under the same id.
     writing = true;
     yield* watched(
       services.fault,
       "settlement_deadline",
       "settlement_failed",
-      sql.withTransaction(
-        Effect.gen(function* writeDenial() {
-          yield* check;
-          // Checked after the lease check too, which can wait.
-          if (services.stopped()) {
-            return yield* Effect.fail(unavailable());
-          }
-          yield* outbox.begin(
-            { ...target, id, peakStreams: 0 },
-            principal.team,
-            principal.caller,
-            performance.now() - queued,
-            evidence.get(principal)
-          );
-          // A fault while the delivery began rolls the denial back.
-          if (services.stopped()) {
-            return yield* Effect.fail(unavailable());
-          }
-          yield* error.accountLimit
-            ? outbox.finish(id, "denied")
-            : outbox.finish(id, "failed", "never_dispatched");
-          yield* check;
-          // A stop during the write or the last lease check rolls it back.
-          if (services.stopped()) {
-            return yield* Effect.fail(unavailable());
-          }
-        })
-      )
+      (time) =>
+        outlast(
+          time,
+          Effect.gen(function* writeDenial() {
+            yield* check;
+            // Checked after the lease check too, which can wait.
+            if (services.stopped()) {
+              return yield* Effect.fail(unavailable());
+            }
+            yield* outbox.begin(
+              { ...target, id, peakStreams: 0 },
+              principal.team,
+              principal.caller,
+              performance.now() - queued,
+              evidence.get(principal)
+            );
+            // A fault while the delivery began rolls the denial back.
+            if (services.stopped()) {
+              return yield* Effect.fail(unavailable());
+            }
+            yield* error.accountLimit
+              ? outbox.finish(id, "denied")
+              : outbox.finish(id, "failed", "never_dispatched");
+            yield* check;
+            // A stop during the write or the last lease check rolls it back.
+            if (services.stopped()) {
+              return yield* Effect.fail(unavailable());
+            }
+          })
+        )
     );
   }).pipe(
     // Missing labels cannot create usage. Never suggest retrying an uncertain write.
@@ -234,7 +237,8 @@ const dispatch = (
   const owners = new Map<string, string>();
   // Each possibly-writing phase has its own deadline and outcome. Once
   // begin is entered, admission may have committed whatever Routing answers,
-  // a typed "unavailable" included.
+  // a typed "unavailable" included. Only Routing's next try, made after a
+  // database outage, can prove that it did not.
   // An owner stopped while admission waited writes nothing.
   const begin = (state: Phase) => (ticket: Ticket, verified: Principal) =>
     Effect.gen(function* beginAdmission() {
@@ -267,7 +271,7 @@ const dispatch = (
         fault,
         "settlement_deadline",
         "settlement_failed",
-        router.finish(ticket, outcome, onFinish)
+        (time) => router.finish(ticket, outcome, onFinish, time)
       );
     });
   // Admission owns the durable interrupted placeholder. Settlement is
@@ -300,19 +304,21 @@ const dispatch = (
           );
         });
       const admission = phase();
-      let ticket = yield* router.admit(request, begin(admission)).pipe(
-        close(fault, admission, "admission_unknown", () => admission.started),
-        Effect.mapError((error) =>
-          error.inventory && (admission.started || services.stopped())
-            ? unavailable()
-            : error
-        ),
-        Effect.tapError((error) =>
-          admission.started || output.signal.aborted
-            ? Effect.void
-            : recordDenial(services, request, queued, error)
-        )
-      );
+      let ticket = yield* router
+        .admit(request, begin(admission), persistence(admission))
+        .pipe(
+          close(fault, admission, "admission_unknown", () => admission.writing),
+          Effect.mapError((error) =>
+            error.inventory && (admission.writing || services.stopped())
+              ? unavailable()
+              : error
+          ),
+          Effect.tapError((error) =>
+            admission.writing || output.signal.aborted
+              ? Effect.void
+              : recordDenial(services, request, queued, error)
+          )
+        );
       let result = yield* attempt(ticket);
       let throttle: Refusal | undefined;
       if (
@@ -371,26 +377,27 @@ const dispatch = (
                 return services.stopped()
                   ? Effect.fail(unavailable())
                   : Effect.void;
-              })
+              }),
+              { settle: persistence(retry), admit: persistence(readmission) }
             )
             .pipe(
               close(
                 fault,
                 readmission,
                 "admission_unknown",
-                () => readmission.started
+                () => readmission.writing
               ),
               close(
                 fault,
                 retry,
                 "retry_unknown",
-                () => progress.stage === "settling" && !readmission.started
+                () => progress.stage === "settling" && !readmission.writing
               )
             )
         );
         if (Attempt.isFailure(retried)) {
           // Either write's outcome is unknown and has stopped this owner.
-          if (readmission.started || progress.stage === "settling") {
+          if (readmission.writing || progress.stage === "settling") {
             return routingFailure(
               retried.failure.inventory ? unavailable() : retried.failure
             );
@@ -405,12 +412,9 @@ const dispatch = (
           if (!(yield* confirm(services))) {
             return yield* Effect.fail(unavailable());
           }
-          const sql = yield* SqlClient.SqlClient;
-          yield* watched(
-            fault,
-            "retry_deadline",
-            "retry_unknown",
-            sql.withTransaction(
+          yield* watched(fault, "retry_deadline", "retry_unknown", (time) =>
+            outlast(
+              time,
               Effect.gen(function* recordThrottle() {
                 yield* check;
                 // Checked after the lease check too, which can wait.
