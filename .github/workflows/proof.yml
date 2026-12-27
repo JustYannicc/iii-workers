@@ -19,6 +19,7 @@ jobs:
           - { name: effort-as-bars, commit: 1931acd4a0114ea3dd58d1fc991258b194a52709 }
           - { name: maths, commit: 78aa3287146ccd6332d373b7c939edd3aa2a55eb }
           - { name: one-panel-width, commit: 7aa51085a4ef64a0305992049fc031915540d09b }
+          - { name: text-direction, commit: efa2486471803c3c12ef36e6efcce0476efc4291 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -71,6 +72,7 @@ jobs:
           - { part: effort-as-bars, commit: 1931acd4a0114ea3dd58d1fc991258b194a52709 }
           - { part: maths, commit: 78aa3287146ccd6332d373b7c939edd3aa2a55eb }
           - { part: one-panel-width, commit: 7aa51085a4ef64a0305992049fc031915540d09b }
+          - { part: text-direction, commit: efa2486471803c3c12ef36e6efcce0476efc4291, before: ea21885890c1b3df562394b620a72c7cf10d399a }
           - { part: new-chat, commit: 4eb6bc18906e5fc98c0271dc8450e1024743ef4a, before: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
