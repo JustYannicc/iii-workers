@@ -12,14 +12,16 @@ jobs:
       matrix:
         run:
           - >-
-            cd harness && cargo fmt --check && cargo clippy --locked --all-features --test accounts_engine -- -D warnings && for i in $(seq 20); do cargo test --locked --all-features --test accounts_engine || exit 1; done
+            cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - >-
-            : both at one millisecond, as it can happen on main, has to fail && cd harness && python3 -c "p='tests/accounts_engine.rs'; s=open(p).read(); a='now_ms() + 1 });'; assert s.count(a)==1; open(p,'w').write(s.replace(a, 'world.claude[\"logins\"].as_array().unwrap().last().unwrap()[\"expires_at_ms\"].as_u64().unwrap() - world.link_ms });'))" && git diff && cargo test --locked --all-features --test accounts_engine --no-run && { cargo test --locked --all-features --test accounts_engine a_sign_in_that_lands_on_another_account_says_which 2>&1 | tee red.txt; grep -A3 "panicked at tests/accounts_engine.rs:16" red.txt | grep "left. String(.default.)\|left: String(.default.)"; }
+            cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - >-
+            : without the fix the new test has to fail && cd harness && grep -q "!limits_begin && !opts.summary" src/functions/ext_turn.rs && sed -i "s/!limits_begin \&\& !opts.summary/!limits_begin/" src/functions/ext_turn.rs && git diff && cargo test --locked --all-features --lib --no-run && { cargo test --locked --all-features --lib a_summary_is_never_taken 2>&1 | tee red.txt; grep -q "test result: FAILED. 0 passed; 1 failed" red.txt; }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 175738f1420237d6a89b40ba0636f8ecd39be354 # the full hash, pushed to the fork
+      COMMIT: 5ac1e27ce3cafe9f8ed7fa016c308b53d9077ef3 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
