@@ -6,20 +6,18 @@ permissions:
   contents: read
 jobs:
   test:
-    name: one unit test on macOS, ${{ matrix.at }}
+    name: the tmux worker's unit tests, ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { at: main, commit: 9eb457d092ea2bdb41f125afa096f910a04b34f6 }
-          - { at: change, commit: 26605a395287019d3d978c10393eafd0066ff4e9 }
-    runs-on: macos-15
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
       run:
         shell: bash
     env:
-      COMMIT: ${{ matrix.commit }}
+      COMMIT: b9ef7981b7cef9051809687b089daf627f28842e
       TEST: accounts::outside::tests::transcripts_are_read_from_where_they_were_left
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -27,30 +25,25 @@ jobs:
       III_ENGINE_WS_URL: ws://127.0.0.1:9
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
+      # A repository of the runner's own, so its short history is nobody else's.
       - name: Get the commit
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
-          # The worker holds its pages; this test doesn't look at them.
+          # The worker holds its pages; these tests don't look at what is in them.
           mkdir -p tmux/ui/dist && touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
-      - name: Build
+          command -v tmux || { [ "$RUNNER_OS" = macOS ] && brew install tmux || { sudo apt-get update && sudo apt-get install -y tmux; }; }
+      - name: Format
         working-directory: tmux
-        run: cargo test --locked --all-features --no-run --lib
-      # Red is an answer too, so the job only fails when an answer differs from the others or a test didn't run.
-      - name: The test three times as it is, three times with the temporary folder's real path
+        run: cargo fmt --check
+      - name: The repaired test, three times, with a folder behind a link
         working-directory: tmux
         run: |
-          given=${TMPDIR:-/tmp}; real=$(cd "$given" && pwd -P); echo "temporary folder: $given, really $real"
-          ask() {
-            for n in 1 2 3; do
-              TMPDIR=$2 cargo test -q --locked --all-features --lib -- --exact "$TEST" > out.txt 2>&1 || true
-              if grep -q '^test result: ok. 1 passed' out.txt; then a=passed
-              elif grep -q '^test result: FAILED. 0 passed; 1 failed' out.txt; then a=failed; grep -A1 'panicked at' out.txt
-              else cat out.txt; echo "::error::the test didn't run"; exit 1; fi
-              echo "$1, run $n: $a"; echo "$1: $a" >> answers.txt
-            done
-          }
-          ask "as it is" "$given"; ask "real path" "$real"
-          sort answers.txt | uniq -c
-          echo "::notice::${{ matrix.at }}: $(sort answers.txt | uniq -c | tr '\n' ';')"
-          [ "$(sort -u answers.txt | wc -l)" -eq 2 ]
+          mkdir -p "$RUNNER_TEMP/real" && ln -s "$RUNNER_TEMP/real" "$RUNNER_TEMP/link"
+          for n in 1 2 3; do
+            TMPDIR=$RUNNER_TEMP/link cargo test -q --locked --all-features --lib -- --exact "$TEST" | tee out.txt
+            grep -q '^test result: ok. 1 passed' out.txt
+          done
+      - name: All unit tests, as a person runs them
+        working-directory: tmux
+        run: cargo test --locked --all-features --no-fail-fast --lib
