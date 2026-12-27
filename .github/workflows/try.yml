@@ -15,7 +15,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4491e15b65f44fe0778a3f8befb208e6459805c8 && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git efbc87bdc4f9872a708e3358d3b68391293c40c6 && git checkout -q FETCH_HEAD
       - name: Get the engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
@@ -40,13 +40,13 @@ jobs:
   try:
     needs: build
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [engine, button, fallback, windows] } }
+    strategy: { fail-fast: false, matrix: { part: [engine, button, fallback, windows, find] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4491e15b65f44fe0778a3f8befb208e6459805c8 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git efbc87bdc4f9872a708e3358d3b68391293c40c6 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got }
