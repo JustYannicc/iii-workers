@@ -17,11 +17,12 @@ jobs:
           - name: format and clippy
             run: |
               cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - name: each of five old faults turns its own test red
+          - name: each of six old faults turns its own test red
             run: |
               cat > /tmp/mutations.py <<'EOF'
               import subprocess,sys,re
-              M=[('returned','src/egress/gate.rs','            removed.remove(&id);\n            gate.cut();\n','            removed.remove(&id);\n            gate.close();\n','--lib','an_exit_node_that_went_and_came_back_may_have_been_dialled_past'),
+              M=[('returned','src/egress/gate.rs','            &mut removed,\n        ) {\n            gate.cut();\n','            &mut removed,\n        ) {\n            gate.close();\n','--lib','an_exit_node_that_went_and_came_back_may_have_been_dialled_past'),
+               ('stale','src/egress/gate.rs','.is_some_and(|id| removed.remove(&id))','.is_some_and(|id| removed.contains(&id))','--lib','an_exit_node_that_went_and_came_back_may_have_been_dialled_past'),
                ('lost','src/egress/gate.rs','goes unseen.\n            gate.cut();\n','goes unseen.\n            gate.close();\n','--lib','what_a_lost_bus_did_not_tell_counts_as_dialled'),
                ('connect','src/egress/gate.rs','        _ = admission.ended() => {}\n        _ = passing => {}\n','        _ = passing => {}\n','--lib','a_connection_still_waiting_for_the_daemon_ends_with_the_close'),
                ('limits','src/egress/config.rs','if !(1..=MAX_CHECK_SECONDS).contains(&self.check_seconds) {','if self.check_seconds == 0 {','--lib','times_too_long_to_reckon_with_are_refused'),
@@ -49,7 +50,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 0a3544479346c226d9522d575c92b7b3dfb7e070
+      COMMIT: b1f1f9ce5ca91a0cce0121255bd106235ae5fe9b
       FOLDER: tailscale
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
