@@ -246,6 +246,23 @@ test.each([
   }
 );
 
+test("a refused revision is judged by what waits when it comes again", async () => {
+  const { asked, send } = device("refused");
+  const other = { ...question, id: "ny_q_1_s.other" };
+  await world({ INBOX_CHAT_NOTICE: "true" })(
+    Effect.gen(function* run() {
+      assert.equal(yield* ring(needs(callItem), send), "refused");
+      assert.equal(asked.length, 0);
+      assert.equal(yield* ring(needs(callItem, question), send), "refused");
+      assert.equal(asked.length, 1);
+      assert.equal(yield* ring(needs(other), send), "sent");
+      assert.equal(asked.length, 2);
+      assert.equal(yield* ring(needs(question), send), "sent");
+      assert.equal(asked.length, 2);
+    })
+  );
+});
+
 test("a question Inbox has not told of yet waits a minute", async () => {
   const { asked, send } = device();
   await world()(

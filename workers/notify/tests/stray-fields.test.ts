@@ -13,6 +13,13 @@ test("a write takes a call with a field it does not know, so that no notice is l
   assert.deepEqual(
     droppedByWrites({
       calls: {
+        "notify::chat-notice": {
+          id: "n1",
+          kind: "done",
+          op: "send",
+          revision: 1,
+          session_id: "s1",
+        },
         "notify::send": {
           body: "A payment waits for you.",
           title: "Approval waiting",
@@ -21,6 +28,7 @@ test("a write takes a call with a field it does not know, so that no notice is l
       },
       exported: Object.values(contracts),
       takesMore: {
+        "notify::chat-notice": ARRIVES,
         "notify::send": ARRIVES,
         "notify::withdraw": ARRIVES,
       },
