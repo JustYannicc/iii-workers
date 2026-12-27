@@ -1,8 +1,16 @@
-import { claudeWindowApplies } from "pool-routing/claude-windows";
-
-import { nextBoundary } from "./calendar.ts";
+import { bridgeReadings } from "./bridged-readings.ts";
 import { claudeAlternatives } from "./claude-weeks.ts";
 import { sharedFixedProject } from "./fixed-project.ts";
+import {
+  advance,
+  consumed,
+  holdsBack,
+  known,
+  leadOf,
+  measureOf,
+} from "./limit-periods.ts";
+import type { Known } from "./limit-periods.ts";
+import { leftOut, measuredRoutes, routeKey } from "./measured-routes.ts";
 import { projectBudget } from "./metered-budget.ts";
 import { coversMetered } from "./metered-coverage.ts";
 import type { MeteredInventory } from "./metered-coverage.ts";
@@ -11,9 +19,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
-  outForPaidUsage,
   weeklyOnly,
-  withdrawnByAdmin,
 } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
 import type { ProviderStatus } from "./report.ts";
@@ -25,39 +31,19 @@ const horizon = 48 * hour;
 export { horizon as forecastHorizon };
 const epsilon = 1e-9;
 
-interface Known extends WindowReading {
-  readonly limit: number;
-  readonly resetAt: number;
-  readonly periodMs: number;
-  readonly cadence: "fixed" | "calendar_month" | "calendar_day";
-}
-
-const verified = (w: WindowReading): w is Known =>
-  w.limit !== null &&
-  w.limit > 0 &&
-  w.remaining >= 0 &&
-  w.remaining <= w.limit &&
-  w.periodMs !== null &&
-  w.periodMs > 0 &&
-  w.resetAt !== null &&
-  w.resetAt > w.observedAt &&
-  w.cadence !== undefined &&
-  (w.cadence === "fixed" ||
-    nextBoundary(w.resetAt, w.cadence, w.timeZone) !== null);
-
-const advance = (w: Known, reset: number, at: number) => {
-  if (w.cadence !== "fixed") {
-    return nextBoundary(reset, w.cadence, w.timeZone);
-  }
-  const elapsed = Math.floor((at - reset) / w.periodMs) + 1;
-  const next = reset + elapsed * w.periodMs;
-  return Number.isSafeInteger(next) ? next : null;
-};
+/** How long before the end people hear of it. A rate counts for four times as
+ * long as it was measured, so a short rush warns only close to the end. */
+const ahead = { hour: 4 * hour, quarter: hour } as const;
+/** A warning ends once the work would last this much longer, and one account
+ * has this share of all its limits left. */
+const recoveredStretch = 1.5;
+const recoveredShare = 0.1;
 
 interface Meter {
   readonly window: Known;
   readonly account: string;
   readonly model: string;
+  readonly lead: number;
 }
 
 const meters = (routes: readonly RouteReading[]) => {
@@ -72,25 +58,32 @@ const meters = (routes: readonly RouteReading[]) => {
     ) {
       return;
     }
-    for (const window of route.windows) {
-      if (!verified(window)) {
+    for (const w of route.windows) {
+      const window = known(w);
+      if (!window) {
         return;
       }
       const prior = samples.get(window.bucket);
-      // A balance shared across models has no trustworthy workload split.
+      // Which model used a balance does not show. The models of one
+      // subscription can take each other's place, so their work counts as one.
+      // A balance shared by accounts has no trustworthy split.
       if (
         prior &&
-        (prior.model !== route.model ||
+        ((prior.model !== route.model &&
+          (window.shared || route.billing !== "quota")) ||
           (!window.shared && prior.account !== route.account) ||
           JSON.stringify(prior.window) !== JSON.stringify(window))
       ) {
         return;
       }
-      samples.set(window.bucket, {
-        window,
-        account: route.account,
-        model: route.model,
-      });
+      if (!prior) {
+        samples.set(window.bucket, {
+          window,
+          account: route.account,
+          lead: leadOf(route),
+          model: route.model,
+        });
+      }
     }
   }
   return samples;
@@ -108,62 +101,15 @@ interface Usage {
   openDuration: number;
 }
 
-const consumed = (before: Known, after: Known) => {
-  if (
-    before.limit !== after.limit ||
-    before.unit !== after.unit ||
-    before.shared !== after.shared ||
-    before.kind !== after.kind ||
-    before.cadence !== after.cadence ||
-    (before.cadence === "fixed" && before.periodMs !== after.periodMs) ||
-    before.timeZone !== after.timeZone ||
-    after.observedAt < before.observedAt
-  ) {
-    return;
-  }
-  if (before.resetAt === after.resetAt) {
-    return before.remaining - after.remaining;
-  }
-  if (
-    before.resetAt > after.observedAt ||
-    advance(before, before.resetAt, before.resetAt) !== after.resetAt
-  ) {
-    return;
-  }
-  // Unused quota expires. The new balance measures only work after the refill.
-  return after.limit - after.remaining;
-};
-
-// An old answer about paid use says nothing about now, like an old balance.
-const leftOut = (route: RouteReading, at: number, now: number) =>
-  withdrawnByAdmin(route) ||
-  (outForPaidUsage(route) &&
-    observedInTime(route, at, now, DEFAULT_MAX_SAMPLE_GAP_MS));
-
 const sampleMeters = (
-  provider: string,
-  row: Reading,
+  routes: readonly RouteReading[] | undefined,
   inventory: Set<string>
 ) => {
-  // What an account does that is out takes nothing from those that serve.
-  const routes = row.routes.filter(
-    (route) => route.provider === provider && !leftOut(route, row.at, row.at)
-  );
-  if (
-    row.unavailable === true ||
-    routes.some(
-      (route) =>
-        route.unavailable === true ||
-        !route.connected ||
-        !observedInTime(route, row.at, row.at, DEFAULT_MAX_SAMPLE_GAP_MS)
-    )
-  ) {
+  if (!routes) {
     return;
   }
   // Shared buckets alone cannot reveal a missing sibling.
-  const keys = new Set(
-    routes.map((route) => JSON.stringify([route.account, route.model]))
-  );
+  const keys = new Set(routes.map(routeKey));
   if (keys.size !== routes.length) {
     return;
   }
@@ -264,9 +210,10 @@ const measure = (
   let previousAt = 0;
   const usage = new Map<string, Usage>();
   const inventory = new Set<string>();
+  const routesIn = measuredRoutes(provider, history);
   for (const row of history) {
     const { at } = row;
-    const current = sampleMeters(provider, row, inventory);
+    const current = sampleMeters(routesIn(row), inventory);
     if (!current || current.size === 0) {
       return;
     }
@@ -288,15 +235,12 @@ const measure = (
       ) {
         return;
       }
-      const change = consumed(last.window, meter.window);
-      if (change === undefined || change < 0) {
+      const change = consumed(last.window, meter.window, meter.lead);
+      if (!change || change.used < 0) {
         return;
       }
-      const start =
-        last.window.resetAt === meter.window.resetAt
-          ? previousAt
-          : last.window.resetAt;
-      if (!recordInterval(sample, change, at, start, end, whole, confirmed)) {
+      const { since = previousAt, used } = change;
+      if (!recordInterval(sample, used, at, since, end, whole, confirmed)) {
         return;
       }
     }
@@ -349,14 +293,61 @@ const aggregate = (samples: readonly Usage[], recent: boolean) => {
   return Math.max(shared, sum);
 };
 
-const ratesOf = (group: readonly Usage[]) => {
-  const rates = new Map<string, Rate>();
-  for (const [unit, values] of Map.groupBy(group, (s) => s.meter.window.unit)) {
-    if (values.every((s) => s.duration && s.recentDuration)) {
-      rates.set(unit, rate(aggregate(values, true), aggregate(values, false)));
+/** The rate of each limit that the same work takes from. */
+type Rates = ReadonlyMap<string, Rate & { readonly unit: string }>;
+
+const ratesOf = (group: readonly Usage[]): Rates => {
+  const rates = new Map<string, Rate & { readonly unit: string }>();
+  for (const [key, values] of Map.groupBy(group, (s) =>
+    measureOf(s.meter.window)
+  )) {
+    const [first] = values;
+    if (first && values.every((s) => s.duration && s.recentDuration)) {
+      const { unit } = first.meter.window;
+      rates.set(key, {
+        ...rate(aggregate(values, true), aggregate(values, false)),
+        unit,
+      });
     }
   }
   return rates;
+};
+
+// Two limits of one unit can measure the same work. The faster one tells.
+const byUnitOf = (rates: Rates) => {
+  const units = new Map<string, Rate>();
+  for (const { last15Minutes, lastHour, unit } of rates.values()) {
+    const prior = units.get(unit);
+    units.set(
+      unit,
+      rate(
+        Math.max(last15Minutes, prior?.last15Minutes ?? 0),
+        Math.max(lastHour, prior?.lastHour ?? 0)
+      )
+    );
+  }
+  return units;
+};
+
+/** The models that take from the same limits, by model. */
+const sharingModels = (routes: readonly RouteReading[]) => {
+  const groups = new Map<string, Set<string>>();
+  const owners = new Map<string, string>();
+  for (const { model, windows } of routes) {
+    let group = groups.get(model) ?? new Set([model]);
+    groups.set(model, group);
+    for (const { bucket } of windows) {
+      const other = groups.get(owners.get(bucket) ?? model);
+      owners.set(bucket, model);
+      if (other && other !== group) {
+        group = new Set([...other, ...group]);
+        for (const name of group) {
+          groups.set(name, group);
+        }
+      }
+    }
+  }
+  return groups;
 };
 
 const weeklyAccounts = (provider: string, latest: Reading | undefined) =>
@@ -370,9 +361,19 @@ const weeklyAccounts = (provider: string, latest: Reading | undefined) =>
 const separated = (group: readonly Usage[], without: ReadonlySet<string>) => {
   const weekly = group.filter((s) => without.has(s.meter.account));
   const other = group.filter((s) => !without.has(s.meter.account));
-  return weekly.length > 0 && other.length > 0
-    ? { weekly: ratesOf(weekly), other: ratesOf(other) }
-    : undefined;
+  if (weekly.length === 0 || other.length === 0) {
+    return;
+  }
+  const [own, rates] = [ratesOf(weekly), ratesOf(other)];
+  // Only accounts without the shorter limit may report the week of one model
+  // family. The other work takes no more from it than theirs, as far as known.
+  const works = [...rates.values()].some((r) => r.perMinute > 0);
+  const lacking = [...own].flatMap(([key, r]) =>
+    rates.has(key)
+      ? []
+      : [[key, works ? r : { ...rate(0, 0), unit: r.unit }] as const]
+  );
+  return { weekly: own, other: new Map([...rates, ...lacking]) };
 };
 
 // The hour as the provider saw it. Only where its bookings came back does it
@@ -395,6 +396,14 @@ const measureSettled = (
   }));
 };
 
+const lacksMinutes = (samples: readonly Usage[]) =>
+  samples.length === 0 ||
+  samples.some(
+    (s) =>
+      s.duration + s.openDuration < hour - minute ||
+      s.recentDuration + s.openDuration < 14 * minute
+  );
+
 export const estimateBurn = (
   provider: string,
   history: readonly Reading[],
@@ -415,16 +424,18 @@ export const estimateBurn = (
     )
       ? undefined
       : measureSettled(provider, ordered.slice(Math.max(0, start)), end);
-  const demands = new Map<string, Map<string, Rate>>();
+  const demands = new Map<string, Rates>();
   const totals = new Map<string, Rate>();
   const separate: Separate = new Map();
   const without = weeklyAccounts(provider, latest);
-  for (const [model, group] of Map.groupBy(
-    samples ?? [],
-    (sample) => sample.meter.model
+  const sharing = sharingModels(
+    latest?.routes.filter((r) => r.provider === provider) ?? []
+  );
+  for (const [models, group] of Map.groupBy(samples ?? [], ({ meter }) =>
+    sharing.get(meter.model)
   )) {
     const rates = ratesOf(group);
-    for (const [unit, { last15Minutes, lastHour }] of rates) {
+    for (const [unit, { last15Minutes, lastHour }] of byUnitOf(rates)) {
       const prior = totals.get(unit);
       totals.set(
         unit,
@@ -434,34 +445,31 @@ export const estimateBurn = (
         )
       );
     }
-    demands.set(model, rates);
     const split = separated(group, without);
-    if (split) {
-      separate.set(model, split);
+    for (const model of models ?? []) {
+      demands.set(model, rates);
+      if (split) {
+        separate.set(model, split);
+      }
     }
   }
   const learning =
-    samples === undefined ||
-    !samples.length ||
-    end > now ||
-    start === -1 ||
-    samples.some(
-      (s) =>
-        s.duration + s.openDuration < hour - minute ||
-        s.recentDuration + s.openDuration < 14 * minute
-    );
+    samples === undefined || end > now || start === -1 || lacksMinutes(samples);
   return {
     learning,
     demands,
     separate,
+    sharing,
     byUnit: Object.fromEntries(totals),
     byModel: Object.fromEntries(
-      [...demands].map(([model, rates]) => [model, Object.fromEntries(rates)])
+      [...demands].map(([model, rates]) => [
+        model,
+        Object.fromEntries(byUnitOf(rates)),
+      ])
     ),
   };
 };
 
-type Rates = ReadonlyMap<string, Rate>;
 // Only for a model served both with and without a limit shorter than a week.
 type Separate = Map<string, { readonly weekly: Rates; readonly other: Rates }>;
 
@@ -477,6 +485,12 @@ interface Limit {
 
 const canAllocate = (route: RouteReading) =>
   route.connected && route.healthy && route.streams < route.maxStreams;
+
+// Full streams are free again in minutes. The balance behind them stays.
+const canServe = (route: RouteReading) =>
+  route.billing === "quota"
+    ? route.connected && route.healthy
+    : canAllocate(route);
 
 const weeklyKey = (model: string) => JSON.stringify([model]);
 
@@ -500,9 +514,26 @@ const demandsOn = (
     : [other];
 };
 
+/** Which measured rate goes on, and for how long. */
+interface Pace {
+  readonly of: (measured: Rate) => number;
+  readonly through: number;
+}
+const metered: readonly Pace[] = [{ of: (r) => r.perMinute, through: horizon }];
+const subscribed: readonly Pace[] = [
+  { of: (r) => r.last15Minutes, through: ahead.quarter },
+  { of: (r) => r.lastHour, through: ahead.hour },
+];
+
+// Only a paid project has limits that follow the calendar.
+const subscription = (route: RouteReading) =>
+  route.billing === "quota" &&
+  route.windows.every((w) => w.cadence === "fixed");
+
 const reserve = (
   routes: readonly RouteReading[],
-  burn: Pick<ReturnType<typeof estimateBurn>, "demands" | "separate">
+  burn: Pick<ReturnType<typeof estimateBurn>, "demands" | "separate">,
+  pace: Pace
 ) => {
   const balances = new Map<string, Balance>();
   const groups = new Map<string, Limit[][]>();
@@ -515,9 +546,10 @@ const reserve = (
         return;
       }
       const limits: Limit[] = [];
-      for (const w of route.windows) {
-        const cost = rates.get(w.unit)?.perMinute;
-        if (!verified(w) || cost === undefined) {
+      for (const reading of route.windows) {
+        const measured = rates.get(measureOf(reading));
+        const w = known(reading);
+        if (!w || measured === undefined) {
           return;
         }
         const balance = balances.get(w.bucket) ?? {
@@ -526,21 +558,22 @@ const reserve = (
           reset: w.resetAt,
         };
         balances.set(w.bucket, balance);
+        const cost = pace.of(measured);
         if (cost > 0) {
           limits.push({ balance, cost });
+        } else if (w.kind === "quota" && w.remaining === 0) {
+          // Nothing goes there before the refill, however little it took.
+          limits.push({ balance, cost: epsilon });
         }
       }
-      if (!limits.length) {
+      const used = [...rates.values()].filter((r) => pace.of(r) > 0);
+      if (!used.length) {
         continue;
       }
       const alternatives = groups.get(key) ?? [];
       if (
-        canAllocate(route) &&
-        [...rates].every(
-          ([unit, r]) =>
-            r.perMinute === 0 ||
-            limits.some((l) => l.balance.window.unit === unit)
-        )
+        canServe(route) &&
+        used.every(({ unit }) => route.windows.some((w) => w.unit === unit))
       ) {
         alternatives.push(limits);
       }
@@ -573,8 +606,11 @@ const allocate = (routes: readonly Limit[][]) => {
   }
   return {
     unit: binding?.balance.window.unit ?? null,
-    deficit: binding ? pending * binding.cost : null,
-    nextResetAt: binding?.balance.reset ?? null,
+    // An empty limit that nothing was measured on has no amount to miss.
+    deficit: binding && binding.cost > epsilon ? pending * binding.cost : null,
+    nextResetAt: binding?.balance.window.undated
+      ? null
+      : (binding?.balance.reset ?? null),
   };
 };
 
@@ -597,20 +633,31 @@ const servedElsewhere = (
       r.windows.every((w) => (balances.get(w.bucket)?.left ?? 0) > 0)
   );
 
+interface Outlook {
+  readonly exhaustionAt: number | null;
+  readonly nextResetAt: number | null;
+  readonly deficit: number | null;
+  readonly unit: string | null;
+}
+
 const simulate = (
   routes: readonly RouteReading[],
   burn: ReturnType<typeof estimateBurn>,
-  now: number
-) => {
-  const inventory = reserve(routes, burn);
-  if (!inventory || burn.learning) {
+  now: number,
+  pace: Pace
+): Outlook | undefined => {
+  const inventory = reserve(routes, burn, pace);
+  if (!inventory) {
     return;
   }
   const { balances, groups } = inventory;
   const unplaced = new Set<string>();
   let uncertain = false;
-  const nextResetAt = Math.min(...[...balances.values()].map((b) => b.reset));
-  for (let offset = minute; offset <= horizon; offset += minute) {
+  const resets = [...balances.values()].flatMap((b) =>
+    b.window.undated ? [] : [b.reset]
+  );
+  const nextResetAt = resets.length > 0 ? Math.min(...resets) : null;
+  for (let offset = minute; offset <= pace.through; offset += minute) {
     const at = now + offset;
     for (const b of balances.values()) {
       if (b.reset > at) {
@@ -643,6 +690,57 @@ const simulate = (
   return uncertain
     ? undefined
     : { exhaustionAt: null, nextResetAt, deficit: null, unit: null };
+};
+
+const lasts = (outlook: Outlook) => outlook.exhaustionAt === null;
+
+// Every one of these has to last.
+const soonest = (outlooks: readonly (Outlook | undefined)[]) => {
+  const certain = outlooks.filter((o) => o !== undefined);
+  const [first] = certain
+    .filter((o) => !lasts(o))
+    .toSorted((a, b) => (a.exhaustionAt ?? 0) - (b.exhaustionAt ?? 0));
+  if (first) {
+    return first;
+  }
+  return certain.length < outlooks.length
+    ? undefined
+    : certain.toSorted(
+        (a, b) => (a.nextResetAt ?? Infinity) - (b.nextResetAt ?? Infinity)
+      )[0];
+};
+
+/** What the measured use does to the balances. `stretch` looks further ahead. */
+const outlookOf = (
+  routes: readonly RouteReading[],
+  burn: ReturnType<typeof estimateBurn>,
+  now: number,
+  stretch = 1
+) => {
+  if (burn.learning) {
+    return;
+  }
+  // Work can go on with another model of the same subscriptions, so the week of
+  // one model family alone is no lack of capacity. Each model of an account is one
+  // more way to place it.
+  const groups = Map.groupBy(
+    routes.filter((r) => r.connected || r.billing !== "quota"),
+    (r) => burn.sharing.get(r.model)
+  );
+  return soonest(
+    [...groups.values()].flatMap((group) => {
+      const model = group[0]?.model ?? "";
+      const own = group.map((r) => ({
+        ...r,
+        model,
+        windows: r.windows.filter((w) => holdsBack(r.model, w)),
+      }));
+      const paces = own.every(subscription)
+        ? subscribed.map((p) => ({ ...p, through: p.through * stretch }))
+        : metered;
+      return paces.map((pace) => simulate(own, burn, now, pace));
+    })
+  );
 };
 
 const statusOf = (
@@ -711,7 +809,8 @@ export const sharedProjection = (
   const route =
     routes.find((r) => r.healthy && r.streams < r.maxStreams) ?? routes[0];
   const start = ordered.findLastIndex((row) => row.at <= last.at - hour);
-  if (!route || start === -1 || !route.windows.every(verified)) {
+  const windows = route?.windows.flatMap((w) => known(w) ?? []) ?? [];
+  if (!route || start === -1 || windows.length < route.windows.length) {
     return;
   }
   const samples = measure(provider, ordered.slice(start), last.at, true);
@@ -724,7 +823,7 @@ export const sharedProjection = (
   ) {
     return;
   }
-  return projectBudget(samples, route.windows, now, horizon, advance);
+  return projectBudget(samples, windows, now, horizon, advance);
 };
 
 const checkedProjection = (
@@ -798,7 +897,7 @@ const unprojectedZero = (r: RouteReading, projected?: ProjectedDemand) => {
     (w) =>
       w.kind === "quota" &&
       w.remaining === 0 &&
-      (rates?.get(w.unit)?.perMinute ?? 0) === 0
+      (rates?.get(measureOf(w))?.perMinute ?? 0) === 0
   );
 };
 
@@ -806,10 +905,7 @@ const unprojectedZero = (r: RouteReading, projected?: ProjectedDemand) => {
 // Claude family's week does that only once it is empty.
 const isFull = (r: RouteReading, w: WindowReading) =>
   w.remaining === 0 ||
-  (w.remaining <= w.reserved &&
-    (w.shared ||
-      w.claudeWindow === undefined ||
-      claudeWindowApplies(r.model, w.claudeWindow)));
+  (w.remaining <= w.reserved && (w.shared || holdsBack(r.model, w)));
 
 // A Claude fallback may omit a different family's zero, but no other limit.
 const spendableFallback = (r: RouteReading) =>
@@ -828,7 +924,7 @@ const noQuota = (
       (r) =>
         r.connected &&
         r.billing === "quota" &&
-        r.windows.every(verified) &&
+        r.windows.every(known) &&
         unprojectedZero(r, projected)
     )
   ) {
@@ -839,7 +935,7 @@ const noQuota = (
     !available.every(
       (r) =>
         r.billing === "quota" &&
-        r.windows.every(verified) &&
+        r.windows.every(known) &&
         r.windows.some((w) => isFull(r, w))
     )
   ) {
@@ -912,13 +1008,45 @@ const measuredStatus = (
   };
 };
 
+// An account with some of every limit left for one of its models.
+const someLeft = (routes: readonly RouteReading[]) =>
+  routes.some(
+    (r) =>
+      r.connected &&
+      r.healthy &&
+      r.windows.every(
+        (w) =>
+          !holdsBack(r.model, w) ||
+          w.limit === null ||
+          w.remaining >= w.limit * recoveredShare
+      )
+  );
+
+/** Whether an open capacity incident goes on. A pool at the edge would warn
+ * again and again, and one that is almost empty is still short when its people
+ * go home. */
+export const staysShort = (
+  provider: string,
+  history: readonly Reading[],
+  now: number
+) => {
+  const ordered = bridgeReadings(history.toSorted((a, b) => a.at - b.at));
+  const { routes } = serving(ordered.at(-1), provider, now);
+  if (!routes.some((r) => r.billing === "quota")) {
+    return false;
+  }
+  const burn = estimateBurn(provider, ordered, now);
+  const further = outlookOf(routes, burn, now, recoveredStretch);
+  return !someLeft(routes) || (further !== undefined && !lasts(further));
+};
+
 export const forecast = (
   provider: string,
   history: readonly Reading[],
   now: number,
   ...coverage: [] | [expected: MeteredInventory | null]
 ): typeof ProviderStatus.Type => {
-  const ordered = history.toSorted((a, b) => a.at - b.at);
+  const ordered = bridgeReadings(history.toSorted((a, b) => a.at - b.at));
   const last = ordered.at(-1);
   const { routes, paid, withdrawn, retired } = serving(last, provider, now);
   const consistent = consistentOwnership(routes);
@@ -988,8 +1116,8 @@ export const forecast = (
   if (projection) {
     return measuredStatus(status, projection, now);
   }
-  const burn = estimateBurn(provider, history, now);
-  const simulation = simulate(routes, burn, now);
+  const burn = estimateBurn(provider, ordered, now);
+  const simulation = outlookOf(routes, burn, now);
   // Partial history can show demand without supporting a forecast.
   const projected = simulation === undefined ? undefined : burn.demands;
   if (confirmedEmptyBalance(routes, last, now, projected)) {

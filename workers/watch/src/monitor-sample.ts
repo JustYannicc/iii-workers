@@ -27,6 +27,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
       current,
       planningWarning,
       planningInventory,
+      short,
       unconfirmed,
       writerSilent,
     } = yield* latestForMonitor(input, "scheduled", through).pipe(
@@ -70,6 +71,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
         complete:
           planningInventory.complete && inventoryKnown(status, expected),
       },
+      short,
       unconfirmed,
       writerSilent,
       routes,
