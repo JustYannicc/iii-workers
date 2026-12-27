@@ -247,9 +247,25 @@ const calledGuarded = (entity: Judged) => {
 };
 
 /**
+ * Whether a light or a fan is really a gate or a heater by what it is called. An oven's own lamp is a
+ * lamp: of the names of its device, only one that opens or is a heater and nothing else counts.
+ */
+const standsInForGuarded = (entity: Judged) => {
+  if (isLamp(entity) || onHeater(entity)) {
+    return calledGuarded(entity);
+  }
+  const device = normalised(entity.deviceName ?? "");
+  return (
+    calledGuarded({ ...entity, deviceName: null }) ||
+    saysOpens(device) ||
+    saysHeater(device)
+  );
+};
+
+/**
  * Whether a light or a fan stands in front of a relay: a switch on its device ("Switch as X"
- * hides the switch behind a light or a fan), untrusted, a device named for a gate or a garage, or a
- * name of its own that opens or heats.
+ * hides the switch behind a light or a fan), untrusted, a device named for a gate or a garage, or
+ * what it is called says that it opens or heats.
  */
 const wrapsRelay = (rules: Rules, entity: Judged) =>
   WRAPPERS.has(entity.kind) &&
@@ -257,7 +273,7 @@ const wrapsRelay = (rules: Rules, entity: Judged) =>
     !names(rules.trusted, entity.id) &&
     (entity.area === null || !names(rules.trusted, entity.area))) ||
     onOpener(entity) ||
-    calledGuarded(entity));
+    standsInForGuarded(entity));
 
 /** Whether a backend reported an entity as another kind than its id says: a lock as a light. */
 const misreported = (entity: Judged) =>

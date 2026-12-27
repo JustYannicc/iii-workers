@@ -253,11 +253,14 @@ test("an exception for lights holds no relay called a gate or a heater, nor a he
     ["light.gate", "Relay 1", false],
     ["light.terrace", "Infrarotheizung", false],
     ["light.patio", "Patio heater", true],
+    ["light.channel_1", "Channel 1", false, "Hoftor"],
+    ["light.channel_2", "Channel 2", false, "Infrarotheizung"],
     // These are lamps.
     ["light.shelf", "Shelf", false],
     ["light.drive", "Gate lamp", true],
+    ["light.inside", "Lamp", false, "Kitchen oven"],
   ] as const;
-  for (const [entity, name, dimmable] of lights) {
+  for (const [entity, name, dimmable, deviceName = null] of lights) {
     flat.states.push({
       ...like,
       area: null,
@@ -268,7 +271,7 @@ test("an exception for lights holds no relay called a gate or a heater, nor a he
       kind: "light",
       name,
     });
-    flat.facts.set(entity, { dimmable });
+    flat.facts.set(entity, { deviceName, dimmable });
   }
   const { fake, run } = setup(["light"], flat);
   const results = await Promise.all(
@@ -293,6 +296,8 @@ test("an exception for lights holds no relay called a gate or a heater, nor a he
     "light.gate",
     "light.terrace",
     "light.patio",
+    "light.channel_1",
+    "light.channel_2",
   ]);
-  assert.equal(fake.acted.length, 2);
+  assert.equal(fake.acted.length, 3);
 });
