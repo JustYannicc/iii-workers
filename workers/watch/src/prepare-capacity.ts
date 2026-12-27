@@ -129,7 +129,7 @@ export const prepareCapacity = (
     );
   const codex = countsCodex
     ? undatedCodex(recorded)
-    : { rows: recorded, startsWithUse: false };
+    : { clocks: undefined, mayJoin: true, rows: recorded };
   const captured = bridgeReadings(
     codex.rows,
     countsCodex ? ["claude", "codex"] : undefined
@@ -141,7 +141,7 @@ export const prepareCapacity = (
   const { rows: settled } = settleBalances(captured);
   const { rows: balances } = keepApart(settled);
   // Periods that start with use join nothing, so no date has to be moved.
-  const history = codex.startsWithUse ? balances : punctualCodex(balances);
+  const history = codex.mayJoin ? punctualCodex(balances) : balances;
   // Percentages of different ceilings share no amount. The plan counts each of
   // these limits by itself.
   const counted = new Set<string>();
@@ -151,9 +151,6 @@ export const prepareCapacity = (
   if (countsCodex) {
     counted.add("codex");
   }
-  // Without a limit that waited for its first use, the readings leave open
-  // when a period starts. Then the work has to fit either way.
-  const clocks = codex.startsWithUse ? [() => true] : [() => true, () => false];
   const options = {
     deferred: counted,
     now,
@@ -292,7 +289,7 @@ export const prepareCapacity = (
         template,
         readOn: to < cutoff,
         unread: view.unread,
-        clocks: name === "claude" ? undefined : clocks,
+        clocks: name === "claude" ? undefined : codex.clocks,
       });
       return replay ? { plan: verified(plan), replay } : { plan };
     }
