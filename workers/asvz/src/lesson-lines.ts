@@ -1,7 +1,7 @@
 // The lines a person approves for a place in a lesson: which lesson, when and where. An enrolment's
 // says what an unattended one costs, since ASVZ counts it, and that ASVZ forbids booking by bots; a
 // withdrawal's whether ASVZ still takes it.
-import { approvalLine, cut, exact, line, own } from "person-approval/line";
+import { approvalLine, cutName, exact, line, own } from "person-approval/line";
 
 interface OnLesson {
   readonly account?: string | undefined;
@@ -33,7 +33,7 @@ const when = (moment: string) => {
 };
 
 const lessonOf = ({ place, starts, title }: OnLesson) =>
-  line`the ASVZ lesson ${cut(title)}, ${when(starts)}, at ${cut(place)}`;
+  line`the ASVZ lesson ${cutName(title)}, ${when(starts)}, at ${cutName(place)}`;
 
 export const enrolLine = (input: OnLesson) =>
   approvalLine(

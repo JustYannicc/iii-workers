@@ -1,6 +1,12 @@
 // The lines a person would approve for what an action does in the assistant itself: the conversation
 // by its title, what is sent or lost, and for whom. An id says nothing to a person and is in the call.
-import { approvalLine, cut, cutSized, exact, line } from "person-approval/line";
+import {
+  approvalLine,
+  cutName,
+  cutSized,
+  exact,
+  line,
+} from "person-approval/line";
 
 import { DEFAULT_SOURCE } from "./history.ts";
 
@@ -13,7 +19,7 @@ interface OnConversation extends InAssistant {
 
 const sourceOf = ({ source = DEFAULT_SOURCE }: InAssistant) => exact(source);
 const chatOf = (input: OnConversation) =>
-  line`the conversation ${cut(input.title)} in ${sourceOf(input)}`;
+  line`the conversation ${cutName(input.title)} in ${sourceOf(input)}`;
 
 export const continueLine = (
   input: OnConversation & { readonly message: string }

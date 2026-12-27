@@ -4,6 +4,7 @@
 import { between } from "google-suite/words";
 import {
   approvalLine,
+  cutNameSized,
   cutSized,
   exact,
   exactList,
@@ -116,7 +117,7 @@ export const pollLine = (
   approvalLine(
     // "automatically available to both meeting participants and live stream participants"; the report
     // "contains names and answers": https://support.google.com/meet/answer/10165071
-    line`Ask everyone in ${inCall(input)} ${cutSized(input.question)}, to choose from ${joined(input.options.map((each) => cutSized(each)))}; live stream viewers too. The host gets names with answers`,
+    line`Ask everyone in ${inCall(input)} ${cutSized(input.question)}, to choose from ${joined(input.options.map((each) => cutNameSized(each)))}; live stream viewers too. The host gets names with answers`,
     { account: input.account }
   );
 

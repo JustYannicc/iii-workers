@@ -12,7 +12,7 @@ import {
 import {
   approvalLine,
   asked,
-  cutSized,
+  cutNameSized,
   exact,
   line,
   own,
@@ -84,7 +84,7 @@ export const accessChange = asked(
   }),
   ({ access, access_now, account: named, id, name_now }) =>
     approvalLine(
-      line`${own(THEN[access])}${own(NO_LONGER[access_now])}. Spotify playlist ${cutSized(name_now)}`,
+      line`${own(THEN[access])}${own(NO_LONGER[access_now])}. Spotify playlist ${cutNameSized(name_now)}`,
       { account: named, id }
     ),
   ({ access, access_now }) =>
@@ -131,7 +131,7 @@ export const followedRemoval = asked(
           { account: named }
         )
       : approvalLine(
-          line`Take the Spotify playlist ${cutSized(name_now)} out of your library. It is somebody else's: Spotify may not give it back, and a private one may not open for you again`,
+          line`Take the Spotify playlist ${cutNameSized(name_now)} out of your library. It is somebody else's: Spotify may not give it back, and a private one may not open for you again`,
           { account: named, id }
         )
 );

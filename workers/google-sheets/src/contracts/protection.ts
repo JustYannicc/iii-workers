@@ -8,7 +8,7 @@ import { between, clearest } from "google-suite/words";
 import {
   address,
   approvalLine,
-  cut,
+  cutName,
   exact,
   joined,
   line,
@@ -128,15 +128,15 @@ const recalled = (now: Protection, after: Protection) => {
   if (now.description === after.description) {
     return nothing;
   }
-  const was = line`no longer ${after.description === null ? line`described as ` : nothing}${cut(now.description ?? "")}`;
+  const was = line`no longer ${after.description === null ? line`described as ` : nothing}${cutName(now.description ?? "")}`;
   if (after.description === null) {
     return line`; ${was}`;
   }
-  return line`; described as ${cut(after.description)}${now.description === null ? nothing : line`, ${was}`}`;
+  return line`; described as ${cutName(after.description)}${now.description === null ? nothing : line`, ${was}`}`;
 };
 
 const labelled = (description: string | null) =>
-  description === null ? nothing : line` as ${cut(description)}`;
+  description === null ? nothing : line` as ${cutName(description)}`;
 
 export const {
   contract: changeProtection,

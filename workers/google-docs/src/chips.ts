@@ -6,7 +6,7 @@ import { asking, change } from "google-suite/asking";
 import {
   address,
   approvalLine,
-  cut,
+  cutName,
   exact,
   line,
   nothing,
@@ -52,7 +52,7 @@ export const { contract: insertPerson, describe: describeInsertPerson } =
     }),
     line: (input) =>
       approvalLine(
-        line`Mention ${address(input.email)}${input.name === undefined ? nothing : line`, shown as ${cut(input.name)},`} in the Google Doc ${exact(input.document_title)}${placed(input)}. Google may tell them`,
+        line`Mention ${address(input.email)}${input.name === undefined ? nothing : line`, shown as ${cutName(input.name)},`} in the Google Doc ${exact(input.document_title)}${placed(input)}. Google may tell them`,
         { account: input.account }
       ),
     output: Edited,

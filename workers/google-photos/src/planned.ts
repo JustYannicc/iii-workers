@@ -6,6 +6,7 @@ import { Effect } from "effect";
 import { implement } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { implementDescription, refusing } from "person-approval";
+import { idAsShown, quotedName } from "person-approval/line";
 
 import type { LibraryFailure } from "./library-shapes.ts";
 import { note } from "./note.ts";
@@ -98,9 +99,10 @@ const amountOf = (total: {
 
 /** A few ids as a person reads them in one line: the first three, and how many more. */
 const someIds = (ids: readonly string[]) =>
-  ids.length > 3
-    ? `${ids.slice(0, 3).join(", ")} and ${ids.length - 3} more`
-    : ids.join(", ");
+  `${ids.slice(0, 3).map(idAsShown).join(", ")}${ids.length > 3 ? ` and ${ids.length - 3} more` : ""}`;
+
+const accountSaid = (account: string | undefined) =>
+  account === undefined ? "default" : quotedName(account);
 
 /** Each setting a call changes, with its new value. */
 const settingChanges = (input: {
@@ -113,7 +115,7 @@ const settingChanges = (input: {
     : [
         input.partner === null
           ? "stopping partner sharing"
-          : `sharing the library with ${input.partner} as a partner`,
+          : `sharing the library with ${quotedName(input.partner)} as a partner`,
       ]),
   ...(input.face_groups === undefined
     ? []
@@ -258,36 +260,38 @@ export const plannedLive = [
     const what =
       input.album_id === undefined
         ? `${input.item_ids?.length ?? 0} photos (${someIds(input.item_ids ?? [])})`
-        : `the album ${input.album_id}`;
+        : `the album ${idAsShown(input.album_id)}`;
     const to = [
-      ...(input.with ?? []),
+      ...(input.with ?? []).map(quotedName),
       ...(input.link === true ? ["anyone with the link"] : []),
     ];
-    return `Share ${what} of Google account ${input.account ?? "default"} with ${to.join(", ")}`;
+    return `Share ${what} of Google account ${accountSaid(input.account)} with ${to.join(", ")}`;
   }),
   implementDescription(
     describeOrderPrints,
     (input) =>
-      `Order ${input.product.replace("_", " ")}${input.size === undefined ? "" : ` (${input.size})`} of ${input.item_ids.length} photos from Google account ${input.account ?? "default"}, paying at most ${amountOf(input.max_total)}`
+      `Order ${input.product.replace("_", " ")}${input.size === undefined ? "" : ` (${quotedName(input.size)})`} of ${input.item_ids.length} photos from Google account ${accountSaid(input.account)}, paying at most ${amountOf(input.max_total)}`
   ),
   implementDescription(
     describeDeleteAlbum,
     (input) =>
-      `Delete the album ${input.id} of Google account ${input.account ?? "default"}, its photos staying in the library; its members lose it too`
+      `Delete the album ${idAsShown(input.id)} of Google account ${accountSaid(input.account)}, its photos staying in the library; its members lose it too`
   ),
   implementDescription(
     describeJoinSharedAlbum,
     (input) =>
-      `Join the shared album at ${input.link} as Google account ${input.account ?? "default"}, which its owner and members see`
+      `Join the shared album at ${quotedName(input.link)} as Google account ${accountSaid(input.account)}, which its owner and members see`
   ),
   implementDescription(
     describeLeaveSharedAlbum,
     (input) =>
-      `Leave the shared album ${input.id} of Google account ${input.account ?? "default"}, which its owner and members see`
+      `Leave the shared album ${idAsShown(input.id)} of Google account ${accountSaid(input.account)}, which its owner and members see`
   ),
   implementDescription(describeUpdateMyAlbum, (input) => {
     const changes = [
-      ...(input.title === undefined ? [] : [`renaming it "${input.title}"`]),
+      ...(input.title === undefined
+        ? []
+        : [`renaming it ${quotedName(input.title)}`]),
       ...(input.add_item_ids === undefined
         ? []
         : [`adding ${someIds(input.add_item_ids)}`]),
@@ -295,10 +299,10 @@ export const plannedLive = [
         ? []
         : [`removing ${someIds(input.remove_item_ids)}`]),
     ];
-    return `Change the album ${input.id} of Google account ${input.account ?? "default"}, which its members see: ${changes.join(", ")}`;
+    return `Change the album ${idAsShown(input.id)} of Google account ${accountSaid(input.account)}, which its members see: ${changes.join(", ")}`;
   }),
   implementDescription(describeUpdateSettings, (input) => {
     const changes = settingChanges(input);
-    return `Change Google Photos settings of account ${input.account ?? "default"}: ${changes.length === 0 ? "nothing" : changes.join(", ")}`;
+    return `Change Google Photos settings of account ${accountSaid(input.account)}: ${changes.length === 0 ? "nothing" : changes.join(", ")}`;
   }),
 ];

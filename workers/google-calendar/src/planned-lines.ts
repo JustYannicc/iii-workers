@@ -11,7 +11,7 @@ import {
 
 import { hoursSaid } from "./calendar-lines.ts";
 import type { Hours } from "./calendar-lines.ts";
-import { sized, textSaid, together } from "./event-parts.ts";
+import { sized, textSaid, titleSaid, together } from "./event-parts.ts";
 import { inZone, spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
 
@@ -81,7 +81,7 @@ export const bookingLine = (input: {
 }) => {
   const { buffer_minutes, from, max_per_day, to } = input;
   const page = together([
-    line`Make the booking page ${sized(input.summary)}`,
+    line`Make the booking page ${titleSaid(input.summary)}`,
     line`${input.duration_minutes} min each`,
     line`${hoursSaid(input.availability)}${inZone(input.time_zone)}`,
     buffer_minutes === undefined
@@ -111,7 +111,7 @@ export const subscribeLine = (input: {
     line`Have Google fetch the calendar at ${address(input.url)} from now on`,
     summary_override === undefined
       ? undefined
-      : line`called ${sized(summary_override)}`,
+      : line`called ${titleSaid(summary_override)}`,
     color === undefined ? undefined : line`colour ${bare(color)}`,
   ]);
   return approvalLine(

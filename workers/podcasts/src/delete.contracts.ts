@@ -7,7 +7,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line } from "person-approval/line";
+import { approvalLine, asked, cutNameSized, line } from "person-approval/line";
 
 import {
   FeedRefused,
@@ -45,8 +45,8 @@ export const deletion = asked(
   ({ private_now, title_now }) =>
     approvalLine(
       private_now
-        ? line`Delete the private podcast ${cutSized(title_now)} for good, with its episodes, any copies of them in storage, where you are in them and any address podcasts keeps for it`
-        : line`Delete the podcast ${cutSized(title_now)} for good, with its episodes, any copies of them in storage and where you are in them`
+        ? line`Delete the private podcast ${cutNameSized(title_now)} for good, with its episodes, any copies of them in storage, where you are in them and any address podcasts keeps for it`
+        : line`Delete the podcast ${cutNameSized(title_now)} for good, with its episodes, any copies of them in storage and where you are in them`
     )
 );
 
