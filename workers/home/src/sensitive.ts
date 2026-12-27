@@ -140,7 +140,10 @@ export const isOpaque = (entity: Reached) =>
 const RELAYS = new Set(["switch", "button", "select", "number", "text"]);
 const GUARDED = new Set(["lock", "valve", "alarm_control_panel", "siren"]);
 
-const HEATERS = new Set(["climate", "water_heater"]);
+export const HEATERS: ReadonlySet<string> = new Set([
+  "climate",
+  "water_heater",
+]);
 // A heat pump or boiler can be the heater itself. Keep every other built-in pattern.
 const HEATER_NAMES = FLOOR_ENTITIES.filter(
   (pattern) => pattern !== "*pump*" && pattern !== "*boiler*"
@@ -254,18 +257,29 @@ const HINTED = new Set([...RELAYS, "input_boolean", "remote"]);
 const soundsGuarded = (kind: string, name: string) =>
   HINTED.has(kind) && OPENS_OR_HEATS.test(name);
 
+// A rule may name it with its backend, which the backend's own id does not say.
+const ruledId = (setting: Rules, id: string) =>
+  withFloor(setting).entities.some((pattern) =>
+    matches(pattern.slice(pattern.indexOf(":") + 1), id)
+  );
+
 /** Whether an entity's id says it is guarded, for one that is only known by its backend's id. */
 export const guardedId = (setting: Rules, id: string) => {
   const kind = id.slice(0, id.indexOf("."));
-  return (
-    !COUNTED.has(kind) ||
-    soundsGuarded(kind, id) ||
-    // A rule may name it with its backend, which the id does not say.
-    withFloor(setting).entities.some((pattern) =>
-      matches(pattern.slice(pattern.indexOf(":") + 1), id)
-    )
-  );
+  return !COUNTED.has(kind) || soundsGuarded(kind, id) || ruledId(setting, id);
 };
+
+/** Whether an entity sits on a heater's device: a radiator's child lock, its mode, its offset. */
+export const onHeater = (entity: Judged) =>
+  !HEATERS.has(entity.kind) &&
+  entity.siblings.some(({ kind }) => HEATERS.has(kind));
+
+/** Whether what it is called says that it opens or heats; a radiator's own switches do not. */
+const calledGuarded = (entity: Judged) =>
+  !onHeater(entity) &&
+  [entity.entity, entity.deviceName, entity.name].some(
+    (name) => name !== null && soundsGuarded(entity.kind, normalised(name))
+  );
 
 /**
  * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
@@ -277,16 +291,18 @@ export const alwaysNamed = (setting: Rules, entity: Judged) => {
   return (
     !COUNTED.has(entity.kind) ||
     isOpaque(entity) ||
-    guardedId(setting, entity.entity) ||
-    [entity.deviceName, entity.name].some(
-      (name) => name !== null && soundsGuarded(entity.kind, normalised(name))
-    ) ||
+    ruledId(setting, entity.entity) ||
+    calledGuarded(entity) ||
     inherently(rules, entity, setting) ||
     relay(rules, entity) ||
     onOpener(entity) ||
     misreported(entity)
   );
 };
+
+/** The kinds of hidden entities a question says, since a person has to know that a lock is among them. */
+export const saidWhenHidden = (setting: Rules, entity: Judged) =>
+  !READ_ONLY.has(entity.kind) && alwaysNamed(setting, entity);
 
 /**
  * What in this call is sensitive, if anything: the action itself, or an entity it reaches. Each
