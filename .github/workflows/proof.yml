@@ -1,0 +1,48 @@
+name: A command that lacks a secret
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  ide:
+    name: ide ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "format and clippy", run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: program, run: "cargo build --locked --bin ide", keep: ide }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2226a514ecd750fbe693a8cbe1c3faf8abd11ee6 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages that are compiled in
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in harness/ui ide/ui; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        if: matrix.name == 'tests'
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ide
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.keep
+        with: { name: "${{ matrix.keep }}", path: "ide/target/debug/${{ matrix.keep }}", retention-days: 3, if-no-files-found: error }
