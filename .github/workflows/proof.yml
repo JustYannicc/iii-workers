@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c7f34f0d454a261d524435012fb961c008de8162
+      COMMIT: 189757d0a39a96b6d7e36ab19ae43b385e3f9c50
       FOLDER: session-manager
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9caf61772dd6ea94a481ed4da11f895333df48a6 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4480c6a9479619c9ce1037ab3607baf99c29de22 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
@@ -98,9 +98,9 @@ jobs:
     steps:
       - name: Get the commits and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9caf61772dd6ea94a481ed4da11f895333df48a6 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4480c6a9479619c9ce1037ab3607baf99c29de22 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
-          mkdir ../sm && cd ../sm && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7f34f0d454a261d524435012fb961c008de8162 && git checkout -q FETCH_HEAD && git log --oneline -1
+          mkdir ../sm && cd ../sm && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 189757d0a39a96b6d7e36ab19ae43b385e3f9c50 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
