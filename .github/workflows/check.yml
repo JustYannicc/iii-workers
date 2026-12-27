@@ -87,3 +87,48 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "extra-${{ matrix.name }}", path: /tmp/pictures, retention-days: 3 }
+  rust:
+    name: the makers in ${{ matrix.crate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: harness, flags: "--lib", tests: "the_ids_the_console_reads a_send_while_a_turn_runs_is_queued stop_cancels_then_finalizes direct_delivery_keeps_one a_stopped_parent_gets_no_report a_report_claim_that_fails_once an_observer_that_ended_unfired", least: 7 }
+          - { crate: acp-client, flags: "--features test-fixtures --lib --test stop --test signals --test subagents", tests: "", least: 20 }
+          - { crate: provider-claude-code, flags: "--lib", tests: "of_the_contract a_marker_names_the_entry", least: 3 }
+          - { crate: devin, flags: "--lib", tests: "entry_ids_are_deterministic", least: 1 }
+          - { crate: session-manager, flags: "--lib", tests: "an_entry_without_an_id", least: 1 }
+    steps:
+      - name: Get the commit and its patch
+        run: |
+          git init -q . && git config --global user.email a@b.c && git config --global user.name proof
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e9dc0e562ec311292f3c8a32a0db7a718ddd0add && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git ${{ github.sha }}
+          git show FETCH_HEAD:patches/fold.patch > /tmp/p.patch && git apply --index /tmp/p.patch
+      - run: rustup show active-toolchain || rustup toolchain install
+      - name: Format
+        run: cargo fmt --manifest-path ${{ matrix.crate }}/Cargo.toml -- --check
+      - name: Test
+        run: |
+          set -o pipefail
+          cargo test --locked --manifest-path ${{ matrix.crate }}/Cargo.toml ${{ matrix.flags }} -- ${{ matrix.tests }} 2>&1 | tee /tmp/out.txt
+          # A name that matches nothing would be green as well.
+          n=$(grep -oE '^test result: ok\. [0-9]+ passed' /tmp/out.txt | grep -oE '[0-9]+' | paste -sd+ | bc); echo "$n tests ran"; [ "${n:-0}" -ge ${{ matrix.least }} ]
+      - name: Clippy on the tests
+        run: cargo clippy --locked --manifest-path ${{ matrix.crate }}/Cargo.toml --all-targets -- -D warnings
+  claude:
+    name: the maker in claude-code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit and its patch
+        run: |
+          git init -q . && git config --global user.email a@b.c && git config --global user.name proof
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e9dc0e562ec311292f3c8a32a0db7a718ddd0add && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git ${{ github.sha }}
+          git show FETCH_HEAD:patches/fold.patch > /tmp/p.patch && git apply --index /tmp/p.patch
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd claude-code && pnpm exec vitest run tests/session-transcript.test.ts
