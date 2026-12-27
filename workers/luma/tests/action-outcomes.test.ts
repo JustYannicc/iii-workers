@@ -144,9 +144,14 @@ test.for([
   async ({ code, expected }, { onTestFinished }) => {
     const site = lumaSite();
     let prepared = false;
-    const h = await onLuma(site.pages, ["personal", account], (functionId) =>
-      prepared && functionId === run.id ? code : undefined
-    );
+    let tries = 0;
+    const h = await onLuma(site.pages, ["personal", account], (functionId) => {
+      if (!prepared || functionId !== run.id) {
+        return;
+      }
+      tries += 1;
+      return code;
+    });
     onTestFinished(h.close);
     const result = await h.run(
       Effect.gen(function* paying() {
@@ -157,6 +162,8 @@ test.for([
     );
     assert.ok(result._tag === "Failure" && result.failure instanceof expected);
     assert.deepEqual(site.writes, []);
+    // What the person approved was compared with the page before it: never made again without that.
+    assert.equal(tries, 1);
   }
 );
 

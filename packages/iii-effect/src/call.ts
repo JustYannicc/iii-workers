@@ -39,6 +39,11 @@ export interface CallOptions {
   readonly namespace?: string;
   /** `remote` always goes through the engine, even for a function this worker hosts. */
   readonly dispatch?: "auto" | "remote";
+  /**
+   * This call only reads, where the contract cannot say so of every call, as of `connect::request`
+   * with a GET. Only what reads is made again by itself (`CallAgain`).
+   */
+  readonly reads?: boolean;
 }
 
 interface CallDeadline {
@@ -173,14 +178,16 @@ const failureOf =
     });
   };
 
-/** Makes a call of function `id` again where that is right. */
+/** Makes a call of a function again where that is right; `reads` as its caller said it. */
 export type CallsAgain = <A, E, R>(
   made: Effect.Effect<A, E, R>,
-  id: string
+  spec: Pick<AnySpec, "id" | "readOnly">,
+  reads: boolean
 ) => Effect.Effect<A, E, R>;
 
 /**
- * How `call` makes a call again that never started, since the engine did not say who made it.
+ * How `call` makes a call again that never started, since the engine did not say who made it: one
+ * that reads, never a write.
  * `serve` says how (calls-again.ts) around the handler of a function that acts in a person's name
  * (`onBehalf`). Each try has the call's whole timeout. Elsewhere, on a page too, the caller decides,
  * and a call holds nothing of its input meanwhile.
@@ -213,7 +220,7 @@ const callInternal = <I, O, E>(
     ? Effect.suspend(() => callWith({ value: undefined }))
     : callWith(undefined);
   return CallAgain.use((again) =>
-    again === undefined ? effect : again(effect, spec.id)
+    again === undefined ? effect : again(effect, spec, options.reads === true)
   ).pipe(Effect.withSpan(`call ${spec.id}`));
 };
 

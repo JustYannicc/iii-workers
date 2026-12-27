@@ -407,8 +407,12 @@ export const defineService = (service: Service) => {
     if (secret && !payloadsOffTraces()) {
       return yield* Effect.die(new Error(PAYLOADS_ON));
     }
+    // Only what reads is made again by itself when connect never took it (iii-effect's CallAgain).
+    const reads = input.method === "GET" || input.reads === true;
     const response = yield* (
-      secret ? call(requestSecret, payload) : call(request, payload)
+      secret
+        ? call(requestSecret, payload, { reads })
+        : call(request, payload, { reads })
     ).pipe(
       Effect.catchTags({
         // Connect is not running, or did not answer in time: nothing a caller can fix, and the

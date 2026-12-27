@@ -34,6 +34,15 @@ const deliver = defineFunction({
   input: Mail,
   output: Sent,
 });
+const look = defineFunction({
+  callerBound: true,
+  description: "Reads what the mail says now.",
+  error: CallFailed,
+  id: "post::look",
+  input: Mail,
+  output: Schema.Struct({}),
+  readOnly: true,
+});
 const send = defineFunction({
   approvalDescribe: "hub::send::describe",
   description: "Sends a mail.",
@@ -61,10 +70,11 @@ type Try =
 
 const mail = { to: "ada@example.com" };
 const gate = new GateStandIn();
-const world = { sent: 0, tries: 0 };
+const world = { looks: 0, sent: 0, tries: 0 };
 
 beforeEach(() => {
   gate.clear();
+  world.looks = 0;
   world.sent = 0;
   world.tries = 0;
   gate.decide("person_allows", "s_1", send.id, mail);
@@ -73,13 +83,16 @@ beforeEach(() => {
 /** The harness's call of `hub::send`, while the network's worker goes as `tries` says. */
 const sending = async (
   tries: readonly Try[],
-  recognised: Recognition = "recognised"
+  recognised: Recognition = "recognised",
+  /** How many looks before the send do not start. */
+  unstartedLooks = 0
 ) => {
   const now = () => tries[world.tries - 1];
   const functions = serve(
     implement(send, (input) =>
       Effect.gen(function* sendMail() {
         yield* requirePersonApproval(send);
+        yield* call(look, input);
         return yield* call(deliver, input);
       })
     ),
@@ -87,6 +100,7 @@ const sending = async (
       describeContract(send),
       ({ to }: { to: string }) => `Send a mail to ${to}`
     ),
+    implement(look, () => Effect.succeed({})),
     implement(deliver, () =>
       Effect.suspend(() => {
         world.sent += 1;
@@ -112,6 +126,12 @@ const sending = async (
             testLayer({
               caller: { recognised, worker: "harness" },
               intercept: ({ functionId }, proceed) => {
+                if (functionId === look.id) {
+                  world.looks += 1;
+                  return world.looks > unstartedLooks
+                    ? proceed
+                    : Effect.fail(failed("caller_unanswered", look.id));
+                }
                 if (functionId !== deliver.id) {
                   return proceed;
                 }
@@ -133,20 +153,34 @@ const sending = async (
   );
 };
 
-test("a yes is not lost on a call that did not start: the same call goes again, and it is sent once", async () => {
-  const result = await sending(["not started", "not started", "sent"]);
+test("a yes is not lost on a look that did not start: the same look goes again, and it is sent once", async () => {
+  const result = await sending(["sent"], "recognised", 2);
   assert.equal(result._tag, "Success");
-  assert.deepEqual(world, { sent: 1, tries: 3 });
+  assert.deepEqual(world, { looks: 3, sent: 1, tries: 1 });
   assert.equal(gate.asked.length, 1, "one yes, asked for once");
 });
 
-test("a call that never starts is given up on, and nothing was sent", async () => {
-  const result = await sending(Array.from({ length: 9 }, () => "not started"));
+test("a look that never starts is given up on, and nothing was sent", async () => {
+  const result = await sending(["sent"], "recognised", 9);
+  assert.ok(result._tag === "Failure");
+  assert.ok(result.failure instanceof CallFailed);
+  assert.equal(result.failure.code, "caller_unanswered");
+  assert.equal(result.failure.functionId, look.id);
+  assert.deepEqual(world, { looks: 3, sent: 0, tries: 0 });
+});
+
+test("a send that did not start is not made again without a look, and the next one needs a yes of its own", async () => {
+  const result = await sending(["not started", "sent"]);
   assert.ok(result._tag === "Failure");
   assert.ok(result.failure instanceof CallFailed);
   assert.equal(result.failure.code, "caller_unanswered");
   assert.equal(result.failure.functionId, deliver.id);
-  assert.deepEqual(world, { sent: 0, tries: 3 });
+  assert.deepEqual(world, { looks: 1, sent: 0, tries: 1 });
+
+  const again = await sending(["sent", "sent"]);
+  assert.ok(again._tag === "Failure");
+  assert.ok(again.failure instanceof NeedsPersonApproval);
+  assert.equal(world.sent, 0);
 });
 
 test.each([
@@ -158,7 +192,7 @@ test.each([
   assert.ok(result._tag === "Failure");
   assert.equal(neverLanded(result.failure, send), false);
   assert.equal(neverLanded(result.failure, deliver), false);
-  assert.deepEqual(world, { sent: 1, tries: 1 });
+  assert.deepEqual(world, { looks: 1, sent: 1, tries: 1 });
 });
 
 test("a yes stays when the engine does not say who asks for it, and counts once at the next call", async () => {
@@ -166,12 +200,12 @@ test("a yes stays when the engine does not say who asks for it, and counts once 
   assert.ok(refused._tag === "Failure");
   assert.ok(refused.failure instanceof NeedsPersonApproval);
   assert.equal(refused.failure.reason, "caller_unnamed");
-  assert.deepEqual(world, { sent: 0, tries: 0 });
+  assert.deepEqual(world, { looks: 0, sent: 0, tries: 0 });
   assert.equal(gate.size, 1);
 
   const sent = await sending(["sent"]);
   assert.equal(sent._tag, "Success");
   const again = await sending(["sent", "sent"]);
   assert.equal(again._tag, "Failure");
-  assert.deepEqual(world, { sent: 1, tries: 1 });
+  assert.deepEqual(world, { looks: 1, sent: 1, tries: 1 });
 });
