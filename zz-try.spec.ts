@@ -428,6 +428,60 @@ test('http: a page from another device over plain http', async ({ page, stack })
   door.close()
 })
 
+test('slow: Ctrl+C after a flood of output on a slow line', async ({ page, stack }) => {
+  // Everything to the page goes through here, at `rate` bytes a second.
+  let rate = Infinity
+  const door = createServer((from) => {
+    const to = connect(Number(new URL(stack.consoleUrl).port), '127.0.0.1')
+    from.pipe(to)
+    void (async () => {
+      for await (const chunk of to) {
+        if (rate !== Infinity) await new Promise((r) => setTimeout(r, (chunk.length / rate) * 1000))
+        if (!from.write(chunk)) await new Promise((r) => from.once('drain', r))
+      }
+      from.end()
+    })().catch(() => from.destroy())
+    for (const end of [from, to]) end.on('error', () => { from.destroy(); to.destroy() })
+  })
+  await new Promise<void>((ready) => door.listen(0, '127.0.0.1', ready))
+  const consoleUrl = Object.assign(new URL(stack.consoleUrl), { port: String((door.address() as AddressInfo).port) }).href
+  const { ide } = await start(page, stack, 'slow')
+  const { shot, step, done } = steps(page, 'slow')
+  const old = process.env.TRY_OLD === '1'
+  await openSession(page, { ...stack, consoleUrl })
+  await expect(button(page)).toBeVisible({ timeout: 60_000 })
+  await button(page).click()
+  await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
+  /** From Ctrl+C to the next command's output, in ms. */
+  const stop = async () => {
+    const from = Date.now()
+    await page.keyboard.press('Control+KeyC')
+    await page.keyboard.type('echo DO""NE')
+    await page.keyboard.press('Enter')
+    const there = await expect(text(page)).toContainText(/DONE/, { timeout: 90_000 }).then(() => true, () => false)
+    return there ? Date.now() - from : Infinity
+  }
+  await step('1 a flood on a fast line is as fast as it was', async () => {
+    const from = Date.now()
+    await run(page, `clear; yes 'some output, sixty characters of it, again and again' | head -c 20000000; echo EN""D`)
+    await expect(text(page)).toContainText(/END/, { timeout: 120_000 })
+    console.log('MEASURED', old ? 'old' : 'new', 'fast line, 20 MB in', Date.now() - from, 'ms')
+  })
+  await step('2 the line is slow, and Ctrl+C shows', async () => {
+    await run(page, 'clear')
+    rate = 100_000
+    await run(page, `yes 'some output, sixty characters of it, again and again' | head -c 30000000`)
+    await page.waitForTimeout(6_000)
+    const ms = await stop()
+    console.log('MEASURED', old ? 'old' : 'new', '100 KB/s, from Ctrl+C to the next command:', ms, 'ms')
+    await shot('2-stopped')
+    if (!old) expect(ms).toBeLessThan(15_000)
+  })
+  rate = Infinity
+  done(ide)
+  door.close()
+})
+
 test('files: a path in the output opens in the IDE', async ({ page, stack }) => {
   const { ide, root } = await start(page, stack, 'files')
   writeFileSync(path.join(root, 'src', 'long.ts'), Array.from({ length: 80 }, (_, i) => `const line${i + 1} = ${i + 1}\n`).join(''))
