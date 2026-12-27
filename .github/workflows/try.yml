@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  OWN: b5ccdd283f2f0a531e6b6dcc1e921ee8cb18776f
+  OWN: c988c57a6f232b371cd72c144163829183ef62db
   MAIN: 804d403ef44304a73e4edc5e3790481fbcccd362
 jobs:
   measure:
