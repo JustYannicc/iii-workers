@@ -417,7 +417,7 @@ test('http: a page from another device over plain http', async ({ page, stack })
   await step('4 copies what is marked', async () => {
     const box = (await terminals(page).first().boundingBox())!
     // The output's line: the second one.
-    await page.mouse.dblclick(box.x + 40, box.y + 36)
+    await page.mouse.dblclick(box.x + 20, box.y + 36)
     await page.keyboard.press('Control+Shift+KeyC')
     await page.locator('[data-lexical-editor]').first().click()
     await page.keyboard.press('Control+KeyV')
@@ -426,6 +426,38 @@ test('http: a page from another device over plain http', async ({ page, stack })
   })
   done(ide)
   door.close()
+})
+
+test('files: a path in the output opens in the IDE', async ({ page, stack }) => {
+  const { ide, root } = await start(page, stack, 'files')
+  writeFileSync(path.join(root, 'src', 'long.ts'), Array.from({ length: 80 }, (_, i) => `const line${i + 1} = ${i + 1}\n`).join(''))
+  const { shot, step, done } = steps(page, 'files')
+  await openSession(page, stack)
+  await expect(button(page)).toBeVisible({ timeout: 60_000 })
+  /** Where a line of the output is: rows of 19 px, 14 px from the top. */
+  const at = async (row: number) => {
+    const box = (await terminals(page).first().boundingBox())!
+    return [box.x + 30, box.y + 14 + 19 * row] as const
+  }
+  await step('1 a file that is there opens at its line', async () => {
+    await button(page).click()
+    await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
+    await run(page, `clear; printf '%s\\n' 'src/long.ts:60:7: error' 'src/gone.ts:1'`)
+    await shows(page, /src\/gone\.ts:1\s+\S/)
+    await page.mouse.move(...(await at(0)))
+    await expect.poll(() => terminals(page).first().locator('canvas').evaluate((c) => c.style.cursor)).toBe('pointer')
+    await shot('1-link')
+    await page.mouse.click(...(await at(0)))
+    await expect(page.getByRole('heading', { name: 'IDE', level: 1 })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('const line60 = 60').first()).toBeVisible({ timeout: 30_000 })
+    await shot('1-opened')
+  })
+  await step('2 one that is not there is no link', async () => {
+    await page.mouse.move(...(await at(1)))
+    await page.waitForTimeout(1_500)
+    expect(await terminals(page).first().locator('canvas').evaluate((c) => c.style.cursor)).not.toBe('pointer')
+  })
+  done(ide)
 })
 
 test('find: text in the terminal', async ({ page, stack }) => {

@@ -1,14 +1,14 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-http"]
+    branches: ["proof/terminals-files"]
 permissions:
   contents: read
   actions: read
 jobs:
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [http] } }
+    strategy: { fail-fast: false, matrix: { part: [files, button] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
