@@ -10,10 +10,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # As it is, and with the stack fix under it.
-        commit:
-          - c4181242fa904a87e200267b079dcabea3708d6d
-          - b72309800d59dc92ea748bd6ae962f94c3f07b1a
+        # The suggested next prompt in the weekly run: both workers it touches.
+        folder: [writing, harness]
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo clippy --locked --all-targets --all-features -- -D warnings
@@ -21,8 +19,8 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: harness
+      COMMIT: 18200fe7078eaedf421d7b05cb336d7133692f99
+      FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
