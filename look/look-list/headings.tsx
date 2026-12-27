@@ -26,7 +26,7 @@ setHarnessCatalogForTests({
 })
 const project = (id: string, name: string, color: ChatProject['color']): ChatProject => ({ id, name, color, folders: [`/home/me/${id}`], created_at_ms: 0, updated_at_ms: 0 })
 const long = 'Orchard and the long lane behind it'
-const projects = [project('orchard', long, 'green'), project('garden', 'Garden planner', 'pink'), project('harbor-api', 'harbor-api', 'purple'), project('harbor', 'harbor', 'teal'), project('fieldnotes', 'fieldnotes', 'green')]
+const projects = [project('orchard', long, 'green'), project('garden', 'Garden planner', 'rose'), project('harbor-api', 'harbor-api', 'purple'), project('harbor', 'harbor', 'teal'), project('fieldnotes', 'fieldnotes', 'green')]
 const since = (status: 'working' | 'done', minutes: number) => ({ status, since: NOW - minutes * MIN, reasonSince: NOW - minutes * MIN })
 const link = (number: number, category: string) => ({ id: `pull_request:github.com/acme/harbor#${number}`, kind: 'pull_request', provider: 'github', host: 'github.com', scope: 'acme/harbor', key: `${number}`, label: `#${number}`, url: `https://github.com/acme/harbor/pull/${number}`, title: 'Offline sync', state: { category } })
 const chat = (id: string, title: string, minutes: number, extra: Partial<Conversation> = {}): Conversation => ({ id, title, model: 'anthropic::claude-opus-5-6', messages: [], createdAt: NOW - minutes * MIN, updatedAt: NOW - minutes * MIN, ...(only ? { ...extra, harness: undefined, projectId: undefined } : extra) })
