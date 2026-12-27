@@ -21,6 +21,7 @@ import {
   advanceProgress,
   claimWriter,
   claimProgress,
+  savedClose,
 } from "./usage-progress.ts";
 import { trackingAvailable } from "./usage-storage.ts";
 import type { Admission, PendingRow } from "./usage-turn.ts";
@@ -248,6 +249,16 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         (yield* Clock.currentTimeMillis) - boundarySkewMs
       );
     });
+    // Set right before a close's COMMIT, cleared once that succeeded or the
+    // cursor shows that nothing was saved. In between only the database knows.
+    let unanswered: { readonly sealed: boolean } | undefined;
+    const moveOn = (sealed: boolean) =>
+      sql.afterCommit(
+        Effect.sync(() => {
+          unanswered = undefined;
+          history.advance(sealed);
+        })
+      );
     const close = run(
       false,
       Effect.gen(function* closeUsage() {
@@ -257,6 +268,14 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
           return false;
         }
         yield* lock(bucket);
+        if (progress && unanswered) {
+          const saved = yield* savedClose(token.generation, bucket);
+          if (saved) {
+            yield* moveOn(unanswered.sealed && saved.sealed);
+            return true;
+          }
+          unanswered = undefined;
+        }
         const pending =
           yield* sql`SELECT 1 FROM gateway_outbox WHERE bucket=${bucket} AND turn->>'kind' IS DISTINCT FROM 'tool_week' LIMIT 1`;
         const now = yield* history.time;
@@ -291,11 +310,8 @@ export const openOutbox = (generation: Generation, toolsEnabled = false) =>
         if (progress) {
           yield* advanceProgress(token.generation, bucket);
         }
-        yield* sql.afterCommit(
-          Effect.sync(() => {
-            history.advance(sealed);
-          })
-        );
+        yield* moveOn(sealed);
+        unanswered = { sealed };
         return true;
       })
     );
