@@ -27,8 +27,9 @@ const box = page.getByLabel('message composer').first()
 const draft = () => box.evaluate((n) => n.innerText.replace(/\u200b|\ufeff/g, '').trim())
 const strip = page.locator('[data-pasted-keys]')
 const paste = async (text, keys = 'Control+V') => { await page.evaluate((t) => navigator.clipboard.writeText(t), text); await page.keyboard.press(keys) }
-const send = async (text) => { await box.click(); if (text) await page.keyboard.insertText(text); await page.getByRole('button', { name: 'send message' }).first().click() }
+const send = async (text) => { await idle(); await box.click(); if (text) await page.keyboard.insertText(text); await page.getByRole('button', { name: 'send message' }).first().click() }
 const until = async (what, test, ms = 30_000) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(250)) { const yes = page.getByRole('button', { name: 'approve', exact: true }).first(); if (await yes.isVisible().catch(() => false)) await yes.click().catch(() => {}); if (await test()) return } throw new Error(`${what}: not after ${ms} ms`) }
+const idle = async () => { await until('the end of the turn', async () => !(await page.getByRole('button', { name: /stop generating|queue message/ }).first().isVisible())) }
 const newChat = async () => { await page.getByRole('button', { name: /^new chat/i }).first().click(); await page.waitForTimeout(800) }
 const held = async () => { const s = await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href])); return [KEY, OTHER].filter((k) => s.includes(k)) }
 /** Every file of the stack that holds the key: nobody was given it yet. */
@@ -135,6 +136,8 @@ if (chromium) {
     await last.getByRole('button', { name: 'Sign in' }).click()
     const link = await last.getByRole('link', { name: /Open sign-in page/ }).getAttribute('href')
     await shot('mcp-waiting')
+    const over = await notice.evaluateAll((all) => all.flatMap((n) => [...n.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > n.getBoundingClientRect().right + 1).map((e) => e.className)))
+    check('nothing of the notice sticks out in a narrow chat', over.length === 0, over)
     await send('call mcp::orchard::count {}'); const started = await notice.count(); await until('one more fails meanwhile', async () => (await notice.count()) > started)
     await page.waitForTimeout(1500)
     check('a later failed call leaves the sign-in where it is', (await offers.count()) === 1 && (await page.getByRole('link', { name: /Open sign-in page/ }).getAttribute('href')) === link, await notice.allInnerTexts())
@@ -143,9 +146,11 @@ if (chromium) {
     await last.getByLabel('Paste the address the browser ended on').fill(ends_on); await last.getByRole('button', { name: 'Finish sign-in' }).click()
     await until('signed in', async () => (await notice.allInnerTexts()).every((t) => /signed in again/.test(t)))
     check('every notice follows the sign-in', true); await shot('mcp-signed-in')
-    await send('call mcp::orchard::count {}'); await until('the count again', async () => ((await page.locator('body').innerText()).match(/12 pears/g) ?? []).length >= 2)
+    const pears = async () => ((await page.locator('body').innerText()).match(/12 pears/g) ?? []).length
+    const had = await pears(); await send('call mcp::orchard::count {}'); await until('the count again', async () => (await pears()) > had)
     check('the next call works', true)
-    await fetch(`${mcp}/lock`, { method: 'POST' })
+    await idle()
+    await fetch(`${mcp}/lock`, { method: 'POST' }); await idle()
     await send('call mcp::orchard::count {}'); await until('it is asked for again', () => notice.last().getByRole('button', { name: 'Turn off' }).isVisible())
     await notice.last().getByRole('button', { name: 'Turn off' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).or(page.getByRole('alertdialog').getByRole('button', { name: 'Turn off' })).first().click()

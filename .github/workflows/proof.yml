@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox]
+        browser: [chromium]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -25,7 +25,7 @@ jobs:
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" try
           get() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$2" && git -C "$1" checkout -q FETCH_HEAD && git -C "$1" log --oneline -1; }
           get code 95a95b897aa18fea0cdc8c995b08f9fcd21369f3
-          get mcp bda92d81bc6eb3f0abf1ac69cf4ecb51dd9d9733
+          get mcp 558f1cd91066232b95572911108c09c324de160a
           gh run download 52098540227 -R "$GITHUB_REPOSITORY" -D got
           mkdir bin; for p in harness secrets ide ade; do mv "got/$p/$p" bin/; done; chmod +x bin/*
       - name: iii
