@@ -78,8 +78,8 @@ export interface ProviderTerms {
 }
 
 export interface AggregateHistoryOptions {
-  /** Leave Claude demand unknown until the verified counter replay runs. */
-  readonly deferredProvider?: "claude" | undefined;
+  /** Leave the demand of these unknown until their counter replay runs. */
+  readonly deferred?: ReadonlySet<string>;
   readonly now: number;
   readonly readings: readonly Reading[];
   readonly enrollment: EnrollmentTimeline;
@@ -967,6 +967,9 @@ const gapInsideHistory = (
   opening: number | undefined
 ) => after.at - before.at > gap && !(sinceLastGap && opening === after.at);
 
+const nobody: ReadonlySet<string> = new Set();
+const deferredBy = ({ deferred = nobody }: AggregateHistoryOptions) => deferred;
+
 const collectDeltas = (
   weeks: readonly EpochRange[],
   readings: readonly Reading[],
@@ -974,7 +977,7 @@ const collectDeltas = (
   maxSampleGapMs: number,
   sinceLastGap: boolean,
   demand: boolean,
-  deferredProvider: string | undefined
+  deferred: ReadonlySet<string>
 ) => {
   const boundaries = new Map<string, BoundaryUsage[]>();
   const cutoff = weeks.at(-1)?.to ?? 0;
@@ -985,7 +988,7 @@ const collectDeltas = (
   for (const provider of providers) {
     const data = windowFacts();
     samples.set(provider, data);
-    if (provider === deferredProvider) {
+    if (deferred.has(provider)) {
       continue;
     }
     const history = deltaHistory(demand);
@@ -1502,7 +1505,7 @@ const planningFacts = (
     let samples = all;
     if (
       retained.length !== readings.length &&
-      provider !== input.deferredProvider
+      !deferredBy(input).has(provider)
     ) {
       samples = windowFacts();
       for (const [index, reading] of retained.entries()) {
@@ -1924,7 +1927,7 @@ const aggregate = (
     maxSampleGapMs,
     input.sinceLastGap === true,
     demand,
-    input.deferredProvider
+    deferredBy(input)
   );
   const providerSamples = deltas.samples;
   const { starts, factsByProvider } = planningFacts(

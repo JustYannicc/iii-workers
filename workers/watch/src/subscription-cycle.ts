@@ -6,14 +6,16 @@ import type { RouteReading, WindowReading } from "./readings.ts";
 type Plan = Pick<RouteReading, "provider" | "billing">;
 
 const undated = ({ provider }: Plan, w: WindowReading) =>
-  provider === "claude" && w.cadence === "fixed" && w.resetAt === null;
+  (provider === "claude" || provider === "codex") &&
+  w.cadence === "fixed" &&
+  w.resetAt === null;
 
 /** With some of the limit used, a missing reset time contradicts the balance. */
 export const contradictory = (plan: Plan, w: WindowReading) =>
   undated(plan, w) && w.remaining !== w.limit;
 
-/** Whether a plan can rest on this limit now. Claude gives no reset time while
- * a limit is unused: the whole allowance is left and no clock runs. The plan
+/** Whether a plan can rest on this limit now. Claude and Codex have no reset time
+ * while a limit is unused: the whole allowance is left and no clock runs. The plan
  * takes no balance from the latest reading, so a missing date changes nothing
  * in it. Refusing one would show the minute somebody starts. */
 export const knownCycle = (plan: Plan, w: WindowReading) =>

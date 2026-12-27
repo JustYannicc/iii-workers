@@ -1,8 +1,9 @@
 import { inventory, limit, refusal } from "./claude-inventory.ts";
 import type { Frame, Refusal } from "./claude-inventory.ts";
 import { replayClaude } from "./claude-replay.ts";
+import type { StartsWithUse } from "./claude-replay.ts";
 import { measureUsage } from "./claude-usage.ts";
-import type { UnreadPlan } from "./claude-usage.ts";
+import type { Step, UnreadPlan } from "./claude-usage.ts";
 import { enrollmentExposure } from "./history.ts";
 import type { HistoryAggregate, EnrollmentTimeline } from "./history.ts";
 import {
@@ -12,7 +13,11 @@ import {
   weightedTotal,
   withWeeklyRate,
 } from "./projection.ts";
-import type { ProjectionProvider, ProjectionReplay } from "./projection.ts";
+import type {
+  ProjectionProvider,
+  ProjectionReplay,
+  ProjectionReplayRequest,
+} from "./projection.ts";
 import type { Reading } from "./readings.ts";
 
 interface Plan {
@@ -31,6 +36,8 @@ interface Inputs {
   /** Each account left out of the readings. It counts with its whole
    * allowance, so the plan can only ask for too few accounts. */
   readonly unread: readonly UnreadPlan[];
+  /** The work has to fit under each of these clocks. Unset for Claude's. */
+  readonly clocks?: readonly StartsWithUse[] | undefined;
 }
 
 // A mixed or common shortfall cannot establish that Fable alone ran out.
@@ -39,11 +46,29 @@ const limitingWeek = (weeklyGap: number, peakGap: number, onlyFable: boolean) =>
     ? { limitingWeek: "fable" as const }
     : {};
 
+type Clocks = readonly (StartsWithUse | undefined)[];
+
+const firstMiss = (
+  steps: readonly Step[],
+  trial: ProjectionReplayRequest,
+  template: number,
+  clocks: Clocks
+) => {
+  for (const clock of clocks) {
+    const miss = replayClaude(steps, trial, template, clock);
+    if (miss) {
+      return miss;
+    }
+  }
+  return null;
+};
+
 const replayFor = (
   provider: ProjectionProvider,
   frames: readonly Frame[],
   usage: Exclude<ReturnType<typeof measureUsage>, Refusal>,
-  reference: string | undefined
+  reference: string | undefined,
+  clocks: Clocks = [undefined]
 ): ProjectionReplay => {
   const slots = frames[0]?.slots ?? [];
   const template = slots.findIndex((s) => s.account === reference);
@@ -91,7 +116,7 @@ const replayFor = (
         ? { ...result, blocked: "template" }
         : result;
     }
-    const miss = replayClaude(usage.steps, trial, template);
+    const miss = firstMiss(usage.steps, trial, template, clocks);
     const result = {
       feasible: miss === null,
       weeklyGap,
@@ -113,12 +138,20 @@ export const claudePlan = (
     template,
     readOn,
     unread,
+    clocks,
   }: Inputs
 ): Plan => {
-  const decline = ({ reason: unavailableReason }: Refusal): Plan => ({
-    provider: { ...current, unavailableReason, unknownLimit: true },
+  // The named reasons speak of Claude. The planner's own say it for others.
+  const decline = (refused: Refusal): Plan => ({
+    provider: {
+      ...current,
+      ...(current.provider === "claude"
+        ? { unavailableReason: refused.reason }
+        : { resetsAmbiguous: refused === refusal.reset }),
+      unknownLimit: refused !== refusal.reset,
+    },
   });
-  const inspect = inventory(latest);
+  const inspect = inventory(latest, current.provider);
   if ("reason" in inspect) {
     return decline(inspect);
   }
@@ -182,5 +215,8 @@ export const claudePlan = (
     weeklyCapacityPerAccount: limit,
     weeklyByAccount: new Map(now.slots.map((s) => [s.account, [limit]])),
   };
-  return { provider, replay: replayFor(provider, frames, usage, template) };
+  return {
+    provider,
+    replay: replayFor(provider, frames, usage, template, clocks),
+  };
 };
