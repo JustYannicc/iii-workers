@@ -29,7 +29,14 @@ import {
 } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { bridgeOf, Machine } from "./machine.ts";
-import { download, editsOf, event, messages, searchRooms } from "./matrix.ts";
+import {
+  download,
+  editsOf,
+  event,
+  messages,
+  reactionsTo,
+  searchRooms,
+} from "./matrix.ts";
 import type { RoomEvent } from "./matrix.ts";
 import { accountOf, chatOf, namesOf } from "./portals.ts";
 import { settings } from "./settings.ts";
@@ -215,10 +222,16 @@ export const getLive = implement(get, (input) =>
       room: input.chat,
       self: portal.self,
     };
-    // As it reads now, as messages::list gives it: the homeserver need not put the newest edit
-    // beside the message.
-    const { chunk } = yield* editsOf(input.chat, input.message);
-    const [message] = pageOf(seen, [found, ...chunk]);
+    // As messages::list gives it, since the hub keeps what comes back: as it reads now, though the
+    // homeserver need not put the newest edit beside it, and with its reactions.
+    const [edits, reactions] = yield* Effect.all(
+      [
+        editsOf(input.chat, input.message),
+        reactionsTo(input.chat, input.message),
+      ],
+      { concurrency: 2 }
+    );
+    const [message] = pageOf(seen, [found, ...edits.chunk, ...reactions.chunk]);
     return { message: message ?? messageOf(seen, found) };
   })
 );

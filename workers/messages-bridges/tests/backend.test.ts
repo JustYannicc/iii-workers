@@ -430,7 +430,7 @@ test("a message somebody else sent, a deleted one and an edit are neither edited
   assert.equal(after, before);
 });
 
-test("a message asked for alone reads as it does now, after its newest edit", async () => {
+test("a message asked for alone is as a list gives it: as it reads now, with its reactions", async () => {
   const w = await signedIn();
   const own = w.hs.arrive(ROOM, OWN_GHOST, { body: "hi", msgtype: "m.text" });
   for (const [sender, body] of [
@@ -445,13 +445,30 @@ test("a message asked for alone reads as it does now, after its newest edit", as
       msgtype: "m.text",
     });
   }
+  w.hs.arrive(
+    ROOM,
+    ALICE,
+    {
+      "m.relates_to": {
+        event_id: own.event_id,
+        key: "👍",
+        rel_type: "m.annotation",
+      },
+    },
+    "m.reaction"
+  );
   const { message } = await ok(
     w,
     call(c.get, { chat: ROOM, message: own.event_id })
   );
   assert.equal(message.text, "hi there");
   assert.equal(message.from_me, true);
-  assert.equal(message.id, own.event_id);
+  assert.deepEqual(message.reactions, [{ person: ALICE, reaction: "👍" }]);
+  const { messages } = await ok(w, call(c.list, { chat: ROOM }));
+  assert.deepEqual(
+    messages.find(({ id }) => id === own.event_id),
+    message
+  );
 });
 
 test("what this backend does not carry answers NotSupported for the chat's network", async () => {
