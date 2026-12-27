@@ -12,9 +12,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "changes beside a worktree, console: types, lint, format, and its test without the fix", run: "own", commit: "39859d358401292b6d4e4a0882a7c5b0925d4da4", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
-          - { name: "changes beside a worktree, console: tests 1 of 2", run: "pnpm test --shard=1/2", commit: "39859d358401292b6d4e4a0882a7c5b0925d4da4", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
-          - { name: "changes beside a worktree, console: tests 2 of 2", run: "pnpm test --shard=2/2", commit: "39859d358401292b6d4e4a0882a7c5b0925d4da4", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
+          - { name: "changes beside a worktree, console: types, lint, format, and its test without the fix", run: "own", commit: "a559831d801b3b2f8dca19a7a06177ca231a4e44", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
+          - { name: "changes beside a worktree, console: tests 1 of 2", run: "pnpm test --shard=1/2", commit: "a559831d801b3b2f8dca19a7a06177ca231a4e44", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
+          - { name: "changes beside a worktree, console: tests 2 of 2", run: "pnpm test --shard=2/2", commit: "a559831d801b3b2f8dca19a7a06177ca231a4e44", base: "9eb457d092ea2bdb41f125afa096f910a04b34f6" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
