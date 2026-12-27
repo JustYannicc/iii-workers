@@ -1,0 +1,43 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: "a9d45618c97c959309ce8011f2d8e3dd43de2879"
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  web:
+    name: Console, share into iii
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web lint:design
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web test
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web exec playwright install --with-deps chromium
+      - name: Get the script
+        if: "!cancelled()"
+        run: |
+          mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - if: "!cancelled()"
+        run: cd "$RUNNER_TEMP/proof/look" && node share-into.mjs
+        env: { WEB: "${{ github.workspace }}/ade/web" }
+      - if: "!cancelled()"
+        run: cd "$RUNNER_TEMP/proof/look" && node look.mjs strip
+        env: { WEB: "${{ github.workspace }}/ade/web" }
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: look-strip, path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
