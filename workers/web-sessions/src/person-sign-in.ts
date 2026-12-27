@@ -175,6 +175,13 @@ export const byPerson = (
       Effect.raceFirst(replaced, notice.next),
       deadline
     );
+    /** Where they were when it ended unfinished: nobody can ask the tab any more. */
+    const noteLastPage = Effect.sync(() => {
+      const page = notice.lastPage();
+      if (page !== undefined) {
+        log.set({ web: { last_page: page } });
+      }
+    });
     /** iii noticed them, and the check did not say no: never lost when the tab or the time ends. */
     let seemsIn = false;
     // They may have closed it because they were done: the site decides before anything fails.
@@ -193,7 +200,11 @@ export const byPerson = (
           { ...left, seemsIn: seemsIn || left.seemsIn },
           finished
         ));
-      return yield* settled ? Effect.void : failed("sign_in_incomplete");
+      if (settled) {
+        return;
+      }
+      yield* noteLastPage;
+      yield* failed("sign_in_incomplete");
     });
     for (;;) {
       const end = yield* waitOnce(rec, waits(words));
@@ -235,6 +246,7 @@ export const byPerson = (
       }
       if (toDo.next === "fail") {
         const { fix, status, why } = toDo.reason;
+        yield* noteLastPage;
         return yield* failed(why, fix, status);
       }
       const session = yield* wholeSession(
@@ -248,6 +260,7 @@ export const byPerson = (
         return yield* keepSignIn(site, rec, session, finished).pipe(onceMore);
       }
       if (end === "over") {
+        yield* noteLastPage;
         return yield* failed("sign_in_unavailable");
       }
       if (!(yield* isOpen(tab))) {
