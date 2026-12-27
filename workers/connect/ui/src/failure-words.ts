@@ -1047,6 +1047,10 @@ export const saysRanOut = (problem: string, name: string) =>
 export const saysAppLacksRights = (problem: string, name: string) =>
   problem.endsWith(sentenceOf(APP_LACKS_RIGHTS, name));
 
+/** Whether a sentence says that the service refused to finish a sign-in it had agreed to. */
+export const saysNotCompleted = (problem: string, name: string) =>
+  problem.endsWith(sentenceOf("sign-in.not-completed", name));
+
 export const attemptWords = (
   key: string,
   name: string,

@@ -105,6 +105,8 @@ export interface Provider {
   asked: string[];
   /** The client secret each token request came with, or "" without one. */
   readonly clientSecrets: string[];
+  /** How many token requests named no client secret at all, not even an empty one. */
+  withoutSecret: number;
   /** The client id each token request came with, or "" without one, in the same order. */
   readonly clientIds: string[];
   /** API keys the API accepts in x-api-key, and whose each is. */
@@ -186,6 +188,7 @@ export const startProvider = async (): Promise<Provider> => {
     apiCalls: [] as string[],
     asked: [] as string[],
     clientSecrets: [] as string[],
+    withoutSecret: 0,
     clientIds: Array.of<string>(),
     headers: [] as Record<string, string | string[] | undefined>[],
     keys: new Map<string, { id: string; email: string }>(),
@@ -311,6 +314,7 @@ export const startProvider = async (): Promise<Provider> => {
 
   const recordClient = (form: URLSearchParams) => {
     state.clientSecrets.push(form.get("client_secret") ?? "");
+    state.withoutSecret += form.has("client_secret") ? 0 : 1;
     state.clientIds.push(form.get("client_id") ?? "");
   };
 

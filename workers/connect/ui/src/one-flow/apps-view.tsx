@@ -65,8 +65,10 @@ const RemoveApp = ({
     title={`Remove ${app.name}?`}
   >
     <p>
-      It goes from this list. The app stays at {suite.name}, and its secret
-      stays saved on this server.
+      It goes from this list. The app stays at {suite.name}
+      {app.noSecret === true || app.needsNoSecret === true
+        ? "."
+        : ", and its secret stays saved on this server."}
     </p>
   </Dialog>
 );
