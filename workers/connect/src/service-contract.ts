@@ -70,6 +70,9 @@ export class SignInRequired extends Schema.TaggedError<SignInRequired>()(
   }
 }
 
+/** A reason as the start of more: some bring their full stop, some do not. */
+const unended = (reason: string) => reason.replace(/\.$/u, "");
+
 export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()(
   "ServiceUnavailable",
   {
@@ -81,7 +84,7 @@ export class ServiceUnavailable extends Schema.TaggedError<ServiceUnavailable>()
 ) {
   override get message() {
     if (this.may_have_run === true) {
-      return `${this.service} gave no clear answer, so it may have been done all the same: ${this.reason} Look before trying again.`;
+      return `${this.service} gave no clear answer, so it may have been done all the same: ${unended(this.reason)}. Look before trying again.`;
     }
     return `${this.service} could not be reached, and the saved sign-in was kept: ${this.reason}`;
   }
@@ -153,11 +156,10 @@ export class ServiceRefused extends Schema.TaggedError<ServiceRefused>()(
       this.redirected_to === undefined
         ? ""
         : ` It leads to ${this.redirected_to}.`;
-    const happened =
-      this.may_have_run === true
-        ? ". It may have been done all the same: look before trying again."
-        : "";
-    return `${this.service} answered HTTP ${this.status}${code}: ${this.reason}${to}${happened}`;
+    const start = `${this.service} answered HTTP ${this.status}${code}: `;
+    return this.may_have_run === true
+      ? `${start}${unended(this.reason)}.${to} It may have been done all the same: look before trying again.`
+      : `${start}${this.reason}${to}`;
   }
 }
 

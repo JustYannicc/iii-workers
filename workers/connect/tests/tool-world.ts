@@ -133,6 +133,8 @@ export interface WorldOptions extends Partial<ToolServerOptions> {
   /** What the stored account has turned on. */
   readonly on?: Readonly<Record<string, string>>;
   readonly calling?: Calling;
+  /** What the look for who calls waits for first, the first thing a call asks; nothing unless given. */
+  readonly lookingUp?: Effect.Effect<void>;
   readonly fetch?: typeof globalThis.fetch;
   readonly megabytes?: number;
   /** What a renewal answers, in place of the same sign-in with a new token. */
@@ -211,8 +213,10 @@ export const world = (options: WorldOptions = {}) => {
       ? noToolSignIns
       : signedIn(options.signIn ?? signInOf(FIRST), renewed, ended),
     Layer.succeed(CallingWorker, {
-      now: Effect.succeed(
-        options.calling ?? ({ _tag: "worker", name: "notes" } as const)
+      now: (options.lookingUp ?? Effect.void).pipe(
+        Effect.as(
+          options.calling ?? ({ _tag: "worker", name: "notes" } as const)
+        )
       ),
     }),
     Layer.succeed(PublicUrl, {

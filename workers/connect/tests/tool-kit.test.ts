@@ -364,7 +364,8 @@ const silent = async (
   const result = await run(call(contract, {}));
   assert.ok(Result.isFailure(result));
   assert.ok(result.failure instanceof ServiceUnavailable);
-  const { may_have_run: maybe = false, said } = result.failure;
+  const { may_have_run: maybe = false, message, said } = result.failure;
+  assert.doesNotMatch(message, /[a-z] Look before|\.\./u);
   return { maybe, said: said?.id };
 };
 const NOT_ASKED = { maybe: false, said: "kit.connect-not-asked" };
