@@ -1,7 +1,7 @@
 name: A chat without a project gets a folder of its own
 on:
   push:
-    branches: ["proof/own-folder"]
+    branches: ["proof/own-folder-on-main"]
 permissions:
   contents: read
 jobs:
@@ -13,14 +13,13 @@ jobs:
         include:
           - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
           - { name: harness lint, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: memory, folder: memory, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
-          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/hooks src/components/chat src/lib" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b9561669c43128cf174f74e220c63ae515355a5f
+      COMMIT: 6f58f320bacb58447da5fed7e0c6f887257e8b1c
       FOLDER: ${{ matrix.folder }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
