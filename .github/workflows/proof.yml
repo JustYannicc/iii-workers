@@ -1,0 +1,85 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: state, tests with Redis
+            folder: state
+            run: |
+              docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
+              for _ in $(seq 1 30); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && break; sleep 1; done
+              export III_REDIS_URL=redis://localhost:6379 III_REDIS_REQUIRE=1
+              cargo test --locked --all-features --no-fail-fast
+          - name: state, clippy
+            folder: state
+            run: cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: state, end to end with a real engine
+            folder: state
+            run: |
+              docker run -d --name redis -p 6379:6379 valkey/valkey:8.1.10-alpine
+              for _ in $(seq 1 30); do docker exec redis valkey-cli ping 2>/dev/null | grep -q PONG && break; sleep 1; done
+              export III_REDIS_URL=redis://localhost:6379 III_REDIS_REQUIRE=1
+              curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+              sh /tmp/install-iii.sh
+              export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+              iii --version
+              mkdir -p /tmp/engine && cd /tmp/engine
+              printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49200\n  - name: configuration\n' > engine.yaml
+              (iii --no-update-check --config engine.yaml > engine.log 2>&1 &)
+              for _ in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/49200) 2>/dev/null && break; sleep 1; done
+              cd "$GITHUB_WORKSPACE/state"
+              export III_ENGINE_WS_URL=ws://127.0.0.1:49200 III_E2E_REQUIRE=1
+              cargo test --locked --test e2e_state || { tail -50 /tmp/engine/engine.log; exit 1; }
+          - name: state, each new test fails when its part of the change is taken out
+            folder: state
+            run: |
+              cp src/functions.rs /tmp/functions.rs
+              without() { # the test that has to fail, what to replace, with what
+                python3 - "$2" "$3" <<'P'
+              import sys
+              p = "src/functions.rs"; s = open(p).read(); a, b = sys.argv[1:]
+              assert s.count(a) == 1, a
+              open(p, "w").write(s.replace(a, b))
+              P
+                cargo test --locked --lib --no-run
+                if cargo test --locked --lib "$1" > /tmp/out.log 2>&1; then echo "$1 passed without: $2"; exit 1; fi
+                grep -q "$1 ... FAILED" /tmp/out.log || { cat /tmp/out.log; exit 1; }
+                echo "$1 fails without: $2"
+                cp /tmp/functions.rs src/functions.rs; touch src/functions.rs
+              }
+              without a_claim_is_saved_before_it_answers 'Ok(()) => ctx.adapter.flush_durable(CLAIMS_SCOPE).await,' 'Ok(()) => Ok(()),'
+              without a_claim_that_cannot_be_saved_leaves_nothing_behind 'take_back(ctx, functions_prefix, &fresh).await;' 'ctx.private.release(functions_prefix, &fresh);'
+              without a_second_claim_waits_for_the_first 'let _one_at_a_time = ctx.private.claiming.lock().await;' 'let _ = ctx.private.claiming.lock().await;'
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: 5f129dd045051fc3242fb92a1e34f7cae5ce204c
+      FOLDER: ${{ matrix.folder }}
+      SKIP_UI_BUILD: "1"
+      GITHUB_TOKEN: ${{ github.token }} # read-only, for the installer's download limit
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in state/ui state/native-ui; do pnpm --dir "$p" build; done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
