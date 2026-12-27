@@ -1,0 +1,252 @@
+// Random pools whose work moves on when accounts are signed out.
+// `seen`: what Watch stores. `twin`: the same work, but the accounts stayed
+// signed in and idle, so their last minute shows. `seen` may never need fewer.
+const root = process.env.WATCH!;
+const { openCapture } = await import(`${root}/src/capture-format.ts`);
+const { decodeCapture, encodeCapture } = await import(`${root}/src/capture-layout.ts`);
+const { start } = await import(`${root}/tests/claude-data.ts`);
+
+const minute = 60_000;
+const session = 300 * minute;
+const week = 7 * 1440 * minute;
+const limit = 10_000;
+
+const random = (seed: number) => {
+  let a = seed * 2_654_435_761;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+  };
+};
+
+export interface Loss { account: number; from: number; to: number; edge: number; kind: string; swap?: boolean }
+
+export const makePool = (seed: number, bump = 0, bumped = 0) => {
+  const draw = random(seed);
+  const int = (a: number, b: number) => a + Math.floor(draw() * (b - a + 1));
+  const provider = seed % 5 < 3 ? "codex" : "claude";
+  const accounts = Math.max(int(2, 7), Number(process.env.ACCOUNTS ?? 0));
+  const people = int(3, 30);
+  const step = draw() < 0.6 ? minute : provider === "codex" ? int(62, 110) * 1000 : int(61, 68) * 1000;
+  const age = provider === "claude" ? int(5, 50) * 1000 : 0;
+  const weeks = 4;
+  const end = start + weeks * week + int(60, 3 * 1440) * minute;
+  // How the weeks compare. Nearly equal ones are tuned below, on the twin.
+  const shape = (["rising", "falling", "flat", "near", "near", "mixed"] as const)[seed % 6]!;
+  const slope = 0.04 + 0.3 * draw();
+  const level = (n: number) => {
+    const k = Math.min(n, weeks - 1);
+    if (shape === "rising") return 1 - slope * (weeks - 1 - k) * 0.8;
+    if (shape === "falling") return 1 - slope * k * 0.8;
+    if (shape === "mixed") return [1, 0.7, 0.9, 0.8][(k + seed) % 4]!;
+    return shape === "near" ? 0.7 + 0.1 * Math.max(0, k - 1) : 1;
+  };
+  const first = start - minute + 1000;
+  const peakHour = int(9, 16);
+  // Watch can only date Codex work across a refill when both limits count it
+  // alike, and nothing else happens between those two readings.
+  const ratio = provider === "codex" ? 1 : int(3, 6);
+  const short = provider === "codex" ? 5000 : limit;
+  const phases = Array.from({ length: accounts }, (_, i) => {
+    const own = random(seed * 97 + i);
+    return { s: start - Math.floor(own() * 300) * minute + session, w: start - Math.floor(own() * 10_080) * minute + week };
+  });
+  const row = (t: number) => Math.ceil((t - first) / step);
+  const refills = new Set(provider === "codex" ? phases.flatMap(({ s, w }) => [
+    ...Array.from({ length: 200 }, (_, k) => row(s + k * session)), ...Array.from({ length: 6 }, (_, k) => row(w + k * week))]) : []);
+  const quiet = (t: number) => {
+    let at = t;
+    while (refills.has(row(at)) || refills.has(row(at) - 1)) at += step;
+    return at;
+  };
+  const perWeek = int(1500, 3500);
+  const mean = ((0.25 + 0.75 * draw()) * accounts * limit) / perWeek;
+
+  // The stream of work, independent of who serves it.
+  const loads: { t: number; w: number; s: number; user: number }[] = [];
+  const weight = (h: number) => (h === peakHour ? 4 : h >= 8 && h < 19 ? 1 : 0.1);
+  const total = Array.from({ length: 24 }, (_, h) => weight(h)).reduce((x, y) => x + y) * 7;
+  for (let hour = 0; start + hour * 60 * minute < end; hour += 1) {
+    const expected = (perWeek * level(Math.floor(hour / 168)) * weight(hour % 24)) / total;
+    const count = Math.floor(expected + draw());
+    for (let k = 0; k < count; k += 1) {
+      const heavy = draw() < 0.03 ? 6 : 1;
+      const w = Math.max(1, Math.round(mean * heavy * (0.3 + 1.4 * draw())));
+      loads.push({ s: Math.min(1500, w * ratio), t: quiet(start + Math.floor((hour + draw()) * 60 * minute)), user: int(0, 50), w });
+    }
+  }
+  const losses: Loss[] = [];
+  const many = draw() < 0.35 ? int(2, Math.max(2, accounts - 1)) : 1;
+  const together = draw() < 0.6;
+  const at = (kind: string) => {
+    const day = int(2, Math.floor((end - start) / (1440 * minute)) - 1);
+    const hour = kind === "busy" ? peakHour + draw() : 24 * draw();
+    return Math.min(end - 3 * step, start + Math.floor((day * 24 + hour) * 60 * minute));
+  };
+  const kinds = ["any", "busy", "burst", "now"];
+  let shared: { from: number; to: number; kind: string } | undefined;
+  for (let k = 0; k < Math.min(many, accounts - 1); k += 1) {
+    const kind = kinds[int(0, 3)]!;
+    const from = kind === "now" ? end - int(3, 4000) * minute : at(kind);
+    const way = draw();
+    const away = way < 0.45 || kind === "now" ? Infinity : way < 0.75 ? int(10, 900) * minute : int(1, 6) * 1440 * minute;
+    const own = together && shared ? shared : { from, kind, to: from + away };
+    shared = own;
+    losses.push({ account: k, edge: draw() < 0.25 ? int(1, 2) : 0, ...own });
+  }
+  // Newer seeds also have what may only give a minimum: an account unread for
+  // longer around its loss, and another subscription in its place.
+  if (seed > 1150) {
+    const rare = random(seed + 500_000);
+    for (const loss of losses) {
+      const kind = rare();
+      if (kind < 0.08) loss.edge = 5 + Math.floor(rare() * 6);
+      else if (kind < 0.16 && Number.isFinite(loss.to)) loss.swap = true;
+    }
+  }
+  // A burst nobody sees: after the last answer, before the sign-out.
+  const forced = losses.filter((l) => l.kind === "burst").map((l) => {
+    const w = Math.max(1, Math.round(mean * int(2, 8)));
+    return { only: l.account, s: Math.min(1500, w * ratio), t: l.from - int(1, 20) * 1000, user: 0, w };
+  });
+  const stream: { t: number; w: number; s: number; user: number; only?: number }[] = [...loads, ...forced].toSorted((a, b) => a.t - b.t);
+
+  if (bump > 0) { const l = losses[bumped]!; stream.push({ only: l.account, s: bump * ratio, t: l.from - 500, user: 0, w: bump }); stream.sort((a, b) => a.t - b.t); }
+  // Bring weeks 1 and 2, or 3 and 4, within a few points of each other.
+  const tune = (served: readonly number[]) => {
+    const first = seed % 2 === 0 ? 0 : 2;
+    const gap = int(-6, 25);
+    let missing = served[first]! - served[first + 1]! + gap;
+    const to = missing > 0 ? first + 1 : first;
+    missing = Math.abs(missing);
+    for (let k = 0; missing > 0 && k < 4000; k += 1) {
+      const w = Math.min(missing, Math.max(1, Math.round(mean / 2)));
+      missing -= w;
+      stream.push({ s: Math.min(1500, w * ratio), t: quiet(start + to * week + Math.floor((0.02 + 0.95 * ((k * 0.6180339) % 1)) * week)), user: k % 50, w });
+    }
+    stream.sort((a, b) => a.t - b.t);
+  };
+  const run = (gone: boolean) => {
+    const state = Array.from({ length: accounts }, (_, i) => {
+      return {
+        i,
+        s: { period: session, reset: provider === "codex" ? phases[i]!.s : (null as number | null), used: 0 },
+        w: { period: week, reset: provider === "codex" ? phases[i]!.w : (null as number | null), used: 0 },
+      };
+    });
+    const marks: number[] = [];
+    const shorts: number[] = [];
+    const pass = (c: { period: number; reset: number | null; used: number }, t: number) => {
+      while (c.reset !== null && c.reset <= t) {
+        if (c === state[0]!.w) marks.push(c.reset);
+        if (c === state[0]!.s) shorts.push(c.reset);
+        c.used = 0;
+        c.reset = provider === "codex" ? c.reset + c.period : null;
+      }
+    };
+    const away = (i: number, t: number) => losses.some((l) => l.account === i && t >= l.from && t < l.to);
+    const history: unknown[] = [];
+    const cache = new Map();
+    const layouts = new Map<string, any>();
+    let next = 0;
+    const swaps = losses.filter((l) => l.swap === true);
+    let dropped = 0;
+    let served = 0;
+    for (let n = 0; first + n * step < end; n += 1) {
+      const rowAt = first + n * step;
+      const seen = rowAt - age;
+      for (; next < stream.length && stream[next]!.t <= seen; next += 1) {
+        const load = stream[next]!;
+        for (const l of swaps.splice(0).filter((x) => x.to > load.t || (() => {
+          const own = state[x.account]!;
+          const fresh = random(seed * 31 + x.account);
+          Object.assign(own.s, { reset: x.to + Math.floor(fresh() * 290 + 5) * minute, used: Math.floor(fresh() * 2000) });
+          Object.assign(own.w, { reset: x.to + Math.floor(fresh() * 10_000 + 60) * minute, used: Math.floor(fresh() * 5000) });
+          return false;
+        })())) swaps.push(l);
+        const open = state.filter((a) => {
+          pass(a.s, load.t);
+          pass(a.w, load.t);
+          return !away(a.i, load.t) && a.s.used + load.s <= short && a.w.used + load.w <= limit && (load.only === undefined || load.only === a.i);
+        });
+        // Sticky users, else the emptiest account.
+        const pick = open.find((a) => a.i === load.user % accounts) ?? open.toSorted((a, b) => a.w.used - b.w.used)[0];
+        if (!pick) {
+          dropped += 1;
+          continue;
+        }
+        served += 1;
+        for (const [c, cost] of [[pick.s, load.s], [pick.w, load.w]] as const) {
+          c.used += cost;
+          c.reset ??= load.t + c.period;
+        }
+      }
+      const out: number[] = [];
+      const blind: number[] = [];
+      const values: number[] = [];
+      for (const a of state) {
+        pass(a.s, seen);
+        pass(a.w, seen);
+        values.push(0);
+        const loss = gone ? losses.find((l) => l.account === a.i && rowAt >= l.from && seen < l.to) : undefined;
+        if (loss) {
+          const early = rowAt - loss.from < loss.edge * step;
+          const late = loss.to - seen <= loss.edge * step;
+          (early || late ? blind : out).push(a.i);
+        } else if (Math.min(a.s.reset ?? Infinity, a.w.reset ?? Infinity) <= rowAt) {
+          blind.push(a.i);
+        } else {
+          values.push(short - a.s.used, 0, a.s.reset ?? -1, limit - a.w.used, 0, a.w.reset ?? -1);
+        }
+      }
+      const key = `${out.join()}/${blind.join()}`;
+      let layout = layouts.get(key);
+      if (!layout) {
+        const routes = state.map(({ i }) => {
+          const base = { account: `account-${i}`, billing: "quota", connected: true, healthy: true, maxStreams: 8, model: provider === "claude" ? "claude-opus-5-6" : "gpt-5", observedAt: 0, provider, streams: 0 };
+          if (out.includes(i)) return { ...base, connected: false, healthy: false, windows: [] };
+          if (blind.includes(i)) return { ...base, healthy: false, unavailable: true, windows: [] };
+          return {
+            ...base,
+            windows: (["five_hour", "seven_day"] as const).map((name) => ({
+              bucket: `account-${i}-${name}`, cadence: "fixed", ...(provider === "claude" && { claudeWindow: name }), kind: "quota", limit: name === "five_hour" ? short : limit, observedAt: 0,
+              periodMs: name === "five_hour" ? session : week, remaining: name === "five_hour" ? short : limit, reserved: 0, resetAt: provider === "claude" ? null : 1, shared: false, unit: "basis_points",
+            })),
+          };
+        });
+        layout = { order: routes.map((_, i) => i), raw: decodeCapture(encodeCapture({ at: 0, regular: true, routes })) };
+        layouts.set(key, layout);
+      }
+      history.push(openCapture({ ...layout.raw, at: rowAt, routes: layout.raw.routes.map(() => ({ observedAt: seen })), values }, layout.order, cache));
+    }
+    return { dropped, history, marks, served, shorts };
+  };
+  // The first account's weekly limit is nearly used up, refills, is used again at once, and the account is lost
+  // within three minutes. It stays away, or is back in the same or in the next weeks.
+  // Or it is the five-hour limit that refills, and the week goes on.
+  const aim = (limited: string) => {
+    const own = random(seed + 900_000);
+    const some = (a: number, b: number) => a + Math.floor(own() * (b - a + 1));
+    const plain = run(false);
+    const after = (limited === "session" ? plain.shorts : plain.marks).filter((m) => m > start + 1.1 * week && m < start + 3.5 * week);
+    losses.length = 0;
+    const at = after[some(0, after.length - 1)];
+    if (at === undefined) return false;
+    // Some pools drain it in large pieces and use it heavily, the others in pieces like their other work.
+    const heavy = seed % 7 < 3;
+    if (limited !== "session") for (let t = at - 6 * 1440 * minute; t < at - 30 * minute; t += (heavy ? 20 : 6) * minute) {
+      const w = [...(heavy ? [400, 400] : [60, 60]), 20, 20, 5, 5, 1, 1][some(0, 7)]!;
+      stream.push({ only: 0, s: Math.min(1500, w * ratio), t: quiet(t), user: 0, w });
+    }
+    const w = some(20, heavy ? 600 : 120);
+    stream.push({ only: 0, s: Math.min(1500, w * ratio), t: at + some(2, 40) * 1000, user: 0, w });
+    stream.sort((a, b) => a.t - b.t);
+    const from = at + some(45, 175) * 1000;
+    const days = [Infinity, some(1, 3), some(4, 6), 6, some(8, 10)][some(0, 4)]!;
+    losses.push({ account: 0, edge: 0, from, kind: heavy ? "refill, heavy" : "refill", to: from + days * 1440 * minute });
+    return true;
+  };
+  return { accounts, aim, closed: start + weeks * week, shape, tune, losses, people, provider, run, step };
+};
