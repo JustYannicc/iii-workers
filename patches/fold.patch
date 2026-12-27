@@ -1,0 +1,905 @@
+diff --git a/acp-client/src/transcript.rs b/acp-client/src/transcript.rs
+index 436798f253..4f22f00abf 100644
+--- a/acp-client/src/transcript.rs
++++ b/acp-client/src/transcript.rs
+@@ -1904,6 +1904,36 @@ mod tests {
+         assert!(m.settle("other", vec![text("x")], false).is_none());
+     }
+ 
++    /// The console reads them: `harness/contracts/entry-ids.json`. The notices of a stop and
++    /// of an early end, and a sub-agent's reply, are held in `tests/`.
++    #[test]
++    fn the_ids_of_messages_are_those_of_the_contract() {
++        let contract: Value =
++            serde_json::from_str(include_str!("../../harness/contracts/entry-ids.json")).unwrap();
++        let holds = |list: &str, id: &str, turn: Value| {
++            let mut lines = contract[list].as_array().unwrap().iter();
++            assert!(
++                lines.any(|line| line["maker"] == "acp-client"
++                    && line["entry_id"] == id
++                    && line["turn"] == turn),
++                "{id}"
++            );
++        };
++        for turn in ["t_1", "t_1_after"] {
++            let writes = Mapper::new(turn).update(&message("Done."));
++            let [Write::OpenAssistant { entry_id, .. }] = &writes[..] else {
++                panic!("{writes:?}")
++            };
++            holds("replies", entry_id, json!(turn));
++        }
++        let notice = json!({"sessionUpdate": "notice", "severity": "info", "title": "Rerouted"});
++        let writes = Mapper::new("t_1").update(&notice);
++        let [Write::Notice { entry_id, .. }] = &writes[..] else {
++            panic!("{writes:?}")
++        };
++        holds("neither", entry_id, Value::Null);
++    }
++
+     #[test]
+     fn a_notice_has_a_turn_scoped_id() {
+         let mut m = Mapper::new("t1");
+diff --git a/acp-client/tests/signals.rs b/acp-client/tests/signals.rs
+index 99cf134b17..28afd31338 100644
+--- a/acp-client/tests/signals.rs
++++ b/acp-client/tests/signals.rs
+@@ -8,7 +8,7 @@ use std::time::Duration;
+ 
+ use acp_client::runtime::RunTimings;
+ use serde_json::{Value, json};
+-use support::{Started, boot, eventually, fast_run, wants_v2};
++use support::{Started, boot, contract_id, eventually, fast_run, wants_v2};
+ 
+ fn msg(text: &str) -> Value {
+     json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+@@ -228,7 +228,8 @@ async fn a_turn_the_agent_ended_early_says_why_once() {
+         let expected: Vec<(String, Value)> = early(reason)
+             .map(|message| {
+                 let data = json!({"reason": reason, "message": message, "tone": "warn"});
+-                (format!("e_{turn}_stopped_early"), data)
++                let id = contract_id("neither", "e_t_1_stopped_early", &turn);
++                (id, data)
+             })
+             .into_iter()
+             .collect();
+diff --git a/acp-client/tests/stop.rs b/acp-client/tests/stop.rs
+index d7a4485932..fd745cf337 100644
+--- a/acp-client/tests/stop.rs
++++ b/acp-client/tests/stop.rs
+@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
+ 
+ use acp_client::runtime::{RunTimings, SESSION_SCOPE};
+ use serde_json::{Value, json};
+-use support::{Started, ask_open_echo, boot, boot_with, eventually, fast_run};
++use support::{Started, ask_open_echo, boot, boot_with, contract_id, eventually, fast_run};
+ 
+ fn msg(text: &str) -> Value {
+     json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+@@ -73,7 +73,8 @@ async fn cancel_sends_session_cancel_and_the_turn_ends_cancelled() {
+     );
+     let assistant = entry(&s, "e_t1_1_assistant").unwrap();
+     assert_eq!(assistant["message"]["stop_reason"], "aborted");
+-    let notice = entry(&s, "e_t1_stopped").expect("the stop notice");
++    let id = contract_id("stopped", "e_t_1_stopped", "t1");
++    let notice = entry(&s, &id).expect("the stop notice");
+     assert_eq!(notice["custom"]["custom_type"], "notice");
+     assert_eq!(
+         notice["custom"]["data"],
+diff --git a/acp-client/tests/subagents.rs b/acp-client/tests/subagents.rs
+index e1a0219c6f..e38f005f42 100644
+--- a/acp-client/tests/subagents.rs
++++ b/acp-client/tests/subagents.rs
+@@ -18,8 +18,8 @@ use acp_client::subagents::{LOST, Subagents, child_session_id};
+ use acp_client::transcript::{Mapper, Write};
+ use serde_json::{Value, json};
+ use support::{
+-    FakeHost, HANG, SLOW, Started, ask_open_echo, boot, boot_with, eventually, fast_run,
+-    messages_echo, sessions_echo,
++    FakeHost, HANG, SLOW, Started, ask_open_echo, boot, boot_with, contract_id, eventually,
++    fast_run, messages_echo, sessions_echo,
+ };
+ 
+ /// The conversation's ACP session.
+@@ -1059,6 +1059,8 @@ async fn a_task_and_a_reply_in_chunks_are_built_whole() {
+         users[0]["message"]["content"],
+         json!([{"type": "text", "text": "Find the bug"}])
+     );
++    let reply = contract_id("replies", "e_msg_reply-1", "t1");
++    assert!(entries.iter().any(|e| e["id"] == reply), "{entries:?}");
+     assert_eq!(
+         result_text(&s, "s1", &card_id("child-1")).as_deref(),
+         Some("In a.rs")
+diff --git a/acp-client/tests/support/mod.rs b/acp-client/tests/support/mod.rs
+index 26a3bd6700..5375463249 100644
+--- a/acp-client/tests/support/mod.rs
++++ b/acp-client/tests/support/mod.rs
+@@ -11,6 +11,19 @@ use serde_json::{Value, json};
+ 
+ pub mod replays;
+ 
++/// `id`, once the contract with the console (`harness/contracts/entry-ids.json`) has it for
++/// acp-client in `list`, with its turn `t_1` named `turn`.
++pub fn contract_id(list: &str, id: &str, turn: &str) -> String {
++    let contract: Value =
++        serde_json::from_str(include_str!("../../../harness/contracts/entry-ids.json")).unwrap();
++    let mut lines = contract[list].as_array().unwrap().iter();
++    assert!(
++        lines.any(|line| line["maker"] == "acp-client" && line["entry_id"] == id),
++        "{id}"
++    );
++    id.replace("t_1", turn)
++}
++
+ /// Polls `check` every 10 ms for 5 s, then panics with `what`. Copied from
+ /// `mcp-client/tests/support/mod.rs`.
+ pub async fn eventually<F, Fut>(what: &str, check: F)
+diff --git a/ade/web/src/components/chat/entry-ids.test.ts b/ade/web/src/components/chat/entry-ids.test.ts
+new file mode 100644
+index 0000000000..3d9b9404ed
+--- /dev/null
++++ b/ade/web/src/components/chat/entry-ids.test.ts
+@@ -0,0 +1,151 @@
++import { describe, expect, it } from 'vitest'
++import {
++  groupTimelineActivities,
++  observerActivityRows,
++} from '@/components/observer-activity/grouping'
++import { predictedUserEntryId } from '@/lib/backend/harness-send'
++import { translateTurnSource } from '@/lib/backend/translate'
++import { transcriptToMessages } from '@/lib/sessions/entry-mapper'
++import type { TranscriptItem } from '@/lib/sessions/types'
++import { harnessTurnOf } from '@/lib/turn-summary'
++import contract from '../../../../../harness/contracts/entry-ids.json'
++import { functionCallGroups } from './function-call-groups'
++import { mergeThoughtRuns } from './thought-runs'
++import { flattenTimelineRows } from './transcript-window'
++import { createTurnFolds } from './turn-folds'
++
++/**
++ * The fold reads who sent a notice, whose turn a reply is and whether a turn was
++ * stopped from the entry's id. The tests of the workers that make those ids hold
++ * them to the same file.
++ */
++
++let at = 0
++const item = (entry_id: string, rest: object) =>
++  ({ entry_id, ...rest }) as TranscriptItem
++const ask = (id: string) =>
++  item(id, {
++    message: {
++      role: 'user',
++      content: [{ type: 'text', text: 'Water it' }],
++      timestamp: ++at,
++    },
++  })
++const reply = (id: string, words: string, call = false) =>
++  item(id, {
++    message: {
++      role: 'assistant',
++      content: [
++        ...(words ? [{ type: 'text', text: words }] : []),
++        ...(call
++          ? [
++              {
++                type: 'function_call',
++                id: `call-${id}`,
++                function_id: 'garden::water',
++                arguments: {},
++              },
++            ]
++          : []),
++      ],
++      stop_reason: 'end',
++      timestamp: ++at,
++    },
++  })
++const notice = (id: string) =>
++  item(id, {
++    message: {
++      role: 'custom',
++      custom_type: 'notice',
++      content: [],
++      details: { message: 'It rains' },
++      timestamp: ++at,
++    },
++  })
++const foldsOf = (...items: TranscriptItem[]) =>
++  createTurnFolds()(
++    flattenTimelineRows(
++      mergeThoughtRuns(
++        groupTimelineActivities(
++          observerActivityRows(functionCallGroups(transcriptToMessages(items))),
++        ),
++      ),
++    ),
++    { idle: true, keepsInSight: () => false },
++  )
++
++/** Two answers with a notice between them: one line, or two when it began a turn. */
++const beginsATurn = (id: string) =>
++  foldsOf(
++    ask('u1'),
++    reply('x1', '', true),
++    reply('x2', 'Done.'),
++    notice(id),
++    reply('x3', '', true),
++    reply('x4', 'Done again.'),
++  ).length === 2
++const stops = (id: string) =>
++  foldsOf(
++    ask('u1'),
++    reply('x1', 'On it.', true),
++    notice(id),
++    ask('u2'),
++    reply('x2', 'Done.'),
++  ).some(({ label }) => label.startsWith('Stopped'))
++
++describe('the entry ids of harness/contracts/entry-ids.json', () => {
++  it.each(
++    contract.sent.map((line) => [line.entry_id, line.what, line] as const),
++  )('%s was sent: %s', (id, _, line) => {
++    expect(beginsATurn(id)).toBe(true)
++    expect(stops(id)).toBe(false)
++    if (line.key) expect(predictedUserEntryId(line.key)).toBe(id)
++  })
++
++  it.each(contract.neither.map(({ entry_id, what }) => [entry_id, what]))(
++    '%s neither begins nor stops a turn: %s',
++    (id) => {
++      expect(beginsATurn(id)).toBe(false)
++      expect(stops(id)).toBe(false)
++      expect(harnessTurnOf(id)).toBeNull()
++    },
++  )
++
++  it.each(contract.stopped.map(({ entry_id, maker }) => [entry_id, maker]))(
++    '%s stops a turn, from %s',
++    (id) => {
++      expect(stops(id)).toBe(true)
++      expect(beginsATurn(id)).toBe(false)
++    },
++  )
++
++  it('has the id the ADE gives a stop itself', () => {
++    const line = contract.stopped.find(({ maker }) => maker === 'ade')
++    const [stop] = translateTurnSource({
++      kind: 'turn-completed',
++      event: {
++        session_id: 's1',
++        turn_id: line?.turn ?? '',
++        status: 'cancelled',
++        timestamp: 0,
++      },
++    })
++    expect(stop).toMatchObject({ entryId: line?.entry_id })
++  })
++
++  it.each(
++    contract.replies.map((line) => [line.entry_id, line.maker, line] as const),
++  )('%s is a reply from %s', (id, _, line) => {
++    expect(harnessTurnOf(id)).toBe(line.turn)
++    expect(harnessTurnOf(`${id}:0`)).toBe(line.turn)
++    const hidden = (...items: TranscriptItem[]) =>
++      foldsOf(ask('u1'), ...items, reply('x2', 'Done.'))[0].hidden.has(
++        `${id}:0`,
++      )
++    // Whatever it says of its end: the call is its own.
++    expect(hidden(reply(id, 'On it.', true))).toBe(true)
++    expect(hidden(reply(id, 'On it.'), reply('x1', '', true))).toBe(
++      !line.tells_its_end,
++    )
++  })
++})
+diff --git a/ade/web/src/components/chat/turn-folds.test.ts b/ade/web/src/components/chat/turn-folds.test.ts
+index a7b3fa196c..104fbed64d 100644
+--- a/ade/web/src/components/chat/turn-folds.test.ts
++++ b/ade/web/src/components/chat/turn-folds.test.ts
+@@ -48,6 +48,8 @@ const say = (
+   createdAt: second * 1000,
+   ...over,
+ })
++/** A reply of the claude-code worker, whose steps say `end` as well. */
++const EACH_ENDS = 'cc-00000000-0000-4000-8000-000000000000:0'
+ const step = (id: string, second = 0, content = id) =>
+   say(id, second, { stopReason: 'function_call', content })
+ const call = (
+@@ -643,20 +645,23 @@ describe('several stretches', () => {
+         cc(2),
+       ])
+       // An imported chat: each block is an entry, and each entry an end.
+-      const imported = [say('one', 1), call('c1'), say('two', 9)]
++      const imported = [say(EACH_ENDS, 1), call('c1'), say('two', 9)]
+       expect(drawn([ask('ask', 0), ...imported])).toEqual([
+         'ask',
+         '[Worked for 9s]',
+         'two',
+       ])
+-      const noted = [say('one', 1), notice('n'), call('c1'), say('two', 9)]
+-      expect(drawn([ask('ask', 0), ...noted])).toContain('one')
++      const noted = [say(EACH_ENDS, 1), notice('n'), ...imported.slice(1)]
++      expect(drawn([ask('ask', 0), ...noted])).toContain(EACH_ENDS)
++      // Whose ids nobody has written down is believed: no answer may hide.
++      const unknown = [say('one', 1), ...imported.slice(1)]
++      expect(drawn([ask('ask', 0), ...unknown])).toContain('one')
+     })
+ 
+     it('believes an end where the chat tells its steps apart', () => {
+       const chat = [
+         ask('ask', 0),
+-        say('one', 1),
++        say(EACH_ENDS, 1),
+         call('c1'),
+         say('two', 9),
+         ask('next', 20),
+@@ -666,7 +671,7 @@ describe('several stretches', () => {
+         folds(rowsOf([...chat, ...more]), {
+           idle: true,
+           keepsInSight: () => false,
+-        })[0].hidden.has('one')
++        })[0].hidden.has(EACH_ENDS)
+       expect(hides(say('three', 21))).toBe(true)
+       // A step anywhere in it that says so, also one that comes later.
+       const told = [step('note', 21), call('c2'), say('three', 29)]
+diff --git a/ade/web/src/components/chat/turn-folds.ts b/ade/web/src/components/chat/turn-folds.ts
+index 12bad68eaf..bc210118df 100644
+--- a/ade/web/src/components/chat/turn-folds.ts
++++ b/ade/web/src/components/chat/turn-folds.ts
+@@ -204,15 +204,20 @@ function holdsMore({
+ /** The entry a message is a block of: `<entry>:<index>`. */
+ const entryOf = (message: Message) => message.id.replace(/:\d+$/, '')
+ 
++/** Replies whose steps can say `end` too: the claude-code worker's, and those
++ *  imported from another app or copied into a fork
++ *  (`harness/contracts/entry-ids.json`). Any other one is believed. */
++const SAYS_END_ALWAYS = /^(?:cc-|e_[0-9a-f]{32}(?::|$))/
++
+ /**
+  * The replies the agent had come to an end on, though the turn goes on below:
+  * something waited for it, or its harness went on by itself. With whatever there
+  * is between, also nothing: not every harness writes down what woke it.
+  *
+  * A step ends on its calls, and they are blocks of the same entry. Where every
+- * entry says `end` (the `claude-code` worker, a chat imported from Codex), a call
+- * that comes next is taken for the step's own; `tellsSteps` rules that out. A
+- * reply that the harness sent back for its form was no answer.
++ * entry says `end` (`SAYS_END_ALWAYS`), a call that comes next is taken for the
++ * step's own; `tellsSteps` rules that out. A reply that the harness sent back for
++ * its form was no answer.
+  */
+ function answersOnTheWay(
+   messages: readonly Message[],
+@@ -228,8 +233,7 @@ function answersOnTheWay(
+       const ended =
+         message.stopReason === 'end' || message.stopReason === 'length'
+       const sameEntry = entryOf(next) === entryOf(message)
+-      const tellsItsEnd =
+-        tellsSteps || turnNameOf(message) || message.id.startsWith('cc_')
++      const tellsItsEnd = tellsSteps || !SAYS_END_ALWAYS.test(message.id)
+       const isAnswer =
+         sameEntry || (next.role === 'function-call' && !tellsItsEnd)
+           ? found.has(next)
+diff --git a/claude-code/tests/session-transcript.test.ts b/claude-code/tests/session-transcript.test.ts
+index 60b0808d24..1947c0df7e 100644
+--- a/claude-code/tests/session-transcript.test.ts
++++ b/claude-code/tests/session-transcript.test.ts
+@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({ query: vi.fn() }));
+ 
+ import { query } from '@anthropic-ai/claude-agent-sdk';
++import contract from '../../harness/contracts/entry-ids.json';
+ import { registerAgentFeeds } from '../src/agent-feed.js';
+ import { type Config, loadConfig } from '../src/config.js';
+ import { executeRun, RunPayloadSchema, ranSinceStart, register } from '../src/run.js';
+@@ -196,6 +197,13 @@ describe('live child session', () => {
+       .content[0].text;
+     expect(first).toBe('Hel');
+ 
++    // The console reads the id.
++    const line = contract.replies.find(({ maker }) => maker === 'claude-code');
++    const id = String(assistantAppends[0].payload.entry_id);
++    expect(id.replace(/[0-9a-f-]{36}$/, '00000000-0000-4000-8000-000000000000')).toBe(
++      line?.entry_id,
++    );
++
+     const messages = appended(fake, 'stream-1');
+     expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'function_result']);
+     expect(messages[1]).toMatchObject({
+diff --git a/devin/src/session_link.rs b/devin/src/session_link.rs
+index 3d318b9381..11ff48bf83 100644
+--- a/devin/src/session_link.rs
++++ b/devin/src/session_link.rs
+@@ -453,6 +453,12 @@ mod tests {
+         assert_eq!(assistant_entry_id("t_1"), "e_t_1_assistant");
+         assert_eq!(error_entry_id("t_1"), "e_t_1_error");
+         assert!(new_turn_id().starts_with("t_"));
++        // The console reads it.
++        let contract: Value =
++            serde_json::from_str(include_str!("../../harness/contracts/entry-ids.json")).unwrap();
++        let mut replies = contract["replies"].as_array().unwrap().iter();
++        let line = replies.find(|line| line["maker"] == "devin").unwrap();
++        assert_eq!(assistant_entry_id("t_0a"), line["entry_id"]);
+         assert_ne!(new_turn_id(), new_turn_id());
+     }
+ 
+diff --git a/harness/contracts/entry-ids.json b/harness/contracts/entry-ids.json
+new file mode 100644
+index 0000000000..eb44d36bd7
+--- /dev/null
++++ b/harness/contracts/entry-ids.json
+@@ -0,0 +1,129 @@
++{
++  "description": "What the ADE reads from a transcript entry's id when it puts the steps of a finished turn behind one line, \"Worked for 9s\" (ade/web/src/components/chat/turn-folds.ts). An answer it took for a step would be hidden without a word, so whoever writes these ids and whoever reads them are held to the same lines. `sent`: a notice with such an id was sent to the agent, so it begins a turn, and what stands above it is answered. `replies`: a message of the model. `turn` is the turn its id names, null where it names none. `tells_its_end` says whether a reply with `stop_reason` `end` is believed to be an answer although a call comes right after it; where it is false, the reader looks for another reply in the chat that says `function_call`. `stopped`: the notice that the turn `turn` was stopped. `neither`: ids that must not be read as sent or as a stop. One entry holds one message of the model, its words and its calls: the ADE takes a call of the same entry for the reply's own step. `maker` is the worker that makes the id, and its tests hold the function that makes it to its lines; the ADE's test holds the reader to all of them. An id of a new form names no turn, sends nothing and stops nothing, and a reply with one is believed: its words stay in sight. Add a line before you write one.",
++  "decision": "The id carries this, and not a field of its own, because the chats that exist already have no such field, and an answer in them must not be hidden either. A copy in a fork gets a new id and loses what the old one said: a copied notice reads as sent, which hides no answer.",
++  "sent": [
++    {
++      "maker": "harness",
++      "what": "sent with an idempotency key: Claude Code went on by itself",
++      "key": "cc_wake_00000000-0000-4000-8000-000000000000",
++      "entry_id": "e_idem_cc_wake_00000000-0000-4000-8000-000000000000"
++    },
++    {
++      "maker": "harness",
++      "what": "sent with an idempotency key: a click in an A2UI surface",
++      "key": "a2ui-action-1",
++      "entry_id": "e_idem_a2ui-action-1"
++    },
++    {
++      "maker": "harness",
++      "what": "sent without a key to an agent at rest",
++      "entry_id": "e_00000000000000000000000000000000"
++    },
++    {
++      "maker": "harness",
++      "what": "sent without a key to an agent at work, which gets it later",
++      "entry_id": "e_q_00000000000000000000000000000000"
++    },
++    {
++      "maker": "session-manager",
++      "what": "appended without an id, or copied into a fork",
++      "entry_id": "e_00000000000000000000000000000000"
++    }
++  ],
++  "replies": [
++    {
++      "maker": "harness",
++      "what": "a step of a turn",
++      "entry_id": "e_t_1_0_assistant",
++      "turn": "t_1",
++      "tells_its_end": true
++    },
++    {
++      "maker": "acp-client",
++      "what": "a step of a turn",
++      "entry_id": "e_t_1_1_assistant",
++      "turn": "t_1",
++      "tells_its_end": true
++    },
++    {
++      "maker": "acp-client",
++      "what": "what the agent says after its turn ended",
++      "entry_id": "e_t_1_after_1_assistant",
++      "turn": "t_1_after",
++      "tells_its_end": true
++    },
++    {
++      "maker": "acp-client",
++      "what": "a sub-agent's reply to its parent, in its own chat",
++      "entry_id": "e_msg_reply-1",
++      "turn": null,
++      "tells_its_end": true
++    },
++    {
++      "maker": "provider-claude-code",
++      "what": "a message of the model",
++      "entry_id": "cc_msg_1",
++      "turn": null,
++      "tells_its_end": true
++    },
++    {
++      "maker": "claude-code",
++      "what": "a message of the model; its steps say `end` too",
++      "entry_id": "cc-00000000-0000-4000-8000-000000000000",
++      "turn": null,
++      "tells_its_end": false
++    },
++    {
++      "maker": "devin",
++      "what": "the one reply of a turn, without calls",
++      "entry_id": "e_t_0a_assistant",
++      "turn": null,
++      "tells_its_end": true
++    },
++    {
++      "maker": "session-manager",
++      "what": "imported from another app, whose steps can say `end` too, or copied into a fork",
++      "entry_id": "e_00000000000000000000000000000000",
++      "turn": null,
++      "tells_its_end": false
++    }
++  ],
++  "stopped": [
++    { "maker": "harness", "what": "a turn of any harness", "entry_id": "e_t_1_stopped", "turn": "t_1" },
++    { "maker": "acp-client", "what": "the same entry, written first", "entry_id": "e_t_1_stopped", "turn": "t_1" },
++    { "maker": "ade", "what": "the same entry, shown before it is read", "entry_id": "e_t_1_stopped", "turn": "t_1" }
++  ],
++  "neither": [
++    {
++      "maker": "harness",
++      "what": "an event that wakes the agent, a message of its own kind",
++      "entry_id": "e_fire_sub_1_1"
++    },
++    { "maker": "harness", "what": "the record of that event", "entry_id": "e_obsfired_sub_1_1" },
++    {
++      "maker": "harness",
++      "what": "an event that was not due yet",
++      "entry_id": "e_obsskip_sub_1_condition_00000000000000000000000000000000"
++    },
++    { "maker": "harness", "what": "an observer whose condition fails", "entry_id": "e_condfail_sub_1" },
++    { "maker": "harness", "what": "an observer that loses events", "entry_id": "e_claimfail_sub_1" },
++    { "maker": "harness", "what": "an observer that ended before it fired", "entry_id": "e_expire_sub_1" },
++    { "maker": "harness", "what": "the record of its end", "entry_id": "e_obsexpired_sub_1" },
++    { "maker": "harness", "what": "a reply sent back for its form", "entry_id": "e_t_1_nudge_1" },
++    { "maker": "harness", "what": "a reply cut at the output limit", "entry_id": "e_t_1_2_length_cut" },
++    {
++      "maker": "harness",
++      "what": "a turn that recovered from an error",
++      "entry_id": "e_t_1_transient_recovery_1_recovered"
++    },
++    { "maker": "harness", "what": "a compaction that starts", "entry_id": "e_cmp_1_started" },
++    { "maker": "harness", "what": "a compaction that ended", "entry_id": "e_cmp_1_outcome" },
++    {
++      "maker": "acp-client",
++      "what": "why the agent ended its turn early; nobody stopped it",
++      "entry_id": "e_t_1_stopped_early"
++    },
++    { "maker": "acp-client", "what": "a notice of the agent's", "entry_id": "e_t_1_agent_notice_1" },
++    { "maker": "provider-claude-code", "what": "a notice of Claude Code's", "entry_id": "cc_n_0000000000000_000000" }
++  ]
++}
+diff --git a/harness/src/functions/ext_turn_tests.rs b/harness/src/functions/ext_turn_tests.rs
+index 2b62544226..56378eab63 100644
+--- a/harness/src/functions/ext_turn_tests.rs
++++ b/harness/src/functions/ext_turn_tests.rs
+@@ -742,7 +742,10 @@ async fn a_send_while_a_turn_runs_is_queued_not_appended() {
+ 
+     assert_eq!(queued.queued, Some(true));
+     assert_eq!(queued.turn_id, first.turn_id);
+-    assert_eq!(stack.calls("session::append").len(), 1);
++    let appended = stack.calls("session::append");
++    assert_eq!(appended.len(), 1);
++    let id = appended[0]["entry_id"].as_str().unwrap();
++    assert!(ids::contract::has("sent", id), "{id}");
+     assert_eq!(stack.calls("acp-fake::harness::turn").len(), 1);
+     let rows = crate::state::list_queued(&stack.deps.iii, "s1", 1000)
+         .await
+@@ -1505,7 +1508,7 @@ pub(crate) fn stop_req(turn_id: Option<&str>) -> StopRequest {
+ }
+ 
+ fn stopped_notices(stack: &Stack, turn: &str) -> usize {
+-    let id = format!("e_{turn}_stopped");
++    let id = ids::contract::stopped(turn);
+     stack
+         .appended("s1")
+         .iter()
+diff --git a/harness/src/functions/observer_deliver.rs b/harness/src/functions/observer_deliver.rs
+index a1e2ab9c1e..b9ef358149 100644
+--- a/harness/src/functions/observer_deliver.rs
++++ b/harness/src/functions/observer_deliver.rs
+@@ -1477,6 +1477,18 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn the_ids_the_console_reads_are_those_of_the_contract() {
++        for id in [
++            fire_entry_id("sub_1", 1),
++            record_entry_id("sub_1", 1),
++            skip_record_entry_id("sub_1", "condition"),
++            condition_failure_entry_id("sub_1"),
++        ] {
++            assert!(crate::ids::contract::has("neither", &id), "{id}");
++        }
++    }
++
+     #[test]
+     fn every_skipped_attempt_gets_a_distinct_record_id() {
+         let first = skip_record_entry_id("sub_1", "condition");
+diff --git a/harness/src/functions/send_delivery_tests.rs b/harness/src/functions/send_delivery_tests.rs
+index a1ac3dbc26..23f9e4f3f2 100644
+--- a/harness/src/functions/send_delivery_tests.rs
++++ b/harness/src/functions/send_delivery_tests.rs
+@@ -619,6 +619,7 @@ async fn direct_delivery_keeps_one_transcript_receipt_and_source_identity() {
+     let context = stack.context("direct").await;
+     let id = context["source"]["entry_id"].as_str().unwrap();
+     assert!(id.starts_with("e_") && !id.starts_with("e_q_"), "{id}");
++    assert!(ids::contract::has("sent", id), "{id}");
+     assert_eq!(context["source"]["kind"], "direct");
+     assert!(context["continuation"].is_null());
+     assert_eq!(stack.receipt("direct", id)["query"]["entry_id"], id);
+@@ -3619,7 +3620,7 @@ mod child_reports {
+         let record = stored(stack, session).await;
+         assert_eq!(record.status, TurnStatus::Cancelled);
+         assert!(record.exchange_finished);
+-        let stopped = format!("e_{}_stopped", record.turn_id);
++        let stopped = crate::ids::contract::stopped(&record.turn_id);
+         assert_eq!(
+             entry_ids(stack, session)
+                 .iter()
+@@ -4069,13 +4070,31 @@ mod child_reports {
+             .find(|(f, p)| f == "session::append" && p["entry_id"] == fired)
+             .map(|(_, p)| p["custom"]["data"]["outcome"].clone());
+         assert_eq!(outcome, Some(json!("delivered")), "{ids:?}");
++        let lost = "e_claimfail_sub_1";
++        assert!(crate::ids::contract::has("neither", lost));
+         assert!(
+-            ids.contains(&"e_claimfail_cr_t_call-1".to_string()),
++            ids.contains(&lost.replace("sub_1", "cr_t_call-1")),
+             "{ids:?}"
+         );
+         assert!(stored_binding(&stack, "cr_t_call-1").await.is_none());
+     }
+ 
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn an_observer_that_ended_unfired_writes_the_ids_of_the_contract() {
++        use crate::bindings::expiry::{ObserverLost, notify_observer_lost};
++        let stack = Stack::new().await;
++        park(&stack, "p").await;
++        observe_report(&stack, "cr_t_call-1", "p", "c", Mode::All).await;
++        let binding = stored_binding(&stack, "cr_t_call-1").await.unwrap();
++        notify_observer_lost(&stack.deps, &binding, ObserverLost::Expired).await;
++        let ids = entry_ids(&stack, "p");
++        for line in ["e_expire_sub_1", "e_obsexpired_sub_1"] {
++            assert!(crate::ids::contract::has("neither", line));
++            let id = line.replace("sub_1", "cr_t_call-1");
++            assert!(ids.contains(&id), "{id}: {ids:?}");
++        }
++    }
++
+     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+     async fn a_retired_report_disposes_its_observer() {
+         let stack = Stack::new().await;
+diff --git a/harness/src/ids.rs b/harness/src/ids.rs
+index 71f15b5a8f..2a00c320fd 100644
+--- a/harness/src/ids.rs
++++ b/harness/src/ids.rs
+@@ -215,6 +215,45 @@ fn sanitize(s: &str) -> String {
+     encoded
+ }
+ 
++/// The harness's lines of `contracts/entry-ids.json`: what the console reads from an entry's id.
++#[cfg(test)]
++pub(crate) mod contract {
++    use serde_json::Value;
++
++    pub(crate) fn lines(list: &str) -> Vec<Value> {
++        let contract: Value =
++            serde_json::from_str(include_str!("../contracts/entry-ids.json")).unwrap();
++        let lines = contract[list].as_array().unwrap().iter();
++        lines
++            .filter(|line| line["maker"] == "harness")
++            .cloned()
++            .collect()
++    }
++
++    /// Whether `list` has `id`, a random part written as zeros.
++    pub(crate) fn has(list: &str, id: &str) -> bool {
++        let random = |part: &str| part.len() == 32 && part.bytes().all(|b| b.is_ascii_hexdigit());
++        let id: Vec<String> = id
++            .split('_')
++            .map(|part| match random(part) {
++                true => "0".repeat(32),
++                false => part.to_string(),
++            })
++            .collect();
++        let id = id.join("_");
++        lines(list).iter().any(|line| line["entry_id"] == id)
++    }
++
++    /// The id of the notice that `turn` was stopped.
++    pub(crate) fn stopped(turn: &str) -> String {
++        let [line] = &lines("stopped")[..] else {
++            panic!("one form of a stop")
++        };
++        let own = line["turn"].as_str().unwrap();
++        line["entry_id"].as_str().unwrap().replace(own, turn)
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -267,6 +306,30 @@ mod tests {
+         }
+     }
+ 
++    /// The ids made elsewhere are held by `observer_deliver.rs`, `ext_turn_tests.rs` and
++    /// `send_delivery_tests.rs`.
++    #[test]
++    fn the_ids_the_console_reads_are_those_of_the_contract() {
++        let sent = contract::lines("sent");
++        let keyed: Vec<_> = sent.iter().filter(|line| line["key"].is_string()).collect();
++        assert!(!keyed.is_empty());
++        for line in keyed {
++            let key = line["key"].as_str().unwrap();
++            assert_eq!(idem_user_entry_id(key), line["entry_id"], "{key}");
++        }
++        assert!(contract::has("sent", &queued_entry_id(&new_queued_id())));
++        assert!(contract::has("replies", &assistant_entry_id("t_1", 0)));
++        for id in [
++            validation_nudge_entry_id("t_1", 1),
++            length_cut_entry_id("t_1", 2),
++            transient_recovery_entry_id("t_1", 1, "recovered"),
++            compaction_started_entry_id("cmp_1"),
++            compaction_outcome_entry_id("cmp_1"),
++        ] {
++            assert!(contract::has("neither", &id), "{id}");
++        }
++    }
++
+     #[test]
+     fn distinct_external_ids_never_collapse_to_one_entry() {
+         assert_ne!(idem_user_entry_id("idem/a"), idem_user_entry_id("idem a"));
+diff --git a/provider-claude-code/src/cli/mirror.rs b/provider-claude-code/src/cli/mirror.rs
+index 5019631c1a..8dd8b87fc7 100644
+--- a/provider-claude-code/src/cli/mirror.rs
++++ b/provider-claude-code/src/cli/mirror.rs
+@@ -883,6 +883,38 @@ mod tests {
+         s
+     }
+ 
++    /// The console reads them: `harness/contracts/entry-ids.json`. `stream.rs` holds its own copy
++    /// of a reply, `turns.rs` the ids it expects the harness to make.
++    #[tokio::test]
++    async fn the_entry_ids_are_those_of_the_contract() {
++        use tests_support::{calls, contract_ids, record_calls, worker};
++        let dir = tempfile::tempdir().unwrap();
++        let w = worker(dir.path());
++        w.world()
++            .sessions
++            .insert("s1".into(), running_with_steer("end with KIWI"));
++        record_calls(&w);
++
++        let reply = json!({ "type": "assistant", "uuid": "u1", "message": { "role": "assistant",
++            "id": "msg_1", "model": "claude", "content": [{ "type": "text", "text": "Done." }] } });
++        w.on_assistant("s1", &reply).await;
++        w.notice("s1", "Conversation compacted").await;
++
++        let ids: Vec<String> = calls(&w)
++            .into_iter()
++            .filter(|(function, _)| function == "session::append")
++            .map(|(_, payload)| payload["entry_id"].as_str().unwrap().to_string())
++            .collect();
++        let [reply, notice] = &ids[..] else {
++            panic!("{ids:?}")
++        };
++        assert_eq!(contract_ids("replies"), [reply.as_str()]);
++        // Its time and its random part, as zeros.
++        let (kind, rest) = notice.split_at("cc_n_".len());
++        let zeros = rest.replace(|c: char| c.is_ascii_hexdigit(), "0");
++        assert_eq!(contract_ids("neither"), [format!("{kind}{zeros}")]);
++    }
++
+     // Prevents: a message sent into the turn whose words look like one of
+     // Claude Code's own notes (a reminder, a task notification) dropped as
+     // one, so it stays on its way and holds the turn's end, then is said
+diff --git a/provider-claude-code/src/cli/stream.rs b/provider-claude-code/src/cli/stream.rs
+index 508dcb7b2d..2835b69d5a 100644
+--- a/provider-claude-code/src/cli/stream.rs
++++ b/provider-claude-code/src/cli/stream.rs
+@@ -452,3 +452,42 @@ fn flush(w: &Arc<Worker>, id: &str, st: &Stream, ctx: &crate::cli::labels::Label
+         }
+     }));
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::cli::worker::tests_support::{calls, contract_ids, record_calls, worker};
++
++    /// The console reads it: `harness/contracts/entry-ids.json`.
++    #[tokio::test]
++    async fn a_streamed_reply_has_the_entry_id_of_the_contract() {
++        let dir = tempfile::tempdir().unwrap();
++        let w = worker(dir.path());
++        let mut session = crate::cli::sess::Sess::new("s1", "/tmp");
++        session.turn = Some(crate::cli::sess::Turn::new("t1", 1));
++        w.world().sessions.insert("s1".into(), session);
++        record_calls(&w);
++
++        let (tx, rx) = mpsc::unbounded_channel();
++        for event in [
++            json!({ "type": "message_start", "message": { "id": "msg_1", "model": "claude" } }),
++            json!({ "type": "content_block_start", "index": 0,
++                "content_block": { "type": "text", "text": "Done." } }),
++            json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" } }),
++            json!({ "type": "message_stop" }),
++        ] {
++            assert!(tx.send(SinkMsg::Event(event)).is_ok());
++        }
++        run_sink(w.clone(), "s1".into(), rx).await;
++        // What the stream queued has run once this has.
++        let chain = w.with("s1", |s| s.chain.clone()).unwrap();
++        chain.push(Box::pin(async {})).await.unwrap();
++
++        let ids: Vec<String> = calls(&w)
++            .into_iter()
++            .filter(|(function, _)| function == "session::append")
++            .map(|(_, payload)| payload["entry_id"].as_str().unwrap().to_string())
++            .collect();
++        assert_eq!(ids, contract_ids("replies"));
++    }
++}
+diff --git a/provider-claude-code/src/cli/turns.rs b/provider-claude-code/src/cli/turns.rs
+index f3a7fcae88..7373cc306a 100644
+--- a/provider-claude-code/src/cli/turns.rs
++++ b/provider-claude-code/src/cli/turns.rs
+@@ -3973,6 +3973,20 @@ mod tests {
+         );
+         // Escaped as the harness escapes an idempotency key.
+         assert_eq!(marker_entry_id("a/b"), "e_idem_cc_a~2Fb");
++        // The harness's own test holds it to the same line.
++        let contract: Value =
++            serde_json::from_str(include_str!("../../../harness/contracts/entry-ids.json"))
++                .unwrap();
++        let mut sent = contract["sent"].as_array().unwrap().iter();
++        let line = sent
++            .find(|line| {
++                line["key"]
++                    .as_str()
++                    .is_some_and(|k| k.starts_with(WAKE_PREFIX))
++            })
++            .unwrap();
++        let key = line["key"].as_str().unwrap();
++        assert_eq!(marker_entry_id(key), line["entry_id"]);
+     }
+ 
+     fn text(message: &Value) -> &str {
+diff --git a/provider-claude-code/src/cli/worker.rs b/provider-claude-code/src/cli/worker.rs
+index efff56d80b..fb69c41f28 100644
+--- a/provider-claude-code/src/cli/worker.rs
++++ b/provider-claude-code/src/cli/worker.rs
+@@ -1302,6 +1302,18 @@ pub(crate) mod tests_support {
+         Worker::new(IIIClient::new("ws://127.0.0.1:9"), config)
+     }
+ 
++    /// The entry ids the contract with the console gives this worker in `list`.
++    pub fn contract_ids(list: &str) -> Vec<String> {
++        let contract: Value =
++            serde_json::from_str(include_str!("../../../harness/contracts/entry-ids.json"))
++                .unwrap();
++        let lines = contract[list].as_array().unwrap().iter();
++        lines
++            .filter(|line| line["maker"] == "provider-claude-code")
++            .map(|line| line["entry_id"].as_str().unwrap().to_string())
++            .collect()
++    }
++
+     /// From now on `w`'s engine calls are kept, each answered `{}`.
+     pub fn record_calls(w: &Worker) {
+         *w.calls.lock().unwrap() = Some(Vec::new());
+diff --git a/session-manager/src/service.rs b/session-manager/src/service.rs
+index 0b5402435a..1cfb37eff6 100644
+--- a/session-manager/src/service.rs
++++ b/session-manager/src/service.rs
+@@ -2771,6 +2771,21 @@ mod tests {
+     use super::*;
+     use crate::types::JsonMap;
+ 
++    /// The console reads it: `harness/contracts/entry-ids.json`.
++    #[test]
++    fn an_entry_without_an_id_gets_one_of_the_contract() {
++        let contract: serde_json::Value =
++            serde_json::from_str(include_str!("../../harness/contracts/entry-ids.json")).unwrap();
++        let id = UuidIds.entry_id();
++        let (kind, random) = id.split_at("e_".len());
++        let zeros = random.replace(|c: char| c.is_ascii_hexdigit(), "0");
++        for list in ["sent", "replies"] {
++            let mut lines = contract[list].as_array().unwrap().iter();
++            let line = lines.find(|line| line["maker"] == "session-manager");
++            assert_eq!(format!("{kind}{zeros}"), line.unwrap()["entry_id"]);
++        }
++    }
++
+     /// An [`FsStore`](crate::store::FsStore) that applies `update`, or
+     /// deletes the transcript of the session in `clear`, right before its
+     /// first `get_entries`: a write landing between the summaries a reader
