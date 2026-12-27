@@ -10,9 +10,11 @@ import {
   textsAt,
   valueAt,
   whole,
+  wholeId,
   words,
 } from "atlassian";
 import type { Asks, Given, LineOf } from "atlassian";
+import { quotedText } from "person-approval/line";
 
 import { changesNothing } from "../lacks.ts";
 import {
@@ -58,7 +60,7 @@ const theIssue = ({
   name,
   text,
 }: Pick<LineOf<"issue">, "most" | "name" | "text">) =>
-  `${text("key")} ${quoted(name("issue"), most)}`;
+  `${wholeId(text("key"))} ${quoted(name("issue"), most)}`;
 
 const NUMBER = /^\d+$/u;
 const customOf = ({ names }: LineOf<string>) => names("fields");
@@ -152,8 +154,8 @@ export const createIssueMark: JiraAsks = {
       const under =
         text("parent") === ""
           ? ""
-          : ` under ${text("parent")} ${quoted(name("parent"), most)}`;
-      return `Create the Jira ${whole(text("issue_type"))} ${quoted(text("summary"), most)} in ${whole(name("project"))} (${text("project")})${under}${newAssignee(call)}`;
+          : ` under ${wholeId(text("parent"))} ${quoted(name("parent"), most)}`;
+      return `Create the Jira ${whole(text("issue_type"))} ${quoted(text("summary"), most)} in ${whole(name("project"))} (${wholeId(text("project"))})${under}${newAssignee(call)}`;
     },
   }),
   mark: "sends",
@@ -174,7 +176,7 @@ export const updateIssueMark: JiraAsks = {
     tooMuch: orInSteps(oneByOne),
     also: {
       ...CHANGES,
-      summary: words("titled"),
+      summary: words("titled", whole),
       unchanged_since: exact("if unchanged since"),
     },
     stays: ["description_adf"],
@@ -213,7 +215,9 @@ export const deleteIssueMark: JiraAsks = {
     says: (call) => {
       const below = call.names("subtasks");
       const also =
-        below.length === 0 ? "" : ` and its subtasks ${below.join(", ")}`;
+        below.length === 0
+          ? ""
+          : ` and its subtasks ${below.map(wholeId).join(", ")}`;
       return `Delete ${theIssue(call)}${also} for good, for everyone (delete_subtasks ${textAt(call.given, "delete_subtasks") ?? "left out"})`;
     },
   }),
@@ -288,7 +292,7 @@ export const updateCommentMark: JiraAsks = {
     },
     said: ["id", "key"],
     says: (call) =>
-      `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, mailing its watchers${takingFormatting("text", call)}${isShortest(call.most) ? "" : `, from ${quoted(call.name("text"), call.most)}`}`,
+      `${toCustomer(call.given)}Change ${theComment(call.name("author"), call.name("seenBy"))} on ${theIssue(call)}, mailing its watchers${takingFormatting("text", call)}${isShortest(call.most) ? "" : `, from ${quoted(call.name("text"), call.most, quotedText)}`}`,
   }),
   mark: "sends",
   refusedFor: (given) =>
@@ -313,7 +317,7 @@ export const deleteCommentMark: JiraAsks = {
     },
     said: ["id", "key"],
     says: (call) =>
-      `Delete for good, for everyone, the comment by ${whole(call.name("author"))} on ${theIssue(call)}: ${quoted(call.name("text"), call.most)}`,
+      `Delete for good, for everyone, the comment by ${whole(call.name("author"))} on ${theIssue(call)}: ${quoted(call.name("text"), call.most, quotedText)}`,
   }),
   mark: "sends",
   why: "Takes it from everyone, and the issue's watchers are mailed.",

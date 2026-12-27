@@ -4,6 +4,7 @@
 import { listAt, quoted, textAt, whole } from "atlassian";
 import type { LineOf } from "atlassian";
 import type { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { MACRO, PLAIN_BODIES } from "./storage-known.ts";
 import { isElement, storageTree } from "./storage-tree.ts";
@@ -412,7 +413,7 @@ export const lost = (
 const byName = ({ name, what }: Entries["names"][number], most: number) => {
   const words = PLACE.exec(name)?.groups?.words;
   if (what === "comment") {
-    return `the place of the comment on ${quoted(words ?? "", most)}`;
+    return `the place of the comment on ${quoted(words ?? "", most, quotedText)}`;
   }
   return name === NAMELESS
     ? `1 ${NAMED[what]} without a name`

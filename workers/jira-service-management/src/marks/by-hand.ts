@@ -1,13 +1,14 @@
 // The functions written by hand that ask, each as the generated one beside it does: the same
 // events mail the same people. Whoever reads a comment or a file is said first.
 import {
+  quoted,
   richText,
   textAt,
   textsAt,
   valueAt,
   whole,
+  wholeId,
   words,
-  quoted,
 } from "atlassian";
 import type { Asks, Given, LineOf } from "atlassian";
 import { Predicate } from "effect";
@@ -85,7 +86,7 @@ export const transitionRequestMark: DeskAsks = {
     },
     said: ["key", "transition_id"],
     says: (call) =>
-      `${valueAt(call.given, "comment") === undefined ? "" : "THE CUSTOMER MAY READ THE COMMENT. "}Move ${named(call)} by ${whole(call.name("transition"))} (${call.text("transition_id")}). The customer may be mailed`,
+      `${valueAt(call.given, "comment") === undefined ? "" : "THE CUSTOMER MAY READ THE COMMENT. "}Move ${named(call)} by ${whole(call.name("transition"))} (${wholeId(call.text("transition_id"))}). The customer may be mailed`,
   }),
   mark: "sends",
   why: "The customer may be mailed, and automation can start from it.",
@@ -148,7 +149,7 @@ export const answerApprovalMark: DeskAsks = {
     },
     said: ["approval_id", "decision", "key"],
     says: (call) =>
-      `${call.text("decision").toUpperCase()} ${whole(call.name("approval"))} (${call.text("approval_id")}) of ${named(call)}, raised by ${whole(call.name("reporter"))}, in the person's name`,
+      `${call.text("decision").toUpperCase()} ${whole(call.name("approval"))} (${wholeId(call.text("approval_id"))}) of ${named(call)}, raised by ${whole(call.name("reporter"))}, in the person's name`,
   }),
   mark: "sends",
   why: "The person who asked is told, and a change or a purchase can follow.",

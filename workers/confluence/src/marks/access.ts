@@ -3,10 +3,11 @@
 // https://support.atlassian.com/confluence-cloud/docs/add-or-remove-page-restrictions/
 import {
   listAt,
-  textAt,
   namesGiven,
+  textAt,
   valueAt,
   whole,
+  wholeId,
   wholeList,
 } from "atlassian";
 import type { Given, LineOf } from "atlassian";
@@ -114,6 +115,9 @@ const editsStillBy = (call: LineOf<string>, isGroup: boolean) => {
     ? "by another entry"
     : undefined;
 };
+/** What an entry lets somebody do, in the words `names.had` has for it. */
+const rightSaid = (had: string) =>
+  /^can (?:edit|view)$/u.test(had) ? had : whole(had);
 /**
  * What somebody of the call may do now, beside their name. Whoever may edit and gets the right to
  * view loses their own entry for editing, which is all that is sure where something else may let
@@ -124,7 +128,7 @@ const hadIt =
   (call: LineOf<string>, at: number, gets: string, isGroup: boolean) => {
     const had = call.names("had")[at] ?? "";
     if (gets !== "view" || had !== "can edit") {
-      return ` (now ${had === "nothing" ? "not on it" : had})`;
+      return ` (now ${had === "nothing" ? "not on it" : rightSaid(had)})`;
     }
     // While it is open nobody needs an entry to edit it, whoever is left on the list.
     const isOpen = call.name("state") === "OPEN";
@@ -243,7 +247,7 @@ const theirRight = (
       ? `${GROUP}${call.names("groups")[0] ?? ""}`
       : call.person(call.text("principal-id"));
   const [entry, ...more] = call.names("listed");
-  const withId = `${name} (id ${call.text("principal-id")})`;
+  const withId = `${name} (id ${wholeId(call.text("principal-id"))})`;
   const right = ["view", "edit"].find((each) =>
     [name, withId].some((who) => entry === `${who} can ${each}`)
   );
