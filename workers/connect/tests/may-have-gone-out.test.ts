@@ -37,14 +37,15 @@ const payloadsOff = () => {
   });
 };
 
+/** One request through the kit, whichever way it goes. */
+type Ways = ReturnType<
+  typeof kit.download | typeof kit.send | typeof kit.sendGiven
+>;
+type Asked = Effect.Effect<unknown, Effect.Error<Ways>, Effect.Services<Ways>>;
 /** What the engine says of a failed call, which nobody is told. */
 const ENGINE_SAID = "the engine's own words";
 /** What the kit says when each call of connect fails with this code, and what it called for it. */
-const saysTo = async (
-  code: string,
-  asked: ReturnType<typeof kit.send | typeof kit.download>,
-  origin?: string
-) => {
+const saysTo = async (code: string, asked: Asked, origin?: string) => {
   const called: string[] = [];
   const failure = await Effect.runPromise(
     Effect.flip(asked).pipe(
@@ -76,6 +77,7 @@ const CHANGES = [
     by: request.id,
   })),
   { asked: kit.sendWithHeaders(change), by: request.id },
+  { asked: kit.sendGiven(change), by: request.id },
   { asked: kit.sendHeld(change, held), by: request.id },
   { asked: kit.sendHeldWithHeaders(change, held), by: request.id },
   // A change whose answer holds key material goes by connect's other door.
@@ -103,6 +105,7 @@ const OPEN = ["TIMEOUT", "invocation_failed", "interrupted", "invalid_output"];
 const REFUSED = ["FORBIDDEN", "caller_unanswered", "function_not_found"];
 const UNFIT = "invalid_input";
 const SILENT = "connect did not answer";
+const NOT_FIT = "the request is not one connect takes, so nothing was sent";
 const NOT_ASKED =
   "connect could not take the request, so nothing was sent; try again";
 
@@ -145,10 +148,10 @@ test("one whose answer connect could not write was sent, and may have been made"
   }
 });
 
-test("one connect never ran leaves nothing open, unless what did not fit was a call further in", async () => {
+test("one connect never ran was not sent, and says so, unless what did not fit was a call further in", async () => {
   payloadsOff();
   for (const { code, reason } of await eachOf(CHANGES, [...REFUSED, UNFIT])) {
-    assert.equal(reason, code === UNFIT ? SILENT : NOT_ASKED, code);
+    assert.equal(reason, code === UNFIT ? NOT_FIT : NOT_ASKED, code);
   }
   const further = await saysTo("invalid_input", kit.send(change), "state::get");
   assert.match(further.reason, UNSURE);
@@ -160,14 +163,15 @@ test("one that does not fit connect's contract is not even sent, and says so", a
     kit.send({ ...change, account: "" })
   );
   assert.deepEqual(called, []);
-  assert.equal(reason, SILENT);
+  assert.equal(reason, NOT_FIT);
 });
 
 test("a read says only that connect did not answer, or did not take it", async () => {
   payloadsOff();
   const codes = [...OPEN, ...REFUSED, UNFIT, "answer_unwritten"];
   for (const { by, called, code, reason } of await eachOf(READS, codes)) {
-    assert.equal(reason, REFUSED.includes(code) ? NOT_ASKED : SILENT, code);
+    const unfit = code === UNFIT ? NOT_FIT : SILENT;
+    assert.equal(reason, REFUSED.includes(code) ? NOT_ASKED : unfit, code);
     assert.deepEqual(called, [by], code);
   }
 });

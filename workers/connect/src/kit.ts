@@ -62,8 +62,8 @@ const ANSWER_UNWRITTEN = "answer_unwritten";
  * Why there is no answer of connect's own to a call of `asked`. One that connect surely never took was
  * not sent, and can be made again. For a request that asks for a change, any other may have been made:
  * connect can have sent it before it went away or the time ran out, and a call made while the connection
- * is down can still arrive. Not when it did not fit connect's contract, which is checked before anything
- * is done; with an `origin` that failure is of a call further in.
+ * is down can still arrive. One that did not fit connect's contract was not sent either, since that is
+ * checked before anything is done; with an `origin` that failure is of a call further in.
  */
 const unanswered = (
   input: Parameters<typeof asksForChange>[0],
@@ -73,9 +73,10 @@ const unanswered = (
   if (neverLanded(failure, asked)) {
     return say("kit.connect-not-asked");
   }
-  const isUnfit =
-    failure.code === "invalid_input" && failure.origin === undefined;
-  if (!asksForChange(input) || isUnfit) {
+  if (failure.code === "invalid_input" && failure.origin === undefined) {
+    return say("kit.request-unfit");
+  }
+  if (!asksForChange(input)) {
     return say("kit.connect-silent");
   }
   return failure.code === ANSWER_UNWRITTEN
