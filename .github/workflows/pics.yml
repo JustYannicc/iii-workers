@@ -1,0 +1,34 @@
+name: Pictures of the chat's header
+on:
+  push:
+    branches: ["proof/breadcrumb-pictures"]
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMMIT: 4a44c3e3cc50f54030a0b84e23495452312760e2
+      PICS: ${{ github.workspace }}/pictures
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_URL: ws://127.0.0.1:9
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22 }
+      - name: Get the commit and the page
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          git archive FETCH_HEAD pics | tar -x -C ade/web && mv ade/web/pics ade/web/.pics
+      - name: Install
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
+      - name: Build the page and take the pictures
+        working-directory: ade/web
+        run: pnpm exec vite build -c .pics/vite.config.ts && timeout 300 node .pics/shoot.mjs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: pictures/, retention-days: 3, if-no-files-found: ignore }
