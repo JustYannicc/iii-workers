@@ -1,0 +1,47 @@
+name: Try a public commit with the real Claude Code and a made-up API
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      COMMIT: 6f4cc01794ee0c6065709daf829487ea176fb358
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+      WORKERS: queue state iii-directory session-manager context-manager cron harness provider-claude-code
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" "${{ github.sha }}" && mkdir -p "$RUNNER_TEMP/try" && for f in try.mjs api.py; do git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/try/$f"; done
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in $WORKERS llm-router; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
+      - name: Engine
+        run: |
+          mkdir -p bin "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          cp "$(find "$PWD" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii" && chmod +x "$GITHUB_WORKSPACE/bin/iii"
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $WORKERS; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" --bin "$w" || exit 1; echo "::endgroup::"; cp "target/all/debug/$w" bin/; done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: bin, path: bin, retention-days: 3 }
+      - name: Try
+        run: |
+          cd "$RUNNER_TEMP/try" && npm init -y >/dev/null && npm install --no-audit --no-fund iii-sdk@0.27.0 @anthropic-ai/claude-code@2.1.358
+          export CLAUDE_BIN="$PWD/node_modules/.bin/claude" && "$CLAUDE_BIN" --version
+          node try.mjs "$GITHUB_WORKSPACE/bin"
+      - name: What the parts said
+        if: failure()
+        run: cd "$RUNNER_TEMP/try/run" && for f in logs/*.log; do echo "::group::$f"; tail -c 6000 "$f"; echo "::endgroup::"; done; tail -c 4000 api.log || true
