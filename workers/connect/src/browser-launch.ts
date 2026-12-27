@@ -70,8 +70,9 @@ const givenSince = Effect.fnUntraced(function* givenSince(
 
 /**
  * What the latest launch says of an account's key: when the program ran with it, that it refused it,
- * that it did not start for another reason, a new version still being downloaded told apart, or
- * nothing, as when the browser has not started with this key yet or does not answer.
+ * that it did not start for another reason, a build still being downloaded told apart, or nothing, as
+ * when the browser has not started with this key yet or does not answer. Or that the browser does not
+ * ask for this program at all now, so what was said of an earlier launch is over.
  */
 export const latestLaunch = Effect.fn("connect.latestLaunch")(
   function* latestLaunch(service: Service, record: AccountRecord) {
@@ -91,9 +92,12 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
       ),
       Effect.option
     );
-    const launch = Option.getOrUndefined(answer)?.provider ?? undefined;
-    if (launch === undefined || launch.worker !== check.provider) {
+    if (Option.isNone(answer)) {
       return;
+    }
+    const launch = answer.value.provider ?? undefined;
+    if (launch === undefined || launch.worker !== check.provider) {
+      return { said: "not_asked" as const };
     }
     const since = yield* givenSince(service, record);
     if (since === undefined || launch.timestamp < since) {
@@ -107,7 +111,7 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
     if (launch.state !== "failed") {
       return;
     }
-    // Nothing is wrong with it, and it does not run all the same, until the next launch.
+    // Nothing is wrong with it, and it does not run all the same, until a launch after that.
     if (launch.code === DOWNLOADING) {
       return { at, said: "downloading" as const };
     }
