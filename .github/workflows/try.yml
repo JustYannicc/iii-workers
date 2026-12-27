@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: ce30a189c0c2e4496003e4ac638431fe7b673c52
+  COMMIT: 51f81b72de5f725fe2e63a6a4d52d9688db8acd8
 jobs:
   pages:
     runs-on: ubuntu-24.04
