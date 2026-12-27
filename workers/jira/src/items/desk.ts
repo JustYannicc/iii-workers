@@ -12,8 +12,11 @@ interface Desk {
   readonly looked: Map<string, Place>;
   /** Changes nobody was told of yet; the oldest go where nobody takes them. */
   readonly news: Queue.Queue<News>;
-  /** The hosts of which a list was given out that Jira's search may not have known all of. */
-  readonly unsettled: Set<string>;
+  /**
+   * By host of which a list was given out that Jira's search may not have known all of: from when on it is
+   * taken to know what the first of them missed. Later changes don't put that off.
+   */
+  readonly unsettled: Map<string, number>;
   /** By host: when an issue there was last changed from here, or was seen to be other than by the search. */
   readonly written: Map<string, number>;
 }
@@ -32,7 +35,7 @@ export const deskOf = Effect.gen(function* findDesk() {
   const desk: Desk = {
     looked: new Map(),
     news,
-    unsettled: new Set(),
+    unsettled: new Map(),
     written: new Map(),
   };
   desks.set(worker, desk);

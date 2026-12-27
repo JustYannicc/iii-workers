@@ -25,21 +25,35 @@ const BUSY: Answer = {
 interface Now {
   /** In place of what Jira answers. */
   instead: Answer | undefined;
+  /** By account: Jira fails on the question of a page's list, and on no look. */
+  isListDown: (account: string) => boolean;
 }
 
 /** One issue on one site, whole. */
-const world = (observers: readonly ChangeArgs[] = []) => {
+const world = (
+  observers: readonly ChangeArgs[] = [],
+  accounts: readonly string[] = ["home"]
+) => {
   const shop = issue("SHOP-1");
-  const now: Now = { instead: undefined };
+  const now: Now = { instead: undefined, isListDown: () => false };
   const comments: Schema.Json[] = [];
   const site = new JiraSite([shop]);
   const made = observed({
-    instead: (_, { host, rest }) => {
+    accounts: Object.fromEntries(
+      accounts.map((name) => [name, { hosts: [HOME] }] as const)
+    ),
+    instead: ({ account = "home", body }, { host, rest }) => {
       if (host === "") {
         return;
       }
       if (now.instead !== undefined) {
         return now.instead;
+      }
+      // Only a page's list wants to know what an issue is called.
+      const isList =
+        rest === "/search/jql" && JSON.stringify(body).includes("summary");
+      if (isList && now.isListDown(account)) {
+        return { body: {}, status: 503 };
       }
       if (/^\/issue\/[^/]+$/u.test(rest)) {
         const { fields, id, key } = shop;
@@ -236,4 +250,74 @@ test("the worker says that it looks at both, and takes no id that is none of its
   for (const id of ["SHOP-1", `pull_request:${HOME}/shop#1`, `${ID}x`]) {
     assert.equal(isTaken({ ids: [id] }), false, id);
   }
+});
+
+test("a list whose own question fails after a change from here is told of ever less often too", async () => {
+  const there = world([{ places: [SHOP] }]);
+  await there.list();
+  await there.later(10);
+  await there.run(tell({ by: "worker", host: HOME, issues: ["SHOP-1"] }));
+  await there.later(1);
+  there.told();
+  there.jira.isListDown = () => true;
+  await there.list();
+  let told = 0;
+  for (let round = 0; round < 90; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another.
+    await there.later(20);
+    const { length } = there.told();
+    told += length;
+    if (length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await there.list();
+    }
+  }
+  // In half an hour, and not at each of 15 looks.
+  assert.ok(told >= 2 && told <= 5, String(told));
+});
+
+test("a list read too early is told of a minute later, however busy the site is", async () => {
+  const there = world([{ places: [SHOP] }]);
+  there.site.issues.push(issue("SHOP-2"));
+  await there.later(10);
+  await there.run(tell({ by: "worker", host: HOME, issues: ["SHOP-1"] }));
+  await there.later(1);
+  const early = await there.list();
+  assert.equal(early.items.length, 2);
+  there.site.issues.splice(0, 1);
+  there.told();
+  const rounds: number[] = [];
+  for (let round = 1; round <= 4; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another.
+    await there.later(35);
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await there.run(tell({ by: "worker", host: HOME, issues: ["TILL-1"] }));
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await there.later(1);
+    if (there.told().some(({ items }) => items.length === 0)) {
+      rounds.push(round);
+    }
+    // Another window reads it too, each time too early for the newest change.
+    // oxlint-disable-next-line no-await-in-loop -- as above.
+    await there.list();
+  }
+  // A minute after the first of them, and a minute after the first one since then.
+  assert.deepEqual(rounds, [2, 4]);
+});
+
+test("a page is told that a second account answers again, though the first one sees the project", async () => {
+  const there = world([{ places: [SHOP] }], ["home", "work"]);
+  const read = async () =>
+    await there.run(
+      call(listItems, { kind: "issue", mine: "any", places: ["SHOP"] })
+    );
+  there.jira.isListDown = (account) => account === "work";
+  const { problems } = await read();
+  assert.deepEqual(
+    problems.map(({ account, code }) => [account, code]),
+    [["work", "unavailable"]]
+  );
+  there.jira.isListDown = () => false;
+  await there.later(A_ROUND);
+  assert.deepEqual(there.told(), [{ ...NEWS, items: [] }]);
 });

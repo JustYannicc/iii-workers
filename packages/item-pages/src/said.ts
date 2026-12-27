@@ -46,43 +46,51 @@ export const whyIn = ({ code, said }: ItemsFailed): Said => ({
 
 type Next = Pick<Given, "isOwed" | "said" | "showsUnsettled">;
 
-/** A new answer beside the last one. */
-const answered = (last: Given | undefined, said: Said, isOwnLook: boolean) => {
+/** What came of a read: an answer, or why there is none; nothing when that passes by itself. */
+interface Came {
+  /** The service gave no new answer to all of it, for a reason that passes by itself. */
+  readonly isLate: boolean;
+  /** It was read for no page. */
+  readonly isOwnLook: boolean;
+  readonly said: Said | undefined;
+}
+
+/** What to compare the next answer with. */
+const nextOf = (
+  last: Given | undefined,
+  { isLate, isOwnLook, said }: Came
+): Next => {
   const before = last?.said;
-  const isOther = before !== undefined && differ(said, before);
   const wasUnsettled = last?.showsUnsettled === true;
-  const isUnsettled = said.whole === undefined;
+  if (said === undefined) {
+    return { isOwed: isLate, said: before, showsUnsettled: wasUnsettled };
+  }
   return {
-    // Also when it is as it was before: a page shows that it is not known.
-    isNews: isOther || last?.isOwed === true || (wasUnsettled && !isUnsettled),
-    isOther,
-    next: {
-      isOwed: false,
-      said: { rest: said.rest, whole: said.whole ?? before?.whole },
-      showsUnsettled: isUnsettled && (wasUnsettled || !isOwnLook),
-    } satisfies Next,
+    isOwed: isLate,
+    // An older one is no beginning: a change may be known that it doesn't have.
+    said:
+      isLate && before === undefined
+        ? undefined
+        : { rest: said.rest, whole: said.whole ?? before?.whole },
+    showsUnsettled: said.whole === undefined && (wasUnsettled || !isOwnLook),
   };
 };
 
 /**
- * What to remember now, and whether it is news: another answer, an older one or none for the time being
- * (`said` is missing), or a new one after that. `isOwnLook`: it was read for no page.
+ * What to remember now, and whether it is news: another answer, an older one or none for the time being, or
+ * a new one after that. An older one can be another answer too, when a part of it was read anew. What a page
+ * reads after it was told is the same answer again, so this comes to rest.
  */
-export const compared = (
-  last: Given | undefined,
-  said: Said | undefined,
-  isOwnLook: boolean
-) =>
-  said === undefined
-    ? {
-        // Whoever was given nothing good yet knows how it stands.
-        isNews: last?.said !== undefined && !last.isOwed,
-        isOther: false,
-        next: {
-          isOwed: true,
-          said: last?.said,
-          // An older answer is the one that is shown already.
-          showsUnsettled: last?.showsUnsettled === true,
-        } satisfies Next,
-      }
-    : answered(last, said, isOwnLook);
+export const compared = (last: Given | undefined, came: Came) => {
+  const { isLate, said } = came;
+  const before = last?.said;
+  const next = nextOf(last, came);
+  const isOther =
+    said !== undefined && before !== undefined && differ(said, before);
+  const wasOwed = last?.isOwed === true;
+  // Whoever was given nothing good yet knows how it stands.
+  const isTurned = isLate ? before !== undefined && !wasOwed : wasOwed;
+  // Also when it is as it was before: a page shows that it is not known.
+  const isSettled = last?.showsUnsettled === true && !next.showsUnsettled;
+  return { isNews: isOther || isTurned || isSettled, isOther, next };
+};

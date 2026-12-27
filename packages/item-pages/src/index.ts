@@ -25,6 +25,12 @@ export {
 } from "./problems.ts";
 export type { Who } from "./problems.ts";
 export { dueOf, givenSince, lookedAt, lookSooner, roundsOf } from "./rounds.ts";
-export { owes, owing, tellAccounts, tellStanding } from "./standing.ts";
+export {
+  owes,
+  owing,
+  sourcesOf,
+  tellingAccounts,
+  tellStanding,
+} from "./standing.ts";
 export type { Listed, Looked } from "./standing.ts";
 export { isRefusal, telling, tellingIfOpen } from "./telling.ts";

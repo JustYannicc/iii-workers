@@ -115,6 +115,12 @@ export const watchedBy = (
   return [...new Map(lists.map((one) => [one.key, one])).values()];
 };
 
+/** What it is kept under where one of these accounts read a list to. */
+export const placeOf = (
+  { key }: Pick<Watched, "key">,
+  { source }: Pick<Account, "source">
+) => `${key} ${source}`;
+
 /** Where a first look begins: with the list a page was just given, else with now. */
 const beginAt = (who: Account) =>
   Effect.gen(function* findStart() {
@@ -143,7 +149,7 @@ export const lookAt = (
     const answered = new Set<string>();
     const failed = new Set<string>();
     for (const who of there) {
-      const at = `${key} ${who.source}`;
+      const at = placeOf({ key }, who);
       let isSeen = false;
       for (let turn = 0; turn < PAGES; turn += 1) {
         const hold = yield* holdOf(who.source, true);
@@ -208,7 +214,7 @@ export const lookAt = (
       scopes: [...scopes],
       wait: yield* refreshAfter(
         there,
-        answered.size > 0 ? REFRESH : AGAIN,
+        answered.size > 0 || failed.size === 0 ? REFRESH : AGAIN,
         true
       ),
     };

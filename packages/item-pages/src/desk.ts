@@ -88,6 +88,8 @@ export const ACCOUNTS: Kept = { source: "accounts" };
 export interface Desk {
   /** By host: how many open items are read there at once. */
   readonly doors: Map<string, Semaphore.Semaphore>;
+  /** By host: when an open item there was last asked for in vain. Not there once one got an answer. */
+  readonly down: Map<string, number>;
   /** By id, the one read last at the end. */
   readonly open: Map<string, Open>;
   /** By source and question: its pages are told once the source answers. */
@@ -113,6 +115,7 @@ export const deskOf = Effect.gen(function* findDesk() {
   const desk: Desk = {
     changed: new Map(),
     doors: new Map(),
+    down: new Map(),
     limited: new Map(),
     low: new Map(),
     open: new Map(),

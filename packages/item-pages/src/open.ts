@@ -12,7 +12,7 @@ import { tellPages } from "./announce.ts";
 import type { ChangeEvent } from "./announce.ts";
 import { placeIn, wants } from "./change.ts";
 import type { ChangeArgs, changeArgs } from "./change.ts";
-import { changedOn, deskOf } from "./desk.ts";
+import { changedAt, changedOn, deskOf } from "./desk.ts";
 import type { Given, Open } from "./desk.ts";
 import type { ItemsFailed } from "./format.ts";
 import { Parts, willPass } from "./kept.ts";
@@ -56,6 +56,12 @@ interface Made {
   readonly parts: Set<Part>;
 }
 
+/** What came of a read. */
+interface Came extends Pick<Given, "isPaced" | "said" | "wait"> {
+  /** The service gave no new answer to all of it, for a reason that passes by itself. */
+  readonly isLate: boolean;
+}
+
 const dueIn = ({ given, isBeingRead }: Open, now: number, stretch: number) =>
   isBeingRead
     ? []
@@ -63,6 +69,18 @@ const dueIn = ({ given, isBeingRead }: Open, now: number, stretch: number) =>
         ([, { at, isPaced, wait }]) =>
           now >= at + (isPaced ? wait * stretch : wait)
       );
+
+/** An item that is due, as these accounts. */
+interface Due {
+  readonly accounts: ReturnType<typeof dueIn>;
+  /** When it was read last. */
+  readonly at: number;
+  readonly host: string;
+  readonly id: string;
+  /** Its pages have an older answer, or none. */
+  readonly isOwed: boolean;
+  readonly record: Open;
+}
 
 /** The ids somebody has open, and may be looked at. */
 const idsIn = (observers: readonly ChangeArgs[]) => {
@@ -103,14 +121,17 @@ export const openItems = <R = never>(
 
   /**
    * The answer was another one: whatever else was read there before does not know of it, such as the list
-   * the item is on. Only what this answer was just made of does.
+   * the item is on. Only what this answer was just made of does, unless something else changed since it was
+   * asked for, such as by a write from here.
    */
   const markOld = (key: string, began: number, parts: ReadonlySet<Part>) =>
     Effect.gen(function* markOthers() {
       const host = placeIn(key)?.host ?? "";
+      const before = changedAt(yield* deskOf, host);
       const from = yield* changedOn(host);
       for (const part of parts) {
-        if (part.answer !== undefined && part.answer.at >= began) {
+        const at = part.answer?.at ?? 0;
+        if (at >= began && Math.max(at, part.knows) >= before) {
           part.knows = from;
         }
       }
@@ -120,12 +141,12 @@ export const openItems = <R = never>(
   /** Remembers what was given, and tells whoever has the item open when that is news. */
   const note = (
     { account = "", id }: Asked,
-    { isPaced, said, wait }: Pick<Given, "isPaced" | "said" | "wait">,
+    { isLate, isPaced, said, wait }: Came,
     { began, isOwnLook, parts }: Made,
     there?: Answer["item"]
   ) =>
     Effect.gen(function* compare() {
-      const { open } = yield* deskOf;
+      const { down, open } = yield* deskOf;
       const key = id.toLowerCase();
       const record: Open = open.get(key) ?? {
         given: new Map(),
@@ -138,7 +159,11 @@ export const openItems = <R = never>(
         open.delete(old);
       }
       const last = record.given.get(account);
-      const { isNews, isOther, next } = compared(last, said, isOwnLook);
+      const { isNews, isOther, next } = compared(last, {
+        isLate,
+        isOwnLook,
+        said,
+      });
       if (!next.isOwed) {
         for (const [other, theirs] of record.given) {
           // Told that theirs is old, or about to be: whoever still looks as that account asks again.
@@ -150,6 +175,12 @@ export const openItems = <R = never>(
       }
       const at = yield* Clock.currentTimeMillis;
       record.given.set(account, { ...next, at, isPaced, wait });
+      const host = placeIn(key)?.host ?? "";
+      if (next.isOwed) {
+        down.set(host, at);
+      } else {
+        down.delete(host);
+      }
       if (isOther) {
         yield* markOld(key, began, parts);
       }
@@ -193,8 +224,9 @@ export const openItems = <R = never>(
           return note(
             shown,
             {
+              isLate: !isNew,
               isPaced: isNew,
-              said: isNew ? saidIn(answer) : undefined,
+              said: saidIn(answer),
               wait: answer.refresh_after_ms,
             },
             made,
@@ -215,6 +247,7 @@ export const openItems = <R = never>(
               return note(
                 shown,
                 {
+                  isLate: isPassing,
                   isPaced: !isSoon,
                   said: isPassing ? undefined : whyIn(failure),
                   wait: isSoon ? Math.max(USUAL, until - now) : GONE,
@@ -233,10 +266,11 @@ export const openItems = <R = never>(
     input: (asked: Asked) => I
   ) =>
     Effect.gen(function* findDue() {
-      const { doors, open } = yield* deskOf;
+      const { doors, down, open } = yield* deskOf;
       const ids = idsIn(yield* observerArgs(event, args));
       const stretch = Math.max(1, ids.size / MOST);
       const now = yield* Clock.currentTimeMillis;
+      const due: Due[] = [];
       for (const id of ids) {
         const record = open.get(id);
         if (record === undefined) {
@@ -257,14 +291,32 @@ export const openItems = <R = never>(
           continue;
         }
         const accounts = dueIn(record, now, stretch);
-        if (accounts.length === 0) {
-          continue;
+        if (accounts.length > 0) {
+          due.push({
+            accounts,
+            at: Math.min(...accounts.map(([, { at }]) => at)),
+            host: placeIn(id)?.host ?? "",
+            id,
+            isOwed: accounts.every(([, { isOwed }]) => isOwed),
+            record,
+          });
+        }
+      }
+      // The one not asked for longest tries first: another one may never get an answer.
+      for (const one of due.toSorted((a, b) => a.at - b.at)) {
+        const { accounts, host, id, isOwed, record } = one;
+        const downAt = down.get(host);
+        if (isOwed && downAt !== undefined) {
+          // While a host does not answer, one item a minute tries for all of them.
+          if (now < downAt + USUAL) {
+            continue;
+          }
+          down.set(host, now);
         }
         // Should nothing come of the read, not even a failure.
         for (const [account, last] of accounts) {
           record.given.set(account, { ...last, at: now, wait: USUAL });
         }
-        const host = placeIn(id)?.host ?? "";
         const door = doors.get(host) ?? Semaphore.makeUnsafe(AT_ONCE);
         doors.set(host, door);
         record.isBeingRead = true;

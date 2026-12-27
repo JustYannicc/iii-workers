@@ -9,7 +9,8 @@ import {
   holdOf,
   lookedAt,
   refreshAfter,
-  tellAccounts,
+  sourcesOf,
+  tellingAccounts,
   tellStanding,
   willPass,
 } from "item-pages";
@@ -21,7 +22,7 @@ import { note } from "../service.ts";
 import { accounts } from "./accounts.ts";
 import { deskOf } from "./desk.ts";
 import { givenLists, REFRESH } from "./list-ask.ts";
-import { AGAIN, lookAt, MOST, watchedBy } from "./looks.ts";
+import { AGAIN, lookAt, MOST, placeOf, watchedBy } from "./looks.ts";
 import type { Watched } from "./looks.ts";
 import { lookAtRows, rowsBy } from "./shown.ts";
 import type { Rows } from "./shown.ts";
@@ -62,7 +63,8 @@ const lookAtList = (one: Watched, silent: Set<string>) =>
       (yield* deskOf).looked,
       silent
     );
-    yield* lookedAt(key, wait, answered.size > 0);
+    // One nobody may see is asked for at its pace: that is no outage.
+    yield* lookedAt(key, wait, answered.size > 0 || failed.size === 0);
     if (items.length > 0) {
       yield* tellOf({
         by: "service",
@@ -70,7 +72,13 @@ const lookAtList = (one: Watched, silent: Set<string>) =>
         places: scopes.map((scope) => ({ host, scope })),
       });
     }
-    const looked = { answered, failed, key, places: placesOf(one) };
+    const looked = {
+      answered,
+      failed,
+      key,
+      places: placesOf(one),
+      there: one.there.map(({ source }) => source),
+    };
     return { looked, told: items.length } satisfies Told;
   });
 
@@ -87,10 +95,13 @@ const lookAtShown = (rows: Rows, silent: Set<string>) =>
             Effect.result
           );
     const isSeen = found?._tag === "Success";
+    const isStopped =
+      found === undefined ||
+      (found._tag === "Failure" && willPass(found.failure));
     // They are asked again the next time.
     const changed = isSeen ? found.success : [];
-    const wait = isSeen ? REFRESH : AGAIN;
-    yield* lookedAt(key, yield* refreshAfter([who], wait, true), isSeen);
+    const wait = isStopped ? AGAIN : REFRESH;
+    yield* lookedAt(key, yield* refreshAfter([who], wait, true), !isStopped);
     if (changed.length > 0) {
       yield* changedOn(host);
       yield* announce(itemsChanged, {
@@ -101,23 +112,20 @@ const lookAtShown = (rows: Rows, silent: Set<string>) =>
         ),
       });
     }
-    const isStopped = found?._tag !== "Failure" || willPass(found.failure);
     const source = new Set([who.source]);
     const none = new Set<string>();
     const looked = {
       answered: isSeen ? source : none,
-      failed: !isSeen && isStopped ? source : none,
+      failed: isStopped ? source : none,
       isExtra: true,
       key,
       places: scopes.map((scope) => ({ host, scope })),
+      there: [],
     };
     return { looked, told: changed.length } satisfies Told;
   });
 
-/** The sources pages were given a list of. */
-const givenBy = givenLists.pipe(
-  Effect.map((all) => new Set(all.map(({ source }) => source)))
-);
+const givenBy = sourcesOf(givenLists);
 
 /**
  * The lists of one GitLab that are due, one after another, for as long as a round may take. `watched` are
@@ -161,22 +169,24 @@ export const lookAround = Effect.gen(function* lookAround() {
     return 0;
   }
   const all = yield* accounts.pipe(
-    Effect.tapError(() =>
-      givenBy.pipe(
-        Effect.flatMap((given) => tellAccounts(itemsChanged, undefined, given))
+    tellingAccounts(itemsChanged, givenBy, (found) =>
+      found.flatMap(({ failure, source }) =>
+        failure === undefined ? [source] : []
       )
     )
   );
-  yield* tellAccounts(
-    itemsChanged,
-    all.flatMap(({ failure, source }) =>
-      failure === undefined ? [source] : []
-    ),
-    yield* givenBy
-  );
   const observers = yield* observerArgs(itemsChanged, ChangeArgs);
-  const { shown } = yield* deskOf;
+  const { looked, shown } = yield* deskOf;
   const watched = watchedBy(all, observers);
+  // Whoever comes back to a list begins with what is there then.
+  const kept = new Set(
+    watched.flatMap((one) => one.there.map((who) => placeOf(one, who)))
+  );
+  for (const key of looked.keys()) {
+    if (!kept.has(key)) {
+      looked.delete(key);
+    }
+  }
   const { due, left } = yield* dueOf<Rows | Watched>(
     [...watched, ...rowsBy(all, observers, shown)],
     MOST
