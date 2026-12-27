@@ -12,7 +12,7 @@ export {
   refreshAfter,
 } from "./desk.ts";
 export { keeping, stamp, stillLate, tellingOf, willPass } from "./kept.ts";
-export type { Got, Known } from "./kept.ts";
+export type { Asked, Got, Known } from "./kept.ts";
 export { openItems } from "./open.ts";
 export { isBefore, limitOf, merged, nextOf, timeOf } from "./pages.ts";
 export type { Row, Rows } from "./pages.ts";
@@ -24,14 +24,7 @@ export {
   waitsForSignIn,
 } from "./problems.ts";
 export type { Who } from "./problems.ts";
-export {
-  dueOf,
-  givenSince,
-  isBack,
-  lookedAt,
-  lookSooner,
-  owes,
-  owing,
-  roundsOf,
-} from "./rounds.ts";
+export { dueOf, givenSince, lookedAt, lookSooner, roundsOf } from "./rounds.ts";
+export { owes, owing, tellAccounts, tellStanding } from "./standing.ts";
+export type { Listed, Looked } from "./standing.ts";
 export { isRefusal, telling, tellingIfOpen } from "./telling.ts";

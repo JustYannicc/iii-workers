@@ -32,6 +32,7 @@ const world = (observers: readonly ChangeArgs[] = []) => {
   const shop = issue("SHOP-1");
   const now: Now = { instead: undefined };
   const comments: Schema.Json[] = [];
+  const site = new JiraSite([shop]);
   const made = observed({
     instead: (_, { host, rest }) => {
       if (host === "") {
@@ -52,7 +53,7 @@ const world = (observers: readonly ChangeArgs[] = []) => {
       ]).get(rest.slice(rest.lastIndexOf("/")));
     },
     observers,
-    sites: { [HOME]: new JiraSite([shop]) },
+    sites: { [HOME]: site },
   });
   return {
     ...made,
@@ -62,6 +63,7 @@ const world = (observers: readonly ChangeArgs[] = []) => {
       await made.run(call(listItems, { kind: "issue", places: ["SHOP"] })),
     read: async () => await made.run(call(readItem, { id: ID })),
     shop,
+    site,
   };
 };
 
@@ -97,14 +99,18 @@ test("an hour with an issue open and nothing happening is 300 requests for any n
   assert.deepEqual(there.take(), []);
 });
 
-test("while Jira says to wait it is asked nothing, and once it answers its pages are told, once", async () => {
+test("while Jira says to wait it is asked nothing, and its pages are told once then and once after", async () => {
   const there = world([{ ids: [ID] }]);
   await there.read();
   there.jira.instead = BUSY;
   await there.later(70);
   there.take();
+  assert.deepEqual(there.told(), [{ ...NEWS, places: [LOWER] }]);
+  const { late } = await there.read();
+  assert.equal(late?.problem.code, "rate_limited");
   await there.later(500);
   assert.deepEqual(there.take(), []);
+  assert.deepEqual(there.told(), []);
   there.jira.instead = undefined;
   await there.later(300);
   assert.deepEqual(there.told(), [{ ...NEWS, places: [LOWER] }]);
@@ -152,6 +158,73 @@ test("a list that Jira gave no answer for is told of once it does", async () => 
   there.jira.instead = undefined;
   await there.later(A_ROUND);
   assert.deepEqual(there.told(), [{ ...NEWS, items: [] }]);
+});
+
+test("when Jira stops answering for a list that is told once, and once more when it is back", async () => {
+  const there = world([{ places: [SHOP] }]);
+  await there.list();
+  await there.later(10);
+  there.jira.instead = { body: {}, status: 503 };
+  await there.later(A_ROUND);
+  assert.deepEqual(there.told(), [{ ...NEWS, items: [] }]);
+  const { items, late } = await there.list();
+  assert.equal(items.length, 1);
+  assert.equal(late?.problem.code, "unavailable");
+  await there.later(600);
+  assert.deepEqual(there.told(), []);
+  there.jira.instead = undefined;
+  await there.later(A_ROUND);
+  assert.deepEqual(there.told(), [{ ...NEWS, items: [] }]);
+  const afterwards = await there.list();
+  assert.equal(afterwards.late, undefined);
+});
+
+test("a list read before the search knows of a change is told of once it does, also of what left it", async () => {
+  const there = world([{ places: [SHOP] }]);
+  there.site.issues.push(issue("SHOP-2"));
+  await there.later(10);
+  await there.run(tell({ by: "worker", host: HOME, issues: ["SHOP-1"] }));
+  await there.later(1);
+  assert.deepEqual(there.told(), [{ ...NEWS, by: "worker" }]);
+  // It was deleted, and the search still has it.
+  const early = await there.list();
+  assert.equal(early.items.length, 2);
+  there.site.issues.splice(0, 1);
+  await there.later(68);
+  assert.deepEqual(there.told(), [{ ...NEWS, items: [] }]);
+  const settled = await there.list();
+  assert.equal(settled.items.length, 1);
+  await there.later(300);
+  assert.deepEqual(there.told(), []);
+});
+
+test("what an open issue's own look finds makes the list old, until the search is taken to know it", async () => {
+  const there = world([{ ids: [ID], places: [SHOP] }]);
+  await there.later(6);
+  await there.read();
+  await there.list();
+  there.shop.fields.summary = "Wet";
+  await there.later(70);
+  assert.deepEqual(there.told(), [{ ...NEWS, places: [LOWER] }]);
+  there.take();
+  await there.read();
+  assert.deepEqual(there.take(), []);
+  const { items } = await there.list();
+  assert.equal(items[0]?.title, "Wet");
+  await there.later(68);
+  assert.deepEqual(there.told(), [{ ...NEWS, items: [] }]);
+});
+
+test("a look that comes sooner after a change from here does not put the next one off", async () => {
+  const there = world([{ places: [SHOP] }]);
+  await there.later(115);
+  await there.run(tell({ by: "worker", host: HOME, issues: ["SHOP-1"] }));
+  // Two minutes after the first look, and the search does not know it yet.
+  await there.later(20);
+  assert.deepEqual(there.told(), [{ ...NEWS, by: "worker" }]);
+  there.shop.fields.updated = minute(1, 55);
+  await there.later(50);
+  assert.deepEqual(there.told(), [NEWS]);
 });
 
 test("the worker says that it looks at both, and takes no id that is none of its own", async () => {

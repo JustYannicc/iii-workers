@@ -37,9 +37,10 @@ const listOnce = (
 ) => {
   const { cursor: _, fresh, places: __, sources: ___, ...question } = input;
   const scopes = paths?.map((path) => path.toLowerCase()).toSorted();
+  const asks = JSON.stringify([question, place, scopes, isFull]);
   return lists(
     who,
-    JSON.stringify([question, place, scopes, isFull]),
+    asks,
     { age: AGE, fresh, isList: true },
     listAs(who, input, place, paths, isFull).pipe(
       asPage(who, {
@@ -49,7 +50,7 @@ const listOnce = (
         within,
       })
     )
-  ).pipe(owing(who));
+  ).pipe(owing(who, asks));
 };
 
 /** The lists that were given out lately. */

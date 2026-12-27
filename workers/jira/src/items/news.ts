@@ -4,17 +4,17 @@
 import { textAt, textsAt } from "atlassian";
 import type { Given } from "atlassian";
 import { given } from "connect/service";
-import { Clock, Effect, Option, Queue, Schema } from "effect";
+import { Effect, Option, Queue, Schema } from "effect";
 import { changedOn } from "item-pages";
 
 import type { News } from "../contracts/items-change.ts";
-import { deskOf } from "./desk.ts";
+import { deskOf, wroteOn } from "./desk.ts";
 
 export const tell = (news: News) =>
   Effect.gen(function* handOver() {
-    const { news: waiting, written } = yield* deskOf;
+    const { news: waiting } = yield* deskOf;
     yield* changedOn(news.host);
-    written.set(news.host.toLowerCase(), yield* Clock.currentTimeMillis);
+    yield* wroteOn(news.host.toLowerCase());
     yield* Queue.offer(waiting, news);
   });
 

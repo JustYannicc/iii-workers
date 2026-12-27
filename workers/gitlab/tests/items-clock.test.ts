@@ -24,7 +24,12 @@ const BUSY: Answer = {
 };
 
 interface Now {
+  /** What GitLab says of its limit. */
+  headers: Record<string, string> | undefined;
   instead: Answer | undefined;
+  /** GitLab fails on the question of a page's list, and on nothing else. */
+  isListDown: boolean;
+  isSignedIn: boolean;
   mr: Fields;
   observers: readonly ChangeArgs[];
   /** What the list by the time of the last change has. */
@@ -33,7 +38,16 @@ interface Now {
 
 /** One merge request on one GitLab. */
 const world = (observers: readonly ChangeArgs[] = []) => {
-  const now: Now = { instead: undefined, mr: {}, observers, updated: [] };
+  const now: Now = {
+    headers: undefined,
+    instead: undefined,
+    isListDown: false,
+    isSignedIn: true,
+    mr: {},
+    observers,
+    updated: [],
+  };
+  const said = (value: Fields) => data(value, now.headers);
   const answer = (sent: Sent): Answer => {
     if (now.instead !== undefined) {
       return now.instead;
@@ -47,23 +61,28 @@ const world = (observers: readonly ChangeArgs[] = []) => {
         : ok([]);
     }
     const { query } = questionOf(sent);
+    if (now.isListDown && query.includes("projects(fullPaths")) {
+      return { body: {}, status: 503 };
+    }
     const mr = mrNode(12, now.mr);
     if (query.includes("discussions(")) {
-      return data({
+      return said({
         project: { item: { discussions: { nodes: [], pageInfo: {} } } },
       });
     }
     if (query.includes("p0: project")) {
-      return data({ p0: { mergeRequests: { nodes: [mr] } } });
+      return said({ p0: { mergeRequests: { nodes: [mr] } } });
     }
     return query.includes("projects(fullPaths")
-      ? data({
+      ? said({
           projects: { nodes: [{ all: list([mr]), fullPath: "acme/shop" }] },
         })
-      : data({ project: { mergeRequest: mr } });
+      : said({ project: { mergeRequest: mr } });
   };
   const made = changeEngine({
-    accounts: () => [as("home", "gitlab.com")],
+    accounts: () => [
+      as("home", "gitlab.com", now.isSignedIn ? "connected" : "needs_sign_in"),
+    ],
     answer,
     isRunning: true,
     observers: () => now.observers,
@@ -118,14 +137,18 @@ test("an hour with a merge request open and nothing happening is 492 requests fo
   assert.deepEqual(there.sent, []);
 });
 
-test("while GitLab says to wait it is asked nothing, and once it answers its pages are told, once", async () => {
+test("while GitLab says to wait it is asked nothing, and its pages are told once then and once after", async () => {
   const there = world([{ ids: [ID] }]);
   await there.read();
   there.now.instead = BUSY;
   await there.later(70);
   there.sent.splice(0);
+  assert.deepEqual(there.told(), [NEWS]);
+  const { late } = await there.read();
+  assert.equal(late?.problem.code, "rate_limited");
   await there.later(500);
   assert.deepEqual(there.sent, []);
+  assert.deepEqual(there.told(), []);
   there.now.instead = undefined;
   await there.later(300);
   assert.deepEqual(there.told(), [NEWS]);
@@ -214,6 +237,167 @@ test("a list that GitLab gave no answer for is told of once it does", async () =
   assert.deepEqual(there.told(), []);
   there.now.instead = undefined;
   await there.later(130);
+  assert.deepEqual(there.told(), [{ by: "service", items: [] }]);
+});
+
+test("when GitLab stops answering for a list that is told once, and once more when it is back", async () => {
+  const there = world(LISTS);
+  await there.list();
+  await there.later(10);
+  there.now.instead = { body: {}, status: 503 };
+  await there.later(130);
+  assert.deepEqual(there.told(), [{ by: "service", items: [] }]);
+  // However new the last one was, the page is given it as an older one.
+  const { items, late } = await there.list();
+  assert.equal(items.length, 1);
+  assert.equal(late?.problem.code, "unavailable");
+  await there.later(600);
+  assert.deepEqual(there.told(), []);
+  there.now.instead = undefined;
+  await there.later(130);
+  assert.deepEqual(there.told(), [{ by: "service", items: [] }]);
+  const afterwards = await there.list();
+  assert.equal(afterwards.late, undefined);
+});
+
+test("the last tenth of a limit: its pages are told, read what is there, and GitLab is asked nothing", async () => {
+  const there = world();
+  // For half an hour.
+  there.now.headers = {
+    "ratelimit-observed": "1990",
+    "ratelimit-remaining": "10",
+    "ratelimit-reset": String(Date.parse("2026-12-20T10:30:00.000Z") / 1000),
+  };
+  await there.list();
+  await there.read();
+  there.sent.splice(0);
+  there.now.observers = [...LISTS, { ids: [ID] }];
+  /** What a page does, and how often it was told. */
+  const follow = async (rounds: number) => {
+    let told = 0;
+    for (let round = 0; round < rounds; round += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another.
+      await there.later(5);
+      const { length } = there.told();
+      told += length;
+      if (length > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- as above.
+        await there.list();
+        // oxlint-disable-next-line no-await-in-loop -- as above.
+        await there.read();
+      }
+    }
+    return told;
+  };
+  // One for the list and one for the item.
+  assert.equal(await follow(300), 2);
+  assert.deepEqual(there.sent, []);
+  const lowList = await there.list();
+  assert.equal(lowList.late?.problem.code, "rate_limited");
+  const lowItem = await there.read();
+  assert.equal(lowItem.late?.problem.code, "rate_limited");
+  there.now.headers = undefined;
+  assert.equal(await follow(120), 2);
+  const newList = await there.list();
+  assert.equal(newList.late, undefined);
+  const newItem = await there.read();
+  assert.equal(newItem.late, undefined);
+});
+
+test("what an open merge request's own look finds makes the list old, and not what it has just read", async () => {
+  const there = world([{ ids: [ID] }]);
+  there.now.mr = pipeline("RUNNING");
+  await there.list();
+  await there.read();
+  there.now.mr = pipeline("SUCCESS");
+  await there.later(40);
+  assert.deepEqual(there.told(), [NEWS]);
+  there.sent.splice(0);
+  const { item } = await there.read();
+  assert.equal(item.checks?.running, 0);
+  assert.deepEqual(there.sent, []);
+  const { items } = await there.list();
+  assert.equal(items[0]?.checks?.running, 0);
+});
+
+test("GitLab working out whether an open merge request can go in is no news, but what it then is", async () => {
+  const there = world([{ ids: [ID] }]);
+  await there.read();
+  there.now.mr = { detailedMergeStatus: "CHECKING" };
+  await there.later(100);
+  there.now.mr = {};
+  await there.later(100);
+  assert.deepEqual(there.told(), []);
+  there.now.mr = { detailedMergeStatus: "CHECKING" };
+  await there.later(100);
+  there.now.mr = { detailedMergeStatus: "CONFLICT" };
+  await there.later(40);
+  assert.deepEqual(there.told(), [NEWS]);
+});
+
+test("a page that shows that it is not known is told once it is, also when it is as before", async () => {
+  const there = world([{ ids: [ID] }]);
+  await there.read();
+  there.now.mr = { detailedMergeStatus: "CHECKING" };
+  await there.later(70);
+  const { item } = await there.read();
+  assert.equal(item.merge?.state, "unknown");
+  await there.later(70);
+  assert.deepEqual(there.told(), []);
+  there.now.mr = {};
+  await there.later(40);
+  assert.deepEqual(there.told(), [NEWS]);
+  const known = await there.read();
+  assert.equal(known.item.merge?.state, "ready");
+  await there.later(130);
+  assert.deepEqual(there.told(), []);
+});
+
+test("a list whose own question goes on failing is told of ever less often while the look works", async () => {
+  const there = world(LISTS);
+  there.now.isListDown = true;
+  await there.list();
+  let told = 0;
+  for (let round = 0; round < 180; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one after another.
+    await there.later(20);
+    const { length } = there.told();
+    told += length;
+    if (length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await there.list();
+    }
+  }
+  // Within the hour, and not at each of 30 looks.
+  assert.ok(told >= 4 && told <= 6, String(told));
+  there.now.isListDown = false;
+  await there.later(17 * 60);
+  assert.deepEqual(there.told(), [{ by: "service", items: [] }]);
+  const works = await there.list();
+  assert.deepEqual(works.problems, []);
+});
+
+test("a merge request that is merged is asked for again soon after an outage", async () => {
+  const there = world([{ ids: [ID] }]);
+  there.now.mr = { state: "merged" };
+  await there.read();
+  there.now.instead = { body: {}, status: 503 };
+  await there.later(905);
+  assert.deepEqual(there.told(), [NEWS]);
+  there.now.instead = undefined;
+  await there.later(70);
+  assert.deepEqual(there.told(), [NEWS]);
+});
+
+test("once a person signed in again the pages with a list are told", async () => {
+  const there = world(LISTS);
+  there.now.isSignedIn = false;
+  const { problems } = await there.list();
+  assert.equal(problems[0]?.code, "not_signed_in");
+  await there.later(70);
+  assert.deepEqual(there.told(), []);
+  there.now.isSignedIn = true;
+  await there.later(70);
   assert.deepEqual(there.told(), [{ by: "service", items: [] }]);
 });
 

@@ -11,14 +11,13 @@ import {
 // `jira::items::on-change`: told at once after a change through this worker, and when a look at Jira or a
 // watch finds one. It asks Jira nothing while nobody observes it.
 import {
-  ACCOUNTS,
   announce,
   dueOf,
   holdOf,
-  isBack,
   lookedAt,
-  lookSooner,
   roundsOf,
+  tellAccounts,
+  tellStanding,
   willPass,
 } from "item-pages";
 import type { Change } from "item-pages";
@@ -34,8 +33,10 @@ import { service } from "../service.ts";
 import { API } from "../site.ts";
 import { at, known } from "./accounts.ts";
 import { idOf, scopeOf } from "./address.ts";
-import { BEHIND, deskOf } from "./desk.ts";
+import { deskOf, settledOn } from "./desk.ts";
+import { givenLists } from "./list-ask.ts";
 import { lookAt, watchedBy } from "./looks.ts";
+import type { Watched } from "./looks.ts";
 import { openClock } from "./open.ts";
 import { asPage } from "./problems.ts";
 
@@ -97,6 +98,63 @@ const changeOf = (news: News) =>
     } satisfies Change;
   });
 
+/** The sources pages were given a list of. */
+const givenBy = givenLists.pipe(
+  Effect.map((all) => new Set(all.map(({ source }) => source)))
+);
+
+/** One site: what changed there. Its pages hear, too, when it stops answering, and when it answers again. */
+const lookOn = (one: Watched, ends: number) =>
+  Effect.gen(function* lookOnce() {
+    const { looked, unsettled } = yield* deskOf;
+    const { host, isMine, key, there } = one;
+    const began = yield* Clock.currentTimeMillis;
+    const { answered, failed, items, scopes, wait } = yield* lookAt(
+      one,
+      looked,
+      ends
+    );
+    const isSeen = answered.size > 0;
+    const left = (yield* settledOn(host)) - (yield* Clock.currentTimeMillis);
+    // Not later than its search is taken to know what changed meanwhile.
+    yield* lookedAt(
+      key,
+      isSeen && left > 0 ? Math.min(wait, left) : wait,
+      isSeen
+    );
+    if (items.length > 0) {
+      yield* announce(itemsChanged, {
+        by: "service",
+        items,
+        places: scopes.map((scope) => ({ host, scope })),
+      });
+    }
+    // A look finds no issue that left a list, as one that was deleted from here.
+    const isSettled =
+      isSeen && failed.size === 0 && began >= (yield* settledOn(host));
+    const places = isMine
+      ? undefined
+      : one.scopes.map((scope) => ({ host, scope }));
+    yield* tellStanding(
+      itemsChanged,
+      host,
+      [
+        {
+          answered,
+          failed,
+          isSettled: isSettled && unsettled.delete(host),
+          key,
+          places,
+        },
+      ],
+      {
+        given: yield* givenBy,
+        lists: [{ places, sources: there.map(({ source }) => source) }],
+      }
+    );
+    return items.length;
+  });
+
 /** One look at what is observed, the sites side by side. */
 const lookAround = Effect.gen(function* lookAround() {
   const { looked } = yield* deskOf;
@@ -104,11 +162,18 @@ const lookAround = Effect.gen(function* lookAround() {
     return 0;
   }
   const observers = yield* observerArgs(itemsChanged, ChangeArgs);
-  const { problems, sources } = yield* known;
-  if (!problems.some(willPass) && (yield* isBack([ACCOUNTS.source]))) {
-    yield* announce(itemsChanged, { by: "service", items: [], places: [] });
-  }
+  const { problems, sources } = yield* known.pipe(
+    Effect.tapError(() =>
+      givenBy.pipe(
+        Effect.flatMap((given) => tellAccounts(itemsChanged, undefined, given))
+      )
+    )
+  );
   const there = new Set(sources.map(({ source }) => source));
+  // While one can't say which sites it reaches, nobody knows whether they are others.
+  if (!problems.some(willPass)) {
+    yield* tellAccounts(itemsChanged, [...there], yield* givenBy);
+  }
   for (const source of looked.keys()) {
     if (!there.has(source)) {
       looked.delete(source);
@@ -117,36 +182,9 @@ const lookAround = Effect.gen(function* lookAround() {
   const { due: watched } = yield* dueOf(watchedBy(sources, observers));
   (yield* EvlogLogger).set({ jira: { sites: watched.length } });
   const ends = (yield* Clock.currentTimeMillis) + ROUND;
-  const told = yield* Effect.forEach(
-    watched,
-    (one) =>
-      Effect.gen(function* lookOn() {
-        const { host, isMine, key } = one;
-        const { answered, items, scopes, wait } = yield* lookAt(
-          one,
-          looked,
-          ends
-        );
-        yield* lookedAt(key, wait);
-        // Its pages hear, too, that the site answers again.
-        if (yield* isBack(answered)) {
-          yield* announce(itemsChanged, {
-            by: "service",
-            items: [],
-            places: isMine ? [] : one.scopes.map((scope) => ({ host, scope })),
-          });
-        }
-        if (items.length > 0) {
-          yield* announce(itemsChanged, {
-            by: "service",
-            items,
-            places: scopes.map((scope) => ({ host, scope })),
-          });
-        }
-        return items.length;
-      }),
-    { concurrency: "unbounded" }
-  );
+  const told = yield* Effect.forEach(watched, (one) => lookOn(one, ends), {
+    concurrency: "unbounded",
+  });
   return told.reduce((sum, one) => sum + one, 0);
 });
 
@@ -165,8 +203,6 @@ const lookForItemChangesLive = implement(lookForItemChanges, ({ news }) =>
     }
     const change = yield* changeOf(news);
     yield* announce(itemsChanged, change);
-    // The search may not know of it yet, nor a list that is read now: whoever has one is told once it does.
-    yield* lookSooner(news.host.toLowerCase(), BEHIND);
     return { told: change.items.length };
   })
 );

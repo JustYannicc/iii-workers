@@ -2,7 +2,13 @@
 // since those of the account (events.ts) miss what others do there; the account's only for an observer
 // that names no project. Where a look goes on from is in memory: after a restart it begins with now.
 import { Effect, Schema } from "effect";
-import { changedOn, givenSince, holdOf, refreshAfter } from "item-pages";
+import {
+  changedOn,
+  givenSince,
+  holdOf,
+  refreshAfter,
+  willPass,
+} from "item-pages";
 import { asksLists } from "item-pages/change";
 import type { ChangeArgs } from "item-pages/change";
 import type { Kind } from "item-pages/format";
@@ -24,7 +30,7 @@ const PER_PAGE = 50;
 /** How often a look goes on at once where a list has more. */
 const PAGES = 4;
 /** Until the next try where GitLab gave no answer. */
-const AGAIN = 60_000;
+export const AGAIN = 60_000;
 
 const Item = Schema.Struct({
   iid: Schema.Int,
@@ -135,12 +141,14 @@ export const lookAt = (
     const items = new Set<string>();
     const scopes = new Set<string>();
     const answered = new Set<string>();
+    const failed = new Set<string>();
     for (const who of there) {
       const at = `${key} ${who.source}`;
       let isSeen = false;
       for (let turn = 0; turn < PAGES; turn += 1) {
         const hold = yield* holdOf(who.source, true);
         if (hold !== undefined || silent.has(who.source)) {
+          failed.add(who.source);
           break;
         }
         yield* Effect.sleep(BETWEEN_REQUESTS);
@@ -160,6 +168,9 @@ export const lookAt = (
           const { code } = look.failure;
           if (code === "timeout") {
             silent.add(who.source);
+          }
+          if (willPass(look.failure)) {
+            failed.add(who.source);
           }
           if (SHUT_OUT.has(code)) {
             places.delete(at);
@@ -182,6 +193,8 @@ export const lookAt = (
       }
       // The next account only for a project this one did not get to see.
       if (isSeen) {
+        // What it did not come to this time it goes on with.
+        failed.delete(who.source);
         break;
       }
     }
@@ -190,6 +203,7 @@ export const lookAt = (
     }
     return {
       answered,
+      failed,
       items: [...items],
       scopes: [...scopes],
       wait: yield* refreshAfter(

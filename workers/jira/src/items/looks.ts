@@ -2,8 +2,14 @@
 // projects are read whole, since the account's own event (events.ts) misses what others do in them; what
 // concerns the account is read for an observer that names no project. Where a look goes on from is in
 // memory: after a restart it begins with now.
-import { Clock, Effect, Option } from "effect";
-import { changedOn, givenSince, holdOf, refreshAfter } from "item-pages";
+import { Clock, Effect } from "effect";
+import {
+  changedOn,
+  givenSince,
+  holdOf,
+  refreshAfter,
+  willPass,
+} from "item-pages";
 import { asksLists } from "item-pages/change";
 import type { ChangeArgs } from "item-pages/change";
 
@@ -110,6 +116,7 @@ export const lookAt = (
   Effect.gen(function* lookOn() {
     const keys = new Set<string>();
     const answered = new Set<string>();
+    const failed = new Set<string>();
     // The next account is asked only for the projects the ones before it are not shown.
     let left = scopes;
     for (const who of there) {
@@ -128,6 +135,7 @@ export const lookAt = (
         continue;
       }
       if ((yield* holdOf(who.source, true)) !== undefined) {
+        failed.add(who.source);
         continue;
       }
       const asked = left;
@@ -149,12 +157,14 @@ export const lookAt = (
           })
         ),
         asPage(who, { what: `the issues on ${host}` }),
-        Effect.option
+        Effect.result
       );
-      if (Option.isSome(missing)) {
+      if (missing._tag === "Success") {
         answered.add(who.source);
+        left = missing.success;
+      } else if (willPass(missing.failure)) {
+        failed.add(who.source);
       }
-      left = Option.getOrElse(missing, () => asked);
     }
     if (keys.size > 0) {
       yield* changedOn(host);
@@ -162,6 +172,7 @@ export const lookAt = (
     const all = [...keys];
     return {
       answered,
+      failed,
       items: all.map((key) => idOf({ host, key })),
       scopes: [...new Set(all.map(scopeOf))],
       wait: yield* refreshAfter(

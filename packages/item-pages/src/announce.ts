@@ -40,7 +40,11 @@ export const announce = (event: ChangeEvent, change: Change) =>
     for (const [id, { given }] of open) {
       if (isAbout(id, change)) {
         for (const [account, last] of given) {
-          given.set(account, { ...last, said: undefined });
+          given.set(account, {
+            ...last,
+            said: undefined,
+            showsUnsettled: false,
+          });
         }
       }
     }

@@ -2,9 +2,7 @@
 // again when the answer `items::read` gave is due, through that same function and so the same kept answer,
 // and tells the pages when it is another one. What it compares with is what was last given out, whoever
 // asked: a change between a page's read and its observer is found, and so is one that another window's read
-// brings to light.
-import { createHash } from "node:crypto";
-
+// brings to light. It tells, too, when the service stops answering for one, and when it answers again.
 import { given as only } from "connect/service";
 import { Clock, Effect, Semaphore } from "effect";
 import { call, observerArgs, sayingChanges } from "iii-effect";
@@ -13,11 +11,14 @@ import type { FunctionSpec } from "iii-effect/contract";
 import { tellPages } from "./announce.ts";
 import type { ChangeEvent } from "./announce.ts";
 import { placeIn, wants } from "./change.ts";
-import type { changeArgs } from "./change.ts";
-import { deskOf, holdOf } from "./desk.ts";
+import type { ChangeArgs, changeArgs } from "./change.ts";
+import { changedOn, deskOf } from "./desk.ts";
 import type { Given, Open } from "./desk.ts";
-import type { ItemsFailed, Late } from "./format.ts";
-import { willPass } from "./kept.ts";
+import type { ItemsFailed } from "./format.ts";
+import { Parts, willPass } from "./kept.ts";
+import type { Part } from "./kept.ts";
+import { compared, saidIn, whyIn } from "./said.ts";
+import type { Answer } from "./said.ts";
 
 /** How often it is looked whether one is due. That asks the service nothing. */
 const EVERY = "5 seconds";
@@ -38,41 +39,47 @@ const MOST_OPEN = 200;
 /** Items whose last answer is remembered, observed or not: a page reads first and observes after. */
 const REMEMBERED = 2 * MOST_OPEN;
 
-/** What a page is given of an item, as far as it matters here. */
-interface Answer {
-  readonly item: {
-    readonly host: string;
-    readonly id: string;
-    readonly scope: string;
-  };
-  readonly late?: Late | undefined;
-  readonly read_at: string;
-  readonly refresh_after_ms: number;
-}
 interface Asked {
   readonly account?: string | undefined;
   readonly id: string;
 }
+interface Shown extends Asked {
+  /** A person wants it now. */
+  readonly fresh?: boolean | undefined;
+}
 
-const hashOf = (said: string) =>
-  createHash("sha256").update(said).digest("base64url");
-/** An answer without its times: the same item read again says the same. */
-const saidIn = ({
-  late: _,
-  read_at: __,
-  refresh_after_ms: ___,
-  ...said
-}: Answer) => hashOf(JSON.stringify(said));
+/** How an answer came about. */
+interface Made {
+  readonly began: number;
+  /** The worker's own, and for no page. */
+  readonly isOwnLook: boolean;
+  readonly parts: Set<Part>;
+}
 
 const dueIn = ({ given, isBeingRead }: Open, now: number, stretch: number) =>
   isBeingRead
     ? []
-    : [...given].filter(([, { at, wait }]) => now >= at + wait * stretch);
+    : [...given].filter(
+        ([, { at, isPaced, wait }]) =>
+          now >= at + (isPaced ? wait * stretch : wait)
+      );
 
-/** The open items of a worker with this event and what its observers may ask for. */
-export const openItems = (
+/** The ids somebody has open, and may be looked at. */
+const idsIn = (observers: readonly ChangeArgs[]) => {
+  const asked = observers.flatMap(({ ids = [] }) =>
+    ids.map((id) => id.toLowerCase())
+  );
+  return new Set([...new Set(asked)].slice(0, MOST_OPEN));
+};
+
+/**
+ * The open items of a worker with this event and what its observers may ask for. `onChange` is what the
+ * worker does itself about a change on a host that an item's own answer brought to light.
+ */
+export const openItems = <R = never>(
   event: ChangeEvent,
-  args: ReturnType<typeof changeArgs>
+  args: ReturnType<typeof changeArgs>,
+  onChange: (host: string) => Effect.Effect<void, never, R> = () => Effect.void
 ) => {
   /** Tells whoever has the item open, if anybody does. */
   const tell = (key: string, there: Answer["item"] | undefined) =>
@@ -94,10 +101,27 @@ export const openItems = (
       }
     });
 
+  /**
+   * The answer was another one: whatever else was read there before does not know of it, such as the list
+   * the item is on. Only what this answer was just made of does.
+   */
+  const markOld = (key: string, began: number, parts: ReadonlySet<Part>) =>
+    Effect.gen(function* markOthers() {
+      const host = placeIn(key)?.host ?? "";
+      const from = yield* changedOn(host);
+      for (const part of parts) {
+        if (part.answer !== undefined && part.answer.at >= began) {
+          part.knows = from;
+        }
+      }
+      yield* onChange(host);
+    });
+
   /** Remembers what was given, and tells whoever has the item open when that is news. */
   const note = (
     { account = "", id }: Asked,
-    { said, source, wait }: Omit<Given, "at">,
+    { isPaced, said, wait }: Pick<Given, "isPaced" | "said" | "wait">,
+    { began, isOwnLook, parts }: Made,
     there?: Answer["item"]
   ) =>
     Effect.gen(function* compare() {
@@ -106,76 +130,102 @@ export const openItems = (
       const record: Open = open.get(key) ?? {
         given: new Map(),
         isBeingRead: false,
-        isOwed: false,
+        looks: new Set(),
       };
       open.delete(key);
       open.set(key, record);
       for (const old of [...open.keys()].slice(0, open.size - REMEMBERED)) {
         open.delete(old);
       }
-      const last = record.given.get(account)?.said;
-      const isOther = said !== undefined && last !== undefined && said !== last;
-      const isNews = isOther || (said !== undefined && record.isOwed);
-      record.isOwed = said === undefined;
-      if (said !== undefined) {
-        for (const [other, { said: theirs }] of record.given) {
+      const last = record.given.get(account);
+      const { isNews, isOther, next } = compared(last, said, isOwnLook);
+      if (!next.isOwed) {
+        for (const [other, theirs] of record.given) {
           // Told that theirs is old, or about to be: whoever still looks as that account asks again.
-          if (other !== account && (isOther || theirs === undefined)) {
+          const isOver = theirs.said === undefined && !theirs.isOwed;
+          if (other !== account && (isOther || isOver)) {
             record.given.delete(other);
           }
         }
       }
       const at = yield* Clock.currentTimeMillis;
-      record.given.set(account, { at, said: said ?? last, source, wait });
+      record.given.set(account, { ...next, at, isPaced, wait });
+      if (isOther) {
+        yield* markOld(key, began, parts);
+      }
       if (isNews) {
         yield* tell(key, there);
       }
     });
 
-  /** A read of an item, with what came of it remembered. */
-  const showing = <A extends Answer, R>(
-    asked: Asked,
-    read: Effect.Effect<
-      { readonly answer: A; readonly source: string },
-      ItemsFailed,
-      R
-    >
+  /**
+   * Whether this read is one more look at what somebody has open already, and of which no change is known.
+   * That leaves the last of a limit to what a person does, such as opening it.
+   */
+  const isLook = ({ account = "", fresh, id }: Shown) =>
+    Effect.gen(function* findOut() {
+      const key = id.toLowerCase();
+      const last = (yield* deskOf).open.get(key)?.given.get(account);
+      return (
+        fresh !== true &&
+        last?.said !== undefined &&
+        idsIn(yield* observerArgs(event, args)).has(key)
+      );
+    });
+
+  /** A read of an item, with what came of it remembered. `read` is told whether it is only a look. */
+  const showing = <A extends Answer, R2>(
+    shown: Shown,
+    read: (isLook: boolean) => Effect.Effect<A, ItemsFailed, R2>
   ) =>
-    read.pipe(
-      Effect.tap(({ answer, source }) =>
-        note(
-          asked,
-          {
-            said: answer.late === undefined ? saidIn(answer) : undefined,
-            source,
-            wait: answer.refresh_after_ms,
-          },
-          answer.item
-        )
-      ),
-      Effect.tapError((failure) => {
-        const { code, retry_at, said, source } = failure;
-        if (code === "invalid") {
-          return Effect.void;
-        }
-        return Clock.currentTimeMillis.pipe(
-          Effect.flatMap((now) => {
-            const isPassing = willPass(failure);
-            const until = retry_at === undefined ? 0 : Date.parse(retry_at);
-            return note(asked, {
-              said: isPassing ? undefined : hashOf(`${code} ${said}`),
-              source,
-              // Whether a person signed in again is nothing the service is asked.
-              wait:
-                isPassing || code === "not_signed_in"
-                  ? Math.max(USUAL, until - now)
-                  : GONE,
-            });
-          })
-        );
-      }),
-      Effect.map(({ answer }) => answer)
-    );
+    Effect.gen(function* show() {
+      const { account = "", id } = shown;
+      const record = (yield* deskOf).open.get(id.toLowerCase());
+      const made: Made = {
+        began: yield* Clock.currentTimeMillis,
+        isOwnLook: record?.looks.delete(account) === true,
+        parts: new Set<Part>(),
+      };
+      return yield* read(yield* isLook(shown)).pipe(
+        Effect.provideService(Parts, made.parts),
+        Effect.tap((answer) => {
+          const isNew = answer.late === undefined;
+          return note(
+            shown,
+            {
+              isPaced: isNew,
+              said: isNew ? saidIn(answer) : undefined,
+              wait: answer.refresh_after_ms,
+            },
+            made,
+            answer.item
+          );
+        }),
+        Effect.tapError((failure) => {
+          const { code, retry_at } = failure;
+          if (code === "invalid") {
+            return Effect.void;
+          }
+          const isPassing = willPass(failure);
+          // Whether a person signed in again is nothing the service is asked.
+          const isSoon = isPassing || code === "not_signed_in";
+          return Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) => {
+              const until = retry_at === undefined ? 0 : Date.parse(retry_at);
+              return note(
+                shown,
+                {
+                  isPaced: !isSoon,
+                  said: isPassing ? undefined : whyIn(failure),
+                  wait: isSoon ? Math.max(USUAL, until - now) : GONE,
+                },
+                made
+              );
+            })
+          );
+        })
+      );
+    });
 
   /** One look at which of them are due. Each is read by itself: one that hangs holds up no other. */
   const lookAtDue = <I extends Asked, O, E>(
@@ -184,11 +234,7 @@ export const openItems = (
   ) =>
     Effect.gen(function* findDue() {
       const { doors, open } = yield* deskOf;
-      const observers = yield* observerArgs(event, args);
-      const asked = observers.flatMap((one) =>
-        (one.ids ?? []).map((id) => id.toLowerCase())
-      );
-      const ids = new Set([...new Set(asked)].slice(0, MOST_OPEN));
+      const ids = idsIn(yield* observerArgs(event, args));
       const stretch = Math.max(1, ids.size / MOST);
       const now = yield* Clock.currentTimeMillis;
       for (const id of ids) {
@@ -197,38 +243,36 @@ export const openItems = (
           // Its page is about to read it. If nobody does, it is read here, to have something to compare with.
           const nothing = {
             at: now,
+            isOwed: false,
+            isPaced: true,
             said: undefined,
-            source: undefined,
+            showsUnsettled: false,
             wait: USUAL,
           };
           open.set(id, {
             given: new Map([["", nothing]]),
             isBeingRead: false,
-            isOwed: false,
+            looks: new Set(),
           });
           continue;
         }
         const accounts = dueIn(record, now, stretch);
-        const holds = yield* Effect.all(
-          accounts.map(([, { source = "" }]) => holdOf(source, true))
-        );
-        for (const [index, [account, last]] of accounts.entries()) {
-          const until = holds[index]?.until ?? now + USUAL;
-          record.given.set(account, { ...last, at: now, wait: until - now });
-        }
-        // The last of a limit is for what a person does.
-        const free = accounts.filter((_, index) => holds[index] === undefined);
-        if (free.length === 0) {
+        if (accounts.length === 0) {
           continue;
+        }
+        // Should nothing come of the read, not even a failure.
+        for (const [account, last] of accounts) {
+          record.given.set(account, { ...last, at: now, wait: USUAL });
         }
         const host = placeIn(id)?.host ?? "";
         const door = doors.get(host) ?? Semaphore.makeUnsafe(AT_ONCE);
         doors.set(host, door);
         record.isBeingRead = true;
         yield* Effect.forEach(
-          free,
-          ([account]) =>
-            call(
+          accounts,
+          ([account]) => {
+            record.looks.add(account);
+            return call(
               reading,
               input({ id, ...only({ account: account || undefined }) }),
               { timeout: "1 minute" }
@@ -236,13 +280,15 @@ export const openItems = (
               // What it fails with is remembered where it is read, and asked again.
               sayingChanges("Reading an open item again", { say: "kind" }),
               Effect.ignore
-            ),
+            );
+          },
           { concurrency: "unbounded", discard: true }
         ).pipe(
           (reads) => door.withPermit(reads),
           Effect.ensuring(
             Effect.sync(() => {
               record.isBeingRead = false;
+              record.looks.clear();
             })
           ),
           Effect.forkChild
