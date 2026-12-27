@@ -115,16 +115,33 @@ if (which === 'both') {
     await touch('touchEnd', 160)
     await p.waitForTimeout(500)
     check(`${what}: a short pull at the end keeps the words and doesn't follow`, (await words()).startsWith(draft) && (await list.getAttribute('data-tail-scroll')) === 'paused', [await words(), await list.getAttribute('data-tail-scroll')])
+    // Until the text has stood still for half a second; says what it did meanwhile.
+    const settle = async (id, why) => {
+      const seen = [await place(id)]
+      for (let i = 0, same = 0; i < 30 && same < 5; i++) { await p.waitForTimeout(100); const now = await place(id); same = now === seen.at(-1) ? same + 1 : 0; if (!same) seen.push(now) }
+      if (seen.length > 1) console.log(`     ${what}: ${why}: ${seen.join(' ')}`)
+      return seen.at(-1)
+    }
     // Further up, reached by a finger.
     for (let i = 0; i < 4; i++) { await pull(280, false); await touch('touchEnd', 380); await p.waitForTimeout(200) }
     const below = await list.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop))
     check(`${what}: the chat is well above its end`, below > 700, below)
-    const still = await mark()
-    const stood = await place(still)
+    let still = await mark()
+    await settle(still, 'by itself after the scrolling')
+    // Once without the box: what a pull does to the text here anyway.
+    await pull(150, false)
+    still = await mark()
+    const lifted = await place(still)
+    await touch('touchEnd', 250)
+    const alone = await settle(still, 'a pull that never touched the box, after the finger lifted')
+    check(`${what}: CONTROL, no box touched: the text stays when the finger lifts`, Math.abs(alone - lifted) <= 2, [lifted, alone])
+    still = await mark()
+    const stood = await settle(still, 'before the box opens')
     await open()
+    await settle(still, 'after the box opened')
     check(`${what}: opening the box and the keyboard leaves the text where it is`, Math.abs((await place(still)) - stood) <= 2, [stood, await place(still)])
     const first = await mark()
-    const from = await place(first)
+    const from = await settle(first, 'before the pull')
     await pull(150, true)
     check(`${what}: the pull takes the keyboard away`, !(await typing()), await typing())
     const moved = (await place(first)) - from
@@ -132,8 +149,7 @@ if (which === 'both') {
     const id = await mark()
     const before = await place(id)
     await touch('touchEnd', 250)
-    await p.waitForTimeout(600)
-    const after = await place(id)
+    const after = await settle(id, 'after the finger lifted')
     check(`${what}: the text stays where it was when the finger lifts`, Math.abs(after - before) <= 2, [before, after])
     check(`${what}: the box is ${draft ? 'open' : 'folded'} afterwards`, (await folded()) === (draft === '' && !(await typing())), await folded())
     check(`${what}: the words are still there`, (await words()) === draft || (!draft && (await words()).length < 60), await words())
@@ -164,8 +180,9 @@ if (which === 'both') {
       for (const state of ['open', 'folded']) {
         if (state === 'folded') {
           await box.tap(); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete')
+          await p.evaluate(() => { window.clicks = []; for (const type of ['touchstart', 'touchend', 'touchcancel', 'click']) document.addEventListener(type, (e) => window.clicks.push(`${type} ${e.target.tagName}.${String(e.target.className).slice(0, 40)}`), true) })
           await list.tap({ position: { x: 5, y: 60 } }); await p.waitForTimeout(400)
-          if (!(await folded())) { check(`${what}: a tap beside the empty box folds it`, false); continue }
+          if (!(await folded())) { check(`${what}: a tap beside the empty box folds it`, false, [await words(), await p.evaluate(() => window.clicks), await typing()]); continue }
         }
         const was = await words()
         await plus.tap()
