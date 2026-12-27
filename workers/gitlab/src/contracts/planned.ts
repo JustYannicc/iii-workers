@@ -6,6 +6,7 @@
 import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { idAsShown } from "person-approval/line";
 
 import { fitted, quoted } from "../words.ts";
 import { refused } from "./asking.ts";
@@ -146,7 +147,7 @@ export const { contract: createToken, describe: describeCreateToken } = refused(
     }) =>
       fitted(
         (most) =>
-          `Make the access token ${quoted(name, most)} for ${tokenOf(group, project)}, good for ${scopes.join(", ")}${access_level === undefined ? "" : ` at level ${access_level}`} until ${expires_at}, kept as ${secret}`,
+          `Make the access token ${quoted(name, most)} for ${tokenOf(group, project)}, good for ${scopes.map(idAsShown).join(", ")}${access_level === undefined ? "" : ` at level ${access_level}`} until ${expires_at}, kept as ${secret}`,
         as
       ),
     // Whoever holds the token has its rights.

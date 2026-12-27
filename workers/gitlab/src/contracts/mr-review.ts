@@ -9,6 +9,7 @@ import {
   askedWithTotals,
   bare,
   cut,
+  cutName,
   elseTotals,
   exact,
   joined,
@@ -151,7 +152,7 @@ const review = askedWithTotals(
   (call) => {
     const { account: as, approve, body, comments = [], sha = "" } = call;
     const { iid, project, title_now } = call;
-    const where = line`Review MR !${iid} ${cut(title_now)} of GitLab ${bare(project)}`;
+    const where = line`Review MR !${iid} ${cutName(title_now)} of GitLab ${bare(project)}`;
     const approved =
       approve === true
         ? line`, APPROVE it at ${bare(sha.slice(0, 7))}`

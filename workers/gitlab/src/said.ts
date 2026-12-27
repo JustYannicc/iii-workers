@@ -1,5 +1,6 @@
 // The words the lines share: which thing a call is about, whom GitLab tells, what may follow.
 import { isString as isText } from "effect/Predicate";
+import { quotedText } from "person-approval/line";
 
 import { MADE } from "./phrases.ts";
 import { closesIn, mentionsIn } from "./texts.ts";
@@ -233,7 +234,7 @@ export const readFile = (base64: string) => ({
 /** A file as the person reads it. */
 export const fileOf = (base64: string, most: number) => {
   const { size, text } = readFile(base64);
-  return `${size} bytes${text === undefined ? "" : `, ${quoted(text, most)}`}`;
+  return `${size} bytes${text === undefined ? "" : `, ${quoted(text, most, quotedText)}`}`;
 };
 
 /** CI/CD variables as the person reads them. */

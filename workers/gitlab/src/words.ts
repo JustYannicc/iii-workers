@@ -8,52 +8,30 @@ import {
   addressedInFew,
   addressedOnce,
   firstShown,
+  fittingStart,
+  quotedName,
 } from "person-approval/line";
+import type { Whole } from "person-approval/line";
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** A name in quotes, whole, with all that nobody sees in it by its number (`quotedName`). */
+export const whole = quotedName;
 
 /**
- * Characters nobody sees, that turn the direction of what follows them, or that end its line. The two
- * that emoji are made of stand where they make one: the variation selector directly after an emoji, the
- * joiner between two. The rule of person-approval's lines.
+ * A name or a title in quotes, or its start, at most `room` characters as shown, cut between characters.
+ * For a text, such as a comment, `inQuotes` is `quotedText`.
  */
-const UNSEEN =
-  /(?![\uFE0F\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}])\uFE0F|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
-/**
- * In a name every one of them, and every blank but the plain one (U+2800 is drawn as one): two names
- * may differ only in that.
- */
-const UNSEEN_IN_NAMES =
-  /(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu;
-
-/** A character by its number: `\u202e`, or `\u{e0041}` for one JSON would write as two. */
-const numbered = (character: string) => {
-  const code = (character.codePointAt(0) ?? 0).toString(16);
-  return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`;
-};
-
-/** A whole name in quotes, with what could pass for the end of it, or cannot be seen, escaped. */
-export const whole = (name: string) =>
-  JSON.stringify(name).replaceAll(UNSEEN_IN_NAMES, numbered);
-/** The same for a text, where emoji made of several, such as a family, stay whole. */
-const textWhole = (words: string) =>
-  JSON.stringify(words).replaceAll(UNSEEN, numbered);
-
-/** The start of a text in quotes, at most `room` characters as shown, cut between characters. */
-export const quoted = (words: string, room: number) => {
+export const quoted = (
+  words: string,
+  room: number,
+  inQuotes: Whole = whole
+) => {
   const most = Math.max(room, LEAST);
-  if (words.length <= most && textWhole(words).length <= most) {
-    return textWhole(words);
+  // Of a name the first character is always there.
+  const start = fittingStart(words, most, inQuotes, inQuotes === whole);
+  if (start === undefined) {
+    return inQuotes(words);
   }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (textWhole(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
-  }
-  return textWhole(`${start}…`);
+  return inQuotes(`${start}…`);
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */

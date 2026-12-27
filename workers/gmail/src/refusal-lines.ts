@@ -70,7 +70,7 @@ export const confidentialLine = (
       input.html !== undefined && `HTML ${quoted(input.html, most)}`,
       ...(input.attachments ?? []).map(
         ({ data, filename, mime_type }) =>
-          `file ${whole(filename)} (${mime_type}, ${Math.floor((data.length * 3) / 4)} bytes)`
+          `file ${whole(filename)} (${whole(mime_type)}, ${Math.floor((data.length * 3) / 4)} bytes)`
       ),
       input.passcode !== undefined &&
         // Without one, whoever does not use Gmail still gets a passcode, by mail:
