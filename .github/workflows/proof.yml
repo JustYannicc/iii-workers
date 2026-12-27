@@ -15,28 +15,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2731', commit: 14257b6ed8b33d3228ecd2c02c2c51bc186387c9, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2731', commit: 14257b6ed8b33d3228ecd2c02c2c51bc186387c9, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2953', commit: c1987e90a09c5aebd6c7a09b515b669f4fb6fbf4, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2953', commit: c1987e90a09c5aebd6c7a09b515b669f4fb6fbf4, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3011', commit: 3b64b42e2d006238aaa52fa8a6b784b9fb1c4936, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '3011', commit: 3b64b42e2d006238aaa52fa8a6b784b9fb1c4936, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3011', commit: 3b64b42e2d006238aaa52fa8a6b784b9fb1c4936, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
-          - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
-          - { pr: 'reports', commit: 2d70e0a92db595e8bc59d1c6629b6b3dae7bd246, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: 'reports', commit: 2d70e0a92db595e8bc59d1c6629b6b3dae7bd246, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: 'reports', commit: 2d70e0a92db595e8bc59d1c6629b6b3dae7bd246, folder: harness, what: 'tests notice each of four broken versions' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -62,26 +41,73 @@ jobs:
           curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
           echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
+      - name: Break it in one way, and see that the tests notice
+        working-directory: harness
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          cat > /tmp/broken.patch <<'PATCH'
+          diff --git a/harness/src/child_report.rs b/harness/src/child_report.rs
+          index 6eda6bbb0a..35121b83d6 100644
+          --- a/harness/src/child_report.rs
+          +++ b/harness/src/child_report.rs
+          @@ -895,6 +895,9 @@ async fn told_ending(
+               child: &ChildTurn,
+               owner: &str,
+           ) -> Result<Option<Ending>, HarnessError> {
+          +    if std::env::var("N27_MUT").as_deref() == Ok("silent") && child.cancelled() {
+          +        return Ok(None);
+          +    }
+               if child.cancelled() && !stopped_alone(deps, child, owner).await? {
+                   return Ok(None);
+               }
+          @@ -905,6 +908,9 @@ async fn told_ending(
+           /// whose agent did not ask for it either. A deletion stops too: its tombstone
+           /// tells.
+           async fn stopped_alone(deps: &Deps, child: &ChildTurn, owner: &str) -> Result<bool, HarnessError> {
+          +    if std::env::var("N27_MUT").as_deref() == Ok("always") {
+          +        return Ok(true);
+          +    }
+               let Some(by) = child.stop() else {
+                   return Ok(false);
+               };
+          @@ -948,6 +954,12 @@ pub(crate) async fn next_deadline(
+               let Some(child) = child_of(b).filter(|_| mode(b).is_some() && b.fires == 0) else {
+                   return Ok(None);
+               };
+          +    if std::env::var("N27_MUT").as_deref() == Ok("expire") {
+          +        return Ok(None);
+          +    }
+          +    if std::env::var("N27_MUT").as_deref() == Ok("forever") {
+          +        return Ok(Some(now + EXPIRY_MS));
+          +    }
+               let owner = &b.owner.session_id;
+               if crate::bindings::expiry::stopped_turn(deps, owner)
+                   .await
+          PATCH
+          git -C .. apply --recount /tmp/broken.patch
+          set -uo pipefail
+          cargo test --locked --all-features --lib --no-run || exit 1
+          echo "== whole, all must pass"
+          cargo test --locked --all-features --lib -- child_report delegation || exit 1
+          for m in silent always expire forever; do
+            echo "== broken: $m, some must fail"
+            if N27_MUT=$m cargo test --locked --all-features --lib --no-fail-fast -- child_report delegation; then echo "nothing noticed $m"; exit 1; fi
+          done
   console:
-    name: "2985 console ${{ matrix.what }}"
+    name: "breadcrumb console ${{ matrix.what }}"
     strategy:
       fail-fast: false
       matrix:
         include:
           - { what: types, run: 'pnpm exec tsc -b --noEmit' }
-          - { what: lint, run: 'pnpm lint:design && pnpm exec biome check src/components/chat/SystemNotice.tsx src/components/chat/merge-fork/MergedForkRow.tsx src/components/chat/merge-fork/merge-fork.test.tsx src/components/chat/merge-fork/use-merge-fork.tsx src/components/sidebar/ConversationRow.tsx src/hooks/use-conversations.ts src/lib/backend/merge-fork.ts src/lib/chat-capabilities.test.ts src/lib/chat-capabilities.ts src/lib/sessions/entry-mapper.ts src/types/chat.ts' }
+          - { what: lint, run: 'pnpm lint:design && pnpm exec biome check e2e/set-description.spec.ts src/components/chat/ChatPanel.tsx src/components/chat/ChatView.breadcrumb.test.tsx src/components/chat/ChatView.tsx src/components/chat/MessageList.test.tsx src/components/chat/MessageList.tsx src/components/chat/chat-name/ChatName.stories.tsx src/components/chat/chat-name/ChatName.test.tsx src/components/chat/chat-name/ChatName.tsx src/components/chat/header/ChatHeader.stories.tsx src/components/chat/header/ChatHeader.test.tsx src/components/chat/header/ChatHeader.tsx src/components/chat/header/HeaderBadge.tsx src/components/chat/header/OriginCrumb.tsx src/components/chat/header/ProjectCrumb.tsx src/components/chat/header/TouchTarget.tsx src/components/chat/header/WorkspaceBreadcrumb.tsx src/components/chat/header/chat-origin.test.ts src/components/chat/header/chat-origin.ts src/components/chat/header/use-conversation-menu.tsx src/components/chat/mentions/WorkerMentionPill.tsx src/components/shadcn/context-menu.tsx src/components/shadcn/dropdown-menu.tsx src/components/sidebar/ConversationMenuItems.tsx src/components/sidebar/ConversationRow.tsx src/components/ui/MiddleTruncate.test.ts src/components/ui/MiddleTruncate.tsx src/hooks/use-conversations.removal.test.tsx src/hooks/use-conversations.test.ts src/hooks/use-conversations.ts src/lib/chat-aside.ts src/lib/chat-list-arrangement.ts src/lib/conversation-view.test.ts src/lib/conversation-view.ts src/lib/conversations-context.tsx src/lib/list-arrangement-shared.test.tsx src/lib/mentions/caches.test.ts src/lib/mentions/live-views.ts src/lib/mentions/views.ts src/lib/pinned-conversations.ts src/lib/started-by.test.ts src/lib/started-by.ts src/types/chat.ts' }
           - { what: tests 1 of 3, run: 'pnpm exec vitest run --shard=1/3' }
           - { what: tests 2 of 3, run: 'pnpm exec vitest run --shard=2/3' }
           - { what: tests 3 of 3, run: 'pnpm exec vitest run --shard=3/3' }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      COMMIT: a9e488bc67dd225f1a9e23239a25674ef0ae626a
+      COMMIT: 4a44c3e3cc50f54030a0b84e23495452312760e2
     steps:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: 22 }
