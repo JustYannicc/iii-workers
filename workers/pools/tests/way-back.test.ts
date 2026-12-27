@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 
-import { Effect, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { onTestFinished, test } from "vitest";
 
@@ -23,7 +23,7 @@ import { samplingMode } from "../src/sampling-mode.ts";
 import { file, pool } from "./previous-release/database.ts";
 import { installed, monitorOf } from "./previous-release/pool.ts";
 import { current as release } from "./previous-release/release.ts";
-import { openWriter } from "./previous-release/writer.ts";
+import { key, openWriter } from "./previous-release/writer.ts";
 
 const print = (value: Schema.Json) => {
   console.log(`RESULT ${JSON.stringify(value)}`);
@@ -156,7 +156,12 @@ test.each([
   const signals: string[] = [];
   await db.as(
     "pool_sampler",
-    initializeQuota(token).pipe(
+    // The session settings of the sampler's own connection.
+    SqlClient.SqlClient.use(
+      (sql) =>
+        sql`SELECT set_config('statement_timeout','750ms',false), set_config('row_security','off',false)`
+    ).pipe(
+      Effect.andThen(initializeQuota(token)),
       Effect.andThen(
         quotaTick(
           {
@@ -165,7 +170,7 @@ test.each([
             databaseFile: undefined,
             file: declaration,
             slots,
-            key: randomBytes(32).toString("hex"),
+            key: Redacted.value(key),
             credentials,
             maxAgeMs: 120_000,
             maxWaitMs: 5000,
@@ -195,6 +200,10 @@ test.each([
     serves,
   });
   assert.deepEqual(serves, ["one", "three"]);
+  if (slots === others) {
+    // Without this the other cases would show nothing.
+    assert.ok(signals.includes("recorded"));
+  }
 });
 
 test("a start with snapshots only needs no declaration", () => {
@@ -216,7 +225,7 @@ const measured = readPool({
   late: (end) => minute - (end % minute),
 }).history;
 /** Two weeks of two ordinary accounts, and of the seat until a share of that time has passed. */
-const history = (until: number) =>
+const history = (until: number, ordinary: boolean) =>
   measured.map((reading, index) =>
     asStored(
       JSON.stringify({
@@ -227,6 +236,9 @@ const history = (until: number) =>
           }
           if (index >= until * measured.length) {
             return [];
+          }
+          if (ordinary) {
+            return [route];
           }
           const windows = route.windows
             .filter((w) => w.claudeWindow !== "seven_day")
@@ -246,9 +258,20 @@ test.each([
   { name: "a seat all the time", until: 1 },
   { name: "a seat until a day ago", until: 13 / 14 },
   { name: "a seat in the first week only", until: 0.5 },
-])("history: $name", async ({ name, until }) => {
+  { name: "an ordinary account all the time", until: 1, ordinary: true },
+  {
+    name: "an ordinary account until a day ago",
+    until: 13 / 14,
+    ordinary: true,
+  },
+  {
+    name: "an ordinary account in the first week only",
+    until: 0.5,
+    ordinary: true,
+  },
+])("history: $name", async ({ name, until, ordinary = false }) => {
   const db = await installed();
-  const rows = history(until);
+  const rows = history(until, ordinary);
   const now = rows.at(-1)?.at ?? 0;
   const last = now - (now % quarter) - quarter;
   db.at(now);

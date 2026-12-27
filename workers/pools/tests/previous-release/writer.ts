@@ -14,7 +14,7 @@ import { secrets, vaultBackend } from "./vault.ts";
 
 export const provider = "codex";
 // Every generation of a pool shares the routing key, as a restarted gateway does.
-const key = Redacted.make(randomBytes(32).toString("hex"));
+export const key = Redacted.make(randomBytes(32).toString("hex"));
 const hour = 3_600_000;
 export const quarter = 900_000;
 
