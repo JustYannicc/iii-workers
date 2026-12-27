@@ -17,11 +17,11 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "1 commands", commit: 2c10c775e90215edf01284a9cf6e1379368160d3, tests: "src/components/chat src/lib" }
-          - { name: "2 descriptions", commit: 67dc44555f294073de93b4db652b98146ca24861, tests: "src/components/chat/composer src/components/chat/lexical" }
-          - { name: "3 skills", commit: 3beb6f6a6f50a501430b6622aeaff805336255b0, tests: "src/components/chat/composer src/components/chat/lexical" }
-          - { name: "4 pull requests, all tests 1", commit: 4db815356c736c91041a2e287d46eaf9b30fb722, tests: "--shard=1/2" }
-          - { name: "4 pull requests, all tests 2", commit: 4db815356c736c91041a2e287d46eaf9b30fb722, tests: "--shard=2/2" }
+          - { name: "1 commands", commit: d966c11754901e9d6ab98508021391d191943d0e, tests: "src/components/chat src/lib" }
+          - { name: "2 descriptions", commit: d8571a001c9e28c556c0f716bec7d0e3256287c5, tests: "src/components/chat/composer src/components/chat/lexical" }
+          - { name: "3 skills", commit: 9ffbf68a2b70ef8935d3beb13010153fa257a4c4, tests: "src/components/chat/composer src/components/chat/lexical" }
+          - { name: "4 pull requests, all tests 1", commit: 7e1d996fe96ecdff72a2e5da6e678880b67bd901, tests: "--shard=1/2" }
+          - { name: "4 pull requests, all tests 2", commit: 7e1d996fe96ecdff72a2e5da6e678880b67bd901, tests: "--shard=2/2" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -32,10 +32,10 @@ jobs:
         if: always()
         working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
-      - name: Lint of what the merge changed
+      - name: Lint of both boxes and their menus
         if: always()
         working-directory: ade/web
-        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src e2e | grep -E '\.tsx?$' | xargs pnpm exec biome check && pnpm lint:design
+        run: pnpm exec biome check src/components/chat/composer src/components/chat/lexical src/lib/slash-commands.ts src/lib/slash-lists.ts src/lib/slash-search.ts e2e/rich-composer-menus.spec.ts && pnpm lint:design
       - name: Tests
         if: always()
         working-directory: ade/web
@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4db815356c736c91041a2e287d46eaf9b30fb722 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7e1d996fe96ecdff72a2e5da6e678880b67bd901 && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "52065744806", github-token: "${{ github.token }}" }
       - run: mkdir -p bin; if [ -f got/bin.tar.zst ]; then tar --zstd -xf got/bin.tar.zst; else cp got/* bin/; fi; rm -rf got ade/web/dist; chmod +x bin/*; ls bin
