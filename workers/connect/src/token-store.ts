@@ -64,8 +64,9 @@ interface StoreOperations {
     value: Redacted.Redacted,
     expected: Option.Option<Redacted.Redacted>,
     /**
-     * Workers besides connect that may read it from then on, exactly, such as a stock worker it is
-     * delivered to. Left out, a secret already stored keeps the readers it has.
+     * Workers besides connect that may read a new secret, such as a stock worker it is delivered to.
+     * One already stored keeps the readers it has, whatever is named here (iii's secrets worker
+     * preserves them): readBy sets those.
      */
     readers?: readonly string[]
   ) => Effect.Effect<boolean, TokenStoreFailed>;
@@ -240,9 +241,6 @@ const access = defineFunction({
   }),
   output: Schema.Struct({ consumers: Schema.Array(Schema.String) }),
 });
-const sameNames = (some: readonly string[], others: readonly string[]) =>
-  some.every((name) => others.includes(name)) &&
-  others.every((name) => some.includes(name));
 /** Who besides connect may read a secret, from its consumers. */
 const othersThan = (consumers: readonly string[]) =>
   consumers.filter((consumer) => consumer !== WORKER);
@@ -277,35 +275,6 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
         { capture: ["input"], function_id: "secrets::on-changed" },
         storeChanged
       ).pipe(Effect.orDie);
-      const readersOf = (name: string) =>
-        call(getSecret, { name }).pipe(
-          Effect.map((found) =>
-            Option.fromNullishOr(found).pipe(
-              Option.map(({ consumers }) => othersThan(consumers))
-            )
-          ),
-          Effect.mapError(failed("read who may read a secret")),
-          provide
-        );
-      // iii's secrets worker refuses a name nothing is stored under: that is false here.
-      const setReaders = (name: string, readers: readonly string[]) =>
-        presentManagerToken.pipe(
-          Effect.flatMap((token) =>
-            call(access, {
-              consumers: [WORKER, ...readers],
-              name,
-              store: "vault",
-              ...token,
-            })
-          ),
-          Effect.as(true),
-          Effect.catchIf(
-            (failure) => failure.code === "SECRET_NOT_FOUND",
-            () => Effect.succeed(false)
-          ),
-          Effect.mapError(failed("set who may read a secret")),
-          provide
-        );
       return yield* watchReads({
         changes: Stream.fromPubSub(changed),
         read: (name) =>
@@ -336,7 +305,16 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("read who may read a secret")),
             provide
           ),
-        readersOf,
+        readersOf: (name) =>
+          call(getSecret, { name }).pipe(
+            Effect.map((found) =>
+              Option.fromNullishOr(found).pipe(
+                Option.map(({ consumers }) => othersThan(consumers))
+              )
+            ),
+            Effect.mapError(failed("read who may read a secret")),
+            provide
+          ),
         soleReader: (name) =>
           call(getSecret, { name }).pipe(
             Effect.map(
@@ -367,17 +345,33 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             Effect.mapError(failed("delete a sign-in")),
             provide
           ),
-        setReaders,
+        // iii's secrets worker refuses a name nothing is stored under: that is false here.
+        setReaders: (name, readers) =>
+          presentManagerToken.pipe(
+            Effect.flatMap((token) =>
+              call(access, {
+                consumers: [WORKER, ...readers],
+                name,
+                store: "vault",
+                ...token,
+              })
+            ),
+            Effect.as(true),
+            Effect.catchIf(
+              (failure) => failure.code === "SECRET_NOT_FOUND",
+              () => Effect.succeed(false)
+            ),
+            Effect.mapError(failed("set who may read a secret")),
+            provide
+          ),
         // A new secret takes the token even with no other reader: created without it, it is recorded
         // as connect's own, and nobody can add a reader later. So does any write that names other
         // readers, which is refused without it when the secret is gone by then, not just unswapped.
         // A renewal takes no more than being one of the secret's readers.
-        write: (name, value, expected, named) => {
-          const readers = named ?? [];
-          return (
-            Option.isNone(expected) || readers.length > 0
-              ? presentManagerToken
-              : Effect.succeed({})
+        write: (name, value, expected, readers = []) =>
+          (Option.isNone(expected) || readers.length > 0
+            ? presentManagerToken
+            : Effect.succeed({})
           ).pipe(
             Effect.flatMap((token) =>
               call(compareAndSet, {
@@ -393,25 +387,29 @@ export const engineTokenStore: Layer.Layer<TokenStore, never, IIIWorker> =
             ),
             Effect.map(({ swapped }) => swapped),
             Effect.mapError(failed("save a sign-in")),
-            provide,
-            // The secrets worker keeps the readers of a secret that was there, whatever the write
-            // names: they are set apart, once the value is connect's.
-            Effect.tap((swapped) =>
-              swapped && Option.isSome(expected) && named !== undefined
-                ? readersOf(name).pipe(
-                    Effect.flatMap((now) =>
-                      Option.exists(now, (each) => sameNames(each, named))
-                        ? Effect.void
-                        : setReaders(name, named)
-                    )
-                  )
-                : Effect.void
-            )
-          );
-        },
+            provide
+          ),
       });
     })
   );
+
+/** Sets who besides connect may read a stored secret, exactly, where that is not so already. */
+export const readBy = Effect.fn("connect.readBy")(function* readBy(
+  name: string,
+  readers: readonly string[]
+) {
+  const store = yield* TokenStore;
+  const now = yield* store.readersOf(name);
+  const isRight = Option.exists(
+    now,
+    (each) =>
+      each.length === readers.length &&
+      readers.every((reader) => each.includes(reader))
+  );
+  if (!isRight) {
+    yield* store.setReaders(name, readers);
+  }
+});
 
 /**
  * Whether a secret a caller names is not connect's alone, so connect must not send it: true only
