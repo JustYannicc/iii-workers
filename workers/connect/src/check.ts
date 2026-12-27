@@ -467,13 +467,15 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     }));
     return stands(record) ? "unreachable" : "connected";
   }
-  yield* saveCheck(record, (current) => ({
-    ...Struct.omit(current, ["check_retry"]),
-    checked_at: at,
-    ...(stands(current)
-      ? {}
-      : { last_error: sayingOf(say("check.not-launched")) }),
-  }));
+  yield* saveCheck(record, (current) => {
+    const checked = {
+      ...Struct.omit(current, ["check_retry"]),
+      checked_at: at,
+    };
+    return stands(current)
+      ? checked
+      : { ...checked, last_error: sayingOf(say("check.not-launched")) };
+  });
   return "unreachable";
 });
 
