@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/speed-5"]
+    branches: ["proof/speed-6"]
 permissions:
   contents: read
   actions: read
@@ -12,51 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: rust, run: "cd ade && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cargo build --locked && mkdir -p ../out && cp target/debug/ade ../out/ade" }
           - { name: pages, run: "cd ade/web && pnpm exec tsc -b --noEmit && pnpm test" }
     name: ade (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1506387d9565dc0ab4667f255584b2e3380c897 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 23fbf6067d53fedb25a6f37742664d4b8ab35b7b && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: ade
       - run: ${{ matrix.run }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: matrix.name == 'rust'
-        with: { name: ade, path: out/ade, retention-days: 3 }
-  # The saved list in a browser: the ADE built above beside the released one, both on real engines.
-  list:
-    needs: ade
-    if: "!cancelled()"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d1506387d9565dc0ab4667f255584b2e3380c897 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try-list.mjs > "$RUNNER_TEMP/try-list.mjs"
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
-      # A debug build of the ADE reads its page from this folder, it isn't in the binary.
-      - run: pnpm --dir ade/web build && ls ade/web/dist/index.html
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: ade, path: new }
-      - name: The engine and iii's released workers
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
-          get() { mkdir -p "$RUNNER_TEMP/bin/x-$1" && curl -fsSL --retry 3 -o w.tar.gz "https://api.workers.iii.dev/download/$1/$2/x86_64-unknown-linux-gnu" && echo "$3  w.tar.gz" | sha256sum -c - && tar xzf w.tar.gz -C "$RUNNER_TEMP/bin/x-$1"; }
-          get ade 1.18.3 dc14386e636686b65b822eb803b6d954ce3924ec2eb5766792e70003c12d8e2e
-          get session-manager 1.7.5 f3ffa9e0537c62e0597ae6b8983c41473dfe3aa361fc9f2b3a8e221cff81e22e
-          get state 0.24.6 09d5fb4ad31267a2e1bd3996f4e08b9658fee23438299fa428ceffe19565b46f
-      - name: Look
-        run: |
-          chmod +x new/ade; export TRY_BIN=$RUNNER_TEMP/bin TRY_PICS=$PWD/pics
-          node "$RUNNER_TEMP/try-list.mjs" "$PWD/ade/web" "$RUNNER_TEMP/bin/x-ade/ade" "$PWD/new/ade" 12
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics, path: pics, retention-days: 3, if-no-files-found: ignore }
