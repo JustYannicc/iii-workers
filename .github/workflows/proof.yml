@@ -8,22 +8,17 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        run:
-          - cargo test --locked --workspace --all-features --no-fail-fast
-          - cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-          - cargo fmt --check
-          - cargo check --locked --workspace --tests
-          - UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff --exit-code -- tests/golden
-          - cd ../workflow && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
-          - cd ../openwiki && npm install --ignore-scripts --no-audit --no-fund && npx biome check src/lib/harness.mjs tests/harness.test.mjs && npm test
+        commit: # full hashes, pushed to the fork
+          - 8179dfb36322ecdb32aa39ce745aa953615804b9
+          - c35351f5068e737b29df154726692c189048e108
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 3d6158596a998ce6f2fc83c947b6f491b98ac08d # the full hash, pushed to the fork
-      FOLDER: harness # the worker; "." for iii-hq/iii
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: session-manager # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -35,7 +30,7 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          pages=$(ls -d {"$FOLDER",workflow}/{ui,native-ui,web} 2>/dev/null || true)
+          pages=$(ls -d "$FOLDER"/{ui,native-ui,web} 2>/dev/null || true)
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
@@ -51,38 +46,4 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
-  scenario:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3d6158596a998ce6f2fc83c947b6f491b98ac08d && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Build the harness and the suite
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir harness/ui build
-          rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo build --locked --bin harness && cargo build --locked -p harness-integration
-      - name: The engine, and the released workers of the same versions
-        run: |
-          mkdir -p t/home t/run && cd t
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o e.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  e.tar.gz" | sha256sum -c -
-          tar xzf e.tar.gz && cp "$(find . -name iii -type f | head -1)" iii-bin && chmod +x iii-bin
-          python3 - <<'P'
-          import json,re
-          own=lambda w: re.search(r'^version = "(.+?)"', open(f'../{w}/Cargo.toml').read(), re.M).group(1)
-          ws=['queue','iii-directory','session-manager','context-manager','cron','state','database']
-          c={w: {'worker': f'package://{w}', 'version': own(w)} for w in ws}
-          open('run/worker-compose.yaml','w').write(json.dumps({'namespace':'default','startup_timeout':'60s','stop_timeout':'5s','engine':{'url':'ws://127.0.0.1:28760'},'containers':c}))
-          P
-          cd run && (HOME=$PWD/../home timeout 60 ../iii-bin compose --up -f worker-compose.yaml > ../compose.log 2>&1 || true); tail -5 ../compose.log; ls ../home/.iii/compose/packages
-      - name: The scenarios
-        run: |
-          P=$PWD/t/home/.iii/compose/packages; args=(); for w in queue iii-directory session-manager context-manager cron state database; do args+=(--worker-bin "$w=$(ls $P/$w-[0-9]*/$w | head -1)"); done
-          B=$PWD/harness/target/debug; [ -x $B/harness ] || B=$PWD/target/debug
-          for s in INT-075 INT-043 INT-048; do $B/harness-integration run --engine-bin $PWD/t/iii-bin --harness-bin $B/harness "${args[@]}" --scenario $s --jobs 1 --artifacts-dir $PWD/artifacts || bad=1; done; [ -z "$bad" ]
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: failure()
-        with: { name: artifacts, path: artifacts/, retention-days: 3, if-no-files-found: ignore }
+          cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
