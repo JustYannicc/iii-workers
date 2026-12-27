@@ -1,0 +1,179 @@
+// The real 1Password worker (its status, its vault lookup, its queue of four) behind the real writer of a pool.
+// Only 1Password itself is made up: a list of requests that end when this file says so.
+import "iii-effect/private";
+import { appendFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
+import { Clock, Effect, Fiber, Layer, Option, Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { call, CallFailed, serve, testLayer } from "iii-effect";
+import { test, vi } from "vitest";
+import { statusLive, vaultNamed } from "../../onepassword/src/backend.ts";
+import { callersLayer } from "../../onepassword/src/callers.ts";
+import { status } from "../../onepassword/src/contracts.ts";
+import { settings } from "../../onepassword/src/settings.ts";
+import { OnePassword, storeOver } from "../../onepassword/src/store.ts";
+import { accountsNamed, countingStore, openWriter, pass, run, sealed } from "./vault-store-fixture.ts";
+
+const minute = 60_000;
+const accounts = accountsNamed(14);
+const out = process.env.SIM_OUT ?? "/tmp/d300-both.txt";
+const flush = Effect.promise(async () => { for (let i = 0; i < 8; i += 1) { await setImmediate(); } });
+
+const world = () => {
+  let hang = false; let listMs = 0; let readMs = 0;
+  const open: { at: number; end: () => void }[] = []; const asked: { at: number; what: string }[] = [];
+  const request = async <A>(what: string, value: A, ms: number) => {
+    const now = Date.now(); asked.push({ at: now, what });
+    const hangs = hang;
+    const waits = hangs ? 300_750 : ms;
+    if (waits > 0) { await new Promise<void>((end) => { open.push({ at: now + waits, end }); }); }
+    if (hangs) { throw new Error("fetch failed"); }
+    return value;
+  };
+  const no = async () => await Promise.reject(new Error("never asked for"));
+  const port = {
+    create: no, items: no, remove: no,
+    read: async () => await request("read", { tags: ["iii-secret"], value: "x" }, readMs),
+    vaults: async () => await request("vaults", [{ id: "v1", title: "Secrets" }], listMs),
+  };
+  return {
+    asked, port, hanging: () => open.length,
+    hang: (on: boolean) => { hang = on; }, slow: (list: number, read: number) => { listMs = list; readMs = read; },
+    /** Ends what is over by now. */
+    end: () => { for (let i = open.length - 1; i >= 0; i -= 1) { if ((open[i]?.at ?? 0) <= Date.now()) { open.splice(i, 1)[0]?.end(); } } },
+  };
+};
+
+const together = (body: (parts: {
+  pool: Effect.Success<ReturnType<typeof openWriter>>; there: ReturnType<typeof world>; store: ReturnType<typeof countingStore>;
+  /** A new process of the worker: it remembers nothing. */
+  restart: Effect.Effect<void>;
+  step: (ms: number) => Effect.Effect<void>; ask: (fresh: boolean) => Effect.Effect<string>; longest: () => number;
+}) => Effect.Effect<void>) => async () => {
+  vi.useFakeTimers({ now: 0, toFake: ["Date"] });
+  try {
+    await run(Effect.gen(function* () {
+      const there = world(); const inner = countingStore(accounts); let longest = 0;
+      const fresh = Effect.gen(function* () {
+        const items = storeOver(async () => await Promise.resolve(there.port as never));
+        const context = yield* Layer.build(serve(statusLive).pipe(
+          Layer.provide(Layer.mergeAll(settings.of({ logins_vault: "", offer_keys: false, vault: "Secrets" }), callersLayer)),
+          Layer.provideMerge(Layer.succeed(OnePassword, items)), Layer.provideMerge(testLayer({ name: "onepassword" }))
+        ));
+        return { context, items };
+      });
+      let worker = yield* fresh;
+      const scope = yield* Effect.scope;
+      const restart = fresh.pipe(Effect.provideService(Scope.Scope, scope), Effect.tap((next) => Effect.sync(() => { worker = next; })), Effect.asVoid);
+      const no = (id: string) => Effect.fail(new CallFailed({ functionId: id, code: "BACKEND_ERROR", message: "x" }));
+      const ask = (fresh: boolean) => Effect.gen(function* () {
+        const began = yield* Clock.currentTimeMillis;
+        const { reason } = yield* call(status, fresh ? { fresh } : {}).pipe(Effect.provide(worker.context), Effect.orDie);
+        longest = Math.max(longest, (yield* Clock.currentTimeMillis) - began);
+        return reason;
+      });
+      // What the worker does for a read, given eight seconds by the secrets worker. It goes on when nobody waits any more.
+      const readItem = Effect.gen(function* () {
+        const { items } = worker;
+        const reading = yield* vaultNamed("Secrets").pipe(Effect.andThen(({ id }) => items.read(id, "i")), Effect.provideService(OnePassword, items), Effect.forkDetach({ startImmediately: true }));
+        return Option.isSome(yield* Fiber.join(reading).pipe(Effect.timeoutOption(8000), Effect.orElseSucceed(() => Option.none())));
+      });
+      const answer = (asked: Parameters<typeof inner.answer>[0]) => Effect.gen(function* () {
+        if (asked.functionId === "counted::status") {
+          // The pool gives it fifteen seconds. The test layer does not cut a call by itself.
+          const said = yield* ask(false).pipe(Effect.timeoutOption(15_000));
+          return Option.isSome(said) ? { reason: said.value } : yield* no(asked.functionId);
+        }
+        if (asked.functionId === "secrets::resolve" && !(yield* readItem)) { return yield* no(asked.functionId); }
+        return yield* inner.answer(asked);
+      });
+      const store = { ...inner, answer } as typeof inner;
+      const step = (ms: number) => Effect.gen(function* () {
+        for (let left = ms; left > 0; left -= 1000) { const by = Math.min(1000, left); yield* flush; vi.setSystemTime(Date.now() + by); there.end(); yield* flush; yield* pass(by); }
+        yield* flush;
+      });
+      const opening = yield* Effect.forkChild(openWriter(accounts, store), { startImmediately: true });
+      while (opening.pollUnsafe() === undefined) { yield* step(1000); }
+      yield* body({ pool: yield* Fiber.join(opening), there, store, restart, step, ask, longest: () => longest });
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer())) as Effect.Effect<void>);
+  } finally { vi.useRealTimers(); }
+};
+/** Keeps asking for readiness every five seconds, and tells what it fails for. */
+const watch = (pool: Effect.Success<ReturnType<typeof openWriter>>, told: (cause: string, at: number) => void) => {
+  let busy = false;
+  return Effect.suspend(() => {
+    if (busy) { return Effect.void; }
+    busy = true;
+    return pool.cause.pipe(Effect.tap((cause) => Effect.sync(() => { busy = false; told(cause, Date.now()); })), Effect.forkDetach({ startImmediately: true }), Effect.asVoid);
+  });
+};
+const only = (process.env.SIM_KIND ?? "hang,slow,hour").split(",");
+const count = Number(process.env.SIM_N ?? "8");
+// Whoever asks beside the pool does so no more once 1Password is back.
+const stops = process.env.SIM_STOP === "1";
+
+if (only.includes("hang")) {
+  const people = (process.env.SIM_PERSON ?? "0,120,30,10").split(",").map(Number);
+  test.each(people.flatMap((person) => Array.from({ length: count }, (_n, i) => [person, i] as const)))("hang: somebody asks every %s s, case %s", { timeout: 900_000 }, async (person, i) => {
+    await together(({ pool, there, store, step, ask, longest }) => Effect.gen(function* () {
+      let cause = "none"; let closed: number | undefined; let other = 0; let served: number | undefined; let returned = false; let lost = 0;
+      const look = watch(pool, (now, at) => { cause = now; if (now !== "none" && at >= 60 * minute) { closed ??= at; } if (now === "other" && closed !== undefined) { other += 1; } if (returned && now === "none") { served ??= at; } });
+      const go = (until: number) => Effect.gen(function* () { while (Date.now() < until && served === undefined) {
+        yield* look; if (person > 0 && !(returned && stops) && Date.now() >= nextAsk) { nextAsk = Date.now() + person * 1000; yield* Effect.forkDetach(ask(i % 2 === 1), { startImmediately: true }); }
+        yield* step(5000); if (!returned) { if (closed === undefined) { atOpen = Math.max(atOpen, there.hanging()); } else if (Date.now() > closed + 6 * minute) { atShut = Math.max(atShut, there.hanging()); } } } });
+      let nextAsk = Number.POSITIVE_INFINITY; let atOpen = 0; let atShut = 0;
+      yield* go((41.5 + i * 1.2) * minute);
+      there.hang(true); store.rotate("account-9", sealed(), Date.now()); const began = Date.now(); nextAsk = began;
+      yield* go(began + 65 * minute + i * 38_000);
+      const held = there.hanging(); there.hang(false); returned = true; const back = Date.now(); served = undefined;
+      yield* go(back + 30 * minute);
+      appendFileSync(out, `hang\tperson ${person}${stops ? " until it is back" : ""}${person > 0 && i % 2 === 1 ? " fresh" : ""}\tcase ${i}\tclosed ${closed === undefined ? "never" : Math.round((closed - began) / minute)} min\tother ${other}\tserves ${served === undefined ? "NEVER" : Math.round((served - back) / 1000)}\topen ${atOpen}\tshut ${atShut}\tat return ${held}\tlongest ${longest() / 1000}\tlists ${there.asked.filter(({ at, what }) => what === "vaults" && at >= began && at < back).length} in ${Math.round((back - began) / minute)} min\n`);
+    }))();
+  });
+}
+if (only.includes("slow")) {
+  test.each((process.env.SIM_SLOW ?? "13,14,21,41").split(",").map(Number))("slow: a list takes %s s", { timeout: 900_000 }, async (seconds) => {
+    await together(({ pool, restart, there, step }) => Effect.gen(function* () {
+      const seen: string[] = []; const zero = Date.now(); const at = () => Math.round((Date.now() - zero) / 1000); let was = "ok";
+      let away = 0; let spell = 0; let worst = 0; let notReady = 0; let tried = 0; let refused = 0; let ended = 0;
+      const look = watch(pool, (now) => { if (now !== "none") { notReady += 1; seen.push(`${at()}:not ready (${now})`); } });
+      there.slow(seconds * 1000, 300); const before = there.asked.length;
+      const until = Date.now() + 120 * minute; let next = 0; let k = 0; let again = false;
+      while (Date.now() < until) {
+        if (!again && at() >= 3600) { again = true; seen.push(`${at()}:WORKER RESTARTED`); yield* restart; }
+        yield* look;
+        if (Date.now() >= next) { next = Date.now() + 30_000; tried += 1; k += 1; const account = accounts[k % accounts.length] ?? ""; const asked = at();
+          yield* Effect.forkDetach(pool.signIn(account).pipe(Effect.tap((reply) => Effect.sync(() => { ended += 1; if (reply.status !== 200) { refused += 1; seen.push(`${asked}-${at()}:sign-in ${reply.status}`); } }))), { startImmediately: true }); }
+        yield* step(5000);
+        const word = pool.states.at(-1) ?? "ok"; if (word !== was) { seen.push(`${at()}:${word}`); was = word; }
+        if (word === "ok") { spell = 0; } else { away += 5; spell += 5; worst = Math.max(worst, spell); }
+      }
+      yield* step(60_000);
+      appendFileSync(out, `slow\tlist ${seconds} s\taway ${away} s, longest ${worst} s\tsign-ins refused ${refused} of ${tried} (${ended} answered)\tnot ready ${notReady}\tlists ${there.asked.slice(before).filter(({ what }) => what === "vaults").length} at ${there.asked.slice(before).filter(({ what }) => what === "vaults").map((x) => Math.round((x.at - zero) / 1000)).join(",")}\t${seen.join(" ")}\n`);
+    }))();
+  });
+}
+if (only.includes("hour")) {
+  test("an ordinary hour", { timeout: 900_000 }, together(({ pool, there, step }) => Effect.gen(function* () {
+    const look = watch(pool, () => {});
+    const go = (ms: number) => Effect.gen(function* () { const end = Date.now() + ms; while (Date.now() < end) { yield* look; yield* step(5000); } });
+    yield* go(20 * minute);
+    for (const hour of [1, 2, 3]) {
+      const from = there.asked.length; yield* go(60 * minute); const now = there.asked.slice(from);
+      appendFileSync(out, `hour ${hour}\tlists ${now.filter(({ what }) => what === "vaults").length}\treads ${now.filter(({ what }) => what === "read").length}\n`);
+    }
+  })));
+}
+
+if (only.includes("start")) {
+  test.each((process.env.SIM_START ?? "0,2,3,5,7,9,13,21,41").split(",").map(Number))("start: a list takes %s s", { timeout: 900_000 }, async (seconds) => {
+    await together(({ pool, there, step }) => Effect.gen(function* () {
+      there.slow(seconds * 1000, 300); const zero = Date.now(); const before = there.asked.length;
+      let ready: number | undefined; const looks: string[] = [];
+      const look = watch(pool, (now, when) => { const at = Math.round((when - zero) / 1000); if (looks.at(-1)?.split(":")[1] !== now) { looks.push(`${at}:${now}`); } if (now === "none") { ready ??= at; } });
+      while (ready === undefined && Date.now() < zero + 4 * minute) { yield* look; yield* step(1000); }
+      const now = there.asked.slice(before);
+      appendFileSync(out, `start\tlist ${seconds} s\tready after ${ready ?? "MORE THAN 240"} s\tlists ${now.filter(({ what }) => what === "vaults").length}\treads ${now.filter(({ what }) => what === "read").length}\tasked before ${before}\t${looks.join(" ")}\n`);
+    }))();
+  });
+}
