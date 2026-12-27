@@ -82,6 +82,7 @@ SNAPSHOT = COUNTERS | set("""
     eventSequence history rows
 """.split())
 MAX_HISTORY = 64  # Separate reservations for task events and restart decisions.
+CLOSING_HISTORY = 8  # Of the task events. Short closings share these and push out only each other.
 
 # Keep the previous reader's v1 vocabulary on disk. These combinations are
 # specific to socket volume cleanup. Only the checker adds the explanation.
@@ -107,6 +108,20 @@ MISSING = {("failure", "registration_missing", *key): name for key, name in (
     *(((stage, "engine"), name) for name, stage in ENGINE_WORKERS.items()),
     *((("serving", name), name) for name in ("pools", "access", "ledger", "watch")),
 )}
+# Which look closed a serving pool, usually for seconds, in the order of the looks. No final failure is
+# recorded with these combinations, so such a row never passes for the reason why a pool ended.
+CLOSINGS = {("failure", *key): text for key, text in {
+    ("command_timeout", "inspect", None): "Docker took too long to describe the containers.",
+    ("command_timeout", "detection", "engine"): "The engine took too long to list the registered workers.",
+    ("readiness_lost", "detection", "pools"): "Pools said that it was not ready.",
+    ("command_timeout", "detection", "pools"): "Pools took too long to say whether it was ready.",
+    ("readiness_lost", "detection", "ledger"): "Ledger said that it was unavailable.",
+    ("command_timeout", "detection", "ledger"): "Ledger took too long to say whether it was ready.",
+    ("readiness_lost", "detection", "access"): "Access said that it was not ready.",
+    ("command_timeout", "detection", "access"): "Access took too long to say whether it was ready.",
+    ("generation_unverified", "detection", None): "The database could not be used, or the lease could not be read.",
+    ("command_timeout", "database", None): "The check of the lease took too long.",
+}.items()}
 MIGRATION_INTENT = ("stage", "checking", "engine", "engine")
 MIGRATION_DONE = ("stage", "checking", "inspect", "engine")
 TRACE_EVENTS = {

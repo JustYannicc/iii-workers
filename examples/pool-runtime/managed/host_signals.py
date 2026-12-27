@@ -24,10 +24,11 @@ class Observer:
         self.stopped = False
         self.ordinal = None
         self.sequence = 0
-        self.last_check = self.started
+        self.last_check = self.published = self.started
         self.generation = None
         self.counts = {}
-        self.events = deque(maxlen=schema.MAX_HISTORY)
+        self.events = deque(maxlen=schema.MAX_HISTORY - schema.CLOSING_HISTORY)
+        self.closings = deque(maxlen=schema.CLOSING_HISTORY)
         self.decisions = deque(maxlen=schema.MAX_HISTORY)
         self.lock = Lock()
         self.publication = Lock()
@@ -56,7 +57,11 @@ class Observer:
                 pass
 
     def record(self, state, cause, stage, service=None, *, exitCode=None, trigger=None,
-               priorGeneration=None, **details):
+               priorGeneration=None, short=False, **details):
+        """`short`: part of a closing that may be over in seconds. A pool that stumbles all day must
+        not push its last replacement out of the history. Such a row waits for the next heartbeat:
+        a write right after the last one would take a clock set back by a second for broken
+        evidence, and that rules out every automatic replacement."""
         try:
             with self.lock:
                 number = self.run.launch_ordinal
@@ -83,11 +88,13 @@ class Observer:
                 schema.transition(row)
                 self.ordinal = number
                 self.generation = generation
-                bucket = self.decisions if state in schema.RESTART else self.events
+                task = self.closings if short else self.events
+                bucket = self.decisions if state in schema.RESTART else task
                 bucket.append(row)
                 count = self.counts.get(state, {}).get("count", 0)
                 self.counts[state] = {"code": state, "count": count + 1, "lastAt": row["at"]}
-                self.dirty.set()
+                if not short:
+                    self.dirty.set()
         except Exception as error:
             self.unavailable(error)
 
@@ -119,11 +126,14 @@ class Observer:
     def snapshot(self, lifecycle):
         with self.lock:
             checked = now()
-            if checked < self.last_check:
+            if checked < self.published:
                 raise ValueError
-            self.last_check = checked
+            # Never before an event it holds, should the clock have been set back since.
+            # The next write is measured against this reading alone, not against such an event.
+            self.published = checked
+            self.last_check = checked = max(checked, self.last_check)
             self.sequence += 1
-            history = sorted([*self.events, *self.decisions], key=lambda item: item["eventSequence"])
+            history = sorted([*self.events, *self.closings, *self.decisions], key=lambda item: item["eventSequence"])
             last = history[-1]
             return {
                 "version": 1, "source": "host", "sequence": self.sequence,
