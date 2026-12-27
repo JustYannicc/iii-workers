@@ -8,6 +8,7 @@ import type { WideEvent } from "evlog";
 import {
   asUnit,
   call,
+  CallFailed,
   defineFunction,
   implement,
   serve,
@@ -52,18 +53,23 @@ const answer = ({ tool }: ToolSent): ToolReply =>
     ? toolReply.answers({ found: ["n1"] })
     : toolReply.answers({ id: "m1" });
 
+type Intercept = NonNullable<
+  NonNullable<Parameters<typeof testLayer>[0]>["intercept"]
+>;
+
 const worldOf =
   (functions: Layer.Layer<never, never, IIIWorker>) =>
   (
     door: Layer.Layer<never, never, IIIWorker>,
-    onEvent: (event: WideEvent) => void = () => {}
+    onEvent: (event: WideEvent) => void = () => {},
+    intercept: Intercept = (_call, proceed) => proceed
   ) => ({
     run: async <A, E>(effect: Effect.Effect<A, E, IIIWorker>) =>
       await Effect.runPromise(
         Effect.result(effect).pipe(
           Effect.provide(
             Layer.mergeAll(functions, door).pipe(
-              Layer.provideMerge(testLayer({ onEvent }))
+              Layer.provideMerge(testLayer({ intercept, onEvent }))
             )
           )
         )
@@ -346,12 +352,16 @@ test("a read's failure leaves nothing open, a send's says that it may have been 
   assert.equal(await failing(() => send("d1")), true);
 });
 
-const silent = async (door: Layer.Layer<never, never, IIIWorker>) => {
+const silent = async (
+  door: Layer.Layer<never, never, IIIWorker>,
+  intercept?: Intercept
+) => {
   const contract = spec("made");
   const functions = serve(
     implement(contract, () => send("d1").pipe(Effect.as({})))
   );
-  const result = await worldOf(functions)(door).run(call(contract, {}));
+  const { run } = worldOf(functions)(door, undefined, intercept);
+  const result = await run(call(contract, {}));
   assert.ok(Result.isFailure(result));
   assert.ok(result.failure instanceof ServiceUnavailable);
   return result.failure.may_have_run;
@@ -435,6 +445,26 @@ test("a connect without the function sent nothing; one that fell silent may have
     true
   );
 });
+
+test.each([
+  ["connect never began it", callTool.id, undefined],
+  ["connect passes it on from further in", "elsewhere::gone", true],
+] as const)(
+  "a call the engine did not start for want of its caller: %s",
+  async (_, functionId, mayHaveRun) => {
+    const refused = new CallFailed({
+      code: "caller_unanswered",
+      functionId,
+      message: "the engine did not say who called",
+    });
+    assert.equal(
+      await silent(Layer.empty, (asked, proceed) =>
+        asked.functionId === callTool.id ? Effect.fail(refused) : proceed
+      ),
+      mayHaveRun
+    );
+  }
+);
 
 test("a worker whose traces keep payloads sends nothing", async () => {
   const { env } = process;
