@@ -41,9 +41,11 @@ export const luma = defineSite({
   pages: ["/*", "/event/*", "/calendar/*", "/check-in/*", "/home"],
   // The home page's own link to it lies under the banner of the person's tab.
   sign_in_start: { path: "/signin" },
-  // Signed out, /home offers "Sign In"; signed in it shows the person's events and their menu.
+  // Signed out, /home offers "Sign In". Signed in, its header has the round button of the person's
+  // account menu instead. The menu's own links (settings, their profile) are on the page only while
+  // it is open. Read from the site's public scripts on 27 December 2026.
   signed_in: {
-    css: "a[href='/settings'], a[href^='/user/']",
+    css: "button.avatar-wrapper[aria-expanded]",
     path: "/home",
     signed_out: "a[href^='/signin']",
   },
