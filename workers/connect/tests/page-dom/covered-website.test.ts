@@ -62,6 +62,8 @@ const website = (
   } = keyAccount("shop", account);
   return {
     ...row,
+    // Signed in for the app's account it is named like, as connect's link says.
+    app_account: account,
     connected_at: `2026-04-0${day}T09:00:00Z`,
     default: day === 1,
     identity: { id: `shop:${account}`, name: account },
