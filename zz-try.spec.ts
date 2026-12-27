@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
+import { type AddressInfo, connect, createServer } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, openSession, test } from './harness-stack'
@@ -376,20 +378,27 @@ test('windows: one chat in two windows', async ({ page, stack }) => {
 })
 
 test('http: a page from another device over plain http', async ({ page, stack }) => {
-  // What a browser leaves out there.
-  await page.addInitScript(() => {
-    delete (Crypto.prototype as { randomUUID?: unknown }).randomUUID
+  // This machine's own address, as another device opens it: no localhost, no https.
+  const local = new URL(stack.consoleUrl)
+  const ip = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === 'IPv4')!.address
+  const door = createServer((from) => {
+    const to = connect(Number(local.port), '127.0.0.1')
+    from.pipe(to).pipe(from)
+    for (const end of [from, to]) end.on('error', () => { from.destroy(); to.destroy() })
   })
+  await new Promise<void>((ready) => door.listen(0, ip, ready))
+  const consoleUrl = Object.assign(new URL(stack.consoleUrl), { hostname: ip, port: String((door.address() as AddressInfo).port) }).href
+  console.log('TRY opened at', consoleUrl)
   const { ide } = await start(page, stack, 'http')
   const { shot, step, done } = steps(page, 'http')
-  await openSession(page, stack)
+  await openSession(page, { ...stack, consoleUrl })
   await expect(button(page)).toBeVisible({ timeout: 60_000 })
-  await step('1 opens and runs', async () => {
-    expect(await page.evaluate(() => typeof crypto.randomUUID)).toBe('undefined')
+  await step('1 the browser counts it as insecure, and the terminal opens and runs', async () => {
+    expect(await page.evaluate(() => [isSecureContext, 'clipboard' in navigator, location.hostname])).toEqual([false, false, ip])
     await button(page).click()
     await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
     await run(page, 'echo OVER-HTTP')
-    await shows(page, 'OVER-HTTP')
+    await shows(page, /OVER-HTTP\s+OVER-HTTP/)
     await shot('1-open')
   })
   await step('2 split', async () => {
@@ -398,7 +407,25 @@ test('http: a page from another device over plain http', async ({ page, stack })
     await run(page, 'echo SECOND', 1)
     await shows(page, 'SECOND', 1)
   })
+  await step('3 a reload brings them back', async () => {
+    await page.reload()
+    await pick(page, stack)
+    await expect(terminals(page)).toHaveCount(2, { timeout: 30_000 })
+    await shows(page, 'OVER-HTTP', 0)
+    await shot('3-reloaded')
+  })
+  await step('4 copies what is marked', async () => {
+    const box = (await terminals(page).first().boundingBox())!
+    // The output's line: the second one.
+    await page.mouse.dblclick(box.x + 40, box.y + 36)
+    await page.keyboard.press('Control+Shift+KeyC')
+    await page.locator('[data-lexical-editor]').first().click()
+    await page.keyboard.press('Control+KeyV')
+    await expect(page.locator('[data-lexical-editor]').first()).toContainText(/OVER|HTTP|echo|runner/)
+    await shot('4-copied')
+  })
   done(ide)
+  door.close()
 })
 
 test('find: text in the terminal', async ({ page, stack }) => {

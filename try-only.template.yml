@@ -1,14 +1,14 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/terminals-2"]
+    branches: ["proof/terminals-http"]
 permissions:
   contents: read
   actions: read
 jobs:
   try:
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [engine, button, fallback, windows, find] } }
+    strategy: { fail-fast: false, matrix: { part: [http] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -17,7 +17,7 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git __COMMIT__ && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 52111481441, github-token: "${{ github.token }}", path: got }
+        with: { name: bin, run-id: 52163904119, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin ade/web/dist/index.html
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
@@ -32,7 +32,13 @@ jobs:
           starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
           for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
           starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      # The programs are the last run's; only the console's pages have changed since.
+      # The programs are the last run's; only the IDE's page and the console's have changed since.
+      - name: The IDE
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/all" }
+        run: |
+          pnpm --dir ide/ui build
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path ide/Cargo.toml && cp target/all/debug/ide bin/ide
       - name: The console's pages
         working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
