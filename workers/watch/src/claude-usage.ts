@@ -243,13 +243,20 @@ const refilledBefore = (
     : undefined;
 };
 
+// Codex answers in whole percents (`used_percent: i32` in openai/codex,
+// codex-backend-openapi-models/src/models/rate_limit_window_snapshot.rs), so each
+// limit in use can hide almost one more. A fraction in a stored balance says
+// nothing against that: it comes from bookings taken off.
+const wholePercent = limit / 100;
+
 const closingEstimate = (
   frame: Frame,
   window: Counter,
   refilledAt: number | undefined,
   through: number,
   cutoff: number,
-  readOn: boolean
+  readOn: boolean,
+  rounded: boolean | undefined
 ) => {
   const end = valueAt(frame.values, window.offset + 3);
   if (end === noReset) {
@@ -266,17 +273,19 @@ const closingEstimate = (
   const began = opened === observed ? observed - minute : opened;
   // Real readings can follow the last one of training. Never estimate there,
   // whichever limit refills. Leaving it out can only lower the bound.
-  const extra =
-    observed === boundary - 1 || (readOn && through === cutoff)
+  if (readOn && through === cutoff) {
+    return { boundary, end, extra: 0 };
+  }
+  const spent = limit - valueAt(frame.values, window.offset + 1);
+  const unseen =
+    observed === boundary - 1
       ? 0
-      : closingDebit(
-          limit - valueAt(frame.values, window.offset + 1),
-          boundary - began,
-          boundary - observed
-        );
-  if (extra === undefined) {
+      : closingDebit(spent, boundary - began, boundary - observed);
+  if (unseen === undefined) {
     return refusal.reset;
   }
+  const hidden = rounded === true && spent > 0 ? wholePercent : 0;
+  const extra = Math.min(limit - spent, unseen + hidden);
   return { boundary, end, extra };
 };
 
@@ -287,7 +296,9 @@ export const measureUsage = (
   ranges: readonly EpochRange[],
   enrolledAt: (at: number) => number,
   readOn = false,
-  unread?: readonly UnreadPlan[]
+  unread?: readonly UnreadPlan[],
+  /** Count what whole percents can hide, once at the end of each period. */
+  rounded?: boolean
 ) => {
   const [first] = frames;
   const [opening] = ranges;
@@ -345,7 +356,8 @@ export const measureUsage = (
           next && refilledBefore(frame, next, i, j, w),
           through,
           cutoff,
-          readOn
+          readOn,
+          rounded
         );
         if (estimate === undefined) {
           index += 1;
