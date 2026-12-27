@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Get the commit
         working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 67e13411f8208e58faa6cd64a907fe85de9725b6 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git aa47c69bae62e793da5f325ef79411dcc6c5e95c && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Does it compile
         run: |
           rustup show active-toolchain || rustup toolchain install
