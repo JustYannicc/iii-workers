@@ -177,6 +177,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [iii-effect-flow](packages/iii-effect-flow) | An automation as a declared **flow**. |
 | [iii-effect-ui](packages/iii-effect-ui) | A worker's page in iii's console, written in Effect. |
 | [iii-effect-workflow](packages/iii-effect-workflow) | Effect workflows (`effect/workflow`) that outlive the worker running them. |
+| [item-pages](packages/item-pages) | What a worker needs to give a page its pull requests and issues (`<worker>::items::*`), beside the questions to its own service. |
 | [linked-items](packages/linked-items) | What a worker needs to answer iii's harness about the pull requests, issues and tickets linked to a chat (`<worker>::linked-items::read` and `::find`) when a person has several accounts on several hosts. |
 | [managed-contract](packages/managed-contract) | The ordinary Gateway and the managed worker share these definitions without importing each other's runtime. |
 | [person-approval](packages/person-approval) | "A person approved exactly this". |
