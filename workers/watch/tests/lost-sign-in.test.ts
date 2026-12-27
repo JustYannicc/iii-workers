@@ -71,11 +71,9 @@ test.each(["unavailable", "missing_permission", "unknown_quota"])(
 );
 
 test("an account that an administrator signed out is still no reason for a message", async () => {
-  assert.deepEqual(
-    await told({
-      status: "unavailable",
-      hold: { kind: "admin_disconnected" },
-    }),
-    []
-  );
+  const signedOut = {
+    status: "unavailable",
+    hold: { kind: "admin_disconnected" as const },
+  };
+  assert.deepEqual(await told(signedOut), []);
 });
