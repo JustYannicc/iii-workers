@@ -128,8 +128,6 @@ export const undatedCodex = (history: readonly Reading[]) => {
   const open = [...lengths].filter((length) => !byUse.has(length));
   return {
     clocks: clocksFor(open),
-    /** Some periods may follow each other at fixed times. */
-    mayJoin: open.length > 0,
     rows: rows.toReversed(),
   };
 };

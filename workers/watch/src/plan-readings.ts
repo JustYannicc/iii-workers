@@ -12,15 +12,13 @@ export const planReadings = (recorded: readonly Reading[]) => {
     return {
       clocks: undefined,
       countsCodex: false,
-      mayJoin: true,
       rows: bridgeReadings(recorded),
     };
   }
-  const { clocks, mayJoin, rows } = undatedCodex(recorded);
+  const { clocks, rows } = undatedCodex(recorded);
   return {
     clocks,
     countsCodex: true,
-    mayJoin,
     rows: bridgeReadings(rows, ["claude", "codex"]),
   };
 };
