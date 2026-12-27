@@ -298,13 +298,20 @@ export function prepare(
     })
   const openPane = async () => {
     const button = on.locator('[data-context-pane-button]')
-    if (phone) {
-      if (!(await pane().isVisible())) await button.click()
-    } else if (
-      (await button.getAttribute('aria-label')) !== 'Hide context pane'
-    )
-      await button.click()
-    await expect(pane()).toBeVisible()
+    // The chat is drawn anew when the screen beside it closes, and its panel
+    // with it: open is only one that stays open.
+    await expect(async () => {
+      if (phone) {
+        if (!(await pane().isVisible())) await button.click({ timeout: 2_000 })
+      } else if (
+        (await button.getAttribute('aria-label', { timeout: 2_000 })) !==
+        'Hide context pane'
+      )
+        await button.click({ timeout: 2_000 })
+      await expect(pane()).toBeVisible({ timeout: 2_000 })
+      await on.waitForTimeout(1_200)
+      expect(await pane().isVisible()).toBe(true)
+    }).toPass({ timeout: 25_000 })
   }
   const open = async () => {
     await openPane()
@@ -549,6 +556,7 @@ export function prepare(
     step,
     inBoth,
     pane,
+    openPane,
     section,
     open,
     reread,

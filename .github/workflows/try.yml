@@ -12,72 +12,8 @@ env:
   SERVERS: 9fdd836cbf416664129b872dcad9bb64de357ff5
   WORKERS: https://github.com/JustYannicc/workers.git
 jobs:
-  # The pull requests, the sections and the phone, on a stack that was built before.
-  panel:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - name: Get the console and the scripts
-        run: |
-          git init -q . && git fetch -q --depth 1 "$WORKERS" "$PANEL" && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
-          for f in zz-kit.ts zz-panel.spec.ts zz-servers.spec.ts made-up-gh.py; do git show "FETCH_HEAD:$f" > "ade/web/e2e/$f"; done
-          for f in set-up.sh try.sh; do git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/$f"; done
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin, run-id: 51724960513, github-token: "${{ github.token }}", path: got }
-      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - name: Packages, browser, pages
-        timeout-minutes: 15
-        run: bash "$RUNNER_TEMP/set-up.sh"
-      - name: Try
-        run: bash "$RUNNER_TEMP/try.sh" zz-panel.spec.ts
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
-
-  # A stack of one commit, with the harness that names the chat on a command and the ide worker that lists the servers.
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - name: Get the workers, with our scenario
-        run: |
-          git init -q . && git fetch -q --depth 1 "$WORKERS" "$SERVERS" && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
-          cd harness/tests/integration/src/scenarios
-          git show FETCH_HEAD:chat_servers.rs > chat_servers.rs
-          sed -i 's/^mod child_discovery_granted;$/mod chat_servers;\n&/; s/^        child_discovery_granted::scenario(),$/        chat_servers::scenario(),\n&/' mod.rs
-          test "$(grep -c chat_servers mod.rs)" = 2
-      - name: Get the engine
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database ide; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          # First what is ours, so that a mistake in it shows after two minutes and not at the end.
-          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          target/all/debug/harness-integration validate --scenario try-servers
-          for w in harness queue iii-directory session-manager context-manager cron state database ide ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
-          ls -la bin; tar --zstd -cf bin.tar.zst bin
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: bin-servers, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
-
+  # The servers again, with the programs that run 52048916463 built.
   servers:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -88,7 +24,7 @@ jobs:
           for f in zz-kit.ts zz-panel.spec.ts zz-servers.spec.ts made-up-gh.py; do git show "FETCH_HEAD:$f" > "ade/web/e2e/$f"; done
           for f in set-up.sh try.sh; do git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/$f"; done
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: bin-servers, path: got }
+        with: { name: bin-servers, run-id: 52048916463, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
       - name: Packages, browser, pages
         timeout-minutes: 15

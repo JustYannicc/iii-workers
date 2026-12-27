@@ -395,7 +395,7 @@ serversTest(
 
 const OTHER = 'The other chat'
 /** A second chat, on the screen with its panel. */
-async function openOther({ call, say, on, session_id }: Kit) {
+async function openOther({ call, say, on, session_id, openPane }: Kit) {
   const id = `${session_id}-other`
   say(
     'another chat',
@@ -409,6 +409,15 @@ async function openOther({ call, say, on, session_id }: Kit) {
       },
     }),
   )
+  // An empty chat has no panel.
+  await call('session::append', {
+    session_id: id,
+    message: {
+      role: 'user',
+      content: [{ type: 'text', text: 'What else runs here?' }],
+      timestamp: Date.now(),
+    },
+  })
   const row = on.getByRole('button', { name: `open ${OTHER}`, exact: true })
   await row
     .getByText(OTHER, { exact: true })
@@ -416,6 +425,7 @@ async function openOther({ call, say, on, session_id }: Kit) {
   await expect(on.locator(`[data-chat-session-id="${id}"]`)).toBeVisible({
     timeout: 20_000,
   })
+  await openPane()
 }
 
 /** Stops `program` from a chat that isn't its own: never without a question,
