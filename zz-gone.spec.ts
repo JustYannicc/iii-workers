@@ -70,6 +70,8 @@ test('a chat whose folder is gone', async ({ page, stack }) => {
     await page.goto(stack.consoleUrl)
     await expect(composer).toBeVisible({ timeout: 45_000 })
     await startReady(page, stack, say, () => picture('0-no-model'))
+    await page.getByText('Shop', { exact: true }).first().hover()
+    await page.getByRole('button', { name: 'New chat in Shop' }).click()
     await write('Water the plums')
     await send.click()
     let id = ''
