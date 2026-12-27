@@ -11,12 +11,12 @@ jobs:
       max-parallel: 2
       matrix:
         run:
-          - cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --test integration cookies_
+          - cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --test integration cookies_ && cd .. && pnpm --dir browser/ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 170666c14423a29f1ddc40c786367343b308c301
+      COMMIT: 52b21521255fcf7f8b75278887b98433e1f3691c
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
