@@ -1,8 +1,10 @@
 // What a request that asks for a change leaves open when its answer is missing or says nothing: whether
 // the change was made. Shared by connect's own request code and the kit, so it imports neither.
+import * as Predicate from "effect/Predicate";
 import { neverLanded } from "iii-effect/client";
 import type { AnySpec, CallFailed } from "iii-effect/contract";
 
+import type { Saying } from "./said-spec.ts";
 import { say } from "./said.ts";
 import type { Said } from "./said.ts";
 
@@ -35,6 +37,11 @@ export const asksForChange = ({
   readonly reads?: boolean | undefined;
 }) => method !== "GET" && !(method === "POST" && reads === true);
 
+/** Connect's advice after a change nobody can tell of, for whoever knows nothing more exact. */
+const ADVICE = "kit.redirected-write";
+/** The phrases that put it after a reason. */
+const JOINS = new Set(["said.joined", "said.then"]);
+
 /** An answer's status, and its headers as connect passes them on: names in lower case. */
 export interface Answered {
   readonly headers?: Readonly<Record<string, string>> | undefined;
@@ -58,8 +65,30 @@ export const failedOpenly = ({ headers, status }: Answered) =>
 
 /** Said after `first`, a whole sentence with its full stop: nobody can tell whether it was made. */
 export const leftOpen = (first: Said) =>
-  say("said.joined", { first, rest: say("kit.redirected-write") });
+  say("said.joined", { first, rest: say(ADVICE) });
 
 /** The same after a reason that has no full stop yet. */
 export const leftOpenAfter = (first: Said) =>
-  say("said.then", { first, rest: say("kit.redirected-write") });
+  say("said.then", { first, rest: say(ADVICE) });
+
+/**
+ * A failure's reason without connect's own advice to look first, for a worker that says more exactly
+ * where to look. Whether the advice is there is what the phrase says (`said`), so words a worker wrote
+ * itself stay whole; so does a reason from a connect that words it otherwise.
+ */
+export const withoutAdvice = ({
+  reason,
+  said,
+}: {
+  readonly reason: string;
+  readonly said?: Saying | undefined;
+}): string => {
+  const rest =
+    said !== undefined && JOINS.has(said.id) ? said.args.rest : undefined;
+  const advice = say(ADVICE).text;
+  return Predicate.isObject(rest) &&
+    rest.id === ADVICE &&
+    reason.endsWith(advice)
+    ? reason.slice(0, -advice.length).trimEnd()
+    : reason;
+};

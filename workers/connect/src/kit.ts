@@ -53,6 +53,7 @@ import { serviceContract } from "./service-contract.ts";
 
 export type { Service } from "./contracts.ts";
 export { inputFor } from "./inputs-ahead.ts";
+export { withoutAdvice } from "./left-open.ts";
 
 /** Whether an answer says neither that a write was done nor that it was refused: any 3xx. */
 const isUndecided = (status: number) => status >= 300 && status < 400;

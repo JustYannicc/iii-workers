@@ -20,7 +20,7 @@ Use it for Todoist and nothing else: it knows Todoist's own vocabulary (projects
 - You need the tasks or comments of one project, for a summary or a report.
 - A person has more than one Todoist account and names which one: pass it as `account`.
 - A function fails with `AccountNotFound` or `SignInRequired`: both carry a `sign_in_url`. Give that link to the person; nothing else fixes it.
-- A change fails with `UnexpectedAnswer` or `ServiceUnavailable`, or times out: read the task back before sending the change again, because it may have gone through.
+- A change fails with `UnexpectedAnswer`, `ServiceUnavailable`, or a `ServiceRefused` whose reason says that nobody can tell (a server error), or times out: read the task back before sending the change again, because it may have gone through.
 - An automation should start when a task is added, finished or changed: observe `todoist::on-task-changed`, never poll `todoist::tasks::list`.
 
 ## Boundaries

@@ -122,6 +122,7 @@ test("when the draft is still there nobody knows, and the person is told so", as
   assert.equal(told.length, 1);
   assert.equal(told[0]?.title, "A scheduled mail may have gone out");
   assert.match(told[0]?.details ?? "", /It is not sent again/u);
+  assert.equal(told[0]?.details?.match(/\blook/giu)?.length, 1);
 });
 
 /** One scheduled mail whose sends meet these; `later` is the draft from the second look on. */
