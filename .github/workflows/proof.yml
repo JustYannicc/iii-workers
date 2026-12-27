@@ -18,11 +18,11 @@ jobs:
       matrix:
         of:
           - {name: library, commit: 738027b9fbe1e10fab186b7e84a5ca1eeafdef2f}
-          - {name: card, commit: agents/card-says-what}
-          - {name: kiro, commit: agents/kiro-sub-agents}
-          - {name: mode, commit: agents/mode-at-start}
-          - {name: pi, commit: agents/pi-asks}
-          - {name: grok, commit: agents/grok-build-cursor}
+          - {name: card, commit: 95d755911237fb15cb6f169345fa3f8db0640fa4}
+          - {name: kiro, commit: 47e15bc0fc33dafd5723bada90285e12515260ad}
+          - {name: mode, commit: a503680ed974cf21f836c18dd59d81d5c07471ea}
+          - {name: pi, commit: fcda13b1357caaad8f7e0c9599a6a8b1cd0fe37d}
+          - {name: grok, commit: 21c2bbd683672c1fd90bd8fbc2655d16fa1c75e8}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -61,7 +61,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git agents/grok-build-cursor && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 21c2bbd683672c1fd90bd8fbc2655d16fa1c75e8 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Tests
         run: |
@@ -74,7 +74,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git agents/card-says-what && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 95d755911237fb15cb6f169345fa3f8db0640fa4 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
