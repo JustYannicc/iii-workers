@@ -6,6 +6,17 @@ permissions:
   contents: read
 jobs:
   way-back:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          [
+            "history:",
+            "alarms: never",
+            "alarms: a seat all",
+            "alarms: a seat in",
+          ]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -20,4 +31,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --reporter=silent
       - name: Run it
-        run: pnpm -C workers/pools exec vitest run --config ../../vitest.config.ts tests/way-back.test.ts
+        run: pnpm -C workers/pools exec vitest run --config ../../vitest.config.ts tests/way-back.test.ts --testTimeout 600000 -t "${{ matrix.part }}"

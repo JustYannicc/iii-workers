@@ -84,7 +84,7 @@ const observe = async (db: Database, release: Release) => {
 };
 
 // What the runtime's supervisor tells Watch about the Gateway's readiness.
-const supervise = (token: Generation, now: number) => {
+export const supervise = (token: Generation, now: number) => {
   const latest = now - (now % minute);
   writeFileSync(
     file("availability.json"),
@@ -97,7 +97,11 @@ const supervise = (token: Generation, now: number) => {
   );
 };
 
-const check = async (db: Database, release: Release, token: Generation) => {
+export const check = async (
+  db: Database,
+  release: Release,
+  token: Generation
+) => {
   await db.as(
     "pool_watch",
     release.monitor.checkMinute(monitorOf(token)).pipe(
@@ -118,7 +122,7 @@ const check = async (db: Database, release: Release, token: Generation) => {
 
 const Post = Schema.Struct({ text: Schema.String });
 /** Sends what is owed, one notice at a time, and gives the texts. */
-const send = async (
+export const send = async (
   db: Database,
   release: Release,
   token: Generation,

@@ -21,8 +21,10 @@ import { readPageStatus } from "../../watch/src/queries.ts";
 import { readPool } from "../../watch/tests/session-pools.ts";
 import { samplingMode } from "../src/sampling-mode.ts";
 import { file, pool } from "./previous-release/database.ts";
-import { installed, monitorOf } from "./previous-release/pool.ts";
+import type { Database } from "./previous-release/database.ts";
+import { installed, lease, monitorOf } from "./previous-release/pool.ts";
 import { current as release } from "./previous-release/release.ts";
+import { check, send, supervise } from "./previous-release/watch.ts";
 import { key, openWriter } from "./previous-release/writer.ts";
 
 const print = (value: Schema.Json) => {
@@ -253,6 +255,30 @@ const history = (until: number, ordinary: boolean) =>
     )
   );
 
+const record = async (db: Database, rows: ReturnType<typeof history>) => {
+  await db.as(
+    "pool_sampler",
+    Effect.gen(function* recordMinutes() {
+      const sql = yield* SqlClient.SqlClient;
+      const names = yield* release.aliases.aliases;
+      const written = rows.map((reading) => {
+        const { at, routes } = reading;
+        const payload = release.captureLayout.encodeCapture(reading);
+        const order = routes.map((_, rank) => rank);
+        return { at, payload, proof: names.order.seal(at, payload, order) };
+      });
+      yield* sql`INSERT INTO watch_readings(at_ms,payload,proof)
+        SELECT (r->>'at')::bigint, r->>'payload', r->>'proof'
+        FROM jsonb_array_elements(${JSON.stringify(written)}::jsonb) r`;
+    })
+  );
+};
+const seal = async (db: Database, from: number, to: number) => {
+  await db.query(`INSERT INTO ledger_intervals(bucket, certificate, cells)
+    SELECT t, jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb), '[]'::jsonb
+    FROM generate_series(${from}::bigint,${to}::bigint,${quarter}) t`);
+};
+
 test.each([
   { name: "never a seat", until: 0 },
   { name: "a seat all the time", until: 1 },
@@ -275,22 +301,7 @@ test.each([
   const now = rows.at(-1)?.at ?? 0;
   const last = now - (now % quarter) - quarter;
   db.at(now);
-  await db.as(
-    "pool_sampler",
-    Effect.gen(function* recordMinutes() {
-      const sql = yield* SqlClient.SqlClient;
-      const names = yield* release.aliases.aliases;
-      const written = rows.map((reading) => {
-        const { at, routes } = reading;
-        const payload = release.captureLayout.encodeCapture(reading);
-        const order = routes.map((_, rank) => rank);
-        return { at, payload, proof: names.order.seal(at, payload, order) };
-      });
-      yield* sql`INSERT INTO watch_readings(at_ms,payload,proof)
-        SELECT (r->>'at')::bigint, r->>'payload', r->>'proof'
-        FROM jsonb_array_elements(${JSON.stringify(written)}::jsonb) r`;
-    })
-  );
+  await record(db, rows);
   await db.as(
     "pool_watch",
     release.watchPolicy.savePolicy({
@@ -307,18 +318,80 @@ test.each([
       failureRate: 0.05,
     })
   );
-  await db.query(`INSERT INTO ledger_intervals(bucket, certificate, cells)
-    SELECT t, jsonb_build_object('bucket',t,'poolSafe',false,'teams','[]'::jsonb), '[]'::jsonb
-    FROM generate_series(${last - 2 * week - quarter}::bigint,${last}::bigint,${quarter}) t`);
+  await seal(db, last - 2 * week - quarter, last);
   const { stages } = await db.as(
     "pool_watch",
     release.watchQueries.readProject({ teamSizes: [3] })
   );
   const page = pageStatus(await db.as("pool_watch", readPageStatus()));
+  const dial = await db.as("pool_watch", release.watchQueries.readGauges);
   print({
     name,
+    dial: dial.providers,
     forecast: stages[0]?.providers,
     page: page.providers.map((row) => [row.provider, row.healthy]),
   });
   assert.ok(stages.length > 0);
+});
+
+const hour = 60 * minute;
+// The minute check and its messages over the last four days, every six hours for three minutes.
+test.each([
+  { name: "never a seat", until: 0 },
+  { name: "a seat all the time", until: 1 },
+  { name: "a seat in the first week only", until: 0.5 },
+])("alarms: $name", async ({ name, until }) => {
+  const db = await installed();
+  const rows = history(until, false);
+  const first = rows[0]?.at ?? 0;
+  const end = rows.at(-1)?.at ?? 0;
+  const opening = first - (first % quarter) - 2 * quarter;
+  db.at(end - 4 * 24 * hour);
+  const token = await lease(db, release);
+  await db.as("pool_watch", release.monitor.setup(monitorOf(token)));
+  await db.as(
+    "pool_writer",
+    release.samplingMode.writeSamplingMode(token, "expected")
+  );
+  let recorded = 0;
+  let sealed = opening - quarter;
+  const messages: { readonly hours: number; readonly text: string }[] = [];
+  const minuteCheck = async (at: number) => {
+    const next = rows.findIndex((row) => row.at > at);
+    const upTo = next === -1 ? rows.length : next;
+    db.at(at + 14_000);
+    await record(db, rows.slice(recorded, upTo));
+    recorded = upTo;
+    const closed = at - (at % quarter) - quarter;
+    if (closed > sealed) {
+      await seal(db, sealed + quarter, closed);
+      sealed = closed;
+    }
+    supervise(token, db.now());
+    await check(db, release, token);
+    for (const text of await send(db, release, token)) {
+      messages.push({
+        hours: Math.round((at - end) / hour) + 4 * 24,
+        text: text.slice(0, 400),
+      });
+    }
+  };
+  const times = Array.from(
+    { length: 17 },
+    (_, i) => end - (96 - 6 * i) * hour
+  ).flatMap((at) => [at - 2 * minute, at - minute, at]);
+  await Effect.runPromise(
+    Effect.forEach(
+      times,
+      (at) =>
+        Effect.promise(async () => {
+          await minuteCheck(at);
+        }),
+      { concurrency: 1, discard: true }
+    )
+  );
+  const incidents = await db.query<Schema.JsonObject>(
+    "SELECT kind, state, signal_key FROM pool_watch.watch_incidents ORDER BY 1, 3"
+  );
+  print({ name: `alarms: ${name}`, messages, incidents });
 });

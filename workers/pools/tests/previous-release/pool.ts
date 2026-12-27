@@ -73,7 +73,7 @@ export const directory = (release: Release, token: Generation) =>
 export const target = {
   channel: "CTEST",
   owner: "Operations",
-  providers: ["codex"],
+  providers: ["claude"],
   functionId: "slack::chat::post-message" as const,
   signInUrl: "https://example.org/sign-in",
   runbookUrl: "https://example.org/runbook",
@@ -87,8 +87,7 @@ export const monitorOf = (token: Generation) => ({
     zone: "UTC",
     prices: [
       {
-        provider: "codex",
-        equivalentAccount: "one",
+        provider: "claude",
         priceAsOf: 1,
         monthlyUsdPerAccount: 25,
         fixedMonthlyUsd: 0,
