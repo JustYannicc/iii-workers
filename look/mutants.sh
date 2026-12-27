@@ -16,9 +16,10 @@ echo "== N more speaks for all"; mutate $S/ConversationSidebar.tsx "statusOf(ite
 echo "== also when open"; mutate $S/ConversationSidebar.tsx "          folded &&
           !group.shelf &&" "          !group.shelf &&"; run red
 echo "== a sub-agent out of sight says nothing"; mutate $S/groups/group-status.ts "withBelow(node.conversation)" "node.conversation"; run red
-echo "== words beside the buttons"; mutate $S/ConversationSidebar.tsx "item.project || harness !== undefined" "false"; run red
+echo "== words beside the buttons"; mutate $S/ConversationGroupHeader.tsx "Boolean(chatProject || project || harness)" "false"; run red
 echo "== an archived project counts nobody"; mutate $S/ConversationSidebar.tsx "filedAway({ conversation: c, depth: 0, children: [] })" "false"; run red
 echo "== the plain heading says nothing"; mutate $S/ConversationGroupHeader.tsx "      {status ? (
         <HeadingStatus>{status}</HeadingStatus>" "      {null ? (
         <HeadingStatus>{status}</HeadingStatus>"; run red
+echo "== the card without the word"; mutate $S/ConversationGroupHeader.tsx "statusInWords={status ? statusOf?.(false) : null}" "statusInWords={status}"; run red
 exit $bad
