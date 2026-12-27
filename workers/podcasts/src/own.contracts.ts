@@ -272,7 +272,7 @@ export const remove = defineFunction({
     "The person, with the button on the Podcasts page, which asks once more. An agent asks them with podcasts::feeds::delete.",
   callers: "app",
   description:
-    "Deletes a feed for good, for the Podcasts page alone: its episodes, where the person is in them, and the private address kept for it.",
+    "Deletes a feed for good, for the Podcasts page alone: its episodes, the copies of them in storage, where the person is in them, and the private address kept for it.",
   error: Schema.Union([FeedRefused, NoSuchFeed, NotThatFeed, StoreUnavailable]),
   id: "podcasts::feeds::remove",
   input: takesOnly(

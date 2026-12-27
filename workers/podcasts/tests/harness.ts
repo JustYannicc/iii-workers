@@ -119,7 +119,10 @@ const SecretCall = Schema.Struct({
 
 /** The secrets worker, as far as this worker uses it, over a map a test reads. */
 const secretsOf =
-  (vault: Map<string, string>): NonNullable<TestLayerOptions["intercept"]> =>
+  (
+    vault: Map<string, string>,
+    trouble: { readonly deletingAnswersLost: boolean }
+  ): NonNullable<TestLayerOptions["intercept"]> =>
   ({ functionId, payload }, proceed) => {
     if (!functionId.startsWith("secrets::")) {
       return proceed;
@@ -135,7 +138,12 @@ const secretsOf =
         : Effect.succeed({ name: secret, value: kept });
     }
     if (functionId === "secrets::delete") {
-      return Effect.succeed({ deleted: vault.delete(secret) });
+      const deleted = vault.delete(secret);
+      return trouble.deletingAnswersLost
+        ? Effect.fail(
+            new CallFailed({ code: "TIMEOUT", functionId, message: "lost" })
+          )
+        : Effect.succeed({ deleted });
     }
     const swapped = (kept ?? null) === expected;
     if (swapped) {
@@ -268,6 +276,8 @@ export const podcasts = (
 ) => {
   const events: WideEvent[] = [];
   const vault = new Map<string, string>();
+  /** What goes wrong with the secrets worker, as a test sets it. */
+  const secretsTrouble = { deletingAnswersLost: false };
   const database = databaseInMemory();
   const state = memoryState();
   const live = Layer.mergeAll(
@@ -312,7 +322,9 @@ export const podcasts = (
         // Without it, a call of it finds no such function.
         intercept: (asked, proceed) => {
           const stored = storage(asked, proceed);
-          const answer = secrets ? secretsOf(vault)(asked, stored) : stored;
+          const answer = secrets
+            ? secretsOf(vault, secretsTrouble)(asked, stored)
+            : stored;
           return slowDatabase && asked.functionId.startsWith("database::")
             ? Effect.delay(answer, "4 millis")
             : answer;
@@ -340,5 +352,12 @@ export const podcasts = (
         )
       )
     );
-  return { database: database.main, events, run, store, vault };
+  return {
+    database: database.main,
+    events,
+    run,
+    secretsTrouble,
+    store,
+    vault,
+  };
 };

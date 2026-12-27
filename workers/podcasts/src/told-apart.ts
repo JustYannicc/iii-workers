@@ -20,8 +20,8 @@ const asSeen = (words: string) =>
     .replaceAll(/[\s\u2800]+/gu, " ")
     .trim();
 
-const nameRead = (title: string) => {
-  const line = deletion.line({ id: "", private_now: true, title_now: title });
+const nameRead = (title: string, private_now: boolean) => {
+  const line = deletion.line({ id: "", private_now, title_now: title });
   const { cut, name } = NAME.exec(line)?.groups ?? {};
   // A line without the name shows nothing to tell it by.
   return {
@@ -30,10 +30,13 @@ const nameRead = (title: string) => {
   };
 };
 
-/** Whether two titles read the same there; of two that were cut, only the starts were read. */
-export const readAlike = (one: string, other: string) => {
-  const a = nameRead(one);
-  const b = nameRead(other);
+/**
+ * Whether two titles read the same there, both private or both public; of two that were cut, only the
+ * starts were read.
+ */
+export const readAlike = (one: string, other: string, isPrivate: boolean) => {
+  const a = nameRead(one, isPrivate);
+  const b = nameRead(other, isPrivate);
   // Of a name that starts with a long address nothing is read, which is the start of no other.
   return a.isCut && b.isCut && a.seen !== "" && b.seen !== ""
     ? a.seen.startsWith(b.seen) || b.seen.startsWith(a.seen)
