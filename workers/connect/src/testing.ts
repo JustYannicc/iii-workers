@@ -438,7 +438,7 @@ export const withConnect = (
       const { account: _name, labels: _labels, ...answered } = reply;
       return answered;
     });
-  const asked: AskedInput[] = [];
+  const askedAhead: AskedInput[] = [];
   // As connect holds it: only the service's own worker, a declared input, and whom it is for exactly
   // when it is for one person, by an id and name connect takes. What was asked is recorded once it is taken.
   const askedFor = (input: AskedInput) =>
@@ -458,7 +458,7 @@ export const withConnect = (
           return yield* inputRefused(refused);
         }
       }
-      asked.push(input);
+      askedAhead.push(input);
       return { account: input.account ?? "work", ...asks(input) };
     });
   const connect = serve(
@@ -493,7 +493,7 @@ export const withConnect = (
         Effect.result(effect).pipe(Effect.provide(layer))
       ),
     /** What was asked of the person ahead (connect::inputs::ask), in order. */
-    asked,
+    askedAhead,
     sent,
   };
 };
