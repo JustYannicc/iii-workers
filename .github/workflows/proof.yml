@@ -1,0 +1,82 @@
+name: identity with real sign-in providers
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: engine, repository: JustYannicc/iii, commit: 99f6ec361193778036993714d4263ee13444a412, folder: ".", build: "cargo build --locked -p iii --bin iii", program: target/debug/iii }
+          - { what: identity, repository: JustYannicc/workers, commit: 6fd5fb361e1fbc8061567a767d4fb8aafc5e2916, folder: identity, build: "cargo build --locked", program: identity/target/debug/identity }
+    name: build the ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", SKIP_UI_BUILD: "1" }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/${{ matrix.repository }}.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the engine's page
+        if: matrix.what == 'engine'
+        run: |
+          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir engine/src/workers/observability/ui build
+      - name: Build
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.build }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "program-${{ matrix.what }}", path: "${{ matrix.program }}", retention-days: 3, if-no-files-found: error }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [made-up, keycloak, authentik]
+    name: people of ${{ matrix.provider }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the script
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "program-*", path: programs, merge-multiple: true }
+      - name: Made-up passwords, new on each run
+        run: |
+          for name in ADMIN_PASSWORD ADMIN_TOKEN DATABASE_PASSWORD SERVER_KEY; do
+            value=$(openssl rand -hex 32); echo "::add-mask::$value"; echo "$name=$value" >> "$GITHUB_ENV"
+          done
+          chmod +x programs/*; programs/iii --version; node --version
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/sdk" iii-sdk@0.28.0
+      - name: Start Keycloak
+        if: matrix.provider == 'keycloak'
+        run: |
+          docker run -d --name provider --network host -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+            quay.io/keycloak/keycloak:26.8.4 start-dev --http-host=127.0.0.1
+      - name: Start Authentik
+        if: matrix.provider == 'authentik'
+        run: |
+          image=ghcr.io/goauthentik/server:2026.11.1
+          docker pull -q "$image"; docker network create ak
+          docker run -d --name database --network ak -e POSTGRES_DB=authentik -e POSTGRES_USER=authentik -e POSTGRES_PASSWORD="$DATABASE_PASSWORD" postgres:16-alpine
+          for _ in $(seq 40); do docker exec database pg_isready -h 127.0.0.1 -U authentik -d authentik && break; sleep 1; done
+          settings=(-e AUTHENTIK_POSTGRESQL__HOST=database -e AUTHENTIK_POSTGRESQL__NAME=authentik -e AUTHENTIK_POSTGRESQL__USER=authentik
+            -e AUTHENTIK_POSTGRESQL__PASSWORD="$DATABASE_PASSWORD" -e AUTHENTIK_SECRET_KEY="$SERVER_KEY" -e AUTHENTIK_BOOTSTRAP_PASSWORD="$ADMIN_PASSWORD"
+            -e AUTHENTIK_BOOTSTRAP_TOKEN="$ADMIN_TOKEN" -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.com -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false)
+          docker run -d --name provider --network ak --shm-size 512m -p 127.0.0.1:9000:9000 "${settings[@]}" "$image" server
+          docker run -d --name helper --network ak --shm-size 512m "${settings[@]}" "$image" worker
+      - name: Try it
+        run: |
+          PROVIDER=${{ matrix.provider }} ENGINE_BIN=$PWD/programs/iii IDENTITY_BIN=$PWD/programs/identity SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1200 node trial/try.mjs
+      - name: What the provider said
+        if: failure() && matrix.provider != 'made-up'
+        run: for name in provider helper; do docker logs --tail 40 "$name" 2>&1 | cut -c1-300 || true; done
