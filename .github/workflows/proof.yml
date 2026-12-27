@@ -1,0 +1,72 @@
+name: Pull requests page, seven commits
+on:
+  push:
+    branches: ["proof/n36-seven"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { name: no-clock, commit: 2a15a7c21602521397c91ad7ce01da90581304a4 }
+          - { name: beside, commit: 1684d90a09a81af65119567876c2f1e69b457780 }
+          - { name: start-folded, commit: 6deb3ffd2ccfa8f2ea32c3538faeac25b515a3a7 }
+          - { name: hide-tests, commit: 122bcfe5b6dcb0e7846bfd32ddbc0cadae57c51d }
+          - { name: linked-words, commit: 2d39b5dc9eee7547a724654ba47e1a9ae9662e7d }
+          - { name: keep-order, commit: 502fccbc0c8688e632bda2c7a921d3fa2afd68d2 }
+          - { name: diff-settings, commit: 179787e67a7e6311f250c9bfeccec08788352ef0 }
+    name: ${{ matrix.name }}
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: types
+        if: always()
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - name: lint of what changed (ChatAside.tsx has three from before)
+        if: always()
+        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src e2e | grep -E '\.tsx?$' | grep -v ChatAside.tsx | xargs pnpm exec biome check && pnpm lint:design
+        working-directory: ade/web
+      - name: tests
+        if: always()
+        run: pnpm exec vitest run src/pages src/lib src/components
+        working-directory: ade/web
+      - name: how many tests the pages have
+        if: always()
+        run: echo "PAGES $([ -d src/pages/Items ] && pnpm exec vitest list src/pages/Items | grep -c ' > ')"
+        working-directory: ade/web
+  tailscale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 55e024bb456f1c88901d9a4b9fd4d7dad48fea31 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir tailscale/ui build
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2a15a7c21602521397c91ad7ce01da90581304a4 && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got, run-id: "52033723629", github-token: "${{ github.token }}" }
+      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/* && ls bin
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1
+      - name: Browser tests of the pages
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test $(ls e2e/items-*.spec.ts) --reporter=line --workers=2 --repeat-each=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with: { name: pics, path: "target/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
