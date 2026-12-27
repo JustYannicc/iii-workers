@@ -9,15 +9,16 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        run:
-          - google-chrome --version && cargo test --locked --test integration marked -- --nocapture && cargo test --locked --no-fail-fast
+        include:
+          - { what: main, repository: iii-hq/workers, commit: 9eb457d092ea2bdb41f125afa096f910a04b34f6 }
+          - { what: before, repository: JustYannicc/workers, commit: b59fedd47001b95229fc13eeaf447d9f80cc1b05 }
+          - { what: card, repository: JustYannicc/workers, commit: 9f49c81b0ff1588de3f7ab667267de04a845e32a }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: 9f49c81b0ff1588de3f7ab667267de04a845e32a # the full hash, pushed to the fork
+      REPOSITORY: ${{ matrix.repository }}
+      COMMIT: ${{ matrix.commit }}
       FOLDER: browser # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       BROWSER_TEST_REQUIRE_ENGINE: "1" # a missing engine or Chrome fails
@@ -47,4 +48,8 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          google-chrome --version; sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          cargo test --locked --test integration --no-run
+          for i in 1 2 3; do
+            cargo test --locked --test integration a_chromium_provider_supplies -- --nocapture > "run$i.log" 2>&1 && echo "RESULT ${{ matrix.what }} $i green" || { echo "RESULT ${{ matrix.what }} $i red"; grep -E "launch_failed|sandbox|did not start" "run$i.log" | cut -c1-900 | tail -6; }
+          done
