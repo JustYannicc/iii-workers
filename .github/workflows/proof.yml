@@ -16,8 +16,8 @@ jobs:
         include:
           - { name: cached context-manager tests, folder: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
           - { name: cached context-manager clippy, folder: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: cached harness tests, folder: harness, commit: dd251c1b22e92501dddc92f7721430db47364177, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: cached harness clippy, folder: harness, commit: dd251c1b22e92501dddc92f7721430db47364177, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cached harness tests, folder: harness, commit: 9666850ef703e2870754dbef4c346c89865bbe6b, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: cached harness clippy, folder: harness, commit: 9666850ef703e2870754dbef4c346c89865bbe6b, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -78,7 +78,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { worker: harness, commit: dd251c1b22e92501dddc92f7721430db47364177 }
+          - { worker: harness, commit: 9666850ef703e2870754dbef4c346c89865bbe6b }
           - { worker: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
