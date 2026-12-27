@@ -327,7 +327,6 @@ export const readUnlessKnown = (
           if (!service && kind === "other") {
             // Nothing a slot can hold. That puts only this one out.
             return yield* new RecordUnread({
-              limited: false,
               replaced: false,
               intact: false,
             });
@@ -353,8 +352,7 @@ export const readUnlessKnown = (
         probe ? joined : since,
         replaced && !probe ? 0 : lookMs
       );
-      const limited = marks.limited();
-      const kept = limited
+      const kept = marks.limited()
         ? vouched(yield* marks.held(name, last), known)
         : undefined;
       if (kept) {
@@ -365,6 +363,6 @@ export const readUnlessKnown = (
       // was signed out.
       const intact =
         !heldEmpty && last !== undefined && marks.matches(name, known, last);
-      return yield* new RecordUnread({ limited, replaced, intact });
+      return yield* new RecordUnread({ replaced, intact });
     }).pipe(marks.turn(name));
   }).pipe(Effect.withTracerEnabled(false));

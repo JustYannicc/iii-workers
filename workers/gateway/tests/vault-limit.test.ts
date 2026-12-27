@@ -52,6 +52,7 @@ test("idle at the limit: confirmed accounts stay for 25 hours, and the store is 
       assert.ok(store.total() - before <= 40, `${store.total() - before}`);
       yield* pass(70 * minute);
       assert.deepEqual(yield* pool.inventory, []);
+      assert.equal(yield* pool.cause, "store");
       store.trouble(undefined);
       yield* pass(hour);
       yield* pool.ready;
@@ -125,6 +126,8 @@ test("a replacement at the limit is not ready, asks little, and starts once the 
       assert.deepEqual(yield* next.inventory, []);
       assert.ok(store.total() - before <= 6, `${store.total() - before}`);
       assert.equal(next.states.at(-1), "limited");
+      // It has proven no record yet, so it is no pool that waits.
+      assert.equal(yield* next.cause, "other");
       store.trouble(undefined);
       yield* pass(20 * minute);
       yield* next.ready;

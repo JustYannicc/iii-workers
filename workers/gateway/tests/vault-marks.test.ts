@@ -354,13 +354,53 @@ test("a readiness check waits to hear of the limit, also for a replaced record",
       store.slow(0, 50);
       const reading = yield* Effect.forkChild(
         readUnlessKnown(policy, account, false, known, { probe: true }).pipe(
-          Effect.flip
+          Effect.flip,
+          // Known by the time it fails, not only later.
+          Effect.map((failure) => ({ failure, limited: marks.limited() }))
         ),
         { startImmediately: true }
       );
       yield* pass(100);
-      const failure = yield* Fiber.join(reading);
-      assert.ok(failure instanceof RecordUnread && failure.limited);
+      const { failure, limited } = yield* Fiber.join(reading);
+      assert.ok(failure instanceof RecordUnread);
+      assert.equal(limited, true);
+    }).pipe(
+      Effect.provide(
+        Layer.merge(
+          testLayer({
+            name: "pools",
+            intercept: (asked) => store.answer(asked),
+          }),
+          TestClock.layer()
+        )
+      )
+    )
+  );
+});
+
+test("a read that proves nothing does not end a limit before the store's worker does", async () => {
+  const store = countingStore([account]);
+  await run(
+    Effect.gen(function* answered() {
+      const marks = recordMarks("a".repeat(64), "counted", 1);
+      // One read finds the limit, and its worker then says so.
+      store.trouble("limited");
+      yield* store
+        .answer({
+          functionId: "secrets::resolve",
+          payload: { ref: `secret://pool.${account}` },
+        })
+        .pipe(Effect.ignore);
+      yield* marks.lookFor(0n, 1000);
+      assert.equal(marks.limited(), true);
+      assert.equal(yield* marks.away, true);
+      yield* pass(2 * 60_000);
+      store.trouble(undefined);
+      marks.answered(yield* Clock.monotonicTimeNanos);
+      assert.equal(yield* marks.away, true);
+      yield* marks.lookFor(yield* Clock.monotonicTimeNanos, 1000);
+      assert.equal(marks.limited(), false);
+      assert.equal(yield* marks.away, false);
     }).pipe(
       Effect.provide(
         Layer.merge(

@@ -38,14 +38,12 @@ const returnWaitNanos = minute;
 const retryNanos = 90n * second;
 
 /** The slot's record could not be read, and no mark can vouch for the one
- * named. `limited`: the store is over its limit. `replaced`: `secrets` shows
- * that the slot holds another record now, so a live answer has to end.
- * `intact`: it is still the slot's as far as `secrets` shows, so nothing is
- * known against it. */
+ * named. `replaced`: `secrets` shows that the slot holds another record now, so
+ * a live answer has to end. `intact`: it is still the slot's as far as
+ * `secrets` shows, so nothing is known against it. */
 export class RecordUnread extends Schema.TaggedError<RecordUnread>()(
   "RecordUnread",
   {
-    limited: Schema.Boolean,
     replaced: Schema.Boolean,
     intact: Schema.Boolean,
   }
@@ -446,12 +444,15 @@ export const recordMarks = (
     /** Whether the store itself says it is over its limit, by the last look.
      * A pool whose access was taken away is not merely limited. */
     limited: () => caseNow() === "limited",
-    /** Whether the store is away or turns the pool down, by its worker's word. */
+    /** Whether the store is away or turns the pool down, by its worker's word.
+     * At its limit that stands until the worker says another: a read answered
+     * meanwhile that proves nothing opens no account yet. */
     away: Clock.monotonicTimeNanos.pipe(
       Effect.map(
         (now) =>
-          outage !== undefined &&
-          (outage.back === undefined || now - outage.back < returnNanos)
+          caseNow() === "limited" ||
+          (outage !== undefined &&
+            (outage.back === undefined || now - outage.back < returnNanos))
       )
     ),
     /** Asks for the store's own word once the last one is 15 seconds old.

@@ -51,6 +51,8 @@ interface Asked {
 /** `no_answer`: it takes a write, and finishes it after everyone gave up. */
 type Trouble =
   | "limited"
+  /** No item can be read, and the vault is still found. */
+  | "limited_reads"
   | "no_writes"
   | "no_answer"
   | "unreachable"
@@ -128,11 +130,16 @@ export const countingStore = (accounts: readonly string[]) => {
       }
       if (
         trouble === "limited" ||
+        (trouble === "limited_reads" && kind === "reads") ||
         (trouble === "no_writes" && budget === "write")
       ) {
         const wait = Math.min((cooldown?.wait ?? minute / 2) * 2, 60 * minute);
         cooling[budget] = { until: now + wait, wait };
-      } else if (trouble === undefined || trouble === "no_writes") {
+      } else if (
+        trouble === undefined ||
+        trouble === "no_writes" ||
+        trouble === "limited_reads"
+      ) {
         cooling[budget] = undefined;
         return;
       }
