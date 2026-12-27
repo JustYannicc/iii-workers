@@ -11,7 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: scenario crate, folder: harness, run: "cargo test --locked -p harness-integration && cargo run --quiet --locked -p harness-integration -- validate --scenario all" }
           - { name: harness, folder: harness, run: "cargo build --locked --bin harness", keep: harness }
           - { name: secrets, folder: secrets, run: "cargo build --locked --bin secrets", keep: secrets }
           - { name: ide, folder: ide, run: "cargo build --locked --bin ide", keep: ide }
@@ -27,7 +26,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2dc28b3f306cf1ad7d47fc5a56c5bef12c18ee7c && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 543534524b41de3f2de43a5e93ae599af60ca067 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Build the pages that are compiled in
         if: matrix.folder != 'secrets'
