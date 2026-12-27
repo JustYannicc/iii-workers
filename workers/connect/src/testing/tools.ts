@@ -149,9 +149,7 @@ export const toolStandIn = ({
         Effect.result
       );
       faults.push(...server.faults);
-      return yield* Result.isSuccess(answered)
-        ? Effect.succeed(answered.success)
-        : Effect.fail(answered.failure);
+      return yield* Effect.fromResult(answered);
     }).pipe(
       Effect.provide(settings.of(defaults)),
       Effect.provideService(PublicUrl, {
