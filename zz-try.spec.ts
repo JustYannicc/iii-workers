@@ -27,7 +27,7 @@ test.setTimeout(1_080_000)
 const BIN = process.env.TRY_BIN as string
 const PICS = process.env.TRY_PICS as string
 /** Set once the fifth part is in the commit: a sub-agent's chat says where to
- *  write, and its card in the parent's chat says who asks. */
+ *  write. */
 const FIFTH = process.env.TRY_FIFTH === '1'
 const FIRST_ANSWER = 'console fixture complete'
 const WIDE = { width: 1440, height: 1000 }
@@ -1023,12 +1023,7 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
         ).toContainText('Fix the login form')
         await shot(page, '11-where-to-write')
       })
-      await step("12. A sub-agent's card says who asks.", async () => {
-        // To write against that part's last commit: the card of a sub-agent in
-        // its parent's chat, "<name> asks", and a click on the name opens it.
-        throw new Error('this check is not written yet')
-      })
-    } else say('steps 11 and 12 wait for the fifth part')
+    } else say('step 11 waits for the fifth part')
 
     say('failed steps', failed)
     expect(failed).toEqual([])

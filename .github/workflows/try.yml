@@ -1,4 +1,4 @@
-name: Try four parts about sub-agents in a running console
+name: Try five parts about sub-agents in a running console
 on:
   push:
     branches: ["proof/n27-children"]
@@ -6,9 +6,9 @@ permissions:
   contents: read
 env:
   # The one place that says what is tried: a full commit of the public fork.
-  TRY_COMMIT: 046bc7f94b81c54d758d2225f469e2d2fce581dd
+  TRY_COMMIT: a7e19bb4f8c44a0ab717fd766b9324b0e84914f9
   # "1" once that commit has the fifth part (ade/child-says-where-to-write).
-  TRY_FIFTH: "0"
+  TRY_FIFTH: "1"
 jobs:
   build:
     runs-on: ubuntu-24.04
