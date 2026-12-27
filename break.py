@@ -12,8 +12,14 @@ CASES = [
  ('takes a name twice', D, 'filled && wanted !== \'\' && problem === null', "filled && wanted !== ''", ADE),
  ('loses line breaks', D, 'if (several) event.preventDefault()', '', ADE),
  ('writes the value into the page', D, "type=\"password\"\n", 'type="password"\n              value={field.current?.value ?? \'\'}\n', ADE),
- ('keeps NAME= with the value', D, 'detectPastedSecret(typed)?.value ?? typed', 'typed', ADE),
- ('names nothing in the message', K, "            refer([name])\n", '', ADE),
+ ('keeps NAME= with the value', D, '(known ?? split)?.value ?? typed', 'typed', ADE),
+ ('names nothing in the message', K, "            refer([name], insert)\n", '', ADE),
+ ('writes it at the end, not at the caret', K, 'refer([name], insert)', 'refer([name])', ADE),
+ ('stays open for an agent that cannot ask', K, 'adding === sessionId && enabled ?', 'adding === sessionId ?', ADE),
+ ('leaves the value in the field', D, "      input.value = ''\n", '', ADE),
+ ('cuts the spaces at its ends', D, "const typed = field.current?.value ?? ''", "const typed = field.current?.value.trim() ?? ''", ADE),
+ ('takes a dropped text of several lines', D, 'onDrop={(event) => refuseLines(event, event.dataTransfer)}', '', ADE),
+ ('replaces without a word', D, '{replaces ? (', '{false ? (', ADE),
 ]
 MCP_CASES = [
  ('claims every MCP call', Q, "asked.has(serverOf(functionId) ?? '')", 'serverOf(functionId) !== null', MCP),
@@ -27,6 +33,9 @@ MCP_CASES = [
  ('leaves the renderer behind', Q, '    stop()\n    off()\n', '    stop()\n', MCP),
 ]
 if sys.argv[1:] == ['mcp']: CASES = MCP_CASES
+for folder, tests in {(f, tuple(t)) for _, _, _, _, (f, t), *_ in CASES}:
+    # Red without a break, they'd "catch" everything.
+    if subprocess.run(['node', 'node_modules/vitest/vitest.mjs', 'run', *tests], cwd=folder).returncode: sys.exit('red before anything was broken')
 survived = []
 for name, path, a, b, (folder, tests), *more in CASES:
     whole = open(path).read(); s = whole; pairs = [(a, b)] + ([tuple(more)] if more else [])
