@@ -134,7 +134,9 @@ for (const { site, worker } of sites) {
       : (site.pages.find((p) => !p.includes("*")) ?? "/");
   const withTokens = (site.apis ?? []).flatMap(({ auth = [], origin }) =>
     auth.flatMap((one) =>
-      "token" in one ? [{ ...one.token, on: origin }] : []
+      "token" in one
+        ? [{ ...one.token, inBody: one.in_body !== undefined, on: origin }]
+        : []
     )
   );
   const codes = withTokens.flatMap(({ code_from: code }) =>
@@ -200,6 +202,12 @@ for (const { site, worker } of sites) {
     assert.ok(seen.length > 0);
   });
 
+  /** What a call to an API needs whose token goes into the body: a body to go into. */
+  const bodyFor = (origin = site.origins[0]) =>
+    withTokens.some((token) => token.on === origin && token.inBody)
+      ? { body: {} }
+      : {};
+
   // One that reads and one that writes on each of its hosts: they all go the same way.
   const kinds = new Map(
     site.endpoints
@@ -213,6 +221,7 @@ for (const { site, worker } of sites) {
       method: endpoint.method,
       path: endpoint.path.replaceAll("*", "1"),
       site: site.id,
+      ...bodyFor(endpoint.origin),
     };
     if (endpoint.origin !== undefined) {
       input.origin = endpoint.origin;
@@ -268,6 +277,7 @@ for (const { site, worker } of sites) {
               method: needsToken.method,
               path: needsToken.path.replaceAll("*", "1"),
               site: site.id,
+              ...bodyFor(needsToken.origin),
             })
           )
       );

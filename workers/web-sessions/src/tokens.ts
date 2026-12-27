@@ -1,8 +1,9 @@
 // Tokens a site's own pages fetch with the session and keep only in memory (an access token from
 // an OAuth refresh with the SSO cookies, a visitor token from a response header). web-sessions
 // fetches each the way the page does, keeps it in its own memory until it runs out, and adds it
-// to the calls it belongs to. It is never stored, logged or returned. A token some sites trade for a
-// one-use code (`code_from`) is fetched from the page alone.
+// to the calls it belongs to, in a header or in the body (body-tokens.ts). It is never stored, logged
+// or returned. A token some sites trade for a one-use code (`code_from`) is fetched from the page
+// alone.
 import { Effect } from "effect";
 import type { Schema } from "effect";
 
@@ -53,6 +54,38 @@ const at = (value: Schema.Json, field: string): string | undefined => {
   return typeof current === "string" ? current : undefined;
 };
 
+/**
+ * Whether the API on `origin` takes the account's token from an endpoint that names the status it says
+ * "nobody is signed in" with. Then that endpoint alone says so.
+ */
+export const tokenSaysWho = (site: Site, origin: string): boolean =>
+  (apiOf(site, origin)?.auth ?? []).some(
+    (auth) =>
+      "token" in auth &&
+      auth.only !== "visitor" &&
+      auth.token.signed_out_status !== undefined
+  );
+
+/**
+ * What a call the API on `origin` refused fails with. The tokens it was sent are dropped. The person
+ * has to sign in, except where the token's endpoint says who is signed in: it gave the token, so the
+ * refusal is the site's trouble.
+ */
+export const refusedCall = (
+  site: Site,
+  account: string,
+  { method, status }: { readonly method: string; readonly status: number },
+  origin: string
+) => {
+  forgetTokens(site.id, account);
+  return tokenSaysWho(site, origin)
+    ? new SiteUnavailable({
+        reason: `the site's API refused the call with ${status}, though the site had given a token for it${method === "GET" ? "" : "; a call that is not a GET is not sent again, and may have done what it asked"}`,
+        site: site.id,
+      })
+    : needsPerson(site, account, "signed_out");
+};
+
 /** How one call fetches a token: through the same transport as the call itself. */
 export type Fetch<E, R> = (
   method: string,
@@ -88,7 +121,7 @@ const fromPage =
  */
 export interface Undo {
   before?: Saved | undefined;
-  /** A fetch began, and no token is known to have come of it. */
+  /** A fetch began, and nothing that could be read is known to have come of it. */
   failed: boolean;
 }
 
@@ -115,6 +148,42 @@ const tokenless = (
   return endedAt === "code"
     ? `${code?.provider} did not send the page back with a code`
     : `the token endpoint ${path.split("?")[0]} answered ${status} without a token`;
+};
+
+/**
+ * Whether a token endpoint's answer is for the person, mostly as nobody is signed in. Where the
+ * description names the status that says so, that one without a token, and no other answer. Else a 401,
+ * a redirect to sign in, or OAuth's 400 invalid_grant (RFC 6749 5.2). Any other 400 or a 403 is the
+ * description's or the site's problem, not the person's, and nobody is asked to sign in for it. Where
+ * the token is traded for a code, only the sign-in host says so: once it gave a code the person is
+ * signed in there, and a refused code (invalid_grant again) says nothing of them.
+ */
+const isForPerson = (
+  site: Site,
+  from: TokenAuth["token"],
+  answer: Answer,
+  token: string | undefined
+) => {
+  if (from.code_from !== undefined) {
+    return answer.endedAt === "nobody" || answer.endedAt === "consent";
+  }
+  if (from.signed_out_status !== undefined) {
+    return token === undefined && answer.status === from.signed_out_status;
+  }
+  return (
+    answer.status === 401 ||
+    (answer.status === 400 && at(answer.body, "error") === "invalid_grant") ||
+    signedOut(site, answer)
+  );
+};
+
+/** The token an answer holds, where the description says it is; an empty one is none. */
+const tokenIn = (from: TokenAuth["token"], answer: Answer) => {
+  const value =
+    from.from_header === undefined
+      ? at(answer.body, from.field ?? "access_token")
+      : answer.headers?.[from.from_header];
+  return value === "" ? undefined : value;
 };
 
 /**
@@ -148,19 +217,8 @@ const fetchToken = <E, R>(
       return yield* needsPerson(site, account, "captcha");
     }
     yield* limited(site, answer, 2000);
-    // Signed out: a 401, a redirect to sign in, or OAuth's 400 invalid_grant (RFC 6749 5.2). Any
-    // other 400 or a 403 is the description's or the site's problem, not the person's: it is
-    // SiteUnavailable below, and nobody is asked to sign in for it. Where the token is traded for a
-    // code, only the sign-in host says so: once it gave a code the person is signed in there, and a
-    // refused code (invalid_grant again) says nothing of them.
-    const refused =
-      from.code_from === undefined
-        ? answer.status === 401 ||
-          (answer.status === 400 &&
-            at(answer.body, "error") === "invalid_grant") ||
-          signedOut(site, answer)
-        : answer.endedAt === "nobody" || answer.endedAt === "consent";
-    if (refused) {
+    const value = tokenIn(from, answer);
+    if (isForPerson(site, from, answer, value)) {
       // A visitor has no session to lose: a token it may not have is simply not sent.
       if (visitor) {
         return;
@@ -175,11 +233,7 @@ const fetchToken = <E, R>(
       }
       return yield* failure;
     }
-    const value =
-      from.from_header === undefined
-        ? at(answer.body, from.field ?? "access_token")
-        : answer.headers?.[from.from_header];
-    if (value === undefined || value === "") {
+    if (value === undefined) {
       return yield* new SiteUnavailable({
         reason: tokenless(from, answer),
         site: site.id,
@@ -188,24 +242,33 @@ const fetchToken = <E, R>(
     return value;
   });
 
+/** The tokens a call carries: by header name, and by the dotted field of its JSON body. */
+export interface Tokens {
+  readonly fields: Readonly<Record<string, string>>;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/** What a call sent of them, to withhold from its answer. */
+export const sentOf = ({ fields, headers }: Tokens): readonly string[] => [
+  ...Object.values(fields),
+  ...Object.values(headers),
+];
+
 /**
- * The headers the site's pages add from tokens they fetch, for a call to `url`. A cached token
- * is used while it has more than 30 seconds left; otherwise the token endpoint is called.
+ * What the site's pages add from tokens they fetch, for a call to `url`. A cached token is used
+ * while it has more than 30 seconds left; otherwise the token endpoint is called.
  */
-export const tokenHeaders = <E, R>(
+export const tokensFor = <E, R>(
   site: Site,
   account: string,
   url: URL,
   send: Fetch<E, R>,
   nowMs: number,
   visitor = false
-): Effect.Effect<
-  Record<string, string>,
-  E | NeedsPerson | SiteUnavailable | TooFast,
-  R
-> =>
+): Effect.Effect<Tokens, E | NeedsPerson | SiteUnavailable | TooFast, R> =>
   Effect.gen(function* tokens() {
-    const out: Record<string, string> = {};
+    const fields: Record<string, string> = {};
+    const headers: Record<string, string> = {};
     for (const auth of apiOf(site, url.origin)?.auth ?? []) {
       const whose = visitor ? "visitor" : "account";
       if (!("token" in auth) || (auth.only ?? whose) !== whose) {
@@ -214,7 +277,11 @@ export const tokenHeaders = <E, R>(
       // Keyed by what the token is, not where it sits in the description, and by the site's hosts:
       // a description with other hosts gets none fetched with a session that was not for them.
       const from = auth.token;
-      const key = `${site.id}/${account}/${auth.header}/${from.method} ${from.origin ?? url.origin}${from.path} ${hostsKey(hostsOf(site))}`;
+      const place =
+        auth.in_body === undefined
+          ? `header ${auth.header}`
+          : `body ${auth.in_body}`;
+      const key = `${site.id}/${account}/${place}/${from.method} ${from.origin ?? url.origin}${from.path} ${hostsKey(hostsOf(site))}`;
       const held = cache.get(key);
       const fresh = held !== undefined && held.until > nowMs + 30_000;
       const value = fresh
@@ -230,12 +297,17 @@ export const tokenHeaders = <E, R>(
           value,
         });
       }
-      out[auth.header] = `${auth.prefix ?? ""}${value}`;
+      const sent = `${auth.prefix ?? ""}${value}`;
+      if (auth.in_body !== undefined) {
+        fields[auth.in_body] = sent;
+      } else if (auth.header !== undefined) {
+        headers[auth.header] = sent;
+      }
     }
-    return out;
+    return { fields, headers };
   });
 
-/** `tokenHeaders` from a page, each fetch a turn, noting on `undo` what a failed one may have spoiled. */
+/** `tokensFor` from a page, each fetch a turn, noting on `undo` what a failed one may have spoiled. */
 export const tokensFromPage = <E, R>({
   account,
   nowMs,
@@ -261,7 +333,7 @@ export const tokensFromPage = <E, R>({
   readonly url: URL;
   readonly visitor: boolean;
 }) =>
-  tokenHeaders(
+  tokensFor(
     site,
     account,
     url,

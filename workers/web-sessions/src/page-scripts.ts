@@ -255,7 +255,7 @@ const fetchArgs = (method: string, url: string, options: FetchOptions) => ({
   want: options.want ?? [],
 });
 
-/** A JSON call from inside the page, with the page's cookies, to its own origin only. */
+/** A JSON call from inside the page, with its cookies, to its own origin or one of `allowed`. */
 export const fetchJson = (
   method: string,
   url: string,

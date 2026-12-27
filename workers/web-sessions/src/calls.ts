@@ -21,11 +21,13 @@ import {
 } from "./account-of.ts";
 import { asAccount, saveChanges, savedOrLogged } from "./accounts.ts";
 import { headersFor } from "./auth.ts";
+import { takesTokens, withTokens } from "./body-tokens.ts";
 import { BrowserFailed } from "./browser.ts";
 import type { Answer, Browser } from "./browser.ts";
 import { download, json, NeedsPerson, NotAllowed } from "./contracts.ts";
 import type {
   RouteUnavailable,
+  Site,
   SiteUnavailable,
   TooFast,
 } from "./contracts.ts";
@@ -50,7 +52,13 @@ import { settings } from "./settings.ts";
 import { spend } from "./spent.ts";
 import { Sessions } from "./store.ts";
 import type { Saved, StoreFailed } from "./store.ts";
-import { forgetTokens, tokenHeaders, tokensFromPage } from "./tokens.ts";
+import {
+  forgetTokens,
+  refusedCall,
+  sentOf,
+  tokensFor,
+  tokensFromPage,
+} from "./tokens.ts";
 import type { Undo } from "./tokens.ts";
 import { turnsAway } from "./turned-away.ts";
 import { withhold } from "./withhold.ts";
@@ -63,7 +71,7 @@ interface Request {
   readonly path: string;
   readonly origin?: string;
   readonly query?: Readonly<Record<string, string>>;
-  readonly body?: unknown;
+  readonly body?: Schema.Json;
   readonly headers?: Readonly<Record<string, string>>;
   readonly approved?: string;
   readonly nonce?: string;
@@ -115,6 +123,19 @@ const sentOnce = (site: string, account: string, input: Request) =>
     }
   });
 
+/**
+ * The page a call is made from: the home page of its own origin. An API host has no page, so it is
+ * called from the site's, as its pages do: the one that shows who is signed in where the
+ * description names an exact one, since a bare home page can move on while the call is made.
+ */
+const callingPage = (site: Site, origin: string) => {
+  if (site.origins.includes(origin)) {
+    return `${origin}/`;
+  }
+  const shows = "css" in site.signed_in ? site.signed_in.path : "/";
+  return `${site.origins[0]}${shows.includes("*") ? "/" : shows}`;
+};
+
 const callSite = (input: Request, kind: Kind) =>
   Effect.gen(function* handle() {
     const log = yield* EvlogLogger;
@@ -164,6 +185,7 @@ const callSite = (input: Request, kind: Kind) =>
     const query = new URLSearchParams(input.query ?? {}).toString();
     const path = query === "" ? input.path : `${input.path}?${query}`;
     const url = new URL(yield* endpointUrl(site, input.method, path, origin));
+    yield* takesTokens(site, url, input.body);
     const turn = turnOf(site, s);
     const pace = yield* Pace;
     const sessions = yield* Sessions;
@@ -172,12 +194,6 @@ const callSite = (input: Request, kind: Kind) =>
     // An origin that only picked an API host's endpoint leaves the call on the first origin.
     const home = site === registered ? undefined : input.origin;
     yield* guest ? Effect.void : signedInThere(site, rec.account, saved, home);
-    if (site.transport === "page" && !site.origins.includes(url.origin)) {
-      return yield* new NotAllowed({
-        reason: `a page calls only its own origin; ${url.origin} needs transport http`,
-        site: site.id,
-      });
-    }
     const turnTaken = pace.turn(
       site.id,
       rec.account,
@@ -206,11 +222,15 @@ const callSite = (input: Request, kind: Kind) =>
       if (answer.challenged === true) {
         return Effect.fail(needsPerson(site, rec.account, "captcha"));
       }
-      if (!guest && signedOut(site, answer)) {
-        forgetTokens(site.id, rec.account);
-      }
       return !guest && signedOut(site, answer)
-        ? Effect.fail(needsPerson(site, rec.account, "signed_out"))
+        ? Effect.fail(
+            refusedCall(
+              site,
+              rec.account,
+              { method: input.method, status: answer.status },
+              url.origin
+            )
+          )
         : limited(site, answer, turn.gapMs).pipe(
             Effect.andThen(onlyJson(site, answer))
           );
@@ -272,7 +292,7 @@ const callSite = (input: Request, kind: Kind) =>
           return yield* asAccount(site, rec, current, kept, (tab) =>
             Effect.gen(function* page() {
               yield* turnTaken;
-              yield* tab.go(`${url.origin}/`);
+              yield* tab.go(callingPage(site, url.origin));
               // Where the page landed: a signed-out tab ends on the sign-in page or provider.
               yield* inspect(tab, site, rec.account, guest);
               const now = capture(tab, current, site).pipe(
@@ -291,10 +311,10 @@ const callSite = (input: Request, kind: Kind) =>
                 url,
                 visitor: guest,
               });
-              used.push(...Object.values(tokens));
+              used.push(...sentOf(tokens));
               const derived = {
                 ...headersFor(site, current, url, nowMs),
-                ...tokens,
+                ...tokens.headers,
               };
               const clash = clashes(derived);
               if (clash.length > 0) {
@@ -302,10 +322,19 @@ const callSite = (input: Request, kind: Kind) =>
               }
               yield* turnTaken;
               sent = guest ? undefined : yield* now;
+              // Another host's answer the page may not read (a refusal without CORS) looks like none,
+              // and can have set a visitor's cookies: until one is read, what was before it stays, and a
+              // cookie the page itself renews meanwhile is lost with it. On the site's own hosts what the
+              // tab holds is kept whatever became of the answer, since it can be the person's renewed.
+              const away = !guest && !site.origins.includes(url.origin);
+              if (away) {
+                undo.before = sent;
+                undo.failed = true;
+              }
               const answer = yield* tab.fetch(
                 input.method,
                 url.href,
-                input.body,
+                withTokens(input.body, tokens.fields),
                 {
                   allowed: hosts,
                   headers: { ...callerHeaders, ...derived },
@@ -314,11 +343,17 @@ const callSite = (input: Request, kind: Kind) =>
                 }
               );
               if (answer.status === 0) {
+                // It may have been a refusal of the token: the next call asks for a new one.
+                if (away) {
+                  forgetTokens(site.id, rec.account);
+                }
                 return yield* new BrowserFailed({
                   reason:
                     "the page could not make the call (another origin, or the network)",
                 });
               }
+              // Where a file's redirect goes is hidden, to a sign-in as well.
+              undo.failed = away && kind === "bytes" && answer.opaque === true;
               return answer;
             })
           );
@@ -373,7 +408,7 @@ const callSite = (input: Request, kind: Kind) =>
                 )
               );
         });
-        const tokens = yield* tokenHeaders(
+        const tokens = yield* tokensFor(
           site,
           rec.account,
           url,
@@ -389,13 +424,17 @@ const callSite = (input: Request, kind: Kind) =>
           Effect.tapError(() => (guest ? Effect.void : undo)),
           Effect.ensuring(save)
         );
-        used.push(...Object.values(tokens));
-        const derived = { ...headersFor(site, latest, url, nowMs), ...tokens };
+        used.push(...sentOf(tokens));
+        const derived = {
+          ...headersFor(site, latest, url, nowMs),
+          ...tokens.headers,
+        };
         const clash = clashes(derived);
         if (clash.length > 0) {
           return yield* refuseClash(clash);
         }
-        const answer = yield* overHttp(input.method, url, input.body, {
+        const body = withTokens(input.body, tokens.fields);
+        const answer = yield* overHttp(input.method, url, body, {
           headers: { ...callerHeaders, ...derived },
           kind,
           limit,

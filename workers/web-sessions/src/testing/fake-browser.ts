@@ -13,6 +13,7 @@ import type { Cookie, FetchOptions, Requested, Tab } from "../browser.ts";
 import type { Field, Target } from "../contracts.ts";
 import { afterSetCookies, cookieHeader, jsonOf } from "../http.ts";
 import { NO_CODE } from "../page-scripts.ts";
+import { UNREADABLE } from "./scripted-site.ts";
 
 interface El {
   tagName: string;
@@ -563,7 +564,12 @@ export const fakeBrowser = (
               ...checkHeaders(to, options.checkAuth),
             },
             true
-          ).catch(() => null);
+          )
+            // Its cookies are set by now, and the page is told what it is told of no answer.
+            .then((got) =>
+              to !== origin() && got.res.headers.has(UNREADABLE) ? null : got
+            )
+            .catch(() => null);
           await through.afterFetch?.(tab);
           if (out === null) {
             return { body: "the call did not go through", status: 0 };

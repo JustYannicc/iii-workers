@@ -105,7 +105,17 @@ export const Auth = Schema.Union([
       "A header from the page's storage, such as a bearer token a web app keeps",
   }),
   Schema.Struct({
-    header: HeaderName,
+    header: Schema.optionalKey(HeaderName),
+    in_body: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isPattern(
+          /^[A-Za-z][A-Za-z0-9_-]{0,63}(?:\.[A-Za-z][A-Za-z0-9_-]{0,63}){0,7}$/u
+        )
+      ).annotate({
+        description:
+          "In place of header: the field of a call's JSON body the pages send the token in, dotted, such as variables.accessToken of a GraphQL call. Every call to this API then needs an object as its body, and one that sets the field itself is refused",
+      })
+    ),
     only: Schema.optionalKey(
       Schema.Literals(["account", "visitor"]).annotate({
         description:
@@ -131,6 +141,14 @@ export const Auth = Schema.Union([
       method: Schema.Literals(["GET", "POST"]),
       origin: Schema.optionalKey(Origin),
       path: Schema.String.check(Schema.isPattern(/^\/[^\s#]*$/u)),
+      signed_out_status: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 599, minimum: 200 })
+        ).annotate({
+          description:
+            "The status that says nobody is signed in when it comes without a token, for an endpoint that does not answer 401 then, such as 204 from one with nothing to give. Nothing else then says so: a 401 or a redirect, from it or from the API, is the site's trouble. Left out, a 401 or a redirect to sign in says it, and any other answer without a token is the site's trouble",
+        })
+      ),
       ttl_s: Schema.optionalKey(
         Schema.Int.check(
           Schema.isBetween({ maximum: 86_400, minimum: 10 })
@@ -145,7 +163,7 @@ export const Auth = Schema.Union([
     }),
   }).annotate({
     description:
-      "A header from a token the pages fetch and keep in memory, such as an access token from an OAuth refresh or a visitor token from a response header; web-sessions fetches it the same way and keeps it only in memory",
+      "A header, or a field of the JSON body, from a token the pages fetch and keep in memory, such as an access token from an OAuth refresh or a visitor token from a response header; web-sessions fetches it the same way and keeps it only in memory. It names exactly one of header and in_body",
   }),
   Schema.Struct({
     scheme: Schema.Literal("sapisidhash"),
@@ -187,18 +205,28 @@ export type Api = typeof Api.Type;
  * `require_egress`, which is now accepted and ignored: where traffic leaves is the person's setting.
  * 3 added `sign_in_at`, and `origin` on a run, so a web-sessions that would ignore both refuses
  * the description instead of running on the wrong origin. 4 adds cookie_path and signed_out. 5 adds
- * `code_from` and `only` on a token: one that ignored them would send the wrong token, or none.
+ * `code_from` and `only` on a token: one that ignored them would send the wrong token, or none. 6
+ * adds `in_body` and `signed_out_status` on a token: one that ignored them would send no token, or
+ * never ask the person to sign in.
  */
-export const CONTRACT = 5;
+export const CONTRACT = 6;
 
 /** Older descriptions are accepted without the fields added after their version. */
-export const CONTRACTS: readonly number[] = [1, 2, 3, 4, CONTRACT];
+export const CONTRACTS: readonly number[] = [1, 2, 3, 4, 5, CONTRACT];
 
 /** The oldest worker that understands every field the site relies on. */
 export const leastContract = (site: Site) => {
   const tokens = (site.apis ?? [])
     .flatMap((api) => api.auth ?? [])
     .filter((auth) => "token" in auth);
+  if (
+    tokens.some(
+      ({ in_body, token }) =>
+        in_body !== undefined || token.signed_out_status !== undefined
+    )
+  ) {
+    return 6;
+  }
   if (
     tokens.some(
       ({ only, token }) => only !== undefined || token.code_from !== undefined
@@ -361,7 +389,7 @@ export const Site = Schema.Struct({
   transport: Schema.optionalKey(
     Schema.Literals(["http", "page"]).annotate({
       description:
-        "How web-sessions::json calls the site: http (default) sends the session's cookies without a page; page calls fetch inside a signed-in tab, for a site that checks the client",
+        "How web-sessions::json calls the site: http (default) sends the session's cookies without a page; page calls fetch inside a signed-in tab, for a site that checks the client. An API host in apis is then called from the site's own page, as its pages call it",
     })
   ),
   trouble: Schema.optionalKey(
