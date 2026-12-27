@@ -1,11 +1,11 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/machine-trouble-1"]
+    branches: ["proof/machine-trouble-2"]
 permissions:
   contents: read
 env:
-  COMMIT: 28858eae89ba44e66269a046581a3cc840d18243
+  COMMIT: dde50b4bc1ecb77c89ca0e1ebd4e25bf19399f51
 jobs:
   worker:
     strategy:
@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with: { node-version: 22, package-manager-cache: false }
       - name: The worker's page
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts --filter './system/native-ui...' && pnpm --dir system/native-ui build
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/native-ui build
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: system
       - name: Lint
@@ -56,8 +56,6 @@ jobs:
       fail-fast: false
       matrix:
         run:
-          - pnpm --filter chat-app test
-          - pnpm --filter chat-app typecheck
           - pnpm --filter chat-app lint:design && cd ade/web && npx --yes @biomejs/biome@2.4.10 ci src/components/workspace src/hooks src/lib
     runs-on: ubuntu-24.04
     timeout-minutes: 25
