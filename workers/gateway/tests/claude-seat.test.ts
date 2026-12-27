@@ -24,6 +24,8 @@ import {
   decodeInventory,
   withoutMisfits,
 } from "../src/team/operator-inventory.ts";
+import { expectedOperatorQuota } from "../src/team/quota-expectations.ts";
+import { completeInventory } from "../src/team/quota-sampling.ts";
 import { now, options, opus, request, route, sonnet } from "./claude-routes.ts";
 
 const fable = "claude-fable-5-2";
@@ -196,6 +198,65 @@ test.each([
   const { inventory, capabilities } = reply(row);
   assert.equal(agrees(declaration, inventory, capabilities), fits);
   assert.equal(withoutMisfits(declaration, reply(row)).misfits, fits ? 0 : 1);
+});
+
+// The sampler compares once more. A miss there costs every account its reading.
+test("the sampler takes the seat beside an ordinary account, and only with the proof", () => {
+  const two = withLimits(["five_hour", "seven_day"], {}, { account: "two" });
+  const slots = ["seat", "two"].map((account) => ({
+    account,
+    provider: "claude",
+    service: false,
+    inactive: false,
+  }));
+  const { accounts, ...declaration } = declared([
+    "five_hour",
+    "seven_day",
+    "seven_day_fable",
+  ]);
+  const [first] = accounts;
+  const expected = expectedOperatorQuota(
+    {
+      pool: "example",
+      generation: 1,
+      revision: 0,
+      exclusions: [],
+      now: 5000,
+      maxAgeMs: 60_000,
+      slots,
+    },
+    {
+      ...declaration,
+      accounts: [
+        first,
+        {
+          ...first,
+          account: "two",
+          bucket: "two",
+          claudeWindows: ["five_hour", "seven_day"],
+        },
+      ],
+    }
+  );
+  assert.ok(expected);
+  const complete = (row: Route) => {
+    const rows = [row, two];
+    return completeInventory(
+      expected,
+      rows,
+      slots.map(({ account, provider }) => ({
+        account,
+        provider,
+        method: "loopback" as const,
+        status: "connected" as const,
+      })),
+      rows
+    );
+  };
+  assert.ok(complete(withLimits(seat, noWeek)));
+  assert.ok(complete(withLimits([...seat, "seven_day"])));
+  assert.ok(!complete(withLimits(seat)));
+  assert.ok(!complete(withLimits(["five_hour", "seven_day_opus"], noWeek)));
 });
 
 test("the draft declares the week, and the declaration fits the seat it came from", async () => {

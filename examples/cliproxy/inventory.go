@@ -123,13 +123,14 @@ type reading struct {
 	// When a complete answer said that use beyond the plan is paid. Such an
 	// account is out, and asking again at once would not change that.
 	paidAt int64
-	// When a complete answer showed no limit, or did not say whether there is
-	// a week. Asking again for every request would only get the reads paused.
-	unlimitedAt int64
-	Connected   bool     `json:"connected"`
-	Healthy     bool     `json:"healthy"`
-	ObservedAt  int64    `json:"observedAt"`
-	Windows     []window `json:"windows"`
+	// When a complete answer kept the account closed: it showed no limit, did
+	// not say whether there is a week, or left out one that is known to be empty.
+	// Asking again for every request would only get the reads paused.
+	closedAt   int64
+	Connected  bool     `json:"connected"`
+	Healthy    bool     `json:"healthy"`
+	ObservedAt int64    `json:"observedAt"`
+	Windows    []window `json:"windows"`
 	// The provider said in so many words that this plan has no limit shorter
 	// than a week. Never inferred from a window that is merely absent.
 	NoSession bool `json:"noSession,omitempty"`
@@ -215,6 +216,7 @@ func (a *slot) observeActive(ctx context.Context, version string, c credential, 
 // refresh holds the gate (pending.go). Provider pauses cover every usage GET.
 func (a *slot) observe(ctx context.Context, version string, c credential, held bool) reading {
 	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
+	order := a.quota.now()
 	if a.usagePaused() {
 		r.paused = true
 		return r
@@ -259,7 +261,7 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 			return r
 		}
 	}
-	windows, blocked := a.windows(data, now)
+	windows, blocked := a.windowsSince(data, now, order)
 	r.blocked = blocked
 	if blocked.flags&paidUsage != 0 {
 		r.paidAt = now
@@ -274,8 +276,9 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		r.NoWeek = blocked.noWeek
 		r.Healthy = true
 		a.usageSucceeded()
-	} else if blocked.flags&(noLimits|weekUnclear) != 0 {
-		r.unlimitedAt = now
+	}
+	if blocked.flags&(noLimits|weekUnclear) != 0 || blocked.all && blocked.noWeek {
+		r.closedAt = now
 	}
 	return r
 }
@@ -306,7 +309,7 @@ func (r reading) fresh(now int64) bool {
 
 // Whether a probe answers with this reading instead of asking the provider.
 func (r reading) reusable(now int64) bool {
-	left := max(r.paidAt, r.unlimitedAt)
+	left := max(r.paidAt, r.closedAt)
 	return now-r.ObservedAt < reuseMs && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
 }
 

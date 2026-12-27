@@ -67,11 +67,11 @@ A Claude seat may have no weekly limit for all models, only weeks for single one
 
 - `seven_day` is null, and the five-hour limit is valid.
 - `limits` has a week with a reset date for Opus, Sonnet or Fable, and apart from the session no row for anything else.
-- No other field could be such a week: none that the proxy does not know holds a number or a reset, and there are no shares of a common week.
+- No other field could be such a week or paid use. A field the proxy does not know may hold nothing with a number, a date or a switch that is on. Weeks for a product (`seven_day_cowork`, `seven_day_oauth_apps`), shares of a common week and spending that is on refuse as well.
 
-An empty week of one model then stops that model’s family alone. A model without a week of its own has only the session as its limit. If the running proxy saw a week empty, for all models or for one family, and a later answer no longer names it, the limit holds until that week ends, until the account’s own answer shows the week again, or until a new sign-in.
+An empty week of one model then stops that model’s family alone. A model without a week of its own has only the session as its limit. As with every Claude account, ordinary routing wants room in each reported week, so a week that is almost empty can hold back the other models until it is at zero. If the running proxy saw a week empty, for all models or for one family, and a later answer no longer names it, the limit holds until that week ends, until a later answer for the same key shows it with room, or until a new sign-in.
 
-A `limits` row supplies the value of `five_hour` or `seven_day` if that field is null. If both are null and `limits` is empty, the account is refused with `claude_no_limits`: a seat billed by use answers like that, and so does a free organization. If the week is null without the proof, the code is `claude_week_unclear`. Both answers are reused for 45 seconds, and the scheduled inventory asks again every minute.
+A `limits` row supplies the value of `five_hour` or `seven_day` if that field is null, the list has no fault and the row covers all models. If both are null and `limits` is empty, the account is refused with `claude_no_limits`: a seat billed by use answers like that, and so does a free organization. If the week is null without the proof, the code is `claude_week_unclear`. Both answers are reused for 45 seconds, and the scheduled inventory asks again every minute.
 
 An old Enterprise seat can show a week that stays at 0% although it is used. The proxy cannot tell and takes the week as it is, so only the five-hour limit holds such a seat back.
 

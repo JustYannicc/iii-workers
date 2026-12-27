@@ -91,8 +91,8 @@ func (a *slot) rememberDuring(r reading, owner *rotation, order observationOrder
 			// An answer that keeps the account out needs no second look either.
 			if r.Healthy {
 				g.observer.activeAt = r.ObservedAt
-			} else if r.paidAt != 0 {
-				g.observer.activeAt = r.paidAt
+			} else if at := max(r.paidAt, r.closedAt); at != 0 {
+				g.observer.activeAt = at
 			}
 		}
 	}

@@ -90,10 +90,10 @@ func (a *slot) answered(ctx context.Context, r *rotation, err error) {
 // that read failed where an ordinary probe would still reuse the reading it
 // has, which then stays, with its own time. A credential the provider
 // refused never keeps the old reading, and neither does an account whose use
-// beyond the plan is paid.
+// beyond the plan is paid or whose complete answer closes it.
 func settle(had, next reading) reading {
 	now := time.Now().UnixMilli()
-	if next.Connected && !next.fresh(now) && next.paidAt == 0 && had.version == next.version && had.reusable(now) {
+	if next.Connected && !next.fresh(now) && next.paidAt == 0 && next.closedAt == 0 && had.version == next.version && had.reusable(now) {
 		had.notRotated = next.notRotated
 		return had
 	}

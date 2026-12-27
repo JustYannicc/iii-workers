@@ -11,6 +11,11 @@ import (
 
 const opusModel = "claude-opus-5-6"
 
+// A reading that starts now, for tests in which the order does not matter.
+func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
+	return a.windowsSince(data, now, a.quota.now())
+}
+
 // Made-up answers in the shapes that public reports describe. Each names what
 // the proxy may believe: a limit that is absent, one nobody used, or neither.
 func TestClaudePlans(t *testing.T) {
@@ -72,6 +77,18 @@ func TestClaudePlans(t *testing.T) {
 		{"null week, shares of a week", []string{five, noSeven, `"weekly_scoped_shares":[{"allowance_percent_of_weekly":50}]`, limits(session, fable)}, "", false, false, "week_unclear"},
 		{"null week, spending on", []string{five, noSeven, `"spend":{"enabled":true,"percent":3}`, limits(session, fable)}, "", false, false, "week_unclear"},
 		{"null week, spending off", []string{five, noSeven, `"spend":{"enabled":false,"percent":0}`, limits(session, fable)}, seat, false, true, ""},
+		{"null week, something switched on", []string{five, noSeven, `"overage":{"enabled":true}`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, something switched off", []string{five, noSeven, `"overage":{"enabled":false}`, limits(session, fable)}, seat, false, true, "unknown_field"},
+		{"null week, meter with a balance", []string{five, noSeven, `"meter":{"utilization":97}`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, named meter", []string{five, noSeven, `"meter":"standard"`, limits(session, fable)}, seat, false, true, ""},
+		{"null week, date under a new name", []string{five, noSeven, `"seven_day_resets_at":"` + day + `"`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, number as text", []string{five, noSeven, `"weekly":{"utilization":"97"}`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, cloud credit", []string{five, noSeven, `"iguana_necktie":{"dollar_limit":100,"dollar_usage":3}`, limits(session, fable)}, seat, false, true, ""},
+		{"null week, cloud credit that bills", []string{five, noSeven, `"iguana_necktie":{"dollar_limit":100,"dollar_usage":3,"metered_usage_enabled":true}`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, session for one model", []string{noFive, noSeven, limits(row("session", 40, hour, model("Fable")), fable)}, "", false, false, "week_unclear"},
+		{"session row for one model", []string{noFive, seven, limits(row("session", 40, hour, model("Fable")), week)}, "", false, false, "invalid_usage"},
+		{"week row for one model", []string{five, noSeven, limits(session, row("weekly_all", 10, day, model("Fable")))}, "", false, false, "invalid_usage"},
+		{"week only in a list with a fault", []string{noFive, noSeven, limits(`{"kind":"weekly_all","percent":100,"resets_at":"soon"}`, week)}, "", false, false, "invalid_usage"},
 		{"null week, no shares", []string{five, noSeven, `"weekly_scoped_shares":[]`, limits(session, fable)}, seat, false, true, ""},
 		{"null week, model named twice", []string{five, noSeven, limits(session, `{"kind":"weekly_scoped","percent":5,"resets_at":"`+day+`","scope":{"model":null,"model":{"display_name":"Fable"}}}`)}, "", false, false, "invalid_usage"},
 		{"no session, week only in the list", []string{noFive, noSeven, limits(week)}, "seven_day=9000", true, false, ""},
@@ -197,6 +214,89 @@ func TestClaudeSeatRemembersAnEmptyWeek(t *testing.T) {
 	}
 }
 
+// Reads can overlap. One that began before a sign-in speaks for another seat,
+// and one that began before an empty week was seen cannot take it back.
+func TestEmptyWeekFollowsTheOrderOfReads(t *testing.T) {
+	now := time.Now()
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	answer := func(week int, families ...string) []byte {
+		rows := []string{fmt.Sprintf(`{"kind":"session","percent":10,"resets_at":%q}`, at(time.Hour))}
+		for i := 0; i < len(families); i += 2 {
+			rows = append(rows, fmt.Sprintf(`{"kind":"weekly_scoped","percent":%s,"resets_at":%q,"scope":{"model":{"display_name":%q}}}`, families[i+1], at(24*time.Hour), families[i]))
+		}
+		common := "null"
+		if week >= 0 {
+			common = fmt.Sprintf(`{"utilization":%d,"resets_at":%q}`, week, at(24*time.Hour))
+		}
+		return fmt.Appendf(nil, `{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":%s,"limits":[%s]}`, at(time.Hour), common, strings.Join(rows, ","))
+	}
+	seat := answer(-1, "Opus", "5")
+	start := func() (*slot, *quotaMember) {
+		_, member := sessionTestMember()
+		return &slot{account: account{Provider: "claude", Account: "one", Bucket: "one"}, quota: member}, member
+	}
+	denied := func(a *slot, model string) bool {
+		_, blocked := a.windows(seat, now.UnixMilli())
+		return blocked.denies(model)
+	}
+
+	a, member := start()
+	early := member.now()
+	member.fence(member.begin(), true)
+	a.windowsSince(answer(100), now.UnixMilli(), early)
+	if denied(a, opusModel) {
+		t.Error("the seat signed out before holds the new one")
+	}
+
+	a, member = start()
+	early = member.now()
+	a.windows(answer(-1, "Opus", "5", "Fable", "100"), now.UnixMilli())
+	a.windowsSince(answer(-1, "Opus", "5", "Fable", "99"), now.UnixMilli(), early)
+	if !denied(a, fableModel) || denied(a, opusModel) {
+		t.Error("an earlier read took an empty week back")
+	}
+	a.windows(answer(-1, "Opus", "5", "Fable", "3"), now.UnixMilli())
+	if denied(a, fableModel) {
+		t.Error("a later read with room did not end it")
+	}
+
+	a, member = start()
+	a.windows(answer(-1, "Opus", "5", "Sonnet", "100"), now.UnixMilli())
+	if !denied(a, "claude-3-7-sonnet-20250219") || !denied(a, sonnetModel) || denied(a, opusModel) {
+		t.Error("the family's older names were left out")
+	}
+
+	a, member = start()
+	a.windows(answer(-1, "Opus", "5", "Opus 5.6", "100"), now.UnixMilli())
+	if !denied(a, opusModel) {
+		t.Error("the limit of a single version was forgotten")
+	}
+
+	a, member = start()
+	peer := &slot{account: a.account, quota: &quotaMember{group: member.group, index: 1}}
+	peer.windows(answer(100), now.UnixMilli())
+	if !denied(a, opusModel) {
+		t.Error("a key of the same seat did not count")
+	}
+	peer.quota.forget()
+	if denied(a, opusModel) {
+		t.Error("a key signed out still counts")
+	}
+}
+
+// A renewal reads once more. An answer that closes the account ends the older
+// reading that still showed room.
+func TestClosingAnswerReplacesAnOlderReading(t *testing.T) {
+	now := time.Now().UnixMilli()
+	had := reading{version: "one", Connected: true, Healthy: true, ObservedAt: now, Windows: []window{{Bucket: "one-seven_day", Remaining: 9000, PeriodMs: weekMs, ResetAt: now + weekMs}}}
+	if got := settle(had, reading{version: "one", Connected: true, closedAt: now}); got.Healthy {
+		t.Fatal("the older reading stayed")
+	}
+	if got := settle(had, reading{version: "one", Connected: true}); !got.Healthy {
+		t.Fatal("a failed read ended the older one")
+	}
+}
+
 // Keys of one seat are read a moment apart. Their row carries one time, and
 // the mark goes with the windows.
 func TestSharedClaudeSeatWithoutAWeek(t *testing.T) {
@@ -231,11 +331,21 @@ func TestSharedClaudeSeatWithoutAWeek(t *testing.T) {
 
 // Under traffic every request could ask again and get the reads paused.
 func TestAnswerWithoutLimitsIsReusedBriefly(t *testing.T) {
+	for name, body := range map[string]string{
+		"no limits":                      `{"five_hour":null,"seven_day":null}`,
+		"week unclear":                   `{"five_hour":{"utilization":1,"resets_at":null},"seven_day":null}`,
+		"week unclear, unknown and full": `{"five_hour":{"utilization":1,"resets_at":null},"seven_day":null,"tangelo":{"utilization":100}}`,
+	} {
+		t.Run(name, func(t *testing.T) { testBriefReuse(t, body) })
+	}
+}
+
+func testBriefReuse(t *testing.T, body string) {
 	synctest.Test(t, func(t *testing.T) {
 		asked := 0
 		_, a := quotaSlot(t, "claude", func(w http.ResponseWriter, _ *http.Request) {
 			asked++
-			fmt.Fprint(w, `{"five_hour":null,"seven_day":null}`)
+			fmt.Fprint(w, body)
 		})
 		for range 5 {
 			if r := a.probe(t.Context()); r.Healthy || r.paid() != 0 || r.paidAt != 0 {

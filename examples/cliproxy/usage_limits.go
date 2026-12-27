@@ -57,19 +57,23 @@ type usageWindows struct {
 	listed  sessionListing
 	// The answer names a limit twice, so a null may have replaced a value.
 	repeated bool
+	// It names the models of a row twice.
+	scopeRepeated bool
 	// Buckets that read zero only because another one is full.
 	implied []string
 }
 
-func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
+// The order is that of the moment before the provider was asked.
+func (a *slot) windowsSince(data []byte, now int64, order uint64) ([]window, usageBlocks) {
 	u := usageWindows{slot: a, now: now}
 	var ok, repeated bool
 	u.listed, repeated = listing(a.Provider, data)
 	u.repeated = repeated
+	u.scopeRepeated = a.Provider == "claude" && repeatsAny(data, scopeNames)
 	switch a.Provider {
 	case "claude":
 		ok = u.claude(data)
-		a.rememberWeeks(data, &u, ok)
+		a.rememberWeeks(data, &u, ok, order)
 		slices.SortFunc(u.result, func(a, b window) int { return cmp.Compare(a.Bucket, b.Bucket) })
 	case "codex":
 		ok = u.codex(data)
@@ -223,13 +227,17 @@ func (u *usageWindows) claude(data []byte) bool {
 		return false
 	}
 	session, week := u.has("five_hour"), u.has("seven_day")
+	if (session && explicitNull(body["five_hour"]) || week && explicitNull(body["seven_day"])) && !u.listSpeaks(body["limits"]) {
+		if !week {
+			u.blocked.flags |= weekUnclear
+		}
+		return false
+	}
 	switch {
 	case week && u.listed == sessionNull:
 		u.blocked.noSession = true
 	case session && week:
-		// The list has the value of a field that is null. Take it only from
-		// a list without a fault.
-		return u.blocked.flags&invalidUsage == 0
+		return true
 	case session && u.weekAbsent(body):
 		u.blocked.noWeek = true
 	case !session && !week && emptyList(body["limits"]):

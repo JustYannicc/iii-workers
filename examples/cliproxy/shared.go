@@ -15,8 +15,8 @@ const infiniteQuotaExpiry int64 = 1<<63 - 1
 type quotaGroup struct {
 	mu   sync.Mutex
 	view atomic.Pointer[quotaView]
-	// Under mu, by member: the weeks its answers last showed empty.
-	weeks map[int]map[string]int64
+	// Under mu, by member and by the models covered: weeks seen empty.
+	weeks map[int]map[string]emptyWeek
 }
 
 type quotaMember struct {
@@ -96,6 +96,15 @@ func (m *quotaMember) begin() uint64 {
 		return 0
 	}
 	return m.started.Add(1)
+}
+
+// The order of a read that does not take one of its own. A sign-in or an empty
+// week noted later has a higher one.
+func (m *quotaMember) now() uint64 {
+	if m == nil {
+		return 0
+	}
+	return m.started.Load()
 }
 
 // Forget cancels outstanding usage reads. It does not itself replace a

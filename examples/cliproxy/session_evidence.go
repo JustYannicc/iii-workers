@@ -159,16 +159,19 @@ var limitNames = []string{
 	"seven_day", "limits", "kind", "group", "percent", "utilization",
 	"rate_limit", "primary_window", "secondary_window", "allowed", "limit_reached",
 	"used_percent", "limit_window_seconds", "reset_at", "resets_at",
-	"scope", "model", "display_name",
 }
+
+var scopeNames = []string{"scope", "model", "display_name", "surface"}
 
 // The decoder keeps the last of two equal names and can ignore their case,
 // so a repeated name could replace a limit with null. Data is valid JSON.
-func repeatsLimits(data []byte) bool {
-	return repeatsLimitsIn(json.NewDecoder(bytes.NewReader(data)))
+func repeatsLimits(data []byte) bool { return repeatsAny(data, limitNames) }
+
+func repeatsAny(data []byte, names []string) bool {
+	return repeatsIn(json.NewDecoder(bytes.NewReader(data)), names)
 }
 
-func repeatsLimitsIn(d *json.Decoder) bool {
+func repeatsIn(d *json.Decoder, names []string) bool {
 	token, err := d.Token()
 	if err != nil {
 		return true
@@ -184,12 +187,12 @@ func repeatsLimitsIn(d *json.Decoder) bool {
 			name, _ := key.(string)
 			// Both, since some letters share only one of their cases.
 			name = strings.ToLower(strings.ToUpper(name))
-			if err != nil || seen[name] && (namesSession(name) || slices.Contains(limitNames, name)) {
+			if err != nil || seen[name] && (namesSession(name) || slices.Contains(names, name)) {
 				return true
 			}
 			seen[name] = true
 		}
-		if repeatsLimitsIn(d) {
+		if repeatsIn(d, names) {
 			return true
 		}
 	}
