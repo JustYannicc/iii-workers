@@ -9,7 +9,7 @@ const compiled = new Map<string, RegExp>();
 
 /** Text without its accents: "Kühlschrank" reads as "Kuhlschrank". */
 export const folded = (text: string) =>
-  text.normalize("NFKD").replaceAll(/\p{M}/gu, "");
+  text.normalize("NFKD").replaceAll(/\p{M}/gu, "").replaceAll(/ß/giu, "ss");
 
 const patternOf = (pattern: string) => {
   const known = compiled.get(pattern);

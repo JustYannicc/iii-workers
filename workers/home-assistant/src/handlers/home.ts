@@ -15,7 +15,7 @@ import type { HaError } from "../ha/connection.ts";
 import { decode, RawStateSchema } from "../ha/raw.ts";
 import type { Message } from "../ha/wire.ts";
 import { checkTarget } from "../ids.ts";
-import { domainOf, haTarget } from "../model.ts";
+import { haTarget } from "../model.ts";
 
 const decodeStates = decode(Schema.Array(RawStateSchema), "the states");
 
@@ -53,27 +53,25 @@ export const failureOf =
     );
   };
 
-// Domains whose actions run other actions.
-const STARTS_OTHERS = new Set(["homeassistant", "script"]);
-
 /**
  * An action Home Assistant took on and then failed: it answers for one entity of several, and the
- * others may have acted. One it does not have ran nowhere, nor did one whose data it would not take,
- * unless that action starts others: homeassistant.turn_on one for each kind, a script its steps.
+ * others may have acted. That goes for data it would not take too: a scene, a template's light and
+ * homeassistant.turn_on hand it on to actions of their own, after others ran. One it does not have
+ * ran nowhere.
  */
-const partlyRun =
-  (action: string) => (failure: NotFound | Refused | BackendFailed) => {
-    if (failure instanceof BackendFailed) {
-      return new BackendFailed({
+const partlyRun = (failure: NotFound | Refused | BackendFailed) => {
+  if (failure instanceof NotFound) {
+    return failure;
+  }
+  const reason = `${failure.reason}; ${MAY_HAVE_HAPPENED}`;
+  return failure instanceof Refused
+    ? new Refused({ reason })
+    : new BackendFailed({
         backend: failure.backend,
         code: failure.code,
-        reason: `${failure.reason}; ${MAY_HAVE_HAPPENED}`,
+        reason,
       });
-    }
-    return failure instanceof Refused && STARTS_OTHERS.has(domainOf(action))
-      ? new Refused({ reason: `${failure.reason}; ${MAY_HAVE_HAPPENED}` })
-      : failure;
-  };
+};
 
 /** A request, Home Assistant's error as the layer's failure. */
 export const read = (message: Message, notFound?: () => NotFound) =>
@@ -129,7 +127,7 @@ export const runAction = (input: {
           Effect.catchTag("HaError", (error) =>
             failureOf(() => new NotFound({ id: input.action, kind: "action" }))(
               error
-            ).pipe(Effect.mapError(partlyRun(input.action)))
+            ).pipe(Effect.mapError(partlyRun))
           )
         )
     );

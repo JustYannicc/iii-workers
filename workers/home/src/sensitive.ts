@@ -8,7 +8,13 @@
 // and scenes' members included, each with its kind, device class, device and siblings.
 import { Effect } from "effect";
 
-import { saysHeats, saysOpens, saysValve } from "./called.ts";
+import {
+  saysHeater,
+  saysHeats,
+  saysOpens,
+  saysSupply,
+  saysValve,
+} from "./called.ts";
 import { Sensitive } from "./contracts/errors.ts";
 import type { Reached } from "./contracts/provider.ts";
 import type { Everyday } from "./everyday.ts";
@@ -200,16 +206,58 @@ const onOpener = (entity: Judged) =>
   entity.deviceName !== null &&
   matchesAny(OPENERS, normalised(entity.deviceName));
 
+/** Whether an entity sits on a heater's device: a radiator's child lock, its mode, its offset. */
+export const onHeater = (entity: Judged) =>
+  !HEATERS.has(entity.kind) &&
+  entity.siblings.some(({ kind }) => HEATERS.has(kind));
+
+// Kinds that can be a gate's relay or a heater's plug, whatever they are called.
+const HINTED = new Set([
+  ...RELAYS,
+  "fan",
+  "humidifier",
+  "input_boolean",
+  "light",
+  "remote",
+]);
+
+/** A light that dims or changes colour is a lamp, whatever door or garage it is called after. */
+const isLamp = (entity: Judged) =>
+  entity.kind === "light" && entity.dimmable === true;
+
+/**
+ * Whether what it is called says that it opens or heats. A light that dims opens nothing, but can be
+ * an infrared heater. On a heater's device only what it is called itself counts, and only for a door
+ * or a gate, since a radiator's own switches sound like heating and valves; a valve of the home's
+ * water or gas counts there too.
+ */
+const calledGuarded = (entity: Judged) => {
+  if (!HINTED.has(entity.kind)) {
+    return false;
+  }
+  const own = [normalised(entity.entity), normalised(entity.name ?? "")];
+  const all = [...own, normalised(entity.deviceName ?? "")];
+  const isPart = onHeater(entity);
+  if (isLamp(entity)) {
+    return !isPart && all.some(saysHeater);
+  }
+  return isPart
+    ? own.some(saysOpens) || all.some(saysSupply)
+    : all.some((name) => saysOpens(name) || saysValve(name) || saysHeats(name));
+};
+
 /**
  * Whether a light or a fan stands in front of a relay: a switch on its device ("Switch as X"
- * hides the switch behind a light or a fan), untrusted, or a device named for a gate or a garage.
+ * hides the switch behind a light or a fan), untrusted, a device named for a gate or a garage, or a
+ * name of its own that opens or heats.
  */
 const wrapsRelay = (rules: Rules, entity: Judged) =>
   WRAPPERS.has(entity.kind) &&
   ((entity.siblings.some((sibling) => sibling.kind === "switch") &&
     !names(rules.trusted, entity.id) &&
     (entity.area === null || !names(rules.trusted, entity.area))) ||
-    onOpener(entity));
+    onOpener(entity) ||
+    calledGuarded(entity));
 
 /** Whether a backend reported an entity as another kind than its id says: a lock as a light. */
 const misreported = (entity: Judged) =>
@@ -249,53 +297,26 @@ export const COUNTED: ReadonlyMap<string, readonly [string, string]> = new Map([
   ["event", ["event", "events"]],
 ]);
 
-/** Whether an entity sits on a heater's device: a radiator's child lock, its mode, its offset. */
-export const onHeater = (entity: Judged) =>
-  !HEATERS.has(entity.kind) &&
-  entity.siblings.some(({ kind }) => HEATERS.has(kind));
-
-// Kinds that can be a gate's relay or a heater's plug, whatever they are called.
-const HINTED = new Set([
-  ...RELAYS,
-  "fan",
-  "humidifier",
-  "input_boolean",
-  "light",
-  "remote",
-]);
-
-/** A light that dims or changes colour is a lamp, whatever door or garage it is called after. */
-const isLamp = (entity: Judged) =>
-  entity.kind === "light" && entity.dimmable === true;
-
 /**
- * Whether what it is called says that it opens or heats. On a heater's device only what it is called
- * itself counts, and only for a door or a gate: a radiator's own switches sound like heating and
- * valves.
+ * The rules that name an entity in a question; it asks by all of them whatever this says. A lamp that
+ * dims is named by the person's own alone, since the floor's (`*garage_door*`, `*server*`) meet the
+ * room it hangs in. One of a radiator's own switches about its valve opens no water.
  */
-const calledGuarded = (entity: Judged) => {
-  if (!HINTED.has(entity.kind)) {
-    return false;
+const namingRules = (setting: Rules, entity: Judged): Rules => {
+  const rules = withFloor(setting);
+  if (isLamp(entity)) {
+    return setting;
   }
-  const own = [entity.entity, entity.name];
-  const isPart = onHeater(entity);
-  const called = (isPart ? own : [...own, entity.deviceName]).flatMap((name) =>
-    name === null ? [] : [normalised(name)]
-  );
-  return called.some(
-    (name) =>
-      saysOpens(name) || (!isPart && (saysValve(name) || saysHeats(name)))
-  );
+  return onHeater(entity)
+    ? {
+        ...rules,
+        entities: [
+          ...FLOOR_ENTITIES.filter((pattern) => pattern !== "switch.*valve*"),
+          ...setting.entities,
+        ],
+      }
+    : rules;
 };
-
-/** The rules for a radiator's own switches: one about its valve opens no water. It asks all the same. */
-const withoutValves = (rules: Rules, setting: Rules): Rules => ({
-  ...rules,
-  entities: [
-    ...FLOOR_ENTITIES.filter((pattern) => pattern !== "switch.*valve*"),
-    ...setting.entities,
-  ],
-});
 
 /**
  * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
@@ -308,13 +329,10 @@ export const alwaysNamed = (setting: Rules, entity: Judged) => {
   return (
     !COUNTED.has(entity.kind) ||
     isOpaque(entity) ||
-    (!isLamp(entity) && (calledGuarded(entity) || onOpener(entity))) ||
+    calledGuarded(entity) ||
+    (!isLamp(entity) && onOpener(entity)) ||
     (entity.kind === "number" && entity.deviceClass === "temperature") ||
-    inherently(
-      onHeater(entity) ? withoutValves(rules, setting) : rules,
-      entity,
-      setting
-    ) ||
+    inherently(namingRules(setting, entity), entity, setting) ||
     relay(rules, entity) ||
     misreported(entity)
   );
@@ -323,6 +341,11 @@ export const alwaysNamed = (setting: Rules, entity: Judged) => {
 /** The kinds of hidden entities a question says, since a person has to know that a lock is among them. */
 export const saidWhenHidden = (setting: Rules, entity: Judged) =>
   !READ_ONLY.has(entity.kind) && alwaysNamed(setting, entity);
+
+/** Whether a call turns a scene on, which can set a heater or a tank to anything, off included. */
+const runsScene = (action: string, reached: readonly Judged[]) =>
+  !READS.has(action) &&
+  (kindOf(action) === "scene" || reached.some(({ kind }) => kind === "scene"));
 
 /**
  * What in this call is sensitive, if anything: the action itself, or an entity it reaches. Each
@@ -372,14 +395,14 @@ export const whatIsSensitive = (
       nobodyHome === "withheld" ? action : `${action} while nobody is home`
     );
   }
+  const scene = runsScene(action, reached);
   for (const entity of reached) {
     if (
       inherently(rules, entity, setting) ||
       relay(rules, entity) ||
       wrapsRelay(rules, entity) ||
       misreported(entity) ||
-      // A scene can set a heater or a tank to anything, off included.
-      (kind === "scene" && HEATERS.has(entity.kind)) ||
+      (scene && HEATERS.has(entity.kind)) ||
       (actsOnOtherKind(action, entity.kind) &&
         asOwn(entity.kind, verb).some(
           (own) =>

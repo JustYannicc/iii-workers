@@ -222,3 +222,77 @@ test("data names an entity only where the target names it as one", async () => {
   );
   assert.deepEqual(fake.acted, []);
 });
+
+test("a scene that sets a heater asks by whichever action it is turned on", async () => {
+  const flat = flatOf();
+  flat.members.set("scene.leaving", ["climate.living"]);
+  const { fake, run } = setup(["scene", "climate"], flat);
+  const target = { entities: ["fake:scene.leaving"] };
+  const results = [
+    await run(call(callAction, { action: "scene.turn_on", target })),
+    await run(call(callAction, { action: "homeassistant.turn_on", target })),
+  ];
+  for (const result of results) {
+    assert.ok(result._tag === "Failure" && result.failure._tag === "Sensitive");
+    assert.deepEqual(result.failure.matched, ["fake:climate.living"]);
+  }
+  assert.deepEqual(fake.acted, []);
+  // Asking the backend for its state again changes nothing.
+  const read = await run(
+    call(callAction, { action: "homeassistant.update_entity", target })
+  );
+  assert.equal(read._tag, "Success");
+});
+
+test("an exception for lights holds no relay called a gate or a heater, nor a heater on a dimmer", async () => {
+  const flat = flatOf();
+  const [like] = flat.states;
+  assert.ok(like);
+  const lights = [
+    ["light.yard", "Hoftor", false],
+    ["light.gate", "Relay 1", false],
+    ["light.terrace", "Infrarotheizung", false],
+    ["light.patio", "Patio heater", true],
+    // These are lamps.
+    ["light.shelf", "Shelf", false],
+    ["light.drive", "Gate lamp", true],
+  ] as const;
+  for (const [entity, name, dimmable] of lights) {
+    flat.states.push({
+      ...like,
+      area: null,
+      attributes: {},
+      device: null,
+      deviceClass: null,
+      entity,
+      kind: "light",
+      name,
+    });
+    flat.facts.set(entity, { dimmable });
+  }
+  const { fake, run } = setup(["light"], flat);
+  const results = await Promise.all(
+    lights.map(
+      async ([entity]) =>
+        await run(
+          call(callAction, {
+            action: "light.turn_on",
+            target: { entities: [`fake:${entity}`] },
+          })
+        )
+    )
+  );
+  const asked = lights.flatMap(([entity], index) => {
+    const result = results[index];
+    return result?._tag === "Failure" && result.failure._tag === "Sensitive"
+      ? [entity]
+      : [];
+  });
+  assert.deepEqual(asked, [
+    "light.yard",
+    "light.gate",
+    "light.terrace",
+    "light.patio",
+  ]);
+  assert.equal(fake.acted.length, 2);
+});

@@ -529,7 +529,9 @@ test("what may run its author's words is opaque: no registry entry, a template o
     { entity_id: "sensor.template", platform: "template" },
     // A light in front of a switch, with no device to say so.
     { entity_id: "light.behind", platform: "switch_as_x" },
-    { entity_id: "light.over_switch", platform: "switch" }
+    { entity_id: "light.over_switch", platform: "switch" },
+    { entity_id: "climate.over_switch", platform: "generic_thermostat" },
+    { entity_id: "climate.radiator", platform: "acme_heat" }
   );
   fake.home.states.push(
     state("light.yaml_template", "off"),
@@ -540,6 +542,11 @@ test("what may run its author's words is opaque: no registry entry, a template o
     state("light.behind", "off"),
     state("light.over_switch", "off"),
     state("humidifier.yaml_hygrostat", "off"),
+    state("climate.over_switch", "heat"),
+    state("climate.yaml_thermostat", "heat"),
+    state("climate.radiator", "heat"),
+    // Nor one that lists nothing.
+    state("scene.yaml_empty", "unknown", { entity_id: [] }),
     // An integration's scene from YAML: no registry entry, and no list of what it sets.
     state("scene.yaml_cloud", "unknown")
   );
@@ -552,15 +559,19 @@ test("what may run its author's words is opaque: no registry entry, a template o
     "light.over_switch",
     "humidifier.yaml_hygrostat",
     "scene.yaml_cloud",
+    "scene.yaml_empty",
+    "climate.over_switch",
+    "climate.yaml_thermostat",
     // These do only what they are told, or nothing.
     "sensor.template",
+    "climate.radiator",
     "light.ceiling",
     "scene.movie",
   ];
   const answer = await reached("homeassistant.turn_off", { entities }, fake);
   assert.deepEqual(
     answer.entities.flatMap(({ entity, opaque }) => (opaque ? [entity] : [])),
-    entities.slice(0, 8)
+    entities.slice(0, 11)
   );
 });
 
@@ -608,23 +619,38 @@ test("a player is reached by a group that only another of its players lists", as
 test("a light says whether it dims, which a relay behind one does not", async () => {
   const fake = newFake();
   fake.home.states.push(
-    state("light.relay", "off", { supported_color_modes: ["onoff"] })
+    state("light.relay", "off", { supported_color_modes: ["onoff"] }),
+    state("light.odd", "off", { supported_color_modes: [null, "", "ONOFF"] }),
+    state("light.colour", "off", { supported_color_modes: ["xy"] })
   );
   const answer = await reached(
     "light.turn_on",
-    { entities: ["light.ceiling", "light.relay", "light.lounge"] },
+    {
+      entities: [
+        "light.ceiling",
+        "light.relay",
+        "light.lounge",
+        "light.odd",
+        "light.colour",
+      ],
+    },
     fake
   );
   assert.deepEqual(
     answer.entities.map(({ dimmable }) => dimmable),
-    [true, false, false]
+    [true, false, false, false, true]
   );
 });
 
-test("data that is refused by an action that starts others may have run for some of them", async () => {
+test("an action whose data is refused may have run in part, a scene or a template's light among them", async () => {
   const fake = newFake();
   const error = { code: "invalid_format", message: "extra keys not allowed" };
-  const started = ["homeassistant.turn_on", "script.evening", "light.turn_off"];
+  const started = [
+    "homeassistant.turn_on",
+    "script.evening",
+    "scene.turn_on",
+    "light.turn_on",
+  ];
   for (const action of started) {
     fake.errors.set(action, error);
   }
@@ -635,11 +661,10 @@ test("data that is refused by an action that starts others may have run for some
       return result.failure.reason;
     })
   );
-  assert.deepEqual(reasons, [
-    `extra keys not allowed${MAY}`,
-    `extra keys not allowed${MAY}`,
-    "extra keys not allowed",
-  ]);
+  assert.deepEqual(
+    reasons,
+    started.map(() => `extra keys not allowed${MAY}`)
+  );
 });
 
 test("an action on a connection that has just closed was not sent, and says so", async () => {
