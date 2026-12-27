@@ -35,8 +35,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "notices of what only the person can do", commit: 3b104a4fa179c1e4aa6297566e57e14a79d072f3, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "notices of what only the person can do", commit: 3b104a4fa179c1e4aa6297566e57e14a79d072f3, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "notices of what only the person can do", commit: 2a56392cecb5c1e129920d9b2f2c4265ef34c7df, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "notices of what only the person can do", commit: 2a56392cecb5c1e129920d9b2f2c4265ef34c7df, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "2902", commit: 92c5adb73095386e0d11da6467da3e1695f1cb50, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "2946 and 2947", commit: 353e3aef4d3d43ba65f6e0c73d567df92d1b5f11, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "2902", commit: 92c5adb73095386e0d11da6467da3e1695f1cb50, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "2946 and 2947", commit: 353e3aef4d3d43ba65f6e0c73d567df92d1b5f11, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: "${{ matrix.what }}: ${{ matrix.folder }}, ${{ matrix.kind }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
