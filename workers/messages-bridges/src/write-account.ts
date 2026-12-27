@@ -4,10 +4,11 @@
 import { Effect } from "effect";
 import { Refused } from "messages/backend";
 
-import { loginsOf } from "./bridges.ts";
+import { whoamiOf } from "./bridges.ts";
 import { BACKEND } from "./http.ts";
 import { bridgeOf } from "./machine.ts";
 import { networkOf } from "./networks/index.ts";
+import { isOrder } from "./orders.ts";
 import {
   accountOf,
   accountParts,
@@ -31,9 +32,15 @@ const changed = (label: string) =>
     reason: `The sending account for this ${label} chat could not be confirmed. Open the chat again.`,
   });
 
+/**
+ * Runs a write as the account the hub checked, once all of that still holds. `words` is every text the
+ * message could begin with: one the bridge would take as an order to itself is refused here, before
+ * anything is uploaded or sent.
+ */
 export const writeAs = <A, E, R>(
   input: Target,
-  write: Effect.Effect<A, E, R>
+  write: Effect.Effect<A, E, R>,
+  words: readonly string[] = []
 ) =>
   Effect.gen(function* writing() {
     const parts = accountParts(input.account);
@@ -67,7 +74,14 @@ export const writeAs = <A, E, R>(
             return yield* refused;
           }
         }
-        const listed = yield* loginsOf(bridge);
+        const { logins: listed, prefix } = yield* whoamiOf(bridge);
+        if (words.some((each) => isOrder(each, prefix))) {
+          const { label } = networkOf(network);
+          return yield* new Refused({
+            backend: BACKEND,
+            reason: `nothing was sent: a text or file name that begins like this one is an order to the ${label} bridge, which would run it and send nothing. Begin it with another word`,
+          });
+        }
         const current = listed.find((each) => each.id === login);
         if (signInAt(network, current) === "held") {
           // The homeserver would take the message and the bridge never send it on, which the send's
