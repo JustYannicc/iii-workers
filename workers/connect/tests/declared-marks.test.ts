@@ -28,6 +28,7 @@ import type { DeclaredEntry, OAuthService, Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { copyPasted, syncDeclared } from "../src/declared-copies.ts";
 import { allowCovers, copies, grantOf } from "../src/declared-copy-records.ts";
+import { put } from "../src/declared-copy-writes.ts";
 import { takeOverDeliveries } from "../src/declared-deliveries.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
@@ -51,7 +52,8 @@ import { operatorClients } from "../src/oauth-clients.ts";
 import { linkPageLive, startPageLive } from "../src/routes.ts";
 import { listServicesLive, registerServiceLive } from "../src/services.ts";
 import { SignIns } from "../src/sign-in.ts";
-import { tokenName } from "../src/token-store.ts";
+import { TokenStoreFailed } from "../src/token-store-failed.ts";
+import { tokenName, TokenStore } from "../src/token-store.ts";
 import { declaredAccountLine } from "../ui/src/declared.ts";
 import { needsAttention } from "../ui/src/look.ts";
 import { statusFrom } from "../ui/src/one-flow/account-status.ts";
@@ -467,7 +469,7 @@ const joinNetwork = {
     connecting: { key_from: { url: "https://login.example.com/keys" } },
     id: "network-join",
     name: "Network join",
-  },
+  } satisfies Service,
   kind: "one_time",
   owner: "connect",
   store_as: { readers: [], secret: "NETWORK_JOIN_KEY_COPY" },
@@ -1647,6 +1649,263 @@ test("an Allow already in place for a declared id makes nothing again: intact it
   assert.equal(made.secrets.has("SLACK_WORK_USER_TOKEN"), false);
 });
 
+test("whoever may no longer read a secret reads no new value, and somebody else's keeps its readers when it is not replaced", async () => {
+  const { made, run } = world();
+  const name = "NOTES_COPY";
+  const paste = (value: string) =>
+    put(
+      notes,
+      { readers: ["notes-worker"], secret: name },
+      undefined,
+      Redacted.make(value),
+      true
+    );
+  const byHand = () => {
+    made.secrets.set(name, "by-hand");
+    made.readersOf.set(name, ["old-worker"]);
+  };
+  const readers = () => made.readersOf.get(name);
+  const exit = await run(
+    Effect.gen(function* replacing() {
+      byHand();
+      const during: unknown[] = [];
+      made.afterWrite = (written) => {
+        if (written === name) {
+          during.push(readers());
+        }
+      };
+      assert.equal(yield* paste("new"), "written");
+      made.afterWrite = undefined;
+      // The new value was read by neither until the readers were the ones declared.
+      assert.deepEqual(during, [[]]);
+      assert.deepEqual(readers(), ["notes-worker"]);
+      yield* copies.remove("notes");
+
+      // Who may read both reads on without a gap, also when it is not written after all.
+      const both = ["notes-worker", "old-worker"];
+      byHand();
+      made.readersOf.set(name, both);
+      const meanwhile: unknown[] = [];
+      made.afterWrite = (written) => {
+        if (written === name) {
+          meanwhile.push(readers());
+        }
+      };
+      assert.equal(yield* paste("for one of them"), "written");
+      made.afterWrite = undefined;
+      assert.deepEqual(meanwhile, [["notes-worker"]]);
+      assert.deepEqual(readers(), ["notes-worker"]);
+      yield* copies.remove("notes");
+      byHand();
+      made.readersOf.set(name, both);
+      made.refuseWrites.add(name);
+      assert.ok(Exit.isFailure(yield* Effect.exit(paste("refused"))));
+      made.refuseWrites.clear();
+      assert.deepEqual([made.secrets.get(name), readers()], ["by-hand", both]);
+      yield* copies.remove("notes");
+
+      // Written, and its readers could not be set: whoever read it before has no claim to what
+      // somebody writes there after.
+      byHand();
+      made.afterWrite = (written) => {
+        if (written === name) {
+          made.refuseReaders.add(name);
+        }
+      };
+      assert.ok(Exit.isFailure(yield* Effect.exit(paste("landed"))));
+      made.afterWrite = undefined;
+      made.refuseReaders.clear();
+      made.secrets.set(name, "by-hand-after");
+      yield* syncDeclared();
+      assert.deepEqual(
+        [made.secrets.get(name), readers()],
+        ["by-hand-after", []]
+      );
+      yield* copies.remove("notes");
+
+      // The store fails: still somebody else's.
+      byHand();
+      made.refuseWrites.add(name);
+      assert.ok(Exit.isFailure(yield* Effect.exit(paste("refused"))));
+      made.refuseWrites.clear();
+      assert.deepEqual(
+        [made.secrets.get(name), readers()],
+        ["by-hand", ["old-worker"]]
+      );
+      yield* copies.remove("notes");
+
+      // Its answer is lost, and it did write: the old readers never get that value.
+      byHand();
+      made.loseNextAnswer = true;
+      assert.ok(Exit.isFailure(yield* Effect.exit(paste("landed"))));
+      assert.deepEqual([made.secrets.get(name), readers()], ["landed", []]);
+      // Pasted again, it is put right.
+      yield* paste("landed");
+      assert.deepEqual(readers(), ["notes-worker"]);
+      yield* copies.remove("notes");
+
+      // Connect's own copy, for another worker now: who is let go of never has it back, however
+      // often the store refuses the write.
+      byHand();
+      made.secrets.delete(name);
+      yield* paste("connect's own");
+      made.readersOf.set(name, ["old-worker"]);
+      made.refuseWrites.add(name);
+      for (const value of ["connect's next", "connect's next"]) {
+        assert.ok(Exit.isFailure(yield* Effect.exit(paste(value))));
+        assert.deepEqual(
+          [made.secrets.get(name), readers()],
+          ["connect's own", []]
+        );
+      }
+      made.refuseWrites.clear();
+      assert.equal(yield* paste("connect's next"), "written");
+      assert.deepEqual(readers(), ["notes-worker"]);
+      yield* copies.remove("notes");
+
+      // Somebody wrote in between, or made it anew with readers of its own.
+      for (const [theirs, after] of [
+        [undefined, ["old-worker"]],
+        [["their-worker"], ["their-worker"]],
+      ] as const) {
+        byHand();
+        made.beforeWrite = (written) => {
+          if (written === name) {
+            made.secrets.set(name, "theirs");
+            if (theirs !== undefined) {
+              made.readersOf.set(name, theirs);
+            }
+          }
+        };
+        assert.equal(yield* paste("late"), "kept_elsewhere");
+        made.beforeWrite = undefined;
+        assert.deepEqual(
+          [made.secrets.get(name), readers()],
+          ["theirs", after]
+        );
+        yield* copies.remove("notes");
+      }
+
+      // A copy from before connect set the readers itself is put right though its value stays.
+      made.secrets.delete(name);
+      yield* paste("same");
+      made.readersOf.set(name, ["notes-worker", "old-worker"]);
+      assert.equal(yield* paste("same"), "same");
+      assert.deepEqual(readers(), ["notes-worker"]);
+    }).pipe(under(nothing()))
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
+test.each(["the next check", "the entry's end", "a paste given up"] as const)(
+  "somebody else's secret connect closed and never wrote is read by whoever read it before, from %s on",
+  async (since) => {
+    const { made, run } = world();
+    const secret = "NETWORK_JOIN_KEY_COPY";
+    const declared = readOf(joinNetwork);
+    const paste = (replace: boolean) =>
+      put(
+        joinNetwork.description,
+        joinNetwork.store_as,
+        undefined,
+        Redacted.make("pasted"),
+        replace
+      );
+    const readers = () => made.readersOf.get(secret);
+    const exit = await run(
+      Effect.gen(function* cutOff() {
+        yield* registerDeclared;
+        made.secrets.set(secret, "by-hand");
+        made.readersOf.set(secret, ["old-worker"]);
+        const store = yield* TokenStore;
+
+        // The store took the readers off, and its answer is lost.
+        const lost = new TokenStoreFailed({
+          operation: "set who may read a secret",
+          reason: "down",
+        });
+        let asked = 0;
+        const answerLost = yield* Effect.exit(
+          paste(true).pipe(
+            Effect.provideService(TokenStore, {
+              ...store,
+              setReaders: (...what) => {
+                asked += 1;
+                const set = store.setReaders(...what);
+                return asked === 1
+                  ? set.pipe(Effect.andThen(Effect.fail(lost)))
+                  : set;
+              },
+            })
+          )
+        );
+        assert.ok(Exit.isFailure(answerLost));
+        assert.deepEqual(readers(), ["old-worker"]);
+        // Given back at once, so whoever has it closes it for good.
+        made.readersOf.set(secret, []);
+        yield* syncDeclared();
+        assert.deepEqual(readers(), []);
+
+        // Not written, and the store does not give the readers back either: the next check does.
+        for (const answered of [Effect.fail(lost), Effect.succeed(false)]) {
+          made.readersOf.set(secret, ["old-worker"]);
+          yield* Effect.exit(
+            paste(true).pipe(
+              Effect.provideService(TokenStore, {
+                ...store,
+                write: (...what) =>
+                  what[0] === secret
+                    ? Effect.suspend(() => {
+                        made.refuseReaders.add(secret);
+                        return answered;
+                      })
+                    : store.write(...what),
+              })
+            )
+          );
+          assert.deepEqual(readers(), []);
+          made.refuseReaders.clear();
+          yield* syncDeclared();
+          assert.deepEqual(readers(), ["old-worker"]);
+        }
+
+        // Connect stops before it writes: nothing after runs.
+        const stopped = yield* Effect.exit(
+          paste(true).pipe(
+            Effect.provideService(TokenStore, {
+              ...store,
+              write: (...what) =>
+                what[0] === secret
+                  ? Effect.die(new Error("stopped"))
+                  : store.write(...what),
+            })
+          )
+        );
+        assert.ok(Exit.isFailure(stopped));
+        assert.deepEqual(readers(), []);
+
+        if (since === "a paste given up") {
+          assert.equal(yield* paste(false), "kept_elsewhere");
+        } else {
+          yield* syncDeclared().pipe(
+            under(since === "the next check" ? declared : nothing())
+          );
+        }
+        assert.deepEqual(
+          [made.secrets.get(secret), readers()],
+          ["by-hand", ["old-worker"]]
+        );
+
+        // Given back once: whoever has it closed since keeps it so.
+        made.readersOf.set(secret, []);
+        yield* syncDeclared();
+        assert.deepEqual(readers(), []);
+      }).pipe(under(declared))
+    );
+    assert.ok(Exit.isSuccess(exit), String(exit));
+  }
+);
+
 test("a delivery is handed over as it is kept then: with what a check wrote since, and not at all once it was taken back", async () => {
   const { made, run } = world();
   const listed: AllowedDelivery = {
@@ -1667,16 +1926,18 @@ test("a delivery is handed over as it is kept then: with what a check wrote sinc
       const none = yield* copies.list;
       const written = yield* fingerprintOf(Redacted.make("newer"));
       made.secrets.set("SLACK_WORK_SECOND", "newer");
-      yield* deliveries.set(listed.key, { ...listed, written });
+      const written_at = "2026-12-20T12:00:00.000Z";
+      yield* deliveries.set(listed.key, { ...listed, written, written_at });
       yield* takeOverDeliveries("slack", handover, [listed]);
       const [copy] = yield* copies.list;
-      return { copy, left: yield* deliveries.list, none, written };
+      return { copy, left: yield* deliveries.list, none, written, written_at };
     }).pipe(under(declaredAs("slack", "SLACK_{ACCOUNT}_SECOND")))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
-  const { copy, left, none, written } = exit.value;
+  const { copy, left, none, written, written_at } = exit.value;
   assert.deepEqual(none, []);
   assert.equal(copy?.written, written);
+  assert.equal(copy.at, written_at, "since it was written, not allowed");
   assert.deepEqual(left, []);
 });
 
