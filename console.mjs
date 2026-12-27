@@ -7,7 +7,8 @@ mkdirSync(shots, { recursive: true })
 const iii = registerWorker('ws://127.0.0.1:49720', { workerName: 'try' })
 const call = (function_id, payload = {}) => iii.call({ function_id, payload, timeoutMs: 60_000 })
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const summaries = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind === 'summary').length
+const asked = () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.kind !== 'title')
+const summaries = () => asked().filter((r) => r.kind === 'summary').length
 let bad = 0
 const check = (what, ok, seen) => { if (!ok) bad++; console.log(`${ok ? 'ok   ' : 'FAIL '} ${what}${ok ? '' : `: ${JSON.stringify(seen)}`}`) }
 const LIMIT = 60_000, words = (tokens) => 'The warehouse move has many parts. '.repeat(Math.max(1, Math.round((tokens * 4) / 35)))
@@ -67,7 +68,9 @@ try {
   const waited = [await past(off), await send('And the night shift?')]
   await idle(off)
   const slow = Math.max(...waited.map((w) => w.ms))
-  check('off: an answer waits for the summary', slow > 3_000 && (await records(off)).length === 1, waited)
+  // The page's own time misses the part that passes while the next message is typed: the model's log has it all.
+  const [summary, next] = asked().slice(asked().findIndex((r) => r.kind === 'summary'))
+  check('off: the page says it compacts, and the next message goes out only once the four-second summary is there', waited.some((w) => w.said) && next?.summarised && next.at - summary.at >= 4_000 && (await records(off)).length === 1, { waited, summary, next })
   await shot('1-off-waited')
 
   await page.goto('http://127.0.0.1:49723/#/configuration', { timeout: 90_000 })
