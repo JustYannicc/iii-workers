@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   # The one place that says what is tried: a full commit of the public fork.
-  TRY_COMMIT: __COMMIT__
+  TRY_COMMIT: 046bc7f94b81c54d758d2225f469e2d2fce581dd
   # "1" once that commit has the fifth part (ade/child-says-where-to-write).
   TRY_FIFTH: "0"
 jobs:
