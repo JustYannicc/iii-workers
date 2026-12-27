@@ -45,7 +45,7 @@ export const modelLimit = (
   return null;
 };
 
-const accountKey = (row: Pick<Route, "provider" | "account">) =>
+export const accountKey = (row: Pick<Route, "provider" | "account">) =>
   JSON.stringify([row.provider, row.account]);
 
 // Every capture is self-contained. Repeated layout text can be decoded
@@ -315,30 +315,69 @@ export const compile = (text: string) => {
   };
 };
 
-/** The layout without some accounts of a provider. The values of a capture
- * keep their places. */
-export const omitAccounts = (
-  pattern: ReturnType<typeof compile>,
-  provider: string,
-  left: ReadonlySet<string>
-): ReturnType<typeof compile> & { readonly kept: readonly number[] } => {
-  const places = new Map<number, number>();
-  const entries = pattern.entries.filter(({ s }, i) => {
-    const stays = s.provider !== provider || !left.has(s.account);
-    if (stays) {
-      places.set(i, places.size);
+type Pattern = ReturnType<typeof compile>;
+
+/** The layout with some accounts as another one has them, or without them. The
+ * values of a capture keep their places, and those of the other layouts follow
+ * them, one account after the other. */
+export const replaceAccounts = (
+  pattern: Pattern,
+  others: ReadonlyMap<string, Pattern | undefined>
+): Pattern & { readonly kept: readonly number[] } => {
+  const modelsIn = (source: Pattern, key: string) =>
+    source.links
+      .flatMap((link) => (accountKey(link) === key ? [link.model] : []))
+      .toSorted()
+      .join(" ");
+  // An account that gained or lost a model meanwhile stays as it is, since its
+  // earlier limits do not fit.
+  const replaced = new Set(
+    [...others].flatMap(([key, source]) =>
+      !source || modelsIn(source, key) === modelsIn(pattern, key) ? [key] : []
+    )
+  );
+  // The values come in the order of `others`, wherever its accounts stand.
+  let { length } = pattern;
+  const left = new Map(
+    [...others].map(([key, source]) => {
+      const moved = new Map<Entry, Entry>();
+      for (const entry of source?.entries ?? []) {
+        if (accountKey(entry.s) === key) {
+          moved.set(entry, { s: entry.s, offset: length });
+          length += 2 + entry.s.windows.length * 4;
+        }
+      }
+      return [key, moved] as const;
+    })
+  );
+  // An account keeps its place, which is part of the plan's identity.
+  const entries: Entry[] = [];
+  const places = new Map<Entry | undefined, number>();
+  for (const entry of pattern.entries) {
+    const key = accountKey(entry.s);
+    const moved = replaced.has(key) ? left.get(key) : [[entry, entry] as const];
+    for (const [from, to] of moved ?? []) {
+      places.set(from, entries.push(to) - 1);
     }
-    return stays;
-  });
+    left.delete(key);
+  }
   const kept: number[] = [];
   const links = pattern.links.flatMap((link, i) => {
-    const at = places.get(link.at);
-    const windowsAt = places.get(link.windowsAt);
+    const key = accountKey(link);
+    const source = replaced.has(key) ? others.get(key) : pattern;
+    const own =
+      source === pattern
+        ? link
+        : source?.links.find(
+            (l) => accountKey(l) === key && l.model === link.model
+          );
+    const at = own && places.get(source?.entries[own.at]);
+    const windowsAt = own && places.get(source?.entries[own.windowsAt]);
     if (at === undefined || windowsAt === undefined) {
       return [];
     }
     kept.push(i);
-    return [{ ...link, at, windowsAt }];
+    return [{ ...link, at, ids: own?.ids ?? [], windowsAt }];
   });
   return {
     entries,
@@ -347,7 +386,7 @@ export const omitAccounts = (
     providers: new Set(entries.map(({ s }) => s.provider)),
     accounts: new Set(entries.map(({ s }) => accountKey(s))).size,
     windows: entries.reduce((n, { s }) => n + s.windows.length, 0),
-    length: pattern.length,
+    length,
     privateCounters: privateCounters(entries, links),
   };
 };

@@ -157,12 +157,16 @@ export interface PlanningCutoff {
   readonly capture: number | null;
 }
 
+// The page gives up after 20 seconds, and one trial takes about one.
+const planTimeMs = 16_000;
+
 const prepare = (
   input: ForecastRequest,
   view: View | "gauges",
   cutoffForTick?: PlanningCutoff
 ) =>
   Effect.gen(function* buildProjection() {
+    const started = yield* Clock.currentTimeMillis;
     const { teamSizes } =
       yield* Schema.decodeUnknownEffect(ProjectInput)(input);
     const {
@@ -211,7 +215,10 @@ const prepare = (
       { now, policy, roster, counters, history },
       teamSizes,
       gauge,
-      input.minimumMode !== undefined
+      input.minimumMode !== undefined,
+      // Alarms keep today's evidence: an account out means no verdict.
+      view !== "scheduled",
+      () => Date.now() - started > planTimeMs
     );
     if (prepared.request.enrolled === null) {
       return { enrollment: "unobserved" } as const;

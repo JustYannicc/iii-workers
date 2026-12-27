@@ -45,6 +45,14 @@ export interface ProjectionProvider {
   readonly metered?: boolean;
   readonly paid: number;
   readonly healthy: number;
+  /** For each period, use that may belong to another one or to none. */
+  readonly unsure?: readonly { readonly less: number; readonly more: number }[];
+  /** The same plan from measured use alone. Only that can give a minimum. */
+  readonly measured?: (() => ProjectionProvider) | undefined;
+  /** Signed out or held now. The plan counts them as present and idle. */
+  readonly lost?: number;
+  /** Paid for, but never signed in. The plan does not count them. */
+  readonly waiting?: number;
   readonly incomparable?: boolean | undefined;
   readonly limits?: FixedLimits | undefined;
   readonly healthyModels?: readonly ReadonlySet<string>[];
@@ -143,7 +151,7 @@ export interface ProjectionReplayRequest {
 export interface ProjectionReplayResult {
   readonly limitingWeek?: "fable";
   /** A larger inventory cannot repair this trial. */
-  readonly blocked?: "shared" | "template" | "indivisible";
+  readonly blocked?: "shared" | "template" | "indivisible" | "time";
   readonly feasible: boolean;
   readonly weeklyGap: number;
   readonly peakGap: number;
@@ -568,6 +576,14 @@ export const exceedsBudget = (
     : stage.annualUsd !== null && stage.annualUsd > limit;
 };
 
+// The page shows what works now and all that is paid for.
+export const accountsOf = ({
+  healthy,
+  lost = 0,
+  paid,
+  waiting = 0,
+}: ProjectionProvider) => ({ healthy: healthy - lost, paid: paid + waiting });
+
 const projectionStage = (
   plans: readonly ProviderPlan[],
   headcount: number,
@@ -581,9 +597,12 @@ const projectionStage = (
   let increment: Rational.Rational | null = plans.length ? zero : null;
   const providers = plans.map(
     ({ provider, forecast, quality, reason, required, minimum, monitor }) => {
-      const previous =
+      const { paid } = accountsOf(provider);
+      const previous = Math.max(
+        paid,
         prior?.providers.find((item) => item.provider === provider.provider)
-          ?.required ?? provider.paid;
+          ?.required ?? 0
+      );
       const additional =
         quality === "ready" && required !== null
           ? Math.max(0, required - previous)
@@ -618,7 +637,7 @@ const projectionStage = (
           total = Rational.sumAll([
             total,
             Rational.multiply(amount(provider.fixedMonthlyUsd), months),
-            Rational.multiply(account, amount(required)),
+            Rational.multiply(account, amount(Math.max(paid, required))),
             Rational.multiply(usage, amount(headcount)),
           ]);
         }
@@ -633,9 +652,8 @@ const projectionStage = (
         baseline: forecast.baseline,
         bindingAt: forecast.bindingAt,
         demand: forecast.demand,
-        healthy: provider.healthy,
+        ...accountsOf(provider),
         monthlyUsd,
-        paid: provider.paid,
         peakGap: forecast.peakGap,
         provider: provider.provider,
         quality,
@@ -702,27 +720,42 @@ const completedPeriods = (provider: ProjectionProvider) =>
 // Keep gaps in position. Four complete weeks separated by a missing week
 // cannot establish three consecutive increases. Plain inputs have only the
 // supplied decimal totals, while history retains the original fractions.
+// Where some use is unsure, each week is a range. An increase counts if it is
+// possible, at its largest, so the rate is never below the true one.
 const growthRate = (
-  periods: readonly ProjectionWeek[],
-  includeGrowth = true
+  {
+    periods,
+    unsure,
+    partial,
+  }: Pick<ProjectionProvider, "partial" | "periods" | "unsure">,
+  includeGrowth = partial !== true
 ) => {
-  const rates = periods.map((period) =>
-    comparable(period)
-      ? (period[exactRate] ??
-        Rational.divideUnsafe(amount(period.burn), amount(period.personWeeks)))
-      : null
-  );
-  const recent = rates.slice(-4);
+  const ranges = periods.map((period, i) => {
+    if (!comparable(period)) {
+      return null;
+    }
+    const { burn, personWeeks } = period;
+    const each = (used: number) =>
+      Rational.divideUnsafe(amount(used), amount(personWeeks));
+    const rate = period[exactRate] ?? each(burn);
+    const { less, more } = unsure?.[i] ?? { less: 0, more: 0 };
+    return {
+      high: Rational.sum(rate, each(more)),
+      low: Rational.subtract(rate, each(less)),
+      number: (burn + more) / personWeeks,
+    };
+  });
+  const recent = ranges.slice(-4);
   const increases: Rational.Rational[] = [];
-  for (const [index, rate] of recent.entries()) {
+  for (const [index, range] of recent.entries()) {
     const previous = recent[index - 1];
-    if (rate && previous && Rational.isGreaterThan(rate, previous)) {
-      increases.push(Rational.subtract(rate, previous));
+    if (range && previous && Rational.isGreaterThan(range.high, previous.low)) {
+      increases.push(Rational.subtract(range.high, previous.low));
     }
   }
   const median =
     increases.length === 3 ? increases.toSorted(Rational.Order)[1] : undefined;
-  const last = recent.at(-1);
+  const last = recent.at(-1)?.high;
   // The same trend feeds pricing and replay. Preserve replay's numeric
   // maximum even when two historical rates tie as exact fractions.
   let projectedRate =
@@ -730,11 +763,10 @@ const growthRate = (
   let replayRate = projectedRate
     ? Rational.toNumberUnsafe(projectedRate)
     : null;
-  for (const [index, rate] of rates.entries()) {
-    const period = periods[index];
-    if (period && rate) {
-      projectedRate = Rational.max(projectedRate ?? zero, rate);
-      replayRate = Math.max(replayRate ?? 0, period.burn / period.personWeeks);
+  for (const range of ranges) {
+    if (range) {
+      projectedRate = Rational.max(projectedRate ?? zero, range.high);
+      replayRate = Math.max(replayRate ?? 0, range.number);
     }
   }
   return {
@@ -847,7 +879,7 @@ export const refusedRate = (provider: ProjectionProvider) => {
   ) {
     return null;
   }
-  return growthRate(provider.periods, false).projectedRate;
+  return growthRate(provider, false).projectedRate;
 };
 
 const projectedPeaks = (
@@ -930,7 +962,7 @@ const forecastFor = (
   const reason = learningReason(provider, !minimumOnly);
   if (provider.unavailableReason !== undefined || incomparable(provider)) {
     return {
-      trend: growthRate([]),
+      trend: growthRate({ periods: [] }),
       baseline: null,
       demand: null,
       peaks: [],
@@ -940,7 +972,7 @@ const forecastFor = (
       learningReason: reason,
     };
   }
-  const trend = growthRate(provider.periods, provider.partial !== true);
+  const trend = growthRate(provider);
   if (minimumOnly) {
     return {
       trend,
@@ -1056,6 +1088,15 @@ const initialForecast = (
   bindingAt: initial.bindingAt,
 });
 
+const stopReason = ({ blocked }: ProjectionReplayResult) => {
+  if (blocked === "time") {
+    return "Not enough time to plan while an account is signed out";
+  }
+  return blocked === "shared"
+    ? "Shared quota needs a limit review"
+    : "No feasible account count was verified within the replay bound";
+};
+
 const makeProviderPlan = (
   provider: ProjectionProvider,
   headcount: number,
@@ -1163,10 +1204,9 @@ const makeProviderPlan = (
         provider,
         forecast: initialForecast(forecast, initial),
         quality: "review",
-        reason:
-          sharedOnly || result.blocked === "shared"
-            ? "Shared quota needs a limit review"
-            : "No feasible account count was verified within the replay bound",
+        reason: stopReason(
+          sharedOnly ? { ...result, blocked: "shared" } : result
+        ),
         required: null,
         replay: result,
       },
@@ -1243,15 +1283,14 @@ const withMinimum = (
   if (!refused && mode !== "only" && !exhausted) {
     return plan;
   }
-  const rate = refused
-    ? refusedRate(plan.provider)
-    : plan.forecast.trend.projectedRate;
+  const least = plan.provider.measured?.() ?? plan.provider;
+  const rate = refused ? refusedRate(least) : growthRate(least).projectedRate;
   const eligible =
     refused ||
     (plan.quality === "review" && plan.forecast.learningReason === null);
   const minimumAccounts =
     eligible && enrolled >= 3
-      ? weeklyMinimum(plan.provider, rate, headcount, reserve)
+      ? weeklyMinimum(least, rate, headcount, reserve)
       : undefined;
   if (refused && minimumAccounts === undefined && mode !== "only") {
     return plan;
@@ -1479,7 +1518,7 @@ export const growthBreach = (
       : null;
   }
   if (learningReason(provider) !== null || provider.healthy < provider.paid) {
-    const trend = growthRate(provider.periods).assessment;
+    const trend = growthRate(provider, true).assessment;
     return {
       provider: provider.provider,
       ...trend,

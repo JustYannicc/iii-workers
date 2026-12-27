@@ -222,6 +222,22 @@ export const ProviderGauge = ({
   }
   if (!("sparePercent" in row)) {
     const label = missing(row);
+    if (row.state === "unavailable" && row.signedOut) {
+      const { of, out } = row.signedOut;
+      return (
+        <GaugeCard
+          {...shared}
+          status={`${out} of ${plural(of, "account", "accounts")} signed out`}
+          statusTone="neutral"
+          details={[
+            {
+              label: "Reason",
+              value: "The dial comes back once every account is signed in.",
+            },
+          ]}
+        />
+      );
+    }
     if (row.state === "unavailable") {
       return (
         <GaugeCard

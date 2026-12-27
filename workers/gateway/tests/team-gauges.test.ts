@@ -304,7 +304,7 @@ for (const mode of ["legacy", "redacted"]) {
     const input = { bounds: true, live: true, speed: true } as const;
     const asked: unknown[] = [];
     const result = await Effect.runPromise(
-      call(teamGauges, { ...input, accounts: true }).pipe(
+      call(teamGauges, { ...input, accounts: true, signedOut: true }).pipe(
         Effect.provide(
           serve(
             teamGaugesLive,

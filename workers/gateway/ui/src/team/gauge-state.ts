@@ -13,7 +13,7 @@ export const expires = (row: PageGauge) => {
   }
   if (
     row.state === "unavailable" &&
-    (row.accounts !== undefined || row.reason !== undefined) &&
+    (row.accounts ?? row.reason ?? row.signedOut) !== undefined &&
     row.observedAt !== null
   ) {
     return row.observedAt + lifetime;

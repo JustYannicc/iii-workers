@@ -1,7 +1,12 @@
 import { Schema } from "effect";
 
 import { invalidHistory } from "./aliases.ts";
-import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
+import {
+  accountKey,
+  compile,
+  packCapture,
+  replaceAccounts,
+} from "./capture-layout.ts";
 import type { Envelope, LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { withPosition } from "./reading-order.ts";
@@ -271,29 +276,36 @@ export const withResets = (
   return remember(row, { pattern, values, order });
 };
 
-/** The same minutes without some accounts of a provider. */
-export const withoutAccounts = (
-  provider: string,
-  left: ReadonlySet<string>
+/** The same minutes with some accounts as another layout has them, or without
+ * them. `added` gives the values of those accounts. */
+export const relaid = (
+  others: ReadonlyMap<string, Compact["pattern"] | undefined>,
+  added?: (at: number) => readonly number[]
 ) => {
-  const known = new Map<object, ReturnType<typeof omitAccounts>>();
+  const known = new Map<object, ReturnType<typeof replaceAccounts>>();
   return (row: Reading): Reading => {
     const source = patterns.get(row);
     if (!source) {
       return {
         ...row,
-        routes: row.routes.filter(
-          (r) => r.provider !== provider || !left.has(r.account)
-        ),
+        routes: row.routes.filter((r) => !others.has(accountKey(r))),
       };
     }
     const pattern =
-      known.get(source.pattern) ?? omitAccounts(source.pattern, provider, left);
+      known.get(source.pattern) ?? replaceAccounts(source.pattern, others);
     known.set(source.pattern, pattern);
     return remember(row, {
       pattern,
-      values: source.values,
+      values: added ? [...source.values, ...added(row.at)] : source.values,
       order: pattern.kept.map((i) => numberAt(source.order, i)),
     });
   };
 };
+
+/** The same minutes without some accounts of a provider. */
+export const withoutAccounts = (provider: string, left: ReadonlySet<string>) =>
+  relaid(
+    new Map(
+      [...left].map((account) => [accountKey({ account, provider }), undefined])
+    )
+  );

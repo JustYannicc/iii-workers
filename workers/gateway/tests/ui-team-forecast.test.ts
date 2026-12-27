@@ -93,18 +93,34 @@ test("a Fable shortage names the limiting week without showing the measured gap"
 });
 
 test("each provider's verdict for current enrolment uses the Enough section's chips", () => {
-  assert.deepEqual(forecastVerdict(provider("codex", "ready", 3, 0)), {
+  const signedIn = { healthy: 3 };
+  const covered = { ...provider("codex", "ready", 3, 0), ...signedIn };
+  assert.deepEqual(forecastVerdict(covered), {
     chip: "Covered",
     text: "3 accounts cover current enrolment.",
     title: null,
     tone: "ok",
   });
-  assert.deepEqual(forecastVerdict(provider("claude", "ready", 5, 2)), {
+  const tight = { ...provider("claude", "ready", 5, 2), ...signedIn };
+  assert.deepEqual(forecastVerdict(tight), {
     chip: "Tight",
     text: "Current enrolment needs 5 accounts; the pool pays for 3.",
     title: "Needs 2 more accounts",
     tone: "warn",
   });
+  const out = { ...provider("claude", "ready", 14, 0), healthy: 13, paid: 14 };
+  assert.deepEqual(forecastVerdict(out), {
+    chip: "Sign in",
+    text: "14 accounts cover current enrolment once 1 is signed in.",
+    title: null,
+    tone: "warn",
+  });
+  assert.equal(
+    forecastVerdict({ ...out, additional: 2, required: 16 }).text,
+    "Current enrolment needs 16 accounts; the pool pays for 14, and 13 work now."
+  );
+  // One that is paid for but not needed says nothing.
+  assert.equal(forecastVerdict({ ...out, required: 13 }).chip, "Covered");
   const learning = forecastVerdict(provider("xai", "learning", null, null));
   assert.equal(learning.chip, "Learning");
   assert.equal(

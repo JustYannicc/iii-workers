@@ -52,6 +52,8 @@ If some requests hit account limits, or one of the last four weeks is incomplete
 
 If an account could not be read, the dial stays and its status line says how many, such as **1 of 5 accounts not measured**. It counts that account as unused, so there may be less spare quota. The forecast shows a minimum (**≥**). Apps opt in with `accounts: true` beside `bounds: true`. With fewer than three people enrolled, the dial is withheld and only the number of accounts not measured appears.
 
+If an account is signed out, held or disconnected on purpose, the dial is grey and its status line says how many, such as **1 of 14 accounts signed out**. The forecast keeps its count, and its verdict says how many accounts to sign in before any are bought. Apps opt in with `signedOut: true`.
+
 **Details → Change** opens Watch’s **Capacity reserve (fraction)** setting. The default is 0.2 for 20%. The next successful monitor check saves the new reserve for both the dial and the forecast. Refresh each open view after that check. No restart is needed.
 
 A surge replaces the status line with a speed multiple. The dial multiplies the ordinary load (100 minus the spare percentage) by that multiple, up to ten. An estimate of 60% spare at double speed shows 20% spare. Zero means the higher pace could exhaust quota. A surge alone cannot establish how many accounts are missing. Open **Details** for both readings. A later refresh clears the speed when recent use no longer qualifies. Watch withholds speed and the adjustment for fewer than three enrolled people.

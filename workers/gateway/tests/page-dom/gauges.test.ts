@@ -742,6 +742,27 @@ test("the dial stays with an account missing, and says so", async () => {
   );
 });
 
+test("a dial that is blank because an account is signed out says so", async () => {
+  const { panel } = await mount(() => ({
+    providers: [
+      {
+        observedAt: at,
+        provider: "claude",
+        signedOut: { of: 14, out: 1 },
+        state: "unavailable",
+      },
+    ],
+  }));
+  const line = panel().querySelector<HTMLElement>(".pool-gauge-status");
+  assert.equal(line?.textContent, "1 of 14 accounts signed out");
+  assert.equal(line.dataset.tone, "neutral");
+  assert.equal(panel().querySelector("meter"), null);
+  assert.match(
+    panel().querySelector("[popover]")?.textContent ?? "",
+    /The dial comes back once every account is signed in/u
+  );
+});
+
 test("a burst replaces the short line and leaves the ordinary projection in Details", async () => {
   let burst = true;
   const { panel, click, reads } = await mount(() => ({
