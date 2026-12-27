@@ -36,6 +36,11 @@ MCP_CASES = [
  ('offers a sign-in that is another worker\'s', N, 'server.manual === false', 'false', MCP),
  ('reads for every line of a log', N, "if (kind !== 'stderr' && kind", "if (kind", MCP),
  ('forgets the servers when a read fails', N, '      // The worker is away or the read was lost: what stands stays.\n', '      set({ servers: [] })\n', MCP),
+ ('a sign-in that ran out stays under way', N, 'server.login?.pending && server.login.expires_at > Date.now()', 'server.login?.pending', MCP),
+ ('nobody looks when it runs out', N, 'ends = setTimeout(() => set({}), nextEnd - Date.now())', 'ends = undefined', MCP),
+ ('a second pane takes the calls along', N, 'const here = { ...call }', 'const here = [...calls].find((each) => each.id === call.id) ?? { ...call }', MCP),
+ ('Traces points at another call', N, 'call.chat || call.id', 'call.chat', MCP),
+ ('goes on listening', N, 'for (const off of offs) off()', '', MCP),
  ('leaves the renderer behind', Q, '    stop()\n    off()\n', '    stop()\n', MCP),
 ]
 if sys.argv[1:] == ['mcp']: CASES = MCP_CASES

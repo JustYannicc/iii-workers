@@ -25,7 +25,7 @@ jobs:
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" try
           get() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$2" && git -C "$1" checkout -q FETCH_HEAD && git -C "$1" log --oneline -1; }
           get code 95a95b897aa18fea0cdc8c995b08f9fcd21369f3
-          get mcp 72a3f7f3f3a6452359327e189ab80eebd66ec2ba
+          get mcp 7798b8c52c37e74f6c21e5f93ca4eb4fc76fe462
           gh run download 52098540227 -R "$GITHUB_REPOSITORY" -D got
           mkdir bin; for p in harness secrets ide ade; do mv "got/$p/$p" bin/; done; chmod +x bin/*
       - name: iii
@@ -58,3 +58,14 @@ jobs:
           name: pictures-${{ matrix.browser }}
           path: shots
           retention-days: 7
+  page:
+    name: the page's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Build, test, break each guard once
+        run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" try
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 7798b8c52c37e74f6c21e5f93ca4eb4fc76fe462 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+          pnpm --dir mcp-client/ui build && pnpm --dir mcp-client/ui test && python3 ../try/break.py mcp
