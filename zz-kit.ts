@@ -241,7 +241,11 @@ export function prepare(
 
   const failed: string[] = []
   // Each stands on its own, so that one run shows everything that is wrong.
-  const step = async (name: string, run: () => Promise<void>) => {
+  const step = async (
+    name: string,
+    run: () => Promise<void>,
+    { panel = true }: { panel?: boolean } = {},
+  ) => {
     if (age() > lives - 3) {
       // Not tried is not fine: it counts as failed, and says why.
       failed.push(`${name} (NOT TRIED)`)
@@ -249,7 +253,7 @@ export function prepare(
       return
     }
     try {
-      await (pullRequests ? open() : openPane())
+      if (panel) await (pullRequests ? open() : openPane())
       await run()
       say('OK', name, `at ${age()} s`)
     } catch (error) {
@@ -496,6 +500,16 @@ export function prepare(
     say('turn', await completed)
     // The chat alone in its pane, so that the panel is a column beside it.
     say('traces', await call('ade::workspace::close', { screen: 'traces' }))
+    // Beside another screen the chat is narrow, and its panel only a drawer over
+    // it. Once it is wide the saved setting counts again, and that is folded in.
+    if (!phone) {
+      const column = on.locator('aside[aria-label="Context pane"]')
+      await expect(column).toBeAttached({ timeout: 20_000 })
+      await expect(column).not.toHaveAttribute('data-narrow', /.*/, {
+        timeout: 20_000,
+      })
+      await on.waitForTimeout(500)
+    }
     if (!pullRequests) return
     say(
       'links',

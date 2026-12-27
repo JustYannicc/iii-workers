@@ -578,6 +578,8 @@ serversTest(
         await openOther(kit)
         await stopFromOutside(kit, PRINTER, /deleted chat/)
       },
+      // The chat is gone, and an empty one has no panel.
+      { panel: false },
     )
   },
 )
