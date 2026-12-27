@@ -5,39 +5,29 @@ on:
 permissions:
   contents: read
 jobs:
-  web:
-    name: ${{ matrix.name }}
+  box:
+    name: a dragged chat, a name with spaces and an undone file in ${{ matrix.browser }} on ${{ matrix.os }}
     strategy:
       fail-fast: false
-      max-parallel: 6
       matrix:
         include:
-          - name: box tests
-            commit: 57c7745e373e34aca186c3f8f3bc6d27d68d7c9f
-            base: 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb
-            run: cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/components/chat/Composer.insert.test.tsx src/components/chat/Composer.undo-file.test.tsx src/lib/attachments
-          - name: box types and lint
-            commit: 57c7745e373e34aca186c3f8f3bc6d27d68d7c9f
-            base: 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
-          - name: undo tests
-            commit: c88a1bba9c28b0fe79d697c88dc7e24772c9d0b3
-            base: 804d403ef44304a73e4edc5e3790481fbcccd362
-            run: cd ade/web && pnpm exec vitest run src/components/chat/Composer.undo-file.test.tsx src/lib/attachments/draft-attachments.test.ts src/components/chat/Composer.draft-send.test.tsx
-          - name: undo types and lint
-            commit: c88a1bba9c28b0fe79d697c88dc7e24772c9d0b3
-            base: 804d403ef44304a73e4edc5e3790481fbcccd362
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 804d403ef44304a73e4edc5e3790481fbcccd362 HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
-    runs-on: ubuntu-24.04
+          - { browser: chromium, os: ubuntu-24.04 }
+          - { browser: firefox, os: ubuntu-24.04 }
+          - { browser: webkit, os: ubuntu-24.04 }
+          - { browser: webkit, os: macos-15 }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      III_ENGINE_URL: ws://127.0.0.1:9
-      III_CONSOLE_URL: http://127.0.0.1:9
+      COMMIT: a8d71b5577dd2026fc1e325402dd5680cc671800
     steps:
+      - uses: actions/checkout@v4
+        with: { path: proof }
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} ${{ matrix.base }} && git checkout -q ${{ matrix.commit }} && git log --oneline -1
+        run: git init -q iii && cd iii && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Install
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: Test, types and lint
-        shell: bash {0}
-        run: ${{ matrix.run }}
+        run: npm install -g pnpm@11.13.1 && cd iii && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Use the box
+        run: cd iii/ade/web && bash ../../../proof/try/run.sh ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.browser }}-${{ matrix.os }}", path: iii/ade/web/try-shots, retention-days: 2, if-no-files-found: ignore }
