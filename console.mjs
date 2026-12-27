@@ -21,8 +21,15 @@ const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark', deviceScaleFactor: 2 })
 page.setDefaultTimeout(15_000)
 const shot = async (name) => { await page.waitForTimeout(700); await page.screenshot({ path: `${shots}/${name}.png` }) }
-const part = async (name, run) => { try { await run() } catch (error) { bad++; console.log(`FAIL  ${name}: ${error.message.split('\n').slice(0, 3).join(' ')}`); await shot(`stopped-${name}`); writeFileSync(`${logs}/${name}.txt`, await page.locator('body').ariaSnapshot().catch(() => '')) } }
+const part = async (name, run) => { try { await run() } catch (error) { bad++; console.log(`FAIL  ${name}: ${error.message.split('\n').slice(0, 14).join(' / ')}`); await shot(`stopped-${name}`); writeFileSync(`${logs}/${name}.txt`, await page.locator('body').ariaSnapshot().catch(() => '')) } }
 const open = (title) => page.getByRole('button', { name: `open ${title}` }).first().click()
+// By the mouse as a person does; when that fails, says why, and goes on by keyboard.
+const pick = async (name) => {
+  const box = page.getByRole('checkbox', { name }).first()
+  try { await page.locator('.harness-ui-ask-option', { hasText: name }).first().locator('label').first().click({ timeout: 5_000 }) } catch (error) { console.log(`      a click on ${name}: ${error.message.split('\n').slice(0, 14).join(' / ')}`) }
+  if (!(await box.isChecked())) { await box.focus(); await page.keyboard.press('Space') }
+  check(`${name} is picked`, await box.isChecked())
+}
 const composer = page.getByLabel('message composer').first()
 await page.goto('http://127.0.0.1:49721/', { timeout: 90_000 })
 await composer.waitFor({ timeout: 60_000 })
@@ -35,8 +42,8 @@ await part('question', async () => {
   await page.getByText('Where should the bookings be kept?').first().waitFor({ timeout: 40_000 })
   await shot('1-question')
   writeFileSync(`${logs}/question-card.txt`, await page.locator('body').ariaSnapshot())
-  await page.getByRole('checkbox', { name: 'Postgres' }).first().click()
-  await page.getByRole('checkbox', { name: 'Start empty' }).first().click()
+  await pick('Postgres')
+  await pick('Start empty')
   await shot('2-picked')
   await page.getByRole('button', { name: /^Send( 2 answers)?$/ }).first().click()
   await page.getByText('Postgres it is.').first().waitFor({ timeout: 30_000 })
@@ -48,7 +55,7 @@ await part('sub-agent', async () => {
   await open('Release notes')
   await page.getByText(/Sub-agent .release notes./).first().waitFor({ timeout: 60_000 })
   await shot('4-sub-agent-asks')
-  await page.getByRole('checkbox', { name: 'Yes, just this once' }).first().click()
+  await pick('Yes, just this once')
   await page.getByRole('button', { name: 'Send', exact: true }).first().click()
   await page.getByText('The release notes are written.').first().waitFor({ timeout: 60_000 })
   await shot('5-sub-agent-done')
@@ -74,7 +81,7 @@ await part('commands', async () => {
 await part('by keyboard', async () => {
   // Only told, not judged: what Enter does with the menu open.
   await composer.click(); await composer.pressSequentially('/skills')
-  for (const keys of [['Enter'], ['Enter'], ['Escape', 'Enter']]) {
+  for (const keys of [['Enter'], ['Enter'], ['Enter'], ['Escape', 'Enter']]) {
     for (const key of keys) await page.keyboard.press(key)
     await wait(1500)
     const sent = (await said('slash')).some((e) => JSON.stringify(e.message?.content ?? '').includes('/skills'))

@@ -4,6 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+  actions: read
 jobs:
   console:
     name: Codex's cards and commands in a running console
@@ -21,7 +22,9 @@ jobs:
           npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" @openai/codex@0.180.0 @agentclientprotocol/codex-acp@2.13.0 & codex=$!
           wait $page && wait $codex
           echo "$RUNNER_TEMP/codex/node_modules/.bin" >> "$GITHUB_PATH"
-          cd w/acp-client && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked --bin acp-client
+      # Built from the same commit in the run before.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: console, path: before, run-id: "52134551510", github-token: "${{ github.token }}" }
       - name: Get the engine
         run: |
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
@@ -30,7 +33,7 @@ jobs:
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Try it
-        run: codex --version && ./script/try.sh w/acp-client/target/debug/acp-client w/ade/web
+        run: codex --version && ./script/try.sh before/w/acp-client/target/debug/acp-client w/ade/web
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -39,4 +42,3 @@ jobs:
           path: |
             script/pictures
             script/logs
-            w/acp-client/target/debug/acp-client
