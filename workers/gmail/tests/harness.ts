@@ -14,7 +14,7 @@ import { Route } from "connect/tools";
 import { Duration, Effect, Layer, ManagedRuntime, Predicate } from "effect";
 import type { WideEvent } from "evlog";
 import { implement, memoryState, serve, testLayer, waitFor } from "iii-effect";
-import type { IIIWorker, MemoryState } from "iii-effect";
+import type { IIIWorker, MemoryState, TestLayerOptions } from "iii-effect";
 import { withJournalScopes } from "iii-effect-workflow/testing";
 import { notify, withdraw } from "notify/contracts";
 import type { Failure as NotifyFailure } from "notify/contracts";
@@ -72,6 +72,8 @@ export interface Options {
   readonly isDoorAll?: boolean;
   /** Which way the functions with two go; as shipped unless given. */
   readonly route?: "api" | "tools";
+  /** Runs around every call the worker makes, as testLayer's own does. */
+  readonly intercept?: NonNullable<TestLayerOptions["intercept"]>;
   /** What an earlier worker left in iii's state; empty unless given. */
   readonly state?: MemoryState;
 }
@@ -194,6 +196,9 @@ export const gmail = (
   ).pipe(
     Layer.provideMerge(
       testLayer({
+        ...(options.intercept !== undefined && {
+          intercept: options.intercept,
+        }),
         // Read at each call, so that a test can speak as another worker for one of them.
         caller: {
           get worker() {

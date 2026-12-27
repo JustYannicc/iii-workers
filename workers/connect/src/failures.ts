@@ -75,6 +75,17 @@ export const noClearAnswer = (service: string, reason: Said) =>
     new ServiceUnavailable({ may_have_run: true, service, ...carried(reason) })
   );
 
+/**
+ * Whether connect certainly never took this one request of the worker's own, so that it was not sent
+ * and may be made again. Only the kit's own word counts: any other failure without an answer may have
+ * come after it was sent. It says nothing of a request made before it, nor of what another worker did
+ * whose failure this is.
+ */
+export const wasNotAsked = (failure: { readonly _tag: string }): boolean =>
+  failure instanceof ServiceUnavailable &&
+  failure.may_have_run !== true &&
+  failure.said?.id === "kit.connect-not-asked";
+
 /** What a refusal says beside its reason: the service, the status, and what the service declared. */
 interface RefusedFields {
   code?: string;

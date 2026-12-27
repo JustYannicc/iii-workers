@@ -1,3 +1,4 @@
+import { wasNotAsked } from "connect/service";
 import { Effect, Schema } from "effect";
 
 // What came of one change of several, so that an answer can say which were made, which were not
@@ -11,12 +12,13 @@ const NOT_ASKED = new Set(["AccountNotFound", "SignInRequired"]);
 
 /**
  * Whether the change may have been made all the same. Only a 4xx of Gmail's says that it was not, but
- * for a 408: a redirect or an error of its own leaves it open.
+ * for a 408: a redirect or an error of its own leaves it open. So does no answer, unless connect
+ * certainly never took the request.
  */
 export const mayHaveChanged = (failure: Failure) =>
   failure._tag === "ServiceRefused"
     ? failure.status < 400 || failure.status >= 500 || failure.status === 408
-    : !NOT_ASKED.has(failure._tag);
+    : !(NOT_ASKED.has(failure._tag) || wasNotAsked(failure));
 
 /** What came of one change. */
 export interface Outcome<E extends { readonly _tag: string } = Failure> {
@@ -53,7 +55,7 @@ export const Outcomes = {
   }),
   not_changed: Failed.annotate({
     description:
-      "The ids it was not made on, with the failure's tag: Gmail refused it, or was not asked for a draft (OnlyDrafts). Nothing changed on these.",
+      "The ids it was not made on, with the failure's tag: Gmail refused it, or was never asked, as for a draft (OnlyDrafts) or where connect did not take the request (ServiceUnavailable). Nothing changed on these.",
   }),
   unknown: Failed.annotate({
     description:

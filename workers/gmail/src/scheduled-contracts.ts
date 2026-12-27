@@ -103,7 +103,8 @@ export const Scheduled = Schema.Struct({
   ),
   send_attempts: opt(
     Schema.Int.annotate({
-      description: "How many times Gmail was asked to send it.",
+      description:
+        "How many times the worker tried to send it, also where Gmail was not asked in the end.",
     })
   ),
   person_told: opt(

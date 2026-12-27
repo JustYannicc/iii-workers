@@ -2,13 +2,14 @@
 // one way it was given, and never a second.
 import assert from "node:assert/strict";
 
-import { UnexpectedAnswer } from "connect/service";
+import { ServiceUnavailable, UnexpectedAnswer } from "connect/service";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { asUnit } from "iii-effect";
 import { test } from "vitest";
 
 import { DraftNotFound, NotWhatWasApproved } from "../src/contracts.ts";
-import { sendApproved } from "../src/send-approved.ts";
+import { sendApproved, untilTaken } from "../src/send-approved.ts";
 import type { SendResult } from "../src/send-approved.ts";
 import { DRAFT, SENDABLE } from "./drafts-there.ts";
 import { gmail, ok, refused } from "./harness.ts";
@@ -146,4 +147,39 @@ test("two sends of one draft never overlap", async () => {
   await run(Effect.all([slow("one"), slow("two")], { concurrency: 2 }));
   assert.equal(steps.length, 4);
   assert.equal(steps[0]?.split(" ")[0], steps[1]?.split(" ")[0]);
+});
+
+const untaken = () =>
+  new ServiceUnavailable({
+    reason: "connect could not take the request, so nothing was sent",
+    said: { args: {}, id: "kit.connect-not-asked" },
+    service: "gmail",
+  });
+
+test("a look or a send connect never took is tried three times, and none begins after ten seconds", async () => {
+  for (const [seconds, expected] of [
+    [0, 3],
+    [8, 2],
+    [11, 1],
+  ] as const) {
+    for (const one of [
+      Effect.fail(untaken()),
+      Effect.succeed({ result: "not_sent", why: untaken() } as const),
+    ]) {
+      let tries = 0;
+      const sending = untilTaken(
+        Effect.suspend(() => {
+          tries += 1;
+          return TestClock.adjust(`${seconds} seconds`).pipe(
+            Effect.andThen(one)
+          );
+        })
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one after the other.
+      await Effect.runPromise(
+        Effect.result(sending).pipe(Effect.provide(TestClock.layer()))
+      );
+      assert.equal(tries, expected, `${seconds} s`);
+    }
+  }
 });
