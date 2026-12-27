@@ -55,11 +55,25 @@ export class WatchUnreadable extends Schema.TaggedError<WatchUnreadable>()(
   { reason: Schema.String }
 ) {}
 
-/** No watch has this id: it was never started, or it ended more than a week ago. */
+/**
+ * No watch has this id: it was never started, or it ended more than a week ago. By its code iii's console
+ * tells it from a watch that could not be read.
+ */
 export class WatchUnknown extends Schema.TaggedError<WatchUnknown>()(
   "WatchUnknown",
-  { watch_id: Schema.String }
+  {
+    code: Schema.Literal("watch_not_found"),
+    reason: Schema.String,
+    watch_id: Schema.String,
+  }
 ) {}
+export const watchUnknown = (watch_id: string) =>
+  new WatchUnknown({
+    code: "watch_not_found",
+    reason:
+      "No watch has this watch_id: it was never started, or it ended more than a week ago.",
+    watch_id,
+  });
 
 /** One change a watch found. */
 export const WatchItem = Schema.Struct({
