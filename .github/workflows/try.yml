@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 670d19c575aa69c29d09addf26f350d55fbfc085 # the full hash, pushed to the fork
+  COMMIT: 138246a357b0d1824b872436e4f0d6949d654b93 # the full hash, pushed to the fork
   III_TELEMETRY_ENABLED: "false"
 jobs:
   try:
@@ -45,6 +45,13 @@ jobs:
           export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
           pnpm exec playwright test e2e/fork.spec.ts e2e/zz-fork-look.spec.ts e2e/side-chat.spec.ts e2e/side-chat-send-on-open.spec.ts --reporter=list --workers=2
+      - name: What the runner says
+        if: always()
+        run: |
+          for f in $(find target/console-e2e -name 'result.json' -o -name '*result*.json' | grep -v node_modules); do echo "RESULT $f"; jq -c '{scenario_id, classification, failure: (.failure // "" | .[0:3000])}' "$f"; done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: two-programs, path: "target/bin/ade\ntarget/bin/harness-integration", retention-days: 2 }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/playwright-output/**/*.png", retention-days: 3, if-no-files-found: ignore }
