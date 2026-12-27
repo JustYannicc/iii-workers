@@ -123,7 +123,7 @@ const ofMessage = <F extends op.WireFields>(fields: F) =>
     message_text: optional(
       Schema.String.check(Schema.isMaxLength(200)).annotate({
         description:
-          'How the message reads now, as messages::get gives its text: all of it, or of a longer one the first 30 to 200 characters, unchanged; "" for one without text. Checked before anything is done; it may be left out only where agents may not read the network, and the person is then told that it is not given.',
+          'How the message reads now, as messages::get gives its text: all of it, or of a longer one the first 30 to 200 characters, unchanged; "" for one without text. Checked before anything is done. Where agents may not read the network leave it out: a call with it is refused, and the person is told that it is not given.',
       })
     ),
     sent_at: said(
@@ -494,7 +494,7 @@ const removeAsk = asked(
     message_kind: optional(
       MessageKind.annotate({
         description:
-          "What goes with the message beside its words, and is deleted with it: its kind as messages::get gives it, or of a text with an attachment that one's kind. It may be left out for text alone, and where message_text may be. Checked before anything is done.",
+          "What goes with the message beside its words, and is deleted with it: its kind as messages::get gives it, or of a text with an attachment that one's kind. Leave it out where message_text has to be left out; it may also be for text alone. Checked before anything is done.",
       })
     ),
   }),

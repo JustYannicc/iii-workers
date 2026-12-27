@@ -110,6 +110,40 @@ for (const features of [
   });
 }
 
+test("what a sync gives of it in the timeline counts, and not in the state beside it", async () => {
+  const chat = await chatOn("whatsapp");
+  chat.w.hs.features(ROOM, { delete: 2, edit: 2 });
+  chat.w.hs.features(ROOM, { delete: -2, edit: -2 }, chat.w.hs.timeline);
+  const { edit, removal } = await changing(chat, chat.message);
+  assert.match(edit, /changes no message once it is sent/u);
+  assert.match(removal, /does not delete a message for everyone/u);
+});
+
+test("what the worker cannot read of it lets neither through", async () => {
+  const chat = await chatOn("whatsapp");
+  chat.w.hs.features(ROOM, { delete: 2, edit: 2, edit_max_count: 1.5 });
+  const { edit, removal } = await changing(chat, chat.message);
+  assert.match(edit, /"Refused".*in a shape this version does not know/u);
+  assert.match(removal, /"Refused".*in a shape this version does not know/u);
+});
+
+test("a poll and dice, which a bridge writes as text, are not edited", async () => {
+  const chat = await chatOn("signal");
+  for (const mark of [
+    "org.matrix.msc3381.poll.start",
+    "fi.mau.telegram.dice",
+  ]) {
+    const { event_id } = chat.w.hs.arriveAt(chat.at + 1, ROOM, chat.me, {
+      ...text("Lunch?"),
+      [mark]: {},
+    });
+    // oxlint-disable-next-line no-await-in-loop -- they share one homeserver.
+    const { edit, removal } = await changing(chat, event_id);
+    assert.match(edit, /only plain text is edited here/u);
+    assert.equal(removal, "sent");
+  }
+});
+
 test("a message older than the network allows is neither edited nor deleted, and its limit is said", async () => {
   const chat = await chatOn("whatsapp", Date.now() - 3 * 86_400_000);
   chat.w.hs.features(ROOM, {

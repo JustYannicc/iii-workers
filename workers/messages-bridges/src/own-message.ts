@@ -1,7 +1,7 @@
 // The message an edit or a deletion is about, read before either is sent: that the account sent it,
 // and that the network would carry the change to everybody who has the message, and to nothing else.
 // The homeserver takes both in any case, and says nothing of what the bridge then makes of them.
-import { Clock, Effect, Option, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { Refused } from "messages/backend";
 
 import { isEdit } from "./history-map.ts";
@@ -47,14 +47,26 @@ const featuresOf = (chat: string) =>
     seconds: 0,
     since: undefined,
   }).pipe(
-    Effect.map(({ rooms }) => {
-      const [said] = (rooms?.join?.[chat]?.state?.events ?? [])
+    Effect.flatMap(({ rooms }) => {
+      const room = rooms?.join?.[chat];
+      // One the timeline holds is not in the state beside it.
+      const [said] = [
+        ...(room?.timeline?.events ?? []),
+        ...(room?.state?.events ?? []),
+      ]
         .filter((each) => each.type === FEATURES)
         .toSorted((a, b) => b.origin_server_ts - a.origin_server_ts);
       return said === undefined
-        ? undefined
-        : Option.getOrUndefined(
-            Schema.decodeUnknownOption(Features)(said.content)
+        ? Effect.succeed(undefined)
+        : Schema.decodeUnknownEffect(Features)(said.content).pipe(
+            Effect.mapError(
+              () =>
+                new Refused({
+                  backend: BACKEND,
+                  reason:
+                    "the bridge says what this chat allows in a shape this version does not know, so the message is left as it is",
+                })
+            )
           );
     })
   );
@@ -148,6 +160,8 @@ const otherParts = (original: RoomEvent, chat: string) =>
  * with `bridge_notices` off as shipped).
  */
 const TEXT_KINDS: ReadonlySet<unknown> = new Set(["m.text", "m.emote"]);
+/** What bridges write as text though it is none: a poll, and Telegram's dice. */
+const NO_TEXT = ["org.matrix.msc3381.poll.start", "fi.mau.telegram.dice"];
 
 /** Why the event itself is none that the change is made of, if so. */
 const whyNotThis = (change: Change, original: RoomEvent): Why | undefined => {
@@ -161,12 +175,13 @@ const whyNotThis = (change: Change, original: RoomEvent): Why | undefined => {
   }
   const plainText =
     original.type === "m.room.message" &&
-    TEXT_KINDS.has(original.content.msgtype);
+    TEXT_KINDS.has(original.content.msgtype) &&
+    !NO_TEXT.some((mark) => mark in original.content);
   return change === "delete" || plainText
     ? undefined
     : {
         route: "another_route",
-        why: "only plain text is edited here; a message with a file, a location or anything else is edited in the network's own app",
+        why: "only plain text is edited here; a message with a file, a location, a poll or anything else is edited in the network's own app",
       };
 };
 

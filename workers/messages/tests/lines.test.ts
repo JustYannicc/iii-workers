@@ -253,22 +253,23 @@ test("a change the network no longer takes is refused before anybody is asked, a
     const at = { network, ...(recipients !== undefined && { recipients }) };
     return [
       {
-        input: c.edit.input,
         line: c.askedLines.edit({ ...edit, ...at }),
-        sent: { ...edit, ...at },
+        takes: Schema.is(c.edit.input)({ ...edit, ...at }),
       },
       {
-        input: c.remove.input,
         line: c.askedLines.remove({ ...mine, ...at }),
-        sent: { ...mine, ...at },
+        takes: Schema.is(c.remove.input)({ ...mine, ...at }),
       },
-    ].map(({ input, line, sent }) => {
+    ].map(({ line, takes }) => {
       const late = line.startsWith("This will be refused: ");
-      assert.equal(Schema.is<unknown>(input)(sent), !late);
+      assert.equal(takes, !late);
       assert.equal(/only within .*, and this one is older/u.test(line), late);
       return late ? "late" : "goes";
     });
   };
+  const never = { ...mine, sent_at: "yesterday" };
+  assert.ok(!Schema.is(c.remove.input)(never));
+  assert.match(c.askedLines.remove(never), /refused: sent_at is no time/u);
   const DAY = 24 * 60;
   assert.deepEqual(after(14, "WhatsApp"), ["goes", "goes"]);
   assert.deepEqual(after(16, "whatsapp "), ["late", "goes"]);
