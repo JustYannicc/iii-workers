@@ -1,0 +1,34 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n37-servers-proof"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}: ${{ matrix.part }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, part: tests }
+          - { os: macos-15, part: tests }
+          - { os: ubuntu-24.04, part: clippy }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92ed68cc66deb304776bd3aa1e6fbcde8e346187 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - name: Tests of the servers and the jobs, library and program
+        if: matrix.part == 'tests'
+        run: "cd ide && cargo test --locked --lib --bins --no-fail-fast -- servers:: jobs:: functions:: exec::"
+      - name: The test fails without the change
+        if: matrix.part == 'tests' && runner.os == 'Linux'
+        run: |
+          sed -i 's/found.unknown = unread \&\& .*/found.unknown = false \&\& unread \&\& !chat.is_some_and(|chat| self.is_all_from(chat, members));/' ide/src/servers/rows.rs; git diff --stat | grep -q rows.rs
+          cd ide; cargo test --locked --lib --no-run; if cargo test --locked --lib -- servers::rows; then echo "green without it"; exit 1; fi
+      - name: Clippy and format
+        if: matrix.part == 'clippy'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
