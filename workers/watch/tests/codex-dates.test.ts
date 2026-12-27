@@ -11,6 +11,7 @@ import { planReadings } from "../src/plan-readings.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
 import { bookedPool } from "./booked-pools.ts";
+import type { BookedPool } from "./booked-pools.ts";
 import { minute, sample, start } from "./claude-data.ts";
 import {
   codex,
@@ -150,6 +151,14 @@ test.each(["always", "once", "never"] as const)(
   }
 );
 
+// Weeks that end inside a calendar week. A date a little later moves none of them
+// into another one.
+const joinedWeeks = {
+  ...pool,
+  ages: [26_000, 71_000],
+  weekEnds: 30 * 60 * minute,
+} as const satisfies BookedPool;
+
 test.each([
   ["two seconds", () => 2000],
   ["ten seconds", () => 10_000],
@@ -165,8 +174,16 @@ test.each([
     dialOf(bookedPool(moving))
   );
   assert.equal(
-    dialOf(bookedPool({ ...pool, ages: [26_000, 71_000], late })),
-    dialOf(bookedPool({ ...pool, ages: [26_000, 71_000] }))
+    dialOf(bookedPool({ ...joinedWeeks, late })),
+    dialOf(bookedPool(joinedWeeks))
+  );
+});
+
+test("a week that ends just after the calendar week counts its hidden percent there", () => {
+  const recorded = { ...pool, ages: [26_000, 71_000] } as const;
+  assert.equal(
+    dialOf(bookedPool({ ...recorded, late: () => 2000 })),
+    dialOf(bookedPool(recorded)) - 1
   );
 });
 
@@ -176,7 +193,7 @@ const spread = (_end: number, answered: number) =>
 
 test.each([
   ["start with use", moving],
-  ["follow each other", { ...pool, ages: [26_000, 71_000] }],
+  ["follow each other", joinedWeeks],
   ["start with use in many requests", { ...moving, busy: 3, real: 10 }],
 ] as const)(
   "dates up to a minute apart keep the figures of periods that %s",
