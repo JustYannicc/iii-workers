@@ -88,6 +88,8 @@ func TestClaudePlans(t *testing.T) {
 		{"null week, limit inside the cloud credit", []string{five, noSeven, `"iguana_necktie":{"dollar_limit":100,"weekly":{"utilization":97}}`, limits(session, fable)}, "", false, false, "week_unclear"},
 		{"null week, second switch for spending", []string{five, noSeven, `"spend":{"enabled":false,"overage_enabled":true}`, limits(session, fable)}, "", false, false, "week_unclear"},
 		{"null week, second switch for extra use", []string{five, noSeven, `"extra_usage":{"is_enabled":false,"overage_enabled":true}`, limits(session, fable)}, "", false, false, "week_unclear"},
+		{"null week, extra use null", []string{five, noSeven, `"extra_usage":null`, limits(session, fable)}, seat, false, true, ""},
+		{"null week, extra use not mentioned", []string{five, noSeven, limits(session, fable)}, seat, false, true, ""},
 		{"null week, extra use off", []string{five, noSeven, `"extra_usage":{"is_enabled":false,"utilization":0}`, limits(session, fable)}, seat, false, true, ""},
 		{"null week, meter by use", []string{five, noSeven, `"meter":"usage_based"`, limits(session, fable)}, "", false, false, "week_unclear"},
 		{"null week, dashboard with a balance", []string{five, noSeven, `"member_dashboard_available":{"utilization":97}`, limits(session, fable)}, "", false, false, "week_unclear"},

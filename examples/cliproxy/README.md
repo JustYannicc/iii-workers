@@ -67,7 +67,7 @@ A Claude seat may have no weekly limit for all models, only weeks for single one
 
 - `seven_day` is null, and the five-hour limit is valid.
 - `limits` has a week with a reset date for Opus, Sonnet or Fable, and apart from the session no row for anything else.
-- No other field could be such a week or paid use. A field the proxy does not know has to be empty, null or false, and a row in `limits` may hold plain values only. Weeks for a product (`seven_day_cowork`, `seven_day_oauth_apps`), shares of a common week and spending that is on refuse as well.
+- No other field could be such a week or paid use. A field the proxy does not know has to be empty, null or false, and a row in `limits` may hold plain values only. Weeks for a product (`seven_day_cowork`, `seven_day_oauth_apps`), shares of a common week and spending that is on refuse as well. An answer without `extra_usage`, or with null in it, passes: it does not prove that extra usage is off. Switch it off at Claude all the same.
 
 An empty week of one model then stops that model’s family alone. A model without a week of its own has only the session as its limit. As with every Claude account, ordinary routing wants room in each reported week, so a week that is almost empty can hold back the other models until it is at zero. If the running proxy saw a week empty, for all models or for one family, and a later answer no longer names it, the limit holds until that week ends, until a later answer for the same key is accepted and shows it with room, or until a new sign-in.
 
