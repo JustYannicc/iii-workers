@@ -497,7 +497,7 @@ test.each([
   }
 });
 
-test("a check opens the login host's page that answers in place, not only its root", async () => {
+test("a check opens the login host's page that answers in place, and never its root", async () => {
   const login = "https://login.migros.ch";
   const h = await withWebSessions(site, {
     "/de":
@@ -516,6 +516,9 @@ test("a check opens the login host's page that answers in place, not only its ro
       h.seen.some(
         ({ origin, path }) => origin === login && path === "/robots.txt"
       )
+    );
+    assert.ok(
+      h.seen.every(({ origin, path }) => origin !== login || path !== "/")
     );
   } finally {
     await h.close();
