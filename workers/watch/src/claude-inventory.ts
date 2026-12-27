@@ -42,6 +42,8 @@ export interface Slot {
   readonly counters: readonly Counter[];
   readonly offset: number;
   readonly maxStreams: number;
+  /** The account waited after a refusal and served nothing. */
+  readonly held: boolean;
 }
 
 /** Which limit this is. A stored Codex limit has no name, only its length. */
@@ -102,8 +104,8 @@ const modelsFor = (
 ) => {
   const seen = new Set<string>();
   const models = new Map<string, number>();
-  // An account can wait a moment after a refusal. What it had left and what it
-  // used is still known then, only not that it can serve now.
+  // An account can wait after a refusal. What it had left and what it used is
+  // still known then, only not that it can serve now.
   const waits =
     held &&
     pattern.links.every(
@@ -145,7 +147,7 @@ const modelsFor = (
   if (!active) {
     return refusal.model;
   }
-  return { models, active };
+  return { models, active, held: waits };
 };
 
 export const hasSession = ({ counters }: Pick<Slot, "counters">) =>
@@ -179,7 +181,7 @@ const layout = (pattern: Pattern, provider: string, held: boolean) => {
     if ("reason" in routes) {
       return routes;
     }
-    const { models, active } = routes;
+    const { models, active, held: waiting } = routes;
     slots.push({
       start: aliases.size - counters.length,
       account: s.account,
@@ -188,6 +190,7 @@ const layout = (pattern: Pattern, provider: string, held: boolean) => {
       counters: counters.toSorted((a, b) => a.name.localeCompare(b.name)),
       offset: active.offset,
       maxStreams: active.s.maxStreams,
+      held: waiting,
     });
   }
   if (!slots.length) {

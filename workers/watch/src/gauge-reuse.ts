@@ -7,17 +7,13 @@ import { GaugeView } from "health-contract/gauges";
 import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { keepApart } from "./apart-accounts.ts";
-import { bridgeReadings } from "./bridged-readings.ts";
-import {
-  countsCodexLimits,
-  countsEachLimit,
-  undatedCodex,
-} from "./codex-limits.ts";
+import { countsEachLimit } from "./codex-limits.ts";
 import { observation } from "./gauge-projection.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { addLocalDays, weekStart } from "./history.ts";
 import type { EnrollmentTimeline } from "./history.ts";
 import { minute, quarter } from "./page-quarters.ts";
+import { planReadings } from "./plan-readings.ts";
 import type { PolicyValues } from "./policy.ts";
 import { replayPosition } from "./reading-order.ts";
 import type { Reading } from "./readings.ts";
@@ -176,10 +172,7 @@ export const reuseGauges = (
 ): Gauges | undefined => {
   const { stamp, view } = plan;
   const { now, roster, policy } = context;
-  const codex = recorded.every(countsCodexLimits);
-  const live = codex
-    ? bridgeReadings(undatedCodex(recorded).rows, ["claude", "codex"])
-    : bridgeReadings(recorded);
+  const { rows: live } = planReadings(recorded);
   // The stamp holds every account, the figures only those not kept apart.
   const latest = keepApart(live).rows.at(-1);
   if (
