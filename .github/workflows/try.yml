@@ -1,43 +1,100 @@
-name: Try a built stack in a browser
+name: Try the cut panel in a browser
 on:
   push:
     branches: ["proof/n37-web-try"]
 permissions:
   contents: read
   actions: read
+env:
+  # The console with all five parts of the panel. The only place that names it.
+  PANEL: f9f62c46e6834170059b625091a4e123e60778a9
+  # The workers with the list of running servers (iii-hq/workers#2943).
+  SERVERS: 9fdd836cbf416664129b872dcad9bb64de357ff5
+  WORKERS: https://github.com/JustYannicc/workers.git
 jobs:
-  try:
+  # The pull requests, the sections and the phone, on a stack that was built before.
+  panel:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
-      - name: Get the commit and the script
+      - name: Get the console and the scripts
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5efa8b20a949f31d192cb8b1ac25b9507416da12 && git checkout -q FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts && git show FETCH_HEAD:made-up-gh.py > ade/web/e2e/made-up-gh.py
+          git init -q . && git fetch -q --depth 1 "$WORKERS" "$PANEL" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          for f in zz-kit.ts zz-panel.spec.ts zz-servers.spec.ts made-up-gh.py; do git show "FETCH_HEAD:$f" > "ade/web/e2e/$f"; done
+          for f in set-up.sh try.sh; do git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/$f"; done
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 51724960513, github-token: "${{ github.token }}", path: got }
       - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
-      # They are only fetched when the browser doesn't start without them.
-      - name: The browser
-        timeout-minutes: 20
-        working-directory: ade/web
-        run: |
-          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
-          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
-          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
-      # A debug build of the console reads its pages from this folder, they aren't in the binary.
-      - name: The console's pages
-        working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Packages, browser, pages
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/set-up.sh"
       - name: Try
-        working-directory: ade/web
-        run: |
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
-          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+        run: bash "$RUNNER_TEMP/try.sh" zz-panel.spec.ts
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+
+  # A stack of one commit, with the harness that names the chat on a command and the ide worker that lists the servers.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - name: Get the workers, with our scenario
+        run: |
+          git init -q . && git fetch -q --depth 1 "$WORKERS" "$SERVERS" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          cd harness/tests/integration/src/scenarios
+          git show FETCH_HEAD:chat_servers.rs > chat_servers.rs
+          sed -i 's/^mod child_discovery_granted;$/mod chat_servers;\n&/; s/^        child_discovery_granted::scenario(),$/        chat_servers::scenario(),\n&/' mod.rs
+          test "$(grep -c chat_servers mod.rs)" = 2
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; mkdir -p bin && cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+          for w in harness queue iii-directory session-manager context-manager cron state database ide; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/ui build
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          # First what is ours, so that a mistake in it shows after two minutes and not at the end.
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
+          target/all/debug/harness-integration validate --scenario try-servers
+          for w in harness queue iii-directory session-manager context-manager cron state database ide ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+          ls -la bin; tar --zstd -cf bin.tar.zst bin
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: bin-servers, path: bin.tar.zst, compression-level: 0, retention-days: 3 }
+
+  servers:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the console and the scripts
+        run: |
+          git init -q . && git fetch -q --depth 1 "$WORKERS" "$PANEL" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          for f in zz-kit.ts zz-panel.spec.ts zz-servers.spec.ts made-up-gh.py; do git show "FETCH_HEAD:$f" > "ade/web/e2e/$f"; done
+          for f in set-up.sh try.sh; do git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/$f"; done
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin-servers, path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+      - name: Packages, browser, pages
+        timeout-minutes: 15
+        run: bash "$RUNNER_TEMP/set-up.sh"
+      - name: Try
+        run: bash "$RUNNER_TEMP/try.sh" zz-servers.spec.ts
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics-servers, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
