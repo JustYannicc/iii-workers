@@ -138,7 +138,7 @@ const settleSending = (found: Scheduled) =>
             // Nobody knows whether it was looked at before it was cut short.
             ...(route === "tools" && {
               by_tools: true,
-              draft_unseen: !mayBeOut(each),
+              ...(!mayBeOut(each) && { draft_unseen: true }),
             }),
             failure: "OutcomeUnknown",
             finished_at: new Date().toISOString(),
