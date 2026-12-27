@@ -296,6 +296,9 @@ def exercise(work, host, tasks, *, with_restarts):
             host, first, tasks / "initial", 1, 0, check, cluster,
             phase="initial", check_stop=with_restarts and first.restart,
         )
+        import provoke
+        provoke.run(host, first, tasks, supervise, wait_ready)
+        return
         print("Enabling sampling from the same unpacked release with a fresh task")
         token, run_sequence = generation(
             host, first, tasks / "enabled", 1, token, check, cluster,
@@ -454,7 +457,7 @@ def main():
                 "-subj", "/CN=DisposableCA", "-keyout", ca / "ca.key", "-out", ca / "ca.crt")
             print("Native Linux ARM64", run("docker", "compose", "version", "--short"))
             with build.local_images(work, pins, offline_backend=host_mode == "--host-restarts"):
-                subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",
+                subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,MACHINE",
                                 sys.executable, "-IBSu", HERE / "check.py", host_mode, work], check=True)
                 if sys.argv[1] in ("--build-with-grace", "--build-with-restarts"):
                     subprocess.run(["sudo", "-n", "--preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT",

@@ -239,6 +239,7 @@ def export_source(work, number, pin):
     run("git", "archive", "--format=tar", "--output", archive, pin)
     run("tar", "-xf", archive, "-C", source)
     archive.unlink()
+    run(sys.executable, "-IBS", HERE / "add_notes.py", source)
     run("pnpm", "install", "--frozen-lockfile", "--reporter=append-only", cwd=source)
     return source
 
