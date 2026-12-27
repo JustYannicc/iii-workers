@@ -18,7 +18,7 @@ for (const f of result.output) {
 const types = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2' }
 const browser = await chromium.launch(); let bad = 0
 await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['phone', 390]].map(async ([name, width]) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: theme, reducedMotion: 'reduce' })
+  const page = await browser.newPage({ viewport: { width, height: 3200 }, colorScheme: theme, reducedMotion: 'reduce' })
   page.on('pageerror', (e) => { bad++; console.log('PAGE ERROR', theme, name, e.message) })
   await page.route('**/*', (route) => {
     const path = new URL(route.request().url()).pathname
