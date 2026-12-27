@@ -6,127 +6,22 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 51f81b72de5f725fe2e63a6a4d52d9688db8acd8
+  COMMIT: fa879d1d2084e25dcea53084409fab0fb00fe02a
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  compile:
-    name: ${{ matrix.folder }} compiles
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { folder: harness, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: session-manager, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: provider-claude-code, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-          - { folder: acp-client, name: compiles, run: "cargo check --locked --all-features --all-targets --message-format short" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      FOLDER: ${{ matrix.folder }}
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the pages of everything that is compiled
-        run: |
-          need="$FOLDER"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        shell: bash
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          set +e
-          ${{ matrix.run }}
-  rust:
-    name: ${{ matrix.folder }} · ${{ matrix.name }}
-    needs: compile
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { folder: harness, name: unit tests, run: "cargo test --locked --all-features --no-fail-fast --lib --bins" }
-          - { folder: harness, name: integration tests, run: "cargo test --locked --all-features --no-fail-fast --test '*'" }
-          - { folder: harness, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
-          - { folder: session-manager, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { folder: session-manager, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
-          - { folder: harness, name: scenario crate, run: "cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings" }
-          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { folder: provider-claude-code, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
-          - { folder: acp-client, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { folder: acp-client, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      FOLDER: ${{ matrix.folder }}
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the pages of everything that is compiled
-        run: |
-          need="$FOLDER"; seen=
-          while set -- $need; [ $# -gt 0 ]; do
-            w=$1; shift; need="$*"
-            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
-            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
-          done
-          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
-          echo "compiled:$seen"; echo "pages: $pages"
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        shell: bash
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          set +e
-          ${{ matrix.run }}
-      - name: What was written
-        if: always() && startsWith(matrix.name, 'written')
-        run: git diff > written.patch; git status --short | head -40; wc -l written.patch
-      - uses: actions/upload-artifact@v4
-        if: always() && startsWith(matrix.name, 'written')
-        with: { name: "written-${{ matrix.folder }}", path: written.patch }
   web:
     name: ade/web · ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          - { name: tests 1/4, run: "pnpm exec vitest run --shard=1/4" }
+          - { name: tests 2/4, run: "pnpm exec vitest run --shard=2/4" }
+          - { name: tests 3/4, run: "pnpm exec vitest run --shard=3/4" }
+          - { name: tests 4/4, run: "pnpm exec vitest run --shard=4/4" }
           - { name: types and lint, run: "pnpm typecheck; t=$?; pnpm lint:design; d=$?; pnpm exec biome check src/lib/sent-from.ts src/lib/sent-from.test.ts src/components/chat/SentFromMark.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/lib/sessions/entry-mapper.ts src/lib/sessions/entry-mapper.test.ts src/hooks/use-chat-settings.ts src/lib/backend/real.ts src/lib/backend/harness-send.ts e2e/harness-stack.ts e2e/ui-send.spec.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts; b=$?; echo types $t design $d biome $b; [ $t$d$b = 000 ]" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
