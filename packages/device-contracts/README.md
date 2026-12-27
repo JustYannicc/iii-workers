@@ -1,6 +1,22 @@
 # Device contracts
 
-These are schemas and pure functions for evaluating device reports. Importing the package registers nothing. The examples and tests use synthetic devices.
+These are schemas and pure functions for describing devices and evaluating their reports. Importing the package registers nothing. The examples and tests use synthetic devices.
+
+## What a device can do
+
+A device is a namespace on the engine. What it can do is what it registers there, under the ids iii's own workers use, so a call to a device is an ordinary call with a `namespace`: `shell::exec` in namespace `attic` runs on the attic server. Whoever registers the functions is the device's way in: iii's `system`, `ide` and `computer` workers, or an app. Callers can't tell and needn't.
+
+| Ability | A device has it with | Also offered, where registered |
+| --- | --- | --- |
+| `load` | `system::snapshot` | `system::history`, `disks`, `gpus`, `interfaces`, `sensors`, `volumes` |
+| `files` | `coder::list-folder`, `coder::read-file`, `coder::create-file` | the other `coder::*` file functions, `shell::fs::*` |
+| `run` | `shell::exec` | `shell::exec_bg`, `status`, `list`, `kill`, `on-job-finished` |
+| `screen` | `computer::sessions::start` and `stop`, `computer::screenshot`, `computer::act` | `computer::sessions::list`, `displays`, `find`, `observe` |
+
+- **`registersFor(abilities)`** answers the exact ids a device with these abilities may register. Give that list to whatever admits its registrations, so that a device never offers more than the person switched on. It leaves out what changes a worker's settings, serves its pages, keeps a chat's history or needs calls of the device's own, such as `shell::fs::read`.
+- **`describeDevices(entries, { functions, workers })`** turns the person's list and the rows of `engine::functions::list` and `engine::workers::list` into what each device offers right now. An ability counts only when every function it needs is there. A device without a connected worker is `away` and offers nothing. A namespace that isn't on the list isn't reported, whatever it registers.
+
+A description grants nothing. Whether a caller may run a command on a device is decided where every call is decided.
 
 ## Relays
 
