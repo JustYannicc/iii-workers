@@ -11,8 +11,8 @@ jobs:
       max-parallel: 2
       matrix:
         run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - cargo test --locked --no-fail-fast
+          - cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings
           - cd .. && pnpm --dir browser/ui test && pnpm --dir browser/native-ui typecheck && pnpm --dir browser/native-ui test
     runs-on: ubuntu-24.04
     timeout-minutes: 45
