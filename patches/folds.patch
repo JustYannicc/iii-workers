@@ -1,0 +1,3544 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 03e23ebd65..6300a231c1 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -12,6 +12,12 @@
+   the last one is read again as text arrives.
+ - **The console draws less.** It is built with the React Compiler, so most parts draw again only when
+   something they show has changed.
++- **The chat is easier to read.** Text, headings, lists, tables and code have T3 Code's sizes and
++  spaces, and what belongs together stands together. Text follows the size set in the browser.
++- **Code wraps** instead of running out of the block, with a button per block to switch it off.
++  The language and the buttons stay in view while a long block scrolls by.
++- **A long message of yours folds** to its first lines, with "Show full message" to open it. A hit of
++  the search in the folded part opens it too.
+ - **One set of logos.** A harness, the service behind it and its models show the same logo in the
+   same colours in the composer, the chat, the sidebar, the pickers, Settings and setup. Codex was a
+   blue cloud in one place and OpenAI's mark in another. The logos are T3 Code's, and the ACP
+@@ -32,6 +38,10 @@
+   that aren't loaded: how many there are, next and previous with Enter and Shift+Enter, and Escape goes back to where
+   you were. Pressed again, the key is the browser's own search. Older messages need a
+   session-manager with `session::find`; without it the bar says that they aren't searched.
++- **Contrast, chat width and panel animation in Settings, Appearance.** Contrast follows the device
++  (more where it asks for more) or is softer, standard or more; the chat's column is comfortable,
++  wide or full; panels take 0 to 400 ms to open. Each counts for this device, like the theme, and
++  has a reset. Nothing changes until something is chosen.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/NOTICE b/ade/NOTICE
+index 8180c285ad..816ea06e89 100644
+--- a/ade/NOTICE
++++ b/ade/NOTICE
+@@ -40,6 +40,14 @@ apps/web/src/lib/preserveReadingPosition.ts), Copyright (c) 2026 T3 Tools Inc.,
+ under the same MIT License. So is web/src/components/chat/find/ChatFindBar.tsx
+ (apps/web/src/components/chat/ThreadFindBar.tsx, the same commit).
+ 
++T3 Code's too, under the same license (commit 77834a41996): the ranges of the
++appearance settings and the two wider chat columns
++(web/src/lib/appearance-prefs.ts, web/src/index.css).
++Also under it (commit a8c6b102f7541d272ce7facf9d161c5715225a38): the fold of a
++long message (web/src/components/chat/FoldedText.tsx) and the measures of the
++chat's text, spaces and code (web/src/components/chat/conversation-design.css,
++web/src/components/ui/code-block.css).
++
+ web/src/assets/logos/acp-registry/*.svg come from the Agent Client Protocol
+ registry (https://github.com/agentclientprotocol/registry, as published at
+ https://cdn.agentclientprotocol.com/registry/v1/latest on 23 December 2026),
+diff --git a/ade/skills/design-system.md b/ade/skills/design-system.md
+index 8bab2e989b..0f745d4ecf 100644
+--- a/ade/skills/design-system.md
++++ b/ade/skills/design-system.md
+@@ -168,8 +168,13 @@ Ligatures are off on every mono/code surface (`liga clig calt dlig 0`). Do not a
+ 
+ The conversation transcript and composer use Inter explicitly, including function-call descriptions;
+ file paths and semantic code retain their mono stacks. The reading surface is a local
+-exception to compact chrome: 14px prose at 1.8 line height (16px on phones), 13px agent
+-identity, 11–12px metadata, a 760px reading width, 22px user bubbles and a 20px composer.
++exception to compact chrome, with T3 Code's measures: 14px prose at 1.625 line height, on
++phones too (in rem, so it follows the browser's text size), headings of 20, 18, 16 and 14px,
++code at 13px on 1.375 that wraps, 13px agent identity, 11–12px metadata, a 736px reading width
++(`--chat-column`, which Settings can widen) and an 18px composer. A message of the person is a
++bubble with 12px padding and 16px corners; the corners between two of them in a row are 6px.
++Rows are 16px apart (`--chat-stack-gap`), two messages of the person 4px. The composer's own
++text never goes under 16px on a phone: iOS zooms the page below that.
+ Its neutral material ramp is scoped by `.conversation-surface`; other workspace panels
+ keep their existing tokens.
+ 
+diff --git a/ade/web/e2e/stress/transcript-find.spec.ts b/ade/web/e2e/stress/transcript-find.spec.ts
+index ff3bbf144b..7683af9759 100644
+--- a/ade/web/e2e/stress/transcript-find.spec.ts
++++ b/ade/web/e2e/stress/transcript-find.spec.ts
+@@ -25,6 +25,14 @@ const find = async (page: Page, text: string) => {
+   await expect(count(page)).toHaveText(/of|No results/)
+   await atRest(page)
+ }
++/** All at once: letter by letter, it would go to other hits on the way. */
++const findPasted = async (page: Page, text: string) => {
++  await page.evaluate(() => window.__transcript?.find())
++  await frames(page, 2)
++  await page.keyboard.insertText(text)
++  await expect(count(page)).toHaveText('1 of 1')
++  await atRest(page)
++}
+ /** The hit gone to, where it stands in the list, and how many others are marked. */
+ const hit = (page: Page) =>
+   page.evaluate((selector) => {
+@@ -43,6 +51,8 @@ const hit = (page: Page) =>
+       marked: CSS.highlights.get('chat-find')?.size ?? 0,
+     }
+   }, LIST)
++const foldOf = (page: Page, row: string) =>
++  page.locator(`[data-message-row="${row}"] [data-folded]`)
+ const expectShown = async (page: Page, row: string, when = '') => {
+   const at = await hit(page)
+   expect(at.row, when).toBe(row)
+@@ -127,3 +137,40 @@ test('a reader who scrolls on is not taken back by a later hit', async ({
+   await atRest(page)
+   await expectMoved(page, before, 0, 2)
+ })
++
++test('a hit in the folded part of a long message opens it', async ({
++  page,
++}) => {
++  await open(page, 'turns=60&asks=40')
++  await find(page, 'Endline of 20.')
++  await expect(count(page)).toHaveText('1 of 1')
++  await expectShown(page, 'user-20')
++  await expect(foldOf(page, 'user-20')).toHaveCount(0)
++  // Another long one, whose hit is in what a fold shows, stays folded.
++  await find(page, 'Question 30')
++  await expectShown(page, 'user-30')
++  await expect(foldOf(page, 'user-30')).toHaveCount(1)
++})
++
++test('a drawn message stays while it opens and the list goes far down in it', async ({
++  page,
++}) => {
++  await open(page, 'turns=60&asks=300')
++  // The row under it, so that it's drawn itself and nothing holds it.
++  await findPasted(page, 'Intro 20.')
++  await expect(foldOf(page, 'user-20')).toHaveCount(1)
++  await findPasted(page, 'Endline of 20.')
++  await expectShown(page, 'user-20')
++  await expect(foldOf(page, 'user-20')).toHaveCount(0)
++})
++
++test('a chat that fits its pane stays at the hit that made it longer', async ({
++  page,
++}) => {
++  await open(page, 'turns=1&uniform=1&asks=120')
++  const { scrollHeight, clientHeight } = await metrics(page)
++  expect(scrollHeight).toBe(clientHeight)
++  await findPasted(page, 'Line 50 of 0')
++  await expectShown(page, 'user-0')
++  expect((await metrics(page)).tail).toBe('paused')
++})
+diff --git a/ade/web/package.json b/ade/web/package.json
+index 270240f2a8..62dd7c7337 100644
+--- a/ade/web/package.json
++++ b/ade/web/package.json
+@@ -36,6 +36,7 @@
+     "@fontsource/geist-mono": "^5.2.8",
+     "@fontsource/inter": "^5.2.8",
+     "@iii-dev/traces-ui": "workspace:*",
++    "@iii-workers/editor-prefs": "workspace:*",
+     "@iii-workers/icons": "workspace:*",
+     "@lexical/code-core": "^0.44.0",
+     "@lexical/list": "^0.44.0",
+diff --git a/ade/web/src/App.tsx b/ade/web/src/App.tsx
+index 4eb6320d69..98cc454840 100644
+--- a/ade/web/src/App.tsx
++++ b/ade/web/src/App.tsx
+@@ -60,7 +60,8 @@ import {
+   useHashRoute,
+ } from '@/hooks/use-hash-route'
+ import { useKeybindings } from '@/hooks/use-keybindings'
+-import { REDUCED_MOTION_QUERY, useMediaQuery } from '@/hooks/use-media-query'
++import { useMediaQuery } from '@/hooks/use-media-query'
++import { usePanelsAtOnce } from '@/hooks/use-panels-at-once'
+ import { useTabLimit } from '@/hooks/use-tab-limit'
+ import {
+   type ThemePreference,
+@@ -72,6 +73,7 @@ import {
+   type UseWorkspaceTabsReturn,
+   useWorkspaceTabs,
+ } from '@/hooks/use-workspace-tabs'
++import { MAX_PANEL_MS } from '@/lib/appearance-prefs'
+ import { chatPaneKey } from '@/lib/chat-pane-selection'
+ import { requestChatDialog } from '@/lib/chat-requests'
+ import { armCompletionBell } from '@/lib/completion-bell'
+@@ -754,8 +756,9 @@ interface PanelDragState {
+ }
+ 
+ const DESKTOP_PANEL_MOTION_QUERY = '(min-width: 640px)'
+-/** Conservative safety net if CSS animation events are interrupted. */
+-const PANEL_MOTION_FALLBACK_MS = 400
++/** Safety net if CSS animation events are interrupted: well past the slowest
++ *  panel animation a person can choose. */
++const PANEL_MOTION_FALLBACK_MS = MAX_PANEL_MS + 200
+ 
+ /**
+  * The active tab's columns, each a floating panel over the canvas. An
+@@ -789,7 +792,7 @@ export function WorkspacePanes({
+   // Match Tailwind's sm breakpoint even with a custom browser font size.
+   const singleColumn = useMediaQuery('(width < 40rem)')
+   const desktopPanelMotion = useMediaQuery(DESKTOP_PANEL_MOTION_QUERY)
+-  const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY)
++  const reducedMotion = usePanelsAtOnce()
+   const paneIds = useMemo(() => tabPaneIds(activeTab), [activeTab])
+   const layoutSignature = JSON.stringify([activeTab.id, ...paneIds])
+   const shownMobilePanel = Math.max(0, Math.min(columns - 1, mobilePanelIndex))
+diff --git a/ade/web/src/components/chat/ChatAside.tsx b/ade/web/src/components/chat/ChatAside.tsx
+index 54b10cc392..11f8e72895 100644
+--- a/ade/web/src/components/chat/ChatAside.tsx
++++ b/ade/web/src/components/chat/ChatAside.tsx
+@@ -142,7 +142,7 @@ export const ASIDE_STORAGE_KEY = 'console:chat:aside'
+ /** Show / Hide context pane (§1.3.6): ⌘⌥0 on a Mac, Ctrl+Alt+0 elsewhere. */
+ export const CONTEXT_PANE_SHORTCUT = 'Mod+Alt+0'
+ /** How long a phone drawer's close may take before a pending "Show in
+- * conversation" lands anyway (the slide is --motion-duration-panel). */
++ * conversation" lands anyway (the slide is --panel-duration, at most 400 ms). */
+ const DRAWER_CLOSE_FALLBACK_MS = 600
+ /** Where "Show in conversation" lands: an entry, or a loaded message. */
+ type ShowTarget = { entryId?: string; messageId?: string }
+@@ -1865,9 +1865,9 @@ export function SelectionToolbar({
+ /**
+  * The side panel on a phone (max-width 639px): a drawer from the right
+  * (chat-projects §0.5), min(screen width − 48, 380) wide on the popover
+- * surface over the sheet scrim. It slides in over 220 ms (none with reduced
+- * motion) and closes on a tap on the scrim, a swipe to the right, Escape or
+- * its close button. It names the conversation above the tabs, and the
++ * surface over the sheet scrim. It slides in at the panels' speed (not at all
++ * with reduced motion) and closes on a tap on the scrim, a swipe to the right,
++ * Escape or its close button. It names the conversation above the tabs, and the
+  * Context tab carries the item count. It follows the visual viewport, so a
+  * raised keyboard shrinks it instead of covering the side chat's composer.
+  */
+@@ -1970,7 +1970,7 @@ function PhonePanelContent({
+       onPointerCancel={() => {
+         swipe.current = null
+       }}
+-      className="fixed top-0 right-0 z-50 flex h-dvh w-[min(calc(100vw-48px),380px)] flex-col bg-popover font-sans text-ink shadow-floating transition-transform duration-(--motion-duration-panel) ease-(--motion-ease-enter) focus:outline-none side-panel-safe-area data-ending-style:translate-x-full data-starting-style:translate-x-full motion-reduce:transition-none"
++      className="fixed top-0 right-0 z-50 flex h-dvh w-[min(calc(100vw-48px),380px)] flex-col bg-popover font-sans text-ink shadow-floating transition-transform duration-(--panel-duration) ease-(--motion-ease-enter) focus:outline-none side-panel-safe-area data-ending-style:translate-x-full data-starting-style:translate-x-full motion-reduce:transition-none"
+     >
+       <div className="flex h-12 shrink-0 items-center gap-1 pr-1 pl-4">
+         <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+diff --git a/ade/web/src/components/chat/ChatView.model-switch-notice.test.tsx b/ade/web/src/components/chat/ChatView.model-switch-notice.test.tsx
+index 78626856d2..91e0822f64 100644
+--- a/ade/web/src/components/chat/ChatView.model-switch-notice.test.tsx
++++ b/ade/web/src/components/chat/ChatView.model-switch-notice.test.tsx
+@@ -74,7 +74,9 @@ function render() {
+  */
+ function placement(html: string, text: string) {
+   const doc = new DOMParser().parseFromString(html, 'text/html')
+-  const column = doc.querySelector('footer > div[class~="max-w-190"]')
++  const column = doc.querySelector(
++    'footer > div[class~="max-w-(--chat-column)"]',
++  )
+   const panel = [
+     ...doc.querySelectorAll('[role="status"], [role="alert"]'),
+   ].find((element) => element.textContent?.includes(text))
+@@ -86,7 +88,8 @@ function placement(html: string, text: string) {
+ 
+ it('reads a panel after the composer column as outside it', () => {
+   const panel = '<div role="status">Switching models</div>'
+-  const column = '<div class="mx-auto max-w-190"><textarea></textarea>'
++  const column =
++    '<div class="mx-auto max-w-(--chat-column)"><textarea></textarea>'
+ 
+   expect(
+     placement(`<footer>${column}${panel}</div></footer>`, 'Switching models'),
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index 7eb766add6..cd86fb8886 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -4198,9 +4198,10 @@ export function ChatView({
+   const isDock = density === 'dock'
+   const compact = isDock || onBack !== undefined
+   const headerPad = compact ? 'px-3 @2xl:px-4' : 'px-3 @2xl:px-6 @5xl:px-9'
+-  const footerPad = compact
++  // The list's own sides (`MessageList`): the composer lines up with it.
++  const footerPad = side
+     ? 'chat-footer-safe px-3 pb-3 pt-2 @2xl:px-4 @2xl:pb-4'
+-    : 'chat-footer-safe px-3 pb-3 pt-2 @2xl:px-6 @2xl:pb-5 @5xl:px-9 @5xl:pb-6'
++    : 'chat-footer-safe px-3 pb-3 pt-2 @2xl:px-12 @2xl:pb-4'
+ 
+   // Model-switch progress belongs to the composer column, like every other
+   // footer notice; outside it, the panel spanned the whole pane.
+@@ -5236,6 +5237,7 @@ export function ChatView({
+                                 : (phaseDetail ?? waitingFallback)
+                           }
+                           density={density}
++                          sideChat={side !== undefined}
+                           onResolveApproval={resolveApproval}
+                           onAlwaysAllow={handleAlwaysAllow}
+                           onResolveFilesystemAccess={handleFilesystemResolve}
+@@ -5284,7 +5286,7 @@ export function ChatView({
+         {harnessSwitch.dialog}
+         {readOnly ? (
+           <footer className={footerPad}>
+-            <div className="mx-auto max-w-190">
++            <div className="mx-auto max-w-(--chat-column)">
+               {modelSwitchPanel}
+               {/* A sub-agent's transcript is read-only, and its
+                   background items are its own: their tray, and the view its
+@@ -5303,12 +5305,12 @@ export function ChatView({
+             {fileOpenError ? (
+               <p
+                 role="alert"
+-                className="mx-auto max-w-190 break-words text-xs text-alert"
++                className="mx-auto max-w-(--chat-column) break-words text-xs text-alert"
+               >
+                 {fileOpenError}
+               </p>
+             ) : null}
+-            <div className="mx-auto max-w-190">
++            <div className="mx-auto max-w-(--chat-column)">
+               {modelSwitchPanel}
+               {conversationsCtx ? (
+                 <ActiveSubagentChips
+diff --git a/ade/web/src/components/chat/ConversationSkeleton.tsx b/ade/web/src/components/chat/ConversationSkeleton.tsx
+index 9d1fddead5..9d472bdee0 100644
+--- a/ade/web/src/components/chat/ConversationSkeleton.tsx
++++ b/ade/web/src/components/chat/ConversationSkeleton.tsx
+@@ -4,23 +4,33 @@ import { cn } from '@/lib/utils'
+ /**
+  * A conversation while its history loads, drawn as the shape it is about to
+  * take — a user bubble on the right, the assistant's reply as lines of prose
+- * and a call card, then the next exchange — in the transcript's own 720px
+- * column, so nothing jumps when the real messages land. The words are for
++ * and a call card, then the next exchange — in the transcript's own
++ * column and padding, so nothing jumps when the real messages land. The words are for
+  * assistive tech only; sighted readers see the shimmer.
+  */
+-export function ConversationSkeleton({ className }: { className?: string }) {
++export function ConversationSkeleton({
++  sideChat = false,
++  className,
++}: {
++  /** A chat beside another one: its narrower sides. */
++  sideChat?: boolean
++  className?: string
++}) {
+   return (
+     <div
+       aria-busy="true"
+       className={cn(
+-        'mx-auto flex w-full max-w-180 flex-col gap-y-8 px-4 pt-6',
++        'w-full px-3 pt-6',
++        sideChat ? '@2xl:px-4' : '@2xl:px-12',
+         className,
+       )}
+     >
+       <span className="sr-only">Loading conversation…</span>
+-      <Exchange question="w-[46%]" lines={['w-full', 'w-[92%]', 'w-[64%]']} />
+-      <Exchange question="w-[34%]" lines={['w-[96%]', 'w-[78%]']} card />
+-      <Exchange question="w-[52%]" lines={['w-full', 'w-[58%]']} />
++      <div className="mx-auto flex max-w-(--chat-column) flex-col gap-y-4">
++        <Exchange question="w-[46%]" lines={['w-full', 'w-[92%]', 'w-[64%]']} />
++        <Exchange question="w-[34%]" lines={['w-[96%]', 'w-[78%]']} card />
++        <Exchange question="w-[52%]" lines={['w-full', 'w-[58%]']} />
++      </div>
+     </div>
+   )
+ }
+diff --git a/ade/web/src/components/chat/FoldedText.test.tsx b/ade/web/src/components/chat/FoldedText.test.tsx
+new file mode 100644
+index 0000000000..8f526cb3ff
+--- /dev/null
++++ b/ade/web/src/components/chat/FoldedText.test.tsx
+@@ -0,0 +1,133 @@
++// @vitest-environment jsdom
++import { act, useLayoutEffect } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { FoldedText, LetGoOfEndContext, openFoldOver } from './FoldedText'
++
++let list: HTMLElement
++let root: Root
++let height: number
++const letGo = vi.fn()
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  letGo.mockReset()
++  // jsdom lays nothing out.
++  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(
++    () => height,
++  )
++  list = document.body.appendChild(document.createElement('section'))
++  list.dataset.messageList = ''
++  list.scrollBy = vi.fn()
++  root = createRoot(list)
++})
++afterEach(async () => {
++  await act(() => root.unmount())
++  list.remove()
++  vi.restoreAllMocks()
++  vi.unstubAllGlobals()
++})
++
++const draw = (px: number) => {
++  height = px
++  return act(() =>
++    root.render(
++      <LetGoOfEndContext value={letGo}>
++        <FoldedText>A long text</FoldedText>
++      </LetGoOfEndContext>,
++    ),
++  )
++}
++const fold = () => list.querySelector('.chat-user-fold') as HTMLElement
++const folded = () => fold().hasAttribute('data-folded')
++const button = () => list.querySelector('button')
++
++it('folds only when at least as much is hidden as shown', async () => {
++  await draw(351)
++  expect(folded()).toBe(false)
++  expect(button()).toBeNull()
++  await act(() => root.unmount())
++  root = createRoot(list)
++  await draw(352)
++  expect(folded()).toBe(true)
++  expect(button()?.textContent).toBe('Show full message')
++})
++
++it('opens, letting go of the end of the chat, and closes', async () => {
++  // The list looks at its height then, and has to see the open message.
++  letGo.mockImplementation(() => expect(folded()).toBe(false))
++  await draw(900)
++  await act(() => button()?.click())
++  expect(folded()).toBe(false)
++  expect(button()?.textContent).toBe('Show less')
++  expect(button()?.getAttribute('aria-expanded')).toBe('true')
++  await act(() => button()?.click())
++  expect(folded()).toBe(true)
++  expect(letGo).toHaveBeenCalledOnce()
++})
++
++it('opens for the search of the browser, and the hit stays in view', async () => {
++  await draw(900)
++  const scrollBy = vi.fn()
++  list.scrollBy = scrollBy
++  fold().scrollTop = 420
++  let at: number | undefined
++  letGo.mockImplementation(() => {
++    at = fold().scrollTop
++  })
++  await act(() => fold().dispatchEvent(new Event('scroll')))
++  expect(folded()).toBe(false)
++  // Back at its start already when it opens.
++  expect(at).toBe(0)
++  // Not before the list has seen the new height.
++  expect(scrollBy).not.toHaveBeenCalled()
++  await vi.waitFor(() => expect(scrollBy).toHaveBeenCalled())
++  expect(scrollBy).toHaveBeenCalledWith(0, 420)
++})
++
++it('closes with its button where it was, not far down the chat', async () => {
++  await draw(3000)
++  await act(() => button()?.click())
++  const scrollBy = vi.fn()
++  list.scrollBy = scrollBy
++  // What goes away was above the button.
++  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
++    () => new DOMRect(0, folded() ? -2200 : 600, 100, 28),
++  )
++  await act(() => button()?.click())
++  expect(folded()).toBe(true)
++  expect(scrollBy).toHaveBeenCalledWith(0, -2800)
++})
++
++it('is folded in the commit that draws it, before the list measures', async () => {
++  let seen: boolean | undefined
++  const List = () => {
++    useLayoutEffect(() => {
++      seen = folded()
++    }, [])
++    return <FoldedText>A long text</FoldedText>
++  }
++  height = 900
++  await act(() => root.render(<List />))
++  expect(seen).toBe(true)
++})
++
++it('opens for a hit it hides, and not for one it shows', async () => {
++  await draw(900)
++  const text = document.createRange()
++  text.selectNodeContents(fold().querySelector('div') as HTMLElement)
++  const at = (bottom: number) => () => ({ bottom }) as DOMRect
++  fold().getBoundingClientRect = at(176)
++  text.getBoundingClientRect = at(100)
++  await act(() => openFoldOver(text))
++  expect(folded()).toBe(true)
++  // In the part that fades out.
++  text.getBoundingClientRect = at(160)
++  await act(() => {
++    openFoldOver(text)
++    // Before the next draw: the list scrolls by it at once.
++    expect(folded()).toBe(false)
++  })
++  expect(folded()).toBe(false)
++  expect(button()?.textContent).toBe('Show less')
++})
+diff --git a/ade/web/src/components/chat/FoldedText.tsx b/ade/web/src/components/chat/FoldedText.tsx
+new file mode 100644
+index 0000000000..d7483e1787
+--- /dev/null
++++ b/ade/web/src/components/chat/FoldedText.tsx
+@@ -0,0 +1,142 @@
++/*
++ * The fold of a long message is T3 Code's (https://github.com/pingdotgg/t3code,
++ * commit a8c6b102f7541d272ce7facf9d161c5715225a38, `useTallEnoughToFold.ts` and
++ * `CollapsibleUserMessageBody`). Copyright (c) 2026 T3 Tools Inc. MIT License,
++ * see `ade/NOTICE`.
++ *
++ * Changed here: the first measurement is taken before the first frame, a search
++ * opens the fold (the chat's own and the browser's), and opening it lets go of
++ * the chat's end.
++ */
++import {
++  createContext,
++  type ReactNode,
++  useContext,
++  useLayoutEffect,
++  useRef,
++  useState,
++} from 'react'
++import { flushSync } from 'react-dom'
++import { Button } from '@/components/ui/Button'
++
++/** Stops the list from following its end. A list that follows would keep the
++ *  end in view while the message grows, and what is to be read runs away. */
++export const LetGoOfEndContext = createContext<() => void>(() => {})
++
++const OPEN = 'chat-fold-open'
++/** What a folded message shows, and the part of it that fades out, in rem:
++ *  `.chat-user-fold` has the same. */
++const FOLDED_REM = 11
++const FADE_REM = 1.75
++
++const remPx = () =>
++  Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
++
++/** Opens the fold that hides `range`. False when none does. */
++export function openFoldOver(range: Range): boolean {
++  const fold = range.startContainer.parentElement?.closest('[data-folded]')
++  if (!fold) return false
++  const clear = fold.getBoundingClientRect().bottom - FADE_REM * remPx()
++  if (range.getBoundingClientRect().bottom <= clear) return false
++  // At once, not with the next draw: the list scrolls by the open message.
++  fold.removeAttribute('data-folded')
++  fold.dispatchEvent(new Event(OPEN))
++  return true
++}
++
++/**
++ * A long text, folded to its first lines until the person opens it. Only when
++ * there is at least as much hidden as shown, so opening it is worth a click.
++ */
++export function FoldedText({ children }: { children: ReactNode }) {
++  const foldRef = useRef<HTMLDivElement>(null)
++  const contentRef = useRef<HTMLDivElement>(null)
++  const buttonRef = useRef<HTMLButtonElement>(null)
++  const [long, setLong] = useState(false)
++  const [open, setOpen] = useState(false)
++  const letGoOfEnd = useContext(LetGoOfEndContext)
++  useLayoutEffect(() => {
++    const content = contentRef.current
++    if (!content) return
++    const measure = () => {
++      const height = content.offsetHeight
++      // A pane that isn't shown says nothing about the text.
++      if (height === 0) return
++      const isLong = height >= FOLDED_REM * 2 * remPx()
++      setLong(isLong)
++      return isLong
++    }
++    // On the element too, not only with the next draw: in this commit the list
++    // measures the row and may land a jump by it.
++    if (measure()) foldRef.current?.setAttribute('data-folded', '')
++    if (typeof ResizeObserver === 'undefined') return
++    const observer = new ResizeObserver(() => {
++      measure()
++    })
++    observer.observe(content)
++    return () => observer.disconnect()
++  }, [])
++  // The chat's own search has a hit in here, and scrolls to it by itself.
++  useLayoutEffect(() => {
++    const fold = foldRef.current
++    const onOpen = () => setOpen(true)
++    fold?.addEventListener(OPEN, onOpen)
++    return () => fold?.removeEventListener(OPEN, onOpen)
++  }, [])
++  const folded = long && !open
++  // Opened first: a chat that fitted its pane has an end to let go of only now.
++  const show = () => {
++    flushSync(() => setOpen(true))
++    letGoOfEnd()
++  }
++  // The button is at the end of what goes away. It stays under the pointer, or
++  // the person would find themselves far down the chat.
++  const hide = () => {
++    const top = () => buttonRef.current?.getBoundingClientRect().top ?? 0
++    const was = top()
++    flushSync(() => setOpen(false))
++    foldRef.current?.closest('[data-message-list]')?.scrollBy(0, top() - was)
++  }
++  return (
++    <>
++      <div
++        ref={foldRef}
++        className="chat-user-fold"
++        data-folded={folded ? '' : undefined}
++        // Nobody can scroll in here but the browser itself, when its search
++        // or the Tab key reaches something that is folded away.
++        onScroll={(event) => {
++          const fold = event.currentTarget
++          const by = fold.scrollTop
++          if (!folded || by === 0) return
++          // Before it opens: open it can't be scrolled, and the browser would
++          // remember this for when it's folded again.
++          fold.scrollTop = 0
++          show()
++          // The hit is that much further down now. Two frames on, when the
++          // list has seen the new height: it would correct for it as well.
++          const list = fold.closest('[data-message-list]')
++          requestAnimationFrame(() =>
++            requestAnimationFrame(() => list?.scrollBy(0, by)),
++          )
++        }}
++      >
++        <div ref={contentRef}>{children}</div>
++      </div>
++      {long ? (
++        <div className="mt-1.5 flex justify-end">
++          <Button
++            ref={buttonRef}
++            type="button"
++            variant="quiet"
++            size="sm"
++            aria-expanded={open}
++            onClick={open ? hide : show}
++          >
++            {open ? 'Show less' : 'Show full message'}
++          </Button>
++        </div>
++      ) : null}
++    </>
++  )
++}
+diff --git a/ade/web/src/components/chat/Message.tsx b/ade/web/src/components/chat/Message.tsx
+index 39617656fb..713c93b6a8 100644
+--- a/ade/web/src/components/chat/Message.tsx
++++ b/ade/web/src/components/chat/Message.tsx
+@@ -72,6 +72,7 @@ import { SUBAGENT_ICON_COMPONENTS } from './ActiveSubagentChips'
+ import { AttachmentChip } from './AttachmentChip'
+ import { BackgroundCallAttachment } from './background/BackgroundCallAttachment'
+ import { CopyMessageButton, downloadReply } from './CopyMessageButton'
++import { FoldedText } from './FoldedText'
+ import { MemoryChip } from './MemoryChip'
+ import { ReplyPictures } from './MessagePicture'
+ import { ModelDetailsPopover } from './ModelDetailsPopover'
+@@ -585,7 +586,8 @@ function useComposerHandoff(
+     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+     // The words sit inside the bubble's padding: match the draft's first
+     // line to the bubble's first line, not box to box.
+-    const words = bubble.firstElementChild?.firstElementChild ?? bubble
++    const words =
++      bubble.querySelector('.chat-user-fold')?.firstElementChild ?? bubble
+     const to = words.getBoundingClientRect()
+     const dx = from.left - to.left
+     const dy = from.top - to.top
+@@ -712,9 +714,9 @@ function UserMessage({
+                 </div>
+               ) : null}
+               {prose.trim() ? (
+-                <Markdown className="max-sm:[&_ol]:text-base max-sm:[&_p]:text-base max-sm:[&_ul]:text-base">
+-                  {prose}
+-                </Markdown>
++                <FoldedText>
++                  <Markdown>{prose}</Markdown>
++                </FoldedText>
+               ) : null}
+             </div>
+             {/* The copy affordance rides the bubble's top-right edge and
+@@ -1362,12 +1364,7 @@ function StreamingMarkdown({
+       data-assistant-stream-surface=""
+       data-streaming={live || undefined}
+     >
+-      <Markdown
+-        streaming={live}
+-        className="max-sm:[&_ol]:text-base max-sm:[&_p]:text-base max-sm:[&_ul]:text-base"
+-      >
+-        {shown}
+-      </Markdown>
++      <Markdown streaming={live}>{shown}</Markdown>
+     </div>
+   )
+ }
+diff --git a/ade/web/src/components/chat/MessageList.test.tsx b/ade/web/src/components/chat/MessageList.test.tsx
+index e68fddf978..6a4c1e1aaf 100644
+--- a/ade/web/src/components/chat/MessageList.test.tsx
++++ b/ade/web/src/components/chat/MessageList.test.tsx
+@@ -1,5 +1,10 @@
+ import { renderToStaticMarkup } from 'react-dom/server'
+ import { describe, expect, it } from 'vitest'
++import {
++  SIDE_CHAT_SUMMARY_PROMPT,
++  SideChatQuotesContext,
++  sideChatQuote,
++} from '@/lib/chat-aside'
+ import type {
+   AssistantMessage,
+   FunctionCallMessage,
+@@ -511,3 +516,73 @@ describe('resolveEmptyState', () => {
+     ).toBe('ready')
+   })
+ })
++
++describe('two messages in a row', () => {
++  const said = (id: string, extra: Partial<UserMessage> = {}): UserMessage => ({
++    id,
++    role: 'user',
++    content: id,
++    createdAt: 0,
++    ...extra,
++  })
++  const marks = (messages: Message[]) => {
++    const html = renderToStaticMarkup(<MessageList messages={messages} />)
++    return [...html.matchAll(/<div[^>]*data-message-row="([^"]+)"[^>]*>/g)].map(
++      ([tag, id]) =>
++        `${id}${tag.includes('data-after-own') ? ' after' : ''}${tag.includes('data-before-own') ? ' before' : ''}`,
++    )
++  }
++
++  it('of the person belong together', () => {
++    const reply: AssistantMessage = {
++      id: 'reply',
++      role: 'assistant',
++      content: 'Yes.',
++      createdAt: 0,
++    }
++    expect(
++      marks([said('one'), said('two'), said('three'), reply, said('four')]),
++    ).toEqual([
++      'one before',
++      'two after before',
++      'three after',
++      'reply',
++      'four',
++    ])
++  })
++
++  it('do not when one of them is no bubble', () => {
++    // A side chat shows this prompt as one quiet line.
++    const asked = said('asked', { content: SIDE_CHAT_SUMMARY_PROMPT })
++    const html = renderToStaticMarkup(
++      <MessageList sideChat messages={[said('one'), asked, said('two')]} />,
++    )
++    expect(html).not.toContain('data-after-own')
++  })
++
++  it('do not when something stands between them', () => {
++    const quote = { messageId: 'reply', text: 'Twelve boxes.' }
++    const asked = said('asked', { content: `${sideChatQuote(quote.text)}Dry?` })
++    const html = renderToStaticMarkup(
++      <SideChatQuotesContext.Provider value={{ quotes: [quote], jump() {} }}>
++        <MessageList sideChat messages={[said('one'), asked]} />
++      </SideChatQuotesContext.Provider>,
++    )
++    expect(html).toContain('Show the quoted message')
++    expect(html).not.toContain('data-after-own')
++
++    const sending = said('sending', {
++      upload: { phase: 'reading', done: 0, total: 1 },
++    })
++    expect(marks([sending, said('two')])).toEqual(['sending', 'two'])
++    expect(marks([said('one'), sending])).toEqual([
++      'one before',
++      'sending after',
++    ])
++  })
++
++  it('do not when a worker wrote one of them', () => {
++    const spawned = said('task', { spawn: true } as Partial<UserMessage>)
++    expect(marks([spawned, said('one')])).toEqual(['task', 'one'])
++  })
++})
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a4b26beba0..8656e5ebc6 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -11,6 +11,7 @@ import {
+   type TouchEvent,
+   type UIEvent,
+   useCallback,
++  useContext,
+   useEffect,
+   useId,
+   useImperativeHandle,
+@@ -60,12 +61,18 @@ import { ObserverIcon } from '@/components/ui/ObserverIcon'
+ import { Pressable } from '@/components/ui/Pressable'
+ import { useMediaQuery } from '@/hooks/use-media-query'
+ import type { SessionObserverInfo } from '@/lib/backend/observers'
++import {
++  isSummaryPrompt,
++  SideChatQuotesContext,
++  splitQuotedMessage,
++} from '@/lib/chat-aside'
+ import { useConversationsCtxOptional } from '@/lib/conversations-context'
+ import {
+   assistantCopyText,
+   functionCallsByAssistant,
+ } from '@/lib/function-call-copy'
+ import { isShown } from '@/lib/is-shown'
++import { splitMessageBlocks } from '@/lib/message-blocks'
+ import {
+   entryIdOfMessage,
+   notificationBindingId,
+@@ -76,6 +83,7 @@ import {
+   changedFilesFromCalls,
+   turnDurationMs,
+ } from '@/lib/turn-summary'
++import { useExtMessageBlockRenderers } from '@/lib/ui-slots'
+ import { cn } from '@/lib/utils'
+ import type {
+   Conversation,
+@@ -90,6 +98,7 @@ import type { WorktreePickerOptions } from './DirectoryPicker'
+ import { EmptyState, type EmptyStateProps } from './EmptyState'
+ import type { FindMarks } from './find/use-chat-find'
+ import { type ReturnFromFind, useFindMarks } from './find/use-find-marks'
++import { LetGoOfEndContext } from './FoldedText'
+ import { functionCallGroups } from './function-call-groups'
+ import { imageZoomTarget } from './image-zoom-target'
+ import { KeptRow, later, useKept } from './kept-row'
+@@ -131,6 +140,7 @@ import {
+   isHistoryPrepend,
+   isLiveRow,
+   isObserverFireRow,
++  isOwnMessageRow,
+   isProseRow,
+   measureRowSlot,
+   observeNonEmptyRect,
+@@ -173,6 +183,8 @@ interface MessageListProps {
+   /** User message that began the active turn; keeps elapsed time across gaps. */
+   turnKey?: string
+   density?: 'route' | 'dock'
++  /** A chat beside another one. */
++  sideChat?: boolean
+   /** Rendered at the top of the transcript scroller, above the messages, so
+  it scrolls away with them instead of unmounting. When given it replaces
+  the `EmptyState` on an empty transcript (landing demo); `null` asks for
+@@ -381,8 +393,10 @@ interface LiveTimelineRowProps {
+   rowRef?: Ref<HTMLDivElement>
+   rowIndex?: number
+   /** Sibling spacing, from the row model: the neighbor may not be mounted. */
+-  beforeGroup?: boolean
+   afterProse?: boolean
++  /** The person's own message, with another one of theirs next to it. */
++  afterOwn?: boolean
++  beforeOwn?: boolean
+   afterObserverFire?: boolean
+ }
+ 
+@@ -394,8 +408,9 @@ function LiveTimelineRow({
+   className,
+   rowRef,
+   rowIndex,
+-  beforeGroup,
+   afterProse,
++  afterOwn,
++  beforeOwn,
+   afterObserverFire,
+ }: LiveTimelineRowProps) {
+   const [present, setPresent] = useState(!animate)
+@@ -413,8 +428,9 @@ function LiveTimelineRow({
+     <div
+       ref={rowRef}
+       data-index={rowIndex}
+-      data-before-group={beforeGroup ? '' : undefined}
+       data-after-prose={afterProse ? '' : undefined}
++      data-after-own={afterOwn ? '' : undefined}
++      data-before-own={beforeOwn ? '' : undefined}
+       data-after-observer-fire={afterObserverFire ? '' : undefined}
+       data-message-row={messageRow}
+       data-presence={present ? 'present' : 'entering'}
+@@ -597,6 +613,7 @@ export function MessageList({
+   turnVisualPhase = 'idle',
+   turnKey,
+   density = 'route',
++  sideChat = false,
+   header,
+   onResolveApproval,
+   onAlwaysAllow,
+@@ -738,6 +755,8 @@ export function MessageList({
+     (functionId: string) => rawRedactor(renderers, functionId),
+     [renderers],
+   )
++  const blockRenderers = useExtMessageBlockRenderers()
++  const sideQuotes = useContext(SideChatQuotesContext)
+ 
+   // Read optionally so isolated renders (Storybook) still work without the
+   // ConversationsProvider; the empty state falls back to `ready` there.
+@@ -1721,9 +1740,10 @@ export function MessageList({
+       return index === undefined ? undefined : flatRows[index]?.key
+     },
+     mountRow: setSteppedRow,
+-    onVisit: () => {
++    onVisit: (opened) => {
+       leavePlace()
+       pauseTailFollow()
++      if (opened) takeHeights()
+     },
+     scrollTo: writeScrollTop,
+     followEnd: handleJumpToLatest,
+@@ -2003,18 +2023,37 @@ export function MessageList({
+     )
+   }
+ 
+-  const listPad =
+-    density === 'dock'
+-      ? 'px-3 py-5 @2xl:px-4 @2xl:py-6'
+-      : 'px-3 py-5 @2xl:px-6 @2xl:py-7 @5xl:px-9 @5xl:py-8'
+-
++  const listPad = sideChat
++    ? 'px-3 pt-(--chat-list-top) pb-5 @2xl:px-4 @2xl:pb-6'
++    : 'px-3 pt-(--chat-list-top) pb-5 @2xl:px-12 @2xl:pb-6'
++
++  // Two bubbles stand close when nothing is drawn between them: no quote over
++  // the second, no worker's blocks and no upload under the first. A message of
++  // only blocks, or the line that a summary was asked for, has no bubble.
++  const bubbleOf = (flat: FlatTimelineRow | undefined) => {
++    if (!isOwnMessageRow(flat)) return null
++    const { content, attachments, upload } = flat.message
++    if (sideChat && isSummaryPrompt(content)) return null
++    const quoted = sideQuotes
++      ? splitQuotedMessage(content, sideQuotes.quotes)
++      : null
++    const { prose, blocks } = splitMessageBlocks(
++      quoted ? quoted.rest : content,
++      blockRenderers,
++    )
++    if (prose.trim() === '' && !attachments?.length) return null
++    return { first: !quoted, last: !upload && blocks.length === 0 }
++  }
++  const joined = (
++    above: FlatTimelineRow | undefined,
++    below: FlatTimelineRow | undefined,
++  ): boolean =>
++    bubbleOf(above)?.last === true && bubbleOf(below)?.first === true
+   const measureRow = windowed ? virtualizer.measureElement : undefined
+   const renderFlatRow = (flat: FlatTimelineRow, index: number) => (
+     <KeptRow key={flat.key}>{renderRow(flat, index)}</KeptRow>
+   )
+   const renderRow = (flat: FlatTimelineRow, index: number) => {
+-    const beforeGroup =
+-      isProseRow(flat) && flatRows[index + 1]?.kind === 'activity-group'
+     if (flat.kind === 'activity-group') {
+       return (
+         <LiveTimelineRow
+@@ -2070,7 +2109,6 @@ export function MessageList({
+           key={flat.key}
+           rowRef={measureRow}
+           rowIndex={index}
+-          beforeGroup={beforeGroup}
+           messageRow={flat.key}
+           animate={!reducedMotion && livePresentationKeys.has(summary.id)}
+           staggerIndex={flat.staggerIndex}
+@@ -2106,7 +2144,8 @@ export function MessageList({
+         key={flat.key}
+         rowRef={measureRow}
+         rowIndex={index}
+-        beforeGroup={beforeGroup}
++        afterOwn={joined(flatRows[index - 1], flat)}
++        beforeOwn={joined(flat, flatRows[index + 1])}
+         afterObserverFire={
+           isObserverFireRow(flat) && isObserverFireRow(flatRows[index - 1])
+         }
+@@ -2235,7 +2274,7 @@ export function MessageList({
+       >
+         <div
+           ref={contentRef}
+-          className="chat-message-stack mx-auto flex max-w-180 flex-col gap-y-6 @2xl:gap-y-8"
++          className="chat-message-stack mx-auto flex flex-col"
+         >
+           {header}
+           {history && messages.length > 0 ? (
+@@ -2245,14 +2284,16 @@ export function MessageList({
+               onLoadOlder={onLoadOlder}
+             />
+           ) : null}
+-          {virtualItems
+-            ? rowsWithSpacers(
+-                virtualItems,
+-                virtualizer.getTotalSize(),
+-                (index) => renderFlatRow(flatRows[index], index),
+-                (key, slot) => <TranscriptSpacer key={key} slot={slot} />,
+-              )
+-            : flatRows.map(renderFlatRow)}
++          <LetGoOfEndContext value={pauseTailFollow}>
++            {virtualItems
++              ? rowsWithSpacers(
++                  virtualItems,
++                  virtualizer.getTotalSize(),
++                  (index) => renderFlatRow(flatRows[index], index),
++                  (key, slot) => <TranscriptSpacer key={key} slot={slot} />,
++                )
++              : flatRows.map(renderFlatRow)}
++          </LetGoOfEndContext>
+           {waitingMounted ? (
+             <div
+               className="chat-waiting-slot"
+@@ -2283,7 +2324,7 @@ export function MessageList({
+             openingIndicator ? 'opacity-100' : 'opacity-0',
+           )}
+         >
+-          <ConversationSkeleton />
++          <ConversationSkeleton sideChat={sideChat} />
+         </div>
+       ) : null}
+       {tailState === 'paused' ? (
+diff --git a/ade/web/src/components/chat/chat-motion.css b/ade/web/src/components/chat/chat-motion.css
+index b778703c68..b79b6338ed 100644
+--- a/ade/web/src/components/chat/chat-motion.css
++++ b/ade/web/src/components/chat/chat-motion.css
+@@ -8,15 +8,11 @@
+   --chat-motion-ease: var(--ease-smooth-out, cubic-bezier(0.22, 1, 0.36, 1));
+ }
+ 
++/* The space between two rows. The spacers of the window and the rows that sit
++   closer (tool-group.css) count from it. */
+ .chat-message-stack {
+-  --chat-stack-gap: 1.5rem;
+-}
+-
+-/* Pane width, not viewport: the chat root is the container. */
+-@container (min-width: 42rem) {
+-  .chat-message-stack {
+-    --chat-stack-gap: 2rem;
+-  }
++  --chat-stack-gap: 1rem;
++  row-gap: var(--chat-stack-gap);
+ }
+ 
+ /* Only newly observed live rows receive data-presence=entering. Rows seeded
+diff --git a/ade/web/src/components/chat/conversation-design.css b/ade/web/src/components/chat/conversation-design.css
+index 2d88b87613..b467493926 100644
+--- a/ade/web/src/components/chat/conversation-design.css
++++ b/ade/web/src/components/chat/conversation-design.css
+@@ -27,9 +27,21 @@
+   font-family: var(--font-code);
+ }
+ 
++/* The room above the first message. What sticks to the top of the list while
++   it scrolls (a code block's header) has to count it out. */
++.conversation-transcript {
++  --chat-list-top: 1.25rem;
++}
++
++@container (min-width: 42rem) {
++  .conversation-transcript {
++    --chat-list-top: 1.5rem;
++  }
++}
++
+ .chat-message-stack {
+   width: 100%;
+-  max-width: 760px;
++  max-width: var(--chat-column);
+ }
+ 
+ .chat-message {
+@@ -85,12 +97,32 @@
+ }
+ 
+ .chat-user-bubble {
+-  padding: 10px 16px;
+-  border-radius: var(--radius-xl) var(--radius-xl) var(--radius-sm)
+-    var(--radius-xl);
++  padding: 0.75rem;
++  border-radius: 1rem;
+   background: var(--color-surface);
+ }
+ 
++/* Two messages in a row are one thought: they sit close together, and the
++   corners between them say so. */
++.chat-live-row[data-after-own] .chat-user-bubble {
++  border-top-right-radius: 0.375rem;
++}
++
++.chat-live-row[data-before-own] .chat-user-bubble {
++  border-bottom-right-radius: 0.375rem;
++}
++
++/* A long message shows its first lines (`FoldedText`). */
++.chat-user-fold[data-folded] {
++  max-height: 11rem;
++  overflow: hidden;
++  mask-image: linear-gradient(
++    to bottom,
++    black calc(100% - 1.75rem),
++    transparent
++  );
++}
++
+ /* The bubble forms out of the composer (composer-handoff): it starts over
+    the draft's words with no fill, travels to its place on the thread's
+    curve, and the fill and edge come in over the last part of the trip, so
+@@ -111,24 +143,6 @@
+     box-shadow 300ms ease-out 180ms;
+ }
+ 
+-/* The bubble's padding is the whole inset: the prose's paragraph margins
+-   would otherwise stack on it and float a one-line message in a tall
+-   pill. A bubble reads at the tighter 1.5 leading of a speech bubble,
+-   not the 1.7 of a long reply. */
+-.chat-user-bubble :is(p, ul, ol, pre, blockquote):first-child {
+-  margin-block-start: 0;
+-}
+-
+-.chat-user-bubble :is(p, ul, ol, pre, blockquote):last-child {
+-  margin-block-end: 0;
+-}
+-
+-/* The bubble is itself `.chat-prose`: the compound selector outranks the
+-   shared `.chat-prose :is(p, ul, ol)` 1.7 leading declared below. */
+-.chat-user-bubble.chat-prose :is(p, ul, ol) {
+-  line-height: 1.5;
+-}
+-
+ /* Dark: the bubble is a wash on the canvas, a fill shape like the light
+    one (neither theme draws a line around it). */
+ [data-theme="dark"] .chat-user-bubble {
+@@ -207,75 +221,60 @@
+ 
+ /* ── the prose ────────────────────────────────────────────────────── */
+ 
+-.chat-prose :is(p, ul, ol) {
++.chat-prose {
+   font-family: var(--font-inter);
+-  line-height: 1.7;
+-  letter-spacing: -0.006em;
++  font-size: 0.875rem;
++  line-height: 1.625;
+ }
+ 
+-/* Conversation type reads at 15px. Narrow panes (and phones) step back up
+-   to the 16px floor below, alongside the other narrow-container rules. */
++/* Sizes in rem: they follow the text size a person sets in the browser. */
+ .chat-prose :is(p, ul, ol) {
+-  font-size: 15px;
++  font-family: inherit;
++  font-size: inherit;
++  line-height: inherit;
++  letter-spacing: normal;
+ }
+ 
+-.chat-prose p {
+-  margin-block: 12px;
++.chat-prose :is(p, ul, ol, .chat-prose-quote) {
++  margin-block: 0.65rem;
+ }
+ 
+ .chat-prose :is(h1, h2, h3, h4) {
++  margin: 1.25rem 0 0.5rem;
+   font-family: var(--font-inter);
++  font-weight: var(--font-weight-semibold);
++  line-height: 1.3;
++  letter-spacing: normal;
+   color: var(--color-ink);
+   text-wrap: balance;
+ }
+ 
+ .chat-prose .chat-prose-h1 {
+-  margin: 28px 0 10px;
+-  font-size: 22px;
+-  line-height: 1.3;
+-  font-weight: var(--font-weight-semibold);
+-  letter-spacing: -0.02em;
++  font-size: 1.25rem;
+ }
+ 
+ .chat-prose .chat-prose-h2 {
+-  margin: 26px 0 8px;
+-  font-size: 17px;
+-  line-height: 1.35;
+-  font-weight: var(--font-weight-semibold);
+-  letter-spacing: -0.012em;
++  font-size: 1.125rem;
+ }
+ 
+ .chat-prose .chat-prose-h3 {
+-  margin: 22px 0 6px;
+-  font-size: 15px;
+-  line-height: 1.4;
+-  font-weight: var(--font-weight-semibold);
++  font-size: 1rem;
+ }
+ 
+ .chat-prose .chat-prose-h4 {
+-  margin: 18px 0 6px;
+-  font-size: 14px;
+-  line-height: 1.4;
+-  font-weight: var(--font-weight-semibold);
+-  color: var(--color-ink-faint);
+-}
+-
+-.chat-prose :is(h1, h2, h3, h4):first-child {
+-  margin-top: 0;
++  font-size: 0.875rem;
+ }
+ 
+ .chat-prose :is(ul, ol) {
+-  margin-block: 10px;
+-  padding-left: 22px;
++  padding-left: 1.25rem;
+ }
+ 
+ .chat-prose li {
+-  margin-block: 5px;
+-  padding-left: 2px;
++  margin-block: 0;
+ }
+ 
+-.chat-prose li > :is(ul, ol) {
+-  margin-block: 4px;
++.chat-prose li + li {
++  margin-top: 0.25rem;
+ }
+ 
+ .chat-prose ul > li::marker {
+@@ -291,19 +290,93 @@
+   font-weight: var(--font-weight-semibold);
+ }
+ 
++/* Lines under the rows and no frame: the first column starts where the text
++   does. */
++.chat-prose [data-slot="table-container"] {
++  margin-block: 0.65rem;
++  border: 0;
++  border-radius: 0;
++}
++
++.chat-prose [data-slot="table"] :is(th, td) > span {
++  max-width: 24rem;
++}
++
++.chat-prose [data-slot="table"] {
++  font-size: 0.875rem;
++  line-height: 1.625;
++}
++
++.chat-prose [data-slot="table"] :is(th, td) {
++  height: auto;
++  padding: 0.45rem 0.75rem;
++  vertical-align: top;
++}
++
++.chat-prose [data-slot="table"] :is(th, td):first-child {
++  padding-left: 0;
++}
++
++.chat-prose [data-slot="table"] th {
++  padding-block: 0.55rem;
++  font-size: inherit;
++  font-weight: var(--font-weight-semibold);
++  color: var(--color-ink);
++}
++
++.chat-prose [data-slot="table"] tr {
++  border-bottom: 1px solid var(--color-edge);
++}
++
++.chat-prose [data-slot="table"] thead tr {
++  background: transparent;
++}
++
++/* The first and the last thing in a message bring no space of their own. Only
++   there: in a list item, a block or a list stands under the item's words. */
++.chat-prose [data-markdown] > :first-child {
++  margin-top: 0;
++}
++
++.chat-prose [data-markdown] > :last-child {
++  margin-bottom: 0;
++}
++
++/* Nor does what stands at that edge inside a list or a quote: its space would
++   come out through them. Above, only a paragraph: a list or a quote that is
++   its item's first element can still have the item's words over it. */
++.chat-prose [data-markdown]
++  :is(li, .chat-prose-quote)
++  > p:first-child:not([data-markdown] :not(:first-child) *) {
++  margin-top: 0;
++}
++
++.chat-prose
++  [data-markdown]
++  :is(li, .chat-prose-quote)
++  > :last-child:not([data-markdown] :not(:last-child) *) {
++  margin-bottom: 0;
++}
++
+ /* Inline code, the shadcn typography recipe: a muted fill and a small
+    corner, no border, in both themes. Medium, not shadcn's semibold: the
+    console's weights stop at medium for running text. */
+ .chat-prose :not(pre) > code {
+-  padding: 0.2em 0.3rem;
+-  border-radius: var(--radius-sm);
++  padding: 0.1em 0.35em;
++  border: 0;
++  border-radius: 0.25rem;
+   background: var(--muted);
+   font-family: var(--font-geist-mono);
+-  font-size: 0.875em;
++  font-size: 0.85em;
+   font-weight: var(--font-weight-medium);
+   overflow-wrap: anywhere;
+ }
+ 
++/* The bubble has the same fill as the code would have. */
++.chat-user-bubble.chat-prose :not(pre) > code {
++  background: color-mix(in srgb, currentColor 10%, transparent);
++}
++
+ .chat-prose .chat-prose-link {
+   color: var(--color-ink);
+   text-decoration-color: color-mix(in srgb, var(--color-ink) 35%, transparent);
+@@ -392,21 +465,20 @@
+ }
+ 
+ .chat-prose .chat-prose-quote {
+-  margin: 14px 0;
+-  padding: 2px 0 2px 14px;
++  padding-left: 0.8rem;
+   border-left: 2px solid color-mix(in srgb, var(--color-ink) 22%, transparent);
+   font-style: normal;
+ }
+ 
+ .chat-prose hr {
+-  margin: 22px 0;
++  margin: 1.25rem 0;
+   border-top-color: var(--color-edge);
+ }
+ 
+ .chat-prose .chat-prose-image {
+   display: block;
+   max-width: 100%;
+-  margin: 12px 0;
++  margin: 0.65rem 0;
+   border-radius: var(--radius-lg);
+   box-shadow: inset 0 0 0 1px var(--color-edge);
+ }
+@@ -491,36 +563,6 @@
+   color: var(--color-ink-faint);
+ }
+ 
+-/* Tables sit in a rounded hairline frame with a tinted header row. */
+-.chat-prose .iii-ui-table-viewport {
+-  margin: 14px 0;
+-  border-radius: var(--radius-lg);
+-  box-shadow: inset 0 0 0 1px var(--color-edge);
+-}
+-
+-.chat-prose .iii-ui-table {
+-  font-family: var(--font-inter);
+-  font-size: 14px;
+-  line-height: 20px;
+-}
+-
+-.chat-prose .iii-ui-table .iii-ui-table__head,
+-.chat-prose .iii-ui-table .iii-ui-table__cell {
+-  padding: 9px 12px;
+-  border-bottom: 1px solid var(--color-edge);
+-}
+-
+-.chat-prose .iii-ui-table .iii-ui-table__head {
+-  background: var(--color-surface);
+-  font-size: 12px;
+-  font-weight: var(--font-weight-medium);
+-  color: var(--color-ink-faint);
+-}
+-
+-.chat-prose .iii-ui-table tr:last-child .iii-ui-table__cell {
+-  border-bottom: 0;
+-}
+-
+ /* ── reply actions ────────────────────────────────────────────────── */
+ 
+ .chat-message-action {
+@@ -536,14 +578,6 @@
+   }
+ }
+ 
+-.chat-message-actions {
+-  display: flex;
+-  align-items: center;
+-  gap: 2px;
+-  margin-top: -2px;
+-  color: var(--color-ink-faint);
+-}
+-
+ /* A reply closes with its facts and its tools on one always-visible line:
+    how long the turn took and when it landed, then copy and the more menu,
+    then a chip per file the turn wrote. */
+@@ -976,14 +1010,6 @@
+     max-width: 94%;
+   }
+ 
+-  .chat-user-bubble {
+-    padding: 9px 14px;
+-  }
+-
+-  .chat-prose :is(p, ul, ol) {
+-    font-size: 16px;
+-  }
+-
+   .chat-tool-group__list {
+     padding-inline: 4px;
+   }
+@@ -991,7 +1017,6 @@
+ 
+ @media (prefers-reduced-motion: reduce) {
+   .chat-message-action,
+-  .chat-message-actions,
+   .chat-user-copy,
+   .composer-shell .composer-card {
+     transition: none;
+diff --git a/ade/web/src/components/chat/find/use-find-marks.ts b/ade/web/src/components/chat/find/use-find-marks.ts
+index aa0f850c6b..99c295303c 100644
+--- a/ade/web/src/components/chat/find/use-find-marks.ts
++++ b/ade/web/src/components/chat/find/use-find-marks.ts
+@@ -8,6 +8,7 @@ import {
+   useRef,
+ } from 'react'
+ import { findRanges } from '@/lib/find-text'
++import { openFoldOver } from '../FoldedText'
+ import { onReaderScroll } from '../reader-scroll'
+ import type { FindMarks } from './use-chat-find'
+ 
+@@ -109,8 +110,10 @@ export function useFindMarks({
+   /** The top-level row that holds a message. */
+   rowKeyOf: (messageId: string) => string | undefined
+   mountRow: (key: string) => void
+-  /** Lets go of the end, and of a place still being gone to. */
+-  onVisit: () => void
++  /** Lets go of the end, and of a place still being gone to. `opened`: the
++   *  message has just unfolded for the hit, so it's higher than the list knows,
++   *  and a chat that fitted its pane has an end to leave only now. */
++  onVisit: (opened: boolean) => void
+   scrollTo: (container: HTMLElement, top: number) => void
+   followEnd: () => void
+   isFollowing: () => boolean
+@@ -222,15 +225,15 @@ export function useFindMarks({
+       if (!now.active || !now.visit || visitedRef.current === now.visit) {
+         return
+       }
+-      if (current && current.getClientRects().length > 0) {
+-        visitedRef.current = now.visit
+-        latest.current.onVisit()
+-        settle((container) => outOfView(container, activeRange()))
+-        showSideways(containerRef.current, current)
+-        return
+-      }
++      // One that is drawn too: it has to stay when it opens and the list goes
++      // far down in it.
+       const key = latest.current.rowKeyOf(now.active.messageId)
+       if (key) latest.current.mountRow(key)
++      if (!current || current.getClientRects().length === 0) return
++      visitedRef.current = now.visit
++      latest.current.onVisit(openFoldOver(current))
++      settle((container) => outOfView(container, activeRange()))
++      showSideways(containerRef.current, current)
+     }
+     paintRef.current = paint
+     paint()
+diff --git a/ade/web/src/components/chat/row-heights.test.ts b/ade/web/src/components/chat/row-heights.test.ts
+index 27cf31c445..eca37439d8 100644
+--- a/ade/web/src/components/chat/row-heights.test.ts
++++ b/ade/web/src/components/chat/row-heights.test.ts
+@@ -39,6 +39,21 @@ describe('guessTextHeight', () => {
+ })
+ 
+ describe('first heights of rows', () => {
++  it('guesses a question that folds by what it shows', () => {
++    const asks = (content: string): FlatTimelineRow => {
++      const row = reply('q', 1)
++      if (row.kind !== 'message') throw new Error('no message')
++      return {
++        ...row,
++        message: { id: 'q', role: 'user', content, createdAt: 0 },
++      }
++    }
++    const lines = (count: number) =>
++      createRowHeights().guess(asks('line\n'.repeat(count)))
++    expect(lines(200)).toBe(lines(20))
++    expect(lines(14)).toBeGreaterThan(lines(4))
++  })
++
+   it('guesses an answer of 200,000 characters far higher than a short one', () => {
+     const heights = createRowHeights()
+     expect(heights.guess(reply('long', 200_000))).toBeGreaterThan(40_000)
+diff --git a/ade/web/src/components/chat/row-heights.ts b/ade/web/src/components/chat/row-heights.ts
+index b37a1784a7..d6f33a74a5 100644
+--- a/ade/web/src/components/chat/row-heights.ts
++++ b/ade/web/src/components/chat/row-heights.ts
+@@ -2,11 +2,14 @@ import type { FlatTimelineRow } from './transcript-window'
+ 
+ /** The reading column, until a drawn row says how wide it really is. */
+ const COLUMN_PX = 760
+-/** Prose is 15 on 25.5; a proportional letter is about half its size wide. */
+-const LINE_PX = 25.5
+-const LETTER_PX = 7
++/** Prose is 14 on 22.75; a proportional letter is about half its size wide. */
++const LINE_PX = 22.75
++const LETTER_PX = 6.5
+ /** One gap between two rows: every slot holds one. */
+-const GAP_PX = 32
++const GAP_PX = 16
++/** A long question shows this much of itself, and a button (`FoldedText`). */
++const FOLDED_PX = 176
++const FOLD_BUTTON_PX = 38
+ /** A row's measured height against its guess. Past this it says nothing about
+  *  the next row of its kind: a picture, a folded card, an empty reply. */
+ const MOST_OFF = 4
+@@ -49,8 +52,11 @@ function guessRow(flat: FlatTimelineRow, width: number): number {
+   if (flat.kind === 'activity-group') return GAP_PX + 86
+   const { message } = flat
+   switch (message.role) {
+-    case 'user':
+-      return GAP_PX + 16 + guessTextHeight(message.content, width * 0.75)
++    case 'user': {
++      const text = guessTextHeight(message.content, width * 0.75)
++      const shown = text >= FOLDED_PX * 2 ? FOLDED_PX + FOLD_BUTTON_PX : text
++      return GAP_PX + 24 + shown
++    }
+     case 'assistant':
+       return GAP_PX + 66 + guessTextHeight(message.content, width)
+     default:
+diff --git a/ade/web/src/components/chat/side-chats.tsx b/ade/web/src/components/chat/side-chats.tsx
+index 9c682244ca..352a45d8a0 100644
+--- a/ade/web/src/components/chat/side-chats.tsx
++++ b/ade/web/src/components/chat/side-chats.tsx
+@@ -338,7 +338,7 @@ function SideChatPageContent({
+       aria-describedby={undefined}
+       aria-label={`Sidechat of ${parentTitle}`}
+       data-side-chat-page=""
+-      className="fixed inset-0 z-50 flex h-dvh w-screen flex-col bg-background font-sans text-ink transition-transform duration-(--motion-duration-panel) ease-(--motion-ease-enter) focus:outline-none side-panel-safe-area data-ending-style:translate-x-full data-starting-style:translate-x-full motion-reduce:transition-none"
++      className="fixed inset-0 z-50 flex h-dvh w-screen flex-col bg-background font-sans text-ink transition-transform duration-(--panel-duration) ease-(--motion-ease-enter) focus:outline-none side-panel-safe-area data-ending-style:translate-x-full data-starting-style:translate-x-full motion-reduce:transition-none"
+     >
+       {/* The phone chat header's grid: 44px icon columns 12px in from
+  each edge (under the app bar's ☰ and search), the title first and
+diff --git a/ade/web/src/components/chat/tool-group.css b/ade/web/src/components/chat/tool-group.css
+index b4158ef3d2..32aca46318 100644
+--- a/ade/web/src/components/chat/tool-group.css
++++ b/ade/web/src/components/chat/tool-group.css
+@@ -452,24 +452,16 @@
+ 
+ /* ── the prose that announces a batch sits close to it ───────────────── */
+ 
+-/* The copy / quote actions under an assistant reply would otherwise hold
+-   a band of empty space between the prose and the card it introduces. The
+-   actions still paint into the gap on hover; they just stop reserving it.
+-   Marked from the row model, not sibling selectors: the neighbor can be out
+-   of the window, and the row's height must not change when it leaves. */
+-.chat-message-stack > .chat-live-row[data-before-group]
+-  > .chat-message[data-message-role="assistant"]
+-  > .chat-message-actions {
+-  height: 0;
+-  margin-top: 0;
+-  overflow: visible;
+-}
+-
+ /* On the group, inside the row's box: ResizeObserver reports no margin change on
+    the row itself, and the window needs the row's real slot when it unmounts. */
+ .chat-message-stack > .chat-live-row[data-after-prose]
+   > [data-function-call-group] {
+-  margin-top: calc(var(--chat-stack-gap) * -1 + 18px);
++  margin-top: calc(var(--chat-stack-gap) * -1 + 0.75rem);
++}
++
++/* A second message of the person, before the agent said anything. */
++.chat-message-stack > .chat-live-row[data-after-own] > .chat-message {
++  margin-top: calc(var(--chat-stack-gap) * -1 + 0.25rem);
+ }
+ 
+ /* Back-to-back observer fires read as one list, not a column of separate
+diff --git a/ade/web/src/components/chat/transcript-window.ts b/ade/web/src/components/chat/transcript-window.ts
+index 24b9c4e144..29da0d0abf 100644
+--- a/ade/web/src/components/chat/transcript-window.ts
++++ b/ade/web/src/components/chat/transcript-window.ts
+@@ -11,7 +11,7 @@ import {
+   type TimelineMessageListRow,
+   timelineActivityPresentationKey,
+ } from '@/components/observer-activity/grouping'
+-import type { AssistantMessage, Message } from '@/types/chat'
++import type { AssistantMessage, Message, UserMessage } from '@/types/chat'
+ 
+ /** A chat this short keeps every row mounted: windowing it saves nothing. */
+ export const WINDOW_MIN_ROWS = 20
+@@ -97,6 +97,17 @@ export function isProseRow(flat: FlatTimelineRow | undefined): boolean {
+   )
+ }
+ 
++/** What the person wrote: the other user rows are a worker's. */
++export function isOwnMessageRow(
++  flat: FlatTimelineRow | undefined,
++): flat is Extract<FlatTimelineRow, { kind: 'message' }> & {
++  message: UserMessage
++} {
++  if (flat?.kind !== 'message' || flat.message.role !== 'user') return false
++  const { notification, reaction, spawn, validation } = flat.message
++  return !(notification || reaction || spawn || validation)
++}
++
+ /** An observer fire notice: one compact row, stacked tight with its neighbors. */
+ export function isObserverFireRow(flat: FlatTimelineRow | undefined): boolean {
+   return (
+diff --git a/ade/web/src/components/shadcn/sheet.tsx b/ade/web/src/components/shadcn/sheet.tsx
+index 95a54ebcd2..6e2511c866 100644
+--- a/ade/web/src/components/shadcn/sheet.tsx
++++ b/ade/web/src/components/shadcn/sheet.tsx
+@@ -52,7 +52,7 @@ function SheetContent({
+         data-slot="sheet-content"
+         data-side={side}
+         className={cn(
+-          'fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm',
++          'fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-(--panel-duration) ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm',
+           className,
+         )}
+         {...props}
+diff --git a/ade/web/src/components/shadcn/slider.tsx b/ade/web/src/components/shadcn/slider.tsx
+index 2aaeb4c93b..ff4e5747e7 100644
+--- a/ade/web/src/components/shadcn/slider.tsx
++++ b/ade/web/src/components/shadcn/slider.tsx
+@@ -7,8 +7,11 @@ function Slider({
+   value,
+   min = 0,
+   max = 100,
++  'aria-label': label,
++  getAriaValueText,
+   ...props
+-}: SliderPrimitive.Root.Props) {
++}: SliderPrimitive.Root.Props &
++  Pick<SliderPrimitive.Thumb.Props, 'getAriaValueText'>) {
+   const _values = Array.isArray(value)
+     ? value
+     : Array.isArray(defaultValue)
+@@ -40,6 +43,9 @@ function Slider({
+           <SliderPrimitive.Thumb
+             data-slot="slider-thumb"
+             key={index}
++            // The name belongs on what takes the focus, not on the group.
++            aria-label={label}
++            getAriaValueText={getAriaValueText}
+             className="relative block size-3 shrink-0 rounded-full border border-ring bg-background ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
+           />
+         ))}
+diff --git a/ade/web/src/components/ui/CodeBlock.test.tsx b/ade/web/src/components/ui/CodeBlock.test.tsx
+index 159e7de3fd..51d19e4069 100644
+--- a/ade/web/src/components/ui/CodeBlock.test.tsx
++++ b/ade/web/src/components/ui/CodeBlock.test.tsx
+@@ -1,6 +1,9 @@
+ // @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot } from 'react-dom/client'
+ import { renderToStaticMarkup } from 'react-dom/server'
+-import { describe, expect, it } from 'vitest'
++import { describe, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
+ import { Markdown } from '@/lib/markdown'
+ import { CodeBlock, shellPromptLines } from './CodeBlock'
+ 
+@@ -76,6 +79,39 @@ describe('CodeBlock', () => {
+   })
+ })
+ 
++describe('the line wrap', () => {
++  it('is on, and a button per block switches it off', async () => {
++    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++    const host = document.body.appendChild(document.createElement('div'))
++    const root = createRoot(host)
++    await act(() =>
++      root.render(
++        <TooltipProvider>
++          <CodeBlock code={'const a = 1\nconst b = 2'} language="ts" />
++        </TooltipProvider>,
++      ),
++    )
++    const pre = () => host.querySelector('pre')
++    expect(pre()?.className).toContain('whitespace-pre-wrap')
++    // What is selected and copied has the source's lines and no others.
++    expect(pre()?.textContent).toBe('const a = 1\nconst b = 2')
++    await act(() =>
++      host
++        .querySelector<HTMLButtonElement>('[aria-label="Wrap lines"]')
++        ?.click(),
++    )
++    expect(
++      host
++        .querySelector('[aria-label="Wrap lines"]')
++        ?.getAttribute('aria-pressed'),
++    ).toBe('false')
++    expect(pre()?.className).not.toContain('whitespace-pre-wrap')
++    await act(() => root.unmount())
++    host.remove()
++    vi.unstubAllGlobals()
++  })
++})
++
+ describe('Markdown images', () => {
+   it('shows a machine path as a file chip, not a broken image', () => {
+     const container = document.createElement('div')
+diff --git a/ade/web/src/components/ui/CodeBlock.tsx b/ade/web/src/components/ui/CodeBlock.tsx
+index 826ea6df7b..1f0ff18692 100644
+--- a/ade/web/src/components/ui/CodeBlock.tsx
++++ b/ade/web/src/components/ui/CodeBlock.tsx
+@@ -1,8 +1,9 @@
+-import { Check, Copy } from '@iii-workers/icons'
++import { Check, Copy, WrapText } from '@iii-workers/icons'
+ import { useState } from 'react'
+ import { copyTextToClipboard } from '@/lib/clipboard'
+ import { CodeHighlight } from '@/lib/syntax'
+ import { cn } from '@/lib/utils'
++import { IconButton } from './IconButton'
+ import './code-block.css'
+ 
+ /** Fences whose lines are commands a reader will paste into a terminal. */
+@@ -58,9 +59,10 @@ interface CodeBlockProps {
+ }
+ 
+ /**
+- * A fenced code block as a card: a 36px header naming the language with a
+- * copy affordance at its trailing edge, and the highlighted source beneath
+- * on the editor code surface. Shell fences prefix each command line with a
++ * A fenced code block: a header that names the language and stays in view for
++ * as long as the code is, with a switch for the line wrap and a copy button,
++ * and the highlighted source beneath. Long lines wrap until the reader says
++ * otherwise; a wrap is never in what is copied. Shell fences prefix each command line with a
+  * `$` prompt drawn as a pseudo-element, so the reader can tell commands
+  * from output while selection and the copy button only ever carry the
+  * source itself.
+@@ -71,23 +73,34 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
+     ? (LANGUAGE_ALIASES[language] ?? language)
+     : 'text'
+   const prompts = shell ? shellPromptLines(code) : undefined
++  const [wrapped, setWrapped] = useState(true)
+   return (
+     <div
+       className={cn('chat-code-block code-theme-editor', className)}
+       data-code-block=""
+       data-language={language ?? undefined}
+       data-shell={shell || undefined}
++      data-wrapped={wrapped || undefined}
+     >
+       <div className="chat-code-block__head" data-find-skip="">
+         <span className="chat-code-block__lang">
+           {language ?? (shell ? 'shell' : '')}
+         </span>
++        <IconButton
++          label="Wrap lines"
++          size="xs"
++          aria-pressed={wrapped}
++          onClick={() => setWrapped((value) => !value)}
++        >
++          <WrapText className="size-4" />
++        </IconButton>
+         <CodeCopyButton code={code} />
+       </div>
+       <CodeHighlight
+         code={code}
+         language={prismLanguage}
+         className="chat-code-block__pre"
++        wrap={wrapped}
+         linePrompt={prompts ? (_line, index) => prompts[index] : undefined}
+       />
+     </div>
+@@ -109,21 +122,19 @@ function CodeCopyButton({ code }: { code: string }) {
+     })
+   }
+   return (
+-    <button
+-      type="button"
++    <IconButton
++      label={copied ? 'Copied' : 'Copy code'}
++      size="xs"
+       onClick={copy}
+-      className="chat-code-block__copy"
+-      data-copied={copied || undefined}
+-      aria-label={copied ? 'Copied' : 'Copy code'}
+-      title={copied ? 'Copied' : 'Copy'}
+     >
+-      <span className="chat-code-block__copy-icons" aria-hidden="true">
++      <span
++        className="chat-code-block__copy-icons"
++        data-copied={copied || undefined}
++        aria-hidden="true"
++      >
+         <Copy className="size-4" data-icon="copy" />
+         <Check className="size-4 text-ok" data-icon="check" />
+       </span>
+-      <span className="chat-code-block__copy-label">
+-        {copied ? 'Copied' : 'Copy'}
+-      </span>
+-    </button>
++    </IconButton>
+   )
+ }
+diff --git a/ade/web/src/components/ui/PageSidebar.speed.test.tsx b/ade/web/src/components/ui/PageSidebar.speed.test.tsx
+new file mode 100644
+index 0000000000..d0f9ffeadb
+--- /dev/null
++++ b/ade/web/src/components/ui/PageSidebar.speed.test.tsx
+@@ -0,0 +1,49 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot } from 'react-dom/client'
++import { afterEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import { MAX_PANEL_MS } from '@/lib/appearance-prefs'
++import { PageSidebar } from './PageSidebar'
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++afterEach(() => {
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++  localStorage.clear()
++})
++
++it('slides to the end at the slowest speed a person can choose', () => {
++  vi.stubGlobal(
++    'ResizeObserver',
++    class {
++      observe() {}
++      unobserve() {}
++      disconnect() {}
++    },
++  )
++  vi.useFakeTimers()
++  const host = document.createElement('div')
++  document.body.append(host)
++  const root = createRoot(host)
++  act(() =>
++    root.render(
++      <TooltipProvider>
++        <PageSidebar label="Chats" storageKey="speed" collapsible>
++          list
++        </PageSidebar>
++      </TooltipProvider>,
++    ),
++  )
++  const slides = () => host.innerHTML.includes('var(--panel-duration)')
++  act(() => host.querySelector<HTMLElement>('[aria-expanded]')?.click())
++  expect(slides()).toBe(true)
++  act(() => void vi.advanceTimersByTime(MAX_PANEL_MS))
++  expect(slides()).toBe(true)
++  act(() => void vi.advanceTimersByTime(200))
++  expect(slides()).toBe(false)
++  act(() => root.unmount())
++  host.remove()
++})
+diff --git a/ade/web/src/components/ui/PageSidebar.tsx b/ade/web/src/components/ui/PageSidebar.tsx
+index 344f1a0c83..9882603a0e 100644
+--- a/ade/web/src/components/ui/PageSidebar.tsx
++++ b/ade/web/src/components/ui/PageSidebar.tsx
+@@ -6,6 +6,7 @@ import {
+   PanelRightOpen,
+ } from '@iii-workers/icons'
+ import * as React from 'react'
++import { MAX_PANEL_MS } from '@/lib/appearance-prefs'
+ import { cn } from '@/lib/utils'
+ import { IconButton } from './IconButton'
+ 
+@@ -15,7 +16,8 @@ const DEFAULT_WIDTH = 280
+ const DEFAULT_MIN_WIDTH = 160
+ const DEFAULT_MAX_WIDTH = 560
+ const KEYBOARD_STEP = 16
+-const MOTION_CLEANUP_MS = 260
++/** When a toggle's slide is surely over, at the slowest speed on offer. */
++const MOTION_CLEANUP_MS = MAX_PANEL_MS + 60
+ const STORAGE_PREFIX = 'iii:page-sidebar:v1:'
+ const STORAGE_SYNC_EVENT = 'iii:page-sidebar-state'
+ 
+@@ -671,7 +673,7 @@ export function PageSidebar({
+         animateToggle && !isResizing && 'transition-[width]',
+         animateToggle &&
+           !isResizing &&
+-          '[transition-duration:var(--motion-duration-panel)] [transition-timing-function:var(--motion-ease-standard)]',
++          '[transition-duration:var(--panel-duration)] [transition-timing-function:var(--motion-ease-standard)]',
+         isResizing && 'select-none',
+         className,
+       )}
+diff --git a/ade/web/src/components/ui/code-block.css b/ade/web/src/components/ui/code-block.css
+index 029f8b1bb1..a98f20c485 100644
+--- a/ade/web/src/components/ui/code-block.css
++++ b/ade/web/src/components/ui/code-block.css
+@@ -4,21 +4,25 @@
+    the trace panes' so a snippet reads as part of the reply, not a payload. */
+ 
+ .chat-code-block {
+-  margin: 14px 0;
+-  overflow: hidden;
+-  border-radius: var(--radius-lg);
+-  background: var(--code-surface);
+-  box-shadow: inset 0 0 0 1px var(--color-edge);
++  margin: 0.65rem 0;
++  /* Not hidden: that would make it the header's scroller, and the header stay
++     in view of nothing. */
++  overflow: clip;
++  border: 1px solid var(--color-edge);
++  border-radius: 0.5rem;
++  background: var(--color-surface);
+ }
+ 
+ .chat-code-block__head {
++  /* In view for as long as its code is. */
++  position: sticky;
++  top: calc(var(--chat-list-top, 0px) * -1);
++  z-index: 1;
+   display: flex;
+-  height: 36px;
+   align-items: center;
+   gap: 8px;
+-  padding: 0 6px 0 14px;
+-  border-bottom: 1px solid var(--color-edge);
+-  background: var(--color-surface);
++  padding: 6px 6px 0 12px;
++  background: inherit;
+   font-family: var(--font-inter);
+   font-size: 12px;
+   line-height: 16px;
+@@ -26,20 +30,9 @@
+   color: var(--color-ink-faint);
+ }
+ 
+-/* Dark: the card on the preset edge with its lit top, the header split off
+-   by the same line rather than a grey band. */
+ [data-theme="dark"] .chat-code-block {
++  border-color: transparent;
+   background: var(--card);
+-  box-shadow:
+-    inset 0 0 0 1px var(--color-card-edge),
+-    var(--inset-highlight);
+-}
+-
+-/* Transparent, not black: a filled header would paint over the card's
+-   inset edge along the top. */
+-[data-theme="dark"] .chat-code-block__head {
+-  border-bottom-color: var(--border);
+-  background: transparent;
+ }
+ 
+ .chat-code-block__lang {
+@@ -51,50 +44,6 @@
+   white-space: nowrap;
+ }
+ 
+-.chat-code-block__copy {
+-  display: inline-flex;
+-  height: 26px;
+-  align-items: center;
+-  gap: 6px;
+-  padding: 0 8px 0 6px;
+-  border-radius: var(--radius-sm);
+-  font-family: var(--font-inter);
+-  font-size: 12px;
+-  font-weight: var(--font-weight-medium);
+-  color: var(--color-ink-faint);
+-  cursor: pointer;
+-  transition:
+-    background-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+-    color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+-    transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+-}
+-
+-@media (hover: hover) and (pointer: fine) {
+-  /* Light: the header rests on the muted fill, so hover steps up once;
+-     dark: the header is transparent on the card, so it is the plain hover. */
+-  .chat-code-block__copy:hover {
+-    background: var(--color-surface-active);
+-    color: var(--color-ink);
+-  }
+-
+-  [data-theme="dark"] .chat-code-block__copy:hover {
+-    background: var(--color-surface-hover);
+-  }
+-}
+-
+-.chat-code-block__copy:active {
+-  transform: scale(0.96);
+-}
+-
+-.chat-code-block__copy:focus-visible {
+-  outline: 2px solid var(--color-accent);
+-  outline-offset: 1px;
+-}
+-
+-.chat-code-block__copy[data-copied] {
+-  color: var(--color-ok);
+-}
+-
+ /* Both icons share one cell; the inactive one is small, blurred and clear. */
+ .chat-code-block__copy-icons {
+   display: grid;
+@@ -110,40 +59,36 @@
+ }
+ 
+ .chat-code-block__copy-icons > [data-icon="check"],
+-.chat-code-block__copy[data-copied]
+-  > .chat-code-block__copy-icons
+-  > [data-icon="copy"] {
++.chat-code-block__copy-icons[data-copied] > [data-icon="copy"] {
+   opacity: 0;
+   transform: scale(0.4);
+   filter: blur(3px);
+ }
+ 
+-.chat-code-block__copy[data-copied]
+-  > .chat-code-block__copy-icons
+-  > [data-icon="check"] {
++.chat-code-block__copy-icons[data-copied] > [data-icon="check"] {
+   opacity: 1;
+   transform: scale(1);
+   filter: blur(0);
+ }
+ 
+-.chat-code-block__copy-label {
+-  min-width: 3.2em;
+-  text-align: left;
++/* The source. `.code-theme-editor pre` owns the palette and the font; the
++   chat tightens leading and tracking so a short snippet stays compact. Two
++   classes, to win over that rule. */
++.chat-code-block .chat-code-block__pre,
++.chat-code-block .chat-code-block__pre code {
++  font-size: 0.8125rem;
++  line-height: 1.375;
++  letter-spacing: normal;
+ }
+ 
+-/* The source. `.code-theme-editor pre` owns the palette and the font; the
+-   chat tightens leading and tracking so a short snippet stays compact. */
+ .chat-code-block .chat-code-block__pre {
+   margin: 0;
+-  padding: 12px 16px;
++  padding: 0.8rem 0.9rem;
+   background: transparent;
+ }
+ 
+-.chat-code-block pre,
+-.chat-code-block code {
+-  font-size: 13px;
+-  line-height: 1.7;
+-  letter-spacing: 0.01em;
++.chat-code-block[data-wrapped] .chat-code-block__pre {
++  overflow-wrap: anywhere;
+ }
+ 
+ /* Shell: the `$` is a pseudo-element, so it is never selected or copied. */
+@@ -154,7 +99,6 @@
+ }
+ 
+ @media (prefers-reduced-motion: reduce) {
+-  .chat-code-block__copy,
+   .chat-code-block__copy-icons > svg {
+     transition: none;
+     transform: none;
+diff --git a/ade/web/src/demo/LandingDemo.tsx b/ade/web/src/demo/LandingDemo.tsx
+index f4e65c235e..6350be7648 100644
+--- a/ade/web/src/demo/LandingDemo.tsx
++++ b/ade/web/src/demo/LandingDemo.tsx
+@@ -294,7 +294,7 @@ export function LandingDemo({ active = true, loop = false }: LandingDemoProps) {
+           />
+ 
+           <footer className="px-5 pb-6 pt-2 lg:px-9">
+-            <div className="mx-auto max-w-[760px]">
++            <div className="mx-auto max-w-(--chat-column)">
+               <FakeComposer
+                 typed={player.typed}
+                 streaming={working}
+@@ -596,7 +596,7 @@ function CalloutStrip({
+       aria-live="polite"
+     >
+       {callout ? (
+-        <div className="mx-auto max-w-[760px]">
++        <div className="mx-auto max-w-(--chat-column)">
+           <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-accent-ink">
+             {callout.title}
+           </div>
+diff --git a/ade/web/src/hooks/use-panels-at-once.test.tsx b/ade/web/src/hooks/use-panels-at-once.test.tsx
+new file mode 100644
+index 0000000000..5f6816b0dc
+--- /dev/null
++++ b/ade/web/src/hooks/use-panels-at-once.test.tsx
+@@ -0,0 +1,44 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot } from 'react-dom/client'
++import { afterEach, expect, it, vi } from 'vitest'
++import { DEFAULT_APPEARANCE, writeAppearance } from '@/lib/appearance-prefs'
++import { usePanelsAtOnce } from './use-panels-at-once'
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++afterEach(() => {
++  act(() => void writeAppearance(DEFAULT_APPEARANCE))
++  localStorage.clear()
++  vi.unstubAllGlobals()
++})
++
++function read(lessMotion: boolean): { now: () => boolean | undefined } {
++  vi.stubGlobal('matchMedia', () => ({
++    matches: lessMotion,
++    addEventListener: () => {},
++    removeEventListener: () => {},
++  }))
++  let latest: boolean | undefined
++  function Probe() {
++    latest = usePanelsAtOnce()
++    return null
++  }
++  act(() => createRoot(document.createElement('div')).render(<Probe />))
++  return { now: () => latest }
++}
++
++it('is true at speed 0, at once and only there', () => {
++  const panels = read(false)
++  expect(panels.now()).toBe(false)
++  act(() => void writeAppearance({ panelMs: 0 }))
++  expect(panels.now()).toBe(true)
++  act(() => void writeAppearance({ panelMs: 20 }))
++  expect(panels.now()).toBe(false)
++})
++
++it('is true on a device that asks for less motion, whatever is chosen', () => {
++  act(() => void writeAppearance({ panelMs: 400 }))
++  expect(read(true).now()).toBe(true)
++})
+diff --git a/ade/web/src/hooks/use-panels-at-once.ts b/ade/web/src/hooks/use-panels-at-once.ts
+new file mode 100644
+index 0000000000..767ee2723c
+--- /dev/null
++++ b/ade/web/src/hooks/use-panels-at-once.ts
+@@ -0,0 +1,13 @@
++import { REDUCED_MOTION_QUERY, useMediaQuery } from '@/hooks/use-media-query'
++import { useAppearance } from '@/lib/appearance-prefs'
++
++/**
++ * Panels open and close without an animation: the device asks for less
++ * motion, or the person set the panel animation to off. Whoever waits for an
++ * animation to end must not wait then, because it never runs.
++ */
++export function usePanelsAtOnce(): boolean {
++  const [{ panelMs }] = useAppearance()
++  const lessMotion = useMediaQuery(REDUCED_MOTION_QUERY)
++  return lessMotion || panelMs === 0
++}
+diff --git a/ade/web/src/index.css b/ade/web/src/index.css
+index 15d5181501..34bdcf938f 100644
+--- a/ade/web/src/index.css
++++ b/ade/web/src/index.css
+@@ -218,6 +218,97 @@
+   --inset-highlight: inset 0 1px 0 0 oklch(1 0 0 / 0.06);
+ }
+ 
++/* ── This device's appearance ─────────────────────────────────────────────
++   Settings, Appearance (`lib/appearance-prefs.ts` sets the attributes and
++   `--panel-duration`). Nothing chosen sets nothing, so what stands here
++   first is iii's own look. */
++:root {
++  /* The chat's column: messages, composer and notices share it. */
++  --chat-column: 46rem;
++  /* A panel that opens or closes: panes, sidebars, drawers and sheets. */
++  --panel-duration: 220ms;
++}
++
++/* The two wider columns are T3 Code's. */
++:root[data-chat-width="wide"] {
++  --chat-column: 72rem;
++}
++
++:root[data-chat-width="full"] {
++  --chat-column: 100%;
++}
++
++/* Softer: only the main text steps back, to about 13:1. Quiet text already
++   sits at the least that reads. */
++:root[data-contrast="softer"]:not([data-theme="dark"]) {
++  --foreground: oklch(0.3 0 0);
++  --card-foreground: oklch(0.3 0 0);
++  --popover-foreground: oklch(0.3 0 0);
++  --sidebar-foreground: oklch(0.3 0 0);
++}
++
++:root[data-contrast="softer"][data-theme="dark"] {
++  --foreground: oklch(0.87 0 0);
++  --card-foreground: oklch(0.87 0 0);
++  --popover-foreground: oklch(0.87 0 0);
++  --sidebar-foreground: oklch(0.87 0 0);
++}
++
++/* More: main and quiet text reach 7:1, status colours read as text, and a
++   field, a focus ring and a button's fill stand clear of what they lie on. Red
++   and green differ in lightness too, for eyes that can't tell them apart. */
++:root[data-contrast="more"] {
++  /* The faintest text steps up to the quiet one. */
++  --color-ink-ghost: var(--muted-foreground);
++}
++
++:root[data-contrast="more"]:not([data-theme="dark"]) {
++  --foreground: oklch(0 0 0);
++  --card-foreground: oklch(0 0 0);
++  --popover-foreground: oklch(0 0 0);
++  --sidebar-foreground: oklch(0 0 0);
++  --muted: oklch(0.93 0 0);
++  --accent: oklch(0.93 0 0);
++  --sidebar-accent: oklch(0.93 0 0);
++  --muted-foreground: oklch(0.37 0 0);
++  --primary: oklch(0.42 0.2 264.376);
++  --sidebar-primary: oklch(0.42 0.2 264.376);
++  --secondary: oklch(0.88 0.002 286.375);
++  --destructive: oklch(0.34 0.14 27.518);
++  --destructive-ink: oklch(0.34 0.14 27.518);
++  --border: oklch(0.75 0 0);
++  --sidebar-border: oklch(0.75 0 0);
++  --input: oklch(0.6 0 0);
++  --ring: oklch(0.45 0 0);
++  --sidebar-ring: oklch(0.45 0 0);
++  --success: oklch(0.48 0.14 149.214);
++  --warning: oklch(0.48 0.12 58.318);
++  --skill: oklch(0.5 0.27 302.321);
++}
++
++:root[data-contrast="more"][data-theme="dark"] {
++  --foreground: oklch(1 0 0);
++  --card-foreground: oklch(1 0 0);
++  --popover-foreground: oklch(1 0 0);
++  --sidebar-foreground: oklch(1 0 0);
++  --muted-foreground: oklch(0.87 0 0);
++  /* A light fill with dark words: only so do both stand out in the dark. */
++  --primary: oklch(0.78 0.11 264.376);
++  --primary-foreground: oklch(0.145 0 0);
++  --sidebar-primary: oklch(0.78 0.11 264.376);
++  --sidebar-primary-foreground: oklch(0.145 0 0);
++  --secondary: oklch(0.37 0.006 286.033);
++  --destructive: oklch(0.72 0.18 22.216);
++  --destructive-ink: oklch(0.72 0.18 22.216);
++  --destructive-foreground: oklch(0.145 0 0);
++  --success: oklch(0.86 0.19 149.579);
++  --border: oklch(1 0 0 / 30%);
++  --sidebar-border: oklch(1 0 0 / 30%);
++  --input: oklch(1 0 0 / 40%);
++  --ring: oklch(0.75 0 0);
++  --sidebar-ring: oklch(0.75 0 0);
++}
++
+ /* `static`: every token here reaches :root even when no utility uses it.
+    Worker sheets read them with var() (the public inventory in
+    packages/console-ui/token-names.mjs), and Tailwind would otherwise drop
+@@ -1540,6 +1631,8 @@
+     --motion-duration-fast: 0ms;
+     --motion-duration-control: 0ms;
+     --motion-duration-panel: 0ms;
++    /* Over the device's own choice, which is set on the element. */
++    --panel-duration: 0ms !important;
+   }
+ 
+   *,
+@@ -1781,22 +1874,24 @@
+ 
+ @media (prefers-reduced-motion: no-preference) {
+   .workspace-panel-enter-left > .workspace-panel-surface {
+-    animation: workspace-panel-surface-enter-left var(--motion-duration-panel)
++    animation: workspace-panel-surface-enter-left var(--panel-duration)
+       var(--motion-ease-enter) both;
+   }
+ 
+   .workspace-panel-enter-right > .workspace-panel-surface {
+-    animation: workspace-panel-surface-enter-right var(--motion-duration-panel)
++    animation: workspace-panel-surface-enter-right var(--panel-duration)
+       var(--motion-ease-enter) both;
+   }
+ 
+   .workspace-panel-exit-left > .workspace-panel-surface {
+-    animation: workspace-panel-surface-exit-left var(--motion-duration-control)
++    animation: workspace-panel-surface-exit-left
++      min(var(--motion-duration-control), var(--panel-duration))
+       var(--motion-ease-exit) both;
+   }
+ 
+   .workspace-panel-exit-right > .workspace-panel-surface {
+-    animation: workspace-panel-surface-exit-right var(--motion-duration-control)
++    animation: workspace-panel-surface-exit-right
++      min(var(--motion-duration-control), var(--panel-duration))
+       var(--motion-ease-exit) both;
+   }
+ 
+@@ -1812,25 +1907,25 @@
+ @media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+   .workspace-panel-enter-left,
+   .workspace-panel-enter-right {
+-    animation: workspace-panel-expand var(--motion-duration-panel)
++    animation: workspace-panel-expand var(--panel-duration)
+       var(--motion-ease-standard) both;
+     will-change: flex-grow, min-width;
+   }
+ 
+   .workspace-panel-exit-left,
+   .workspace-panel-exit-right {
+-    animation: workspace-panel-collapse var(--motion-duration-panel)
++    animation: workspace-panel-collapse var(--panel-duration)
+       var(--motion-ease-standard) both;
+     will-change: flex-grow, min-width;
+   }
+ 
+   .workspace-panel-divider-enter {
+-    animation: workspace-panel-divider-expand var(--motion-duration-panel)
++    animation: workspace-panel-divider-expand var(--panel-duration)
+       var(--motion-ease-standard) both;
+   }
+ 
+   .workspace-panel-divider-exit {
+-    animation: workspace-panel-divider-collapse var(--motion-duration-panel)
++    animation: workspace-panel-divider-collapse var(--panel-duration)
+       var(--motion-ease-standard) both;
+   }
+ }
+diff --git a/ade/web/src/lib/appearance-prefs.test.ts b/ade/web/src/lib/appearance-prefs.test.ts
+new file mode 100644
+index 0000000000..201318e560
+--- /dev/null
++++ b/ade/web/src/lib/appearance-prefs.test.ts
+@@ -0,0 +1,266 @@
++// @vitest-environment jsdom
++import { readFileSync } from 'node:fs'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import {
++  APPEARANCE_KEY,
++  applyAppearance,
++  DEFAULT_APPEARANCE,
++  readAppearance,
++  startAppearance,
++  writeAppearance,
++} from './appearance-prefs'
++
++const root = document.documentElement
++/** What a stored text is read as. */
++function stored(raw: string) {
++  localStorage.setItem(APPEARANCE_KEY, raw)
++  return readAppearance()
++}
++
++let deviceWantsMore = false
++let deviceChanged: (() => void) | undefined
++
++beforeEach(() => {
++  deviceWantsMore = false
++  vi.stubGlobal('matchMedia', () => ({
++    get matches() {
++      return deviceWantsMore
++    },
++    addEventListener: (_: string, listener: () => void) => {
++      deviceChanged = listener
++    },
++    removeEventListener: () => {
++      deviceChanged = undefined
++    },
++  }))
++})
++
++afterEach(() => {
++  vi.restoreAllMocks()
++  // Also takes back a choice a full storage kept in memory.
++  writeAppearance(DEFAULT_APPEARANCE)
++  applyAppearance(DEFAULT_APPEARANCE)
++  localStorage.clear()
++  vi.unstubAllGlobals()
++})
++
++describe('what is stored', () => {
++  it('falls back field by field', () => {
++    expect(
++      stored('{"chatWidth":"wide","contrast":"loud","panelMs":"9"}'),
++    ).toEqual({ ...DEFAULT_APPEARANCE, chatWidth: 'wide' })
++    for (const raw of ['', 'nonsense', 'null', '[]', '7']) {
++      expect(stored(raw)).toEqual(DEFAULT_APPEARANCE)
++    }
++  })
++
++  it('keeps the panel speed between 0 and 400 ms', () => {
++    const speed = (panelMs: number) =>
++      stored(JSON.stringify({ panelMs })).panelMs
++    expect([speed(-5), speed(0), speed(9999)]).toEqual([0, 0, 400])
++  })
++
++  it('keeps a choice until the reload when storage is full', () => {
++    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
++      throw new Error('full')
++    })
++    const stop = startAppearance()
++    writeAppearance({ chatWidth: 'full' })
++    expect(readAppearance().chatWidth).toBe('full')
++    expect(root.dataset.chatWidth).toBe('full')
++    stop()
++  })
++})
++
++describe('what the page draws', () => {
++  it('leaves nothing on the page for the defaults', () => {
++    applyAppearance({ chatWidth: 'wide', contrast: 'more', panelMs: 0 })
++    expect(root.dataset.chatWidth).toBe('wide')
++    expect(root.dataset.contrast).toBe('more')
++    expect(root.style.getPropertyValue('--panel-duration')).toBe('0ms')
++
++    applyAppearance(DEFAULT_APPEARANCE)
++    expect(root.hasAttribute('data-chat-width')).toBe(false)
++    expect(root.hasAttribute('data-contrast')).toBe(false)
++    expect(root.style.getPropertyValue('--panel-duration')).toBe('')
++  })
++
++  it('follows the device to more contrast, unless something is chosen', () => {
++    const stop = startAppearance()
++    expect(root.dataset.contrast).toBeUndefined()
++    deviceWantsMore = true
++    deviceChanged?.()
++    expect(root.dataset.contrast).toBe('more')
++    writeAppearance({ contrast: 'standard' })
++    expect(root.dataset.contrast).toBeUndefined()
++    stop()
++  })
++
++  it("follows another tab's change", () => {
++    const stop = startAppearance()
++    localStorage.setItem(APPEARANCE_KEY, '{"chatWidth":"full"}')
++    window.dispatchEvent(new StorageEvent('storage', { key: APPEARANCE_KEY }))
++    expect(root.dataset.chatWidth).toBe('full')
++    stop()
++  })
++})
++
++/* The colours of each contrast setting, read from the stylesheet itself. */
++
++type Rgb = [number, number, number]
++
++/** An `oklch()` value as linear sRGB; one with alpha is laid over `below`. */
++function linearRgb(value: string, below?: Rgb): Rgb {
++  const parts = value.match(
++    /^oklch\(\s*([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+)%)?\s*\)$/,
++  )
++  if (!parts) throw new Error(`not an oklch colour: ${value}`)
++  const [L, C, h] = parts.slice(1, 4).map(Number)
++  const a = C * Math.cos((h * Math.PI) / 180)
++  const b = C * Math.sin((h * Math.PI) / 180)
++  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3
++  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3
++  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3
++  const rgb = [
++    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
++    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
++    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
++  ].map((channel) => Math.min(1, Math.max(0, channel))) as Rgb
++  if (parts[4] === undefined || !below) return rgb
++  const alpha = Number(parts[4]) / 100
++  const encode = (x: number) =>
++    x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055
++  const decode = (x: number) =>
++    x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
++  return rgb.map((channel, i) =>
++    decode(alpha * encode(channel) + (1 - alpha) * encode(below[i])),
++  ) as Rgb
++}
++
++const luminance = ([r, g, b]: Rgb) => 0.2126 * r + 0.7152 * g + 0.0722 * b
++
++const css = readFileSync('src/index.css', 'utf8').replace(
++  /\/\*[\s\S]*?\*\//g,
++  '',
++)
++
++function block(selector: string): Record<string, string> {
++  const start = css.indexOf(`${selector} {`)
++  if (start < 0) throw new Error(`no rule for ${selector}`)
++  const body = css.slice(css.indexOf('{', start) + 1, css.indexOf('}', start))
++  return Object.fromEntries(
++    [...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((match) => [
++      match[1],
++      match[2].replace(/\s+/g, ' ').replace('( ', '(').replace(' )', ')'),
++    ]),
++  )
++}
++
++const PALETTES = {
++  light: block(':root'),
++  dark: { ...block(':root'), ...block('[data-theme="dark"]') },
++}
++
++function contrastIn(
++  palette: Record<string, string>,
++  over: string,
++  under: string,
++): number {
++  const ground = linearRgb(palette[under])
++  const a = luminance(linearRgb(palette[over], ground))
++  const b = luminance(ground)
++  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
++}
++
++function contrastOf(
++  mode: 'light' | 'dark',
++  setting: 'softer' | 'more',
++  over: string,
++  under: string,
++): number {
++  const selector =
++    mode === 'dark'
++      ? `:root[data-contrast="${setting}"][data-theme="dark"]`
++      : `:root[data-contrast="${setting}"]:not([data-theme="dark"])`
++  return contrastIn({ ...PALETTES[mode], ...block(selector) }, over, under)
++}
++
++const SURFACES = ['--background', '--card', '--popover', '--sidebar', '--muted']
++
++describe.each(['light', 'dark'] as const)('contrast settings, %s', (mode) => {
++  it('more: text reads at 7:1 on every surface', () => {
++    for (const under of SURFACES) {
++      for (const over of ['--foreground', '--muted-foreground']) {
++        const ratio = contrastOf(mode, 'more', over, under)
++        expect(ratio, `${over} on ${under}`).toBeGreaterThanOrEqual(7)
++      }
++    }
++    for (const [over, under] of [
++      ['--muted-foreground', '--secondary'],
++      ['--primary-foreground', '--primary'],
++      ['--sidebar-primary-foreground', '--sidebar-primary'],
++    ]) {
++      const ratio = contrastOf(mode, 'more', over, under)
++      expect(ratio, `${over} on ${under}`).toBeGreaterThanOrEqual(7)
++    }
++  })
++
++  it('more: status colours read as text on every surface', () => {
++    for (const over of [
++      '--success',
++      '--warning',
++      '--destructive',
++      '--destructive-ink',
++    ]) {
++      for (const under of SURFACES) {
++        const ratio = contrastOf(mode, 'more', over, under)
++        expect(ratio, `${over} on ${under}`).toBeGreaterThanOrEqual(4.5)
++      }
++    }
++  })
++
++  it('more: failed and fine differ in lightness, not only in hue', () => {
++    const ratio = contrastOf(mode, 'more', '--destructive', '--success')
++    expect(ratio).toBeGreaterThanOrEqual(1.5)
++  })
++
++  it('more: fields, focus and the approve button stand clear of a card', () => {
++    for (const over of ['--input', '--ring', '--primary']) {
++      const ratio = contrastOf(mode, 'more', over, '--card')
++      expect(ratio, over).toBeGreaterThanOrEqual(3)
++    }
++    expect(
++      contrastOf(mode, 'more', '--secondary', '--card'),
++    ).toBeGreaterThanOrEqual(1.4)
++  })
++
++  it('more: no button has words that read worse than before', () => {
++    const before = (over: string, under: string) =>
++      contrastIn(PALETTES[mode], over, under)
++    for (const fill of ['--primary', '--destructive']) {
++      const words = `${fill}-foreground`
++      expect(contrastOf(mode, 'more', words, fill)).toBeGreaterThanOrEqual(
++        before(words, fill),
++      )
++    }
++    expect(
++      contrastOf(mode, 'more', '--secondary-foreground', '--secondary'),
++    ).toBeGreaterThanOrEqual(7)
++  })
++
++  it('softer: the main text steps back and still reads easily', () => {
++    for (const under of SURFACES) {
++      const ratio = contrastOf(mode, 'softer', '--foreground', under)
++      expect(ratio, under).toBeGreaterThanOrEqual(9)
++      expect(ratio, under).toBeLessThan(14)
++    }
++  })
++})
++
++it('less motion wins over the chosen speed', () => {
++  // The choice sits on the element, so only `!important` can beat it.
++  const reduced = css.slice(css.indexOf('(prefers-reduced-motion: reduce)'))
++  expect(reduced.slice(0, reduced.indexOf('*,'))).toContain(
++    '--panel-duration: 0ms !important',
++  )
++})
+diff --git a/ade/web/src/lib/appearance-prefs.ts b/ade/web/src/lib/appearance-prefs.ts
+new file mode 100644
+index 0000000000..2ca01ac8ee
+--- /dev/null
++++ b/ade/web/src/lib/appearance-prefs.ts
+@@ -0,0 +1,109 @@
++import { createPrefStore } from '@iii-workers/editor-prefs'
++
++/**
++ * How the console looks on this device, beside light and dark
++ * (`use-theme.ts`): the width of the chat, the contrast, and how fast panels
++ * open. One localStorage value, like the theme, because a phone, a dark room
++ * and a wide screen each want something else, and more than one person can
++ * use a console.
++ *
++ * `applyAppearance` puts the choice on `<html>`; `index.css` does the rest. A
++ * choice at its default leaves nothing there, so the untouched console is
++ * iii's own look.
++ *
++ * The ranges and the widths' names are T3 Code's (see `ade/NOTICE`).
++ */
++export type ChatWidth = 'comfortable' | 'wide' | 'full'
++/** `system` is the standard look, or `more` where the device asks for it. */
++export type Contrast = 'system' | 'softer' | 'standard' | 'more'
++
++export interface AppearancePrefs {
++  chatWidth: ChatWidth
++  contrast: Contrast
++  /** How long a panel takes to open or close, in milliseconds; 0 is at once. */
++  panelMs: number
++}
++
++export const DEFAULT_APPEARANCE: AppearancePrefs = {
++  chatWidth: 'comfortable',
++  contrast: 'system',
++  panelMs: 220,
++}
++
++export const MAX_PANEL_MS = 400
++export const PANEL_MS_STEP = 20
++
++export const APPEARANCE_KEY = 'iii-appearance'
++const MORE_CONTRAST_QUERY = '(prefers-contrast: more)'
++
++const CHAT_WIDTHS: readonly unknown[] = ['comfortable', 'wide', 'full']
++const CONTRASTS: readonly unknown[] = ['system', 'softer', 'standard', 'more']
++
++function parsePanelMs(value: unknown): number {
++  if (typeof value !== 'number' || !Number.isFinite(value)) {
++    return DEFAULT_APPEARANCE.panelMs
++  }
++  return Math.min(MAX_PANEL_MS, Math.max(0, Math.round(value)))
++}
++
++const store = createPrefStore<AppearancePrefs>({
++  key: APPEARANCE_KEY,
++  event: 'iii:appearance',
++  defaults: DEFAULT_APPEARANCE,
++  parse: (value) => ({
++    chatWidth: CHAT_WIDTHS.includes(value.chatWidth)
++      ? (value.chatWidth as ChatWidth)
++      : DEFAULT_APPEARANCE.chatWidth,
++    contrast: CONTRASTS.includes(value.contrast)
++      ? (value.contrast as Contrast)
++      : DEFAULT_APPEARANCE.contrast,
++    panelMs: parsePanelMs(value.panelMs),
++  }),
++})
++
++export const readAppearance = store.read
++export const writeAppearance = store.write
++export const useAppearance = store.use
++
++/** The contrast to draw: what was chosen, or what the device asks for. */
++function drawnContrast(contrast: Contrast): 'softer' | 'more' | null {
++  if (contrast === 'softer' || contrast === 'more') return contrast
++  if (contrast === 'standard') return null
++  return window.matchMedia?.(MORE_CONTRAST_QUERY).matches ? 'more' : null
++}
++
++function setOrRemove(name: string, value: string | null): void {
++  const root = document.documentElement
++  if (value === null) root.removeAttribute(name)
++  else root.setAttribute(name, value)
++}
++
++export function applyAppearance(prefs: AppearancePrefs): void {
++  setOrRemove(
++    'data-chat-width',
++    prefs.chatWidth === DEFAULT_APPEARANCE.chatWidth ? null : prefs.chatWidth,
++  )
++  setOrRemove('data-contrast', drawnContrast(prefs.contrast))
++  const { style } = document.documentElement
++  if (prefs.panelMs === DEFAULT_APPEARANCE.panelMs) {
++    style.removeProperty('--panel-duration')
++  } else {
++    style.setProperty('--panel-duration', `${prefs.panelMs}ms`)
++  }
++}
++
++/**
++ * Draw the stored choice and follow it: a change here or in another tab, and
++ * the device's wish for more contrast. Called once, before the app renders.
++ */
++export function startAppearance(): () => void {
++  const apply = () => applyAppearance(readAppearance())
++  apply()
++  const media = window.matchMedia?.(MORE_CONTRAST_QUERY)
++  const unsubscribe = store.subscribe(apply)
++  media?.addEventListener('change', apply)
++  return () => {
++    unsubscribe()
++    media?.removeEventListener('change', apply)
++  }
++}
+diff --git a/ade/web/src/lib/engine-storage.ts b/ade/web/src/lib/engine-storage.ts
+index 6c2caff560..0844d2f200 100644
+--- a/ade/web/src/lib/engine-storage.ts
++++ b/ade/web/src/lib/engine-storage.ts
+@@ -30,6 +30,7 @@ const FORGET_KEY = 'iii-engine-forget'
+ export const SHARED_STORAGE_KEYS: ReadonlySet<string> = new Set([
+   ...ENGINE_LIST_KEYS,
+   'iii-theme',
++  'iii-appearance',
+   'iii-send-key',
+   'iii-ui-sounds-enabled',
+   'iii-completion-bell-enabled',
+diff --git a/ade/web/src/lib/markdown-file-navigation.test.tsx b/ade/web/src/lib/markdown-file-navigation.test.tsx
+index fd3153e0b7..e9ab5438c5 100644
+--- a/ade/web/src/lib/markdown-file-navigation.test.tsx
++++ b/ade/web/src/lib/markdown-file-navigation.test.tsx
+@@ -153,9 +153,11 @@ describe('chat file navigation', () => {
+         </Markdown>
+       </ChatFileNavigation>,
+     )
+-    // The fenced block's own copy button is not a file opener.
++    // The fenced block's own buttons are no file openers.
+     expect(
+-      container.querySelectorAll('button:not(.chat-code-block__copy)'),
++      [...container.querySelectorAll('button')].filter(
++        (button) => !button.closest('.chat-code-block__head'),
++      ),
+     ).toHaveLength(1)
+     await click()
+     expectFile('/repo/src/a.ts', 12, 40)
+diff --git a/ade/web/src/main.tsx b/ade/web/src/main.tsx
+index e268058a7a..2a0c0820f6 100644
+--- a/ade/web/src/main.tsx
++++ b/ade/web/src/main.tsx
+@@ -19,6 +19,7 @@ import {
+   routeFromHash,
+   standaloneRouteFromHash,
+ } from '@/hooks/use-hash-route'
++import { startAppearance } from '@/lib/appearance-prefs'
+ import { sideChatsLeftByClosedTabs } from '@/lib/chat-aside'
+ import { buildConsoleApi } from '@/lib/console-api'
+ import { installRandomUUIDPolyfill } from '@/lib/crypto-polyfill'
+@@ -40,6 +41,9 @@ import { Standalone } from './Standalone'
+ // getIiiClient() is exactly the SDK path that needs it.
+ installRandomUUIDPolyfill()
+ 
++// This device's chat width, contrast and panel speed, before anything renders.
++startAppearance()
++
+ // Refresh buttons everywhere (console and worker pages) turn when pressed.
+ installRefreshTurn()
+ 
+diff --git a/ade/web/src/pages/Configuration/lib/general-settings-index.ts b/ade/web/src/pages/Configuration/lib/general-settings-index.ts
+index 45a3178a36..7f38c4d17b 100644
+--- a/ade/web/src/pages/Configuration/lib/general-settings-index.ts
++++ b/ade/web/src/pages/Configuration/lib/general-settings-index.ts
+@@ -9,6 +9,9 @@ import type { SettingsSearchField } from './settings-search'
+ export const GENERAL_ANCHOR = {
+   appearance: 'settings-general-appearance',
+   theme: 'settings-general-theme',
++  contrast: 'settings-general-contrast',
++  chatWidth: 'settings-general-chat-width',
++  panelSpeed: 'settings-general-panel-speed',
+   date: 'settings-general-date',
+   clock: 'settings-general-clock',
+   notifications: 'settings-general-notifications',
+@@ -54,6 +57,30 @@ const BASE_FIELDS: SettingsSearchField[] = [
+     keywords: ['light', 'dark', 'system', 'color scheme', 'mode'],
+     anchor: A.theme,
+   },
++  {
++    key: 'contrast',
++    label: 'Contrast',
++    trail: ['Appearance'],
++    description: 'System follows your device.',
++    keywords: ['readable', 'accessibility', 'softer', 'more', 'borders'],
++    anchor: A.contrast,
++  },
++  {
++    key: 'chat-width',
++    label: 'Chat width',
++    trail: ['Appearance'],
++    description: 'How wide messages and the composer can grow.',
++    keywords: ['wide', 'full', 'comfortable', 'column', 'messages'],
++    anchor: A.chatWidth,
++  },
++  {
++    key: 'panel-speed',
++    label: 'Panel animation',
++    trail: ['Appearance'],
++    description: 'How long panels take to open.',
++    keywords: ['motion', 'speed', 'slide', 'duration', 'sidebar'],
++    anchor: A.panelSpeed,
++  },
+   {
+     key: 'date',
+     label: 'Date format',
+diff --git a/ade/web/src/pages/Configuration/tabs/AppearanceRows.test.tsx b/ade/web/src/pages/Configuration/tabs/AppearanceRows.test.tsx
+new file mode 100644
+index 0000000000..483b826b9b
+--- /dev/null
++++ b/ade/web/src/pages/Configuration/tabs/AppearanceRows.test.tsx
+@@ -0,0 +1,88 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import {
++  DEFAULT_APPEARANCE,
++  readAppearance,
++  writeAppearance,
++} from '@/lib/appearance-prefs'
++import {
++  GENERAL_ANCHOR,
++  generalSearchFields,
++} from '../lib/general-settings-index'
++import { AppearanceRows } from './AppearanceRows'
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++let root: Root
++let host: HTMLElement
++
++beforeEach(() => {
++  host = document.createElement('ul')
++  document.body.append(host)
++  root = createRoot(host)
++  act(() =>
++    root.render(
++      <TooltipProvider delay={0}>
++        <AppearanceRows />
++      </TooltipProvider>,
++    ),
++  )
++})
++
++afterEach(() => {
++  act(() => {
++    root.unmount()
++    writeAppearance(DEFAULT_APPEARANCE)
++  })
++  host.remove()
++  localStorage.clear()
++})
++
++const reset = (label: string) =>
++  host.querySelector<HTMLButtonElement>(`[aria-label="Reset ${label}"]`)
++
++it('offers a reset only where something else is chosen', () => {
++  expect(host.querySelectorAll('[aria-label^="Reset"]')).toHaveLength(0)
++  act(() => writeAppearance({ chatWidth: 'wide', panelMs: 0 }))
++  expect(reset('contrast')).toBeNull()
++  expect(host.textContent).toContain('Off')
++
++  act(() => reset('chat width')?.click())
++  expect(readAppearance()).toEqual({ ...DEFAULT_APPEARANCE, panelMs: 0 })
++  act(() => reset('panel animation')?.click())
++  expect(readAppearance()).toEqual(DEFAULT_APPEARANCE)
++})
++
++it('is found by the settings search, each entry at its own row', () => {
++  const anchors = generalSearchFields(false).map((field) => field.anchor)
++  for (const anchor of [
++    GENERAL_ANCHOR.contrast,
++    GENERAL_ANCHOR.chatWidth,
++    GENERAL_ANCHOR.panelSpeed,
++  ]) {
++    expect(anchors).toContain(anchor)
++    expect(host.querySelector(`#${anchor}`)).not.toBeNull()
++  }
++})
++
++it('names the slider where the focus lands, and moves with the keyboard', () => {
++  const slider = host.querySelector<HTMLInputElement>('input[type="range"]')
++  expect(slider?.getAttribute('aria-label')).toBe('Panel animation')
++  expect(slider?.getAttribute('aria-valuetext')).toBe('220 ms')
++  const press = (key: string) =>
++    act(() => {
++      slider?.focus()
++      slider?.dispatchEvent(
++        new KeyboardEvent('keydown', { key, bubbles: true }),
++      )
++    })
++  press('ArrowLeft')
++  expect(readAppearance().panelMs).toBe(200)
++  press('Home')
++  expect(readAppearance().panelMs).toBe(0)
++  expect(slider?.getAttribute('aria-valuetext')).toBe('Off')
++})
+diff --git a/ade/web/src/pages/Configuration/tabs/AppearanceRows.tsx b/ade/web/src/pages/Configuration/tabs/AppearanceRows.tsx
+new file mode 100644
+index 0000000000..00f0dafa50
+--- /dev/null
++++ b/ade/web/src/pages/Configuration/tabs/AppearanceRows.tsx
+@@ -0,0 +1,164 @@
++import { RotateCcw } from '@iii-workers/icons'
++import {
++  Select,
++  SelectContent,
++  SelectItem,
++  SelectTrigger,
++  SelectValue,
++} from '@/components/shadcn/select'
++import { Slider } from '@/components/shadcn/slider'
++import { IconButton } from '@/components/ui/IconButton'
++import {
++  type AppearancePrefs,
++  type ChatWidth,
++  type Contrast,
++  DEFAULT_APPEARANCE,
++  MAX_PANEL_MS,
++  PANEL_MS_STEP,
++  useAppearance,
++  writeAppearance,
++} from '@/lib/appearance-prefs'
++import { SettingsRow } from '../components/primitives'
++import { GENERAL_ANCHOR } from '../lib/general-settings-index'
++
++const CONTRASTS: { value: Contrast; label: string }[] = [
++  { value: 'system', label: 'System' },
++  { value: 'softer', label: 'Softer' },
++  { value: 'standard', label: 'Standard' },
++  { value: 'more', label: 'More' },
++]
++
++const CHAT_WIDTHS: { value: ChatWidth; label: string }[] = [
++  { value: 'comfortable', label: 'Comfortable' },
++  { value: 'wide', label: 'Wide' },
++  { value: 'full', label: 'Full' },
++]
++
++const speedText = (ms: number) => (ms === 0 ? 'Off' : `${ms} ms`)
++
++/** Back to iii's own value; there only while something else is chosen. */
++function ResetButton({
++  label,
++  field,
++  value,
++}: {
++  label: string
++  field: keyof AppearancePrefs
++  value: AppearancePrefs[keyof AppearancePrefs]
++}) {
++  if (value === DEFAULT_APPEARANCE[field]) return null
++  return (
++    <IconButton
++      label={`Reset ${label}`}
++      onClick={() => writeAppearance({ [field]: DEFAULT_APPEARANCE[field] })}
++    >
++      <RotateCcw aria-hidden />
++    </IconButton>
++  )
++}
++
++function ChoiceRow<K extends 'chatWidth' | 'contrast'>({
++  field,
++  label,
++  description,
++  items,
++  value,
++}: {
++  field: K
++  label: string
++  description: string
++  items: { value: AppearancePrefs[K]; label: string }[]
++  value: AppearancePrefs[K]
++}) {
++  return (
++    <SettingsRow
++      id={GENERAL_ANCHOR[field]}
++      label={label}
++      description={description}
++      control={
++        <div className="flex items-center gap-2">
++          <ResetButton
++            label={label.toLowerCase()}
++            field={field}
++            value={value}
++          />
++          <Select<AppearancePrefs[K]>
++            items={items}
++            value={value}
++            onValueChange={(next) => {
++              if (next) writeAppearance({ [field]: next })
++            }}
++          >
++            <SelectTrigger aria-label={label} className="min-w-40">
++              <SelectValue />
++            </SelectTrigger>
++            <SelectContent align="end">
++              {items.map((item) => (
++                <SelectItem key={item.value} value={item.value}>
++                  {item.label}
++                </SelectItem>
++              ))}
++            </SelectContent>
++          </Select>
++        </div>
++      }
++    />
++  )
++}
++
++/** Contrast, chat width and panel speed: this device's, like the theme. */
++export function AppearanceRows() {
++  const [{ chatWidth, contrast, panelMs }] = useAppearance()
++  return (
++    <>
++      <ChoiceRow
++        field="contrast"
++        label="Contrast"
++        description="System follows your device."
++        items={CONTRASTS}
++        value={contrast}
++      />
++      <ChoiceRow
++        field="chatWidth"
++        label="Chat width"
++        description="How wide messages and the composer can grow."
++        items={CHAT_WIDTHS}
++        value={chatWidth}
++      />
++      <SettingsRow
++        id={GENERAL_ANCHOR.panelSpeed}
++        label="Panel animation"
++        description="How long panels take to open. Always off when your device asks for less motion."
++        control={
++          <div className="flex items-center gap-2">
++            <ResetButton
++              label="panel animation"
++              field="panelMs"
++              value={panelMs}
++            />
++            {/* The slider fills its place, whatever width it is given. */}
++            <div className="w-32 shrink-0">
++              <Slider
++                aria-label="Panel animation"
++                value={[panelMs]}
++                min={0}
++                max={MAX_PANEL_MS}
++                step={PANEL_MS_STEP}
++                largeStep={PANEL_MS_STEP * 5}
++                getAriaValueText={(_, ms) => speedText(ms)}
++                onValueChange={(next) =>
++                  writeAppearance({
++                    panelMs: Array.isArray(next) ? next[0] : next,
++                  })
++                }
++              />
++            </div>
++            <output className="w-14 text-right text-sm tabular-nums text-muted-foreground">
++              {speedText(panelMs)}
++            </output>
++          </div>
++        }
++      />
++    </>
++  )
++}
+diff --git a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+index 16fde79746..a9a4f93bd5 100644
+--- a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
++++ b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+@@ -73,6 +73,7 @@ import {
+   SettingsSection,
+ } from '../components/primitives'
+ import { GENERAL_ANCHOR } from '../lib/general-settings-index'
++import { AppearanceRows } from './AppearanceRows'
+ import { DateTimeRows } from './DateTimeRows'
+ import { HarnessesSection } from './HarnessesSection'
+ import { SkipPermissionsRow } from './SkipPermissionsRow'
+@@ -309,7 +310,11 @@ export function ConsoleSettingsTab({
+ 
+   return (
+     <SettingsPageBody>
+-      <SettingsSection id={GENERAL_ANCHOR.appearance} title="Appearance">
++      <SettingsSection
++        id={GENERAL_ANCHOR.appearance}
++        title="Appearance"
++        description="Kept on this device. Date and time formats count for everyone."
++      >
+         <SettingsList>
+           <SettingsRow
+             id={GENERAL_ANCHOR.theme}
+@@ -339,6 +344,7 @@ export function ConsoleSettingsTab({
+               </Select>
+             }
+           />
++          <AppearanceRows />
+           <DateTimeRows />
+         </SettingsList>
+       </SettingsSection>
+diff --git a/ade/web/src/stress/transcript-main.tsx b/ade/web/src/stress/transcript-main.tsx
+index 6989f5d53e..5f2dd7a137 100644
+--- a/ade/web/src/stress/transcript-main.tsx
++++ b/ade/web/src/stress/transcript-main.tsx
+@@ -13,6 +13,8 @@
+  *  800px, well over the estimate) and short every fifth turn
+  *   ?words=170  one reply per turn: a single paragraph of this many long words
+  *   ?mixed=1  replies with headings, lists and code, and thoughts between them
++ *   ?asks=60  every tenth question has this many lines, so it folds; with
++ *  `uniform` or `words` a turn has such a question too
+  *   ?giant=200000  the reply in the middle has this many characters
+  *   ?pictures=1  a picture in every third reply, under `/stress-picture/`:
+  *  the test that drives the page answers for them, as late as it likes
+@@ -106,8 +108,19 @@ const uniform = Number(params.get('uniform')) || 0
+ const words = Number(params.get('words')) || 0
+ const mixed = params.get('mixed') === '1'
+ const giant = Number(params.get('giant')) || 0
++const asks = Number(params.get('asks')) || 0
+ const pictures = params.get('pictures') === '1'
+ 
++/** The last line of a long one is far below its fold. */
++const question = (index: number) =>
++  asks && index % 10 === 0
++    ? [
++        `Question ${index}`,
++        ...Array.from({ length: asks }, (_, line) => `Line ${line} of ${index}`),
++        `Endline of ${index}.`,
++      ].join('\n\n')
++    : `Question ${index}`
++
+ const PROSE =
+   'The transcript has to keep its reader in place while rows come and go. '
+ 
+@@ -177,6 +190,16 @@ function turn(index: number): Message[] {
+   const shape = Math.abs(index)
+   if (uniform || words) {
+     return [
++      ...(asks
++        ? [
++            {
++              id: `user-${index}`,
++              role: 'user' as const,
++              content: question(index),
++              createdAt: 0,
++            },
++          ]
++        : []),
+       {
+         id: `row-${index}`,
+         role: 'assistant',
+@@ -196,7 +219,7 @@ function turn(index: number): Message[] {
+     {
+       id: `user-${index}`,
+       role: 'user',
+-      content: `Question ${index}`,
++      content: question(index),
+       createdAt: 0,
+     },
+     {
+diff --git a/ade/web/src/styles/ui-recipes.css b/ade/web/src/styles/ui-recipes.css
+index fea2863414..7bbf317093 100644
+--- a/ade/web/src/styles/ui-recipes.css
++++ b/ade/web/src/styles/ui-recipes.css
+@@ -1719,29 +1719,35 @@ a.iii-ui-tree-item {
+ 
+ /* Radix keeps dialog content mounted while its closed keyframe runs. This is
+    the panel-reveal recipe expressed as keyframes so every BottomSheet gets
+-   the same enter and exit presence behavior without consumer-owned timers. */
++   the same enter and exit presence behavior without consumer-owned timers.
++   A person who sets panels faster gets faster sheets too. */
+ .iii-ui-motion-sheet {
+-  animation: iii-ui-sheet-enter var(--duration-slow) var(--ease-smooth-out) both;
++  animation: iii-ui-sheet-enter
++    min(var(--duration-slow), var(--panel-duration) * 2) var(--ease-smooth-out)
++    both;
+   will-change: transform, opacity, filter;
+ }
+ 
+ .iii-ui-motion-sheet[data-state="closed"],
+ .iii-ui-motion-sheet[data-ending-style] {
+   pointer-events: none;
+-  animation: iii-ui-sheet-exit var(--duration-medium) var(--ease-smooth-out)
+-    both;
++  animation: iii-ui-sheet-exit
++    min(var(--duration-medium), var(--panel-duration) * 2)
++    var(--ease-smooth-out) both;
+ }
+ 
+ .iii-ui-motion-sheet-overlay {
+-  animation: iii-ui-sheet-overlay-enter var(--duration-slow)
+-    var(--ease-smooth-out) both;
++  animation: iii-ui-sheet-overlay-enter
++    min(var(--duration-slow), var(--panel-duration) * 2) var(--ease-smooth-out)
++    both;
+   will-change: opacity;
+ }
+ 
+ .iii-ui-motion-sheet-overlay[data-state="closed"],
+ .iii-ui-motion-sheet-overlay[data-ending-style] {
+   pointer-events: none;
+-  animation: iii-ui-sheet-overlay-exit var(--duration-medium)
++  animation: iii-ui-sheet-overlay-exit
++    min(var(--duration-medium), var(--panel-duration) * 2)
+     var(--ease-smooth-out) both;
+ }
+ 
+diff --git a/ide/ui/src/page/__tests__/editor-prefs.test.ts b/ide/ui/src/page/__tests__/editor-prefs.test.ts
+new file mode 100644
+index 0000000000..62922483df
+--- /dev/null
++++ b/ide/ui/src/page/__tests__/editor-prefs.test.ts
+@@ -0,0 +1,88 @@
++import { createPrefStore, DEFAULT_EDITOR_PREFS, readEditorPrefs, writeEditorPrefs } from '@iii-workers/editor-prefs'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++
++const KEY = 'iii::ide::editor-prefs'
++const stored = new Map<string, string>()
++let full = false
++const page = new EventTarget()
++
++beforeEach(() => {
++  stored.clear()
++  full = false
++  vi.stubGlobal('window', {
++    localStorage: {
++      getItem: (key: string) => stored.get(key) ?? null,
++      setItem: (key: string, value: string) => {
++        if (full) throw new Error('QuotaExceededError')
++        stored.set(key, value)
++      },
++    },
++    addEventListener: (type: string, listener: (event: Event) => void) => page.addEventListener(type, listener),
++    removeEventListener: (type: string, listener: (event: Event) => void) => page.removeEventListener(type, listener),
++    dispatchEvent: (event: Event) => page.dispatchEvent(event),
++  })
++})
++afterEach(() => vi.unstubAllGlobals())
++
++it('falls back field by field, never as a whole', () => {
++  stored.set(KEY, '{"fontSize":99,"fontFamily":"comic","showFileInfo":true}')
++  expect(readEditorPrefs()).toEqual({ ...DEFAULT_EDITOR_PREFS, fontSize: 24, showFileInfo: true })
++  for (const broken of ['', 'null', '7', '{']) {
++    stored.set(KEY, broken)
++    expect(readEditorPrefs()).toEqual(DEFAULT_EDITOR_PREFS)
++  }
++})
++
++it('gives the same object until the stored value changes', () => {
++  writeEditorPrefs({ fontSize: 15 })
++  const first = readEditorPrefs()
++  expect(readEditorPrefs()).toBe(first)
++  stored.set(KEY, '{"fontSize":16}')
++  expect(readEditorPrefs().fontSize).toBe(16)
++})
++
++it('keeps a change until the reload when the storage is full', () => {
++  full = true
++  writeEditorPrefs({ showSaveButton: true })
++  expect(readEditorPrefs().showSaveButton).toBe(true)
++})
++
++describe('two bundles on one page', () => {
++  const bundle = () =>
++    createPrefStore<{ size: number; wide: boolean }>({
++      key: 'test',
++      event: 'test',
++      defaults: { size: 1, wide: false },
++      parse: (value) => ({ size: typeof value.size === 'number' ? value.size : 1, wide: value.wide === true }),
++    })
++
++  it.each([false, true])('follow each other, with the storage full: %s', (isFull) => {
++    full = isFull
++    const [console, ide] = [bundle(), bundle()]
++    const told = vi.fn()
++    const stop = ide.subscribe(told)
++    console.write({ wide: true })
++    expect(told).toHaveBeenCalledOnce()
++    expect(ide.read()).toEqual({ size: 1, wide: true })
++    stop()
++  })
++
++  it('follow each other back to what the full storage still has', () => {
++    const [console, ide] = [bundle(), bundle()]
++    const stop = ide.subscribe(() => {})
++    console.write({ wide: false })
++    full = true
++    console.write({ wide: true })
++    expect(ide.read().wide).toBe(true)
++    console.write({ wide: false })
++    expect(ide.read().wide).toBe(false)
++    stop()
++  })
++
++  it('know what somebody chose from what is a default', () => {
++    const store = bundle()
++    store.write({ wide: false })
++    expect([store.isSet('wide'), store.isSet('size')]).toEqual([true, false])
++    expect(stored.get('test')).toBe('{"wide":false}')
++  })
++})
+diff --git a/packages/editor-prefs/src/index.ts b/packages/editor-prefs/src/index.ts
+index b73cb2f642..2f17fa11bb 100644
+--- a/packages/editor-prefs/src/index.ts
++++ b/packages/editor-prefs/src/index.ts
+@@ -3,10 +3,11 @@
+    the person reading the screen, not to the machine running the worker, so
+    they live in localStorage (as the terminal font size does) rather than in
+    the `ide` configuration entry. Every editor in every tab follows one
+-   value: a `storage` event carries a change between tabs, a CustomEvent
+-   within one. */
++   value (`pref-store.ts`). */
+ 
+-import { useCallback, useSyncExternalStore } from 'react'
++import { createPrefStore } from './pref-store'
++
++export { createPrefStore, type PrefStore } from './pref-store'
+ 
+ export const MIN_EDITOR_FONT_SIZE = 10
+ export const MAX_EDITOR_FONT_SIZE = 24
+@@ -57,83 +58,25 @@ export const DEFAULT_EDITOR_PREFS: EditorPrefs = {
+   showSaveButton: false,
+ }
+ 
+-const STORAGE_KEY = 'iii::ide::editor-prefs'
+-const CHANGE_EVENT = 'iii:ide-editor-prefs'
+-
+ export function clampEditorFontSize(value: unknown): number {
+   const size = Number(value)
+   if (!Number.isFinite(size)) return DEFAULT_EDITOR_FONT_SIZE
+   return Math.min(MAX_EDITOR_FONT_SIZE, Math.max(MIN_EDITOR_FONT_SIZE, Math.round(size)))
+ }
+ 
+-/** Anything unreadable falls back field by field, never as a whole. */
+-export function parseEditorPrefs(raw: string | null | undefined): EditorPrefs {
+-  if (!raw) return DEFAULT_EDITOR_PREFS
+-  try {
+-    const value = JSON.parse(raw) as Partial<Record<keyof EditorPrefs, unknown>> | null
+-    if (value === null || typeof value !== 'object') return DEFAULT_EDITOR_PREFS
+-    return {
+-      fontSize: value.fontSize === undefined ? DEFAULT_EDITOR_FONT_SIZE : clampEditorFontSize(value.fontSize),
+-      fontFamily: isEditorFontFamily(value.fontFamily) ? value.fontFamily : DEFAULT_EDITOR_FONT_FAMILY,
+-      showFileInfo: typeof value.showFileInfo === 'boolean' ? value.showFileInfo : DEFAULT_EDITOR_PREFS.showFileInfo,
+-      showSaveButton:
+-        typeof value.showSaveButton === 'boolean' ? value.showSaveButton : DEFAULT_EDITOR_PREFS.showSaveButton,
+-    }
+-  } catch {
+-    return DEFAULT_EDITOR_PREFS
+-  }
+-}
+-
+-/** Storage is absent off the browser and blocked in some privacy modes. */
+-function storage(): Storage | null {
+-  try {
+-    return typeof window === 'undefined' ? null : (window.localStorage ?? null)
+-  } catch {
+-    return null
+-  }
+-}
+-
+-// useSyncExternalStore wants a stable snapshot: re-read only when the raw
+-// string changes.
+-let cached: { raw: string | null; prefs: EditorPrefs } | null = null
+-
+-export function readEditorPrefs(): EditorPrefs {
+-  const store = storage()
+-  // Blocked storage: whatever this page set stands until a reload.
+-  if (store === null) return cached?.prefs ?? DEFAULT_EDITOR_PREFS
+-  const raw = store.getItem(STORAGE_KEY)
+-  if (cached === null || cached.raw !== raw) cached = { raw, prefs: parseEditorPrefs(raw) }
+-  return cached.prefs
+-}
+-
+-export function writeEditorPrefs(patch: Partial<EditorPrefs>): EditorPrefs {
+-  const next = parseEditorPrefs(JSON.stringify({ ...readEditorPrefs(), ...patch }))
+-  const raw = JSON.stringify(next)
+-  try {
+-    storage()?.setItem(STORAGE_KEY, raw)
+-  } catch {
+-    // Full or blocked: the change still applies until a reload.
+-  }
+-  cached = { raw: storage()?.getItem(STORAGE_KEY) ?? null, prefs: next }
+-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CHANGE_EVENT))
+-  return next
+-}
+-
+-function subscribe(onChange: () => void): () => void {
+-  if (typeof window === 'undefined') return () => {}
+-  const onStorage = (event: StorageEvent) => {
+-    if (event.key === null || event.key === STORAGE_KEY) onChange()
+-  }
+-  window.addEventListener('storage', onStorage)
+-  window.addEventListener(CHANGE_EVENT, onChange)
+-  return () => {
+-    window.removeEventListener('storage', onStorage)
+-    window.removeEventListener(CHANGE_EVENT, onChange)
+-  }
+-}
+-
+-export function useEditorPrefs(): [EditorPrefs, (patch: Partial<EditorPrefs>) => void] {
+-  const prefs = useSyncExternalStore(subscribe, readEditorPrefs, () => DEFAULT_EDITOR_PREFS)
+-  const update = useCallback((patch: Partial<EditorPrefs>) => void writeEditorPrefs(patch), [])
+-  return [prefs, update]
+-}
++const store = createPrefStore<EditorPrefs>({
++  key: 'iii::ide::editor-prefs',
++  event: 'iii:ide-editor-prefs',
++  defaults: DEFAULT_EDITOR_PREFS,
++  parse: (value) => ({
++    fontSize: value.fontSize === undefined ? DEFAULT_EDITOR_FONT_SIZE : clampEditorFontSize(value.fontSize),
++    fontFamily: isEditorFontFamily(value.fontFamily) ? value.fontFamily : DEFAULT_EDITOR_FONT_FAMILY,
++    showFileInfo: typeof value.showFileInfo === 'boolean' ? value.showFileInfo : DEFAULT_EDITOR_PREFS.showFileInfo,
++    showSaveButton:
++      typeof value.showSaveButton === 'boolean' ? value.showSaveButton : DEFAULT_EDITOR_PREFS.showSaveButton,
++  }),
++})
++
++export const readEditorPrefs = store.read
++export const writeEditorPrefs = store.write
++export const useEditorPrefs = store.use
+diff --git a/packages/editor-prefs/src/pref-store.ts b/packages/editor-prefs/src/pref-store.ts
+new file mode 100644
+index 0000000000..e7ff4d1938
+--- /dev/null
++++ b/packages/editor-prefs/src/pref-store.ts
+@@ -0,0 +1,113 @@
++/* One localStorage value that every bundle on the page follows. Each worker
++   page carries its own copy of this file, so a change travels by event: a
++   `storage` event between tabs, a CustomEvent within one. */
++
++import { useSyncExternalStore } from 'react'
++
++/** Storage is absent off the browser and blocked in some privacy modes. */
++function storage(): Storage | null {
++  try {
++    return typeof window === 'undefined' ? null : (window.localStorage ?? null)
++  } catch {
++    return null
++  }
++}
++
++export interface PrefStore<T> {
++  read(): T
++  write(patch: Partial<T>): T
++  subscribe(onChange: () => void): () => void
++  use(): [T, (patch: Partial<T>) => void]
++  /** Whether somebody chose this here, be it the default. */
++  isSet(field: keyof T): boolean
++}
++
++export function createPrefStore<T extends object>({
++  key,
++  event,
++  defaults,
++  parse,
++}: {
++  key: string
++  event: string
++  defaults: T
++  /** Anything unreadable falls back field by field, never as a whole. */
++  parse(value: Partial<Record<keyof T, unknown>>): T
++}): PrefStore<T> {
++  // useSyncExternalStore wants a stable snapshot: re-read only when the raw
++  // string changes. `chosen` holds only what somebody chose, so a default
++  // can still be told from a choice, and can still change.
++  // `text` is what they were read from: `raw`, or what couldn't be stored.
++  type Snapshot = { raw: string | null; text: string | null; chosen: Partial<T>; prefs: T }
++  let cached: Snapshot = { raw: null, text: null, chosen: {}, prefs: defaults }
++
++  const snapshot = (raw: string | null, text: string | null): Snapshot => {
++    try {
++      const value = JSON.parse(text || '{}')
++      if (value !== null && typeof value === 'object') return { raw, text, chosen: value, prefs: parse(value) }
++    } catch {
++      // Falls through to the defaults.
++    }
++    return { raw, text, chosen: {}, prefs: defaults }
++  }
++
++  const stored = (): string | null => {
++    try {
++      return storage()?.getItem(key) ?? null
++    } catch {
++      return null
++    }
++  }
++
++  const current = (): Snapshot => {
++    const raw = stored()
++    // Blocked or full storage: whatever this page set stands until a reload.
++    if (cached.raw !== raw) cached = snapshot(raw, raw)
++    return cached
++  }
++
++  const write = (patch: Partial<T>): T => {
++    const prefs = parse({ ...current().chosen, ...patch })
++    const fields = Object.keys({ ...current().chosen, ...patch }) as (keyof T)[]
++    const text = JSON.stringify(Object.fromEntries(fields.map((field) => [field, prefs[field]])))
++    try {
++      storage()?.setItem(key, text)
++    } catch {
++      // Full or blocked: the change still applies until a reload.
++    }
++    cached = snapshot(stored(), text)
++    // Another bundle's copy may not find it in the storage: it goes along.
++    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(event, { detail: text }))
++    return cached.prefs
++  }
++
++  const subscribe = (onChange: () => void): (() => void) => {
++    if (typeof window === 'undefined') return () => {}
++    const onStorage = (change: StorageEvent) => {
++      if (change.key === null || change.key === key) onChange()
++    }
++    const onEvent = (change: Event) => {
++      const { detail } = change as CustomEvent<unknown>
++      // Also when it is what the storage has: this copy may hold a later one
++      // that couldn't be stored.
++      if (typeof detail === 'string' && detail !== cached.text) cached = snapshot(stored(), detail)
++      onChange()
++    }
++    window.addEventListener('storage', onStorage)
++    window.addEventListener(event, onEvent)
++    return () => {
++      window.removeEventListener('storage', onStorage)
++      window.removeEventListener(event, onEvent)
++    }
++  }
++
++  const read = (): T => current().prefs
++  const update = (patch: Partial<T>): void => void write(patch)
++  return {
++    read,
++    write,
++    subscribe,
++    use: () => [useSyncExternalStore(subscribe, read, () => defaults), update],
++    isSet: (field) => field in current().chosen,
++  }
++}
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 9285662de3..a006e348b6 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -172,6 +172,9 @@ importers:
+       '@iii-dev/traces-ui':
+         specifier: workspace:*
+         version: link:../../packages/traces-ui
++      '@iii-workers/editor-prefs':
++        specifier: workspace:*
++        version: link:../../packages/editor-prefs
+       '@iii-workers/icons':
+         specifier: workspace:*
+         version: link:../../packages/icons

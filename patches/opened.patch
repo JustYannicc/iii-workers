@@ -1,0 +1,509 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..85b26f1dd0 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -70,6 +70,8 @@
+ 
+ ### Fixed
+ 
++- A call, a thought or a batch of calls that you opened in a chat is still open
++  when you come back from another chat. One you closed stays closed.
+ - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
+   ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
+   page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/web/src/components/chat/MessageList.kept-open.test.tsx b/ade/web/src/components/chat/MessageList.kept-open.test.tsx
+new file mode 100644
+index 0000000000..8929de1668
+--- /dev/null
++++ b/ade/web/src/components/chat/MessageList.kept-open.test.tsx
+@@ -0,0 +1,117 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import type { FunctionCallMessage, Message } from '@/types/chat'
++import { MessageList } from './MessageList'
++
++const call = (
++  id: string,
++  more: Partial<FunctionCallMessage> = {},
++): Message => ({
++  id: `e_${id}:1`,
++  role: 'function-call',
++  functionCallId: id,
++  functionId: `shell::${id}`,
++  input: { command: `run ${id}` },
++  output: `result of ${id}`,
++  createdAt: 0,
++  durationMs: 10,
++  ...more,
++})
++const thought = (id: string, streaming = false): Message => ({
++  id,
++  role: 'thought',
++  content: `reasoning ${id}`,
++  durationMs: streaming ? 0 : 100,
++  streaming,
++  createdAt: 0,
++})
++
++let host: HTMLDivElement
++let root: Root
++const load = vi.fn()
++let chat = 0
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  load.mockReset()
++  chat++
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  vi.unstubAllGlobals()
++})
++
++/** One chat on screen, as ChatPanel does it: another chat is another list. */
++const open = (messages: Message[], name = 'a') =>
++  act(() =>
++    root.render(
++      <MessageList
++        key={name}
++        sessionId={`${name}-${chat}`}
++        messages={messages}
++        onLoadActivityEntries={load}
++      />,
++    ),
++  )
++const away = () => open([call('other')], 'b')
++const click = (selector: string) =>
++  act(() => host.querySelector<HTMLElement>(selector)?.click())
++const row = (id: string) => `[data-function-id="shell::${id}"]`
++const isOpen = (id: string) =>
++  host.querySelector<HTMLElement>(row(id))?.dataset.expanded
++const thoughtIsOpen = () =>
++  host.querySelector('.chat-thought__summary')?.getAttribute('aria-expanded')
++const batch = () =>
++  host.querySelector<HTMLElement>('[data-function-call-group]')?.dataset
++    .expanded
++
++it('keeps a call open while another chat is looked at', async () => {
++  await open([call('one')])
++  expect(isOpen('one')).toBe('false')
++  await click(`${row('one')} [data-message-action="toggle"]`)
++  await away()
++  expect(isOpen('other')).toBe('false')
++  // Read again, a thought before it is gone and its block's number is another.
++  await open([call('one', { id: 'e_one:0' })])
++  expect(isOpen('one')).toBe('true')
++  await click(`${row('one')} [data-message-action="toggle"]`)
++  await away()
++  await open([call('one')])
++  expect(isOpen('one')).toBe('false')
++})
++
++it('keeps a thought open', async () => {
++  await open([thought('t1')])
++  await click('.chat-thought__summary')
++  await away()
++  await open([thought('t1')])
++  expect(thoughtIsOpen()).toBe('true')
++})
++
++it('leaves a thought that ends as the reader put it, and folds it untouched', async () => {
++  await open([thought('t1', true)])
++  expect(thoughtIsOpen()).toBe('true')
++  await open([thought('t1')])
++  expect(thoughtIsOpen()).toBe('false')
++  await click('.chat-thought__summary')
++  await open([thought('t1', true)])
++  await open([thought('t1')])
++  expect(thoughtIsOpen()).toBe('true')
++})
++
++it('keeps a batch open, also with older calls before it, and reads what it shows', async () => {
++  const calls = ['two', 'three', 'four'].map((id) => call(id))
++  await open(calls)
++  expect(batch()).toBe('false')
++  await click('[data-function-call-group] button[aria-expanded="false"]')
++  expect(batch()).toBe('true')
++  await away()
++  const unread = call('one', { unloaded: true, output: undefined })
++  await open([unread, ...calls])
++  expect(batch()).toBe('true')
++  expect(load).toHaveBeenCalledWith(['e_one'])
++})
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a7509dc065..cd7b221102 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -64,6 +64,7 @@ import {
+   assistantCopyText,
+   functionCallsByAssistant,
+ } from '@/lib/function-call-copy'
++import { type KeptOpen, KeptOpenContext, keptOpenIn } from '@/lib/kept-open'
+ import {
+   entryIdOfMessage,
+   notificationBindingId,
+@@ -934,10 +935,9 @@ export function MessageList({
+       )
+     }
+   })
+-  // What the reader chose for a batch, kept here to outlive its time in the
+-  // window. Nothing else is remembered: a batch left alone shows what a reload
+-  // would show.
+-  const expandedGroupsRef = useRef(new Map<string, boolean>())
++  // What the reader opened and closed, kept to outlive a row's time in the
++  // window and the time another chat is looked at.
++  const keptOpen = useMemo(() => keptOpenIn(sessionId), [sessionId])
+   /** Whether the reader is in this element, so it must not change under them. */
+   const readerIsIn = useCallback((element: HTMLElement | null) => {
+     const container = containerRef.current
+@@ -1726,8 +1726,7 @@ export function MessageList({
+             registrations={registrations}
+             reducedMotion={reducedMotion}
+             livePhaseChildKeys={livePresentationKeys}
+-            groupKey={flat.key}
+-            expandedGroups={expandedGroupsRef.current}
++            keptOpen={keptOpen}
+             agentMovedOn={agentMovedPast(
+               flatRows,
+               index,
+@@ -1925,14 +1924,16 @@ export function MessageList({
+               onLoadOlder={onLoadOlder}
+             />
+           ) : null}
+-          {virtualItems
+-            ? rowsWithSpacers(
+-                virtualItems,
+-                virtualizer.getTotalSize(),
+-                (index) => renderFlatRow(flatRows[index], index),
+-                (key, slot) => <TranscriptSpacer key={key} slot={slot} />,
+-              )
+-            : flatRows.map(renderFlatRow)}
++          <KeptOpenContext value={keptOpen}>
++            {virtualItems
++              ? rowsWithSpacers(
++                  virtualItems,
++                  virtualizer.getTotalSize(),
++                  (index) => renderFlatRow(flatRows[index], index),
++                  (key, slot) => <TranscriptSpacer key={key} slot={slot} />,
++                )
++              : flatRows.map(renderFlatRow)}
++          </KeptOpenContext>
+           {waitingMounted ? (
+             <div
+               className="chat-waiting-slot"
+@@ -2061,10 +2062,8 @@ interface FunctionCallGroupProps {
+   registrations: ReadonlyMap<string, ObserverRegistration>
+   reducedMotion: boolean
+   livePhaseChildKeys: ReadonlySet<string>
+-  /** This row's key in the window, stable as older calls merge into it. */
+-  groupKey: string
+-  /** The reader's choices by group key, outliving this group's mount. */
+-  expandedGroups: Map<string, boolean>
++  /** The reader's choices, outliving this group's mount. */
++  keptOpen: KeptOpen
+   /** The turn ended, or something other than a thought came after this batch. */
+   agentMovedOn: boolean
+   readerIsIn: (element: HTMLElement | null) => boolean
+@@ -2170,8 +2169,7 @@ function FunctionCallGroup({
+   registrations,
+   reducedMotion,
+   livePhaseChildKeys,
+-  groupKey,
+-  expandedGroups,
++  keptOpen,
+   agentMovedOn,
+   readerIsIn,
+   defaultOpenCalls,
+@@ -2223,8 +2221,20 @@ function FunctionCallGroup({
+   // Mounting settled means the window brought it back or history landed:
+   // nothing in it is arriving, so nothing in it animates in.
+   const [mountedSettled] = useState(!live)
++  // By every call of the batch: older ones can merge into it, and a chat that
++  // is opened again may have only its latest ones.
++  const keysOfBatch = row.items.map(
++    (item) => `batch:${timelineActivityPresentationKey(item)}`,
++  )
++  const [chosenBefore] = useState(() =>
++    keysOfBatch.map((key) => keptOpen.get(key)).find((it) => it !== undefined),
++  )
++  const chosen = () => keysOfBatch.some((key) => keptOpen.has(key))
++  const keepChoice = (open: boolean) => {
++    for (const key of keysOfBatch) keptOpen.set(key, open)
++  }
+   const [expanded, setExpanded] = useState(
+-    () => expandedGroups.get(groupKey) ?? (!!defaultOpenCalls || live),
++    () => chosenBefore ?? (!!defaultOpenCalls || live),
+   )
+   // A batch that ran live folds when it is over, as a reload would show it,
+   // unless the reader chose or is in it. Read once, when it finishes. One that
+@@ -2234,7 +2244,7 @@ function FunctionCallGroup({
+   // biome-ignore lint/correctness/useExhaustiveDependencies: fires when the batch finishes; the rest is read at that moment.
+   useLayoutEffect(() => {
+     if (!over || mountedSettled || defaultOpenCalls) return
+-    if (expandedGroups.has(groupKey)) return
++    if (chosen()) return
+     if (!readerIsIn(sectionRef.current)) setExpanded(false)
+   }, [over])
+   const contentId = useId()
+@@ -2327,8 +2337,11 @@ function FunctionCallGroup({
+   // shell or monitor still runs: fetched once, so the row shows its title
+   // and command, not a bare function id. (The batch's last call stays the
+   // lazy skeleton it always was; `display` placeholders MessageList fetches.)
++  // A batch found open again has nobody to press "show all", so it asks too.
+   const keptUnloaded = expanded
+-    ? []
++    ? chosenBefore
++      ? unloadedCalls
++      : []
+     : collapsedItems.flatMap((item) =>
+         item.kind === 'function-call' &&
+         item.message.unloaded &&
+@@ -2346,7 +2359,7 @@ function FunctionCallGroup({
+   }, [keptUnloadedSignature])
+   const toggleExpanded = () => {
+     if (!expanded) requestEntries(unloadedCalls, true)
+-    expandedGroups.set(groupKey, !expanded)
++    keepChoice(!expanded)
+     setExpanded(!expanded)
+   }
+   const presentedKeyValues = expanded
+@@ -2494,7 +2507,7 @@ function FunctionCallGroup({
+           target.closest('.chat-activity-item') &&
+           !target.closest('[data-approval-actions]')
+         ) {
+-          expandedGroups.set(groupKey, expanded)
++          keepChoice(expanded)
+         }
+       }}
+       className="chat-tool-group"
+diff --git a/ade/web/src/components/chat/ThoughtMessage.tsx b/ade/web/src/components/chat/ThoughtMessage.tsx
+index be228a1b25..bdc85b7f41 100644
+--- a/ade/web/src/components/chat/ThoughtMessage.tsx
++++ b/ade/web/src/components/chat/ThoughtMessage.tsx
+@@ -2,6 +2,7 @@ import { ChevronRight } from '@iii-workers/icons'
+ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+ import { Caret } from '@/components/ui/Caret'
+ import { Pressable } from '@/components/ui/Pressable'
++import { useKeptOpen } from '@/lib/kept-open'
+ import { formatTurnDuration } from '@/lib/turn-summary'
+ import type { ThoughtMessage as ThoughtMessageType } from '@/types/chat'
+ import './thinking-motion.css'
+@@ -28,7 +29,12 @@ export function ThoughtMessage({ message }: ThoughtMessageProps) {
+   const streaming = message.streaming === true
+   // Open while live; a finished thought starts folded (one line), and the
+   // reader unfolds it. The fold is the person's once they touch it.
+-  const [open, setOpen] = useState(streaming)
++  const {
++    open,
++    set: setOpen,
++    choose,
++    chosen,
++  } = useKeptOpen(`thought:${message.id}`, streaming)
+   const [expanded, setExpanded] = useState(false)
+   const [hasOverflow, setHasOverflow] = useState(false)
+   const viewportRef = useRef<HTMLDivElement>(null)
+@@ -40,9 +46,9 @@ export function ThoughtMessage({ message }: ThoughtMessageProps) {
+   // Streaming ended: fold the thought so the answer below it has the room.
+   // A run of thoughts shares one fold, so the next thought joining it opens
+   // it again while that one streams.
++  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when the thinking starts or ends; the rest is read at that moment.
+   useEffect(() => {
+-    if (wasStreamingRef.current && !streaming) setOpen(false)
+-    if (!wasStreamingRef.current && streaming) setOpen(true)
++    if (wasStreamingRef.current !== streaming && !chosen()) setOpen(streaming)
+     wasStreamingRef.current = streaming
+   }, [streaming])
+ 
+@@ -105,7 +111,7 @@ export function ThoughtMessage({ message }: ThoughtMessageProps) {
+           aria-expanded={open}
+           aria-controls={foldId}
+           data-open={open || undefined}
+-          onClick={() => setOpen((value) => !value)}
++          onClick={() => choose(!open)}
+         >
+           <ChevronRight
+             aria-hidden
+diff --git a/ade/web/src/components/function-call/FunctionCallCard.tsx b/ade/web/src/components/function-call/FunctionCallCard.tsx
+index 83a55b3926..47f7d11cf3 100644
+--- a/ade/web/src/components/function-call/FunctionCallCard.tsx
++++ b/ade/web/src/components/function-call/FunctionCallCard.tsx
+@@ -58,6 +58,7 @@ import { Skeleton } from '@/components/ui/Skeleton'
+ import { StatusDot } from '@/components/ui/StatusDot'
+ import { useMediaQuery } from '@/hooks/use-media-query'
+ import { copyTextToClipboard } from '@/lib/clipboard'
++import { callKey, useKeptOpen } from '@/lib/kept-open'
+ import { JsonHighlight } from '@/lib/syntax'
+ import { cn } from '@/lib/utils'
+ import type { FunctionCallMessage as FunctionCallMessageType } from '@/types/chat'
+@@ -684,7 +685,11 @@ export function FunctionCallCard({
+       ? (rawInput as { _streaming: string })._streaming
+       : undefined
+   const filesystemAccess = pending ? message.filesystemAccess : undefined
+-  const [open, setOpen] = useState(!!defaultOpen || pending)
++  const {
++    open,
++    set: setOpen,
++    choose: chooseOpen,
++  } = useKeptOpen(callKey(message), !!defaultOpen || pending)
+   const [loadFailed, setLoadFailed] = useState(false)
+   // Once per open, not per parent render (the parent hands over a fresh
+   // callback each render) and not per id: a hydration that lands the call
+@@ -786,7 +791,7 @@ export function FunctionCallCard({
+ 
+   useEffect(() => {
+     if (pending) setOpen(true)
+-  }, [pending])
++  }, [pending, setOpen])
+ 
+   const errored = !pending && !running && isErrorOutput(message.output)
+   // A browser call that failed for want of Chromium offers the fix inline.
+@@ -869,7 +874,7 @@ export function FunctionCallCard({
+       >
+         <CollapsibleCard
+           open={detailsOpen}
+-          onOpenChange={setOpen}
++          onOpenChange={chooseOpen}
+           disabled={running}
+           className="@container function-call-active-collapsible chat-tool-row__collapsible"
+         >
+@@ -935,7 +940,7 @@ export function FunctionCallCard({
+       <div className="chat-tool-row__head group/fchdr">
+         <Pressable
+           data-message-action="toggle"
+-          onClick={() => setOpen((v) => !v)}
++          onClick={() => chooseOpen(!open)}
+           aria-expanded={open}
+           className="chat-tool-row__main"
+         >
+@@ -948,7 +953,7 @@ export function FunctionCallCard({
+           data-message-action="toggle-caret"
+           aria-hidden="true"
+           tabIndex={-1}
+-          onClick={() => setOpen((v) => !v)}
++          onClick={() => chooseOpen(!open)}
+           className="chat-tool-row__caret"
+         >
+           <ChevronDown className="chat-tool-row__chevron size-4" />
+diff --git a/ade/web/src/components/function-call/ObserveRunCard.tsx b/ade/web/src/components/function-call/ObserveRunCard.tsx
+index 2e71f550e6..26477a1374 100644
+--- a/ade/web/src/components/function-call/ObserveRunCard.tsx
++++ b/ade/web/src/components/function-call/ObserveRunCard.tsx
+@@ -1,7 +1,8 @@
+ import { ChevronDown } from '@iii-workers/icons'
+-import { Fragment, type ReactNode, useId, useState } from 'react'
++import { Fragment, type ReactNode, useId } from 'react'
+ import { TimelineActivityTrail } from '@/components/chat/TimelineActivityTrail'
+ import { Pressable } from '@/components/ui/Pressable'
++import { callKey, useKeptOpen } from '@/lib/kept-open'
+ import { cn } from '@/lib/utils'
+ import type { FunctionCallMessage } from '@/types/chat'
+ import {
+@@ -127,7 +128,14 @@ export function ObserveRunCard({
+   forceOpen,
+   onOpen,
+ }: ObserveRunCardProps) {
+-  const [open, setOpen] = useState(!!defaultOpen || !!forceOpen)
++  const {
++    open,
++    set: setOpen,
++    choose,
++  } = useKeptOpen(
++    `run:${calls[0] ? callKey(calls[0]) : ''}`,
++    !!defaultOpen || !!forceOpen,
++  )
+   // Render-phase latch, like the group's landing reveal: the member's DOM
+   // row must exist in the same render the request resolves.
+   if (forceOpen && !open) setOpen(true)
+@@ -138,7 +146,7 @@ export function ObserveRunCard({
+   const names = observeRunNames(summary)
+   const toggle = () => {
+     if (!open) onOpen?.()
+-    setOpen((value) => !value)
++    choose(!open)
+   }
+   return (
+     <section
+diff --git a/ade/web/src/components/observer-activity/ObserverActivityCard.tsx b/ade/web/src/components/observer-activity/ObserverActivityCard.tsx
+index 99d41f7c28..7002bdf6b7 100644
+--- a/ade/web/src/components/observer-activity/ObserverActivityCard.tsx
++++ b/ade/web/src/components/observer-activity/ObserverActivityCard.tsx
+@@ -24,6 +24,7 @@ import {
+ } from '@/components/ui/CollapsibleCard'
+ import { ObserverIcon } from '@/components/ui/ObserverIcon'
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs'
++import { useKeptOpen } from '@/lib/kept-open'
+ import { observerNoticeHeadline } from '@/lib/observer-notice'
+ import { timestampMilliseconds } from '@/lib/relative-time'
+ import { cn } from '@/lib/utils'
+@@ -131,7 +132,10 @@ export function ObserverActivityCard({
+     ],
+   )
+   const [tab, setTab] = useState<'terminal' | 'json'>('terminal')
+-  const [open, setOpen] = useState(!!defaultOpen)
++  const { open, choose: setOpen } = useKeptOpen(
++    `observer:${record?.id ?? notification?.id}`,
++    !!defaultOpen,
++  )
+ 
+   if (!activity) {
+     // The harness's own notice (expired, removed, not delivered): an iii
+diff --git a/ade/web/src/lib/kept-open.ts b/ade/web/src/lib/kept-open.ts
+new file mode 100644
+index 0000000000..aa038e7724
+--- /dev/null
++++ b/ade/web/src/lib/kept-open.ts
+@@ -0,0 +1,50 @@
++import { createContext, useContext, useState } from 'react'
++
++/**
++ * What a person opened or closed in a chat: a call, a thought, a batch. Kept
++ * for as long as the page is, so it is as they left it when they come back
++ * from another chat. A row nobody touched isn't in here and starts as a reload
++ * would show it.
++ */
++export type KeptOpen = Map<string, boolean>
++
++/** Chats whose rows are remembered; the one looked at longest ago goes first. */
++const MAX_CHATS = 100
++const chats = new Map<string, KeptOpen>()
++
++export function keptOpenIn(chat: string | undefined): KeptOpen {
++  if (!chat) return new Map()
++  const kept = chats.get(chat) ?? new Map<string, boolean>()
++  chats.delete(chat)
++  chats.set(chat, kept)
++  if (chats.size > MAX_CHATS) {
++    const oldest = chats.keys().next().value
++    if (oldest !== undefined) chats.delete(oldest)
++  }
++  return kept
++}
++
++export const KeptOpenContext = createContext<KeptOpen | null>(null)
++
++/** The provider's id where a call has one: a block's own id counts from the
++ *  start of its entry, and a later read can leave out a thought before it. */
++export const callKey = (call: { id: string; functionCallId?: string }) =>
++  `call:${call.functionCallId ?? call.id}`
++
++/**
++ * Whether a row is open. `choose` is the person's, and kept; `set` is the
++ * row's own doing. `chosen` tells whether the person ever chose.
++ */
++export function useKeptOpen(key: string, initial: boolean) {
++  const kept = useContext(KeptOpenContext)
++  const [open, set] = useState(() => kept?.get(key) ?? initial)
++  return {
++    open,
++    set,
++    choose: (next: boolean) => {
++      kept?.set(key, next)
++      set(next)
++    },
++    chosen: () => kept?.has(key) === true,
++  }
++}
