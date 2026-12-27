@@ -8,7 +8,7 @@ env:
   REPOSITORY: JustYannicc/workers
   OURS: "a668530dc6ad6fb4756c0ff9e29a853bb498097d"
   JOINED: "eb3629b95d60a4ebe15eddaa327de02af2a4f883"
-  INTO: "1348d3a4842e784f8f0bbb390a92cdceb2c55fde"
+  INTO: "766a63850c37064fa02184c718f4ac5a8d18199c"
   SHARE: "a5231f05817212c3ea5693c4f52038777fd149bf"
   III_TELEMETRY_ENABLED: "false"
 jobs:
@@ -18,9 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { head: JOINED, tests: "" }
-          - { head: OURS, tests: "src/components/chat/composer src/components/chat/LexicalShell" }
-          - { head: INTO, tests: "src/components/chat/SharedInStrip src/lib/service-worker" }
+          - { head: INTO, tests: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -47,8 +45,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { head: OURS, page: ours, browser: chromium }
-          - { head: OURS, page: ours, browser: webkit }
+          - { head: JOINED, page: ours, browser: webkit }
           - { head: JOINED, page: both, browser: chromium }
           - { head: JOINED, page: both, browser: webkit }
     steps:

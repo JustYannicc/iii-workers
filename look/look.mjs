@@ -81,11 +81,12 @@ if (which === 'both') {
     await list.locator('[data-message-row]').first().waitFor()
     await p.waitForTimeout(400)
     check(`${what}: starts folded`, await folded())
-    await box.tap()
-    if (draft) await p.keyboard.type(draft)
-    await size(true)
-    await p.waitForTimeout(400)
-    check(`${what}: a tap opens it`, !(await folded()) && (await typing()))
+    const open = async () => {
+      await box.tap()
+      if (draft && !(await words())) await p.keyboard.type(draft)
+      await size(true)
+      await p.waitForTimeout(400)
+    }
     const cdp = webkit ? null : await p.context().newCDPSession(p)
     // WebKit has no way to move a real finger here: the same events, and the list moved as the finger would.
     const touch = (type, y, by = 0) => webkit
@@ -105,10 +106,23 @@ if (which === 'both') {
     // Where one message stands on the screen.
     const mark = () => list.evaluate((e) => { const top = e.getBoundingClientRect().top; const m = [...e.querySelectorAll('[data-message-row]')].find((n) => n.getBoundingClientRect().bottom > top + 40); return m?.dataset.messageRow ?? `nothing drawn: ${e.innerText.slice(0, 80)}` })
     const place = (id) => list.evaluate((e, id) => Math.round(e.querySelector(`[data-message-row="${id}"]`)?.getBoundingClientRect().top ?? NaN), id)
-    // Up from the end first, or the end itself would follow the page as it grows.
-    await list.evaluate((e) => { e.scrollTop -= 900 })
-    await p.waitForTimeout(300)
     if (name === 'rich' && !draft) await p.screenshot({ path: `${out}/both-${engine}-1-writing.png` })
+    // At its end the chat has nothing below: the text comes down into the keyboard's room. Only its state counts there.
+    await open()
+    check(`${what}: a tap opens it`, !(await folded()) && (await typing()))
+    if (name === 'rich' && !draft) await p.screenshot({ path: `${out}/both-${engine}-1-writing.png` })
+    await pull(60, true)
+    await touch('touchEnd', 160)
+    await p.waitForTimeout(500)
+    check(`${what}: a short pull at the end keeps the words and doesn't follow`, (await words()).startsWith(draft) && (await list.getAttribute('data-tail-scroll')) === 'paused', [await words(), await list.getAttribute('data-tail-scroll')])
+    // Further up, reached by a finger.
+    for (let i = 0; i < 4; i++) { await pull(280, false); await touch('touchEnd', 380); await p.waitForTimeout(200) }
+    const below = await list.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop))
+    check(`${what}: the chat is well above its end`, below > 700, below)
+    const still = await mark()
+    const stood = await place(still)
+    await open()
+    check(`${what}: opening the box and the keyboard leaves the text where it is`, Math.abs((await place(still)) - stood) <= 2, [stood, await place(still)])
     const first = await mark()
     const from = await place(first)
     await pull(150, true)
