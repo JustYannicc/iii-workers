@@ -24,6 +24,7 @@ const pool = {
   accounts: 4,
   booked: 0,
   busy: 0.25,
+  joined: false,
   provider: "codex",
   real: 20,
   weeks: 2,
