@@ -1,0 +1,43 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/chosen-model-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 03b940bd6efb54a37803124f6d94f29edea9ead2
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  test:
+    name: writing, its page, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir writing/ui test && pnpm --dir writing/ui build
+      - working-directory: writing
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features --no-fail-fast
+  engine:
+    name: writing on a real engine, with a made-up model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}", III_RELEASE_TAG: iii/v0.27.0 }
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: |
+          iii --version; npm install -g pnpm@11.13.1
+          rustup show active-toolchain || rustup toolchain install
+          writing/tests/e2e/run-tests.sh
+      - name: What the workers logged
+        if: failure()
+        run: for f in target/writing-e2e/tmp/*.log; do echo "=== $f"; tail -c 5000 "$f"; done
