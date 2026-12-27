@@ -8,13 +8,15 @@ export SUFFIX=-voice; trap '"$T/scratch" reset' EXIT
 export III_ENGINE_WS_URL=ws://127.0.0.1:$ENGINE_PORT III_URL=ws://127.0.0.1:$ENGINE_PORT
 export SDK=$(ls -d "$tree"/node_modules/.pnpm/iii-sdk@*/node_modules/iii-sdk/dist/index.mjs | tail -1) PLAYWRIGHT=$tree/ade/web/node_modules/@playwright/test/index.mjs
 declare -A page=([words]=- [mic]=- [rec]=- [player]=- [settings]=-); [ -z "${page[$WHAT]:-}" ] || page[$WHAT]=$dist
-case $WHAT in under) export UNDER=$dist ;; here) export HERE=$dist ;; esac
-if [ "$WHAT" = rec ] || [ "$WHAT" = under ] || [ "$WHAT" = here ]; then
+case $WHAT in under) export UNDER=$dist ;; here) export HERE=$dist ;; taps) export TAPS=$dist ;; esac
+if [ "$WHAT" = rec ] || [ "$WHAT" = under ] || [ "$WHAT" = here ] || [ "$WHAT" = taps ]; then
   # Its console too, from source, before the same engine.
   (cd ade/web && node scripts/generate-vendor-shims.mjs > /dev/null && III_ENGINE_URL=ws://127.0.0.1:$ENGINE_PORT III_CONSOLE_URL=http://127.0.0.1:$CONSOLE_PORT exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port "$WEB_PORT" --strictPort > /tmp/web.log 2>&1) &
   for _ in $(seq 120); do curl -sf -o /dev/null "http://127.0.0.1:$WEB_PORT/" && break; sleep 0.5; done
 fi
 mkdir -p pics
-timeout 900 node "$T/voice.mjs" "http://127.0.0.1:$CONSOLE_PORT/" "ws://127.0.0.1:$ENGINE_PORT" "$tree/pics" "${page[words]}" "${page[mic]}" "${page[rec]}" "http://127.0.0.1:$WEB_PORT/" "${page[player]}" "${page[settings]}"; code=$?
+timeout 900 node "$T/voice.mjs" "http://127.0.0.1:$CONSOLE_PORT/" "ws://127.0.0.1:$ENGINE_PORT" "$tree/pics" "${page[words]}" "${page[mic]}" "${page[rec]}" "http://127.0.0.1:$WEB_PORT/" "${page[player]}" "${page[settings]}" | tee /tmp/said.txt; code=$?
 [ ! -f /tmp/web.log ] || [ $code = 0 ] || tail -20 /tmp/web.log
+# Where the taps are to be lost, that and nothing else is what is wanted.
+if [ -n "${LOST:-}" ]; then [ $code = 1 ] && grep -q "^FAIL.*a tap on Finish: nothing came" /tmp/said.txt; exit; fi
 exit $code

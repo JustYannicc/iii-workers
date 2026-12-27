@@ -6,20 +6,24 @@ permissions:
   contents: read
 jobs:
   try:
-    name: ${{ matrix.what }} in the console
+    name: ${{ matrix.what }} in the console${{ matrix.lost && ', lost on main' || '' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: 1a142f852fc8435e1009e2bf1916d6d211044c2e, voice: "" }
+          - { what: rec, commit: a52e6f5c7e08b52736bbc61fe3293caa6fed6a2d, voice: "" }
+          - { what: taps, commit: df23c5bcf22be92f311be621e241ea32d95150fa, voice: "" }
+          # iii's main, where the same taps are to be lost: green when they are.
+          - { what: taps, commit: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2, voice: "", lost: "1" }
           - { what: settings, commit: ac8897de88002b743a94fd8c963ff3c324662b10, voice: "" }
-          - { what: mic, commit: 9043ebc500fd2095cb99177d5fd9f79446172468, voice: "" }
+          - { what: mic, commit: 60378098fc34905549b9d90401ea9014251d7b76, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
       WHAT: ${{ matrix.what }}
       VOICE: ${{ matrix.voice }}
-      WHO: "1"
+      WHO: ${{ matrix.what == 'rec' && '1' || '' }}
+      LOST: ${{ matrix.lost }}
       III_TELEMETRY_ENABLED: "false"
     steps:
       - name: Get the commit and the script
@@ -36,6 +40,7 @@ jobs:
         run: |
           starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
           for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          [ "$WHAT" != taps ] || timeout 900 pnpm exec playwright install --with-deps webkit
           starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
       - name: The engine
         run: |
@@ -49,17 +54,17 @@ jobs:
         run: bash try/on-runner.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pictures ${{ matrix.what }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
+        with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' main' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
   pages:
     name: ${{ matrix.name }} page tests
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: escape, commit: e56991b104555aae38683e4a9613c443832f9990 }
-          - { name: kept dictation, commit: 4000e840bb60ea45898aa4084e0bd63df270e29a }
-          - { name: speak and send, commit: 1a142f852fc8435e1009e2bf1916d6d211044c2e }
-          - { name: mic, commit: 9043ebc500fd2095cb99177d5fd9f79446172468 }
+          - { name: escape, commit: df23c5bcf22be92f311be621e241ea32d95150fa }
+          - { name: kept dictation, commit: 3533ddcbf47d15d4b8a43deb2e0c36732e174388 }
+          - { name: speak and send, commit: a52e6f5c7e08b52736bbc61fe3293caa6fed6a2d }
+          - { name: mic, commit: 60378098fc34905549b9d90401ea9014251d7b76 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

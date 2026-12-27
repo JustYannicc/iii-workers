@@ -1,11 +1,11 @@
 // The voice page's words and mic in iii's released console, with a made-up voice: silent sound, known times.
 // Args: page url, engine url, folder for pictures, dist of the words' page, dist of the mic's page
 const [url, engine, shots, wordsDist, micDist, recDist, recUrl, playerDist, settingsDist] = process.argv.slice(2)
-const { chromium } = await import(process.env.PLAYWRIGHT); const { registerWorker } = await import(process.env.SDK)
+const { chromium, webkit } = await import(process.env.PLAYWRIGHT); const { registerWorker } = await import(process.env.SDK)
 import { readFileSync } from 'node:fs'
 const iii = registerWorker(engine, { workerName: 'voice' })
 const fn = (id, f) => iii.registerFunction(id, f)
-let dist = [wordsDist, playerDist, settingsDist, micDist, recDist, process.env.UNDER, process.env.HERE].find((d) => d && d !== '-'), timed = true, heard = '', n = 0, breaks = '', slow = 0; const said = []; const WORD = 0.4
+let dist = [wordsDist, playerDist, settingsDist, micDist, recDist, process.env.UNDER, process.env.HERE, process.env.TAPS].find((d) => d && d !== '-'), timed = true, heard = '', n = 0, breaks = '', slow = 0; const said = []; const WORD = 0.4
 const wav = (seconds) => { const size = Math.ceil(seconds * 8000), b = Buffer.alloc(44 + size, 128); b.write('RIFF', 0); b.writeUInt32LE(36 + size, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(size, 40); return b.toString('base64') }
 // As the worker prepares it: no code, links by their label or host.
 const prose = (t) => t.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/([^/\s]+)\S*/g, '$1').replace(/^#+ |^[-*] |\*\*/gm, '').replace(/\s+/g, ' ').trim()
@@ -24,10 +24,11 @@ fn('voice::ui-content', async ({ path }) => ({ content: readFileSync(`${dist}/${
 const observe = () => { for (const [kind, path] of [['style', 'voice/styles.css'], ['script', 'voice/page.js']]) iii.observe({ function_id: 'ade::ui::asset', args: { kind, path } }, 'voice::ui-content') }
 observe(); await new Promise((r) => setTimeout(r, 1500))
 
-const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
+const inWebKit = Boolean(process.env.TAPS)
+const browser = inWebKit ? await webkit.launch() : await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] })
 let bad = 0; const need = (ok, why) => { if (!ok) throw new Error(why) }
 const open = async (scheme, phone, page = url) => {
-  const ctx = await browser.newContext({ colorScheme: scheme, permissions: ['microphone'], ...(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 } }) })
+  const ctx = await browser.newContext({ colorScheme: scheme, permissions: inWebKit ? [] : ['microphone'], ...(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1280, height: 800 } }) })
   // A console from source brings a developer's toolbar, which lies over Send on a phone.
   await ctx.route(/deps\/agentation\.js/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const Agentation = () => null' }))
   if (process.env.WHO) await ctx.addInitScript(() => {
@@ -37,6 +38,8 @@ const open = async (scheme, phone, page = url) => {
     const send = WebSocket.prototype.send
     WebSocket.prototype.send = function (d) { if (typeof d === 'string' && d.includes('voice::dictation::stop')) console.log(`STOP ${Math.round(performance.now())} by ${new Error().stack.split('\n').filter((l) => l.includes('page.js') || l.includes('/src/components')).map((l) => l.trim().replace(/\(.*\//, '(')).join(' < ')} || ${last.join(' | ')}`); return send.call(this, d) }
   })
+  // WebKit here has no made-up microphone: a silent one of our own.
+  if (inWebKit) await ctx.addInitScript(() => Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: Object.assign(new EventTarget(), { getUserMedia: async () => { const c = new AudioContext(); return c.createMediaStreamDestination().stream }, enumerateDevices: async () => [] }) }))
   const p = await ctx.newPage(); p.setDefaultTimeout(8000)
   if (process.env.WHO) p.on('console', (m) => { if (m.text().startsWith('STOP ')) console.log(m.text()) })
   p.on('pageerror', (e) => { bad++; console.log(`PAGE ERROR ${e.message}`) })
@@ -192,5 +195,15 @@ async function here(scheme, phone) {
     await entry.click(); const seen = []; await until(async () => { const w = await lit(); if (w && seen.at(-1) !== w) seen.push(w); return seen.length > 3 }, 'no light'); await p.screenshot({ path: `${shots}/${scheme}-here.png` }); need(seen.join(' ').startsWith('holds herbs'), seen.join(' ')); return seen.join(' ') })
   await ctx.close()
 }
-for (const [f, d] of [[words, wordsDist], [player, playerDist], [settings, settingsDist], [mic, micDist], [rec, recDist], [under, process.env.UNDER], [here, process.env.HERE]]) { if (!d || d === '-') continue; dist = d; observe(); await new Promise((r) => setTimeout(r, 1200)); await f('dark', false); if (f !== here) await f('light', true) }
+/** Finish and Discard of the recording bar under a finger, in WebKit. */
+async function taps(scheme) {
+  const { p, ctx, until, step } = await open(scheme, true, recUrl)
+  const box = p.locator('[data-lexical-editor="true"]').locator('visible=true').first(); const text = () => box.innerText().then((t) => t.trim())
+  const name = (l) => p.getByRole('button', { name: l, exact: true }).locator('visible=true').first()
+  const tap = async (l) => { await name(l).waitFor(); await p.waitForTimeout(400); const b = await name(l).boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2) }
+  await step('a tap on Finish', async () => { heard = 'by a tap'; await tap('Dictate'); await p.waitForTimeout(800); await p.screenshot({ path: `${shots}/${scheme}-taps.png` }); await tap('Finish dictation'); await until(async () => /by a tap/i.test(await text()), 'nothing came') })
+  await step('a tap on Discard', async () => { const was = await text(); heard = 'NO'; if (!(await name('Finish dictation').isVisible().catch(() => false))) await tap('Dictate'); await p.waitForTimeout(800); await tap('Cancel dictation'); await name('Finish dictation').waitFor({ state: 'hidden' }); need((await text()) === was, 'the text changed') })
+  await ctx.close()
+}
+for (const [f, d] of [[words, wordsDist], [player, playerDist], [settings, settingsDist], [mic, micDist], [rec, recDist], [under, process.env.UNDER], [here, process.env.HERE], [taps, process.env.TAPS]]) { if (!d || d === '-') continue; dist = d; observe(); await new Promise((r) => setTimeout(r, 1200)); await f('dark', false); if (f !== here && f !== taps) await f('light', true) }
 console.log(bad ? `${bad} BAD` : 'ALL GOOD'); await browser.close(); process.exit(bad ? 1 : 0)
