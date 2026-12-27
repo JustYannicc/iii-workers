@@ -1,0 +1,44 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/phrases-in-commands-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 629a0c6adb28ac502adfd8204354b7753c29ae5b
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  page:
+    name: the message box and the commands, tests, types and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec biome check src/lib/slash-lists.ts src/lib/slash-commands.ts e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts src/components/chat/composer
+          pnpm exec vitest run src/components/chat src/lib
+      - name: types, also after a red test
+        if: always()
+        working-directory: ade/web
+        run: |
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
+  browser:
+    name: the card in a browser, with pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/skill-phrases.spec.ts --reporter=line --workers=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: target/console-e2e/, retention-days: 3, if-no-files-found: ignore }
