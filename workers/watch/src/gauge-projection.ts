@@ -3,7 +3,7 @@ import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { compactCapture } from "./capture-format.ts";
 import { countsEachLimit } from "./codex-limits.ts";
-import { currentCapacity } from "./projection.ts";
+import { currentCapacity, currentTrial } from "./projection.ts";
 import type {
   BoundRun,
   ProjectionInput,
@@ -235,6 +235,34 @@ const projectedShare = (
   } as const;
 };
 
+/** The dial's search alone. It names no number of accounts, only whether some
+ * are missing for the reserve, or even without one. */
+const trialShare = (
+  source: ProjectionProvider,
+  enrolled: number,
+  { request: { reserve }, verify }: Pick<Snapshot, "request" | "verify">
+) => {
+  const test = currentTrial(source, enrolled, reserve, verify);
+  if (!test) {
+    return;
+  }
+  const { sparePercent, binding } = headroom(test);
+  const reservePercent = Math.floor(reserve * 100 + Number.EPSILON * 100);
+  const below = sparePercent < reservePercent;
+  const covered = sparePercent > reservePercent ? "above" : "at";
+  return {
+    sparePercent,
+    reservePercent,
+    distancePoints: Math.abs(sparePercent - reservePercent),
+    relation: below ? "below" : covered,
+    additional: Number(below),
+    additionalAtZero: Number(sparePercent === 0 && !test(0).feasible),
+    ...constraint(binding),
+    largeRequests: true,
+    upperBound: true,
+  } as const;
+};
+
 const shareFor = (
   { request, verify }: Pick<Snapshot, "request" | "verify">,
   source: ProjectionProvider,
@@ -242,6 +270,9 @@ const shareFor = (
 ) => {
   if (source.blockedWorkUnquantified) {
     return refusedShare(source, enrolled, request.reserve);
+  }
+  if (source.largeRequests) {
+    return trialShare(source, enrolled, { request, verify });
   }
   const capacity = currentCapacity(source, enrolled, request.reserve, verify);
   return capacity && projectedShare(capacity, request.reserve);

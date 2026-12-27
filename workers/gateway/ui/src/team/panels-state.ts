@@ -43,6 +43,7 @@ export const gauges = freshRead(
     accounts: true,
     apart: true,
     bounds: true,
+    largeRequests: true,
     live: true,
     speed: true,
     subscriptions: true,
@@ -183,6 +184,7 @@ export const forecastFor = Atom.family((added: number) =>
       teamForecast,
       {
         apart: true,
+        largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
         teamSizes: added === 0 ? [] : [added],

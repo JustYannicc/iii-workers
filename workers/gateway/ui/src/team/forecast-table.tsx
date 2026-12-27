@@ -60,7 +60,7 @@ const Rows = ({ model }: { model: ForecastModel }) => (
                   className={`pool-capacity-chip ${row.review.short ? "pool-chip-short" : "pool-chip-muted"}`}
                 >
                   <span aria-hidden="true" className="pool-chip-dot" />
-                  {row.review.short ? "Not enough" : "Review"}
+                  {row.review.short ? "Not enough" : row.review.chip}
                 </span>
               ) : (
                 <Verdict verdict={row.verdict} />

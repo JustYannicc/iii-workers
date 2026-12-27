@@ -14,6 +14,8 @@ import {
   ForecastAdditionLimit,
   ForecastReason,
   maxStageSize,
+  largeRequests,
+  notVerified,
   quotaReasons,
 } from "health-contract/forecast-view";
 import type { Forecast } from "health-contract/forecast-view";
@@ -67,7 +69,22 @@ const minimumOf = ({ exactNotComputed, minimumAccounts }: Plan) =>
     exactNotComputed: true as const,
     ...(minimumAccounts !== undefined && { minimumAccounts }),
   };
-const figuresOf = (plan: Plan, minima: boolean, apart: boolean) => {
+const figuresOf = (
+  plan: Plan,
+  minima: boolean,
+  apart: boolean,
+  large: boolean
+) => {
+  // An older page doesn't know the reason and would refuse the answer.
+  if (plan.reason === largeRequests && !large) {
+    return {
+      additional: null,
+      monthlyUsd: null,
+      quality: "review" as const,
+      reason: notVerified,
+      required: null,
+    };
+  }
   // An older page would take the figures for those of all accounts.
   if (plan.apart !== undefined && !apart) {
     return {
@@ -94,7 +111,8 @@ const figuresOf = (plan: Plan, minima: boolean, apart: boolean) => {
 export const published = (
   projection: Projection,
   minima = false,
-  apart = false
+  apart = false,
+  large = false
 ) =>
   Effect.gen(function* publish() {
     const stages: Forecast["stages"][number][] = [];
@@ -106,7 +124,7 @@ export const published = (
         }
         providers.push({
           reason: plan.reason,
-          ...figuresOf(plan, minima, apart),
+          ...figuresOf(plan, minima, apart, large),
           provider: plan.provider,
           paid: plan.paid,
           healthy: plan.healthy,
@@ -164,7 +182,8 @@ export const forecastLive = <R = never, Size = never>(
     teamSizes: readonly number[],
     singleAddition = false,
     minima = false,
-    apart = false
+    apart = false,
+    large = false
   ) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
@@ -198,7 +217,7 @@ export const forecastLive = <R = never, Size = never>(
             ...(size && { admittedThrough: tier?.windows ?? null }),
           })
         ).pipe(
-          Effect.flatMap((row) => published(row, minima, apart)),
+          Effect.flatMap((row) => published(row, minima, apart, large)),
           Effect.mapError(unavailable)
         ),
         new ForecastBusy({
@@ -215,7 +234,13 @@ export const forecastLive = <R = never, Size = never>(
     });
   return implement(
     forecast,
-    ({ apart, teamSizes, singleAddition, minimumAccounts }) =>
+    ({
+      apart,
+      largeRequests: large,
+      teamSizes,
+      singleAddition,
+      minimumAccounts,
+    }) =>
       Effect.gen(function* readForPage() {
         const allowed = yield* callerIs((worker) => worker === "gateway");
         if (!allowed) {
@@ -227,7 +252,8 @@ export const forecastLive = <R = never, Size = never>(
           teamSizes,
           singleAddition,
           minimumAccounts,
-          apart
+          apart,
+          large
         ).pipe(
           Effect.timeoutOrElse({
             duration: deadline,

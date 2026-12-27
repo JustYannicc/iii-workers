@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
 
 import { Effect } from "effect";
-import { quotaReasons } from "health-contract/forecast-view";
+import { largeRequests, quotaReasons } from "health-contract/forecast-view";
 
 import { WatchUnavailable } from "./failure.ts";
 import type { Signal } from "./incidents.ts";
@@ -112,6 +112,9 @@ const shortage = {
   refused:
     "Measured weekly demand alone exceeds capacity at the configured reserve.",
   week: "Weekly demand exceeds capacity at the configured reserve.",
+  // The page can name fewer accounts than there are while this warns.
+  largeRequests:
+    "Accounts are probably running short. Large requests within five hours can need more accounts than the week alone, and the least the forecast names counts only the week.",
 } as const;
 
 export const pausedRecoveries = ({
@@ -144,7 +147,9 @@ export const pausedRecoveries = ({
     }
     if (
       current?.providers.some(
-        (p) => p.provider === row.provider && p.quality === "ready"
+        (p) =>
+          p.provider === row.provider &&
+          (p.quality === "ready" || p.reason === largeRequests)
       ) !== true
     ) {
       kinds.add("reserve");
@@ -163,6 +168,28 @@ export const timeAlerts = (signals: readonly Signal[]) =>
       signal.kind === "readings" ||
       signal.state === "unknown"
   );
+
+const reserveDetails = ({
+  additional,
+  bindingAt,
+  monthlyUsd,
+  quality,
+  reason,
+  shortLimit,
+}: Projection["stages"][number]["providers"][number]) => {
+  if (reason === refusedWork) {
+    return shortage[shortLimit ?? "refused"];
+  }
+  if (reason === largeRequests) {
+    return shortage.largeRequests;
+  }
+  if (reason === quotaReasons.grown) {
+    return shortage.grown;
+  }
+  return quality === "ready"
+    ? `Repeated or projected reserve breach. Limiting interval ${when(bindingAt)}. Additional accounts ${count(additional)}. Incremental monthly USD ${count(monthlyUsd)}.`
+    : undefined;
+};
 
 export const alerts = ({
   status,
@@ -213,22 +240,10 @@ export const alerts = ({
           "The provider failure rate exceeded its threshold during a complete 15-minute interval.",
       });
     }
-    if (breaches.has(provider) && plan?.reason === refusedWork) {
-      signals.push({
-        ...common,
-        kind: "reserve",
-        details: shortage[plan.shortLimit ?? "refused"],
-      });
-    }
-    if (breaches.has(provider) && plan?.reason === quotaReasons.grown) {
-      signals.push({ ...common, kind: "reserve", details: shortage.grown });
-    }
-    if (breaches.has(provider) && plan?.quality === "ready") {
-      signals.push({
-        ...common,
-        kind: "reserve",
-        details: `Repeated or projected reserve breach. Limiting interval ${when(plan.bindingAt)}. Additional accounts ${count(plan.additional)}. Incremental monthly USD ${count(plan.monthlyUsd)}.`,
-      });
+    const details =
+      plan && breaches.has(provider) ? reserveDetails(plan) : undefined;
+    if (details !== undefined) {
+      signals.push({ ...common, kind: "reserve", details });
     }
   }
   return signals;
