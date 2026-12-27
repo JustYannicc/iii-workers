@@ -92,6 +92,16 @@ for (;;) { const [direct, relayed] = await Promise.all([ask('orders::whose'), as
     whose(undefined).then((r) => check('nobody gets in without a token', !r.ok, r)),
     ...(await provider.refused()).map(([what, token]) => whose(token).then((r) => check(`${what} stays out`, !r.ok, r))),
   ])
+  if (provider.exchanged) {
+    const token = await provider.exchanged().catch((error) => error)
+    const says = typeof token === 'string' ? JSON.parse(Buffer.from(token.split('.')[1], 'base64url')) : {}
+    check('the provider gives an agent a token with which it acts for Ada', says.act && says.aud === LISTENER, String(token.message ?? Object.keys(says)))
+    if (says.act) {
+      console.log(`     its claims: ${Object.keys(says).join(', ')}`)
+      const r = await whose(token)
+      check('the agent stays out with it', !r.ok, r)
+    }
+  }
   const why = log('identity')
   check('Gil was refused for the group', why.includes('in none of allowed_groups'), why.slice(-600))
   check('the access token was refused for what it is', why.includes('an access or logout token'), why.slice(-600))

@@ -1,6 +1,7 @@
 // Sets up a sign-in provider with made-up people, and gets their tokens without a browser.
 // Every password and key is new on each run.
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 
 export const LISTENER = 'iii-listener' // the client of the listener under test
@@ -71,7 +72,7 @@ async function authentik() {
   }, 120)
   const clients = {}
   for (const name of [LISTENER, OTHER]) {
-    const provider = await api('POST', 'providers/oauth2/', { name, client_id: name, client_type: 'public', authorization_flow, invalidation_flow, signing_key, property_mappings: scopes, redirect_uris: [], grant_types: ['client_credentials', 'password'], include_claims_in_id_token: true })
+    const provider = await api('POST', 'providers/oauth2/', { name, client_id: name, client_type: 'public', authorization_flow, invalidation_flow, signing_key, property_mappings: scopes, redirect_uris: [], grant_types: ['client_credentials', 'password', 'urn:ietf:params:oauth:grant-type:token-exchange'], include_claims_in_id_token: true })
     await api('POST', 'core/applications/', { name, slug: name, provider: provider.pk })
     clients[name] = provider.pk
   }
@@ -88,6 +89,17 @@ async function authentik() {
     issuer: `${at}/application/o/${LISTENER}/`,
     id: async (person) => (await tokens(person)).id_token,
     refused: async () => [['the access token', (await tokens('ada')).access_token], ['the ID token for another client', (await tokens('ada', OTHER)).id_token]],
+    // An agent of Ada's exchanges a token of theirs for one with which it acts for them (RFC 8693).
+    async exchanged() {
+      await api('PATCH', `providers/oauth2/${clients[LISTENER]}/`, { jwt_federation_providers: [clients[OTHER]] })
+      const make = `from authentik.core.models import Actor, Token, User
+agent = Actor.objects.create(username="agent-of-ada", name="Agent of Ada", path="users", type="service_account", parent=User.objects.get(username="ada"), policy_behavior="mirror")
+print("KEY=" + Token.objects.create(identifier="trial-agent", user=agent, intent="api").key)`
+      const key = execFileSync('docker', ['exec', 'helper', 'ak', 'shell', '-c', make], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 90_000 }).match(/KEY=(\S+)/)?.[1]
+      if (!key) throw new Error('the agent was not made')
+      const type = 'urn:ietf:params:oauth:token-type:access_token'
+      return (await ask('POST', `${at}/application/o/token/`, { form: { grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange', client_id: LISTENER, scope: 'openid profile', subject_token: (await tokens('ada', OTHER)).access_token, subject_token_type: type, requested_token_type: type, actor_token: key, actor_token_type: 'goauthentik.io/oauth/token-type/authentik_token' } })).access_token
+    },
     async rotate() {
       const key = await api('POST', 'crypto/certificatekeypairs/generate/', { common_name: 'new-key', validity_days: 30, alg: 'ecdsa' })
       await api('PATCH', `providers/oauth2/${clients[LISTENER]}/`, { signing_key: key.pk })
