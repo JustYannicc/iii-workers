@@ -1,3 +1,5 @@
+import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+
 import { recapture } from "./capture-format.ts";
 import type { LayoutCache } from "./capture-layout.ts";
 import { DEFAULT_MAX_SAMPLE_GAP_MS, LONGEST_CARRIED_MS } from "./readings.ts";
@@ -21,7 +23,11 @@ const carried = (w: WindowReading, at: number): WindowReading =>
   ended(w, at)
     ? {
         ...w,
-        observedAt: w.resetAt ?? w.observedAt,
+        // The date can lie up to a minute late, and the next answer before it.
+        observedAt: Math.max(
+          w.observedAt,
+          (w.resetAt ?? w.observedAt) - RESET_LEAD_MS
+        ),
         remaining: w.limit ?? w.remaining,
         reserved: 0,
         resetAt: null,

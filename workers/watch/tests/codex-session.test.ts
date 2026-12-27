@@ -273,6 +273,33 @@ test("a date that moves with the answers is none, whatever another account lacks
   );
 });
 
+// The first use falls between two answers. Its date can lie anywhere between the
+// last one that moved and a whole gap later.
+test.each([1, 20, 59, 60, 61, 63, 64, 90, 125])(
+  "the first use %i seconds after an unused limit's last answer keeps one period",
+  (seconds) => {
+    const answers = [0, 60_000, 186_000, 200_000, 500_000];
+    const first = answers[1] ?? 0;
+    const rows = answers.map((later, i) => {
+      const answered = start + later;
+      const from = i < 2 ? answered : start + first + seconds * 1000;
+      return minuteOf(answered + 1000, answered, [
+        { left: limit, periodMs: session, resetAt: from + session },
+        { left: 9000, periodMs: week, resetAt: start + 3 * hour },
+      ]);
+    });
+    const dates = undatedCodex(rows).rows.map(
+      (row) => row.routes[0]?.windows[0]?.resetAt
+    );
+    const real = start + first + seconds * 1000 + session;
+    // A whole limit may lack its date in its first minute. No other date ever
+    // stands for this period.
+    assert.ok(dates.every((date) => date === null || date === real));
+    assert.equal(dates[0], null);
+    assert.equal(dates.at(-1), real);
+  }
+);
+
 test("periods that join keep their dates and prove no first use", () => {
   const rows = Array.from({ length: 700 }, (_, i) => {
     const at = start + i * minute;
@@ -288,7 +315,8 @@ test("periods that join keep their dates and prove no first use", () => {
     new Set(["true true", "true false", "false true", "false false"])
   );
   assert.ok(
+    // The first minute of each of the three periods, seen by up to two answers.
     dated.filter((row) => row.routes[0]?.windows[0]?.resetAt === null).length <=
-      4
+      6
   );
 });

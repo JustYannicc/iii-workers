@@ -89,17 +89,18 @@ const fullPeriodAhead = ({ observedAt, periodMs, resetAt }: Counter) =>
   periodMs !== null && Math.abs(resetAt - observedAt - periodMs) <= lead;
 
 /** Codex dates a limit nobody has used one whole period ahead of every answer,
- * so the date moves as fast as the answers until the first use. The next answer
- * tells: a date that moved with it, though it was not reached, was none.
- * After the last answer only a whole balance can tell. */
-const unused = (w: Counter, next: Counter | undefined) => {
-  if (!fullPeriodAhead(w)) {
-    return false;
-  }
-  return next === undefined || next.observedAt + lead >= w.resetAt
-    ? w.remaining === w.limit
-    : Math.abs(next.resetAt - w.resetAt) > (next.observedAt - w.observedAt) / 2;
-};
+ * so the date moves as fast as the answers until the first use. A whole limit
+ * dated like that needs no date: if its period has begun, a later answer tells.
+ * A booking can lower the balance of an unused limit. Then the next answer
+ * tells: a date it moved, though it was not reached, was none. Dates of one
+ * period lie at most a minute apart. */
+const unused = (w: Counter, next: Counter | undefined) =>
+  fullPeriodAhead(w) &&
+  (w.remaining === w.limit ||
+    (next !== undefined &&
+      next.observedAt + lead < w.resetAt &&
+      Math.abs(next.resetAt - w.resetAt) >
+        Math.min((next.observedAt - w.observedAt) / 2, lead)));
 
 // The provider can date one period a few seconds apart in different answers.
 // Give all of them the latest date. An earlier one could already be over in a
@@ -159,10 +160,16 @@ const follow = (trail: Trail, w: Counter) => {
   }
   datePeriod(trail, w.resetAt);
   trail.waited = undefined;
-  // A new account waits as well, but that says nothing about later periods.
+  // A new account waits as well, and so may one that comes back or was reset by
+  // hand. Only a wait right after a period that ran out tells how the next
+  // ones begin.
+  const ranOut =
+    next !== undefined &&
+    next.observedAt - w.observedAt < LONGEST_CARRIED_MS &&
+    next.observedAt + lead >= w.resetAt;
   return {
     none: false,
-    waits: waited !== undefined && waited.to - waited.from > 2 * lead,
+    waits: ranOut && waited !== undefined && waited.to - waited.from > 2 * lead,
   };
 };
 

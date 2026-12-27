@@ -1,20 +1,12 @@
-// What a real Codex pool can lack for a minute, and when its periods begin.
+// What a real Codex pool can lack for a minute.
 import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
 import { bridgeReadings } from "../src/bridged-readings.ts";
-import { openCapture, recapture, withResets } from "../src/capture-format.ts";
+import { openCapture, recapture } from "../src/capture-format.ts";
 import { packCapture } from "../src/capture-layout.ts";
-import {
-  inventory,
-  limit,
-  noReset,
-  session,
-  week,
-} from "../src/claude-inventory.ts";
-import { replayClaude } from "../src/claude-replay.ts";
-import { measureUsage } from "../src/claude-usage.ts";
+import { limit, session, week } from "../src/claude-inventory.ts";
 import { gaugeView, observation } from "../src/gauge-projection.ts";
 import { gaugePlan, reuseGauges } from "../src/gauge-reuse.ts";
 import { trackHolds } from "../src/held-accounts.ts";
@@ -22,213 +14,9 @@ import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
 import type { Reading } from "../src/readings.ts";
 import { bookedPool } from "./booked-pools.ts";
-import type { BookedPool } from "./booked-pools.ts";
 import { minute, route, sample, start } from "./claude-data.ts";
-import type { Route } from "./claude-data.ts";
+import { codex, dialOf, framesOf, people, pool } from "./codex-pools.ts";
 import { evidenceFor } from "./session-pools.ts";
-
-const people = 5;
-
-const codex = (
-  at: number,
-  account: string,
-  used: readonly [number, number],
-  ends: readonly [number | null, number | null]
-): Route => {
-  const full = route(at, used, account, "one");
-  return {
-    ...full,
-    provider: "codex",
-    windows: full.windows.map(({ claudeWindow: _name, ...w }, i) => ({
-      ...w,
-      resetAt: ends[i] ?? null,
-    })),
-  };
-};
-
-const framesOf = (history: readonly Reading[]) => {
-  const latest = history.at(-1);
-  assert.ok(latest);
-  const inspect = inventory(latest, "codex");
-  assert.ok(!("reason" in inspect));
-  return history.map((row) => {
-    const frame = inspect(row, 1);
-    assert.ok(!("reason" in frame));
-    return frame;
-  });
-};
-
-// The minute in which the joined five hours of an account end.
-const joinedEnd = (account: "a" | "b", i: number) => {
-  const first = account === "a" ? 120 : 300;
-  return i < first ? first : first + 300 * (1 + Math.floor((i - first) / 300));
-};
-
-// Two accounts with five hours that follow each other at fixed times, whatever
-// anybody does. A clock that starts with use would find room that is not there.
-test("joined periods need the third account that a clock by use would save", () => {
-  const work = new Map([
-    [360, 800],
-    [450, 6000],
-    [690, 6000],
-  ]);
-  const last = { a: 0, b: 0 };
-  const spent = { a: 0, b: 0 };
-  const weekly = { a: 0, b: 0 };
-  const history = Array.from({ length: 800 }, (_, i) => {
-    const at = start + i * minute;
-    const routes = (["a", "b"] as const).map((account) => {
-      const until = joinedEnd(account, i);
-      if (until !== last[account]) {
-        last[account] = until;
-        spent[account] = 0;
-      }
-      const busy = i === 690 ? "b" : "a";
-      const used = account === busy ? (work.get(i) ?? 0) : 0;
-      spent[account] += used;
-      weekly[account] += used / 8;
-      return codex(
-        at,
-        account,
-        [spent[account], weekly[account]],
-        [start + until * minute, start + week]
-      );
-    });
-    return sample(at, routes);
-  });
-  const usage = measureUsage(
-    framesOf(history),
-    [{ from: start, to: start + 799 * minute + 1 }],
-    () => 1
-  );
-  assert.ok(!("reason" in usage));
-  const fits = (accountCount: number, byUse: boolean) =>
-    replayClaude(
-      usage.steps,
-      {
-        accountCount,
-        headcount: 2,
-        peaks: [],
-        provider: "codex",
-        reserve: 0,
-        sharedCapacity: false,
-        weeklyDemand: 0,
-      },
-      0,
-      () => byUse
-    ) === null;
-  assert.deepEqual(
-    [fits(2, true), fits(2, false), fits(3, false)],
-    [true, false, true]
-  );
-});
-
-// Weeks of the two accounts end at fixed times, 0.4 of a week apart from each
-// other. The second large request of the first account needs a third account.
-// With a clock by use it would seem to fit.
-const lumpy = (waits: "always" | "once" | "never") => {
-  const step = 110_000;
-  const spent = { a: [0, 0], b: [0, 0] };
-  const ends = { a: [0, 0], b: [0, 0] };
-  const requests = [
-    [1.2, 640],
-    [1.5, 4800],
-    [2.3, 4800],
-  ] as const;
-  let last = start - step;
-  return Array.from({ length: Math.ceil((3 * week) / step) + 5 }, (_, i) => {
-    const at = start + i * step;
-    const now = requests.find(
-      ([when]) => start + when * week > last && start + when * week <= at
-    );
-    last = at;
-    const routes = (["a", "b"] as const).map((account) => {
-      const own = spent[account];
-      const until = ends[account];
-      const origin = start + (account === "a" ? 0.4 : 0) * week;
-      const weekEnd = origin + week * (1 + Math.floor((at - origin) / week));
-      own[1] = weekEnd === until[1] ? (own[1] ?? 0) : 0;
-      until[1] = weekEnd;
-      // Zero stands for five hours that wait for their first use.
-      if (at >= (until[0] ?? 0)) {
-        const first = start + 1.2 * week;
-        const joins = waits === "never" || (waits === "once" && at >= first);
-        until[0] = joins
-          ? start + session * (1 + Math.floor((at - start) / session))
-          : 0;
-        own[0] = 0;
-      }
-      if (now) {
-        until[0] = until[0] === 0 ? at + session : (until[0] ?? 0);
-        own[0] = (own[0] ?? 0) + 1000;
-        own[1] = (own[1] ?? 0) + now[1];
-      }
-      return codex(
-        at,
-        account,
-        [own[0] ?? 0, own[1] ?? 0],
-        [until[0] === 0 ? at + session : (until[0] ?? 0), weekEnd]
-      );
-    });
-    return sample(at, routes);
-  });
-};
-
-test.each(["always", "once", "never"] as const)(
-  "weeks at fixed times get the account they need when five hours wait %s",
-  (waits) => {
-    const history = lumpy(waits);
-    const evidence = evidenceFor(history, people, "codex", "a");
-    const { request, verify } = prepareCapacity(evidence, [], false, true);
-    const [stage] = projectCapacity(request, verify, "exhausted").stages;
-    const [row] = stage?.providers ?? [];
-    assert.equal(row?.required, 3, row?.reason ?? "");
-  }
-);
-
-const moving: BookedPool = {
-  accounts: 2,
-  ages: [0, 71_000],
-  booked: 0,
-  busy: 0.25,
-  provider: "codex",
-  real: 20,
-  weeks: 2,
-};
-
-test("dates of one period a few seconds apart keep the figures", () => {
-  const history = bookedPool(moving);
-  const apart = history.map((row, i) =>
-    i % 7 === 0
-      ? withResets(row, "codex", (_bucket, resetAt) => resetAt + 1000)
-      : row
-  );
-  assert.equal(dialOf(apart), dialOf(history));
-});
-
-const dialOf = (history: readonly Reading[]) => {
-  const evidence = evidenceFor(
-    history,
-    people,
-    "codex",
-    history[0]?.routes[0]?.account
-  );
-  const [row] = gaugeView(prepareCapacity(evidence, [], true)).providers;
-  assert.ok(row);
-  assert.ok("sparePercent" in row, JSON.stringify(row));
-  return row.sparePercent;
-};
-
-const pool = {
-  accounts: 2,
-  ages: [0, 71_000],
-  booked: 0,
-  busy: 0.25,
-  joined: true,
-  provider: "codex",
-  real: 20,
-  weeks: 2,
-} as const satisfies BookedPool;
 
 // Each second is one place where a period can end between an answer and its
 // capture, also when the calendar week opens or closes.
@@ -315,8 +103,8 @@ test("a wait with room in every limit counts for ten minutes and an hour a day",
   );
 });
 
-test("a failed read that looks connected is filled for two minutes at most", () => {
-  const ends = start + 2 * minute - 10_000;
+test("a third missing minute is never filled, even when a limit just ended", () => {
+  const ends = start + 3 * minute - 10_000;
   const rows = [0, 1, 2, 3].map((i) => {
     const at = start + i * minute;
     const own = codex(at - 20_000, "a", [5000, 1000], [ends, start + week]);
@@ -333,7 +121,7 @@ test("a failed read that looks connected is filled for two minutes at most", () 
   });
   assert.deepEqual(
     bridgeReadings(rows, ["codex"]).map((r) => r.routes[0]?.windows.length),
-    [2, 2, 2, 0]
+    [2, 2, 0, 0]
   );
 });
 
@@ -410,6 +198,23 @@ test.each([true, false])(
   }
 );
 
+test("a long wait with room left leaves the plan without figures", () => {
+  const history = bookedPool(pool);
+  const waitsFor = (count: number) =>
+    history.map((row, i) =>
+      i >= 5000 && i < 5000 + count ? holdFirst(row) : row
+    );
+  const figureOf = (rows: readonly Reading[]) => {
+    const account = history[0]?.routes[0]?.account;
+    const evidence = evidenceFor(rows, people, "codex", account);
+    const { request, verify } = prepareCapacity(evidence, [], false, true);
+    const [stage] = projectCapacity(request, verify, "exhausted").stages;
+    return stage?.providers[0]?.required;
+  };
+  assert.equal(figureOf(waitsFor(9)), 2);
+  assert.equal(figureOf(waitsFor(12)), null);
+});
+
 test("an account that waits right now is the reason for no count", () => {
   const history = bookedPool(pool);
   const last = history.at(-1);
@@ -443,20 +248,4 @@ test("a dial lasts until the next capture is due, and no longer", () => {
     assert.equal(shown(at + 85_999), true);
     assert.equal(shown(at + 86_000), false);
   }
-});
-
-test("a Codex limit nobody has used is whole and has no date", () => {
-  const [frame] = framesOf([
-    sample(start, [codex(start, "a", [0, 100], [null, start + week])]),
-  ]);
-  assert.ok(frame);
-  const [slot] = frame.slots;
-  const five = slot?.counters.find((c) => c.name === "five_hour");
-  assert.ok(five);
-  assert.deepEqual(frame.values.slice(five.offset + 1, five.offset + 4), [
-    limit,
-    0,
-    noReset,
-  ]);
-  assert.equal(five.period, session);
 });
