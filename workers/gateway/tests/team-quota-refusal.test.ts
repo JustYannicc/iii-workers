@@ -53,9 +53,9 @@ const stored = Effect.gen(function* read() {
   };
 });
 
-// One request first: it is served by account one, charges each of its six
-// limits once and leaves the session's preference there.
-const served = { charged: [6, 0], pins: ["one"], turns: ["ok true"] };
+// One request first: it is served by account one, charges each of the five
+// limits that count for its model once and leaves the session's preference there.
+const served = { charged: [5, 0], pins: ["one"], turns: ["ok true"] };
 
 const cases = [
   {
@@ -64,7 +64,7 @@ const cases = [
     accounts: ["one", "two"],
     status: 200,
     calls: ["one", "two"],
-    charged: [6, 6],
+    charged: [5, 5],
     pins: ["two"],
     cooling: ["one"],
     turns: ["denied false", "ok true", "ok true"],
@@ -142,7 +142,7 @@ const cases = [
     accounts: ["one", "two"],
     status: 502,
     calls: ["one"],
-    charged: [12, 0],
+    charged: [10, 0],
     pins: served.pins,
     cooling: [],
     turns: ["failed true", "ok true"],
@@ -153,7 +153,7 @@ const cases = [
     accounts: ["one", "two"],
     status: 502,
     calls: ["one"],
-    charged: [12, 0],
+    charged: [10, 0],
     pins: served.pins,
     cooling: [],
     turns: ["failed true", "ok true"],

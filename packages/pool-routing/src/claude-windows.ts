@@ -230,19 +230,21 @@ export const validUndatedLimits = (route: ReportedLimits) => {
   return completeClaudeLimits(route, seen);
 };
 
-// A zero must belong exclusively to a different family. The live caller
-// supplies checked bucket suffixes. History retains names beside opaque aliases.
-export const positiveClaudeWindows = <W extends Counter>(
-  route: {
-    readonly provider: string;
-    readonly billing: string;
-    readonly quotaScope?: string | undefined;
-    readonly noSession?: true | undefined;
-    readonly noWeek?: true | undefined;
-    readonly model: string;
-    readonly observedAt: number;
-    readonly windows: readonly W[];
-  },
+interface ClaudeReading<W extends Counter> {
+  readonly provider: string;
+  readonly billing: string;
+  readonly quotaScope?: string | undefined;
+  readonly noSession?: true | undefined;
+  readonly noWeek?: true | undefined;
+  readonly model: string;
+  readonly observedAt: number;
+  readonly windows: readonly W[];
+}
+
+// Whether a reading can tell the families apart: a known model on a
+// subscription of its own, with nothing but complete and well-formed limits.
+const separable = <W extends Counter>(
+  route: ClaudeReading<W>,
   now: number,
   nameOf: (window: W) => string | undefined
 ) => {
@@ -253,7 +255,7 @@ export const positiveClaudeWindows = <W extends Counter>(
     !claudeFamilies.has(route.model) ||
     route.windows.length > names.size
   ) {
-    return;
+    return false;
   }
   const seen = new Set<string>();
   for (const w of route.windows) {
@@ -263,15 +265,62 @@ export const positiveClaudeWindows = <W extends Counter>(
       !names.has(name) ||
       seen.has(name) ||
       w.shared ||
+      invalidBalance(w) ||
       invalidTerms(w, name, route.observedAt) ||
-      invalidReset(w, now) ||
-      (w.remaining === 0 && claudeWindowApplies(route.model, name))
+      invalidReset(w, now)
     ) {
-      return;
+      return false;
     }
     seen.add(name);
   }
-  if (!completeClaudeLimits(route, seen)) {
+  return completeClaudeLimits(route, seen);
+};
+
+const slug = /^[a-z][a-z0-9-]{0,47}$/u;
+
+/** Names live limits by their bucket, `<subscription>-<name>`. An account has
+ * one subscription, so all of its buckets begin alike. */
+export const bucketNames = () => {
+  let scope: string | undefined;
+  return ({ bucket }: { readonly bucket: string }) => {
+    const end = bucket.lastIndexOf("-");
+    const prefix = bucket.slice(0, end);
+    scope ??= prefix;
+    return scope === prefix && slug.test(prefix)
+      ? bucket.slice(end + 1)
+      : undefined;
+  };
+};
+
+/** The limits a request for this model has to fit in, books on and is ranked
+ * by. Another family's week is none of them. If the reading leaves any doubt
+ * about that, every limit counts. */
+export const limitsFor = <W extends Counter & { readonly bucket: string }>(
+  route: ClaudeReading<W>,
+  now: number
+): readonly W[] => {
+  const nameOf = bucketNames();
+  return separable(route, now, nameOf)
+    ? route.windows.filter((w) =>
+        claudeWindowApplies(route.model, nameOf(w) ?? "")
+      )
+    : route.windows;
+};
+
+// A zero must belong exclusively to a different family. The live caller
+// supplies checked bucket suffixes. History retains names beside opaque aliases.
+export const positiveClaudeWindows = <W extends Counter>(
+  route: ClaudeReading<W>,
+  now: number,
+  nameOf: (window: W) => string | undefined
+) => {
+  if (
+    !separable(route, now, nameOf) ||
+    route.windows.some(
+      (w) =>
+        w.remaining === 0 && claudeWindowApplies(route.model, nameOf(w) ?? "")
+    )
+  ) {
     return;
   }
   const positive = route.windows.filter((w) => w.remaining !== 0);

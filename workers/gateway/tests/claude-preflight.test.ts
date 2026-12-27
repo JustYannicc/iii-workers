@@ -253,7 +253,7 @@ const retryWithReopenedAccount = (fallback: boolean) =>
     );
     const [hold] = (yield* db.current).active;
     assert.ok(hold && !hold.lastResort);
-    assert.equal(hold.estimates.length, 6);
+    assert.equal(hold.estimates.length, 5);
     yield* router.finish(next, { kind: "completed" });
     const state = yield* db.current;
     assert.deepEqual(
@@ -389,6 +389,92 @@ test("a renewal moves an ordinary turn only, and never past the account that com
       const last = yield* router.admit(request, open);
       locks.push(lock, { provider: "claude", account: "a" });
       assert.equal((yield* Effect.flip(check(last))).inventory, "unreadable");
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+/** Sonnet's account with this much left in the week of Opus. */
+const nearly = (left: number, account = "a") => {
+  const r = route(sonnet, account, []);
+  return {
+    ...r,
+    maxStreams: 10,
+    windows: r.windows.map((w, i) => (i === 2 ? { ...w, remaining: left } : w)),
+  };
+};
+
+test("a week of another family that empties before the last check costs a moment", async () => {
+  const caller = { ...principal, maxConcurrent: 10 };
+  const ask = {
+    ...request,
+    principal: caller,
+    verify: Effect.succeed(caller),
+    sessionId: undefined,
+  };
+  await Effect.runPromise(
+    Effect.gen(function* emptied() {
+      for (const spare of [false, true]) {
+        const { db, router, update } = fixture([nearly(100)]);
+        yield* TestClock.setTime(now);
+        const tickets = yield* Effect.all(
+          Array.from({ length: 4 }, () => router.admit(ask, open))
+        );
+        const check = (ticket: (typeof tickets)[number]) =>
+          router.checkDispatch(ticket, caller, ask.model);
+        for (const ticket of tickets) {
+          assert.equal(yield* check(ticket), undefined);
+        }
+        const other = route(sonnet, "b", []);
+        update(spare ? [nearly(0), other] : [nearly(0)]);
+        for (const ticket of tickets) {
+          const refused = yield* Effect.flip(check(ticket));
+          assert.equal(refused.reason, "capacity");
+          assert.equal(refused.accountLimit, true);
+          assert.equal(refused.retryAfterSeconds, 1);
+          yield* router.finish(ticket, { kind: "never_dispatched" });
+        }
+        const { active, cooldowns, settled } = yield* db.current;
+        assert.deepEqual([active, cooldowns, settled], [[], [], []]);
+        const next = yield* router.admit(ask, open);
+        assert.equal(next.account, spare ? "b" : "a");
+        assert.equal((yield* check(next)) === undefined, spare);
+      }
+    }).pipe(Effect.provide(environment))
+  );
+});
+
+test("the last check still sees every change of a limit that counts", async () => {
+  const r = route(sonnet, "a", []);
+  const { router, update } = fixture([
+    { ...r, windows: r.windows.slice(0, 5) },
+  ]);
+  await Effect.runPromise(
+    Effect.gen(function* changed() {
+      yield* TestClock.setTime(now);
+      const ticket = yield* router.admit(request, open);
+      const check = router.checkDispatch(ticket, principal, request.model);
+      assert.equal(yield* check, undefined);
+      // Another family's week may come and go.
+      update([
+        { ...r, windows: r.windows.filter((_, i) => i !== 2 && i !== 5) },
+      ]);
+      assert.equal(yield* check, undefined);
+      for (const windows of [
+        // A limit of its own appears, vanishes, or takes another's place.
+        r.windows,
+        r.windows.slice(0, 4),
+        r.windows.filter((_, i) => i !== 4),
+        // All keys of a shared subscription draw on every limit.
+        r.windows.slice(0, 5).map((w) => ({ ...w, shared: true })),
+      ]) {
+        update([{ ...r, windows }]);
+        const refused = yield* Effect.flip(check);
+        assert.equal(refused.reason, "capacity");
+        assert.equal(refused.accountLimit, undefined);
+        assert.equal(refused.inventory, undefined);
+      }
+      update([{ ...r, windows: r.windows.slice(0, 5) }]);
+      assert.equal(yield* check, undefined);
     }).pipe(Effect.provide(environment))
   );
 });

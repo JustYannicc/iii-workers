@@ -334,9 +334,10 @@ test("a ticket books each limit's own cost and still passes the last check", () 
   const { costs, last } = cheap();
   const at = last.observedAt;
   const { hold, state } = held(costs, last, at);
+  // Nothing on the week of Opus: the request is for Sonnet.
   assert.deepEqual(
     hold.estimates.map(({ amount }) => amount),
-    [30, 10, 10, 10, 10, 10]
+    [30, 10, 10, 10, 10]
   );
   assert.ok(
     reservationValid(last, hold, state, at, options.maxAgeMs, [], costs)
@@ -345,7 +346,7 @@ test("a ticket books each limit's own cost and still passes the last check", () 
   const after = finish(state, at, hold, done, options.pinMs);
   assert.deepEqual(
     after.settled.map(({ amount }) => amount),
-    [30, 10, 10, 10, 10, 10]
+    [30, 10, 10, 10, 10]
   );
 });
 

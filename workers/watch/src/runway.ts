@@ -1,3 +1,5 @@
+import { claudeWindowApplies } from "pool-routing/claude-windows";
+
 import { nextBoundary } from "./calendar.ts";
 import { claudeAlternatives } from "./claude-weeks.ts";
 import { sharedFixedProject } from "./fixed-project.ts";
@@ -747,10 +749,18 @@ const unprojectedZero = (r: RouteReading, projected?: ProjectedDemand) => {
   );
 };
 
-// A Claude fallback may omit a different family's zero. Like admission,
-// runway still needs spendable capacity in every positive window.
+// Whether a limit leaves no room for one more turn. As in admission, another
+// Claude family's week does that only once it is empty.
+const isFull = (r: RouteReading, w: WindowReading) =>
+  w.remaining === 0 ||
+  (w.remaining <= w.reserved &&
+    (w.shared ||
+      w.claudeWindow === undefined ||
+      claudeWindowApplies(r.model, w.claudeWindow)));
+
+// A Claude fallback may omit a different family's zero, but no other limit.
 const spendableFallback = (r: RouteReading) =>
-  r.windows.every((w) => w.remaining === 0 || w.remaining > w.reserved);
+  r.windows.every((w) => w.remaining === 0 || !isFull(r, w));
 
 const noQuota = (
   routes: readonly RouteReading[],
@@ -777,7 +787,7 @@ const noQuota = (
       (r) =>
         r.billing === "quota" &&
         r.windows.every(verified) &&
-        r.windows.some((w) => w.remaining <= w.reserved)
+        r.windows.some((w) => isFull(r, w))
     )
   ) {
     return false;

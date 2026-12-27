@@ -205,3 +205,13 @@ test("a paid limit still names the first period to end", () => {
   assert.ok(refused instanceof RoutingError);
   assert.equal(refused.retryAfterSeconds, 40);
 });
+
+test("a refused caller does not wait for another family's week", () => {
+  // Five hours booked full, 1% left for Opus: Sonnet waits for the reading.
+  const routes = [account([3, 90, 1])];
+  assert.equal(wait(booked(routes, 3), now, routes), 45);
+  const spent = [account([0, 90, 0.5])];
+  assert.equal(wait(empty, now, spent), (4 * hour) / second);
+  const own = [account([90, 90, 0.5], { model: opus })];
+  assert.equal(wait(empty, now, own), week / second);
+});

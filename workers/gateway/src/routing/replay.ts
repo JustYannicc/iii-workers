@@ -3,6 +3,7 @@
 // No prompts, keys, provider calls or database access.
 import { select, spendable } from "pool-routing";
 import type { Charge, Route, Window, Selection } from "pool-routing";
+import { limitsFor } from "pool-routing/claude-windows";
 
 interface Turn {
   readonly at: number;
@@ -39,7 +40,8 @@ export const summarize = ({ waits, cached, input, ...counts }: Totals) => ({
 });
 
 const chargesFor = ({ route, turn, end }: Attempt, at: number): Charge[] =>
-  route.windows.map(({ bucket, unit, resetAt }) => ({
+  // What the turn booked when it was chosen, whenever it is asked for.
+  limitsFor(route, turn.at).map(({ bucket, unit, resetAt }) => ({
     bucket,
     unit,
     metered: route.billing === "metered",

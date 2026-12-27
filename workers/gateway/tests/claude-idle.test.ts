@@ -91,7 +91,10 @@ test("a clock appearing or disappearing never releases or duplicates an active h
     for (const state of [result.state, recover(result.state, now, 2)]) {
       assert.ok(admit(after, state) instanceof RoutingError);
       for (const w of after.windows) {
-        assert.equal(spendable("claude", w, snapshot(state)), 50);
+        assert.equal(
+          spendable("claude", w, snapshot(state)),
+          w.bucket === "a-seven_day_opus" ? 150 : 50
+        );
       }
     }
   }
