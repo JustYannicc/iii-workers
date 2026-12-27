@@ -137,6 +137,7 @@ export const StatusReason = Schema.Literals([
   "permission_denied",
   "rate_limited",
   "unreachable",
+  "not_understood",
   "connect_server_address_invalid",
   "connect_server_unreachable",
 ]);
@@ -172,7 +173,7 @@ export const status = defineFunction({
     }),
     reason: StatusReason.annotate({
       description:
-        "ok, or why not: token_missing, token_file_exposed, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable, or, through a Connect server, connect_server_address_invalid (OP_CONNECT_HOST may not be used) or connect_server_unreachable.",
+        "ok, or why not: token_missing, token_file_exposed, vault_not_set, auth_failed, vault_not_found, vault_ambiguous, permission_denied, rate_limited, unreachable, not_understood (1Password answered in words this worker does not know, most likely a refusal), or, through a Connect server, connect_server_address_invalid (OP_CONNECT_HOST may not be used) or connect_server_unreachable.",
     }),
     through: Schema.optionalKey(
       Schema.Literal("connect_server").annotate({

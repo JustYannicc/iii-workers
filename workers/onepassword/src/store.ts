@@ -159,6 +159,7 @@ const INCONCLUSIVE: ReadonlySet<FailureKind> = new Set([
   "connect_server_address_invalid",
   "connect_server_unreachable",
   "create_unconfirmed",
+  "not_understood",
   "other",
   "token_changed",
   "token_file_exposed",

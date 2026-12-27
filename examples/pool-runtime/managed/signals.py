@@ -351,7 +351,7 @@ def _observation(directory, uid, snapshot, report, now, suffix, fields):
     return item, "unverified"
 
 
-SECRET_STORE_STATES = frozenset("ok limited read_only unreachable refused".split())
+SECRET_STORE_STATES = frozenset("ok limited read_only unreachable not_understood refused".split())
 
 
 def _dated_word(directory, uid, snapshot, report, suffix, word, words, moment):

@@ -25,6 +25,9 @@ export type FailureKind =
   | "rate_limited"
   /** 1Password refused a write because another one changed the vault at the same moment. */
   | "conflict"
+  /** 1Password answered, in words this worker does not know: most often a refusal. */
+  | "not_understood"
+  /** No answer came, 1Password itself is in trouble, or this worker is. */
   | "other";
 
 export class StoreFailed extends Data.TaggedError("StoreFailed")<{
@@ -62,14 +65,24 @@ const BY_PHRASE: readonly (readonly [FailureKind, readonly string[]])[] = [
       "maximum number of this type of requests",
     ],
   ],
-  ["conflict", ["data conflict"]],
+  ["conflict", ["data conflict", "conflict occurred on the server"]],
 ];
+
+// What the SDK says when nothing answered, or 1Password is in trouble itself. Most of it begins with
+// "authentication error", whatever happened.
+const OUTAGE =
+  /error sending request|fetch failed|internal server error|timed? ?out|status code in response: 5\d\d|unexpected error when retrieving response contents/u;
+
+// What it says of a trouble of its own. It passes JavaScript's errors on as text, name first.
+const OWN_TROUBLE =
+  /^(?:range|reference|runtime|syntax|type)error\b|an internal error occurred|invalid client id/u;
 
 /**
  * What a thrown SDK error means. The SDK (0.5) throws plain `Error`s for most failures, so the
  * message is read, lowercased, against the phrases its core uses ("resource not found", "you are
  * not authenticated", "invalid service account token", "you don't have the right permissions").
- * The message itself goes nowhere.
+ * What fits none of them and is no outage is `not_understood`, so that a refusal in new words is
+ * not taken for one. The message itself goes nowhere.
  */
 export const classify = (error: Error): StoreFailed => {
   if (error instanceof StoreFailed) {
@@ -85,9 +98,16 @@ export const classify = (error: Error): StoreFailed => {
   if (message.trim() === "rate limit") {
     return new StoreFailed({ kind: "rate_limited" });
   }
-  const kind =
-    BY_PHRASE.find(([, phrases]) =>
-      phrases.some((phrase) => message.includes(phrase))
-    )?.[0] ?? "other";
-  return new StoreFailed({ kind });
+  const known = BY_PHRASE.find(([, phrases]) =>
+    phrases.some((phrase) => message.includes(phrase))
+  )?.[0];
+  if (known !== undefined) {
+    return new StoreFailed({ kind: known });
+  }
+  const unanswered =
+    message.trim() === "" ||
+    OUTAGE.test(message) ||
+    OWN_TROUBLE.test(`${error.constructor.name}: ${message}`.toLowerCase()) ||
+    OWN_TROUBLE.test(message);
+  return new StoreFailed({ kind: unanswered ? "other" : "not_understood" });
 };

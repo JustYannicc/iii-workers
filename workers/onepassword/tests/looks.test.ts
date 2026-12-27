@@ -131,7 +131,7 @@ test("a status asks 1Password twenty times at once, then every five minutes, and
       const { fails, listed, pass } = world;
       yield* useAll(world);
       const last = (LOOKS_AT_ONCE - 1) * FRESH_AT_MOST_EVERY_MS;
-      fails("no route to host");
+      fails("error sending request");
       // Looks came back meanwhile: one for every five minutes since the first.
       const spare = Math.floor(
         (LOOKS_AT_ONCE * FRESH_AT_MOST_EVERY_MS) / LOOK_EVERY_MS
@@ -162,7 +162,7 @@ test("a status asks 1Password twenty times at once, then every five minutes, and
 test("a day of asking costs no more than three hundred and eight looks", async () => {
   await exercise(({ fails, listed, pass }) =>
     Effect.gen(function* wholeDay() {
-      fails("no route to host");
+      fails("error sending request");
       for (let passed = 0; passed < 24 * hour; passed += 15_000) {
         yield* passed % 30_000 === 0 ? fresh : plain;
         pass(15_000);
@@ -208,7 +208,7 @@ test("a secret that is read is no look, waits for none, and says that 1Password 
   await exercise((world) =>
     Effect.gen(function* back() {
       const { fails, listed, pass } = world;
-      fails("no route to host");
+      fails("error sending request");
       yield* useAll(world);
       yield* fresh;
       pass(FRESH_AT_MOST_EVERY_MS);

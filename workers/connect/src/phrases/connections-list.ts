@@ -21,6 +21,8 @@ export const connectionsListPhrases = {
   "connections-list.rate_limited":
     "1Password is limiting requests. Try again later.",
   "connections-list.unreachable": "Could not reach 1Password. Try again later.",
+  "connections-list.not_understood":
+    "1Password answered in a way this version does not know. If it stays, check the server's access at 1Password.",
   "connections-list.connect_server_address_invalid":
     "The address set for 1Password can't be used. Check it on the server.",
   "connections-list.connect_server_unreachable":

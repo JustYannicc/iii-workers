@@ -177,7 +177,7 @@ class ManagedSignals(unittest.TestCase):
 
         result, code = report()
         self.assertEqual((result["secretStore"], code), ({"state": "limited", "since": NOW - 5_000}, 0))
-        for state in ("ok", "read_only", "unreachable", "refused"):
+        for state in ("ok", "read_only", "unreachable", "not_understood", "refused"):
             self.assertEqual(report(state=state)[0]["secretStore"]["state"], state)
         for change in ({"sequence": 18}, {"generation": 8}, {"state": "other"}, {"state": None},
                        {"since": NOW + 1}, {"since": True}, {"since": 1}, {"account": "one"}):
