@@ -14,8 +14,10 @@ It needs `secrets`, `state`, a CloakBrowser licence key (from [cloakbrowser.dev]
 
 The worker registers a **CloakBrowser** row with connect's Connections page. It reads the key as the secret `CLOAKBROWSER_LICENSE_KEY`, which connect writes with this worker as its reader once whoever runs the engine has allowed it, one of two ways:
 
-- **Declared** (simplest): add [`connect-entry.json`](https://github.com/JustYannicc/iii-workers/blob/main/workers/cloakbrowser/connect-entry.json) to the services of connect's `CONNECT_DESCRIPTIONS_FILE`. The pasted key goes straight to that secret, held to CloakHQ's key shape (`cb_`, then letters, digits, `-` and `_`). Connect keeps the declaration and refuses this worker's own registration, which the worker's log says once at each start.
+- **Declared** (simplest): add [`connect-entry.json`](https://github.com/JustYannicc/iii-workers/blob/main/workers/cloakbrowser/connect-entry.json) to the services of connect's `CONNECT_DESCRIPTIONS_FILE`. The pasted key goes straight to that secret, held to CloakHQ's key shape (`cb_`, then letters, digits, `-` and `_`). Connect keeps the declaration and refuses this worker's own registration, which the worker's log says once at each start. A key already kept under that name, by a script or by hand, is connected by itself, with no paste (`takes_kept`).
 - **Delivered**: with no declaration, connect hands the key over by its delivery rules: list the worker in `CONNECT_DELIVER_TO` (`{"cloakbrowser": ["cloakbrowser"]}`), and a login in `CONNECT_ALLOW_LOGINS` allows it on connect's delivery page.
+
+The row says **Connected** once the browser has launched CloakBrowser with the key, from that launch on: CloakBrowser checks the key with CloakHQ at every launch, and connect asks the browser how the last one went. A launch that ended with 77 (invalid, expired or missing) asks for a new key. A launch that failed for another reason says nothing of the key.
 
 ## Quickstart
 

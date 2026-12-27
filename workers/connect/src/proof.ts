@@ -10,6 +10,14 @@ import type { Saying } from "./said-spec.ts";
 const asksWho = ({ identity }: Pick<Service, "identity">) =>
   identity?.path !== undefined || identity?.url !== undefined;
 
+/** How a key's own program says whether it takes the key: at each launch, in iii's browser. */
+export const launchCheckOf = ({ auth }: Pick<Service, "auth">) =>
+  auth.type === "api_key" &&
+  auth.checked_by !== undefined &&
+  auth.checked_by !== "worker"
+    ? auth.checked_by.browser
+    : undefined;
+
 /**
  * Whether a call tells a working account from another: one of connect's, or for a website, the visit
  * of the worker that keeps its session. A client that gets its own tokens has one in getting them:
@@ -18,6 +26,7 @@ const asksWho = ({ identity }: Pick<Service, "identity">) =>
 export const canProve = (service: Pick<Service, "api" | "auth" | "identity">) =>
   asksWho(service) ||
   service.api.check !== undefined ||
+  launchCheckOf(service) !== undefined ||
   service.auth.type === "client_credentials" ||
   service.auth.type === "web_session";
 
@@ -169,6 +178,7 @@ export const worksWithoutSecret = (
 export const KEY_REPLACING = "credentials.key-renewal-unknown";
 
 const TROUBLES = new Map<string, AccountTrouble>([
+  ["check.not-launched", "awaits_launch"],
   [KEY_REPLACING, "key_replacing"],
   ["check.refused", "access_missing"],
   ["report.permission-missing", "access_missing"],

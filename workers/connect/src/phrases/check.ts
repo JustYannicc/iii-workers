@@ -16,6 +16,8 @@ export const checkPhrases = {
     "{{service}} answered, but not as expected. It is checked again later.",
   "check.first-no":
     "{{service}} refused a check of this account. It is asked once more before that counts.",
+  "check.not-launched":
+    "The key is saved. Whether it works shows the next time iii's browser starts with it.",
   "check.unpaid":
     "{{service}} wants this account paid for before it can be used. Sort that out at {{service}}, then check it here.",
   "check.mcp-refused":

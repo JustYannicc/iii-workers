@@ -262,6 +262,11 @@ const RecordFields = {
   // account's credential becomes a declared copy. An older connect ignores it, and drops it when
   // it writes the record back: the account then needs one sign-in from the page.
   begun_on_page: Schema.optionalKey(Schema.Literal(true)),
+  // The key's reference, when connect took the key over from where it was kept before
+  // (declared-takeover.ts): the declaration said it may, so its copy is written as a pasted key's
+  // is. Another key for the account leaves it out. An older connect ignores it, and drops it when it
+  // writes the record back.
+  taken_over: Schema.optionalKey(Schema.String),
   // The item of the person's password vault an agent connected it with, by the name it had then
   // (vault-keys.ts): connect's own page alone is told. A key the person gives or a new sign-in
   // leaves it out; a rename keeps it, and so does a key the service renewed by itself. An older
