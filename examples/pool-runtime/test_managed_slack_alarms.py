@@ -194,6 +194,7 @@ class Option(unittest.TestCase):
                           side_effect=lambda path: manifest if path.name == "release.json" else limits()), \
                 patch.object(installed.subprocess, "check_output", return_value=b"v26.15.0"), \
                 patch.object(installed, "engine_mounts", return_value=[]), \
+                patch.object(installed.office_lock, "refusal", return_value=None), \
                 patch.object(installed.launch, "main", return_value=0) as launch, \
                 patch.dict(os.environ, {"POOLS_IMAGE": "unused"}), \
                 patch.object(sys, "argv", ["installed.py", *arguments]), \

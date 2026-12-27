@@ -48,6 +48,7 @@ class DockerVersion(unittest.TestCase):
                 patch.object(subprocess, "run") as self.run, \
                 patch.object(installed, "engine_mounts", return_value=[]), \
                 patch.object(installed, "InstalledPolicy") as self.policy, \
+                patch.object(installed.office_lock, "refusal", return_value=None), \
                 patch.object(installed.launch, "main", return_value=0) as self.launch, \
                 patch.dict(os.environ, {"POOLS_IMAGE": "unused", "DOCKER_HOST": "tcp://example.com"}), \
                 patch.object(sys, "argv", ["installed.py", *argv]):

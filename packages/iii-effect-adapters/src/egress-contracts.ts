@@ -41,6 +41,11 @@ export const egressStatus = defineFunction({
      * route that is not running from one whose exit node is offline.
      */
     daemon: maybe(Schema.Boolean),
+    /**
+     * True only while the kernel keeps that tailscaled from connecting past its exit node,
+     * whatever state its node is in. Older tailscale workers cannot do it and leave it out.
+     */
+    locked: maybe(Schema.Boolean),
     up: Schema.Boolean,
   }),
   readOnly: true,

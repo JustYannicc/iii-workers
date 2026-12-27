@@ -146,6 +146,7 @@ export const vaultFixture = Effect.gen(function* vaultFixture() {
             since: 1,
             up: route.up,
             daemon: route.daemon,
+            locked: true,
             listening: { socks: true, http: null },
             proxy: "socks5h://127.0.0.1:9878",
             exit_node: { name: "test", online: true, in_use: true },
