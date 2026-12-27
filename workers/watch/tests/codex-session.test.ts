@@ -1,0 +1,243 @@
+// Codex pools with a five-hour limit, recorded as a real pool records: answers
+// older than their capture, and periods that end at any second.
+import assert from "node:assert/strict";
+
+import { test } from "vitest";
+
+import { bridgeReadings } from "../src/bridged-readings.ts";
+import { limit, session, week } from "../src/claude-inventory.ts";
+import { undatedCodex } from "../src/codex-limits.ts";
+import { gaugeView } from "../src/gauge-projection.ts";
+import { prepareCapacity } from "../src/prepare-capacity.ts";
+import { projectCapacity } from "../src/projection.ts";
+import type { Reading } from "../src/readings.ts";
+import { bookedPool } from "./booked-pools.ts";
+import type { BookedPool } from "./booked-pools.ts";
+import { minute, route, sample, start } from "./claude-data.ts";
+import { evidenceFor } from "./session-pools.ts";
+
+const hour = 60 * minute;
+const people = 5;
+const reserve = 0.2;
+const pool = {
+  accounts: 4,
+  booked: 0,
+  busy: 0.25,
+  provider: "codex",
+  real: 20,
+  weeks: 2,
+} as const satisfies BookedPool;
+
+const figuresOf = (history: readonly Reading[]) => {
+  const account = history[0]?.routes[0]?.account;
+  const evidence = evidenceFor(history, people, "codex", account);
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const [stage] = projectCapacity(request, verify, "exhausted").stages;
+  const [dial] = gaugeView(prepareCapacity(evidence, [], true)).providers;
+  return {
+    dial: dial && "sparePercent" in dial ? dial.sparePercent : dial?.state,
+    required: stage?.providers[0]?.required,
+  };
+};
+
+// What the weekly limits of all accounts lost in the heaviest calendar week. A
+// week that ended is whole again before its next fall.
+const heaviestWeek = (history: readonly Reading[]) => {
+  const used = Array.from({ length: pool.weeks }, () => 0);
+  const last = new Map<string, number>();
+  for (const row of history) {
+    const index = Math.floor((row.at - start) / week);
+    const weeks = new Map(
+      row.routes.flatMap((r) =>
+        r.windows.flatMap((w) => (w.periodMs === week ? [[w.bucket, w]] : []))
+      )
+    );
+    for (const [bucket, { remaining }] of weeks) {
+      const before = last.get(bucket) ?? limit;
+      last.set(bucket, remaining);
+      if (index >= 0 && index < used.length) {
+        const from = remaining > before ? limit : before;
+        used[index] = (used[index] ?? 0) + from - remaining;
+      }
+    }
+  }
+  return Math.max(...used);
+};
+
+test.each([
+  {
+    // No period ends between an answer and its capture.
+    name: "with answers older than their capture",
+    recorded: {
+      ...pool,
+      ages: [26_000, 26_000],
+      joined: true,
+      sessionEnds: 20_000,
+    },
+  },
+  {
+    // Nobody works around a refill, so no debit falls into that minute.
+    name: "with periods that end between an answer and its capture",
+    recorded: {
+      ...pool,
+      ages: [26_000, 58_000],
+      joined: true,
+      pause: 10 * minute,
+    },
+  },
+  {
+    // Answers come at once and no request falls near a refill.
+    name: "with limits that date themselves anew until somebody uses them",
+    recorded: { ...pool, ages: [0, 1] },
+  },
+  {
+    name: "as a real pool records it",
+    recorded: { ...pool, ages: [26_000, 71_000] },
+  },
+] as const)("a Codex pool shows its true figures $name", ({ recorded }) => {
+  const history = bookedPool(recorded);
+  const used = heaviestWeek(history);
+  const { dial, required } = figuresOf(history);
+  // Five hours are never short here, so the week alone decides. What nobody saw
+  // at the end of a period is estimated, so a point less may be left.
+  const left = Math.floor(100 - (100 * used) / (pool.accounts * limit));
+  assert.ok(dial === left || dial === left - 1, `${dial} for ${left}`);
+  assert.equal(
+    required,
+    Math.max(pool.accounts, Math.ceil(used / (limit * (1 - reserve))))
+  );
+});
+
+// One account through the capture's arithmetic, minute by minute.
+const minuteOf = (
+  at: number,
+  answered: number,
+  windows: readonly {
+    readonly left: number;
+    readonly periodMs: number;
+    readonly resetAt: number;
+  }[]
+) =>
+  sample(at, [
+    {
+      ...route(answered, [], "a", "one"),
+      ...(windows.length === 0 && {
+        healthy: false,
+        unavailable: true as const,
+      }),
+      provider: "codex",
+      windows: windows.map(({ left, periodMs, resetAt }) => ({
+        bucket: `a-${periodMs}`,
+        cadence: "fixed" as const,
+        kind: "quota" as const,
+        limit,
+        observedAt: answered,
+        periodMs,
+        remaining: left,
+        reserved: 0,
+        resetAt,
+        shared: false,
+        unit: "basis_points" as const,
+      })),
+    },
+  ]);
+
+test("a filled minute never carries the next one", () => {
+  const ends = start + 10 * hour;
+  const rows = Array.from({ length: 6 }, (_, i) => {
+    const at = start + i * minute;
+    const left = [{ left: 9000, periodMs: week, resetAt: ends }];
+    return minuteOf(at, at - 5000, i === 0 ? left : []);
+  });
+  const read = bridgeReadings(rows, ["codex"]).map(
+    (row) => row.routes[0]?.windows.length
+  );
+  assert.deepEqual(read, [1, 1, 0, 0, 0, 0]);
+});
+
+test("the ends of two limits explain two missing minutes in a row", () => {
+  const first = start + minute - 20_000;
+  const second = start + 2 * minute - 20_000;
+  const rows = [0, 1, 2, 3].map((i) => {
+    const at = start + i * minute;
+    const both = [
+      { left: 5000, periodMs: session, resetAt: first },
+      { left: 9000, periodMs: week, resetAt: second },
+    ];
+    return minuteOf(at, at - 30_000, i === 0 ? both : []);
+  });
+  const bridged = bridgeReadings(rows, ["codex"]).map((row) =>
+    row.routes[0]?.windows.map((w) => [w.remaining, w.resetAt])
+  );
+  assert.deepEqual(bridged, [
+    [
+      [5000, first],
+      [9000, second],
+    ],
+    [
+      [limit, null],
+      [9000, second],
+    ],
+    [
+      [limit, null],
+      [limit, null],
+    ],
+    [],
+  ]);
+});
+
+test("a limit carried on keeps the time of its real answer", () => {
+  const ends = start + 2 * minute + 5000;
+  const [, bridged] = bridgeReadings(
+    [
+      minuteOf(start, start - 40_000, [
+        { left: 1000, periodMs: session, resetAt: ends },
+      ]),
+      minuteOf(start + minute, start + minute - 5000, []),
+    ],
+    ["codex"]
+  );
+  assert.equal(bridged?.routes[0]?.windows[0]?.observedAt, start - 40_000);
+});
+
+test("a date that moves with the answers is none, whatever another account lacks", () => {
+  const rows = Array.from({ length: 5 }, (_, i) => {
+    const at = start + i * minute;
+    // The third capture holds the same answer as the second.
+    const answered = i === 2 ? at - minute - 1000 : at - 1000;
+    const idle = minuteOf(at, answered, [
+      { left: limit, periodMs: session, resetAt: answered + session },
+      { left: 9000, periodMs: week, resetAt: start + 3 * hour },
+    ]);
+    const other = { ...route(at, [], "b", "one"), provider: "codex" };
+    return sample(at, [
+      ...(i === 1
+        ? [{ ...other, healthy: false, unavailable: true as const }]
+        : []),
+      ...idle.routes,
+    ]);
+  });
+  const { rows: undated, startsWithUse } = undatedCodex(rows);
+  assert.equal(startsWithUse, true);
+  assert.deepEqual(
+    undated.map((row) => row.routes.at(-1)?.windows.map((w) => w.resetAt)),
+    rows.map(() => [null, start + 3 * hour])
+  );
+});
+
+test("periods that join keep their dates and prove no first use", () => {
+  const rows = Array.from({ length: 700 }, (_, i) => {
+    const at = start + i * minute;
+    const ends = start + session * (1 + Math.floor((at - start) / session));
+    return minuteOf(at, at, [
+      { left: limit, periodMs: session, resetAt: ends },
+      { left: 9000, periodMs: week, resetAt: start + week },
+    ]);
+  });
+  const { rows: dated, startsWithUse } = undatedCodex(rows);
+  assert.equal(startsWithUse, false);
+  assert.ok(
+    dated.filter((row) => row.routes[0]?.windows[0]?.resetAt === null).length <=
+      4
+  );
+});
