@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 64ba25c59014629b41502863dc4169af5b7fbd40
+  COMMIT: fa7671120b27198373d972dc2c759c6b079c26ce
   III_TELEMETRY_ENABLED: "false"
   FILES: src/hooks/use-worker-presence.ts src/hooks/use-worker-presence.test.tsx e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts src/components/chat/composer/host.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SkillPhraseCard.tsx src/components/chat/composer/tiptap/hold-place.ts src/components/chat/composer/tiptap/skill-phrases.test.tsx src/components/chat/composer/tiptap/skill-phrases.ts src/components/chat/composer/tiptap/spoken-words.ts src/components/chat/composer/tiptap/use-skill-by-meaning.test.tsx src/components/chat/composer/tiptap/use-skill-by-meaning.ts src/lib/composer-place.test.ts src/lib/composer-place.ts src/lib/skill-meaning-source.ts src/lib/skill-meaning.sentences.json src/lib/skill-meaning.test.ts src/lib/skill-meaning.ts src/lib/skill-phrase-source.ts src/lib/skill-phrases.test.ts src/lib/skill-phrases.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/SkillMeaningRow.test.tsx src/pages/Configuration/tabs/SkillMeaningRow.tsx 
 jobs:
