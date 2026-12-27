@@ -205,7 +205,7 @@ async function taps(scheme) {
   const own = p.locator('.voice-composer-btn').locator('visible=true').first(); await own.waitFor({ timeout: 30000 })
   const tap = async (l) => { if (l === 'Dictate') { const m = await own.boundingBox(); await p.touchscreen.tap(m.x + m.width / 2, m.y + m.height / 2); return } await name(l).waitFor(); await p.waitForTimeout(400); const b = await name(l).boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2) }
   await step('a tap on Finish', async () => { heard = 'by a tap'; await tap('Dictate'); await p.waitForTimeout(800); await p.screenshot({ path: `${shots}/${scheme}-taps.png` }); await tap('Finish dictation'); await until(async () => /by a tap/i.test(await text()), 'nothing came') })
-  await step('a tap on Discard', async () => { const was = await text(); heard = 'NO'; if (!(await name('Finish dictation').isVisible().catch(() => false))) await tap('Dictate'); await p.waitForTimeout(800); await tap('Cancel dictation'); await name('Finish dictation').waitFor({ state: 'hidden' }); need((await text()) === was, 'the text changed') })
+  await step('a tap on Discard', async () => { await p.waitForTimeout(1200); const was = await text(); heard = 'NO'; if (!(await name('Finish dictation').isVisible().catch(() => false))) await tap('Dictate'); await p.waitForTimeout(800); await tap('Cancel dictation'); await name('Finish dictation').waitFor({ state: 'hidden' }); need((await text()) === was, 'the text changed') })
   await ctx.close()
 }
 /** A letter with Shift while a recording runs that the mouse started, after the shortcut had started one. */

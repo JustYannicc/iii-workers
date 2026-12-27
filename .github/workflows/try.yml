@@ -11,12 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: letter, commit: 1e91f1ee331f13ef6a8fbf1d97cbfa07ec136839, voice: "" }
-          - { what: letter, commit: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2, voice: "", lost: "1" }
-          - { what: rec, commit: aa212b1766f5a9466fc9d5f6ac0b2a45a23cbcc7, voice: "" }
           - { what: taps, commit: 0a1b958048634c801e0ff7b04a9b95297c652200, voice: "" }
-          # iii's main, where the same taps are to be lost: green when they are.
-          - { what: taps, commit: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2, voice: "", lost: "1" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -55,28 +50,3 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: "pictures ${{ matrix.what }}${{ matrix.lost && ' main' || '' }}", path: pics/, retention-days: 4, if-no-files-found: ignore }
-  pages:
-    name: ${{ matrix.name }} page tests
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: light, commit: 77466501cc8d3a8e264c27f1c6aeb4e415268f04 }
-          - { name: button, commit: e74d9d5cfcf004b1eb4846e7f293128f03c5c77a }
-          - { name: player, commit: c6e0e616ac0ee86d0811396eee9ca3b34bde4e6d }
-          - { name: settings and switches, commit: 597ad302a87cebd1df0e24c87ab4a11a88f70997 }
-          - { name: only its own keys, commit: 1e91f1ee331f13ef6a8fbf1d97cbfa07ec136839 }
-          - { name: escape, commit: 0a1b958048634c801e0ff7b04a9b95297c652200 }
-          - { name: kept dictation, commit: 56f682f17d760f87629537f0d2b5d7c52dc5aee6 }
-          - { name: speak and send, commit: aa212b1766f5a9466fc9d5f6ac0b2a45a23cbcc7 }
-          - { name: mic, commit: 75e91cd71495bbafb275cd5da7d695416e2611f3 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir voice/ui build
-      - if: always()
-        run: pnpm --dir voice/ui test
