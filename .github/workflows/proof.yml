@@ -7,6 +7,7 @@ permissions:
 env:
   REPOSITORY: JustYannicc/workers
   OURS: "a668530dc6ad6fb4756c0ff9e29a853bb498097d"
+  RELEASE: "cf41b136b1a89b4a6921d40b6c129370cf5ebc9c"
   BASE: "e2807a8a919b05b29ba562dfd3975da0a0deb80a"
   JOINED: "eb3629b95d60a4ebe15eddaa327de02af2a4f883"
   INTO: "766a63850c37064fa02184c718f4ac5a8d18199c"
@@ -21,6 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { head: RELEASE, page: both, browser: webkit }
           - { head: BASE, page: both, browser: webkit }
           - { head: JOINED, page: both, browser: chromium }
           - { head: JOINED, page: both, browser: webkit }
@@ -28,7 +30,7 @@ jobs:
       - &commit
         name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ env[matrix.head] }}" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 "https://github.com/${{ matrix.head == 'RELEASE' && 'iii-hq/workers' || env.REPOSITORY }}.git" "${{ env[matrix.head] }}" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - &node
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444

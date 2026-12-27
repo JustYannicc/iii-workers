@@ -1,5 +1,5 @@
 // usage: node look.mjs return|back [webkit], WEB=<checkout>/ade/web to build from elsewhere   One page built from the worktree, no engine, nothing leaves the machine.
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 const which = process.argv[2]
@@ -16,7 +16,9 @@ const { devices, ...browsers } = pw.default ?? pw
 const out = `${here}/out`
 mkdirSync(out, { recursive: true })
 const entry = `${web}/e2e/zz-look.tsx`
-copyFileSync(`${here}/${which}.tsx`, entry)
+// iii's released console has only the one message box.
+const onlyClassic = which === 'both' && !existsSync(`${web}/src/components/chat/composer/tiptap`)
+copyFileSync(`${here}/${onlyClassic ? 'both-release' : which}.tsx`, entry)
 const files = new Map()
 let head = ''
 try {
@@ -63,7 +65,7 @@ async function page({ keyboard, query = '', ...device }) {
 if (which === 'both') {
   // The pull and the box that folds, together: the keyboard goes during the pull, the box folds when the finger lifts.
   const webkit = engine === 'webkit'
-  for (const [name, query] of [['classic', ''], ['rich', '?rich']]) for (const draft of ['', 'half a message']) {
+  for (const [name, query] of onlyClassic ? [['classic', '']] : [['classic', ''], ['rich', '?rich']]) for (const draft of ['', 'half a message']) {
     const what = `${name}, ${draft ? 'half a message' : 'empty'}`
     const p = await page({ ...(webkit ? { ...devices['iPhone 15'], keyboard: true } : phone), query })
     const full = p.viewportSize()
