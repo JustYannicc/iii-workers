@@ -57,3 +57,30 @@ export function* observations(start, loads) {
     yield { at, routes };
   }
 }
+
+// What the Gateway has booked at a capture. A request runs in the minute before
+// each debit. Another one ends right after the answer that shows the debit. The
+// next answer covers it and shows no use, so its whole booking comes back.
+export function bookings(at, loads) {
+  const booked = (account, settledAt) =>
+    ["primary", "secondary"].map((name) => ({
+      amount: 100,
+      bucket: `proof-${account}-${name}`,
+      metered: false,
+      provider: "codex",
+      resetAt: 0,
+      settledAt,
+      unit: "basis_points",
+    }));
+  const running = loads.get(at + minute);
+  const ended = loads.get(at);
+  return {
+    streams: running
+      ? [{ provider: "codex", account: running, count: 1, retryAt: 0 }]
+      : [],
+    charges: [
+      ...(running ? booked(running, null) : []),
+      ...(ended ? booked(ended, at) : []),
+    ],
+  };
+}
