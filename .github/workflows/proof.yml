@@ -1,11 +1,11 @@
-name: The final head for a console, its page and all web tests
+name: The final head for a console, all of its parts
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 2cc79dc0924c8dce66ff244231b7e9bf1c0badea
+  COMMIT: 2d7937da73aea622d07a9adc5f25f7502d936ab5
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -46,13 +46,57 @@ jobs:
           # Five known ones, in files whose owners decide; anything else is new.
           ! grep -vE 'file=(ade/web/)?src/components/(chat/ChatAside|chat/ShownModels.test|ui/Select|ui/code-editor-quick-edit)\.tsx' /tmp/kinds
           test -s /tmp/kinds
-  same:
-    name: only two test files differ from the commit whose programs were built
+  rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - cargo test --locked --all-features --no-fail-fast
+          - cargo clippy --locked --all-targets --all-features -- -D warnings
+          - cargo fmt --check
+    env: { VITE_ADE_ENGINE_SWITCHER: "off", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - if: "!contains(matrix.run, 'fmt')"
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
+      - working-directory: ade
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The shared package and the pages this head changes
+        run: |
+          bad=0
+          for d in packages/console-ui traces/ui iii-cloud/ui sentinel/ui onboarding/ui; do [ -f $d/package.json ] || continue; echo "== $d"; pnpm --dir $d run --if-present test || bad=1; done
+          node --test onboarding/tests/*.test.mjs || bad=1
+          exit $bad
+  programs:
+    name: the console program, ${{ matrix.console.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        console:
+          - { name: new, commit: 2d7937da73aea622d07a9adc5f25f7502d936ab5 }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
       - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git tag new FETCH_HEAD
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a0cb9349fac9a2ede7c69ba95095a83eb370fe46 && git tag built FETCH_HEAD
-          git diff --name-only built new | tee /tmp/d
-          [ "$(cat /tmp/d)" = "$(printf 'ade/web/src/hooks/use-conversations.new-draft.test.tsx\nade/web/src/hooks/use-conversations.stash.test.tsx')" ]
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
+      - working-directory: ade
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --release --bin ade
+          mkdir -p ../out && cp "$(find ../target target -path '*release/ade' -type f 2>/dev/null | head -1)" ../out/ade-${{ matrix.console.name }} && sha256sum ../out/*
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "ade-${{ matrix.console.name }}", path: out/, retention-days: 5 }
