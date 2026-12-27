@@ -11,6 +11,7 @@ export {
   writerFaults,
   WriterSignals,
 } from "./writer-signals.ts";
+export type { AccountOut } from "../proxy/accounts-out.ts";
 export type { LeftOut } from "../proxy/left-out.ts";
 export type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 export type { UsageCheck } from "../proxy/usage-shape.ts";

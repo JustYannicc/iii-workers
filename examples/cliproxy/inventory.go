@@ -451,6 +451,8 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			if other.blocked.denies(r.Model) {
 				r.modelRefused = true
 			}
+			// It closes this key too. Never into the other reading's own list.
+			r.blocked.held = slices.Concat(r.blocked.held, other.blocked.held)
 			// Its answer holds for the whole subscription, whichever key asked first.
 			if flags := other.paid(); flags != 0 {
 				paid |= flags
@@ -580,6 +582,8 @@ func (a *slot) project(m model, r reading, at time.Time) route {
 	if row.NoSession && a.sessionExhausted(at.UnixMilli()) {
 		if a.sessionAssumed(at.UnixMilli()) {
 			row.blocked.flags = row.blocked.flags&^usageChecked | invalidUsage
+		} else {
+			row.blocked.held = append(slices.Clone(row.blocked.held), a.heldSession())
 		}
 		row.Healthy = false
 		row.Windows = []window{}

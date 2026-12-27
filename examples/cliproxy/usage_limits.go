@@ -26,6 +26,30 @@ type usageBlocks struct {
 	noSession bool
 	noWeek    bool
 	session   sessionZero
+	// Says why models are out, never whether.
+	held []heldLimit
+}
+
+// A limit that was seen empty, that the answers no longer name, and that is
+// still counted as empty. A scope is "" for all models, as in refuse.
+type heldLimit struct {
+	scope string
+	until int64
+	// The provider gave no reset, so this is the end of a full period.
+	estimated bool
+}
+
+// The held limit that keeps a model out the longest, or none.
+func (b usageBlocks) heldFor(model string) heldLimit {
+	var last heldLimit
+	for _, h := range b.held {
+		var own usageBlocks
+		own.refuseFamily(h.scope)
+		if h.until > last.until && own.denies(model) {
+			last = h
+		}
+	}
+	return last
 }
 
 func (b usageBlocks) denies(model string) bool {

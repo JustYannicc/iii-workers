@@ -10,6 +10,7 @@ import { Deferred, Effect, Fiber } from "effect";
 import * as Schema from "effect/Schema";
 import { onTestFinished, test } from "vitest";
 
+import { accountsOut } from "../../gateway/src/proxy/accounts-out.ts";
 import { proxyClient } from "../../gateway/src/proxy/client.ts";
 import { leftOut } from "../../gateway/src/proxy/left-out.ts";
 import { renewalTroubles } from "../../gateway/src/proxy/renewal-trouble.ts";
@@ -67,6 +68,32 @@ test("a failed inventory says nothing about renewals", async () => {
   await assert.rejects(readFile(`${file}.renewals`));
 });
 
+test.each([
+  ["cannot say who is out", null],
+  ["has nobody out", []],
+  ["has an older proxy", undefined],
+] as const)(
+  "a writer that %s never claims anything else",
+  async (_who, accounts) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "accounts-out-"));
+    onTestFinished(async () => {
+      await rm(dir, { recursive: true, force: true });
+    });
+    const file = path.join(dir, "operator.json");
+    const signals = writerSignals(file, { runSequence: 5, launchOrdinal: 2 });
+    signals.generation(3);
+    signals.accountsOut(accounts);
+    signals.record("scheduled_inventory_available");
+    await signals.close();
+    const written = readFile(`${file}.accounts-out`, "utf-8");
+    if (accounts === undefined) {
+      await assert.rejects(written);
+    } else {
+      assert.deepEqual(json(await written).accounts, accounts);
+    }
+  }
+);
+
 test("a writer that cannot read its journal says so with the list's own file", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "renewals-"));
   onTestFinished(async () => {
@@ -95,6 +122,10 @@ test("what the proxy says of its accounts ends up in the operator report's files
     // As the proxy spells it.
     response.setHeader("X-Pool-Renewals", "v1;second=lost,7");
     response.setHeader("X-Pool-Left-Out", "v1;first=extra_usage_enabled");
+    response.setHeader(
+      "X-Pool-Accounts-Out",
+      "v1;second=empty_limit,9,estimated"
+    );
     response.end(
       JSON.stringify(
         slots.map(({ account, provider }) => ({
@@ -138,6 +169,7 @@ test("what the proxy says of its accounts ends up in the operator report's files
           },
           {
             read,
+            accountsOut,
             leftOut,
             renewals: (routes) => Effect.succeed(renewalTroubles(routes)),
           },
@@ -177,4 +209,15 @@ test("what the proxy says of its accounts ends up in the operator report's files
   ]);
   const report = json(await readFile(file, "utf-8"));
   assert.equal(out.sequence, report.sequence);
+  const waiting = json(await readFile(`${file}.accounts-out`, "utf-8"));
+  assert.deepEqual(waiting.accounts, [
+    {
+      position: 2,
+      provider: "codex",
+      reason: "empty_limit",
+      until: 9,
+      estimated: true,
+    },
+  ]);
+  assert.equal(waiting.sequence, report.sequence);
 });

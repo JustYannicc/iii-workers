@@ -323,7 +323,8 @@ USAGE_CODES = frozenset((
 ))
 
 
-def _observation(directory, uid, snapshot, report, now, suffix, fields):
+def _observation(directory, uid, snapshot, report, now, suffix, fields, *, later=False):
+    """The companion file of exactly this inventory. With `later`, it may hold fields nobody here knows."""
     # A reader between renames must never join different publications.
     evidence = report["inventoryEvidence"]
     age = evidence["ageMs"]
@@ -345,7 +346,8 @@ def _observation(directory, uid, snapshot, report, now, suffix, fields):
         return None, "unverified"
     binding = ("version", "runSequence", "launchOrdinal", "generation",
                "startedAt", "sequence", "checkedAt")
-    if (type(item) is not dict or item.keys() != {*binding, "observedAt", *fields}
+    known = {*binding, "observedAt", *fields}
+    if (type(item) is not dict or not known <= item.keys() or not later and item.keys() != known
             or any(type(item[k]) is not int or item[k] != snapshot[k] for k in binding)
             or not _safe_integer(item["observedAt"]) or item["observedAt"] != now - age):
         return None, "unverified"
@@ -437,6 +439,34 @@ def _left_out(directory, uid, snapshot, report, now):
     return {"accounts": sorted(item["accounts"], key=lambda row: row["position"]),
             "read": sorted(item["read"], key=lambda row: row["position"]), "unserved": sorted(unserved),
             "withoutWeek": sorted(item["withoutWeek"]), "order": item["order"]}
+
+
+OUT_REASONS = frozenset(("empty_limit",))
+OUT_PROVIDERS = frozenset(("codex", "claude", "google-ultra", "meta", "xai", "gemini-api"))
+
+
+def _accounts_out(directory, uid, snapshot, report, now):
+    """Accounts that are out for a reason no other list has, or None while nobody can say.
+
+    A later writer can know more reasons and fields. They never cost the list."""
+    item, _ = _observation(directory, uid, snapshot, report, now, "accounts-out", {"accounts"}, later=True)
+    rows = item["accounts"] if item is not None else None
+    if type(rows) is not list or len(rows) > 512:
+        return None
+    out = []
+    for row in rows:
+        if (type(row) is not dict or not _safe_integer(row.get("position"))
+                or type(row.get("provider")) is not str or type(row.get("reason")) is not str
+                or "until" in row and not _safe_integer(row["until"])
+                or any(row.get(key, True) is not True for key in ("estimated", "partly"))):
+            return None
+        out.append({"position": row["position"],
+                    "provider": row["provider"] if row["provider"] in OUT_PROVIDERS else "other",
+                    "reason": row["reason"] if row["reason"] in OUT_REASONS else "other",
+                    **{key: row[key] for key in ("until", "estimated", "partly") if key in row}})
+    if len({row["position"] for row in out}) != len(out):
+        return None
+    return sorted(out, key=lambda row: (row.get("until", MAX_SAFE_INTEGER), row["position"]))
 
 
 OUTSIDE_STATES = frozenset("office_route address_check secret_store checking".split())
@@ -531,6 +561,7 @@ def check_writer(
     result["missedInventory"] = _missed_inventory(health_directory, expected_uid, snapshot, result)
     result["renewals"] = _renewals(health_directory, expected_uid, snapshot, result, now_ms)
     result["leftOut"] = _left_out(health_directory, expected_uid, snapshot, result, now_ms)
+    result["accountsOut"] = _accounts_out(health_directory, expected_uid, snapshot, result, now_ms)
     result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(
         health_directory, expected_uid, snapshot, result, now_ms)

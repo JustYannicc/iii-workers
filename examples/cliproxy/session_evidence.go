@@ -28,7 +28,7 @@ func (u *usageWindows) rememberSession(usable bool, listed sessionListing, repea
 	seen := sessionZero{at: u.now, unclear: listed == sessionUnclear}
 	if repeated || !usable && listed != sessionNull {
 		seen.until = u.now + sessionMs
-		seen.assumed = true
+		seen.assumed, seen.estimated = true, true
 	} else if usable {
 		for _, w := range u.result {
 			if w.PeriodMs >= weekMs || w.Remaining > 0 || slices.Contains(u.implied, w.Bucket) {
@@ -38,7 +38,9 @@ func (u *usageWindows) rememberSession(usable bool, listed sessionListing, repea
 			if until == 0 {
 				until = u.now + w.PeriodMs
 			}
-			seen.until = max(seen.until, until)
+			if until > seen.until {
+				seen.until, seen.estimated = until, w.ResetAt == 0
+			}
 		}
 	}
 	if seen.until > 0 {

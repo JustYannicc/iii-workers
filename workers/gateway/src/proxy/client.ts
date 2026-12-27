@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { Data, Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 
+import { accountsOutHeader, rememberAccountsOut } from "./accounts-out.ts";
 import { leftOutHeader, rememberLeftOut } from "./left-out.ts";
 import { rememberTroubles, renewalsHeader } from "./renewal-trouble.ts";
 import { readRoutes, strictRoutes } from "./route-list.ts";
@@ -249,7 +250,7 @@ export const proxyClient = (
           "x-pool-empty",
           refusalHeader,
           ...(path === "/inventory"
-            ? [usageHeader, renewalsHeader, leftOutHeader]
+            ? [usageHeader, renewalsHeader, leftOutHeader, accountsOutHeader]
             : []),
         ]) {
           const value = res.headers[name];
@@ -455,6 +456,11 @@ export const proxyClient = (
       rememberLeftOut(
         list.routes,
         response.headers.get(leftOutHeader),
+        expected ?? []
+      );
+      rememberAccountsOut(
+        list.routes,
+        response.headers.get(accountsOutHeader),
         expected ?? []
       );
       return list.routes;
