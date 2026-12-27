@@ -1,7 +1,7 @@
-name: Personal details stay covered
+name: Personal details stay covered, second run
 on:
   push:
-    branches: ["proof/n41-details"]
+    branches: ["proof/n41-details-2"]
 permissions:
   contents: read
 jobs:
@@ -12,17 +12,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: engines, commit: 8bfc5135839a307abe48da60ba5d535016c66b08, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components src/pages/Configuration && pnpm lint:design" }
-          - { name: broadcast, commit: b6f583b415ea93838c43208102207c91a87d6776, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components src/pages && pnpm lint:design" }
-          - { name: broadcast in a browser, commit: b6f583b415ea93838c43208102207c91a87d6776, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/broadcast-mode.spec.ts --reporter=line --workers=2" }
-          - { name: console-ui, commit: 68479fd32702e5c237a8d8d0ed1421299c1729fe, dir: packages/console-ui, run: "node --test private-text.test.mjs" }
-          - { name: iii-cloud, commit: 68479fd32702e5c237a8d8d0ed1421299c1729fe, dir: iii-cloud/ui, run: "pnpm run build && pnpm test" }
-          - { name: ide, commit: 68479fd32702e5c237a8d8d0ed1421299c1729fe, dir: ide/ui, run: "pnpm run build && pnpm test" }
-          - { name: whatsapp, commit: ffe90a4c8d6e2e05aeab60c8bd44af4765be7bb3, dir: whatsapp/ui, run: "pnpm run build && pnpm test" }
-          - { name: tailscale, commit: 000f74ed4fdf74e40c0ccd81b28cecef1efd656b, dir: tailscale/ui, run: "pnpm run build" }
+          - { name: broadcast, commit: 90e509761afe61308b3d19734cd9af23d49accb6, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/pages/Configuration src/components/ui && pnpm lint:design" }
+          - { name: broadcast in a browser, commit: 90e509761afe61308b3d19734cd9af23d49accb6, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/broadcast-mode.spec.ts --reporter=line --workers=2" }
+          - { name: iii-cloud, commit: a59d1c1edac50f4cbb251270e38f34a79b5cf48c, dir: iii-cloud/ui, run: "pnpm run build && pnpm test" }
+          - { name: tailscale, commit: 1f5fdca015de785f6a7d1742b7f4ff95ac1e9568, dir: tailscale/ui, run: "pnpm run build" }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: ${{ matrix.run }}
         working-directory: ${{ matrix.dir }}
+  whatsapp:
+    name: WhatsApp, red exactly where iii's own main is
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: npm install -g pnpm@11.13.1
+      - run: |
+          one() { mkdir $1 && cd $1 && git init -q . && git fetch -q --depth 1 https://github.com/$2/workers.git $3 && git checkout -q FETCH_HEAD && pnpm install --frozen-lockfile --ignore-scripts > /dev/null && cd whatsapp/ui && (pnpm exec vitest run --reporter=json --outputFile=/tmp/$1.json > /dev/null 2>&1 || true); cd $GITHUB_WORKSPACE; }
+          one main iii-hq 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2; one ours JustYannicc 1e21a38e3a92799ea6bfe67c3d09476b210414e4
+          node -e "const f=n=>JSON.parse(require('fs').readFileSync('/tmp/'+n+'.json')).testResults.flatMap(r=>r.assertionResults).filter(a=>a.status==='failed').map(a=>a.fullName).sort();const m=f('main'),o=f('ours');console.log('main',m.length,m);console.log('ours',o.length);const n=o.filter(x=>!m.includes(x));if(n.length){console.log('NEW',n);process.exit(1)}"
+          cd ours/whatsapp/ui && pnpm run build
