@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: 40ed077d285072a7ca38c917914d20026a81e34e
+      COMMIT: 41b2a0835bae3d70153089406db52490a1a55c96
       III_TELEMETRY_ENABLED: "false"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -37,7 +37,8 @@ jobs:
         run: |
           rustup toolchain install 1.97.1 --profile minimal -c rustfmt -c clippy && rustup default 1.97.1
           cargo fmt --all -- --check
-          cargo clippy --locked --all-targets -- -D warnings
+          ./scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu
+          cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: The one test, 20 times
         working-directory: browser
         env:
