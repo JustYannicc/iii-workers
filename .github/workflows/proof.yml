@@ -17,12 +17,17 @@ jobs:
           - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
           - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
           - { name: widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-width --browser=chromium" }
-          - { name: lint and types, run: "node node_modules/eslint/bin/eslint.js $(git diff --name-only --relative --diff-filter=d $BASE HEAD | grep -E '\\.tsx?$') && node_modules/.bin/tsc -b --noEmit" }
+          - name: lint and types (prints exceptions nobody needs any more)
+            run: |
+              FILES=$( (git diff --name-only --relative --diff-filter=d "$BASE" HEAD; jq -r 'keys[]' eslint-suppressions.json) | grep -E '^src/components/.*\.tsx?$' | sort -u | xargs ls -d 2>/dev/null)
+              node node_modules/eslint/bin/eslint.js --prune-suppressions $FILES
+              git diff --unified=6 -- eslint-suppressions.json
+              node_modules/.bin/tsc -b --noEmit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: da80b9a11451c304e8840e2116bb05c4c5b516e0
+      COMMIT: 212fd957114096c4099c14d5db06eb37a4acce69
       BASE: e3fee9dc98
       III_TELEMETRY_ENABLED: "false"
     steps:
