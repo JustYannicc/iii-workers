@@ -9,6 +9,7 @@ import { reselectable, RoutingError } from "../routing/router.ts";
 import type { Outcome, Principal, Request, Ticket } from "../routing/router.ts";
 import type { DirectoryEvidence } from "./contributions.ts";
 import {
+  draining,
   interrupted,
   leaseCheck,
   routingFailure,
@@ -20,6 +21,7 @@ import type { Services, Verify } from "./dispatch-attempt.ts";
 import type { Inference } from "./request.ts";
 import { confirmFresh, StaleOwnerError } from "./stream-guard.ts";
 import type { DoorOptions, Output, Refusal } from "./transport.ts";
+import { confirmed, UnconfirmedTurnError } from "./unconfirmed-turn.ts";
 import { arm, close, phase, watched } from "./unresolved.ts";
 import type { Phase } from "./unresolved.ts";
 import {
@@ -453,6 +455,50 @@ const checkFresh = (services: Services) => {
   }
 };
 
+// The turn counts until the caller has its ending, or a drain could release
+// the lease in between and cut a complete answer. Its result is known before.
+const counted = async (
+  services: Services,
+  output: Output,
+  turn: () => ReturnType<typeof dispatch>
+) => {
+  const result = Promise.withResolvers<Refusal | undefined>();
+  let admitted = false;
+  const track = async () => {
+    try {
+      const reply = await services.run(
+        Effect.suspend(() => {
+          admitted = true;
+          return turn();
+        }).pipe(
+          Effect.tap((settled) =>
+            Effect.promise(async () => {
+              // A stopped owner may not say anything more. Its cut rejects.
+              if (!services.stopped()) {
+                result.resolve(settled);
+                await output.delivered;
+              }
+            })
+          )
+        ),
+        output.signal
+      );
+      result.resolve(reply);
+    } catch (error) {
+      // Past the gate the request may have left, whatever ended it.
+      if (admitted) {
+        result.reject(new UnconfirmedTurnError());
+      } else if (services.draining?.() === true) {
+        result.resolve(draining);
+      } else {
+        result.reject(error);
+      }
+    }
+  };
+  void track();
+  return await result.promise;
+};
+
 export const authorization =
   (services: Services): DoorOptions["authorize"] =>
   async (key, signal) => {
@@ -510,6 +556,9 @@ export const authorization =
         return models;
       },
       dispatch: async (input, output) => {
+        if (services.draining?.() === true) {
+          return draining;
+        }
         const verify = Effect.tryPromise({
           try: async (abort) =>
             await refresh(AbortSignal.any([abort, output.signal])),
@@ -521,9 +570,8 @@ export const authorization =
                   retryAfterSeconds: 1,
                 }),
         });
-        const reply = await services.run(
-          dispatch(services, principal, verify, input, output),
-          output.signal
+        const reply = await counted(services, output, () =>
+          dispatch(services, principal, verify, input, output)
         );
         // A definitive HTTP denial carries no model output. A pause after
         // Access answered must not turn it into a retryable refusal.
@@ -531,7 +579,9 @@ export const authorization =
           return reply;
         }
         // A stale stream closes without a terminal event.
-        await confirmFresh(services, output.signal);
+        await confirmed(reply, async () => {
+          await confirmFresh(services, output.signal);
+        });
         return reply;
       },
     };

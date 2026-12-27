@@ -46,6 +46,11 @@ export interface RuntimeOptions<E, R> {
   readonly onPause?: (() => void) | undefined;
   /** Report the first terminal lease fault synchronously before shutdown. */
   readonly onLeaseFault?: ((cause: LeaseFault) => void) | undefined;
+  /**
+   * Finish work that needs an open gate before a planned drain closes it.
+   * Spends the drain's own time, so it must bound itself well below drainMs.
+   */
+  readonly beforeClose?: Effect.Effect<void>;
   /** Best-effort fenced maintenance after tracked calls finish, within drainMs. */
   readonly beforeRelease?: Effect.Effect<void, unknown>;
   /** Reserve time for a planned cut. Verify settlement after maintenance. */
@@ -245,8 +250,20 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
     let recovered = false;
     const drain = yield* Effect.cached(
       Effect.gen(function* drainCalls() {
-        yield* gate.close;
-        const { beforeRelease, confirmSettled } = options;
+        const { beforeClose, beforeRelease, confirmSettled } = options;
+        const late =
+          beforeClose !== undefined && recovered && !gate.isStopped();
+        if (!late) {
+          yield* gate.close;
+        }
+        // One clock for both: a late close never moves the cut or the release.
+        const idle = late
+          ? beforeClose.pipe(
+              Effect.ensuring(gate.close),
+              Effect.ignoreCause,
+              Effect.andThen(gate.empty)
+            )
+          : gate.empty;
         // At 90 s, interrupt at 85 s, finish maintenance by 89 s and
         // reserve the last second for release. Keep short drains unchanged.
         const reserve =
@@ -257,7 +274,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
         let cut = false;
         let external = false;
         const wait = reserve
-          ? gate.empty.pipe(
+          ? idle.pipe(
               Effect.timeoutOrElse({
                 duration: drainMs - 5 * reserve,
                 orElse: () => {
@@ -268,7 +285,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
                 },
               })
             )
-          : gate.empty;
+          : idle;
         const empty =
           beforeRelease && recovered
             ? wait.pipe(
@@ -288,7 +305,7 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
                   );
                 })
               )
-            : Effect.as(gate.empty, true);
+            : Effect.as(idle, true);
         const graceful = yield* Effect.raceFirst(
           empty,
           Effect.as(gate.end, false)
