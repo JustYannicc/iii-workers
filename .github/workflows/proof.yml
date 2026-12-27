@@ -12,14 +12,16 @@ jobs:
       matrix:
         run:
           - >-
+            cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - >-
             cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - >-
-            cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked -p harness-integration --lib
+            cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 55ecabf604d74163b5fad81050de952db1aaa08d # the full hash, pushed to the fork
+      COMMIT: f18de03a3659f727e720c096d700cc4fce4d6f9a # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
