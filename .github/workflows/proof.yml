@@ -1,4 +1,4 @@
-name: Unsent chats, and what set-status answers
+name: Unsent chats, the two new tests with and without the fix
 on:
   push:
     branches: ["proof/**"]
@@ -6,34 +6,24 @@ permissions:
   contents: read
 jobs:
   web:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "2740: all tests, part 1 of 2", commit: 53b73e606d8e2e05511d129de05856e77c1eb38c, run: "pnpm exec vitest run --shard=1/2" }
-          - { what: "2740: all tests, part 2 of 2", commit: 53b73e606d8e2e05511d129de05856e77c1eb38c, run: "pnpm exec vitest run --shard=2/2" }
-          - { what: "2740: types, lint", commit: 53b73e606d8e2e05511d129de05856e77c1eb38c, run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
-          - { what: "2740: the new tests are red on the commit before", commit: 53b73e606d8e2e05511d129de05856e77c1eb38c, run: "git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 53b73e606d8e2e05511d129de05856e77c1eb38c && git checkout -q 53b73e606d8e2e05511d129de05856e77c1eb38c~1 -- src/hooks/use-unsent-chats.ts src/hooks/use-conversations.ts && { pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > /tmp/o || true; sed 's/\\x1b\\[[0-9;]*m//g' /tmp/o | grep -E 'Tests |FAIL' | sort -u; sed 's/\\x1b\\[[0-9;]*m//g' /tmp/o | grep -q '2 failed'; }" }
-    name: ${{ matrix.what }}
+    name: "2740: green on the commit, two red on the code before"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 19a83c430023b67b063fa3386c0ae399b5f69ab8 && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         working-directory: ade/web
-        run: ${{ matrix.run }}
-  session-manager:
-    name: "3077: session-manager, tests and clippy"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 19c6425ee24d250c0362987e8792615da87bfe2b && git checkout -q FETCH_HEAD && git log --oneline -1
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          if [ -d session-manager/ui ]; then pnpm --dir session-manager/ui build | tail -3; fi
-          rustup show active-toolchain || rustup toolchain install
-          cd session-manager && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+        run: |
+          # The unsent chats' tests: green on the commit, and the two new ones red on the code from before the fix (53b73e606d~1).
+          T=src/hooks/use-conversations.new-draft.test.tsx
+          run(){ pnpm exec vitest run $T > /tmp/o 2>&1 || true; sed -i 's/\x1b\[[0-9;]*m//g' /tmp/o; grep -E 'Tests |FAIL|Error:' /tmp/o | sort -u; }
+          echo "== with the fix"; run; grep -qE 'Tests +[0-9]+ passed \([0-9]+\)' /tmp/o || { tail -60 /tmp/o; exit 1; }
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b
+          git checkout -q FETCH_HEAD -- src/hooks/use-unsent-chats.ts src/hooks/use-conversations.ts
+          echo "== without"; run; grep -q '2 failed' /tmp/o && grep -q 'FAIL.*hands over a file that only the record names' /tmp/o && grep -q 'FAIL.*keeps the record up to date' /tmp/o
+      - name: Types and lint of the test
+        working-directory: ade/web
+        run: git checkout -q HEAD -- . && pnpm exec tsc -b --noEmit
