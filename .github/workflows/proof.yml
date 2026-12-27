@@ -13,55 +13,55 @@ jobs:
       matrix:
         include:
           - name: "list: tests"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: harness
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list: clippy"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: harness
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: goldens
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: harness
             run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; echo ---GOLDENS; git --no-pager diff -- tests/golden"
           - name: "list ide: tests"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: ide
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list ide: clippy"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: ide
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list provider-claude-code: tests"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: provider-claude-code
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list provider-claude-code: clippy"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: provider-claude-code
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list approval-gate: tests"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: approval-gate
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list approval-gate: clippy"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: approval-gate
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list code-runner: tests"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: code-runner
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list code-runner: clippy"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: code-runner
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
           - name: "list fp: tests"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: fp
             run: "cargo test --locked --all-features --no-fail-fast"
           - name: "list fp: clippy"
-            commit: 50e4c273b28483873df2e0e8f101a4eb3ac2c544
+            commit: 206472ac8745b2d06c5b44a64d9a99cc184bf798
             dir: fp
             run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings"
     runs-on: ubuntu-24.04
