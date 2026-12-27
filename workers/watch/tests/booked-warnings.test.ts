@@ -17,8 +17,6 @@ const pool: BookedPool = {
   accounts: 4,
   booked: 0,
   busy: 0.5,
-  // The balances below are set by hand, on dates that stay where they are.
-  joined: true,
   provider: "codex",
   real: 20,
   weekEnds: 11 * hour + 2000,
@@ -238,4 +236,32 @@ test("bookings neither hide the dial’s speed nor make a usual hour look fast",
   assert.equal(speed(missing(history(true, 0), 8)), 4);
   assert.equal(speed(missing(history(true, 100), 8)), undefined);
   assert.equal(speed(missing(history(false, 100), 8)), undefined);
+});
+
+test("a limit that ends between an old answer and its capture costs no warning", () => {
+  const rows = bookedPool({
+    accounts: 4,
+    ages: [45_000, 71_000],
+    booked: 0,
+    busy: 0.5,
+    provider: "claude",
+    real: 20,
+    weeks: 1,
+  });
+  // Two minutes in a row can lack a balance, and one before them is older.
+  const lacks = rows.map((row) =>
+    row.routes.some((r) => r.windows.length === 0)
+  );
+  const missing = rows.flatMap((_row, i) =>
+    i > 24 * 60 && lacks[i] === true ? [i] : []
+  );
+  assert.ok(missing.length > 10, `${missing.length}`);
+  for (const i of missing) {
+    for (const later of [0, 1, 2, 5]) {
+      const end = rows[i + later]?.at ?? 0;
+      const { state } = forecast("claude", liveAt(rows, end), end);
+      assert.notEqual(state, "learning", `${i} + ${later}`);
+      assert.notEqual(state, "stale", `${i} + ${later}`);
+    }
+  }
 });

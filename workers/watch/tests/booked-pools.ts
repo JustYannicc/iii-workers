@@ -52,10 +52,10 @@ export interface BookedPool {
   readonly sessionEnds?: number;
   /** How much later than that they end for each account. */
   readonly sessionEndsLater?: (account: number) => number;
-  /** Codex dates an unused limit one whole period ahead of each answer, and its
-   * clock starts with the first use. Joined periods follow each other whatever
-   * happens. */
-  readonly joined?: true;
+  /** Joined periods of Codex follow each other whatever happens, as they do
+   * unless this is false. Then an unused limit is dated one whole period ahead
+   * of each answer, and its clock starts with the first use. */
+  readonly joined?: boolean;
   /** How many models share the limits of an account. */
   readonly models?: number;
   /** How late an answer dates the end of a period. */
@@ -188,7 +188,7 @@ const makeAccount = (pool: BookedPool, index: number) => {
   const [short, long] = codex
     ? ["primary", "secondary"]
     : ["five_hour", "seven_day"];
-  const moves = codex && pool.joined !== true;
+  const moves = codex && pool.joined === false;
   const ends = (sessionEnds ?? 0) + (pool.sessionEndsLater?.(index) ?? 0);
   const ended = codex ? !moves : sessionEnds !== undefined;
   const five = makeClock(
@@ -329,7 +329,9 @@ const minutesOf = (pool: BookedPool) => {
       accounts[turn.account]?.spend(turn.at);
     }
     covered = next;
-    const ended = turns.slice(next, next + 2000).filter((turn) => turn.at <= at);
+    const ended = turns
+      .slice(next, next + 2000)
+      .filter((turn) => turn.at <= at);
     const works =
       load === undefined
         ? byDay(at)
