@@ -11,7 +11,7 @@ import { isInvalidCapture } from "./failure.ts";
 import type { WatchUnavailable } from "./failure.ts";
 import { reuseGauges } from "./gauge-reuse.ts";
 import type { GaugePlan } from "./gauge-reuse.ts";
-import { comparisonTimes } from "./gauge-speed.ts";
+import { comparisonTimes, liveReach } from "./gauge-speed.ts";
 import { boundary, minute } from "./page-quarters.ts";
 import { checkSizes, horizon, PlanTimeout } from "./planning-inputs.ts";
 import { readPolicy } from "./policy.ts";
@@ -43,7 +43,7 @@ const refresh = (plan: GaugePlan) =>
       // room for extra observations. Count them before filtering.
       const budget = { rows: 240, bytes: 8 * 1024 * 1024 };
       const recent = yield* planningReadings(
-        Math.min(stamp.capture - 2 * minute, now - 8 * minute),
+        Math.min(stamp.capture - 2 * minute, now - liveReach),
         now,
         budget
       );

@@ -10,10 +10,17 @@ import type { EnrollmentTimeline } from "./history.ts";
 import { minute } from "./page-quarters.ts";
 import { enrolledAt } from "./planning.ts";
 import type { Reading, WindowReading } from "./readings.ts";
+import { confirmingMinutes, settleBalances } from "./settled-balances.ts";
+
+const liveMinutes = 5;
+/** How far back the live speed looks, also from a capture two minutes old. */
+export const liveReach = (liveMinutes + confirmingMinutes + 3) * minute;
 
 interface Span {
   readonly rows: readonly Reading[];
   readonly people: number;
+  /** Whose bookings came back in it, so its newest minutes can hold more. */
+  readonly booked: ReadonlySet<string>;
 }
 
 // Stored captures are ordered. Visit just the matching minutes, without
@@ -70,7 +77,11 @@ const spanAt = (
     return;
   }
   const people = enrolledAt(roster)(first.at);
-  return people >= 3 ? { rows: rows.toReversed(), people } : undefined;
+  if (people < 3) {
+    return;
+  }
+  const { lifted, rows: settled } = settleBalances(rows.toReversed());
+  return { booked: new Set(lifted.keys()), people, rows: settled };
 };
 
 const common = (window: WindowReading, period: number) =>
@@ -176,6 +187,27 @@ export const comparisonTimes = (at: number, zone: string) => {
   return times;
 };
 
+// Where bookings of a provider come back, the five minutes before the newest
+// ones are measured, and those only confirm them. Without them, nothing is
+// known about the newest ones.
+const liveSpans = (
+  history: readonly Reading[],
+  roster: EnrollmentTimeline,
+  at: number
+) => {
+  const newest = spanAt(history, roster, at, liveMinutes);
+  if (!newest) {
+    return;
+  }
+  const whole = spanAt(history, roster, at, liveMinutes + confirmingMinutes);
+  return (provider: string): Span | undefined => {
+    if (whole?.booked.has(provider) === true) {
+      return { ...whole, rows: whole.rows.slice(0, liveMinutes + 1) };
+    }
+    return newest.booked.has(provider) ? undefined : newest;
+  };
+};
+
 export const gaugeSpeed = (
   history: readonly Reading[],
   roster: EnrollmentTimeline,
@@ -185,8 +217,8 @@ export const gaugeSpeed = (
   if (latest?.regular !== true) {
     return;
   }
-  const live = spanAt(history, roster, latest.at, 5);
-  if (!live) {
+  const liveFor = liveSpans(history, roster, latest.at);
+  if (!liveFor) {
     return;
   }
   const prior: Span[] = [];
@@ -200,7 +232,8 @@ export const gaugeSpeed = (
     const short = counters(latest, provider, session);
     const period = short ? session : week;
     const expected = short ?? counters(latest, provider, week);
-    if (!expected || prior.length < 3) {
+    const live = liveFor(provider);
+    if (!expected || !live || prior.length < 3) {
       return;
     }
     const current = rate(live, provider, period, expected, true);
