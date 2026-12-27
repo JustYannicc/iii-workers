@@ -236,7 +236,7 @@ export const recapture = (
 export const withResets = (
   row: Reading,
   provider: string,
-  dated: (bucket: string, resetAt: number) => number
+  dated: (bucket: string, resetAt: number) => number | null
 ): Reading => {
   const source = patterns.get(row);
   if (!source) {
@@ -263,7 +263,7 @@ export const withResets = (
         const at = offset + 5 + i * 4;
         const resetAt = numberAt(values, at);
         if (resetAt !== -1) {
-          values[at] = dated(w.bucket, resetAt);
+          values[at] = dated(w.bucket, resetAt) ?? -1;
         }
       }
     }
