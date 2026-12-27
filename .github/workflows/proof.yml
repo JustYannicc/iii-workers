@@ -1,0 +1,59 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  COMMIT: "37cafb5b1e908f23bc528bf5fce66f738992600e"
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  web:
+    name: Console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &commit
+        name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - &install
+        run: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")" && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web lint:design
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web test
+  look:
+    name: ${{ matrix.page }} in ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { page: ours, browser: chromium }
+          - { page: ours, browser: webkit }
+          - { page: back, browser: chromium }
+    steps:
+      - *commit
+      - *node
+      - *install
+      - run: pnpm --dir ade/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Get the script
+        run: |
+          mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - run: cd "$RUNNER_TEMP/proof/look" && node look.mjs ${{ matrix.page }} ${{ matrix.browser }}
+        env:
+          WEB: ${{ github.workspace }}/ade/web
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: look-${{ matrix.page }}-${{ matrix.browser }}
+          path: ${{ runner.temp }}/proof/look/out
+          retention-days: 5
