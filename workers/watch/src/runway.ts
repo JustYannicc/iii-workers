@@ -9,6 +9,7 @@ import {
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
   observedInTime,
+  outForPaidUsage,
   weeklyOnly,
   withdrawnByAdmin,
 } from "./readings.ts";
@@ -126,12 +127,21 @@ const consumed = (before: Known, after: Known) => {
   return after.limit - after.remaining;
 };
 
+// An old answer about paid use says nothing about now, like an old balance.
+const leftOut = (route: RouteReading, at: number, now: number) =>
+  withdrawnByAdmin(route) ||
+  (outForPaidUsage(route) &&
+    observedInTime(route, at, now, DEFAULT_MAX_SAMPLE_GAP_MS));
+
 const sampleMeters = (
   provider: string,
   row: Reading,
   inventory: Set<string>
 ) => {
-  const routes = row.routes.filter((route) => route.provider === provider);
+  // What an account does that is out takes nothing from those that serve.
+  const routes = row.routes.filter(
+    (route) => route.provider === provider && !leftOut(route, row.at, row.at)
+  );
   if (
     row.unavailable === true ||
     routes.some(
@@ -696,11 +706,14 @@ const fixedBudget = (
 };
 
 // An account an administrator disconnected stays paid for and declared,
-// but it is out of capacity and out of every health judgement.
-const serving = (last: Reading | undefined, provider: string) => {
+// but it is out of capacity and out of every health judgement. So does one
+// that would spend money beyond its plan, as long as its readings say so.
+const serving = (last: Reading | undefined, provider: string, now: number) => {
   const declared =
     last?.routes.filter((route) => route.provider === provider) ?? [];
-  const routes = declared.filter((route) => !withdrawnByAdmin(route));
+  const routes = declared.filter(
+    (route) => last === undefined || !leftOut(route, last.at, now)
+  );
   const paid = new Set(declared.map((r) => r.account)).size;
   let withdrawn: "some" | "all" | undefined;
   if (routes.length < declared.length) {
@@ -844,7 +857,7 @@ export const forecast = (
 ): typeof ProviderStatus.Type => {
   const ordered = history.toSorted((a, b) => a.at - b.at);
   const last = ordered.at(-1);
-  const { routes, paid, withdrawn, retired } = serving(last, provider);
+  const { routes, paid, withdrawn, retired } = serving(last, provider, now);
   const consistent = consistentOwnership(routes);
   const healthy = new Set(
     routes.flatMap((r) =>

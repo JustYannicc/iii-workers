@@ -4,10 +4,15 @@ import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
+import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import { RoutingError } from "../routing/router.ts";
-import type { MissedReason, TeamAvailability } from "./writer-signals.ts";
+import type {
+  MissedReason,
+  TeamAvailability,
+  WriterRecorder,
+} from "./writer-signals.ts";
 import { missedReasons, WriterSignals } from "./writer-signals.ts";
 
 const minute = 60_000;
@@ -30,6 +35,7 @@ export const inventorySkipped = Symbol("inventorySkipped");
 interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
+  readonly leftOut?: (routes: A) => LeftOut | undefined;
   readonly renewals?: (
     routes: A
   ) => Effect.Effect<readonly RenewalTrouble[] | null | undefined>;
@@ -47,6 +53,7 @@ const observationsOf = <A>(
     }
     const { routes } = result;
     return {
+      leftOut: inventory.leftOut?.(routes),
       renewals: yield* inventory.renewals?.(routes) ?? Effect.undefined,
       usage: inventory.usageCheck?.(routes),
     };
@@ -104,6 +111,19 @@ const readOnce = <A>(
     return { result, why: none ? why : undefined };
   });
 
+const publishScheduled = (
+  signals: Pick<WriterRecorder, "leftOut" | "record" | "renewals"> | undefined,
+  observed: Effect.Success<ReturnType<typeof observationsOf>>,
+  ok: boolean
+) => {
+  signals?.renewals?.(observed?.renewals);
+  signals?.leftOut?.(observed?.leftOut);
+  signals?.record(
+    ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable",
+    observed?.usage
+  );
+};
+
 export const idleProbe = <A>(
   runtime: Pick<
     StartedPoolRuntime,
@@ -150,13 +170,7 @@ export const idleProbe = <A>(
         return;
       }
       const ok = result !== false;
-      signals?.renewals?.(observed?.renewals);
-      signals?.record(
-        ok
-          ? "scheduled_inventory_available"
-          : "scheduled_inventory_unavailable",
-        observed?.usage
-      );
+      publishScheduled(signals, observed, ok);
       const { assess } = inventory;
       if (
         result !== false &&

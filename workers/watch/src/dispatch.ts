@@ -11,7 +11,7 @@ import type { HealthSample } from "./alarms.ts";
 import { heartbeat } from "./alarms.ts";
 import { aliases } from "./aliases.ts";
 import { lockDestination } from "./delivery-gate.ts";
-import { deliver, digestActions, slotFor } from "./delivery.ts";
+import { deliver, digestActions, subjectOf } from "./delivery.ts";
 import type { Target } from "./notice.ts";
 import { acknowledge, claim } from "./outbox.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
@@ -144,7 +144,7 @@ export const dispatchOne = (
     if (!item || stopped()) {
       return;
     }
-    const slot = yield* slotFor(item);
+    const about = yield* subjectOf(item);
     const current =
       item.kind === "digest"
         ? yield* Effect.option(digestActions(target))
@@ -164,7 +164,7 @@ export const dispatchOne = (
     const result = yield* deliver(
       item,
       target,
-      slot,
+      about,
       current.value?.current,
       stopping
     );

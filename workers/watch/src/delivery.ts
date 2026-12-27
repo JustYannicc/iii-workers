@@ -13,9 +13,11 @@ import { call } from "iii-effect";
 import { defineFunction } from "iii-effect/contract";
 
 import { aliases } from "./aliases.ts";
+import { servedKey } from "./incidents.ts";
 import { Digest, Notice, sealSummary } from "./notice.ts";
 import type { Target } from "./notice.ts";
 import type { Delivery, DeliveryResult } from "./outbox.ts";
+import { paidUsage } from "./readings.ts";
 import { actionLines, weeklyActions } from "./weekly-actions.ts";
 import type { WeeklyActions } from "./weekly-actions.ts";
 
@@ -75,27 +77,44 @@ const slots = () => {
 
 export const digestActions = (config: Target) => weeklyActions(config, slots());
 
+/** What a notice is about, as far as only the incident can tell. */
+interface Subject {
+  readonly slot?: string | undefined;
+  /** Out because of paid use: one account, or every one of the provider. */
+  readonly paid?: "account" | "provider";
+}
+
 // Never send the stored incident key or alias. Only a configured slot
 // whose two bindings match the incident may be shown.
-export const slotFor = (item: Delivery) =>
+export const subjectOf = (item: Delivery) =>
   Effect.gen(function* lookup() {
-    if (item.kind !== "incident" || item.incidentId === null) {
-      return;
+    if (item.kind === "digest" || item.incidentId === null) {
+      return {};
     }
     const sql = yield* SqlClient.SqlClient;
     const [row] = yield* sql<{
+      kind: string;
       provider: string;
       signal_key: string;
-    }>`SELECT provider,signal_key FROM watch_incidents WHERE incident_id=${item.incidentId} AND kind='disconnected'`;
+    }>`SELECT kind,provider,signal_key FROM watch_incidents WHERE incident_id=${item.incidentId}
+      AND kind IN ('disconnected',${paidUsage})`;
     if (!row) {
-      return;
+      return {};
+    }
+    if (row.signal_key === servedKey(row.provider)) {
+      return { paid: "provider" } satisfies Subject;
+    }
+    const isPaid = row.kind === paidUsage;
+    if (!isPaid && item.kind === "recovery") {
+      return {};
     }
     const names = yield* aliases;
-    return slots().find(
-      (slot) =>
-        names.incident(row.provider, names.account(row.provider, slot)) ===
+    const slot = slots().find(
+      (label) =>
+        names.incident(row.provider, names.account(row.provider, label)) ===
         row.signal_key
     );
+    return (isPaid ? { paid: "account", slot } : { slot }) satisfies Subject;
   });
 
 const uuid = Schema.is(Schema.String.check(Schema.isUUID(4)));
@@ -103,16 +122,50 @@ const parseDigest = Schema.decodeUnknownSync(Schema.fromJsonString(Digest), {
   onExcessProperty: "error",
 });
 
+const spends = {
+  claude: {
+    why: "Extra usage is on, so use beyond the plan would be paid",
+    act: "Turn Extra usage off in the account's settings",
+  },
+  codex: {
+    why: "It can spend credits, and Codex does that by itself once the plan is used up",
+    act: "Use the credits up elsewhere and turn automatic reload off, or ask the workspace's owner",
+  },
+} as const;
+
+// These travel as a disconnect, the one kind of notice about an account that
+// the previous release can read. Only the incident says what it really is.
+const paidSummary = (
+  { action, provider: name }: { action: string; provider: string },
+  { paid, slot }: Subject,
+  signInUrl: string
+) => {
+  const who = slot === undefined ? "A slot" : `Slot ${slot}`;
+  if (action === "recovered") {
+    return paid === "provider"
+      ? "An account serves again."
+      : `${who} is used again, as far as its plan goes.`;
+  }
+  const { why, act } = name === "claude" ? spends.claude : spends.codex;
+  return paid === "provider"
+    ? `Nobody can use ${name} now. None of its accounts serves, and at least one is left out because use beyond its plan would be paid. ${act}, or sign in another account: ${signInUrl}`
+    : `${who} is left out on purpose. ${why}. ${act}. Then it is used again without a new sign-in.`;
+};
+
 const summary = (
   notice: typeof Notice.Type,
   config: Target,
-  slot: string | undefined,
+  about: Subject,
   now: number
 ) => {
   if (notice.kind === "usage_seals") {
     return sealSummary(notice.since);
   }
   const { kind, action, additional, reset, severity } = notice;
+  if (about.paid !== undefined) {
+    return paidSummary(notice, about, config.signInUrl);
+  }
+  const { slot } = about;
   switch (kind) {
     case "disconnected": {
       if (action === "recovered") {
@@ -162,7 +215,7 @@ const render = (
   parseNotice: (payload: string) => typeof Notice.Type,
   item: Delivery,
   config: Target,
-  slot: string | undefined,
+  about: Subject,
   now: number,
   current: WeeklyActions | undefined
 ) => {
@@ -203,7 +256,7 @@ const render = (
   }
   const heading =
     n.action === "recovered" ? "RECOVERED" : n.severity.toUpperCase();
-  return `${heading} · ${n.provider} · ${n.action}. ${summary(n, config, slot, now)}\nIncident ${item.incidentId}\n${footer}`;
+  return `${heading} · ${n.provider} · ${n.action}. ${summary(n, config, about, now)}\nIncident ${item.incidentId}\n${footer}`;
 };
 
 const retry = { kind: "failed", failure: "transient" } as const;
@@ -215,7 +268,7 @@ export const sender = (schema: typeof Notice | (typeof Notice.members)[0]) => {
   return (
     item: Delivery,
     config: Target,
-    slot?: string,
+    about: Subject = {},
     current?: WeeklyActions,
     stopping?: AbortSignal
   ) =>
@@ -224,7 +277,7 @@ export const sender = (schema: typeof Notice | (typeof Notice.members)[0]) => {
         parseNotice,
         item,
         config,
-        slot,
+        about,
         yield* Clock.currentTimeMillis,
         current
       );

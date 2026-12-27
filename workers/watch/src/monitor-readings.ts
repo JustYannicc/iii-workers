@@ -179,6 +179,7 @@ export const monitorReadings = (
     },
     status: state,
     routes,
+    inventory: latest?.routes ?? [],
     ...recoveryEvidence(scheduled.at(-1), expected),
   };
 };

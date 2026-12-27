@@ -1,16 +1,21 @@
 import { patternOf } from "./capture-format.ts";
+import { outForPaidUsage } from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
 import { contradictory } from "./subscription-cycle.ts";
 
 type Slot = Pick<
   RouteReading,
-  "account" | "provider" | "unavailable" | "unavailableReason"
+  "account" | "hold" | "provider" | "unavailable" | "unavailableReason"
 > & { readonly windows: readonly unknown[] };
 
 /** An account without a usable reading, in all its models. A disconnected or
- * held account is none of these: somebody has to act on it. */
+ * held account is none of these: somebody has to act on it. One that is out
+ * because of paid use gives no balance either, and planning goes on without it. */
 export const isUnread = (models: readonly Slot[]) =>
-  models.every((r) => r.unavailable === true && r.windows.length === 0);
+  models.every(
+    (r) =>
+      (r.unavailable === true || outForPaidUsage(r)) && r.windows.length === 0
+  );
 
 const unread = (slots: readonly Slot[], provider: string) => {
   const own = slots.filter((r) => r.provider === provider);

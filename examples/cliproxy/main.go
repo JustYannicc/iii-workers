@@ -179,6 +179,7 @@ func (p *pool) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rows := p.inventory(r.Context())
 		w.Header().Set("X-Pool-Usage-Shape", usageHeader(rows))
 		w.Header().Set(renewalsHeader, p.troubles())
+		w.Header().Set(leftOutName, leftOutHeader(rows))
 		json.NewEncoder(w).Encode(rows)
 		return
 	}

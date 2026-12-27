@@ -46,6 +46,13 @@ export interface RouteReading {
 export const withdrawnByAdmin = (route: Pick<RouteReading, "hold">) =>
   route.hold?.kind === "admin_disconnected";
 
+/** The hold of an account whose own usage answer said that use beyond its plan
+ * is paid. The pool sends it nothing. Without such an answer in the same
+ * minute the account is unread instead, so this never outlives the evidence. */
+export const paidUsage = "paid_usage" as const;
+export const outForPaidUsage = (route: Pick<RouteReading, "hold">) =>
+  route.hold?.kind === paidUsage;
+
 /** A failed capture carries no routes. Legacy captures have no cadence tag. */
 export interface Reading {
   readonly regular?: boolean;

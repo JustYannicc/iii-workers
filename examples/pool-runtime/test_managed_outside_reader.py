@@ -704,6 +704,128 @@ class OutsideReader(unittest.TestCase):
             self.pass_time(300)
             self.expect("cleared")
 
+    def left_out(self, *accounts, read=()):
+        """What the writer says: positions of Codex accounts left out, and of those read, with something left or not."""
+        rows = [{"position": position, "provider": "codex", "reason": "credits_available"} for position in accounts]
+        seen = [{"position": position, "provider": "codex", "left": left} for position, left in read]
+        return {"accounts": rows, "read": seen, "unserved": ["codex"] if rows and not seen else []}
+
+    def test_an_account_left_out_for_weeks_is_said_once_and_holds_back_no_all_clear(self):
+        out, none = self.left_out(2, read=[(1, True)]), self.left_out(read=[(1, True), (2, True), (3, True)])
+        report = {"renewals": [], "leftOut": none}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.start()
+            self.ready()
+            self.pass_time(300)
+            report["leftOut"] = out
+            self.pass_time(60)
+            self.expect()
+            self.pass_time(60)
+            self.expect("account")
+            self.pass_time(7200)
+            self.expect()
+            # Another problem comes, is said and ends as without it.
+            self.services = {"watch": {"healthy": False}}
+            self.pass_time(60)
+            self.expect("unhealthy")
+            # The account itself could not be read. That is not its return.
+            report["leftOut"] = self.left_out(read=[(1, True)])
+            self.pass_time(600)
+            self.expect()
+            report["leftOut"], self.services = out, {}
+            self.pass_time(300)
+            self.expect("cleared")
+            for how in ("stopped", "replaced"):
+                report["leftOut"] = None
+                self.restart(how, report)
+                report["renewals"], report["leftOut"] = [], out
+                self.pass_time(1200)
+                self.expect()
+            # Another one is news. The return of both is told too, once.
+            report["leftOut"] = self.left_out(2, 3, read=[(1, True)])
+            self.pass_time(300)
+            self.expect("account")
+            report["leftOut"] = none
+            self.pass_time(170)
+            self.expect()
+            self.pass_time(600)
+            self.expect("account_back")
+            self.end(clean=True)
+            self.pass_time(600)
+            self.expect()
+
+    def test_a_provider_nobody_can_use_is_said_once_and_its_return_only_when_an_account_has_something_left(self):
+        report = {"renewals": [], "leftOut": self.left_out(1)}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.start()
+            self.ready()
+            # The other account's lost sign-in keeps Watch unhealthy. That must not hold this back.
+            self.services = {"watch": {"healthy": False}}
+            self.pass_time(120)
+            self.expect("account")
+            self.pass_time(300)
+            self.expect("unhealthy", "unserved_codex")
+            self.pass_time(7200)
+            self.expect()
+            # One is read for a moment, or comes back with nothing left: still no answer for anybody.
+            report["leftOut"] = self.left_out(1, read=[(2, True)])
+            self.pass_time(60)
+            report["leftOut"] = self.left_out(1, read=[(2, False)])
+            self.pass_time(600)
+            self.expect()
+            report["leftOut"] = self.left_out(1, read=[(2, True)])
+            self.pass_time(600)
+            self.expect("unserved_codex_back")
+            # Signed out by an administrator. Nothing serves because of that.
+            report["leftOut"] = self.left_out(read=[(2, True)])
+            self.pass_time(600)
+            self.expect()
+            self.end(clean=True)
+
+    def test_one_look_without_an_answer_starts_nothing_anew(self):
+        report = {"renewals": [], "leftOut": self.left_out(1)}
+        said = self.left_out(1)
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.start()
+            self.ready()
+
+            def gaps(answer, times):
+                for _ in range(times):
+                    report["leftOut"] = answer
+                    self.pass_time(55)
+                    report["leftOut"] = None
+                    self.pass_time(5)
+
+            gaps(said, 2)
+            self.expect("account")
+            gaps(said, 3)
+            self.expect("unserved_codex")
+            gaps(self.left_out(read=[(1, True)]), 4)
+            self.expect("account_back", "unserved_codex_back")
+            # Minutes without an answer prove nothing.
+            report["leftOut"] = said
+            self.pass_time(80)
+            report["leftOut"] = None
+            self.pass_time(600)
+            report["leftOut"] = said
+            self.pass_time(80)
+            self.expect()
+            self.pass_time(20)
+            self.expect("account")
+            self.end(clean=True)
+
+    def test_what_is_left_out_has_a_record_of_its_own_that_an_earlier_reader_never_sees(self):
+        self.reader.rules.out = ["account 2"]
+        self.reader.remember()
+        self.assertEqual(self.fresh().rules.out, ["account 2"])
+        # Exactly what a reader from before this one accepts.
+        self.assertEqual(outside_reader.load("state.json").keys(),
+                         {"version", "recovered", "down", "open", "reported", "boot", "queue"})
+        for out in ("account 2", [2], [""], ["private 2"], {}):
+            outside_reader.save("left-out.json", out)
+            self.assertEqual(self.fresh().rules.out, [])
+        self.assertIsNotNone(outside_reader.remembered())
+
     def test_short_failures_and_the_first_minutes_stay_quiet(self):
         self.start()
         self.ready()
@@ -1077,7 +1199,7 @@ class Guide(unittest.TestCase):
         for name, sentence in rules.SENTENCES.items():
             with self.subTest(name=name):
                 rows = [line.split("|")[1].strip() for line in guide.splitlines() if line.startswith("| The ")
-                        or line.startswith(("| Watch", "| Delivery", "| Some"))]
+                        or line.startswith(("| Watch", "| Delivery", "| Some", "| An ", "| Nobody"))]
                 self.assertTrue(any(sentence.startswith(row) for row in rows))
         self.assertIn("\n### Restart by hand after a crash\n", (release.HERE / "supervisor.md").read_text())
         self.assertIn('"Restart by hand after a crash"', rules.GUIDE)

@@ -59,11 +59,12 @@ export type ShownProvider = Pick<
   | "level"
   | "nextResetAt"
   | "paid"
+  | "paidUsage"
   | "provider"
 >;
 
 const accountsLine = (
-  { adminDisconnected, healthy, nextResetAt, paid }: ShownProvider,
+  { adminDisconnected, healthy, nextResetAt, paid, paidUsage }: ShownProvider,
   display: DisplayFormat
 ) => {
   const accounts = `${healthy} of ${paid} healthy`;
@@ -71,10 +72,14 @@ const accountsLine = (
     nextResetAt === null
       ? accounts
       : `${accounts}, next reset ${whenText(nextResetAt, display)}`;
-  // A deliberate removal is said once per provider, never which account or how many.
-  return adminDisconnected === true
-    ? `${line} · Disconnected by an administrator`
-    : line;
+  // An account that is out on purpose is said once per provider, never which or how many.
+  return [
+    line,
+    ...(adminDisconnected === true ? ["Disconnected by an administrator"] : []),
+    ...(paidUsage === true
+      ? ["Left out, since use beyond the plan would be paid"]
+      : []),
+  ].join(" · ");
 };
 
 export interface ProviderLines {

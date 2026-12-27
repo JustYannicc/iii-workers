@@ -1,197 +1,29 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { testLayer } from "iii-effect";
-import {
-  acquire,
-  createLeaseTable,
-  release,
-} from "iii-effect-adapters/generation";
-import { initialize as ledger } from "ledger/ingest";
-import { afterAll, onTestFinished, test } from "vitest";
+import { release } from "iii-effect-adapters/generation";
+import { test } from "vitest";
 
 import { aliases } from "../src/aliases.ts";
 import { encodeCapture } from "../src/capture-layout.ts";
-import { capture, initialize, readings } from "../src/collector.ts";
-import { dispatchOne } from "../src/dispatch.ts";
+import { readings } from "../src/collector.ts";
 import { openIncidents } from "../src/incidents.ts";
 import { monitorReadings } from "../src/monitor-readings.ts";
-import { setup } from "../src/monitor.ts";
 import { pageStatus } from "../src/page-status.ts";
 import { readGauges, readPageStatus, readProject } from "../src/queries.ts";
+import { tick, timed } from "./support/monitor-history.ts";
 import {
-  directory,
-  healthFile,
-  pool,
-  tick,
-  timed,
-} from "./support/monitor-history.ts";
-import { pgliteClient, startPostgres } from "./support/pglite.ts";
-
-const db = await startPostgres();
-afterAll(async () => {
-  await db.close();
-  rmSync(directory, { recursive: true, force: true });
-});
-const provider = "codex";
-const target = {
-  channel: "CTEST",
-  owner: "Operations",
-  providers: [provider],
-  functionId: "slack::chat::post-message" as const,
-  signInUrl: "https://example.org/sign-in",
-  runbookUrl: "https://example.org/runbook",
-};
-const first = "a".repeat(64);
-const second = "b".repeat(64);
-// Keep the twelve-hour check away from Monday's digest boundary and
-// exercise reminder deadlines beyond the database receipt clock.
-const start = Date.parse("2035-01-03T12:00Z");
-const time = (i: number) => start + i * 60_000;
-const slot = { provider, account: "private-slot" };
-const route = (observedAt: number) => ({
-  ...slot,
-  model: "model",
-  aliases: [],
-  maxStreams: 2,
-  restriction: null,
-  billing: "quota" as const,
-  connected: true,
-  healthy: true,
-  observedAt,
-  windows: [
-    {
-      observedAt,
-      limit: 100,
-      remaining: 99,
-      resetAt: observedAt + 3_600_000,
-      shared: false,
-      bucket: "balance",
-      unit: "tokens" as const,
-      kind: "quota" as const,
-      periodMs: 3_600_000,
-      cadence: "fixed" as const,
-    },
-  ],
-});
-const held = (occurrence: string) => ({
-  status: "unavailable",
-  hold: { kind: "needs_reconciliation" as const, occurrence },
-});
-const unknown = {
-  status: "unavailable",
-  unavailableReason: "writer_unconfirmed" as const,
-};
-
-const fixture = async () => {
-  const copy = await db.clone();
-  onTestFinished(async () => {
-    await copy.close();
-  });
-  const messages: string[] = [];
-  const receiver = testLayer({
-    name: "watch",
-    intercept: ({ payload }) => {
-      const post = Schema.decodeUnknownSync(
-        Schema.Struct({ text: Schema.String })
-      )(payload);
-      if (!post.text.includes("Service checks for week")) {
-        messages.push(post.text);
-      }
-      return Effect.succeed({
-        ok: true,
-        channel: target.channel,
-        ts: "1710000000.000001",
-      });
-    },
-  });
-  const connect = Effect.gen(function* connect() {
-    const token = yield* acquire(pool, randomUUID(), 60_000);
-    const config = {
-      token,
-      healthFile,
-      delivery: target,
-      policy: {
-        annualLimit: null,
-        weekStartsOn: 1,
-        zone: "UTC",
-        otherMonthlyUsd: 0,
-        prices: [],
-      },
-    };
-    yield* setup(config);
-    // Without a state the account is no longer in the inventory.
-    const sample = (
-      i: number,
-      state: { status: string } | null,
-      pair:
-        | boolean
-        | { status: string; provider?: string; remaining?: number } = false
-    ) =>
-      Effect.gen(function* recordSample() {
-        const at = time(i);
-        const r = route(at);
-        const {
-          status,
-          remaining = 99,
-          ...named
-        } = pair === true || pair === false ? { status: "unavailable" } : pair;
-        const peer = { account: "peer", provider, ...named };
-        const routes = [
-          ...(state ? [r, { ...r, model: "other" }] : []),
-          ...(pair === false
-            ? []
-            : [
-                {
-                  ...r,
-                  ...peer,
-                  windows: r.windows.map((w) => ({
-                    ...w,
-                    bucket: "peer-balance",
-                    remaining,
-                  })),
-                },
-              ]),
-        ];
-        const capabilities = [
-          ...(state ? [{ ...slot, ...state, observedAt: at }] : []),
-          ...(pair === false
-            ? []
-            : [
-                {
-                  ...peer,
-                  ...(pair === true ? held(second) : { status }),
-                  observedAt: at,
-                },
-              ]),
-        ];
-        yield* timed(
-          at,
-          capture(routes, { charges: [], streams: [] }, capabilities, "regular")
-        );
-        yield* tick(config, at + 15_000);
-      });
-    const send = dispatchOne(token, target).pipe(Effect.provide(receiver));
-    return { sample, send, token, config };
-  });
-  const client = pgliteClient(copy);
-  await Effect.runPromise(
-    Effect.gen(function* bootstrap() {
-      yield* createLeaseTable;
-      yield* initialize;
-      yield* ledger;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`CREATE VIEW access_enrollment_status AS SELECT true AS verified, NULL::bigint AS cutoff`;
-      yield* sql`CREATE TABLE access_enrollment(team text, at_ms bigint, enrolled integer)`;
-      yield* sql`INSERT INTO access_enrollment VALUES ('team',0,1)`;
-    }).pipe(Effect.provide(client))
-  );
-  return { client, connect, messages };
-};
+  first,
+  fixture,
+  health,
+  held,
+  provider,
+  slot,
+  start,
+  time,
+  unknown,
+} from "./support/notice-pool.ts";
 
 test("a writer timeout with a cached healthy balance records unknown and opens no incident", async () => {
   const { client, connect } = await fixture();
@@ -370,11 +202,6 @@ test("a lost account that nobody signs in again closes quietly after a day", asy
     }).pipe(Effect.provide(client))
   );
 });
-
-const health = async () =>
-  Schema.decodeUnknownSync(
-    Schema.fromJsonString(Schema.Struct({ healthy: Schema.Boolean }))
-  )(await readFile(healthFile, "utf-8"));
 
 test("a renewal under way excuses its own account alone", async () => {
   const { client, connect } = await fixture();
