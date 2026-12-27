@@ -27,6 +27,8 @@ export const ForecastInput = Schema.Struct({
   singleAddition: Schema.optionalKey(Schema.Literal(true)),
   // Only clients that say so when an account is kept apart.
   apart: Schema.optionalKey(Schema.Literal(true)),
+  // Only clients that know the reason below.
+  largeRequests: Schema.optionalKey(Schema.Literal(true)),
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStageSize }))
   ).check(
@@ -57,17 +59,27 @@ export const quotaReasons = {
 export const unsizedWithApart =
   "A larger team cannot be sized beside an account without a weekly limit";
 
+/** Whether large requests fit beside each other within five hours changes with
+ * their order, so no exact number holds. The week alone gives the least. */
+export const largeRequests =
+  "This is what the week alone needs. Large requests within five hours can need more accounts, so watch the dial";
+
+/** What a client that doesn't know that reason gets. */
+export const notVerified =
+  "No feasible account count was verified within the replay bound" as const;
+
 /** The planner's own reasons, word for word: fixed text that carries no figure. */
 export const ForecastReason = Schema.Literals([
   "A required peak-window limit is unknown",
   "A required quota limit is unknown",
   ...Object.values(quotaReasons),
   unsizedWithApart,
+  largeRequests,
   "Blocked work is not quantified",
   "Current enrollment is unavailable",
   "Fewer than two complete comparable periods are available",
   "Monthly provider costs are incomplete",
-  "No feasible account count was verified within the replay bound",
+  notVerified,
   "Project spend cannot be priced by key count",
   "Quota reset boundaries are ambiguous",
   "Quota windows for the same model cannot be compared",

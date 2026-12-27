@@ -1,5 +1,7 @@
 // The page shows verified counts or a weekly lower bound for each provider.
 // Raw usage and timing figures never enter the model.
+import { largeRequests } from "health-contract/forecast-view";
+
 import type {
   ForecastProviderView,
   ForecastView,
@@ -30,7 +32,12 @@ export interface ForecastRow {
   readonly accounts: string;
   readonly now: ForecastCell;
   readonly added: ForecastCell;
-  readonly review: { readonly reason: string; readonly short: boolean } | null;
+  readonly review: {
+    readonly reason: string;
+    readonly short: boolean;
+    /** What the row says when nothing is known to be short. */
+    readonly chip: string;
+  } | null;
   readonly verdict: LabVerdict;
   /** What the counts leave out. */
   readonly note: string | null;
@@ -108,6 +115,15 @@ const reviewReason = (
   }
   const partial = weekly(current) ? current : later;
   if (partial && weekly(partial)) {
+    if (
+      partial.reason === largeRequests &&
+      partial.minimumAccounts === undefined
+    ) {
+      return "Large requests within five hours decide how many accounts are enough, so watch the dial.";
+    }
+    if (partial.reason === largeRequests) {
+      return `${largeRequests}.`;
+    }
     return partial.reason ?? "Team too large for an exact answer.";
   }
   return null;
@@ -212,6 +228,8 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
           reason === null
             ? null
             : {
+                chip:
+                  row.reason === largeRequests ? "Watch the dial" : "Review",
                 reason,
                 short:
                   row.minimumAccounts !== undefined &&
