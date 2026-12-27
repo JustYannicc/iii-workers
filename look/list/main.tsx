@@ -25,7 +25,7 @@ setHarnessCatalogForTests({
 const project = (id: string, name: string, color: ChatProject['color']): ChatProject => ({ id, name, color, folders: [`/home/me/${id}`], created_at_ms: 0, updated_at_ms: 0 })
 const projects = [project('harbor-api', 'harbor-api', 'purple'), project('harbor', 'harbor', 'teal'), project('fieldnotes', 'fieldnotes', 'green')]
 const since = (status: 'working' | 'done', minutes: number) => ({ status, since: NOW - minutes * MIN, reasonSince: NOW - minutes * MIN })
-const link = (number: number, state: string) => ({ id: `github:acme/harbor#${number}`, kind: 'pull_request', provider: 'github', repository: 'acme/harbor', number: `${number}`, title: 'Offline sync', url: `https://github.com/acme/harbor/pull/${number}`, state, state_category: state, added_by: 'user', added_at_ms: 1 })
+const link = (number: number, category: string) => ({ id: `pull_request:github.com/acme/harbor#${number}`, kind: 'pull_request', provider: 'github', host: 'github.com', scope: 'acme/harbor', key: `${number}`, label: `#${number}`, url: `https://github.com/acme/harbor/pull/${number}`, title: 'Offline sync', state: { category } })
 const chat = (id: string, title: string, minutes: number, extra: Partial<Conversation> = {}): Conversation => ({ id, title, model: 'anthropic::claude-opus-5-6', messages: [], createdAt: NOW - minutes * MIN, updatedAt: NOW - minutes * MIN, ...(only ? { ...extra, harness: undefined, projectId: undefined } : extra) })
 const chats = [
   chat('write', 'Write the release notes for the offline update', 1, { status: 'working', statusReason: 'running tools', statusSince: since('working', 3) }),
@@ -43,7 +43,7 @@ createRoot(document.getElementById('root') as HTMLElement).render(
   <TooltipProvider>
     <div style={{ display: 'flex', height: '100vh' }}>
       <PageSidebar style={{ width }} narrow={width > 360}>
-        <ConversationSidebar conversations={chats} activeId="sync" narrow={width > 360} chatProjects={only ? undefined : projects} onSelect={none} onRename={none} onRemove={none} onMoveToProject={async () => {}} finishedUnseen={new Set(['quick'])} badgesOf={conversationBadges} />
+        <ConversationSidebar conversations={chats} activeId="sync" narrow={width > 360} chatProjects={only ? undefined : projects} onSelect={none} onRename={none} onRemove={none} onMoveToProject={async () => {}} finishedUnseen={new Set(['quick'])} badgesOf={conversationBadges} modelOptions={[{ id: 'anthropic::claude-opus-5-6', label: 'Opus 5.6' }] as never} />
       </PageSidebar>
     </div>
   </TooltipProvider>,
