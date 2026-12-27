@@ -741,6 +741,42 @@ test("where a suite's app is registered shows only when every service of it says
   assert.equal(split?.needsApp?.from, undefined);
 });
 
+test("the address an app must allow is said until the app has an account, also for one given before connect kept it", () => {
+  const sent = "https://engine.example.com:3111/connect/callback";
+  const knows = (
+    accounts: readonly string[],
+    given: string | undefined
+  ): boolean => {
+    const row = {
+      accounts_bound: [...accounts],
+      client_id: "app-id",
+      client_ref: "app",
+      default: true,
+      name: "Shared",
+      redirect_uri: sent,
+      secret_set: true,
+      services: ["one"],
+      state: "set" as const,
+      suite: "shared",
+    };
+    const shared = suitesOf(
+      [sharedMember("one", "https://console.example.com/apps")],
+      [],
+      [given === undefined ? row : { ...row, registered_redirect_uri: given }]
+    ).find((each) => each.id === "shared");
+    const [app] = shared?.clients ?? [];
+    assert.ok(app);
+    return app.knowsAddress === true;
+  };
+  // Saved beside the address, and nobody came back yet: the service may not have it.
+  assert.equal(knows([], sent), false);
+  assert.equal(knows([], undefined), false);
+  assert.equal(knows(["home"], sent), true);
+  assert.equal(knows(["home"], undefined), true);
+  // The address moved since.
+  assert.equal(knows(["home"], "https://before.example.com/callback"), false);
+});
+
 test("separate ways keep their own accounts and actions even when a key sorts first", () => {
   const entries: ServiceEntry[] = ["network", "calendar", "feed"].map((id) => ({
     accounts: ["home"],

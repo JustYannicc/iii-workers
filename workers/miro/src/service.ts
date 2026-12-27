@@ -45,6 +45,7 @@ export const service = defineService({
     plans_url: "https://miro.com/pricing/",
     app_from: {
       how: "Create new app for your team, then set the redirect URI for OAuth 2.0 to the address shown here, tick boards:read and boards:write, which cover everything on your boards, and install the app to the team.",
+      redirect_in: "Redirect URI for OAuth2.0",
       url: "https://miro.com/app/settings/user-profile/apps",
     },
   },

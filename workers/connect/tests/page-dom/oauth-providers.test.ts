@@ -405,8 +405,15 @@ test("an app added during a move shows the address sent now, and the new one aft
   await fillApp(gmail.service, "Work-id");
   await click(dialog(), "Cancel");
   await click(container, addAccount(gmail.service));
-  // It was given beside that address, so the address is not said again.
-  assert.doesNotMatch(dialog().textContent, /must allow/u);
+  // It was given beside that address, which says nothing of what the service allows.
+  assert.match(
+    dialog().textContent,
+    new RegExp(`must allow this redirect address: ${current}`, "u")
+  );
+  assert.match(
+    dialog().textContent,
+    /In the app at Google: your OAuth client, then Authorized redirect URIs\./u
+  );
   assert.equal(button(dialog(), "Sign in").disabled, false);
   await act(move);
   assert.equal(button(dialog(), "Sign in").disabled, false);
@@ -473,7 +480,7 @@ for (const { service, site, host } of [
     );
   });
 
-  test(`an app of ${suiteName(service)} saved before needs one press more, and no address again`, async () => {
+  test(`an app of ${suiteName(service)} saved before needs one press more, and says the address it must allow`, async () => {
     const { container, prompts, tabs } = await draw(service);
     await setUp(container, service, site);
     await click(dialog(), "Cancel");
@@ -482,7 +489,18 @@ for (const { service, site, host } of [
     if (site !== undefined) {
       assert.equal(field(siteLabel(service)).value.length > 0, true);
     }
-    assert.doesNotMatch(dialog().textContent, /must allow/u);
+    assert.match(
+      dialog().textContent,
+      new RegExp(`must allow this redirect address: ${current}`, "u")
+    );
+    const way = service.connecting?.app_from?.redirect_in;
+    assert.ok(
+      dialog().textContent.includes(
+        way === undefined
+          ? `Add it in the app's settings at ${suiteName(service)}, under the callback or redirect addresses.`
+          : `In the app at ${suiteName(service)}: ${way}.`
+      )
+    );
     await click(dialog(), "Sign in");
     assert.equal(tabs.length, 2);
     const consent = await addressOf(tabs[1]);
@@ -545,18 +563,12 @@ test("a save that fails closes the tab it opened, and starts nothing", async () 
   assert.equal(button(dialog(), "Save and sign in").disabled, false);
 });
 
-test("where an app holds one account, another one gets the form of an app of its own", async () => {
-  const { service } = miro;
-  const { container, host, run } = await draw({
-    ...service,
-    connecting: { ...service.connecting, app_per_account: true },
-  });
-  await setUp(container, service);
-  await click(dialog(), "Cancel");
-  // Nobody uses the first app yet, so it is picked.
-  await click(container, addAccount(service));
-  assert.equal(field("OAuth app").textContent, "Miro app");
-  await click(dialog(), "Cancel");
+/** An account that signed in through Miro's one app, and the page once it shows it. */
+const signedInAda = async ({
+  container,
+  host,
+  run,
+}: Pick<Awaited<ReturnType<typeof draw>>, "container" | "host" | "run">) => {
   const stored = await run(
     Effect.gen(function* connected() {
       const [app] = (yield* listClientsLive.handler({})).clients;
@@ -567,7 +579,7 @@ test("where an app holds one account, another one gets the form of an app of its
         client_ref: app.client_ref,
         connected_at: "2026-03-01T09:00:00Z",
         identity: { id: "a", name: "Ada" },
-        on: { miro: service.api.base_url },
+        on: { miro: miro.service.api.base_url },
         scopes: [],
         service: "miro",
         status: "connected",
@@ -584,6 +596,37 @@ test("where an app holds one account, another one gets the form of an app of its
     });
     assert.match(container.textContent, /Ada/u);
   });
+};
+
+test("an app says the address it must allow until an account came back through it", async () => {
+  const { container, host, run } = await draw(miro.service);
+  await setUp(container, miro.service);
+  await click(dialog(), "Cancel");
+  await click(container, addAccount(miro.service));
+  assert.match(
+    dialog().textContent,
+    /must allow this redirect address: .*In the app at Miro: Redirect URI for OAuth2\.0\./u
+  );
+  await click(dialog(), "Cancel");
+  await signedInAda({ container, host, run });
+  await click(container, addAccount(miro.service));
+  assert.equal(field("OAuth app").textContent, "Miro app");
+  assert.doesNotMatch(dialog().textContent, /must allow/u);
+});
+
+test("where an app holds one account, another one gets the form of an app of its own", async () => {
+  const { service } = miro;
+  const { container, host, run } = await draw({
+    ...service,
+    connecting: { ...service.connecting, app_per_account: true },
+  });
+  await setUp(container, service);
+  await click(dialog(), "Cancel");
+  // Nobody uses the first app yet, so it is picked.
+  await click(container, addAccount(service));
+  assert.equal(field("OAuth app").textContent, "Miro app");
+  await click(dialog(), "Cancel");
+  await signedInAda({ container, host, run });
   await click(container, addAccount(service));
   await checkRegistration();
   assert.match(dialog().textContent, /Each Miro account needs an OAuth app/u);

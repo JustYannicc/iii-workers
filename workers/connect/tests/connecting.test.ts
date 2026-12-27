@@ -210,6 +210,33 @@ test("an app for each account is refused where whoever runs the engine registers
   assert.ok(!Schema.is(Connecting)({ app_per_account: false }));
 });
 
+test("the way to the redirect address is words that go on in the page's sentence", async () => {
+  const run = world();
+  const exit = await run(
+    Effect.gen(function* refusals() {
+      for (const way of [
+        "https://team.example.com/apps",
+        "Settings, then Callback URL.",
+        "Settings, then Callback URL. ",
+      ]) {
+        const refused = yield* registerServiceLive
+          .handler({
+            ...operated,
+            connecting: {
+              app_from: {
+                redirect_in: way,
+                url: "https://team.example.com/apps",
+              },
+            },
+          })
+          .pipe(asWorker("team"), Effect.flip);
+        assert.match(refused.message, /redirect_in is words/u);
+      }
+    })
+  );
+  assert.ok(Exit.isSuccess(exit), String(exit));
+});
+
 test("a connect from before app_per_account reads the rest of the description", () => {
   const Older = Schema.Struct(
     Struct.omit(Connecting.fields, ["app_per_account"])

@@ -453,8 +453,14 @@ export interface AppInput {
 export interface AppRedirects {
   readonly siteFrom?: GetItRow;
   readonly redirect: string;
-  /** `newUrl` opens the form for a new app filled in; `url` is where the apps there are stand. */
-  readonly from?: GetItRow & { readonly newUrl?: string };
+  /**
+   * `newUrl` opens the form for a new app filled in; `url` is where the apps there are stand, and
+   * `redirectIn` the way through an app's settings to where the redirect address goes.
+   */
+  readonly from?: GetItRow & {
+    readonly newUrl?: string;
+    readonly redirectIn?: string;
+  };
   readonly site?: string;
   /** The sites there are, when they are known: picked from a list. */
   readonly siteOptions?: ServiceEntry["site_options"];
@@ -474,7 +480,10 @@ export interface OAuthApp {
   readonly secretSet: boolean;
   readonly redirects: AppRedirects;
   readonly usable: boolean;
-  /** It was given while the page showed the address a sign-in sends now. */
+  /**
+   * It has an account, and connect knows of no other address it was given beside: likely the
+   * service allows the address, which only the service knows.
+   */
   readonly knowsAddress?: true;
 }
 

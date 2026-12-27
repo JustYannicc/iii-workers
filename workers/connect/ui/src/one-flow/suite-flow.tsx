@@ -20,7 +20,7 @@ import { AccountsRow } from "./accounts-row.tsx";
 import { useConsents } from "./consent.ts";
 import type { Retry } from "./dialog-footer.tsx";
 import type { Entrance } from "./entrance.ts";
-import { appNow, asksBesidesApp, nextFlow } from "./flow.ts";
+import { addressToCheck, appNow, asksBesidesApp, nextFlow } from "./flow.ts";
 import type { Flow, Happened, MenuEntry } from "./flow.ts";
 import { appsFrom, serviceFrom } from "./from-rows.ts";
 import { OpenOnAccount } from "./open-menu.tsx";
@@ -33,7 +33,7 @@ import {
   savingFrom,
   withKept,
 } from "./opening.ts";
-import { asReviewed, useReview } from "./review.tsx";
+import { addressSaid, asReviewed, useReview } from "./review.tsx";
 import type { Reviewed } from "./review.tsx";
 import type { Account, App, AppGiven, Given, Service } from "./service.ts";
 import {
@@ -166,6 +166,14 @@ const afterGone = (isGone: boolean, onPress: () => void): Retry | undefined =>
 
 /** The try that waits, so that another one waits anew. */
 const attemptOf = ({ wait }: Entrance): string | undefined => wait?.attempt;
+
+/** The app the open dialog's sign-in goes through, where the page knows which one that is. */
+const pickedApp = (
+  service: Service,
+  apps: readonly App[],
+  flow: Flow | undefined
+): App | undefined =>
+  flow && apps.find(({ ref }) => ref === appNow(service, apps, flow));
 
 export const SuiteFlow = ({
   give,
@@ -370,11 +378,12 @@ export const SuiteFlow = ({
 
   const given = open?.given ?? NOTHING_ASKED;
   const replaces = isReplacing(suite, own, at, flow);
+  const picked = pickedApp(service, apps, flow);
   const about = flow !== undefined && (
     <>
       {replaces && <TakesItsPlace />}
       <AboutSignIn
-        app={apps.find(({ ref }) => ref === appNow(service, apps, flow))}
+        app={picked}
         flow={flow}
         givenFor={(leftOut) => givenNow(at, flow, leftOut)}
         onChoose={() => {
@@ -389,6 +398,7 @@ export const SuiteFlow = ({
         }}
         reviewed={reviewed}
         row={own}
+        saidLater={addressToCheck(service, appNow(service, apps, flow), beside)}
         suite={suite}
       />
     </>
@@ -417,6 +427,7 @@ export const SuiteFlow = ({
         <AccountDialog
           about={about}
           account={own && calledIn(suite, own)}
+          addressAbove={addressSaid(picked, reviewed) !== undefined}
           apps={apps}
           attempt={attemptOf(entrance)}
           before={open?.given?.asked}
