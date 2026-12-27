@@ -18,7 +18,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/integration-build
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6708a7a8b99c80f55c411563181a701debdfb002 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 02d1d1db5fab8810c94d05f39654ebaf491dabc5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
