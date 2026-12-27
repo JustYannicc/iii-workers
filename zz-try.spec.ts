@@ -193,6 +193,8 @@ test('button: the terminal of a chat', async ({ page, stack }) => {
     await expect(button(page)).toHaveAttribute('aria-pressed', 'false')
     await button(page).click()
     await allThere()
+    // Opened on purpose: it has the keyboard, without a click into it.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-terminal]') != null)).toBe(true)
     await shows(page, /KEPT-RUNNING\s+\S/, 1)
     await shot('3-back')
   })
