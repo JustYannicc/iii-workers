@@ -347,6 +347,23 @@ const mayWrite = Effect.fn("connect.declared.mayWrite")(function* mayWrite(
 });
 
 /**
+ * The key given once on the page since the account began, while the copy still holds it: it is newer
+ * than the account's own, which takes it over (declared-takeover.ts) and is not written over it. Only
+ * where the entry takes kept keys over; a key the person gives now is written whatever is there.
+ */
+export const givenSince = Effect.fn("connect.declared.givenSince")(
+  function* givenSince(service: Service, record: AccountRecord) {
+    const declared = yield* acceptedFor(service.id);
+    const copy = Option.getOrUndefined(yield* copies.get(service.id));
+    return declared?.entry.takes_kept === true &&
+      copy?.account === "" &&
+      Date.parse(copy.at) > Date.parse(record.began_at ?? record.connected_at)
+      ? yield* holdsOurs(yield* settled(copy))
+      : Option.none<Redacted.Redacted>();
+  }
+);
+
+/**
  * Keep one connected account's copy current: its credential as it is now, renewed ahead. An
  * account waiting for a person keeps what it had until it is signed in again, unless its entry
  * moved the copy or dropped a reader, and one whose credential may not become the copy writes
@@ -359,7 +376,10 @@ const keepCurrent = Effect.fn("connect.declared.keepCurrent")(
     listed: AccountRecord
   ) {
     const may = yield* oneChange(mayWrite(service, handover, listed));
-    if (may !== undefined) {
+    if (
+      may !== undefined &&
+      Option.isNone(yield* givenSince(service, may.record))
+    ) {
       yield* updateCopy(service, handover, may.record, false, may.permission);
     }
   }

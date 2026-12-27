@@ -214,15 +214,6 @@ const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
 });
 
 /**
- * Whether the copy holds a key given once on the page, which belongs to no account, and `next` is an
- * account's other one. The one given is newer: the account takes it over (declared-takeover.ts).
- */
-const givenSince = (before: Written | undefined, next: Written) =>
-  before?.account === "" &&
-  next.account !== "" &&
-  before.written !== next.written;
-
-/**
  * Write `value` as the copy for `key`: over what connect wrote there last (its fingerprint
  * record), and over a secret someone else keeps there, the same value or not, only when `replace`
  * (a person confirmed it for this name). A copy the declaration moved to another name is let go of
@@ -277,11 +268,7 @@ export const put = Effect.fn("connect.declared.put")(function* put(
   const kept = Option.isSome(ours)
     ? ours
     : yield* (yield* TokenStore).read(secret);
-  if (
-    !replace &&
-    Option.isSome(kept) &&
-    (Option.isNone(ours) || givenSince(before, next))
-  ) {
+  if (Option.isNone(ours) && Option.isSome(kept) && !replace) {
     return "kept_elsewhere";
   }
   const copy = { key, service: service.id };
