@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
+import { run } from "web-sessions/contracts";
 
 import {
   accountSettings,
@@ -359,18 +360,29 @@ test("register refuses a ticket that may cost money, and presses nothing", async
   assert.deepEqual(site.writes, []);
 });
 
-test("a run that fails after the click that pays is read back: done when the page says so", async () => {
+test("a run that fails after the click that pays is read back, also when that read is not begun at once: done when the page says so", async () => {
   const site = lumaSite();
-  const h = await onLuma({
-    ...site.pages,
-    // Paid, then sent off luma.com (a bank's confirmation page), where the run cannot follow.
-    [`POST /event/${EVENT}/submit`]: () => {
-      site.writes.push("pay");
-      site.page.open = false;
-      site.page.button = "You're In";
-      return { redirect: "https://bank.example.com/confirm" };
+  let unbegun = 2;
+  const h = await onLuma(
+    {
+      ...site.pages,
+      // Paid, then sent off luma.com (a bank's confirmation page), where the run cannot follow.
+      [`POST /event/${EVENT}/submit`]: () => {
+        site.writes.push("pay");
+        site.page.open = false;
+        site.page.button = "You're In";
+        return { redirect: "https://bank.example.com/confirm" };
+      },
     },
-  });
+    undefined,
+    (functionId) => {
+      if (functionId !== run.id || site.writes.length === 0 || unbegun === 0) {
+        return;
+      }
+      unbegun -= 1;
+      return "caller_unanswered";
+    }
+  );
   const result = await h.run(
     Effect.gen(function* flow() {
       const prepared = yield* prepareBuy;
@@ -382,6 +394,7 @@ test("a run that fails after the click that pays is read back: done when the pag
   assert.ok(result._tag === "Success");
   assert.deepEqual(result.success, { done: true, page_says: "You're In" });
   assert.deepEqual(site.writes, ["pay"]);
+  assert.equal(unbegun, 0);
 });
 
 test("a run that fails after acting, with a page that does not show it took, is OutcomeUnknown", async () => {

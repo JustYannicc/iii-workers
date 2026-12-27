@@ -210,7 +210,7 @@ export const passOn = (
     asked.body_base64 = ask.body;
     asked.content_type = ask.content_type || "application/octet-stream";
   }
-  return call(request, asked).pipe(
+  return call(request, asked, { reads: METHODS[method] === "GET" }).pipe(
     Effect.flatMap((answer): Effect.Effect<Passed, ServiceUnavailable> => {
       const { blanked, body, content_type: type, redirect, status } = answer;
       if (redirect === undefined) {

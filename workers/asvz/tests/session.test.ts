@@ -79,6 +79,8 @@ interface Stand {
   readonly answer?: (call: typeof json.input.Type) => Answered;
   /** The code a change web-sessions is asked for fails with in the engine, never run. */
   readonly changeFailsWith?: string;
+  /** How many reads web-sessions never begins, since the engine does not say who asked. */
+  readonly unbegunReads?: number;
 }
 
 const ok = (body: Schema.Json) =>
@@ -87,6 +89,7 @@ const ok = (body: Schema.Json) =>
 const worker = (stand: Stand) => {
   const gate = new GateStandIn();
   const calls: (typeof json.input.Type)[] = [];
+  let unbegun = stand.unbegunReads ?? 0;
   const registered: (typeof register.input.Type)[] = [];
   const webSessions = serve(
     implement(json, (input) => {
@@ -137,18 +140,25 @@ const worker = (stand: Stand) => {
     Layer.provideMerge(
       testLayer({
         caller: { worker: "harness" },
-        intercept: ({ functionId, payload }, proceed) =>
-          functionId === json.id &&
-          stand.changeFailsWith !== undefined &&
-          Schema.is(Schema.Struct({ method: Schema.Literal("POST") }))(payload)
-            ? Effect.fail(
-                new CallFailed({
-                  code: stand.changeFailsWith,
-                  functionId,
-                  message: "no answer",
-                })
-              )
-            : proceed,
+        intercept: ({ functionId, payload }, proceed) => {
+          if (functionId !== json.id) {
+            return proceed;
+          }
+          const isChange = Schema.is(
+            Schema.Struct({ method: Schema.Literal("POST") })
+          )(payload);
+          const failing = (code: string) =>
+            Effect.fail(
+              new CallFailed({ code, functionId, message: "no answer" })
+            );
+          if (!isChange && unbegun > 0) {
+            unbegun -= 1;
+            return failing("caller_unanswered");
+          }
+          return isChange && stand.changeFailsWith !== undefined
+            ? failing(stand.changeFailsWith)
+            : proceed;
+        },
       })
     ),
     Layer.provideMerge(
@@ -414,6 +424,26 @@ test.each([
     );
   }
 );
+
+/** An enrolment web-sessions never begins, after so many reads it never began either. */
+const enrolling = async (unbegunReads: number) => {
+  const { calls, gate, run } = worker({
+    answer: () =>
+      Effect.succeed({ account: "personal", body: null, status: 404 }),
+    changeFailsWith: "caller_unanswered",
+    unbegunReads,
+  });
+  gate.allow(enrol, FACTS, SESSION);
+  const result = await run(call(enrol, FACTS, fromAgent));
+  assert.ok(result._tag === "Failure");
+  return { looks: calls.length, message: result.failure.message };
+};
+
+test("the look before an enrolment goes again when web-sessions never began it, under the same approval", async () => {
+  const begun = await enrolling(0);
+  assert.match(begun.message, /nothing was sent/u);
+  assert.deepEqual(await enrolling(2), begun);
+});
 
 test("a profile read can finish after a slow renewal and the account's turns", async () => {
   const answer = Deferred.makeUnsafe<true>();
