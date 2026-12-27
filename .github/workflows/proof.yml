@@ -16,10 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "1 header, all tests 1", commit: a84ef83bb994b2cf8414a03acd398fe90b7dcc74, tests: "--shard=1/2" }
-          - { name: "1 header, all tests 2", commit: a84ef83bb994b2cf8414a03acd398fe90b7dcc74, tests: "--shard=2/2" }
-          - { name: "2 headline, all tests 1", commit: 36f2d2413718121993bf974a9a32973f02e39a0c, tests: "--shard=1/2" }
-          - { name: "2 headline, all tests 2", commit: 36f2d2413718121993bf974a9a32973f02e39a0c, tests: "--shard=2/2" }
+          - { name: "1 header, types and lint", commit: 010e7ffb80dadee948cd88bd8ba1fa63a5ca213a, kind: lint }
+          - { name: "1 header, all tests 1", commit: 010e7ffb80dadee948cd88bd8ba1fa63a5ca213a, kind: test, tests: "--shard=1/3" }
+          - { name: "1 header, all tests 2", commit: 010e7ffb80dadee948cd88bd8ba1fa63a5ca213a, kind: test, tests: "--shard=2/3" }
+          - { name: "1 header, all tests 3", commit: 010e7ffb80dadee948cd88bd8ba1fa63a5ca213a, kind: test, tests: "--shard=3/3" }
+          - { name: "2 headline, types and lint", commit: 5247b313d065894b3926075947212f3b30f259e8, kind: lint }
+          - { name: "2 headline, all tests 1", commit: 5247b313d065894b3926075947212f3b30f259e8, kind: test, tests: "--shard=1/3" }
+          - { name: "2 headline, all tests 2", commit: 5247b313d065894b3926075947212f3b30f259e8, kind: test, tests: "--shard=2/3" }
+          - { name: "2 headline, all tests 3", commit: 5247b313d065894b3926075947212f3b30f259e8, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -27,15 +31,15 @@ jobs:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
-        if: always()
+        if: always() && matrix.kind == 'lint'
         working-directory: ade/web
         run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
       - name: Lint of what changed
-        if: always()
+        if: always() && matrix.kind == 'lint'
         working-directory: ade/web
         run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src e2e | grep -E '\.(tsx?|css)$' | xargs pnpm exec biome check && pnpm lint:design
       - name: Tests
-        if: always()
+        if: always() && matrix.kind == 'test'
         working-directory: ade/web
         run: pnpm exec vitest run ${{ matrix.tests }}
   try:
@@ -43,9 +47,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: old, commit: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6 }
-          - { kind: new, commit: f3b22e49ae795583b18eb9b2f0f94f2e45f7659e }
-    name: try, ${{ matrix.kind }}
+          - { kind: old, on: desktop, commit: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6 }
+          - { kind: old, on: phone, commit: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6 }
+          - { kind: new, on: desktop, commit: a2994b795f173f4f1e795323e9ed2d68db7e890e }
+          - { kind: new, on: phone, commit: a2994b795f173f4f1e795323e9ed2d68db7e890e }
+    name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -75,7 +81,7 @@ jobs:
           B=$GITHUB_WORKSPACE/bin
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics TRY_KIND=${{ matrix.kind }}
-          pnpm exec playwright test e2e/zz-new.spec.ts --browser=chromium --reporter=line --workers=1
+          pnpm exec playwright test e2e/zz-new.spec.ts -g "^.*${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: "pics-${{ matrix.kind }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }
+        with: { name: "pics-${{ matrix.kind }}-${{ matrix.on }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }

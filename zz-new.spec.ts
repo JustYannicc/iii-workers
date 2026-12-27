@@ -96,6 +96,8 @@ test.describe('desktop', () => {
       await list.getByText('shop', { exact: true }).first().click()
       await expect(headline).toContainText('What should we build in')
       await expect(name).toHaveText('shop')
+      expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true)
+      say('focus after picking', await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160)))
       await picture('4-project')
       say('folder', shop)
     })
