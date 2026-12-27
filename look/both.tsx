@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RichComposerFromProps } from '../src/components/chat/composer/tiptap/like-classic/props.fixture'
 import { Composer as Classic } from '../src/components/chat/Composer'
 import { MessageList } from '../src/components/chat/MessageList'
+import { useVisualViewportFit } from '../src/hooks/use-visual-viewport-fit'
 import { TooltipProvider } from '../src/components/shadcn/tooltip'
 import type { Message } from '../src/types/chat'
 import '../src/components/chat/conversation-design.css'
@@ -19,9 +20,11 @@ const messages: Message[] = Array.from({ length: 40 }, (_, i) =>
 function Chat() {
   const [loading, setLoading] = useState(false)
   w.loading = setLoading
+  const shell = useRef<HTMLElement>(null)
+  useVisualViewportFit(shell)
   return (
     <TooltipProvider>
-      <section data-chat-session-id="chat" className="conversation-surface flex h-dvh flex-col">
+      <section ref={shell} data-chat-session-id="chat" className="conversation-surface flex h-dvh flex-col">
         <MessageList messages={messages} />
         <footer className="px-3 pb-3"><Composer sessionId="chat" model="made-up::model" modelOptions={[]} permissionMode="manual" thinkingLevel="default" onModelChange={() => {}} onThinkingLevelChange={() => {}} onPermissionModeChange={() => {}} onSubmit={({ text }: { text: string }) => { w.sent.push(text) }} onTextChange={() => {}} onAttachmentsChange={() => {}} submitBlocked={loading} holdSubmit={loading} /></footer>
       </section>

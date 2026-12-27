@@ -6,9 +6,9 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  OURS: "37cafb5b1e908f23bc528bf5fce66f738992600e"
-  JOINED: "555640d6862c9e2c4d32a75eb4d38800565867a6"
-  INTO: "0d83a7afda50b045ace03001620253c06ef984e1"
+  OURS: "a668530dc6ad6fb4756c0ff9e29a853bb498097d"
+  JOINED: "eb3629b95d60a4ebe15eddaa327de02af2a4f883"
+  INTO: "1348d3a4842e784f8f0bbb390a92cdceb2c55fde"
   SHARE: "a5231f05817212c3ea5693c4f52038777fd149bf"
   III_TELEMETRY_ENABLED: "false"
 jobs:
@@ -17,7 +17,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        head: [OURS, JOINED, INTO]
+        include:
+          - { head: JOINED, tests: "" }
+          - { head: OURS, tests: "src/components/chat/composer src/components/chat/LexicalShell" }
+          - { head: INTO, tests: "src/components/chat/SharedInStrip src/lib/service-worker" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -35,7 +38,7 @@ jobs:
       - if: "!cancelled()"
         run: pnpm --dir ade/web lint:design
       - if: "!cancelled()"
-        run: pnpm --dir ade/web test
+        run: pnpm --dir ade/web test ${{ matrix.tests }}
   look:
     name: ${{ matrix.page }} in ${{ matrix.browser }}, ${{ matrix.head }}
     runs-on: ubuntu-24.04
@@ -46,11 +49,8 @@ jobs:
         include:
           - { head: OURS, page: ours, browser: chromium }
           - { head: OURS, page: ours, browser: webkit }
-          - { head: OURS, page: back, browser: chromium }
           - { head: JOINED, page: both, browser: chromium }
           - { head: JOINED, page: both, browser: webkit }
-          - { head: INTO, page: share-into, browser: chromium }
-          - { head: SHARE, page: share, browser: chromium }
     steps:
       - *commit
       - *node

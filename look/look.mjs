@@ -47,7 +47,7 @@ async function page({ keyboard, query = '', ...device }) {
   // No browser on a runner has an on-screen keyboard: say that it covers 336 pixels, as iOS does.
   if (options.keyboard) await p.addInitScript(() => {
     const real = window.visualViewport
-    Object.defineProperty(window, 'visualViewport', { value: new Proxy(real, { get: (t, k) => k === 'height' ? t.height - 336 : typeof t[k] === 'function' ? t[k].bind(t) : t[k] }) })
+    Object.defineProperty(window, 'visualViewport', { value: new Proxy(real, { get: (t, k) => k === 'height' ? t.height - (window.kbd ?? 336) : typeof t[k] === 'function' ? t[k].bind(t) : t[k] }) })
   })
   await p.addInitScript(() => {
     window.watchers = []
@@ -65,26 +65,31 @@ if (which === 'both') {
   const webkit = engine === 'webkit'
   for (const [name, query] of [['classic', ''], ['rich', '?rich']]) for (const draft of ['', 'half a message']) {
     const what = `${name}, ${draft ? 'half a message' : 'empty'}`
-    const p = await page({ ...(webkit ? devices['iPhone 15'] : phone), query })
+    const p = await page({ ...(webkit ? { ...devices['iPhone 15'], keyboard: true } : phone), query })
     const full = p.viewportSize()
-    const size = async (keyboard) => p.setViewportSize({ width: full.width, height: full.height - (keyboard ? 300 : 0) })
+    // Android shrinks the page for its keyboard, iOS only the visual viewport.
+    const size = async (keyboard) => webkit
+      ? p.evaluate((kbd) => { window.kbd = kbd; window.visualViewport.dispatchEvent(new Event('resize')) }, keyboard ? 336 : 0)
+      : p.setViewportSize({ width: full.width, height: full.height - (keyboard ? 300 : 0) })
     const list = p.locator('[data-message-list]')
     const box = p.locator('[contenteditable=true]').last()
     const folded = () => p.locator('[data-composer-folded]').count().then((n) => n > 0)
     const typing = () => box.evaluate((e) => e === document.activeElement)
     const words = async () => (await box.innerText()).trim()
     await list.waitFor()
+    await size(false)
+    await list.locator('[data-message-row]').first().waitFor()
     await p.waitForTimeout(400)
     check(`${what}: starts folded`, await folded())
     await box.tap()
     if (draft) await p.keyboard.type(draft)
-    if (!webkit) await size(true)
+    await size(true)
     await p.waitForTimeout(400)
     check(`${what}: a tap opens it`, !(await folded()) && (await typing()))
     const cdp = webkit ? null : await p.context().newCDPSession(p)
     // WebKit has no way to move a real finger here: the same events, and the list moved as the finger would.
     const touch = (type, y, by = 0) => webkit
-      ? list.evaluate((e, { type, y, by }) => { const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true }); const at = { clientX: 150, clientY: y }; Object.defineProperty(event, 'touches', { value: type === 'touchEnd' ? [] : [at] }); e.scrollTop -= by; e.querySelector('[data-message-id]').dispatchEvent(event) }, { type, y, by })
+      ? list.evaluate((e, { type, y, by }) => { const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true }); const at = { clientX: 150, clientY: y }; Object.defineProperty(event, 'touches', { value: type === 'touchEnd' ? [] : [at] }); e.scrollTop -= by; e.querySelector('[data-message-row]').dispatchEvent(event) }, { type, y, by })
       : cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 150, y }] })
     // One pull; the keyboard's room comes back while the finger is still down, as on a phone.
     const pull = async (far, withKeyboard) => {
@@ -93,19 +98,23 @@ if (which === 'both') {
       for (let i = 1; i <= 10; i++) {
         await touch('touchMove', 100 + (far * i) / 10, far / 10)
         await p.waitForTimeout(20)
-        if (!webkit && !gone && !(await typing())) { await size(false); gone = true }
+        if (!gone && !(await typing())) { await size(false); gone = true }
       }
       await p.waitForTimeout(250)
     }
     // Where one message stands on the screen.
-    const mark = () => list.evaluate((e) => { const top = e.getBoundingClientRect().top; const m = [...e.querySelectorAll('[data-message-id]')].find((n) => n.getBoundingClientRect().bottom > top + 40); return m.dataset.messageId })
-    const place = (id) => list.evaluate((e, id) => Math.round(e.querySelector(`[data-message-id="${id}"]`)?.getBoundingClientRect().top ?? NaN), id)
+    const mark = () => list.evaluate((e) => { const top = e.getBoundingClientRect().top; const m = [...e.querySelectorAll('[data-message-row]')].find((n) => n.getBoundingClientRect().bottom > top + 40); return m?.dataset.messageRow ?? `nothing drawn: ${e.innerText.slice(0, 80)}` })
+    const place = (id) => list.evaluate((e, id) => Math.round(e.querySelector(`[data-message-row="${id}"]`)?.getBoundingClientRect().top ?? NaN), id)
     // Up from the end first, or the end itself would follow the page as it grows.
     await list.evaluate((e) => { e.scrollTop -= 900 })
     await p.waitForTimeout(300)
     if (name === 'rich' && !draft) await p.screenshot({ path: `${out}/both-${engine}-1-writing.png` })
+    const first = await mark()
+    const from = await place(first)
     await pull(150, true)
-    check(`${what}: the pull takes the keyboard away`, webkit ? true : !(await typing()), await typing())
+    check(`${what}: the pull takes the keyboard away`, !(await typing()), await typing())
+    const moved = (await place(first)) - from
+    check(`${what}: the text follows the finger while the keyboard goes`, Math.abs(moved - 150) <= 25, moved)
     const id = await mark()
     const before = await place(id)
     await touch('touchEnd', 250)
@@ -116,24 +125,27 @@ if (which === 'both') {
     check(`${what}: the words are still there`, (await words()) === draft || (!draft && (await words()).length < 60), await words())
     check(`${what}: the list doesn't follow`, (await list.getAttribute('data-tail-scroll')) === 'paused', await list.getAttribute('data-tail-scroll'))
     await p.waitForTimeout(500)
-    check(`${what}: the keyboard stays away`, webkit || !(await typing()))
+    check(`${what}: the keyboard stays away`, !(await typing()))
     if (name === 'rich') await p.screenshot({ path: `${out}/both-${engine}-${draft ? '3-half' : '2-empty'}.png` })
     // Return, in a box that was folded or open.
     await box.tap()
+    await size(true)
     await p.waitForTimeout(300)
     await p.keyboard.press('End')
     if (!draft) await p.keyboard.type('one')
-    if (webkit) await p.keyboard.press('Shift+Enter')
+    if (webkit) await p.keyboard.press('Enter')
     else {
       const key = { key: 'Enter', code: '', windowsVirtualKeyCode: 13, text: '\r' }
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
       await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key, text: undefined })
     }
+    await p.waitForTimeout(300)
     await p.keyboard.type('two')
     const text = (await words()).replace(/\n+/g, '\n')
     check(`${what}: Return is a new line`, (await p.evaluate(() => window.sent.length)) === 0 && text === `${draft || 'one'}\ntwo`, text)
     if (!webkit) {
       const back = async () => { const took = await p.evaluate(() => { const top = window.watchers.pop(); if (!top) return false; top.requestClose(); return true }); await p.waitForTimeout(500); return took }
+      await size(false)
       const plus = p.getByRole('button', { name: /attach files, model and settings/i }).first()
       for (const state of ['open', 'folded']) {
         if (state === 'folded') {
@@ -179,8 +191,11 @@ if (which === 'both') {
   check('the button works while the chat loads', await send.isEnabled())
   await send.tap()
   check('nothing goes yet', (await sent()).length === 0, await sent())
+  const label = () => p.locator('.composer-shell button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')).filter((l) => /send|wait|lock/i.test(l ?? '')).join())
+  console.log('     after the tap:', await label(), JSON.stringify(await box.innerText()))
   await p.evaluate(() => window.loading(false))
-  await p.waitForTimeout(300)
+  await p.waitForFunction(() => window.sent.length > 0, null, { timeout: 4000 }).catch(() => {})
+  console.log('     when loaded:', await label(), JSON.stringify(await box.innerText()))
   check('then it goes, once', JSON.stringify((await sent()).map((t) => t.replace(/\n+/g, '\n'))) === '["one\\ntwo"]', await sent())
   if (!webkit) {
     const share = p.getByRole('button', { name: 'Share reply' }).last()
