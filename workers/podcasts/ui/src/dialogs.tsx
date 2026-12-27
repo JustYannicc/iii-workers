@@ -92,7 +92,7 @@ const DeleteDialog = ({ current, feed }: AboutFeed) => {
   };
   return (
     <Dialog
-      description="Its episodes and where you are in them go for good. This cannot be undone."
+      description="Its episodes, any copies of them and where you are in them go for good. This cannot be undone."
       footer={
         <>
           <Button onClick={close} type="button" variant="outline">

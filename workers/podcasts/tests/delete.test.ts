@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 
 import { Effect, Result } from "effect";
 import { call, eventText } from "iii-effect";
+import { CallFailed } from "iii-effect/contract";
 import { GateStandIn, unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import {
+  add,
   deleteFeed,
   describeDeleteFeed,
   FeedsAlike,
@@ -15,6 +17,7 @@ import {
   listEpisodes,
   listFeeds,
   NotThatFeed,
+  remove,
 } from "../src/contracts.ts";
 import { readAlike } from "../src/told-apart.ts";
 import { podcastHost, podcasts, rss } from "./harness.ts";
@@ -71,6 +74,71 @@ const deletingWith = (gate: GateStandIn) => (id: string, title_now: string) => {
   gate.allow(deleteFeed, input, "s_1");
   return call(deleteFeed, input, fromSession);
 };
+
+/** A private show the person added, whose address only this worker keeps. */
+const added = async (
+  intercept?: NonNullable<Parameters<typeof podcasts>[1]>["storage"]
+) => {
+  const host = await podcastHost();
+  host.pages.set("/mine.xml", { body: rss([{ guid: "one" }]) });
+  const worker = podcasts(
+    {},
+    intercept === undefined ? {} : { storage: intercept }
+  );
+  const { id, title } = Result.getOrThrow(
+    await worker.run(call(add, { address: host.at("/mine.xml") }))
+  );
+  const name = `podcasts.feed.${id}`;
+  assert.ok(worker.vault.has(name));
+  return { ...worker, feed: { id, title }, name };
+};
+
+test("a deletion the database refuses leaves the feed with its address", async () => {
+  const { database, feed, name, run, vault } = await added();
+  const before = vault.get(name);
+  database.exec(
+    "CREATE TRIGGER refuses BEFORE DELETE ON podcasts_feeds BEGIN SELECT RAISE(ABORT, 'no'); END"
+  );
+  const refused = Result.getOrThrow(await run(Effect.flip(call(remove, feed))));
+  assert.equal(refused._tag, "StoreUnavailable");
+  assert.equal(vault.get(name), before);
+  database.exec("DROP TRIGGER refuses");
+  Result.getOrThrow(await run(call(remove, feed)));
+  assert.equal(vault.has(name), false);
+});
+
+test("an address is kept again when the secrets worker deleted it and its answer was lost", async () => {
+  const { feed, name, run, secretsTrouble, vault } = await added();
+  const before = vault.get(name);
+  secretsTrouble.deletingAnswersLost = true;
+  const refused = Result.getOrThrow(await run(Effect.flip(call(remove, feed))));
+  assert.equal(refused._tag, "FeedRefused");
+  secretsTrouble.deletingAnswersLost = false;
+  const { feeds } = Result.getOrThrow(await run(call(listFeeds, {})));
+  assert.deepEqual([feeds.length, vault.get(name)], [1, before]);
+});
+
+test("an address is not kept again for a feed that is gone, though the database's answer was lost", async () => {
+  const lost = { answers: false };
+  const { feed, name, run, vault } = await added(({ functionId }, proceed) =>
+    lost.answers && functionId === "database::commitTransaction"
+      ? Effect.andThen(
+          proceed,
+          Effect.fail(
+            new CallFailed({ code: "TIMEOUT", functionId, message: "lost" })
+          )
+        )
+      : proceed
+  );
+  lost.answers = true;
+  const refused = Result.getOrThrow(await run(Effect.flip(call(remove, feed))));
+  assert.equal(refused._tag, "StoreUnavailable");
+  lost.answers = false;
+  const { feeds } = Result.getOrThrow(
+    await run(call(listFeeds, { unfollowed: true }))
+  );
+  assert.deepEqual([feeds, vault.has(name)], [[], false]);
+});
 
 const LONG = `The long history of night trains, told by those who drove them, ${"and slept in them, ".repeat(3)}in full`;
 
@@ -139,7 +207,8 @@ test("which titles read the same to the person", () => {
       `${LONG} another, much longer than it ${"on ".repeat(200)}`,
     ],
   ] as const) {
-    assert.ok(readAlike(one, other), one);
+    assert.ok(readAlike(one, other, true), one);
+    assert.ok(readAlike(one, other, false), one);
   }
   for (const [one, other] of [
     ["News", "News Daily"],
@@ -147,7 +216,8 @@ test("which titles read the same to the person", () => {
     [LONG, `Not ${LONG}`],
     [`https://${"a".repeat(300)}.example.com/ on air`, LONG],
   ] as const) {
-    assert.equal(readAlike(one, other), false, one);
+    assert.equal(readAlike(one, other, true), false, one);
+    assert.equal(readAlike(one, other, false), false, one);
   }
 });
 
@@ -159,11 +229,11 @@ test("the person reads which show goes, and whether it is the private one", asyn
   const plain = { id: "feed-1", private_now: true, title_now: "Night Trains" };
   assert.equal(
     await lineOf(plain),
-    'Delete the private podcast "Night Trains" for good, with its episodes, where you are in them and any address podcasts keeps for it'
+    'Delete the private podcast "Night Trains" for good, with its episodes, any copies of them in storage, where you are in them and any address podcasts keeps for it'
   );
   assert.equal(
     await lineOf({ ...plain, private_now: false }),
-    'Delete the podcast "Night Trains" for good, with its episodes and where you are in them'
+    'Delete the podcast "Night Trains" for good, with its episodes, any copies of them in storage and where you are in them'
   );
   assert.deepEqual(
     await unshownFields({
