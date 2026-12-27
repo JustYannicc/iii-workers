@@ -255,13 +255,14 @@ test.each(Object.entries<readonly [Partial<BookedPool>, number]>(outages))(
   }
 );
 
-/** What the monitor makes of the first capture without a balance. */
+/** What the monitor makes of the first capture after the end, which lacks a
+ * balance. */
 const firstMissing = async (changes: Partial<BookedPool>) => {
-  const rows = await recorded(changes, 122);
-  const at = rows.findIndex((row) => unreadIn(row).size > 0);
-  const row = rows[at];
+  const until = await recorded(changes, 122);
+  const row = until.at(-1);
   assert.ok(row);
-  const until = rows.slice(0, at + 1);
+  assert.equal(row.at, end + second);
+  assert.ok(unreadIn(row).size > 0);
   const latest = monitorReadings(until.slice(-62), row.at + 14 * second);
   const evidence = {
     annualLimit: null,
@@ -276,6 +277,7 @@ const firstMissing = async (changes: Partial<BookedPool>) => {
     kinds: alerts(evidence).map(({ kind }) => kind),
     row,
     shown: latest.status.providers[0],
+    unconfirmed: latest.unconfirmed,
     until,
   };
 };
@@ -329,6 +331,10 @@ test.each(loads)(
 const full = {
   "every week is empty": { weekUsed: () => 10_000 },
   "all streams are in use": { running: 8 },
+  "the others are signed out and its streams are in use": {
+    running: 8,
+    signedOut: (_at, account) => account > 0,
+  },
 } satisfies Record<string, Partial<BookedPool>>;
 test.each(
   Object.entries<Partial<BookedPool>>(full).flatMap(([name, change]) =>
@@ -340,6 +346,56 @@ test.each(
   const { kinds, shown } = await firstMissing({ ...firstAlone, ...change });
   assert.equal(shown?.state, "exhausted");
   assert.deepEqual(kinds, ["capacity"]);
+});
+
+test("another limit that ends before the check is not taken for empty", async () => {
+  // Both use up their five hours early, and every stream is in use. The second
+  // account's end seven seconds after the capture.
+  const { kinds, shown } = await firstMissing({
+    ...codex,
+    accounts: 2,
+    busy: 4,
+    load: () => 4,
+    real: 100,
+    running: 8,
+    sessionEndsLater: (account) => account * 8 * second,
+  });
+  assert.equal(shown?.state, "learning");
+  assert.deepEqual(kinds, []);
+});
+
+test("a week that ended a minute before the five hours is not taken for empty", async () => {
+  const { kinds, shown } = await firstMissing({
+    ...codex,
+    accounts: 1,
+    weekEnds: end - start - 70 * second,
+    weekUsed: () => 10_000,
+  });
+  assert.equal(shown?.state, "learning");
+  assert.deepEqual(kinds, []);
+});
+
+test("full streams do not end the excuse of a renewal beside a limit that ended", async () => {
+  const { row, unconfirmed } = await firstMissing({
+    ...codex,
+    accounts: 2,
+    renewing: (at, account) => account === 0 && at > end - 5 * minute,
+    running: 8,
+  });
+  assert.equal(unreadIn(row).size, 2);
+  assert.ok(unconfirmed.has("codex"));
+});
+
+test("a late capture gives an unread account no more time", async () => {
+  const { until } = await firstMissing({
+    ...codex,
+    accounts: 1,
+    failing: (at) => at >= end - 95 * second,
+  });
+  // The first capture without a balance was a minute before the end.
+  const at = (time: number) => forecast("codex", until, end + time).state;
+  assert.equal(at(15 * second), "learning");
+  assert.equal(at(75 * second), "stale");
 });
 
 test.each(both)(
