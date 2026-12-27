@@ -29,6 +29,7 @@ const STATE_OF = {
   auth_failed: "needs_attention",
   connect_server_address_invalid: "needs_attention",
   connect_server_unreachable: "cant_check",
+  not_understood: "cant_check",
   ok: "working",
   permission_denied: "needs_attention",
   rate_limited: "cant_check",

@@ -262,7 +262,7 @@ test.each([
   ["not authenticated", "auth"],
   ["permission denied", "permission"],
   ["timeout fetching rate limit metadata", "other"],
-  ["network error, retry in 59 minutes", "other"],
+  ["made-up refusal, retry in 59 minutes", "not_understood"],
 ])(
   "a non-limit refusal leaves the next request alone (%s)",
   async (message, kind) => {

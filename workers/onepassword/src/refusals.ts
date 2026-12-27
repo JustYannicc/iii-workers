@@ -39,6 +39,10 @@ export const PROBLEMS = {
     "SECRET_FORBIDDEN",
     "Only the secrets worker may call this function.",
   ],
+  not_understood: [
+    "ONEPASSWORD_UNAVAILABLE",
+    "1Password answered in a way this worker does not know, most likely a refusal. If it stays, check the token and its access to the vault at 1Password.",
+  ],
   not_synced: [
     "ONEPASSWORD_NOT_SYNCED",
     "The new item was made but did not read back from the 1Password Connect server in time, so it is not used and is being removed.",
@@ -161,6 +165,7 @@ const BY_KIND: Readonly<Record<FailureKind, Problem>> = {
   create_unconfirmed: "create_unconfirmed",
   not_found: "secret_not_found",
   not_synced: "not_synced",
+  not_understood: "not_understood",
   other: "unreachable",
   permission: "permission_denied",
   rate_limited: "rate_limited",
