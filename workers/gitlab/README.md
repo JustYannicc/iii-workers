@@ -123,7 +123,8 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::mr::comment`, `gitlab::mr::reply` | Comment, on a line of the diff that was read (`sha`, `version`; `line` added, `old_line` removed, both unchanged) or in general; answer or resolve a thread. Both run in the person's own |
 | `gitlab::issue::list`, `gitlab::issue::view`, `gitlab::issue::notes` | Issues by creation or update time; one issue; its comments |
 | `gitlab::issue::create`, `gitlab::issue::edit`, `gitlab::issue::close`, `gitlab::issue::comment` | Open, change, close (with a comment) and comment. All run in the person's own |
-| `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, a finished export, an avatar, or one report of a job ([below](#downloading-a-file)) |
+| `gitlab::file::download` | One file by its `kind`: from a package, an upload, an LFS file, an avatar, or one report of a job ([below](#downloading-a-file)) |
+| `gitlab::export::download` | The finished export of a project or a group: the whole of it as one archive ([below](#an-export)) |
 | `gitlab::linked-items::read` | How up to 50 merge requests and issues stand at once: title, state, check counts |
 | `gitlab::linked-items::find` | The merge requests of a branch, for what works on it to link to |
 | `gitlab::upload::create` | Attach a file, as dropping it on an issue or comment does; returns the Markdown to put there. Asks |
@@ -145,7 +146,7 @@ GitLab refuses with a status alone, so the worker reads the merge request once m
 | `gitlab::variable::list` | CI/CD variables: names and flags, never values |
 | `gitlab::variable::set`, `gitlab::variable::delete` | Set one that is not a secret (an existing masked or hidden one refuses); delete one for good, the one for all environments unless `environment_scope` is given. Both ask |
 | `gitlab::mr::watch`, `gitlab::issue::watch`, `gitlab::pipeline::watch` | Follow one of them for this chat until it is done ([Events](#events)); each has `::unwatch`, which stops it, and `::watch-status`, which says how it stands |
-| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same. That function gets [the kinds it takes](#downloading-a-file), `gitlab::job::artifacts` [what a job left behind](#what-a-build-left-behind), and anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab |
+| `gitlab::api::get` | Any REST read the functions above do not cover. A file whose bytes text cannot hold refuses with `NotOffered`, naming `gitlab::file::download`, unless GitLab calls it a text; one GitLab keeps at another host with `ServiceRefused`, naming the same. That function gets [the kinds it takes](#downloading-a-file), `gitlab::export::download` [an export](#an-export), `gitlab::job::artifacts` [what a job left behind](#what-a-build-left-behind), and anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab |
 | `gitlab::api` | One REST write from the list below, such as a wiki page, a label or a release. Asks; any other refuses |
 
 ### A review sent as one
@@ -221,18 +222,21 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | `upload` | `project` or `group`, `secret`, `filename` | A file attached to a text or a comment, whose link there is `/uploads/{secret}/{filename}` |
 | `upload_by_id` | `project` or `group`, `upload_id` | The same by its number, for maintainers and owners |
 | `lfs_file` | `project`, `path`, `ref` | A file Git LFS keeps, not its pointer; a file LFS does not keep comes as it is. The default branch without `ref` |
-| `export` | `project` or `group` | The export that is finished; `ServiceRefused` with 404 when there is none. A person starts one in GitLab, which mails them about it |
 | `avatar` | `project` or `group` | Its picture |
 | `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `junit` or `sast`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. `dotenv`, `sarif` and `secret_detection` can hold secrets in clear (a job's variables, what a scanner found) and fail with `NotOffered`: a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query` |
-| `job_artifacts` |  | Not here any more: always `NotOffered`, naming `gitlab::job::latest-artifacts`, which takes the same `project`, `ref`, `job` and `path` |
+| `export`, `job_artifacts` |  | Not here any more: always `NotOffered`, naming `gitlab::export::download` and `gitlab::job::latest-artifacts`, which take the fields these took |
 
 Every file comes as it is, JSON and pages too. An answer says `blanked: true` when something in the file was changed on the way, such as the account's own token blanked in it, so it is not byte for byte what GitLab sent.
-
-GitLab leaves CI/CD variables, webhooks, integrations and encrypted tokens out of a project's export, and runner and SAML tokens out of a group's. What people wrote into the repository, the issues and the comments is in it as it stands, and so are names, public email addresses, the addresses of people invited to the project and of those who committed, and custom attributes.
 
 Where GitLab keeps files in an object store it sends the request on there. Connect follows over HTTPS, without anything of the account's; a store without HTTPS refuses with `NotOffered`.
 
 No function reads these where GitLab keeps them in an object store: a Helm channel's `index.yaml`, the metadata of an RPM repository, the indexes and specs of RubyGems, and the files of a relations export. A person downloads them, or a package manager does.
+
+### An export
+
+`gitlab::export::download` takes a `project` or a `group` and hands on the export that is finished; `ServiceRefused` with 404 when there is none. A person starts one in GitLab, which mails them about it. It has an id of its own, so that a deployment can keep it from agents, or have a person asked each time, without closing the other downloads: an export is [the whole project](https://docs.gitlab.com/user/project/settings/import_export/) as one archive, its repository and wiki, uploads, LFS files, snippets, issues and merge requests with every comment, its members, pipelines and the vulnerabilities found in it. A group's has its members, epics, wiki and subgroups, not its projects.
+
+GitLab leaves CI/CD variables, webhooks, integrations and encrypted tokens out of a project's export, and runner and SAML tokens out of a group's. What people wrote into the repository, the issues and the comments is in it as it stands, and so are names, public email addresses, the addresses of people invited to the project and of those who committed, and custom attributes.
 
 ### What a build left behind
 

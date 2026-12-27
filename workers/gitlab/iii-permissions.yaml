@@ -85,6 +85,9 @@ rules:
   - gitlab::search::commits
   - gitlab::api::get
   - gitlab::file::download
+  # A whole project or group as one archive, with people's names and addresses. It has an id of its own
+  # so that a deployment can deny it, or have the person asked, without closing the download above.
+  - gitlab::export::download
   - gitlab::repo::archive
   # What a build left behind can hold a secret (a .env among its artifacts). A deployment that keeps it
   # from agents denies all three: gitlab::job::artifact above, and these two.

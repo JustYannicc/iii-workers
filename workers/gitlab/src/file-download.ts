@@ -7,6 +7,7 @@ import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
 
 import {
+  downloadExport,
   downloadFile,
   HELD_REPORTS,
   latestArtifacts,
@@ -23,10 +24,27 @@ import {
 import type { At } from "./requests.ts";
 import { note, service } from "./service.ts";
 
-type Asked = Exclude<
-  typeof downloadFile.input.Type,
-  { readonly kind: "job_artifacts" }
->;
+/** The kinds that have a function of their own now, and what a call of one is told. */
+const MOVED = {
+  export: {
+    capability: "Downloading an export here",
+    reason:
+      "it is a whole project or group with everything people wrote in it, so it has a function of its own.",
+    route: "call gitlab::export::download with the same project or group.",
+  },
+  job_artifacts: {
+    capability: "Downloading a job's artifacts here",
+    reason:
+      "a build can leave anything behind, a file of secrets too, so they have a function of their own.",
+    route:
+      "call gitlab::job::latest-artifacts with the same job, path, project and ref.",
+  },
+} as const;
+type Given = typeof downloadFile.input.Type;
+type Gone = Extract<Given, { readonly kind: keyof typeof MOVED }>;
+type Asked = Exclude<Given, Gone>;
+const isGone = (wanted: Given): wanted is Gone =>
+  Object.hasOwn(MOVED, wanted.kind);
 
 /** The project's or the group's own place: the contract lets one of them through. */
 const placeOf = ({
@@ -71,9 +89,6 @@ const whereIs = (asked: Asked): At => {
       return below(projectAt(project), "/repository/files/{path}/raw", {
         path,
       });
-    }
-    case "export": {
-      return below(placeOf(asked), "/export/download");
     }
     case "avatar": {
       return below(placeOf(asked), "/avatar");
@@ -141,14 +156,8 @@ export const downloadFileLive = implement(downloadFile, (asked) =>
   Effect.gen(function* download() {
     const { kind } = asked;
     yield* note({ kind });
-    if (asked.kind === "job_artifacts") {
-      return yield* new NotOffered({
-        capability: "Downloading a job's artifacts here",
-        reason:
-          "a build can leave anything behind, a file of secrets too, so they have a function of their own.",
-        route:
-          "call gitlab::job::latest-artifacts with the same job, path, project and ref.",
-      });
+    if (isGone(asked)) {
+      return yield* new NotOffered(MOVED[asked.kind]);
     }
     if (asked.kind === "job_report" && isHeld(asked.file_type)) {
       return yield* new NotOffered({
@@ -183,4 +192,12 @@ export const latestArtifactsLive = implement(
       Effect.flatMap(handedOn)
     );
   }
+);
+
+export const downloadExportLive = implement(
+  downloadExport,
+  ({ account, ...asked }) =>
+    fileAt(account, below(placeOf(asked), "/export/download")).pipe(
+      Effect.flatMap(handedOn)
+    )
 );

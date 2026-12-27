@@ -1,6 +1,7 @@
 // The files GitLab hands out that no other function reads, one kind each with the fields it is found
 // by: never a path of the API, so what is refused elsewhere (secure files, Terraform state, a release's
-// links) has no kind here either. What a job left behind has functions of its own (files.ts, ci.ts).
+// links) has no kind here either. What a job left behind and an
+// export have functions of their own (files.ts, ci.ts, below).
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 
@@ -105,12 +106,6 @@ const lfsFile = Schema.Struct({
   ),
 });
 
-const finishedExport = Schema.Struct({
-  account,
-  ...place,
-  kind: Schema.Literal("export"),
-});
-
 const avatar = Schema.Struct({
   account,
   ...place,
@@ -118,13 +113,14 @@ const avatar = Schema.Struct({
 });
 
 /**
- * What a build left behind has a function of its own, which a deployment can keep from agents without
- * closing this one. A call as it was before is told where, whatever else it gives.
+ * What a build left behind and a whole project's export have functions of their own, which a deployment
+ * can keep from agents, or have them asked for, without closing this one. A call as it was before is
+ * told where, whatever else it gives.
  */
-const movedArtifacts = Schema.Struct({
-  kind: Schema.Literal("job_artifacts").annotate({
+const moved = Schema.Struct({
+  kind: Schema.Literals(["export", "job_artifacts"]).annotate({
     description:
-      "Not here any more: call gitlab::job::latest-artifacts with the same job, path, project and ref. Always fails with NotOffered.",
+      "Not here any more, always NotOffered: call gitlab::export::download with the same project or group, and gitlab::job::latest-artifacts with the same job, path, project and ref.",
   }),
 });
 
@@ -169,7 +165,7 @@ const jobReport = Schema.Struct({
 
 export const downloadFile = defineFunction({
   description:
-    "Downloads one file from GitLab, by its kind: package_file, generic_package_file, upload (a file attached to a text or a comment, by its link) or upload_by_id, lfs_file (the file itself, not its pointer), export (the one of a project or group that is finished; 404 without one, and this starts none), avatar, or job_report (one report of a job by its type, from GitLab 19.4). An export holds people's names and addresses too: public ones, those invited to the project and those of its commits. Text comes back as text; anything else as base64. What a job left behind (its artifacts) is not here: gitlab::job::latest-artifacts by a branch and the job's name, gitlab::job::artifact and gitlab::job::artifacts by its number.",
+    "Downloads one file from GitLab, by its kind: package_file, generic_package_file, upload (a file attached to a text or a comment, by its link) or upload_by_id, lfs_file (the file itself, not its pointer), avatar, or job_report (one report of a job by its type, from GitLab 19.4). Text comes back as text; anything else as base64. A project's or group's export is gitlab::export::download. What a job left behind (its artifacts) is not here either: gitlab::job::latest-artifacts by a branch and the job's name, gitlab::job::artifact and gitlab::job::artifacts by its number.",
   error: Refusal,
   id: "gitlab::file::download",
   input: Schema.Union([
@@ -178,11 +174,20 @@ export const downloadFile = defineFunction({
     inOnePlace(upload),
     inOnePlace(uploadById),
     closed(lfsFile),
-    inOnePlace(finishedExport),
     inOnePlace(avatar),
     closed(jobReport),
-    movedArtifacts,
+    moved,
   ]),
+  output: FileContent,
+  readOnly: true,
+});
+
+export const downloadExport = defineFunction({
+  description:
+    "Downloads the finished export of a GitLab project or group: the whole of it as one archive, base64 bytes. A project's has its repository and wiki, uploads, LFS files and snippets, its issues and merge requests with every comment, its members, pipelines and the vulnerabilities found in it, with people's names and addresses: public ones, those invited to the project and those of its commits. A group's has its members, epics, wiki and subgroups, not its projects. CI/CD variables, job logs and artifacts are not in it. 404 when there is none: this starts none, a person does in GitLab.",
+  error: Refusal,
+  id: "gitlab::export::download",
+  input: inOnePlace(Schema.Struct({ account, ...place })),
   output: FileContent,
   readOnly: true,
 });
