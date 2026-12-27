@@ -76,3 +76,24 @@ jobs:
         run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
       - name: Who is asked, and what runs
         run: rustup show active-toolchain || rustup toolchain install; acp-client/tests/real-agents.sh ${{ matrix.versions }}
+  fx-look:
+    name: what the real fx does
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TOLD_MODEL_PORT: "18080"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Look
+        run: |
+          node try/told-model.mjs & sleep 1
+          for v in v0.0.13 v0.0.14 v0.0.17 v0.0.21; do
+            echo "######## $v"; mkdir -p "$RUNNER_TEMP/$v" && cd "$RUNNER_TEMP/$v"
+            at=https://github.com/vercel-labs/fx/releases/download/$v/fx-linux-x86_64.tar.gz
+            curl -fsSL --retry 3 -o fx.tar.gz $at && curl -fsSL --retry 3 -o sum $at.sha256
+            echo "$(cut -d' ' -f1 sum)  fx.tar.gz" | sha256sum -c - && tar xzf fx.tar.gz
+            bin=$(find "$PWD" -type f -name fx | head -1); "$bin" --version || true
+            cd "$GITHUB_WORKSPACE" && timeout 240 node try/fx.mjs "$bin" || echo "ended with $?"
+          done
