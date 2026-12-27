@@ -1,0 +1,62 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/panel-limits"]
+permissions:
+  contents: read
+jobs:
+  limits:
+    name: a chat's limits on a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/integration-build
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1b93c7e7bff2b5702835a395cd182426e7c9e9cf && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; echo "III_BIN=$(readlink -f "$(command -v iii)")" >> "$GITHUB_ENV"; iii --version
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/ui build
+      - name: Build the stack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          make -C harness integration-build INTEGRATION_PROFILE=debug
+          cargo build --locked --manifest-path ade/Cargo.toml
+      - name: Tests of the scenarios themselves
+        run: cargo test --locked --manifest-path harness/Cargo.toml -p harness-integration && target/integration-build/debug/harness-integration validate --scenario all
+      - name: INT-083
+        if: success() || failure()
+        run: make -C harness integration-run INTEGRATION_PROFILE=debug III_BIN="$III_BIN" INTEGRATION_SCENARIO=INT-083
+      # Not `--with-deps`: that fetches packages from Ubuntu's server, which can take 20 minutes.
+      - name: The browser
+        if: success() || failure()
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: The panel in the console
+        if: success() || failure()
+        working-directory: ade/web
+        run: |
+          B=$CARGO_TARGET_DIR/debug
+          export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/chat-limits.spec.ts --reporter=line --workers=1 --project=chromium
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: what-it-left, path: "target/console-e2e/\ntarget/integration/", retention-days: 3, if-no-files-found: ignore }
