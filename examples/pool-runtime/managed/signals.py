@@ -441,12 +441,13 @@ def _left_out(directory, uid, snapshot, report, now):
             "withoutWeek": sorted(item["withoutWeek"]), "order": item["order"]}
 
 
-OUT_REASONS = frozenset(("empty_limit",))
+OUT_REASONS = frozenset(
+    "lost unconfirmed no_sign_in signed_out refused denied unreadable expired empty_limit".split())
 OUT_PROVIDERS = frozenset(("codex", "claude", "google-ultra", "meta", "xai", "gemini-api"))
 
 
 def _accounts_out(directory, uid, snapshot, report, now):
-    """Accounts that are out for a reason no other list has, or None while nobody can say.
+    """Accounts without a working sign-in or waiting for a limit nobody names, or None while nobody can say.
 
     A later writer can know more reasons and fields. They never cost the list."""
     item, _ = _observation(directory, uid, snapshot, report, now, "accounts-out", {"accounts"}, later=True)

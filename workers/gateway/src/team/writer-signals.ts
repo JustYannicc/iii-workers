@@ -124,8 +124,9 @@ export interface WriterRecorder {
   /** Accounts left out because of paid use, by the last inventory. Undefined
    * if it said nothing. */
   readonly leftOut?: (what: LeftOut | undefined) => void;
-  /** Accounts that are out for a reason no other list has, by the last
-   * inventory. Null if nobody can say, undefined if the proxy named no list. */
+  /** Accounts without a working sign-in or waiting for a limit nobody names,
+   * by the last inventory and the journal. Null if nobody can say, undefined
+   * if the proxy named no list. */
   readonly accountsOut?: (
     accounts: readonly AccountOut[] | null | undefined
   ) => void;

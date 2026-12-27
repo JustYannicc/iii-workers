@@ -11,6 +11,7 @@ import {
   accountsOut,
   accountsOutHeader,
   rememberAccountsOut,
+  withRenewals,
 } from "../src/proxy/accounts-out.ts";
 import { proxyClient } from "../src/proxy/client.ts";
 
@@ -73,6 +74,94 @@ test("no account out is an answer, and no list is none", () => {
     "v1;one=empty_limit;one=empty_limit",
   ]) {
     assert.equal(read(raw), undefined, String(raw));
+  }
+});
+
+const late = (
+  position: number,
+  reason: "lost" | "provider_busy",
+  until = 7
+) => ({
+  position,
+  provider: "claude",
+  reason,
+  until,
+});
+const told = (position: number, reason: "empty_limit" | "refused") => ({
+  position,
+  provider: "claude",
+  reason,
+});
+
+test.each([
+  ["one that was lost", [], [late(2, "lost")], [[2, "lost"]]],
+  [
+    "a late one whose access has ended",
+    [],
+    [late(2, "provider_busy")],
+    [[2, "expired"]],
+  ],
+  ["a late one that still serves", [], [late(2, "provider_busy", 101)], []],
+  [
+    "a lost one before what its last look found",
+    [told(2, "refused")],
+    [late(2, "lost")],
+    [[2, "lost"]],
+  ],
+  [
+    "what the last look found before the end of its access",
+    [told(2, "refused")],
+    [late(2, "provider_busy")],
+    [[2, "refused"]],
+  ],
+  [
+    "the end of its access before an empty limit",
+    [told(2, "empty_limit")],
+    [late(2, "provider_busy")],
+    [[2, "expired"]],
+  ],
+  [
+    "each account by itself",
+    [told(3, "empty_limit")],
+    [late(2, "lost")],
+    [
+      [3, "empty_limit"],
+      [2, "lost"],
+    ],
+  ],
+] as const)("one reason for each account: %s", (_name, out, renewals, want) => {
+  const rows = withRenewals(out, renewals, 100);
+  assert.deepEqual(
+    rows?.map(({ position, reason }) => [position, reason]),
+    want
+  );
+  // A renewal's time says when the account was lost, not when that ends.
+  assert.ok(rows?.every(({ until }) => until === undefined));
+});
+
+test("without the renewals nobody can say who is out", () => {
+  for (const renewals of [null, undefined]) {
+    assert.equal(withRenewals([told(2, "refused")], renewals, 100), null);
+    assert.equal(withRenewals([], renewals, 100), null);
+  }
+  assert.equal(withRenewals(undefined, [late(2, "lost")], 100), undefined);
+});
+
+test("each word of the proxy for a lost sign-in is known here", () => {
+  const source = readFileSync(
+    new URL("../../../examples/cliproxy/trouble.go", import.meta.url),
+    "utf-8"
+  );
+  const words = source
+    .split("// Why an account has no working sign-in")[1]
+    ?.split(")")[0]
+    ?.matchAll(/[=] "(?<word>\w+)"/gu);
+  const all = [...(words ?? [])].map(({ groups }) => groups?.word);
+  assert.equal(all.length, 5);
+  for (const word of all) {
+    assert.deepEqual(read(`v1;one=${word}`), [
+      { position: 1, provider: "codex", reason: word },
+    ]);
   }
 });
 

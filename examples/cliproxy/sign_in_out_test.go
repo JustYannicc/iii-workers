@@ -9,14 +9,18 @@ import (
 	"time"
 )
 
-func whyOut(t *testing.T, f *lab, account string) string {
+// What the writer is told of one account, or nothing.
+func toldOf(t *testing.T, f *lab, account string) string {
 	t.Helper()
-	for _, row := range f.inventory(t.Context()) {
-		if row.Account == account {
-			return row.why
+	parts := strings.Split(accountsOut(t, f), ";")
+	if parts[0] != "v1" {
+		t.Fatalf("no list: %q", parts)
+	}
+	for _, part := range parts[1:] {
+		if words, ok := strings.CutPrefix(part, account+"="); ok {
+			return words
 		}
 	}
-	t.Fatal("no row for", account)
 	return ""
 }
 
@@ -44,16 +48,16 @@ func TestARecordWithoutASignInSaysWhy(t *testing.T) {
 			}
 			// The second look knows the record by its mark alone.
 			for look := range 2 {
-				if got := whyOut(t, f, "one"); got != tc.want {
+				if got := toldOf(t, f, "one"); got != tc.want {
 					t.Fatalf("look %d: got %q, want %q", look, got, tc.want)
 				}
 			}
-			if got := whyOut(t, f, "two"); got != "" {
+			if got := toldOf(t, f, "two"); got != "" {
 				t.Fatalf("a signed-in account is out: %q", got)
 			}
 			// Without an answer from the store nobody knows what it holds now.
 			f.store.refuse.Store(true)
-			if got := whyOut(t, f, "one"); got != "" {
+			if got := toldOf(t, f, "one"); got != "" {
 				t.Fatalf("remembered %q without an answer", got)
 			}
 		})
@@ -72,7 +76,7 @@ func TestARefusedSignInSaysSo(t *testing.T) {
 				})
 				check := func(what, want string) {
 					t.Helper()
-					if got := whyOut(t, f, "one"); got != want {
+					if got := toldOf(t, f, "one"); got != want {
 						t.Fatalf("%s: got %q, want %q", what, got, want)
 					}
 					time.Sleep(time.Hour / 60)
@@ -98,7 +102,12 @@ func TestARefusedSignInSaysSo(t *testing.T) {
 				} else {
 					body = strings.TrimSuffix(good, "}") + `,"credits":{"has_credits":true,"unlimited":false}}`
 				}
+				// It has a list of its own.
 				check("paid use", "")
+				if provider == "claude" {
+					body = fmt.Sprintf(`{"five_hour":{"utilization":1,"resets_at":%[1]q},"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":5,"resets_at":%[1]q,"scope":{"model":{"display_name":"Opus"}}}]}`, stamp(time.Now().Add(time.Hour)))
+					check("no common week", "")
+				}
 				status = 429
 				check("429", "")
 			})
