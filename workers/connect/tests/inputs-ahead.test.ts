@@ -598,6 +598,84 @@ test("an input for one person says at each path where the request names them, an
   }
 });
 
+/** Another connect has the account ask for Ada, or give for her, in place of what stood there for Bo. */
+const forAdaNow = (
+  { elsewhere, made }: ReturnType<typeof world>,
+  isGiven: boolean
+) => {
+  elsewhere.onWrite = () => {
+    made.changeAccount("tasks", "main", (stored) => ({
+      ...stored,
+      inputs_ahead: (stored.inputs_ahead ?? []).map(
+        ({ given: _given, ...each }) => ({
+          ...each,
+          for: ADA,
+          ...(isGiven && { given: true as const }),
+        })
+      ),
+    }));
+  };
+};
+
+test("a request about one does not take off the account what another connect was just given for somebody else", async () => {
+  const at = world();
+  const calls = await at.run(
+    Effect.gen(function* taken() {
+      yield* ask(BO);
+      yield* give(FOR_BO, BO.id);
+      const before = provider.apiCalls.length;
+      forAdaNow(at, true);
+      const sent = yield* Effect.exit(
+        send({ password: inputFor("password", BO.id) })
+      );
+      return { posted: posted(before), row: yield* record, sent };
+    })
+  );
+  assert.match(saidNo(calls.sent), /went with another one/u);
+  assert.deepEqual(calls.posted, []);
+  assert.deepEqual(
+    calls.row.inputs_ahead?.map(({ for: whom, given }) => [whom?.id, given]),
+    [[ADA.id, true]]
+  );
+});
+
+test("an account made again under the name just then is asked for nothing", async () => {
+  const at = world();
+  const seen = await at.run(
+    Effect.gen(function* again() {
+      at.elsewhere.onWrite = () => {
+        at.made.changeAccount("tasks", "main", (stored) => ({
+          ...stored,
+          account_id: "another-one",
+        }));
+      };
+      const asked = yield* Effect.exit(ask(BO));
+      return { asked, row: yield* record };
+    })
+  );
+  assert.match(saidNo(seen.asked), /ServiceUnavailable/u);
+  assert.equal(seen.row.account_id, "another-one");
+  assert.equal(seen.row.inputs_ahead, undefined);
+});
+
+test("what is given for one is not kept where another connect asks for somebody else by then", async () => {
+  const at = world();
+  const seen = await at.run(
+    Effect.gen(function* given() {
+      yield* ask(BO);
+      forAdaNow(at, false);
+      const gave = yield* Effect.exit(give(FOR_BO, BO.id));
+      return { gave, row: yield* record };
+    })
+  );
+  assert.match(saidNo(seen.gave), /ServiceUnavailable/u);
+  assert.deepEqual(
+    seen.row.inputs_ahead?.map(({ for: whom, given }) => [whom?.id, given]),
+    [[ADA.id, undefined]]
+  );
+  assert.equal(at.made.secrets.has(KEPT), false);
+});
+
 /** What the page asks connect to do about the one it showed. */
 const removeFor = (for_id: string, more: { readonly asked_only?: true } = {}) =>
   removeInputLive.handler({ ...main, ...more, for_id, input: "password" });

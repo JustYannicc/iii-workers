@@ -2,7 +2,7 @@
 // and connect do with it: for the tests of inputs asked for ahead.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer, Schema } from "effect";
 import {
   call,
   CurrentInvocation,
@@ -11,6 +11,7 @@ import {
   serve,
 } from "iii-effect";
 import type { Recognition } from "iii-effect";
+import { stateSwap } from "iii-effect/state";
 
 import { storedAccount } from "../src/accounts.ts";
 import { inputChanged, request } from "../src/contracts.ts";
@@ -77,10 +78,31 @@ export const as =
       within: undefined,
     });
 
+/** Another connect: what it does right before the next write of an account. */
+interface Elsewhere {
+  onWrite: (() => void) | undefined;
+}
+const isOfAccounts = Schema.is(
+  Schema.Struct({ scope: Schema.Literal("connect.accounts") })
+);
+
 export const world = () => {
   const told: (typeof inputChanged.input.Type)["status"][] = [];
   const state = memoryState();
-  const made = makeWorld({ caller: { worker: "connect" } }, undefined, state);
+  const elsewhere: Elsewhere = { onWrite: undefined };
+  const made = makeWorld(
+    { caller: { worker: "connect" } },
+    ({ functionId, payload }, proceed) =>
+      Effect.suspend(() => {
+        const { onWrite } = elsewhere;
+        if (functionId === stateSwap.id && isOfAccounts(payload)) {
+          elsewhere.onWrite = undefined;
+          onWrite?.();
+        }
+        return proceed;
+      }),
+    state
+  );
   const live = serve(
     requestLive,
     // What connect tells an open page of an input.
@@ -104,7 +126,7 @@ export const world = () => {
     assert.ok(Exit.isSuccess(exit), String(exit));
     return exit.value;
   };
-  return { made, run, state, told };
+  return { elsewhere, made, run, state, told };
 };
 
 export const main = { account: "main", service: "tasks" };
