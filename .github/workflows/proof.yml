@@ -1,0 +1,71 @@
+name: The rich composer's menus, four commits
+on:
+  push:
+    branches: ["proof/box-menus-1"]
+permissions:
+  contents: read
+  actions: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_ENGINE_URL: ws://127.0.0.1:9
+  III_CONSOLE_URL: http://127.0.0.1:9
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { name: "1 commands", commit: 03414d705f0dac45f7e222e9626fd7792e904f78, tests: "src/components/chat src/lib" }
+          - { name: "2 descriptions", commit: ba593f999ca71cb47c80d627b11703a921767ae5, tests: "src/components/chat/composer src/components/chat/lexical" }
+          - { name: "3 skills", commit: c3baaea1a21f55f1a45f452e767ec7adaa827ea6, tests: "src/components/chat/composer src/components/chat/lexical" }
+          - { name: "4 pull requests, all tests 1", commit: 52672e54f1ee2cbe3e582b7c936d833e49334407, tests: "--shard=1/2" }
+          - { name: "4 pull requests, all tests 2", commit: 52672e54f1ee2cbe3e582b7c936d833e49334407, tests: "--shard=2/2" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types, browser specs included
+        if: always()
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json --noEmit
+      - name: Lint of what changed
+        if: always()
+        working-directory: ade/web
+        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src e2e | grep -E '\.tsx?$' | xargs pnpm exec biome check && pnpm lint:design
+      - name: Tests
+        if: always()
+        working-directory: ade/web
+        run: pnpm exec vitest run ${{ matrix.tests }}
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "browser, commit 1", commit: 03414d705f0dac45f7e222e9626fd7792e904f78, specs: "e2e/rich-composer-menus.spec.ts e2e/slash-menu.spec.ts" }
+          - { name: "browser, commit 4", commit: 52672e54f1ee2cbe3e582b7c936d833e49334407, specs: "e2e/rich-composer-menus.spec.ts e2e/composer-menus.spec.ts" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got, run-id: "52065744806", github-token: "${{ github.token }}" }
+      - run: ls -R got | head; mkdir -p bin; if [ -f got/bin.tar.zst ]; then tar --zstd -xf got/bin.tar.zst; else cp got/* bin/; fi; rm -rf got ade/web/dist; chmod +x bin/*; ls bin
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1
+      - name: Browser specs
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test ${{ matrix.specs }} --browser=chromium --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pictures ${{ strategy.job-index }}", path: "target/console-e2e/playwright-output/**/*.png", retention-days: 4, if-no-files-found: warn }
