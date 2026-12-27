@@ -49,3 +49,33 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  program: # The weekly prompt test as a program, asking only some of its cases, for a run on our own machine.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SKIP_UI_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 18200fe7078eaedf421d7b05cb336d7133692f99 && git checkout -q FETCH_HEAD
+          python3 - <<'PY'
+          p = 'writing/tests/prompts/main.rs'
+          s = open(p).read()
+          old = '    let cases = cases::all();\n'
+          assert s.count(old) == 1
+          new = '''    let only = std::env::var("WRITING_CASES").unwrap_or_default();
+              let cases: Vec<Case> = cases::all()
+                  .into_iter()
+                  .filter(|case| case.id.contains(&only))
+                  .collect();
+          '''
+          open(p, 'w').write(s.replace(old, new))
+          PY
+          pages=$(ls -d writing/ui writing/native-ui writing/web 2>/dev/null || true)
+          if [ -n "$pages" ]; then npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && for p in $pages; do pnpm --dir "$p" build; done; fi
+          cd writing && (rustup show active-toolchain || rustup toolchain install)
+          bin=$(cargo test --locked --test prompts --no-run --message-format=json | grep -o '"executable":"[^"]*prompts-[^"]*"' | cut -d'"' -f4 | tail -1)
+          mkdir -p "$GITHUB_WORKSPACE/out" && cp "$bin" "$GITHUB_WORKSPACE/out/prompts.bin" && ls -la "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: prompts-bin, path: out/, retention-days: 2 }
