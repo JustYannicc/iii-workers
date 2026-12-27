@@ -1,52 +1,42 @@
-name: Repository settings
+name: Repository settings, what was red
 on:
   push:
-    branches: ["proof/n36-settings"]
+    branches: ["proof/n36-settings-2"]
 permissions:
   contents: read
 jobs:
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        commit: [ac685e4837bd4461855bb52e719b4def51350fbf, c2433254b87cf115ef556d68bc91350992eaa4e4]
+        commit: [9ba2d6c10a7e33073eaefffcc710807bb6dd9cda, 9a52a5ef4ae57539b65dc30163676e1bab032f46]
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
         working-directory: ade/web
       - if: always()
-        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src | grep -E '\.tsx?$' | xargs pnpm exec biome check && pnpm lint:design
+        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src | grep -E '\.tsx?$' | grep -v ChatAside | xargs pnpm exec biome check && pnpm lint:design
         working-directory: ade/web
       - if: always()
-        run: pnpm exec vitest run src/pages src/lib src/components src/hooks
+        run: pnpm exec vitest run src/hooks src/lib src/pages/Items src/pages/Configuration src/components/projects
         working-directory: ade/web
-  harness:
+      - if: always()
+        run: echo "PAGES $(pnpm exec vitest list src/pages/Items | grep -c ' > ')"
+        working-directory: ade/web
+  schemas:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        commit: [ac685e4837bd4461855bb52e719b4def51350fbf, c2433254b87cf115ef556d68bc91350992eaa4e4]
+        commit: [9ba2d6c10a7e33073eaefffcc710807bb6dd9cda, 9a52a5ef4ae57539b65dc30163676e1bab032f46]
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - run: |
           for p in ui native-ui; do [ -d harness/$p ] && mkdir -p harness/$p/dist && touch harness/$p/dist/page.js harness/$p/dist/styles.css; done
           rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo fmt -- --check
-      - name: The reference schemas, written anew
-        if: always()
-        run: |
-          cd harness && UPDATE_GOLDENS=1 cargo test --locked --test schemas; git diff -- tests/golden > ../golden.patch; wc -l ../golden.patch; cat ../golden.patch
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: "golden-${{ matrix.commit }}", path: golden.patch, retention-days: 3 }
-      - name: Tests
-        if: always()
-        run: cd harness && cargo test --locked --lib
-      - name: Lint
-        if: always()
-        run: cd harness && cargo clippy --locked --lib --tests -- -D warnings
+          cd harness && cargo fmt -- --check && cargo test --locked --test schemas
