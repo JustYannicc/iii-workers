@@ -219,7 +219,10 @@ test("only a short uncovered interval at a verified reset can be estimated", () 
   assert.equal(closingDebit(299, 300 * minute, 86_000), 2);
   // A missing capture and a late date can add up to two minutes and more.
   assert.equal(closingDebit(299, 300 * minute, 2 * minute), 3);
-  assert.equal(closingDebit(299, 300 * minute, 4 * minute), undefined);
+  // The plan carries a balance on for less than four minutes, and the next
+  // capture follows in less than two.
+  assert.equal(closingDebit(299, 300 * minute, 4 * minute), 5);
+  assert.equal(closingDebit(299, 300 * minute, 6 * minute), undefined);
   assert.equal(closingDebit(299, minute, minute), undefined);
   const result = minutes(2, (at, i) => {
     const r = route(at, [0, 0]);
