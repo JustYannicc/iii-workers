@@ -1,80 +1,62 @@
-name: Proof of public commits of acp-client
+name: Proof of a public commit of approval-gate, #2692 with main
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
-  SKIP_UI_BUILD: "1"
 jobs:
-  worker:
-    name: ${{ matrix.what }}, tests and Clippy
+  test:
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 2
       matrix:
-        include:
-          - { what: "2692 with main", worker: approval-gate, commit: 348d5974504b465f282ec521a44cfe8376e4b923 }
-          - { what: "2989 with main", worker: acp-client, commit: 6808c47d3fe5c400aff4753c9c0a372209228700 }
+        commit:
+          - 348d5974504b465f282ec521a44cfe8376e4b923
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 75
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Build the worker's pages
         run: |
-          [ -d ${{ matrix.worker }}/ui ] || [ ${{ matrix.worker }} = approval-gate ] || exit 0
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages the workers embed
+        run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          if [ -d ${{ matrix.worker }}/ui ]; then pnpm --dir ${{ matrix.worker }}/ui build; fi
-      - name: Get the engine for the gate's own tests
-        if: matrix.worker == 'approval-gate'
+          for w in state queue session-manager harness; do
+            for p in "$w"/ui "$w"/native-ui "$w"/web; do if [ -d "$p" ]; then pnpm --dir "$p" build; fi; done
+          done
+      - name: Get the engine the tests start
         run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
-          [ -d "$GITHUB_WORKSPACE/state/ui" ] && pnpm --dir "$GITHUB_WORKSPACE/state/ui" build
-          cd "$GITHUB_WORKSPACE/state" && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked --bin state
-          echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state" >> "$GITHUB_ENV"
-      - name: Tests, format and Clippy
-        working-directory: ${{ matrix.worker }}
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the workers the tests start
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          f=0; cargo fmt --check || f=1
-          t=0; cargo test --locked --all-features --no-fail-fast || t=1
-          c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
-          echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-  real-codex:
-    name: ${{ matrix.what }} through a real Codex
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "2989 with main", commit: 6808c47d3fe5c400aff4753c9c0a372209228700 }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Install Codex
-        run: |
-          for version in 0.156.0 0.180.0 latest; do
-            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
+          for w in state queue session-manager harness; do
+            (cd "$w" && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked --bin "$w")
+            test -x "$PWD/$w/target/debug/$w"
+            echo "III_$(echo "$w" | tr 'a-z-' 'A-Z_')_BIN=$PWD/$w/target/debug/$w" >> "$GITHUB_ENV"
           done
-          wait
-          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
-      - name: Run it with each Codex
-        working-directory: acp-client
+      - name: Tests of approval-gate, none may skip
+        working-directory: approval-gate
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          failed=0
-          for codex in "$RUNNER_TEMP"/codex/*; do
-            echo "Codex $(basename "$codex")"
-            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
-          done
-          exit "$failed"
+          set -o pipefail
+          cargo test --locked --all-features --no-fail-fast -- --nocapture 2>&1 | tee "$RUNNER_TEMP/tests.log"
+          ! grep -n '^skipping:' "$RUNNER_TEMP/tests.log"
+      - name: Format and Clippy
+        if: always()
+        working-directory: approval-gate
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
