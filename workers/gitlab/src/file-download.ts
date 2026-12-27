@@ -151,6 +151,17 @@ const handedOn = Effect.fnUntraced(function* handedOn({
 /** How a zip begins in base64, an empty one too. No report is one; all of a job's artifacts are. */
 const ZIP = "UEs";
 const isHeld = Schema.is(Schema.Literals(HELD_REPORTS));
+/** What in each of them can be a secret. */
+const HOLDS: Readonly<Record<(typeof HELD_REPORTS)[number], string>> = {
+  api_fuzzing:
+    "it records the scan's requests and answers, with their headers and bodies",
+  dast: "it records the scan's requests and answers, with their headers and bodies",
+  dotenv: "it has the job's variables",
+  junit:
+    "it has what the tests printed, where a masked variable stands in clear, while the job's log replaces it",
+  sarif: "it has what any scanner found, one for secrets too",
+  secret_detection: "it has the secrets that were found",
+};
 
 export const downloadFileLive = implement(downloadFile, (asked) =>
   Effect.gen(function* download() {
@@ -162,8 +173,11 @@ export const downloadFileLive = implement(downloadFile, (asked) =>
     if (asked.kind === "job_report" && isHeld(asked.file_type)) {
       return yield* new NotOffered({
         capability: `Downloading a job's ${asked.file_type} report`,
-        reason: "it can hold secrets in clear, which never reach an agent.",
-        route: "a person opens it in GitLab, among the job's artifacts.",
+        reason: `${HOLDS[asked.file_type]}, and a secret never reaches an agent.`,
+        route:
+          asked.file_type === "junit"
+            ? "gitlab::job::log has what the tests printed; for the report itself a person opens it in GitLab, among the job's artifacts."
+            : "a person opens it in GitLab, among the job's artifacts.",
       });
     }
     const file = yield* fileAt(asked.account, whereIs(asked), queryOf(asked));

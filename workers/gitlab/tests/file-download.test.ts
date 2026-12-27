@@ -257,7 +257,7 @@ test("a variable's value stays back, also when it is asked for as a file", async
 
 test("a GitLab that does not know a job's reports by type is not taken for one that does", async () => {
   const asked = {
-    file_type: "junit",
+    file_type: "sast",
     job_id: 5001,
     kind: "job_report",
     project,
@@ -291,7 +291,18 @@ test("a report that can hold secrets is not asked for, and the refusal says who 
     );
     assert.match(result.failure.message, new RegExp(file_type, "u"));
     assert.match(result.failure.route, /a person opens it in GitLab/u);
+    assert.equal(
+      /gitlab::job::log/u.test(result.failure.route),
+      file_type === "junit"
+    );
     assert.equal(sent.length, 0);
+  }
+  // What records a scan's requests, and what tests printed unmasked, are among them.
+  for (const held of ["api_fuzzing", "dast", "junit"]) {
+    assert.ok(
+      HELD_REPORTS.some((report) => report === held),
+      held
+    );
   }
 });
 

@@ -223,7 +223,7 @@ Any other failure of `gitlab::mr::review`, `gitlab::mr::rebase`, `gitlab::mr::st
 | `upload_by_id` | `project` or `group`, `upload_id` | The same by its number, for maintainers and owners |
 | `lfs_file` | `project`, `path`, `ref` | A file Git LFS keeps, not its pointer; a file LFS does not keep comes as it is. The default branch without `ref` |
 | `avatar` | `project` or `group` | Its picture |
-| `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `junit` or `sast`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. `dotenv`, `sarif` and `secret_detection` can hold secrets in clear (a job's variables, what a scanner found) and fail with `NotOffered`: a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query` |
+| `job_report` | `project`, `job_id`, `file_type` | One report of a job, such as `sast` or `codequality`, from GitLab 19.4 on. Some come packed with gzip, as GitLab keeps them. Six are [held back](#reports-that-are-held-back) |
 | `export`, `job_artifacts` |  | Not here any more: always `NotOffered`, naming `gitlab::export::download` and `gitlab::job::latest-artifacts`, which take the fields these took |
 
 Every file comes as it is, JSON and pages too. An answer says `blanked: true` when something in the file was changed on the way, such as the account's own token blanked in it, so it is not byte for byte what GitLab sent.
@@ -231,6 +231,20 @@ Every file comes as it is, JSON and pages too. An answer says `blanked: true` wh
 Where GitLab keeps files in an object store it sends the request on there. Connect follows over HTTPS, without anything of the account's; a store without HTTPS refuses with `NotOffered`.
 
 No function reads these where GitLab keeps them in an object store: a Helm channel's `index.yaml`, the metadata of an RPM repository, the indexes and specs of RubyGems, and the files of a relations export. A person downloads them, or a package manager does.
+
+### Reports that are held back
+
+These can hold a secret in clear, and nobody can tell from outside whether one does. They fail with `NotOffered`, and a person opens them in GitLab, among the job's artifacts. `gitlab::api::get` refuses the same ones as `file_type` in its `query`.
+
+| `file_type` | What can be a secret in it |
+| --- | --- |
+| `dast`, `api_fuzzing` | The scan's requests and answers, with their headers and bodies: [the schema](https://gitlab.com/gitlab-org/security-products/security-report-schemas) has them under `vulnerabilities[].evidence`. A sign-in, a cookie or a token the scan used can be among them |
+| `dotenv` | The job's variables |
+| `junit` | What the tests printed (`system-out`, `system-err`, a failure's message). GitLab replaces masked variables in a job's log, not in a report, so read `gitlab::job::log` |
+| `sarif` | What any scanner found, one for secrets too |
+| `secret_detection` | The secrets that were found |
+
+The others have measurements, counts, lists of packages and places in the code. Two quote more than that: `accessibility` pieces of the pages it looked at, and `sast` lines of the source, which `gitlab::repo::read` reads as well.
 
 ### An export
 
@@ -246,7 +260,7 @@ Other reads can still hand on what a build made or printed, since nobody can tel
 
 - **A job's log** (`gitlab::job::log`, or `/jobs/{id}/trace` through `gitlab::api::get`) has what the build printed. GitLab replaces the variables marked as masked in it, and only in the form they have.
 - **A package or an upload** can be a build's result, or hold a secret somebody put there.
-- **A report** is the file the pipeline's configuration names as one, whatever that holds.
+- **A report** that is [not held back](#reports-that-are-held-back) is the file the pipeline's configuration names as one, whatever that holds. `gitlab::api::get` also reads GitLab's own summary of a pipeline's tests (`/pipelines/{id}/test_report`), with what they printed.
 - **A release's links and Pages** come as addresses only: `gitlab::release::view` and `gitlab::api::get` read where they lead, and no function fetches it.
 
 ### What runs in the person's own projects
