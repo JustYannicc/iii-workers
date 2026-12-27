@@ -4,6 +4,7 @@
 // that cannot run. Each is marked onBehalf and has its describe line.
 import { implement } from "iii-effect";
 import { implementDescription, refusing } from "person-approval";
+import { idAsShown, quotedName, quotedText } from "person-approval/line";
 import { NotOffered } from "watching/backend";
 
 import { choosePaymentMethod } from "./account.ts";
@@ -97,7 +98,7 @@ export const writesLive = [
 const whose = (account: string | undefined) =>
   account === undefined
     ? "the default Patreon account"
-    : `Patreon account ${account}`;
+    : `Patreon account ${quotedName(account)}`;
 
 /** What a membership pays each period, in the campaign's currency, as the arguments say. */
 const paying = (cents: number | undefined) =>
@@ -107,82 +108,82 @@ const paying = (cents: number | undefined) =>
 
 /** The tier a call names, or what it means when it names none. */
 const tier = (id: string | undefined, otherwise: string) =>
-  id === undefined ? otherwise : `tier ${id}`;
-
-const words = (body: string) => JSON.stringify(body);
+  id === undefined ? otherwise : `tier ${idAsShown(id)}`;
 
 export const describesLive = [
   implementDescription(
     describeJoinMembership,
     ({ account, amount_cents, campaign_id, tier_id }) =>
-      `Join creator campaign ${campaign_id} at ${tier(tier_id, "the free membership")}, ${paying(amount_cents)}, from ${whose(account)}`
+      `Join creator campaign ${idAsShown(campaign_id)} at ${tier(tier_id, "the free membership")}, ${paying(amount_cents)}, from ${whose(account)}`
   ),
   implementDescription(
     describeChangeTier,
     ({ account, amount_cents, campaign_id, tier_id }) =>
-      `Move the membership of campaign ${campaign_id} to ${tier(tier_id, "its current tier")}, ${paying(amount_cents)}; an upgrade is charged at once, from ${whose(account)}`
+      `Move the membership of campaign ${idAsShown(campaign_id)} to ${tier(tier_id, "its current tier")}, ${paying(amount_cents)}; an upgrade is charged at once, from ${whose(account)}`
   ),
   implementDescription(
     describeCancelMembership,
     ({ account, campaign_id }) =>
-      `End the membership of campaign ${campaign_id}, from ${whose(account)}`
+      `End the membership of campaign ${idAsShown(campaign_id)}, from ${whose(account)}`
   ),
   implementDescription(
     describePay,
     ({ account, campaign_id }) =>
-      `Pay what the membership of campaign ${campaign_id} owes now, with the saved payment method, from ${whose(account)}`
+      `Pay what the membership of campaign ${idAsShown(campaign_id)} owes now, with the saved payment method, from ${whose(account)}`
   ),
   implementDescription(
     describeBuy,
     ({ account, campaign_id, product_id }) =>
-      `Buy product ${product_id} from the shop of campaign ${campaign_id}, with the saved payment method, from ${whose(account)}`
+      `Buy product ${idAsShown(product_id)} from the shop of campaign ${idAsShown(campaign_id)}, with the saved payment method, from ${whose(account)}`
   ),
   implementDescription(
     describeGiftMembership,
     ({ account, campaign_id, months, tier_id }) =>
-      `Buy ${months} months of tier ${tier_id} of campaign ${campaign_id} for someone else, from ${whose(account)}`
+      `Buy ${months} months of tier ${idAsShown(tier_id)} of campaign ${idAsShown(campaign_id)} for someone else, from ${whose(account)}`
   ),
   implementDescription(
     describeChoosePaymentMethod,
     ({ account, campaign_id, payment_method_id }) =>
-      `Pay ${campaign_id === undefined ? "every membership" : `the membership of campaign ${campaign_id}`} with payment method ${payment_method_id}, from ${whose(account)}`
+      `Pay ${campaign_id === undefined ? "every membership" : `the membership of campaign ${idAsShown(campaign_id)}`} with payment method ${idAsShown(payment_method_id)}, from ${whose(account)}`
   ),
   implementDescription(
     describeCreateComment,
     ({ account, body, post_id, reply_to }) =>
-      `Comment ${words(body)} ${reply_to === undefined ? `under post ${post_id}` : `in answer to comment ${reply_to} under post ${post_id}`}, as ${whose(account)}`
+      `Comment ${quotedText(body)} ${reply_to === undefined ? `under post ${idAsShown(post_id)}` : `in answer to comment ${idAsShown(reply_to)} under post ${idAsShown(post_id)}`}, as ${whose(account)}`
   ),
   implementDescription(
     describeUpdateComment,
     ({ account, body, comment_id }) =>
-      `Change comment ${comment_id} to ${words(body)}, as ${whose(account)}`
+      `Change comment ${idAsShown(comment_id)} to ${quotedText(body)}, as ${whose(account)}`
   ),
   implementDescription(
     describeDeleteComment,
     ({ account, comment_id }) =>
-      `Delete comment ${comment_id}, as ${whose(account)}`
+      `Delete comment ${idAsShown(comment_id)}, as ${whose(account)}`
   ),
   implementDescription(
     describeSetLike,
     ({ account, comment_id, liked, post_id }) =>
-      `${liked ? "Like" : "Take back the like of"} ${[post_id === undefined ? undefined : `post ${post_id}`, comment_id === undefined ? undefined : `comment ${comment_id}`].filter((each) => each !== undefined).join(" and ") || "nothing named"}, as ${whose(account)}`
+      `${liked ? "Like" : "Take back the like of"} ${[post_id === undefined ? undefined : `post ${idAsShown(post_id)}`, comment_id === undefined ? undefined : `comment ${idAsShown(comment_id)}`].filter((each) => each !== undefined).join(" and ") || "nothing named"}, as ${whose(account)}`
   ),
   implementDescription(
     describeSendMessage,
     ({ account, body, campaign_id }) =>
-      `Send the creator of campaign ${campaign_id} the message ${words(body)}, as ${whose(account)}`
+      `Send the creator of campaign ${idAsShown(campaign_id)} the message ${quotedText(body)}, as ${whose(account)}`
   ),
   implementDescription(
     describeSendChat,
     ({ account, body, chat_id }) =>
-      `Post ${words(body)} in chat ${chat_id}, as ${whose(account)}`
+      `Post ${quotedText(body)} in chat ${idAsShown(chat_id)}, as ${whose(account)}`
   ),
   implementDescription(
     describeBlock,
-    ({ account, user_id }) => `Block user ${user_id}, as ${whose(account)}`
+    ({ account, user_id }) =>
+      `Block user ${idAsShown(user_id)}, as ${whose(account)}`
   ),
   implementDescription(
     describeUnblock,
-    ({ account, user_id }) => `Unblock user ${user_id}, as ${whose(account)}`
+    ({ account, user_id }) =>
+      `Unblock user ${idAsShown(user_id)}, as ${whose(account)}`
   ),
 ] as const;

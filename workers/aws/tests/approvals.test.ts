@@ -42,7 +42,7 @@ test("the describe line says where, as whom, in which Region and what would run"
   assert.ok(described._tag === "Success");
   assert.equal(
     described.success.summary,
-    "In AWS account shop-prod (111122223333, marked as PRODUCTION) as role ReadOnly, Region us-east-1, through the sign-in work: run print(1). Its output returns to the caller."
+    'In AWS account shop-prod (111122223333, marked as PRODUCTION) as role ReadOnly, Region us-east-1, through the sign-in work: run "print(1)". Its output returns to the caller.'
   );
   const other = await world.run(
     call(describeRunScript, {
@@ -52,7 +52,7 @@ test("the describe line says where, as whom, in which Region and what would run"
   assert.ok(other._tag === "Success");
   assert.match(
     other.success.summary,
-    /: run print\(1\), with the arguments timeout\. Its output returns to the caller\.$/u
+    /: run "print\(1\)", with the arguments timeout\. Its output returns to the caller\.$/u
   );
   assert.equal(signed(world).length, 0);
 });

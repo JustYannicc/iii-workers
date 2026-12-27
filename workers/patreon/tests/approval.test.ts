@@ -337,7 +337,7 @@ test("the person deciding reads what each write would do, and for which account"
   assert.ok(joining._tag === "Success");
   assert.equal(
     joining.success.summary,
-    "Join creator campaign 101 at tier t1, paying 5.00 in the campaign's currency each period, from Patreon account personal"
+    `Join creator campaign 101 at tier t1, paying 5.00 in the campaign's currency each period, from Patreon account "personal"`
   );
 });
 
