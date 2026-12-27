@@ -1,0 +1,25 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/own-commands-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 2b014c40d688ba2f8c2b785b4f07e53ac1b08f37
+  III_TELEMETRY_ENABLED: "false"
+  FILES: src/lib/slash-commands.ts src/lib/slash-commands.test.ts
+jobs:
+  page:
+    name: the message box, its tests, types and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec biome check $FILES
+          pnpm exec vitest run src/lib src/components/chat
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
