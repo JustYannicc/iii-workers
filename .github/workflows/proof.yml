@@ -1,0 +1,69 @@
+name: An agent arranges the chat rows
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  COMMIT: 1ec08026f5c4062d882f6851038af509acec9250
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint, build", run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -3" }
+          - { what: "in the browser, with the real worker", pics: pics-arrange, run: "bash /tmp/look/go.sh" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { path: line }
+      - name: Get the commit
+        run: |
+          cp -r line/look /tmp/look && rm -rf line
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ always() && matrix.pics }}
+        with: { name: "${{ matrix.pics }}", path: /tmp/pics/, retention-days: 3, if-no-files-found: ignore }
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "ade: clippy", run: "cd ade && cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "ade: tests", run: "cd ade && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "ade: broken on purpose, one at a time", run: "(cd ade && cargo test --locked --all-features --no-run) && python3 /tmp/look/arrange-break.py \"$PWD\"" }
+          - { what: "fp and approval-gate: who may call it", run: "(cd fp && cargo test --locked --all-features calls_the_policy_denies_are_refused) && mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css && cd approval-gate && SKIP_UI_BUILD=1 cargo test --locked --all-features --test repository_permissions" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { III_E2E_REQUIRE: "1" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { path: line }
+      - name: Get the commit
+        run: |
+          cp -r line/look /tmp/look && rm -rf line
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+          rustup show active-toolchain || rustup toolchain install
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        run: ${{ matrix.run }}
