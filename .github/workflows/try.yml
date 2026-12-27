@@ -11,14 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: rec, commit: 0efce13bc9277d84d7318a35d0b950780e9924fc, voice: "" }
-          - { what: taps, commit: df23c5bcf22be92f311be621e241ea32d95150fa, voice: "" }
+          - { what: rec, commit: 9b958c6f18b26b80cdc5891b8d1decd8b85c5bd8, voice: "" }
+          - { what: taps, commit: 1f948e53827aea5c21e44bed5370143ada99ecd5, voice: "" }
           # iii's main, where the same taps are to be lost: green when they are.
           - { what: taps, commit: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2, voice: "", lost: "1" }
-          - { what: words, commit: 0c614ce6b830171857a69d35c6caf7ecb3c1dbf8, voice: "" }
-          - { what: player, commit: 916019fd0489e41e89501493fc9a3dd88a3cef37, voice: "" }
-          - { what: settings, commit: 2204de53962cb86c589f7d831f08191a563a052a, voice: "" }
-          - { what: mic, commit: 60378098fc34905549b9d90401ea9014251d7b76, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -63,14 +59,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: light, commit: 0c614ce6b830171857a69d35c6caf7ecb3c1dbf8 }
-          - { name: button, commit: 5cd26dee7218ed4be2556909d35991ed2679dac5 }
-          - { name: player, commit: 916019fd0489e41e89501493fc9a3dd88a3cef37 }
-          - { name: settings and switches, commit: 2204de53962cb86c589f7d831f08191a563a052a }
-          - { name: escape, commit: df23c5bcf22be92f311be621e241ea32d95150fa }
-          - { name: kept dictation, commit: 3275fcb248734753a88cf42a6fa42eedb9b9a651 }
-          - { name: speak and send, commit: 0efce13bc9277d84d7318a35d0b950780e9924fc }
-          - { name: mic, commit: 60378098fc34905549b9d90401ea9014251d7b76 }
+          - { name: light, commit: 77466501cc8d3a8e264c27f1c6aeb4e415268f04 }
+          - { name: button, commit: e74d9d5cfcf004b1eb4846e7f293128f03c5c77a }
+          - { name: player, commit: c6e0e616ac0ee86d0811396eee9ca3b34bde4e6d }
+          - { name: settings and switches, commit: 597ad302a87cebd1df0e24c87ab4a11a88f70997 }
+          - { name: escape, commit: 1f948e53827aea5c21e44bed5370143ada99ecd5 }
+          - { name: kept dictation, commit: d73ec02c947505a14b733ef0853a73d4ef47a9fd }
+          - { name: speak and send, commit: 9b958c6f18b26b80cdc5891b8d1decd8b85c5bd8 }
+          - { name: mic, commit: 67e2d5d7ca64fd1274454efeabfa531107869cd8 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
