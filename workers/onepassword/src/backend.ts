@@ -8,6 +8,7 @@ import { Callers } from "./callers.ts";
 import type { ErrorReply, StatusReason } from "./contracts.ts";
 import { get, put, remove, status } from "./contracts.ts";
 import { TAG } from "./item.ts";
+import { nextLookAt, takeLook } from "./looks.ts";
 import { answersKept, askNow } from "./questions.ts";
 import type { Answered, Question, Says } from "./questions.ts";
 import { Refused, refusedBy, saidOf } from "./refusals.ts";
@@ -71,7 +72,7 @@ const VAULT_REFUSED: ReadonlySet<Problem> = new Set([
 
 /** 1Password refused the token: what this worker remembers of its answers counts no more. */
 const forgetToken = (store: ItemStore) => {
-  for (const answers of [recentStatus, lastFresh, vaultFound]) {
+  for (const answers of [recentStatus, lastFresh, lastHeard, vaultFound]) {
     answers.tokenRefused(store);
   }
 };
@@ -81,21 +82,29 @@ const lookUp = (name: string, question: Question) =>
   Effect.gen(function* askVaults() {
     const store = yield* OnePassword;
     const token = store.tokenTag();
+    const key = statusKey(store, name);
     const vault = yield* listedVault(name).pipe(
       Effect.tapError(({ problem }) =>
         Effect.sync(() => {
           if (problem === "auth_failed") {
             forgetToken(store);
           } else if (VAULT_REFUSED.has(problem)) {
-            for (const answers of [recentStatus, lastFresh, vaultFound]) {
+            for (const answers of [
+              recentStatus,
+              lastFresh,
+              lastHeard,
+              vaultFound,
+            ]) {
               answers.vaultRefused(store, question);
             }
           }
+          hear(store, { key, question, reason: reasonOf(problem, store) });
         })
       )
     );
     const found: Found = { name, question, token, vault };
     vaultFound.keep(store, found);
+    hear(store, { key, question, reason: "ok" });
     return found;
   });
 
@@ -103,13 +112,14 @@ const lookUp = (name: string, question: Question) =>
  * Looks a remembered vault up again before its time is over. Nobody waits for it. Not after a
  * request limit: the first request then is let through alone, and that one is the caller's.
  */
-const renew = (store: ItemStore, known: Found) =>
+const renew = (store: ItemStore, known: Found, mayLook: () => boolean) =>
   Effect.suspend(() => {
     const left = known.question.at + VAULT_REMEMBERED_MS - Date.now();
     if (
       left > VAULT_RENEWED_MS ||
       renewed.has(known) ||
-      store.readLimit() !== undefined
+      store.readLimit() !== undefined ||
+      !mayLook()
     ) {
       return Effect.void;
     }
@@ -122,26 +132,37 @@ const renew = (store: ItemStore, known: Found) =>
     );
   });
 
+/** The vault `name` stood for with this token, while that is remembered. */
+const vaultKnown = (store: ItemStore, name: string) => {
+  const known = vaultFound.get(store);
+  return known !== undefined &&
+    known.name === name &&
+    known.token === store.tokenTag() &&
+    Date.now() - known.question.at < VAULT_REMEMBERED_MS
+    ? known
+    : undefined;
+};
+
 /**
  * The vault the `vault` setting names, and the question that found it: `question`, or an earlier
- * one within VAULT_REMEMBERED_MS. `fresh` looks it up again even then.
+ * one within VAULT_REMEMBERED_MS. `fresh` looks it up again even then. `mayLook` is asked before a
+ * remembered vault is looked up again beside.
  */
-const vaultAsked = (wanted: string, fresh: boolean, question: Question) =>
+const vaultAsked = (
+  wanted: string,
+  fresh: boolean,
+  question: Question,
+  mayLook: () => boolean = () => true
+) =>
   Effect.gen(function* resolveVault() {
     const name = wanted.trim();
     if (name === "") {
       return yield* new Refused({ problem: "vault_not_set" });
     }
     const store = yield* OnePassword;
-    const known = vaultFound.get(store);
-    if (
-      !fresh &&
-      known !== undefined &&
-      known.name === name &&
-      known.token === store.tokenTag() &&
-      Date.now() - known.question.at < VAULT_REMEMBERED_MS
-    ) {
-      yield* renew(store, known);
+    const known = fresh ? undefined : vaultKnown(store, name);
+    if (known !== undefined) {
+      yield* renew(store, known, mayLook);
       return known;
     }
     return yield* lookUp(name, question);
@@ -222,6 +243,10 @@ const answer = <A, R>(
   body: Effect.Effect<A, Refused, R>
 ) =>
   Effect.gen(function* backendCall() {
+    const { vault: wanted } = yield* settings.get;
+    const store = yield* OnePassword;
+    const key = statusKey(store, wanted);
+    const question = askNow();
     const log = yield* EvlogLogger;
     log.set({ backend: { op } });
     const connection = yield* callerConnection;
@@ -232,7 +257,24 @@ const answer = <A, R>(
     if (!admitted) {
       return yield* new Refused({ problem: "forbidden" });
     }
-    return yield* body;
+    return yield* body.pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          // What was gone already counts as deleted, and says nothing of the vault.
+          if (op !== "delete") {
+            hear(store, { key, question, reason: "ok" });
+          }
+        })
+      ),
+      Effect.tapError(({ problem }) =>
+        Effect.sync(() => {
+          if (problem === "auth_failed") {
+            forgetToken(store);
+            hear(store, { key, question, reason: "auth_failed" });
+          }
+        })
+      )
+    );
   }).pipe(
     Effect.catchTag("Refused", ({ problem }) =>
       Effect.gen(function* refuse() {
@@ -384,6 +426,26 @@ const recentStatus = answersKept<Kept>(saysOf);
 export const FRESH_AT_MOST_EVERY_MS = 30_000;
 const lastFresh = answersKept<Kept>(saysOf);
 
+/** The last word of 1Password, whoever asked. A status repeats it while it may not ask itself. */
+const lastHeard = answersKept<Kept>(saysOf);
+const hear = (store: ItemStore, heard: Kept) => {
+  if (heard.reason !== "rate_limited") {
+    lastHeard.keep(store, heard);
+  }
+};
+
+/** Which token and `vault` setting a status answer is for. */
+const statusKey = (store: ItemStore, wanted: string) =>
+  `${store.token()}|${store.tokenTag()}|${wanted.trim()}`;
+
+/** What a refused lookup is called in a status. Any other trouble is no answer. */
+const reasonOf = (problem: Problem, { through }: ItemStore): Reason => {
+  if (isStatusReason(problem) && problem !== "unreachable") {
+    return problem;
+  }
+  return through === undefined ? "unreachable" : "connect_server_unreachable";
+};
+
 /** What `kept` holds for `store`, while it is for `key` and younger than `within`. */
 const keptFor = (
   kept: typeof recentStatus,
@@ -433,14 +495,16 @@ const vaultReason = (
   keep: (looked: Looked) => void
 ) =>
   Effect.gen(function* reasonNow() {
-    const { through } = yield* OnePassword;
-    const silent: Reason =
-      through === undefined ? "unreachable" : "connect_server_unreachable";
+    const store = yield* OnePassword;
+    const { through } = store;
+    const mayLook = () =>
+      through !== undefined || takeLook(store, wanted.trim());
     // The lookup goes on beside, and what it hears in the end still counts for whoever asks next.
     const looking = yield* vaultAsked(
       wanted,
       again || through !== undefined,
-      question
+      question,
+      mayLook
     ).pipe(
       Effect.map((found): Looked => ({
         question: found.question,
@@ -449,10 +513,7 @@ const vaultReason = (
       Effect.catchTag("Refused", ({ problem }) =>
         Effect.succeed<Looked>({
           question,
-          reason:
-            isStatusReason(problem) && problem !== "unreachable"
-              ? problem
-              : silent,
+          reason: reasonOf(problem, store),
         })
       ),
       Effect.tap((looked) =>
@@ -468,7 +529,10 @@ const vaultReason = (
     if (Option.isSome(looked)) {
       return looked.value;
     }
-    const unanswered: Looked = { question, reason: silent };
+    const unanswered: Looked = {
+      question,
+      reason: reasonOf("unreachable", store),
+    };
     keep(unanswered);
     return unanswered;
   });
@@ -492,6 +556,34 @@ const readLimit = (store: ItemStore, token: boolean, wanted: string) => {
   return limit;
 };
 
+/** Whether a status has to ask 1Password for the vault. Through a Connect server that is free. */
+const costsLook = (store: ItemStore, wanted: string, past: boolean) => {
+  const name = wanted.trim();
+  return (
+    store.through === undefined &&
+    name !== "" &&
+    (past || vaultKnown(store, name) === undefined)
+  );
+};
+
+const checkedAt = (at: number) => ({ checked_at: new Date(at).toISOString() });
+
+/** What a status says while it may not ask 1Password: its last word, and from when that is. */
+const lastWord = (
+  store: ItemStore,
+  key: string,
+  limit: ReturnType<ItemStore["readLimit"]>
+) => {
+  const next = { next_check_at: new Date(nextLookAt(store)).toISOString() };
+  if (limit !== undefined) {
+    return { ...next, ...checkedAt(limit.at), reason: "rate_limited" as const };
+  }
+  const last = lastHeard.get(store);
+  return last?.key === key
+    ? { ...next, ...checkedAt(last.question.at), reason: last.reason }
+    : { ...next, reason: "unreachable" as const };
+};
+
 /** What a status says of a Connect server; nothing as a service account. */
 const reachedThrough = ({ through }: ItemStore) =>
   through === undefined ? {} : { through };
@@ -503,7 +595,7 @@ export const statusLive = implement(status, (input) =>
     const { vault: wanted } = yield* settings.get;
     const tokenState = store.token();
     const token = tokenState === "present";
-    const key = `${tokenState}|${store.tokenTag()}|${wanted.trim()}`;
+    const key = statusKey(store, wanted);
     const fresh = input.fresh === true && token;
     const limit = readLimit(store, token, wanted);
     if (limit?.blocked === true) {
@@ -525,9 +617,26 @@ export const statusLive = implement(status, (input) =>
       : keptFor(recentStatus, store, key, STATUS_CACHE_MS);
     // Asks 1Password now, past the kept status and the remembered vault.
     const again = fresh && remembered === undefined;
+    const past = again || limit !== undefined;
+    if (
+      token &&
+      remembered === undefined &&
+      costsLook(store, wanted, past) &&
+      !takeLook(store, wanted.trim())
+    ) {
+      const last = lastWord(store, key, limit);
+      log.set({
+        vault: { cached: true, no_look_left: true, reason: last.reason },
+      });
+      return { ...last, reachable: last.reason === "ok", token, vault: true };
+    }
     const asking = askNow();
     const keep = (looked: Looked) => {
       if (looked.reason !== "rate_limited") {
+        // A remembered vault is no news of 1Password.
+        if (looked.question === asking) {
+          hear(store, { ...looked, key });
+        }
         recentStatus.keep(store, { ...looked, key });
         if (again) {
           lastFresh.keep(store, { ...looked, key });
@@ -535,13 +644,7 @@ export const statusLive = implement(status, (input) =>
       }
     };
     const { question, reason }: Looked = token
-      ? (remembered ??
-        (yield* vaultReason(
-          wanted,
-          again || limit !== undefined,
-          asking,
-          keep
-        )))
+      ? (remembered ?? (yield* vaultReason(wanted, past, asking, keep)))
       : { question: asking, reason: tokenState };
     const seen = { cached: remembered !== undefined, reason };
     log.set({ vault: fresh ? { ...seen, asked_again: again } : seen });
