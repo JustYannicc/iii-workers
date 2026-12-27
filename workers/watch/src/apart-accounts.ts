@@ -6,29 +6,13 @@ import {
   withoutAccounts,
 } from "./capture-format.ts";
 import { noReset, session } from "./claude-inventory.ts";
+import { lacksClaudeWeek } from "./claude-weeks.ts";
 import { minute } from "./page-quarters.ts";
 import type { Reading, RouteReading } from "./readings.ts";
 import { renewed } from "./subscription-cycle.ts";
 
-type Slot = Pick<RouteReading, "account" | "connected" | "provider"> & {
-  readonly windows: readonly Pick<
-    RouteReading["windows"][number],
-    "claudeWindow"
-  >[];
-};
-
-// Some Claude seats have a five-hour limit and a week for single models, but
-// none for all of them. Without any limit, an account was not read.
-const isWeekless = ({ connected, provider, windows }: Slot) => {
-  const names = new Set(windows.map((w) => w.claudeWindow));
-  return (
-    provider === "claude" &&
-    connected &&
-    names.has("five_hour") &&
-    !names.has("seven_day") &&
-    names.size > 1
-  );
-};
+type Slot = Parameters<typeof lacksClaudeWeek>[0] &
+  Pick<RouteReading, "account">;
 
 // A month of minutes repeats a few layouts, and they already say it.
 interface Layout {
@@ -46,7 +30,7 @@ const layoutOf = (slots: readonly Slot[]): Layout => {
   return {
     accounts: claude.map((s) => s.account),
     read: new Set(read),
-    weekless: claude.flatMap((s) => (isWeekless(s) ? [s.account] : [])),
+    weekless: claude.flatMap((s) => (lacksClaudeWeek(s) ? [s.account] : [])),
   };
 };
 const layoutIn = (row: Reading) => {
