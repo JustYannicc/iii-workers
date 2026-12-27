@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f6682432d143112e134bd27d6bc922edd7b35d1 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 51acbc29233b32d86f1bff4503ce2dfb3106da55 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the page the worker embeds
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && if [ -f cron/ui/package.json ]; then pnpm --dir cron/ui build; fi
       - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
