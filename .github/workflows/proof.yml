@@ -1,0 +1,44 @@
+name: Repository settings
+on:
+  push:
+    branches: ["proof/n36-settings"]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 9f9fb407ccac44884a80a7ab7cc4da87ff8abf70 && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit
+        working-directory: ade/web
+      - if: always()
+        run: git diff --name-only --relative --diff-filter=AM HEAD^ HEAD -- src | grep -E '\.tsx?$' | xargs pnpm exec biome check && pnpm lint:design
+        working-directory: ade/web
+      - if: always()
+        run: pnpm exec vitest run src/pages src/lib src/components src/hooks
+        working-directory: ade/web
+  harness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9f9fb407ccac44884a80a7ab7cc4da87ff8abf70 && git checkout -q FETCH_HEAD
+      - run: |
+          for p in ui native-ui; do [ -d harness/$p ] && mkdir -p harness/$p/dist && touch harness/$p/dist/page.js harness/$p/dist/styles.css; done
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo fmt -- --check
+      - name: The reference schemas, written anew
+        if: always()
+        run: |
+          cd harness && UPDATE_GOLDENS=1 cargo test --locked --test schemas; git diff -- tests/golden > ../golden.patch; wc -l ../golden.patch; cat ../golden.patch
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: golden, path: golden.patch, retention-days: 3 }
+      - name: Tests
+        if: always()
+        run: cd harness && cargo test --locked --lib
+      - name: Lint
+        if: always()
+        run: cd harness && cargo clippy --locked --lib --tests -- -D warnings
