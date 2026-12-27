@@ -1,0 +1,40 @@
+name: The list with room for its titles
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: 'the list beside T3', commit: e54f5191ed9bff2174448f6dfa396cb2afb22296, pics: 'pics', run: 'cd ade/web && (cp -r /tmp/look/list look-list && pnpm exec playwright install --with-deps chromium >/tmp/pw.log 2>&1 || { tail /tmp/pw.log; exit 1; }) && mkdir -p /tmp/pics && { pnpm exec vite --config look-list/vite.config.ts >/tmp/vite.log 2>&1 & } && for i in $(seq 60); do curl -sf http://127.0.0.1:4199/look-list/index.html >/dev/null && break; sleep 1; done && SHOTS=/tmp/pics node look-list/shots.mjs || { tail -20 /tmp/vite.log; exit 1; }' }
+          - { what: '2852: all tests, part 1 of 2', commit: dde40105bf082a41e50d1a276d4efef58ff9c0cd, pics: '', run: 'cd ade/web && pnpm exec vitest run --shard=1/2' }
+          - { what: '2852: all tests, part 2 of 2', commit: dde40105bf082a41e50d1a276d4efef58ff9c0cd, pics: '', run: 'cd ade/web && pnpm exec vitest run --shard=2/2' }
+          - { what: '2852: types, design lint, build', commit: dde40105bf082a41e50d1a276d4efef58ff9c0cd, pics: '', run: 'cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -3' }
+          - { what: '2984: all tests, part 1 of 2', commit: b777aecbd610df7c30e81ed21252cdb6e99dc759, pics: '', run: 'cd ade/web && pnpm exec vitest run --shard=1/2' }
+          - { what: '2984: all tests, part 2 of 2', commit: b777aecbd610df7c30e81ed21252cdb6e99dc759, pics: '', run: 'cd ade/web && pnpm exec vitest run --shard=2/2' }
+          - { what: '2984: types, design lint, build', commit: b777aecbd610df7c30e81ed21252cdb6e99dc759, pics: '', run: 'cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -3' }
+          - { what: '2861: the list, types, lint', commit: a957a7993316877b5b59343cc0a50e38649f89d6, pics: '', run: 'cd ade/web && pnpm exec vitest run src/components/sidebar src/components/chat src/lib src/hooks src/pages && pnpm exec tsc -b --noEmit && node --run lint:design' }
+          - { what: '2862: the list, types, lint', commit: 4c7ba540b25257eb6949f01f6b08ccb1291e7ad6, pics: '', run: 'cd ade/web && pnpm exec vitest run src/components/sidebar src/components/chat src/lib src/hooks src/pages && pnpm exec tsc -b --noEmit && node --run lint:design' }
+          - { what: '2864: the list, types, lint', commit: 37be2feb5d26b69f58be08e716d7cc79b74f9c34, pics: '', run: 'cd ade/web && pnpm exec vitest run src/components/sidebar src/components/chat src/lib src/hooks src/pages && pnpm exec tsc -b --noEmit && node --run lint:design' }
+    name: ${{ matrix.what }}
+    env:
+      COMMIT: ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { path: line }
+      - name: Get the commit
+        run: |
+          cp -r line/look /tmp/look && rm -rf line
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ always() && matrix.pics }}
+        with: { name: pics, path: /tmp/pics/, retention-days: 3, if-no-files-found: ignore }
