@@ -29,6 +29,16 @@ const moved = defineFunction({
   private: true,
 });
 
+const standing: ReturnType<SdkClient["observers"]>[number] = {
+  accepted: async () => {
+    await Promise.resolve();
+  },
+  filters: {},
+  reject: () => {
+    throw new Error("Nobody refuses an observer here.");
+  },
+};
+
 type Matches = Parameters<NonNullable<SdkClient["onObservationMatch"]>>[1];
 
 test("the engine learns what may be asked for, and each observer gets what it asked for", async () => {
@@ -39,9 +49,9 @@ test("the engine learns what may be asked for, and each observer gets what it as
     {
       ...fake.client,
       observers: () => [
-        { args: { places: ["home"] }, filters: {} },
-        { args: { places: 7 }, filters: {} },
-        { filters: {} },
+        { ...standing, args: { places: ["home"] } },
+        { ...standing, args: { places: 7 } },
+        standing,
       ],
       onObservationMatch: (id, wants) => {
         assert.equal(id, moved.id);

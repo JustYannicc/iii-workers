@@ -129,6 +129,14 @@ export type ObserverAsked = NonNullable<ObserveSource["args"]>;
 /** An observer's filters, as the engine normalized them: paths and `$` operators. */
 export type ObserverFilter = NonNullable<ObserveSource["filters"]>;
 
+/** Why a function takes no observers now, as whoever tries to observe it is told. */
+export interface ObserverRefusal {
+  /** Short and in capitals, such as `SWITCHED_OFF`: what code can go by. */
+  readonly code: string;
+  /** One sentence for a person: why, and what would change it. */
+  readonly message: string;
+}
+
 /** How an observer behaves, as iii-sdk's `ObserverOptions` (iii 0.27). */
 export interface ObserveOptions {
   /** A stable id; a random one when absent. */
@@ -190,6 +198,14 @@ export class IIIWorker extends Context.Service<
      * tell which of several things under one event somebody listens for.
      */
     readonly observerFilters: (functionId: string) => readonly ObserverFilter[];
+    /**
+     * Refuses every observer of a function this worker hosts, those active now included, until it
+     * is called again without a refusal. What was refused stays so: it is not taken back then.
+     */
+    readonly refuseObservers: (
+      functionId: string,
+      refusal: ObserverRefusal | undefined
+    ) => Effect.Effect<void>;
     /**
      * The args of each observer of a function this worker hosts, as `isObserved` knows them. Missing
      * where nobody can observe the worker, as in a page.

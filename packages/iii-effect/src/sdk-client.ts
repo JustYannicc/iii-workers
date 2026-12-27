@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { context as otelContext, trace } from "@opentelemetry/api";
 import { Cause, Clock, Duration, Effect, Queue, Stream } from "effect";
-import { CallAction } from "iii-sdk";
+import { CallAction, ObserveRejection } from "iii-sdk";
 
 import {
   ANSWERED_WITHIN,
@@ -24,10 +24,20 @@ import type {
   ObserveOptions,
   ObserverAsked,
   ObserverFilter,
+  ObserverRefusal,
   ObserverState,
   ObserveSource,
   Registration,
 } from "./service.ts";
+
+/** An observer as the SDK shows it to the worker that hosts what it observes. */
+interface HostedObserver {
+  readonly args?: ObserverAsked;
+  readonly filters: ObserverFilter;
+  /** Resolves once the observer is active; rejects when it is refused first. */
+  readonly accepted: () => Promise<void>;
+  readonly reject: (code: string, message: string) => void;
+}
 
 /** The part of the SDK client this package uses; `IIIClient` satisfies it. */
 export interface SdkClient {
@@ -87,10 +97,11 @@ export interface SdkClient {
       }
     | undefined;
   readonly isObserved: (functionId: string) => boolean;
-  readonly observers: (functionId: string) => readonly {
-    readonly args?: ObserverAsked;
-    readonly filters: ObserverFilter;
-  }[];
+  readonly observers: (functionId: string) => readonly HostedObserver[];
+  readonly onObserverAdded: (
+    functionId: string,
+    hook: (observer: HostedObserver) => void
+  ) => void;
   /** Which observers of a function get a call of it: every one, unless this is set. */
   readonly onObservationMatch?: (
     functionId: string,
@@ -210,6 +221,51 @@ const observer = (
       })
   );
 
+/** Drops an observer that was refused after its hook let it in, once it is active. */
+const dropIfRefused = async (
+  added: HostedObserver,
+  refusalNow: () => ObserverRefusal | undefined
+) => {
+  try {
+    await added.accepted();
+  } catch {
+    // Refused already.
+    return;
+  }
+  const since = refusalNow();
+  if (since !== undefined) {
+    added.reject(since.code, since.message);
+  }
+};
+
+/**
+ * Refusing the observers of functions this worker hosts, over the SDK's hook. The hook is set once
+ * for a function and reads what stands when an observer comes: one set later would run again for
+ * those there already, and the SDK warns of it.
+ */
+const observerGate = (client: SdkClient) => {
+  const refusals = new Map<string, ObserverRefusal | undefined>();
+  return (functionId: string, refusal: ObserverRefusal | undefined) => {
+    const isHooked = refusals.has(functionId);
+    refusals.set(functionId, refusal);
+    if (!isHooked) {
+      client.onObserverAdded(functionId, (added) => {
+        const now = refusals.get(functionId);
+        if (now !== undefined) {
+          throw new ObserveRejection(now.code, now.message);
+        }
+        // Refused between here and its being active, it is in no list to be dropped from yet.
+        void dropIfRefused(added, () => refusals.get(functionId));
+      });
+    }
+    if (refusal !== undefined) {
+      for (const active of client.observers(functionId)) {
+        active.reject(refusal.code, refusal.message);
+      }
+    }
+  };
+};
+
 interface ClientOptions {
   readonly name: string;
   readonly shutdownGrace: Duration.Duration;
@@ -225,7 +281,8 @@ interface ClientOptions {
 const serviceOver = (
   client: SdkClient,
   options: ClientOptions,
-  callers: CallerDirectory
+  callers: CallerDirectory,
+  refuse: ReturnType<typeof observerGate>
 ): IIIWorker["Service"] => ({
   invoke: (request) =>
     Effect.gen(function* invokeOnEngine() {
@@ -317,6 +374,10 @@ const serviceOver = (
       })
     ),
   reconnects: options.reconnects,
+  refuseObservers: (functionId, refusal) =>
+    Effect.sync(() => {
+      refuse(functionId, refusal);
+    }),
   register: (id, handler, { wants, ...registration }) =>
     Effect.acquireRelease(
       Effect.sync(() => {
@@ -383,7 +444,7 @@ export const fromClient = (
     options.namespace ?? DEFAULT_NAMESPACE,
     options.pagesFrom
   );
-  const worker = serviceOver(client, options, callers);
+  const worker = serviceOver(client, options, callers, observerGate(client));
   return worker;
 };
 

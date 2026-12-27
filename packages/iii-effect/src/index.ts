@@ -30,6 +30,7 @@ export {
   observerFilters,
   raise,
   reconnects,
+  refuseObservers,
 } from "./call.ts";
 export type { CallOptions, RaiseOptions } from "./call.ts";
 export { layer } from "./connection.ts";
@@ -45,6 +46,7 @@ export type {
   Invocation,
   ObserveOptions,
   ObserverFilter,
+  ObserverRefusal,
   ObserveSource,
 } from "./service.ts";
 // The invocation a handler runs in, with the worker that called it (as the engine names it).
