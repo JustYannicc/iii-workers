@@ -1,0 +1,99 @@
+import glob, os, re, subprocess, sys
+D=os.getcwd()
+C=D+'/src/components/chat/'
+R,H,L,U='turn-folds.ts','use-folds.ts','MessageList.tsx','FoldLine.tsx'
+E,O='earlier-answer.ts','use-older-pages.ts'
+M=[
+('a running turn folds',R,"(idle || facts.messages.slice(facts.end).some(isCommand))","true"),
+('`/compact` opens the turn above it',R,"(idle || facts.messages.slice(facts.end).some(isCommand))","idle"),
+('`/compact` splits a turn',R,"row.message.validation || row.message.command ? null","row.message.validation ? null"),
+('the last turn needs no closing words',R,"          facts.closed &&\n","          facts.answer !== null &&\n"),
+('words that a call follows close a turn',R,"(answer?.stopReason === 'end' || answer?.stopReason === 'length')","true"),
+('the last stopped turn folds',R,"? !facts.stopped &&\n          facts.closed &&\n","? (facts.stopped || facts.closed) &&\n"),
+('the turn above a message sent now opens',R,": facts.stopped || facts.closed || !atWork",": facts.stopped || !atWork"),
+('the turn above an unanswered message counts as over',R,"if (facts.messages.some(isAgents)) atWork = false","atWork = false"),
+('a turn folds while its answer is written',R,"((m.role === 'assistant' || m.role === 'thought') && m.streaming)","false"),
+('a failed turn folds',R,"(m.role === 'system' && m.kind === 'turn-failure') ||","false ||"),
+('only the last words are the answer',R,"let end = closing[0] ?? last","let end = last"),
+('a reply that was sent back is an answer',R,"  (message.role === 'user' && message.validation === true)\n\n","  false\n\n"),
+('what comes after the answer folds',R,"if (index >= end || kept.has(message)) return false","if (message === answer || kept.has(message)) return false"),
+('the last words of a stopped turn fold',R,"if (answer) kept.add(answer)","void 0"),
+('a stopped turn says Worked',R,"stopped ? 'Stopped' : 'Worked'","'Worked'"),
+('questions fold',R,"      !QUESTION_IDS.has(message.functionId) &&\n",""),
+('approvals fold',R,"      !message.pendingApproval &&\n",""),
+('running calls fold',R,"      !message.running &&\n",""),
+('what the list keeps folds',R,"      !keepsInSight(message)\n","      true\n"),
+('pictures of the agent fold',R,"pictures?.length || IMAGE_RE","IMAGE_RE"),
+('pictures in the text fold',R,"if (pictures?.length || IMAGE_RE.test(content)) return true","if (pictures?.length) return true"),
+('replies that ask fold',R,"  if (QUESTION_RE.test(content.trim())) return true\n",""),
+('replies with a file fold',R,"if (parseMarkdownFileLink(href) || STORAGE_RE.test(href)) return true","void href"),
+('the words before a question fold',R,"if (asks || holdsMore(message))","if (holdsMore(message))"),
+('the answer before the closing words folds',R,"if (earlier) kept.add(earlier)","void earlier"),
+('a reply somebody answered folds',R,"read.content.trim().length >= MIN_REPLY_KEPT","false"),
+('every compaction stays',R,"return message !== lastCompaction","return false"),
+('a compaction alone makes a line',R,"filter((message) => !isCompaction(message)).length",".length"),
+('a nudge stays',R,"return message.validation === true","return false"),
+('the checklist stays',R,"        message.id.endsWith(':checklist') ||\n",""),
+('an event starts nothing',R,"if (item.notification) return item.notification","void 0"),
+('a message into a turn is a turn of its own',R,"      turn.push(stretch)\n      continue\n","      turns.push([stretch])\n      continue\n"),
+('an event in a turn splits it',R,"opener?.role === 'user' && !opener.notification","opener?.role === 'user'"),
+('a turn run again counts for the first',R,"turn !== current.turn","false"),
+('the key is the message',R,"first.turn ?? first.opener?.id","first.opener?.id"),
+('every word reads every turn',R,"if (!entry || !sameTurn(entry.turn, turn))","if (true)"),
+('what stays in sight is asked only once',R,"} else if (askedWith !== keepsInSight) {","} else if (false) {"),
+('a fold behind another one has a line',R,"if ([...hidden].every((id) => (behind.get(id) ?? 0) > others)) continue","void others"),
+('nothing leaves slowly',R,"      else if (!gone.has(row.message.id)) {","      else if (false) {"),
+('a batch goes with its last hidden call',R,"      output.push({ ...row, kept })\n",""),
+('rows that leave stay',H,"window.setTimeout(() => setLeaving(NO_KEYS), LEAVE_MS)","0"),
+('less motion changes nothing',H,"if (open || still)","if (open)"),
+('nobody asks who is at the steps',H,"wasOpen || isInUse(behind.map(({ key }) => key))","wasOpen"),
+('a landing opens nothing',H,"if (focusMessageId && hidden.has(focusMessageId)) reveal(focusMessageId)",""),
+('a finished turn folds at once, whoever is there',H,"chosen.get(key) ?? ended.has(key)","chosen.get(key) ?? false"),
+('a turn that goes on is remembered as closed',H,"return left.length === current.size ? current : new Map(left)","return left ? current : current"),
+('clicks do not count',L,"usedRowsRef.current.add(key)","void key"),
+('scrolled up does not count',L,"    if (tailStateRef.current === 'paused') return true\n    const focused","    const focused"),
+('marked text does not count',L,"marked.intersectsNode(row)","false"),
+('text marked anywhere counts',L,"keys.has((row as HTMLElement).dataset.messageRow ?? '') &&","keys &&"),
+('the answer does not name the model',L,"messages.filter((m) => !foldedEntries.has(m.id))","messages"),
+('failed calls fold',L,"(callFailed(renderers, call) ||\n","(false ||\n"),
+('failed commands fold',L,"commandFailure(\n","((_: unknown) => undefined)(\n"),
+('what a batch keeps shows as its last call',L,"? row.items.filter((item) => kept.has(item.message.id))","? latestItems"),
+('older pages load by themselves',L,"holdOlder(holdsOlder)","void holdsOlder"),
+('one flick loads page after page',O,"if (now - lastUpRef.current > FLICK_GAP_MS) setHeld(false)","setHeld(false)"),
+('nobody looks for the question',L,"missing: hasOlderHistory && flatRows[0]?.kind === 'fold'","missing: false"),
+('the question is looked for without end',O,"missing && asked < MOST_PAGES_FOR_A_QUESTION","missing"),
+('showcases fold',L,"foldTurns = !defaultOpenCalls","foldTurns = true"),
+('the expand command finds nothing',U,'        data-message-action="toggle"\n',''),
+('tables and code are no answer',E,"if (TABLE_OR_CODE.test(text)) return message","void 0"),
+('a long answer goes after two calls',E,"calls > 1 ? LONG_ANSWER : MIN_ANSWER","calls > 1 ? 1e9 : MIN_ANSWER"),
+('any 180 characters are an answer',E,"calls > 1 ? LONG_ANSWER : MIN_ANSWER","MIN_ANSWER"),
+('calls that tidy up count',E,"message.role === 'function-call' && !TIDYING.has(message.functionId)","message.role === 'function-call'"),
+('progress notes are answers',E," && !isProgressNote(text)",""),
+('no answer opens with Let me',E,"  !ANSWER_OPENER.test(text)\n","  true\n"),
+]
+tests=['turn-folds.test.ts','earlier-answer.test.ts','MessageList.turn-folds.test.tsx']
+def clean():
+    for f in glob.glob(C+'zz*'): os.remove(f)
+try:
+    for n,(name,f,a,b) in enumerate([('no change',R,'','')]+M):
+        p=f'zz{n:02d}-'
+        for x in [R,H,L,U,E,O]+tests:
+            s=open(C+x).read()
+            if x==f and a:
+                assert s.count(a)==1,(name,s.count(a)); s=s.replace(a,b)
+            for m in ['turn-folds','use-folds','MessageList','FoldLine','earlier-answer','use-older-pages']:
+                s=s.replace(f"from './{m}'",f"from './{p}{m}'")
+            open(C+p+x,'w').write('// @ts-nocheck\n'+s if not s.startswith('// @vitest') else s)
+    out=subprocess.run(['node_modules/.bin/vitest','run','--maxWorkers=4','src/components/chat/zz'],cwd=D,capture_output=True,text=True)
+    t=re.sub(r'\x1b\[[0-9;]*m','',out.stdout+out.stderr)
+finally: clean()
+open('/tmp/pictures/out.txt','w').write(t)
+fails=set(re.findall(r'FAIL\s+src/components/chat/zz(\d\d)-(\S+) > (.*)',t))
+for n,name in enumerate(['no change']+[m[0] for m in M]):
+    f=sorted(x[2] for x in fails if int(x[0])==n)
+    print(f'{n:2d} {name}: {len(f)} red'); [print('     ',x) for x in f]
+print('\n'.join(l for l in t.splitlines() if re.search(r'^\s+(Test Files|Tests) ',l)))
+
+red=lambda n: any(int(x[0])==n for x in fails)
+bad=[n for n in range(1,len(M)+1) if not red(n)]
+print('no test notices:',[M[n-1][0] for n in bad]); sys.exit(1 if bad or red(0) else 0)

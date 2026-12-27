@@ -1,0 +1,76 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..64a44bae78 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -70,6 +70,8 @@
+ 
+ ### Fixed
+ 
++- **No empty space above a reply that was fed no memory.** The memory worker notes the bank also when
++  it recalled nothing, and the reply got a header line with nothing in it.
+ - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
+   ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
+   page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/web/src/components/chat/MemoryChip.tsx b/ade/web/src/components/chat/MemoryChip.tsx
+index 0ad7b540e0..b5c822cb2a 100644
+--- a/ade/web/src/components/chat/MemoryChip.tsx
++++ b/ade/web/src/components/chat/MemoryChip.tsx
+@@ -33,6 +33,10 @@ interface MemoryChipProps {
+   }
+ }
+ 
++/** Whether the chip has something to say: a reply can be fed nothing. */
++export const hasMemoryChip = (memory: MemoryChipProps['memory'] | undefined) =>
++  memory !== undefined && (memory.memories > 0 || Boolean(memory.rules))
++
+ export type MemoryLoad =
+   | { state: 'idle' | 'loading' | 'error' }
+   | { state: 'done'; memories: MemoryItem[] }
+diff --git a/ade/web/src/components/chat/Message.test.tsx b/ade/web/src/components/chat/Message.test.tsx
+index 7e8d1d8ef6..9445c4978b 100644
+--- a/ade/web/src/components/chat/Message.test.tsx
++++ b/ade/web/src/components/chat/Message.test.tsx
+@@ -34,6 +34,21 @@ const assistantMessage: AssistantMessage = {
+ }
+ 
+ describe('AssistantMessage', () => {
++  it('has no header line for a memory that recalled nothing', () => {
++    const html = (memories: number) =>
++      renderToStaticMarkup(
++        <Message
++          showHeader={false}
++          message={{
++            ...assistantMessage,
++            memory: { bank: 'main', memories, memoryIds: [], memoryBanks: [] },
++          }}
++        />,
++      )
++    expect(html(0)).not.toContain('chat-agent-header')
++    expect(html(1)).toContain('chat-agent-header')
++  })
++
+   it('shows the session agent profile name in the message header', () => {
+     const html = renderToStaticMarkup(
+       <Message message={assistantMessage} agentName="Researcher" />,
+diff --git a/ade/web/src/components/chat/Message.tsx b/ade/web/src/components/chat/Message.tsx
+index 3d64b8d17b..5cac9d935b 100644
+--- a/ade/web/src/components/chat/Message.tsx
++++ b/ade/web/src/components/chat/Message.tsx
+@@ -72,7 +72,7 @@ import { SUBAGENT_ICON_COMPONENTS } from './ActiveSubagentChips'
+ import { AttachmentChip } from './AttachmentChip'
+ import { BackgroundCallAttachment } from './background/BackgroundCallAttachment'
+ import { CopyMessageButton, downloadReply } from './CopyMessageButton'
+-import { MemoryChip } from './MemoryChip'
++import { hasMemoryChip, MemoryChip } from './MemoryChip'
+ import { ReplyPictures } from './MessagePicture'
+ import { ModelDetailsPopover } from './ModelDetailsPopover'
+ import { ModelIdentityMeta, modelIdentityTitle } from './ModelIdentity'
+@@ -833,7 +833,7 @@ function AssistantMessage({
+       data-message-role="assistant"
+       data-continuation={showHeader ? undefined : ''}
+     >
+-      {showHeader || message.memory || quoted ? (
++      {showHeader || hasMemoryChip(message.memory) || quoted ? (
+         <header className="chat-agent-header flex flex-wrap items-center font-sans">
+           {showHeader ? (
+             <>

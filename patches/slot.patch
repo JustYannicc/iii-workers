@@ -1,0 +1,838 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index af49f4c70a..d3ea13e0a2 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -26,6 +26,8 @@
+ 
+ ### Added
+ 
++- **A worker can put a button under a reply.** `host.chat.registerReplyAction` adds one after "Copy
++  reply", with the reply's text and the place it is drawn in, such as for reading it aloud.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/skills/injectable-ui.md b/ade/skills/injectable-ui.md
+index aa7ef1a067..c7e4ef1e96 100644
+--- a/ade/skills/injectable-ui.md
++++ b/ade/skills/injectable-ui.md
+@@ -149,7 +149,7 @@ consoles: feature-detect them.
+ | `host.observerRenderers?` | Layered observer presentation; see below. |
+ | `host.configForms` | The deliberate form for one configuration entry in global Settings. There is no schema-generated fallback: every configurable worker registers one. The host owns dirty tracking, validation, save, reset and the SaveBar; honor `focusField`. `{ layout: 'full' }` only for a workbench that owns its scrolling. Form anatomy and primitives: `ade/design-console-ui` › Configuration forms. |
+ | `host.providerConfigForms?` | Replace the form body for one exact `llm-router` provider id inside the model picker; provider-owned OAuth, device flow or companion login. Never solicit a plaintext API key. Props: `ProviderConfigFormProps`. |
+-| `host.chat?` | `registerSessionChip`, `registerTurnSummary?`, `registerContextSection?`, `registerMessageBlockRenderer?`, `registerComposerAction?`, `registerComposerControl?`, `registerTranscriptRenderer?`, `compose?`, `openDraft?`, `selectConversation?`, `openConversation?`, `composerModel?`, `requestWorkingDirectoryChange?`, `requestThinkingLevelChange?`. Feature-detect each method. `registerComposerControl` puts a compact per-session setting beside the model picker; it gets the session's `metadata` and a `setMetadata(patch)` the console persists through its own writer (never call `session::set-meta` yourself), and the value applies from the next turn like the model (the judge's provider picker). With `placement: 'project'` the control sits in the working-directory strip after the folder instead, only where that strip shows, for what belongs to the folder (the ide's worktree switcher); with `placement: 'agent'` it sits right after the agent picker, for what belongs to the chat's agent profile (iii-directory's run settings gear), and in the footer where the chat has no agent picker; every control also gets the session's `workingDir`, and moves it with `requestWorkingDirectoryChange`. Every control also gets `agentProfile` (`{ id, name?, icon?, color? }`, the chat's selected Directory agent, a draft's included), absent when none. `setMetadata` merges top-level keys only, so a nested value is written whole. A control's optional `label` names it when the composer folds its pickers into a list; a control without one fills its row alone, and takes no row when it renders `null`. `registerContextSection({ id, title, order?, render })` adds a section to the chat's Context side panel: the console draws the header (title, worker unless it reads the same as the title, count, live mark, fold, drag handle) and keeps the user's order; the panel's own sections rank 100 to 900 in this default order: Subagents, Pull requests, Links, Attachments, Images, Tracking, Project, Tickets, Observers (a worker section without `order` lands at 1000); `render` gets `{ sessionId, workingDir?, active, open?, isStreaming, setSummary }`, reads only while `active`, skips detail reads while folded (`open === false`; absent on older consoles means open), and reports `setSummary({ count, brief, tone, live, empty })`, where `live` (`2 running`) shows with a pulsing dot folded or not and `empty: true` leaves the section out. `registerMessageBlockRenderer({ tag, render })` draws a block the worker writes into a user message: a `<tag name="value" …>` line, the body and a `</tag>` line, standing as their own paragraph (`tag` matches `^[a-z][a-z0-9_-]*$`); the console cuts every such block out of the bubble and renders each below it, in order, with `{ tag, attributes, body, sessionId? }`, and keeps the copy of the whole message. A tag nobody registered, or one inside code, stays text; the last registration of a tag wins. Treat `body` as data (the workflow worker's `<workflow_input>` is untrusted upstream output). `selectConversation` jumps the sidebar to a session; `openConversation` opens or reuses a pane pinned to it: a workspace tab already showing the session is activated, otherwise a pane opens beside the chat, and a host without workspace panes selects the session instead (`(chat.openConversation ?? chat.selectConversation)?.(id)`). |
++| `host.chat?` | `registerSessionChip`, `registerTurnSummary?`, `registerContextSection?`, `registerMessageBlockRenderer?`, `registerComposerAction?`, `registerComposerControl?`, `registerReplyAction?`, `registerTranscriptRenderer?`, `compose?`, `openDraft?`, `selectConversation?`, `openConversation?`, `composerModel?`, `requestWorkingDirectoryChange?`, `requestThinkingLevelChange?`. Feature-detect each method. `registerComposerControl` puts a compact per-session setting beside the model picker; it gets the session's `metadata` and a `setMetadata(patch)` the console persists through its own writer (never call `session::set-meta` yourself), and the value applies from the next turn like the model (the judge's provider picker). With `placement: 'project'` the control sits in the working-directory strip after the folder instead, only where that strip shows, for what belongs to the folder (the ide's worktree switcher); with `placement: 'agent'` it sits right after the agent picker, for what belongs to the chat's agent profile (iii-directory's run settings gear), and in the footer where the chat has no agent picker; every control also gets the session's `workingDir`, and moves it with `requestWorkingDirectoryChange`. Every control also gets `agentProfile` (`{ id, name?, icon?, color? }`, the chat's selected Directory agent, a draft's included), absent when none. `setMetadata` merges top-level keys only, so a nested value is written whole. A control's optional `label` names it when the composer folds its pickers into a list; a control without one fills its row alone, and takes no row when it renders `null`. `registerReplyAction({ id, order?, render })` puts an icon button under each finished text of a reply, after "Copy reply" (reading it aloud); `render` gets `{ sessionId, messageId, textId, text, element, reveal }`: the entry's id, a mark that tells an entry's texts apart until the chat is read again, the Markdown, the element that text is drawn in (read only, `null` while the reply isn't on the page; a code block's header and buttons are in it too) and a way to bring it into view. A reply that is scrolled away leaves the page with its button, so keep what is under way outside of the component; `element()` and `reveal()` go on working. `null` takes no room. `registerContextSection({ id, title, order?, render })` adds a section to the chat's Context side panel: the console draws the header (title, worker unless it reads the same as the title, count, live mark, fold, drag handle) and keeps the user's order; the panel's own sections rank 100 to 900 in this default order: Subagents, Pull requests, Links, Attachments, Images, Tracking, Project, Tickets, Observers (a worker section without `order` lands at 1000); `render` gets `{ sessionId, workingDir?, active, open?, isStreaming, setSummary }`, reads only while `active`, skips detail reads while folded (`open === false`; absent on older consoles means open), and reports `setSummary({ count, brief, tone, live, empty })`, where `live` (`2 running`) shows with a pulsing dot folded or not and `empty: true` leaves the section out. `registerMessageBlockRenderer({ tag, render })` draws a block the worker writes into a user message: a `<tag name="value" …>` line, the body and a `</tag>` line, standing as their own paragraph (`tag` matches `^[a-z][a-z0-9_-]*$`); the console cuts every such block out of the bubble and renders each below it, in order, with `{ tag, attributes, body, sessionId? }`, and keeps the copy of the whole message. A tag nobody registered, or one inside code, stays text; the last registration of a tag wins. Treat `body` as data (the workflow worker's `<workflow_input>` is untrusted upstream output). `selectConversation` jumps the sidebar to a session; `openConversation` opens or reuses a pane pinned to it: a workspace tab already showing the session is activated, otherwise a pane opens beside the chat, and a host without workspace panes selects the session instead (`(chat.openConversation ?? chat.selectConversation)?.(id)`). |
+ | `host.panels?` | `open({ pageId, context })` places or reuses a registered page beside chat and delivers `panelContext`. Pass opaque ids; fetch bodies from the worker. |
+ | `host.mentions?` | `registerRenderer({ provider, Preview })` draws the hover preview of the worker's own `@<provider>(id="…")` chat mentions from the mention view (`view.data`); `Preview` gets `{ provider, view, open }`. The provider itself is declared by the worker's backend, not here (`ade/mentions`). A renderer that throws falls back to the generic card. |
+ | `host.overlays?` | `register({ id, render })` — a floating layer over the workspace (the browser's live preview, the learn-iii tour). `render` receives `{ conversationId }`, the active chat. A worker command registered with `host.commands` is listed whether or not its page exists, so an overlay-only worker keeps its palette row. Fall back to the page when absent. |
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index 9ae114b520..d5bbcfa155 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -3816,7 +3816,11 @@ export function ChatView({
+       !chatFocus
+         ? null
+         : chatFocus.entryId
+-          ? entryAnchorMessageId(conversation.messages, chatFocus.entryId)
++          ? entryAnchorMessageId(
++              conversation.messages,
++              chatFocus.entryId,
++              chatFocus.text,
++            )
+           : turnAnchorMessageId(conversation.messages, chatFocus.turnId),
+     [chatFocus, conversation.messages],
+   )
+diff --git a/ade/web/src/components/chat/Message.tsx b/ade/web/src/components/chat/Message.tsx
+index 12ea2e4ce9..e7c8321100 100644
+--- a/ade/web/src/components/chat/Message.tsx
++++ b/ade/web/src/components/chat/Message.tsx
+@@ -62,6 +62,7 @@ import { ModelDetailsPopover } from './ModelDetailsPopover'
+ import { ModelIdentityMeta, modelIdentityTitle } from './ModelIdentity'
+ import { ModelMark } from './ModelMark'
+ import { providerName } from './model-picker-presentation'
++import { ReplyActions, replyProse } from './ReplyActions'
+ import {
+   ReplyHarnessContext,
+   replyAgentLabel,
+@@ -813,7 +814,8 @@ function AssistantMessage({
+   ) {
+     return (
+       <SummaryCard
+-        text={message.content}
++        message={message}
++        sessionId={sessionId}
+         bringBackLabel={sideReplies.bringBackLabel}
+         onBringBack={() => sideReplies.bringBack(message.content)}
+       />
+@@ -854,7 +856,10 @@ function AssistantMessage({
+         </header>
+       ) : null}
+       {message.content || !pictures.length ? (
+-        <div className="chat-prose min-w-0 pr-1">
++        <div
++          className="chat-prose min-w-0 pr-1"
++          {...replyProse(message.id, message.content)}
++        >
+           {message.content ? (
+             <StreamingMarkdown
+               content={message.content}
+@@ -880,7 +885,11 @@ function AssistantMessage({
+           className="chat-reply-footer-slot"
+           data-arrived={watched ? '' : undefined}
+         >
+-          <ReplyFooter message={message} copySource={copySource} />
++          <ReplyFooter
++            message={message}
++            copySource={copySource}
++            sessionId={sessionId}
++          />
+         </div>
+       ) : null}
+       <ForkMarks messageId={message.id} />
+@@ -893,15 +902,18 @@ function AssistantMessage({
+  * titled "Summary for the main chat", with "Bring back" and "Copy".
+  */
+ function SummaryCard({
+-  text,
++  message,
++  sessionId,
+   bringBackLabel,
+   onBringBack,
+ }: {
+-  text: string
++  message: AssistantMessageType
++  sessionId?: string
+   bringBackLabel: string
+   onBringBack: () => void
+ }) {
+   const [copied, setCopied] = useState(false)
++  const text = message.content
+   return (
+     <article
+       className="chat-message flex flex-col gap-2 rounded-xl bg-card px-3.5 py-3 ring-1 ring-card-edge"
+@@ -912,7 +924,7 @@ function SummaryCard({
+         <Sparkles aria-hidden className="size-4 shrink-0" />
+         Summary for the main chat
+       </header>
+-      <div className="chat-prose min-w-0">
++      <div className="chat-prose min-w-0" {...replyProse(message.id, text)}>
+         <Markdown>{text}</Markdown>
+       </div>
+       <div className="flex flex-wrap items-center gap-1.5">
+@@ -943,6 +955,9 @@ function SummaryCard({
+           )}
+           {copied ? 'Copied' : 'Copy'}
+         </Button>
++        {sessionId ? (
++          <ReplyActions message={message} sessionId={sessionId} />
++        ) : null}
+       </div>
+     </article>
+   )
+@@ -986,9 +1001,11 @@ function ForkMarks({ messageId }: { messageId: string }) {
+ function ReplyFooter({
+   message,
+   copySource,
++  sessionId,
+ }: {
+   message: AssistantMessageType
+   copySource?: string | (() => string)
++  sessionId?: string
+ }) {
+   useDateTimeFormat()
+   const sideReplies = useContext(SideChatRepliesContext)
+@@ -1018,6 +1035,9 @@ function ReplyFooter({
+             <TooltipContent side="top">Copy reply</TooltipContent>
+           </Tooltip>
+         ) : null}
++        {sessionId && message.content ? (
++          <ReplyActions message={message} sessionId={sessionId} />
++        ) : null}
+         <Tooltip>
+           <TooltipTrigger
+             render={
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 5b0fdb2516..8c667eadca 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -1824,6 +1824,7 @@ export function MessageList({
+         >
+           <Message
+             message={summary}
++            sessionId={sessionId}
+             copyText={copyText}
+             agentName={agentName}
+             showHeader={headerIds.has(summary.id)}
+diff --git a/ade/web/src/components/chat/ReplyActions.test.tsx b/ade/web/src/components/chat/ReplyActions.test.tsx
+new file mode 100644
+index 0000000000..a2750b3ce4
+--- /dev/null
++++ b/ade/web/src/components/chat/ReplyActions.test.tsx
+@@ -0,0 +1,197 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import { SideChatRepliesContext } from '@/lib/chat-aside'
++import { getChatMessageFocus, resetTraceLinksForTests } from '@/lib/trace-links'
++import { registerExtReplyAction } from '@/lib/ui-slots'
++import type { ReplyActionProps } from '@/types/injectable-ui'
++import { Message } from './Message'
++import { MessageList } from './MessageList'
++
++let host: HTMLDivElement
++let root: Root
++let offs: (() => void)[] = []
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal('matchMedia', () => ({
++    matches: true,
++    addEventListener: vi.fn(),
++    removeEventListener: vi.fn(),
++  }))
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  for (const off of offs) off()
++  offs = []
++  resetTraceLinksForTests()
++  vi.unstubAllGlobals()
++})
++
++const register = (
++  id: string,
++  render: (props: ReplyActionProps) => React.ReactNode,
++  order?: number,
++) => {
++  offs.push(
++    registerExtReplyAction({
++      id,
++      order,
++      scope: 'w',
++      path: 'w/page.js',
++      render,
++    }),
++  )
++}
++const reply = (id: string, content: string, streaming = false) => (
++  <Message
++    message={{ id, role: 'assistant', content, streaming, createdAt: 1 }}
++    sessionId="s1"
++  />
++)
++const show = (node: React.ReactNode) =>
++  act(() =>
++    root.render(
++      <TooltipProvider>
++        <div data-chat-session-id="s1">{node}</div>
++      </TooltipProvider>,
++    ),
++  )
++const buttons = () =>
++  Array.from(
++    host.querySelectorAll('[data-reply-actions] button'),
++    (button) => button.getAttribute('aria-label') ?? button.textContent,
++  )
++
++it('stands after Copy, in its order, and only under a finished text', () => {
++  register('w-late', () => <button type="button">Late</button>, 200)
++  register('w-old', () => <button type="button">Old</button>)
++  register('w-old', () => <button type="button">Read</button>)
++  register('w-off', () => null)
++  show(reply('e1:0', 'Hello', true))
++  expect(buttons()).toEqual([])
++  show(reply('e1:0', 'Hello'))
++  expect(buttons()).toEqual(['Copy reply', 'Read', 'Late'])
++})
++
++it('gets the text, where it is drawn, and a way to it, also after it is gone', () => {
++  let got: ReplyActionProps | undefined
++  register('w-read', (props) => {
++    got = props
++    return null
++  })
++  const drawn = () => (
++    <>
++      {reply('e0:0', 'Another')}
++      {reply('e1:2', 'Hello **you**')}
++    </>
++  )
++  show(drawn())
++  const { sessionId, messageId, text, element, reveal } =
++    got as ReplyActionProps
++  expect([sessionId, messageId, text]).toEqual(['s1', 'e1', 'Hello **you**'])
++  // Its words alone: no name above, no buttons below.
++  expect(element()?.textContent?.trim()).toBe('Hello you')
++  // Scrolled away, and back as another element.
++  show(null)
++  expect(element()).toBeNull()
++  reveal()
++  expect(getChatMessageFocus()).toMatchObject({
++    sessionId: 's1',
++    entryId: 'e1',
++    text: { id: 'e1:2', content: 'Hello **you**' },
++  })
++  show(drawn())
++  expect(element()?.textContent?.trim()).toBe('Hello you')
++})
++
++it('tells two texts of one entry apart, also when only one is on the page', () => {
++  const got = new Map<string, ReplyActionProps>()
++  register('w-read', (props) => {
++    got.set(props.text, props)
++    return null
++  })
++  const text = (which: string) => got.get(which)?.element()?.textContent?.trim()
++  show([
++    <div key="1">{reply('e1:1', 'One')}</div>,
++    <div key="2">{reply('e1:3', 'Two')}</div>,
++  ])
++  expect(got.get('One')?.messageId).toBe(got.get('Two')?.messageId)
++  expect(got.get('One')?.textId).not.toBe(got.get('Two')?.textId)
++  expect([text('One'), text('Two')]).toEqual(['One', 'Two'])
++  // The far one of a long chat isn't drawn: none, rather than the other text.
++  show(reply('e1:3', 'Two'))
++  expect(text('One')).toBeUndefined()
++  expect(text('Two')).toBe('Two')
++  // Read again without the thought before them: One has Two's old number.
++  const [one, two] = [got.get('One'), got.get('Two')]
++  show([
++    <div key="1">{reply('e1:2', 'Zero')}</div>,
++    <div key="2">{reply('e1:3', 'One')}</div>,
++    <div key="3">{reply('e1:4', 'Two')}</div>,
++  ])
++  expect(one?.element()?.textContent?.trim()).toBe('One')
++  expect(two?.element()?.textContent?.trim()).toBe('Two')
++})
++
++it("stands on a side chat's summary too", () => {
++  register('w-read', () => <button type="button">Read</button>)
++  show(
++    <SideChatRepliesContext
++      value={{
++        summaries: new Set(['e1']),
++        bringBackLabel: 'Bring back',
++        bringBack: () => {},
++      }}
++    >
++      {reply('e1:0', 'In short.')}
++    </SideChatRepliesContext>,
++  )
++  expect(host.querySelector('[data-side-chat-summary]')?.textContent).toContain(
++    'Read',
++  )
++  expect(host.querySelector('[data-reply-prose]')?.textContent?.trim()).toBe(
++    'In short.',
++  )
++})
++
++it('stands under a text between two rounds of calls too', () => {
++  register('w-read', ({ text }) => <button type="button">{text}</button>)
++  const call = (id: string) =>
++    ({
++      id,
++      role: 'function-call',
++      functionCallId: id,
++      functionId: 'shell::exec',
++      input: {},
++      output: 'ok',
++      createdAt: 1,
++      durationMs: 1,
++    }) as const
++  const text = (id: string, content: string) =>
++    ({ id, role: 'assistant', content, createdAt: 1 }) as const
++  show(
++    <MessageList
++      sessionId="s1"
++      messages={[
++        text('e1:0', 'First'),
++        call('c1'),
++        call('c2'),
++        text('e2:0', 'Between'),
++        call('c3'),
++        call('c4'),
++        text('e3:0', 'Last'),
++      ]}
++    />,
++  )
++  expect(buttons().filter((name) => name !== 'Copy reply')).toEqual([
++    'First',
++    'Between',
++    'Last',
++  ])
++})
+diff --git a/ade/web/src/components/chat/ReplyActions.tsx b/ade/web/src/components/chat/ReplyActions.tsx
+new file mode 100644
+index 0000000000..e7ddbec00a
+--- /dev/null
++++ b/ade/web/src/components/chat/ReplyActions.tsx
+@@ -0,0 +1,86 @@
++import { useCallback } from 'react'
++import { belongsToEntry, entryIdOfMessage } from '@/lib/sessions/entry-mapper'
++import { requestChatMessageFocus } from '@/lib/trace-links'
++import { useExtReplyActions } from '@/lib/ui-slots'
++import type { AssistantMessage } from '@/types/chat'
++
++/** The Markdown each drawn reply was made from. */
++const drawnFrom = new WeakMap<HTMLElement, string>()
++
++/** Marks the element that holds the drawn words of a reply. */
++export const replyProse = (textId: string, text: string) => ({
++  'data-reply-prose': textId,
++  ref: (element: HTMLElement | null) => {
++    if (element) drawnFrom.set(element, text)
++  },
++})
++
++/**
++ * The words of a reply on the page, asked for by name: whoever reads them
++ * aloud goes on after the row has left the page and come back as another one.
++ * By its text and not only by its id: a chat that is read again can number the
++ * texts of an entry anew, and the id would be another one's.
++ */
++function drawnReply(
++  sessionId: string,
++  messageId: string,
++  textId: string,
++  text: string,
++): HTMLElement | null {
++  const same = Array.from(
++    document.querySelectorAll<HTMLElement>('[data-reply-prose]'),
++  ).filter(
++    (prose) =>
++      belongsToEntry(prose.dataset.replyProse ?? '', messageId) &&
++      drawnFrom.get(prose) === text &&
++      prose.closest<HTMLElement>('[data-chat-session-id]')?.dataset
++        .chatSessionId === sessionId,
++  )
++  // An entry can say the same twice.
++  const named = same.filter((prose) => prose.dataset.replyProse === textId)
++  const drawn = named.length > 0 ? named : same
++  // The same chat can be open twice, one of them in a tab behind another.
++  return (
++    drawn.find((prose) =>
++      prose.checkVisibility?.({ visibilityProperty: true }),
++    ) ??
++    drawn[0] ??
++    null
++  )
++}
++
++/** The buttons workers put under a finished reply (`registerReplyAction`). */
++export function ReplyActions({
++  message,
++  sessionId,
++}: {
++  message: AssistantMessage
++  sessionId: string
++}) {
++  const actions = useExtReplyActions()
++  const { id: textId, content } = message
++  const messageId = entryIdOfMessage(textId)
++  const element = useCallback(
++    () => drawnReply(sessionId, messageId, textId, content),
++    [sessionId, messageId, textId, content],
++  )
++  // The chat's own "go to message": it waits for the chat to be on the page.
++  const reveal = useCallback(() => {
++    requestChatMessageFocus({
++      sessionId,
++      entryId: messageId,
++      text: { id: textId, content },
++    })
++  }, [sessionId, messageId, textId, content])
++  return actions.map(({ id, render: Action }) => (
++    <Action
++      key={id}
++      sessionId={sessionId}
++      messageId={messageId}
++      textId={textId}
++      text={content}
++      element={element}
++      reveal={reveal}
++    />
++  ))
++}
+diff --git a/ade/web/src/lib/console-ui-conformance.test.ts b/ade/web/src/lib/console-ui-conformance.test.ts
+index c07164ca03..c860b54bbb 100644
+--- a/ade/web/src/lib/console-ui-conformance.test.ts
++++ b/ade/web/src/lib/console-ui-conformance.test.ts
+@@ -236,6 +236,7 @@ import type {
+   DecisionChatHandle,
+   DecisionChatRequest,
+   Host,
++  ReplyActionProps,
+ } from '@/types/injectable-ui'
+ 
+ /**
+@@ -646,6 +647,12 @@ describe('@iii-dev/console-ui surface', () => {
+       NonNullable<ConsoleUi.Host['chat']>['rebindDecisionChat']
+     >().toEqualTypeOf<Host['chat']['rebindDecisionChat']>()
+   })
++  it('mirrors the buttons under a reply', () => {
++    expectTypeOf<ConsoleUi.ReplyActionProps>().toEqualTypeOf<ReplyActionProps>()
++    expectTypeOf<
++      NonNullable<ConsoleUi.Host['chat']>['registerReplyAction']
++    >().toEqualTypeOf<Host['chat']['registerReplyAction']>()
++  })
+   it('the curated components record matches the package manifest', () => {
+     expectSameNames(
+       Object.keys(components),
+diff --git a/ade/web/src/lib/trace-links.ts b/ade/web/src/lib/trace-links.ts
+index fb9f858474..e72b059b28 100644
+--- a/ade/web/src/lib/trace-links.ts
++++ b/ade/web/src/lib/trace-links.ts
+@@ -18,6 +18,7 @@
+  */
+ 
+ import { useSyncExternalStore } from 'react'
++import type { EntryText } from './turn-anchor'
+ 
+ /** Traces → chat: land the transcript on one turn's messages. Context pane
+  * → another chat: land on one entry ("Show in conversation" for a row a
+@@ -31,6 +32,8 @@ export interface ChatMessageFocusEvent {
+   turnId: string
+   /** A transcript entry to land on (`e_…`), which wins over `turnId`. */
+   entryId?: string
++  /** Which text of that entry is meant, when it has several. */
++  text?: EntryText
+ }
+ 
+ let nextEventId = 1
+@@ -51,13 +54,17 @@ function subscribeChatMessageFocus(listener: () => void): () => void {
+ export function requestChatMessageFocus(
+   request:
+     | { sessionId: string; turnId: string }
+-    | { sessionId: string; entryId: string },
++    | { sessionId: string; entryId: string; text?: EntryText },
+ ): ChatMessageFocusEvent {
+   chatMessageFocus = {
+     id: nextEventId++,
+     sessionId: request.sessionId,
+     ...('entryId' in request
+-      ? { turnId: '', entryId: request.entryId }
++      ? {
++          turnId: '',
++          entryId: request.entryId,
++          text: request.text,
++        }
+       : { turnId: request.turnId }),
+   }
+   emit()
+diff --git a/ade/web/src/lib/turn-anchor.test.ts b/ade/web/src/lib/turn-anchor.test.ts
+index 072680d7a7..25e56fb186 100644
+--- a/ade/web/src/lib/turn-anchor.test.ts
++++ b/ade/web/src/lib/turn-anchor.test.ts
+@@ -140,4 +140,16 @@ describe('entryAnchorMessageId', () => {
+     expect(entryAnchorMessageId(messages, 'e_t_zzz_0_assistant')).toBeNull()
+     expect(entryAnchorMessageId(messages, '')).toBeNull()
+   })
++
++  it('lands on the one text that is meant, or on the first when it is gone', () => {
++    const texts = ['e1:1', 'e1:3'].map(
++      (id): Message => ({ id, role: 'assistant', content: id, createdAt: 0 }),
++    )
++    const land = (id: string, content: string) =>
++      entryAnchorMessageId(texts, 'e1', { id, content })
++    expect(land('e1:3', 'e1:3')).toBe('e1:3')
++    // Its number is another text's now.
++    expect(land('e1:1', 'e1:3')).toBe('e1:3')
++    expect(land('e1:3', 'gone')).toBe('e1:1')
++  })
+ })
+diff --git a/ade/web/src/lib/turn-anchor.ts b/ade/web/src/lib/turn-anchor.ts
+index d07dcdb31b..f2844cb52b 100644
+--- a/ade/web/src/lib/turn-anchor.ts
++++ b/ade/web/src/lib/turn-anchor.ts
+@@ -1,18 +1,36 @@
+ import { belongsToEntry } from '@/lib/sessions/entry-mapper'
+ import type { Message } from '@/types/chat'
+ 
++/** One text of an entry. Its id counts from the entry's start and can be another
++ *  text's once the chat is read again; its words stay. */
++export interface EntryText {
++  id: string
++  content: string
++}
++
+ /**
+  * The transcript row one entry lands on: the entry's first row, else the
+  * call row its `function_result` was folded into. A result has no row of
+  * its own, and what `harness::context-items` lists from a call (a fetched
+  * page, a created pull request, a file a function wrote) names the result.
+- * Null when no loaded row holds it.
++ * Null when no loaded row holds it. `text` picks one of the entry's rows.
+  */
+ export function entryAnchorMessageId(
+   messages: ReadonlyArray<Message>,
+   entryId: string,
++  text?: EntryText,
+ ): string | null {
+   if (!entryId) return null
++  if (text) {
++    const same = messages.filter(
++      (m) =>
++        m.role === 'assistant' &&
++        belongsToEntry(m.id, entryId) &&
++        m.content === text.content,
++    )
++    const meant = same.find((m) => m.id === text.id) ?? same[0]
++    if (meant) return meant.id
++  }
+   const own = messages.find((m) => belongsToEntry(m.id, entryId))
+   if (own) return own.id
+   const call = messages.find(
+diff --git a/ade/web/src/lib/ui-loader.tsx b/ade/web/src/lib/ui-loader.tsx
+index bb27afc64a..9e988ce03d 100644
+--- a/ade/web/src/lib/ui-loader.tsx
++++ b/ade/web/src/lib/ui-loader.tsx
+@@ -47,6 +47,7 @@ import {
+   registerExtPage,
+   registerExtProviderConfigForm,
+   registerExtRenderer,
++  registerExtReplyAction,
+   registerExtSessionChip,
+   registerExtSessionTurnSummary,
+   setUiAssetsStatus,
+@@ -63,6 +64,7 @@ import type {
+   Host,
+   MessageBlockProps,
+   ProviderConfigFormProps,
++  ReplyActionProps,
+   SessionChipProps,
+   SessionTurnSummaryProps,
+   SetupFn,
+@@ -518,6 +520,21 @@ function makeHost(
+           }),
+         )
+       },
++      registerReplyAction(action) {
++        const Action = action.render
++        return track(
++          registerExtReplyAction({
++            ...action,
++            scope,
++            path,
++            render: (props: ReplyActionProps) => (
++              <ScopedExtension scope={scope} path={path}>
++                <Action {...props} />
++              </ScopedExtension>
++            ),
++          }),
++        )
++      },
+       registerComposerControl(control) {
+         const Control = control.render
+         return track(
+diff --git a/ade/web/src/lib/ui-slots.ts b/ade/web/src/lib/ui-slots.ts
+index 8b88530d05..13d98bf6f8 100644
+--- a/ade/web/src/lib/ui-slots.ts
++++ b/ade/web/src/lib/ui-slots.ts
+@@ -20,6 +20,7 @@ import type {
+   OverlayRegistration,
+   PageRegistration,
+   ProviderConfigFormProps,
++  ReplyActionRegistration,
+   SessionChipRegistration,
+   SessionTurnSummaryRegistration,
+ } from '@/types/injectable-ui'
+@@ -113,6 +114,11 @@ export interface RegisteredComposerControl extends ComposerControlRegistration {
+   path: string
+ }
+ 
++export interface RegisteredReplyAction extends ReplyActionRegistration {
++  scope: string
++  path: string
++}
++
+ export interface RegisteredOverlay extends OverlayRegistration {
+   scope: string
+   path: string
+@@ -205,6 +211,7 @@ const contextSectionsStore = createStore<RegisteredContextSection>()
+ let lastContextSectionRegistration = 0
+ const composerActionsStore = createStore<RegisteredComposerAction>()
+ const composerControlsStore = createStore<RegisteredComposerControl>()
++const replyActionsStore = createStore<RegisteredReplyAction>()
+ const overlaysStore = createStore<RegisteredOverlay>()
+ const mentionRenderersStore = createStore<RegisteredMentionRenderer>()
+ const messageBlockRenderersStore = createStore<RegisteredMessageBlockRenderer>()
+@@ -328,6 +335,22 @@ export function registerExtComposerControl(
+   return composerControlsStore.add(entry)
+ }
+ 
++/** Duplicate action id: last registration wins under a reply. */
++export function registerExtReplyAction(
++  entry: RegisteredReplyAction,
++): () => void {
++  const duplicate = replyActionsStore
++    .get()
++    .find((action) => action.id === entry.id)
++  if (duplicate && duplicate.path !== entry.path) {
++    console.warn(
++      `[iii-ui] duplicate reply action id '${entry.id}' - ` +
++        `'${entry.path}' overrides '${duplicate.path}'`,
++    )
++  }
++  return replyActionsStore.add(entry)
++}
++
+ /** Duplicate overlay id: last registration wins in the overlay layer. */
+ export function registerExtOverlay(entry: RegisteredOverlay): () => void {
+   const duplicate = overlaysStore.get().find((o) => o.id === entry.id)
+@@ -686,6 +709,24 @@ export function useExtComposerControls(): readonly RegisteredComposerControl[] {
+   return useMemo(() => dedupeComposerControls(controls), [controls])
+ }
+ 
++const REPLY_ACTION_ORDER = 100
++
++/** Buttons under a reply, in their order; of one id the last registration. */
++export function useExtReplyActions(): readonly RegisteredReplyAction[] {
++  const actions = useSyncExternalStore(
++    replyActionsStore.subscribe,
++    replyActionsStore.get,
++    () => EMPTY,
++  )
++  return useMemo(() => {
++    const byId = new Map(actions.map((action) => [action.id, action]))
++    return [...byId.values()].sort(
++      (a, b) =>
++        (a.order ?? REPLY_ACTION_ORDER) - (b.order ?? REPLY_ACTION_ORDER),
++    )
++  }, [actions])
++}
++
+ export function useExtComposerActions(): readonly RegisteredComposerAction[] {
+   const actions = useSyncExternalStore(
+     composerActionsStore.subscribe,
+diff --git a/ade/web/src/types/injectable-ui.ts b/ade/web/src/types/injectable-ui.ts
+index f3dfc5099e..ae78174f53 100644
+--- a/ade/web/src/types/injectable-ui.ts
++++ b/ade/web/src/types/injectable-ui.ts
+@@ -709,6 +709,50 @@ export interface ComposerActionRegistration {
+   command?: ComposerActionCommand
+ }
+ 
++/**
++ * The finished text a reply action belongs to. A turn that wrote something,
++ * called functions and wrote again has a button under each text; `text` and
++ * `element()` are always that one text, never the whole turn.
++ */
++export interface ReplyActionProps {
++  sessionId: string
++  /** The entry's id in the session's transcript: `entry_id` of
++   *  `session::messages-tail`, the same after a reload. */
++  messageId: string
++  /** Tells an entry's texts apart, when it has more than one. A chat that is
++   *  read again (a reload, a new connection) can number them anew: then look
++   *  for the button with the same `messageId` and `text`. */
++  textId: string
++  /** What the agent wrote, in Markdown. Some agents don't say when a text is
++   *  done and add to it: the button is drawn again with the whole of it. */
++  text: string
++  /**
++   * The element `text` is drawn in; null while the reply isn't on the page. A
++   * long chat draws only the rows near the view, so ask each time. Read it,
++   * change nothing in it; a code block has its header and buttons in there too.
++   * It and `reveal` go on working after the button has left the page.
++   */
++  element(): HTMLElement | null
++  /** Brings the reply into view in its open chat, or once that chat is opened.
++   *  Only the newest request in the console counts. */
++  reveal(): void
++}
++
++/**
++ * A button under each finished text of a reply, after "Copy reply" and before the
++ * time: `Button` with `variant="quiet"` and `size="icon-xs"`, and a tooltip.
++ * One that renders `null` takes no room. The reply leaves the page when it is
++ * scrolled away, and its button with it: keep what is under way outside of the
++ * component. Duplicate `id`: last registration wins.
++ */
++export interface ReplyActionRegistration {
++  /** kebab-case; convention `<worker>-<name>`. */
++  id: string
++  /** Lower comes first; 100 without one, and those in registration order. */
++  order?: number
++  render: React.ComponentType<ReplyActionProps>
++}
++
+ /**
+  * Props a composer control receives: the active session, its live turn
+  * state, and that session's metadata with a writer. The console persists
+@@ -996,6 +1040,8 @@ export interface Host {
+     ): () => void
+     registerComposerAction(action: ComposerActionRegistration): () => void
+     registerComposerControl(control: ComposerControlRegistration): () => void
++    /** Feature-detect on older consoles. */
++    registerReplyAction?(action: ReplyActionRegistration): () => void
+     /** Jump the sidebar to this session. Feature-detect on older consoles. */
+     selectConversation?(sessionId: string): void
+     /**
+diff --git a/packages/console-ui/index.d.ts b/packages/console-ui/index.d.ts
+index 223c8e5c08..65b0635a7a 100644
+--- a/packages/console-ui/index.d.ts
++++ b/packages/console-ui/index.d.ts
+@@ -720,6 +720,50 @@ export interface ComposerControlRegistration {
+   label?: string
+ }
+ 
++/**
++ * The finished text a reply action belongs to. A turn that wrote something,
++ * called functions and wrote again has a button under each text; `text` and
++ * `element()` are always that one text, never the whole turn.
++ */
++export interface ReplyActionProps {
++  sessionId: string
++  /** The entry's id in the session's transcript: `entry_id` of
++   *  `session::messages-tail`, the same after a reload. */
++  messageId: string
++  /** Tells an entry's texts apart, when it has more than one. A chat that is
++   *  read again (a reload, a new connection) can number them anew: then look
++   *  for the button with the same `messageId` and `text`. */
++  textId: string
++  /** What the agent wrote, in Markdown. Some agents don't say when a text is
++   *  done and add to it: the button is drawn again with the whole of it. */
++  text: string
++  /**
++   * The element `text` is drawn in; null while the reply isn't on the page. A
++   * long chat draws only the rows near the view, so ask each time. Read it,
++   * change nothing in it; a code block has its header and buttons in there too.
++   * It and `reveal` go on working after the button has left the page.
++   */
++  element(): HTMLElement | null
++  /** Brings the reply into view in its open chat, or once that chat is opened.
++   *  Only the newest request in the console counts. */
++  reveal(): void
++}
++
++/**
++ * A button under each finished text of a reply, after "Copy reply" and before the
++ * time: `Button` with `variant="quiet"` and `size="icon-xs"`, and a tooltip.
++ * One that renders `null` takes no room. The reply leaves the page when it is
++ * scrolled away, and its button with it: keep what is under way outside of the
++ * component. Duplicate `id`: last registration wins.
++ */
++export interface ReplyActionRegistration {
++  /** kebab-case; convention `<worker>-<name>`. */
++  id: string
++  /** Lower comes first; 100 without one, and those in registration order. */
++  order?: number
++  render: React.ComponentType<ReplyActionProps>
++}
++
+ /** Props for a worker-owned annotation detail rendered in the transcript. */
+ export interface TranscriptAnnotationProps {
+   version: number
+@@ -967,6 +1011,8 @@ export interface Host {
+     registerComposerAction?(action: ComposerActionRegistration): () => void
+     /** Optional on consoles that predate the composer footer control slot. */
+     registerComposerControl?(control: ComposerControlRegistration): () => void
++    /** Optional on consoles that predate buttons under a reply. */
++    registerReplyAction?(action: ReplyActionRegistration): () => void
+     registerTranscriptRenderer?(renderer: TranscriptRendererRegistration): () => void
+     /** Optional on consoles that predate worker-driven conversation switching. */
+     selectConversation?(sessionId: string): void
