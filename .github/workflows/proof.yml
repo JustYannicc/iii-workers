@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - { name: "page, pictures in place: tests, types, lint, and red without the change", kind: page, commit: 1fa1c5e95c1c72b40b1e2467bbe534acbe157ffc, red: "src/lib/attachments/placement.ts src/lib/attachments/images.ts src/lib/attachments/index.ts src/lib/backend/real.ts src/components/chat/Composer.tsx src/lib/attachments/from-files.ts", of: "src/lib/backend/real-message-input.test.ts" }
-          - { name: "page, chips in the sentence: tests, types, lint, and red without the change", kind: page, commit: 5f3c40ea878322e73d0777bc0320c511b0457ed2, red: "src/components/chat/Message.tsx", of: "src/components/chat/Message.test.tsx" }
+          - { name: "page, chips in the sentence: tests, types, lint, and red without the change", kind: page, commit: 5a0b8e7108809ed7ca6fd2d0d6ca3575d3963169, red: "src/components/chat/Message.tsx", of: "src/components/chat/Message.test.tsx" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
