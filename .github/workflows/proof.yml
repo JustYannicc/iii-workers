@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n22-main"]
+    branches: ["proof/n22-create"]
 permissions:
   contents: read
 jobs:
@@ -9,13 +9,16 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 7
       matrix:
         include:
-          - { name: "a project's worktree setting with main, harness: clippy and format", os: ubuntu-24.04, commit: "8697fe94dcb63c8354131d6b6f62c6052ff10976", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "a project's worktree setting with main, harness: all tests", os: ubuntu-24.04, commit: "8697fe94dcb63c8354131d6b6f62c6052ff10976", folder: harness, run: "cargo test --locked --no-fail-fast" }
-          - { name: "a project from an address with main, harness: clippy and format", os: ubuntu-24.04, commit: "60ac862da0b1cfe952b63ae794e282d28fe0909f", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "a project from an address with main, harness: all tests", os: ubuntu-24.04, commit: "60ac862da0b1cfe952b63ae794e282d28fe0909f", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide, a new worktree: all tests", os: ubuntu-24.04, commit: "0120df8be9770d581eb1bab9cdf6bfd32cb3bb7c", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide, a new worktree: clippy and format", os: ubuntu-24.04, commit: "0120df8be9770d581eb1bab9cdf6bfd32cb3bb7c", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "ide, a fast checkout: all tests", os: ubuntu-24.04, commit: "96483022eb1a0e77cfe3a3ce9be2f6fb202685fc", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide, a fast checkout: clippy and format", os: ubuntu-24.04, commit: "96483022eb1a0e77cfe3a3ce9be2f6fb202685fc", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "ide, the clean-up: all tests", os: ubuntu-24.04, commit: "ad177acc13422719378f7b1d4f110f46d43ebe06", folder: ide, run: "cargo test --locked --no-fail-fast" }
+          - { name: "ide, the clean-up: clippy and format", os: ubuntu-24.04, commit: "ad177acc13422719378f7b1d4f110f46d43ebe06", folder: ide, run: "lint && cargo fmt --all -- --check" }
+          - { name: "ide, the clean-up: worktree tests on a Mac", os: macos-15, commit: "ad177acc13422719378f7b1d4f110f46d43ebe06", folder: ide, run: "cargo test --locked --no-fail-fast --lib -- worktree" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     env:
