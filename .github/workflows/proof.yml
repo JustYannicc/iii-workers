@@ -15,7 +15,7 @@ jobs:
         what: [test, clippy]
         include:
           - { name: cleanup, commit: a7d1151bd29da31f0b876948e68645153431993e }
-          - { name: light, commit: 66e3b0c932830c6665a06351d364c4cb5d5cd6f1 }
+          - { name: light, commit: 0c614ce6b830171857a69d35c6caf7ecb3c1dbf8 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
