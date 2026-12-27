@@ -9,13 +9,16 @@
 // the website of the marketplace it names (us unless given), and an approved return runs only on
 // the website it was approved for.
 import { Effect, Schema } from "effect";
-import { implement } from "iii-effect";
+import { CallFailed, implement, neverLanded } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
+import { run } from "web-sessions/contracts";
+import type { Step } from "web-sessions/site";
 
-import type { MaybeDone, Reason } from "./contracts.ts";
+import type { Reason } from "./contracts.ts";
 import {
   describeReturn,
   getCredits,
+  MaybeDone,
   NeedsPerson,
   previewReturn,
   REASONS,
@@ -167,6 +170,25 @@ const settled = (
     )
   );
 
+/** Time for a return's whole worst case: the account's turn, the form, the click and its confirmation. */
+const RETURN_TIMEOUT = "3 minutes";
+
+/** A return that got no answer, unless web-sessions surely never ran it. */
+const isUnanswered = (failure: { readonly _tag: string }) =>
+  failure instanceof CallFailed && !neverLanded(failure, run);
+
+/** What such a return is told as: it may have been confirmed, at the step that returns the book. */
+const unanswered = (steps: readonly Step[]) => {
+  const confirm =
+    steps.findIndex((step) => "commits" in step && step.commits) + 1;
+  return new MaybeDone({
+    cause: "SiteUnavailable",
+    committed: confirm,
+    site: "audible",
+    step: confirm,
+  });
+};
+
 export const returnBookLive = implement(returnBook, (input) =>
   Effect.gen(function* returning() {
     const proof = yield* requirePersonApproval(returnBook);
@@ -182,8 +204,13 @@ export const returnBookLive = implement(returnBook, (input) =>
       ...onWebsite(store),
     });
     const { message } = yield* site
-      .run({ account: webAccount, intent, steps, ...onWebsite(store) })
+      .run(
+        { account: webAccount, intent, steps, ...onWebsite(store) },
+        { timeout: RETURN_TIMEOUT }
+      )
       .pipe(
+        // Sent, and no answer: the confirm click may have gone. Never told as a call that did nothing.
+        Effect.catchIf(isUnanswered, () => Effect.fail(unanswered(steps))),
         Effect.flatMap((answer) =>
           resultOf(Confirmation, answer.results.confirmation, "a confirmation")
         ),

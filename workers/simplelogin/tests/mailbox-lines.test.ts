@@ -86,8 +86,25 @@ test("a change that names none is refused", async () => {
   assert.deepEqual(sent, []);
 });
 
+test("a new address and a cancelled change in one call are refused", async () => {
+  const { run: ask, sent } = standIn();
+  const both = {
+    ...changing,
+    cancel_email_change: true,
+    email: "new@example.com",
+  } as const;
+  assert.equal(
+    await lineOf(describeUpdateMailbox)(both),
+    `${REFUSED}send either email or cancel_email_change: together, SimpleLogin cancels the new address at once`
+  );
+  const result = await ask(call(updateMailbox, both, fromSession));
+  assert.ok(result._tag === "Failure");
+  assert.notEqual(result.failure._tag, "NeedsPersonApproval");
+  assert.deepEqual(sent, []);
+});
+
 test("every field of a new or changed mailbox is in its line, and each address says what is odd", async () => {
-  const email = `${"a".repeat(40)}@mail.of.a.long.example.com`;
+  const long = `${"a".repeat(40)}@mail.of.a.long.example.com`;
   const added = {
     contract: createMailbox,
     lineOf: lineOf(describeCreateMailbox),
@@ -107,13 +124,13 @@ test("every field of a new or changed mailbox is in its line, and each address s
       })),
       ...(await unshownFields({
         ...changed,
-        crowd: { account: "a".repeat(32), email },
+        crowd: { account: "a".repeat(32), email_now: long },
         held: { id: "email_now, which has to be that mailbox's address" },
-        plain: { ...changing, email: "new@example.com" },
+        plain: { ...changing, default: true },
         samples: [
           { account: "work" },
           { cancel_email_change: true },
-          { default: true },
+          { email: "new@example.com" },
           { email: "new@example.org" },
           { email_now: "old@example.org" },
         ],
