@@ -512,6 +512,7 @@ test("an action waits only a moment for a connection, and is not sent once there
     unlocked.value._tag === "Failure" &&
       unlocked.value.failure._tag === "Unavailable"
   );
+  assert.match(unlocked.value.failure.reason, /; the action was not sent$/u);
   assert.ok(!fake.sent.some((message) => message.type === "call_service"));
 });
 
