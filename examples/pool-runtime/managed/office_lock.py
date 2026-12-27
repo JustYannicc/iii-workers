@@ -19,14 +19,15 @@ SETTINGS = "/opt/pool/project/config/default-tailscale.yaml"
 ASK = f"""
 import glob, json, re, subprocess
 from pathlib import Path
-from urllib.parse import urlsplit
 asked = []
 for socket in glob.glob({SOCKETS!r}):
     text = subprocess.run(["tailscale", "--socket=" + socket, "status", "--json", "--peers=false"],
                           capture_output=True, timeout=10).stdout
     asked += (json.loads(text)["Self"].get("CapMap") or {{}}).keys()
-page = re.search("^ *check_url: *(.+)", Path({SETTINGS!r}).read_text(), re.MULTILINE)
-print(json.dumps([sorted(asked), page and urlsplit(page[1].strip("' ")).port or 443]))
+line = re.search("^ *check_url:(.*)", Path({SETTINGS!r}).read_text(), re.MULTILINE)
+page = line and re.search(r"https?://(?:\\[.*?\\]|[^][/:\\s'#]+)(?::([0-9]+))?", line[1].replace(chr(34), " "))
+# 0: it is there and cannot be read.
+print(json.dumps([sorted(asked), 443 if line is None else 0 if page is None else int(page[1] or 443)]))
 """
 FLOW_LOGS = "https://tailscale.com/cap/data-plane-audit-logs"
 PORT = 443  # The only one the release lets a locked route be asked for.
@@ -77,7 +78,8 @@ def main():
         return ("Not ready: this Tailscale network requires its machines to send logs (network flow logs). The locked "
                 "office route's cannot send any, so the pool would stay closed until they are switched off.")
     if page != PORT:
-        return (f"Not ready: the page at check_url in tailscale.yaml is on port {page}. The locked office route can be asked "
+        found = f"is on port {page}" if page else "names no address that can be read"
+        return (f"Not ready: check_url in tailscale.yaml {found}. The locked office route can be asked "
                 f"for port {PORT} only, so the pool would stay closed. Move the page to port {PORT} first.")
     print("This host can run the release: the kernel can lock the office route, and its Tailscale network asks for no logs.")
     return 0
