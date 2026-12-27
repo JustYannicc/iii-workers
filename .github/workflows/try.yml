@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   # The console with all five parts of the panel. The only place that names it.
-  PANEL: 2cde225ddd3853c5a377ee438dd0d44a5f974c5f
+  PANEL: dd6540e6bbec6be66412e4bff310b05f440aaf7b
   # The workers with the list of running servers (iii-hq/workers#2943).
   SERVERS: 9fdd836cbf416664129b872dcad9bb64de357ff5
   WORKERS: https://github.com/JustYannicc/workers.git
