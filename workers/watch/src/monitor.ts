@@ -142,6 +142,7 @@ const evaluateMinute = (
       return true;
     }
     const {
+      between,
       status,
       planningWarning,
       planningInventory,
@@ -274,7 +275,9 @@ const evaluateMinute = (
           ),
           paused: pausedRecoveries({
             ...evidence,
-            unverifiedReadings: unverified,
+            // An account that has not answered since its refill proves no
+            // recovery.
+            unverifiedReadings: new Set([...unverified, ...between]),
           }),
         });
       }).pipe(

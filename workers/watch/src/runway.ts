@@ -1,5 +1,6 @@
 import { bridgeReadings } from "./bridged-readings.ts";
 import { claudeAlternatives } from "./claude-weeks.ts";
+import { betweenPeriods } from "./ended-limits.ts";
 import { sharedFixedProject } from "./fixed-project.ts";
 import {
   advance,
@@ -985,6 +986,46 @@ const confirmedEmptyBalance = (
   return true;
 };
 
+type Between = ReturnType<typeof betweenPeriods>;
+const someRefilled = (between: Between) =>
+  [...between.values()].some(({ canServe: ready }) => ready);
+
+// An account between two periods is not unread, so the others decide whether the
+// readings are stale. Only while its last balances are current can the forecast
+// go on with them. Without them the pool is exhausted only if this account can't
+// serve either, because its streams are full or another of its limits is empty.
+const providerState = (
+  routes: readonly RouteReading[],
+  last: Reading | undefined,
+  now: number,
+  consistent: boolean,
+  between: Between
+) => {
+  if (!last || last.unavailable === true || routes.length === 0) {
+    return "stale";
+  }
+  const unseen = routes.filter(
+    (r) =>
+      between.has(r.account) &&
+      (r.unavailable === true ||
+        !observedInTime(r, last.at, now, DEFAULT_MAX_SAMPLE_GAP_MS))
+  );
+  const others = routes.filter((r) => !unseen.includes(r));
+  if (others.some((r) => r.unavailable === true)) {
+    return "stale";
+  }
+  const state =
+    others.length === 0
+      ? "exhausted"
+      : statusOf(others, last.at, now, consistent);
+  if (unseen.length === 0 || state === "stale") {
+    return state;
+  }
+  const empty =
+    state === "exhausted" || confirmedEmptyBalance(others, last, now);
+  return empty && !someRefilled(between) ? "exhausted" : "learning";
+};
+
 const measuredStatus = (
   status: Omit<typeof ProviderStatus.Type, "state">,
   simulation:
@@ -1040,13 +1081,14 @@ export const staysShort = (
   return !someLeft(routes) || (further !== undefined && !lasts(further));
 };
 
-export const forecast = (
+const assess = (
   provider: string,
   history: readonly Reading[],
   now: number,
+  between: Between,
   ...coverage: [] | [expected: MeteredInventory | null]
 ): typeof ProviderStatus.Type => {
-  const ordered = bridgeReadings(history.toSorted((a, b) => a.at - b.at));
+  const ordered = bridgeReadings(history);
   const last = ordered.at(-1);
   const { routes, paid, withdrawn, retired } = serving(last, provider, now);
   const consistent = consistentOwnership(routes);
@@ -1079,13 +1121,7 @@ export const forecast = (
   if (retired) {
     return { ...status, state: "disconnected" };
   }
-  const state =
-    !last ||
-    last.unavailable === true ||
-    !routes.length ||
-    routes.some((r) => r.unavailable === true)
-      ? "stale"
-      : statusOf(routes, last.at, now, consistent);
+  const state = providerState(routes, last, now, consistent, between);
   // Check the independent inventory before a saturated route can report an ETA.
   const checked = coverage.length
     ? checkedProjection(provider, history, now, coverage[0])
@@ -1124,4 +1160,27 @@ export const forecast = (
     return { ...status, state: "exhausted", exhaustionAt: now };
   }
   return measuredStatus(status, simulation, now);
+};
+
+export const forecast = (
+  provider: string,
+  history: readonly Reading[],
+  now: number,
+  ...coverage: [] | [expected: MeteredInventory | null]
+): typeof ProviderStatus.Type => {
+  const recorded = history.toSorted((a, b) => a.at - b.at);
+  const between = betweenPeriods(provider, recorded, now);
+  const status = assess(provider, recorded, now, between, ...coverage);
+  // The limit that ended was refilled, so this account may well serve. Its next
+  // answer tells.
+  return status.state === "exhausted" && someRefilled(between)
+    ? {
+        ...status,
+        deficit: null,
+        exhaustionAt: null,
+        nextResetAt: null,
+        state: "learning",
+        unit: null,
+      }
+    : status;
 };
