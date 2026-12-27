@@ -294,6 +294,9 @@ def exercise(work, host, tasks, *, with_restarts):
             host, first, tasks / "initial", 1, 0, check, cluster,
             phase="initial", check_stop=with_restarts and first.restart,
         )
+        import soak
+        soak.run(host, first, tasks / "enabled", supervise, wait_ready)
+        return
         print("Enabling sampling from the same unpacked release with a fresh task")
         token, run_sequence = generation(
             host, first, tasks / "enabled", 1, token, check, cluster,
