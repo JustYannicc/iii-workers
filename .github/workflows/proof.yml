@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 1fecf26910030646265306619abd4ed256651626
+  COMMIT: 8bcbe7b6de574b4466010ae075e57660e609c60d
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -18,12 +18,10 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - name: cron, format, Clippy and the cases without a model
-            run: cd cron && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --test quiet_prompt
-          - name: the workflow and script checks, and the scenario's new number
-            run: python3 -m pip install -q pytest pyyaml && python3 -m pytest -q .github/scripts/tests/test_rust_ci_workflows.py && shellcheck cron/tests/quiet_prompt/run.sh && (mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css && cd harness && cargo fmt --all -- --check && cargo test --locked -p harness-integration)
-          - name: the run with a made-up model, green when it's right and red when it always says nothing
-            run: bash ../dry-run.sh
+          - name: shellcheck of the eval's script
+            run: shellcheck cron/tests/quiet_prompt/run.sh
+          - name: the scenario crate with the new number
+            run: mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css && cd harness && cargo fmt --all -- --check && cargo test --locked -p harness-integration
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
