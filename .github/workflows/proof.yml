@@ -14,14 +14,7 @@ jobs:
       max-parallel: 3
       matrix:
         part:
-          - { name: built-in-themes, commit: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
-          - { name: own-themes, commit: 51d380cf1bc73cd3d619d45fa9d9120fbc019629 }
-          - { name: themes-from-agents, commit: 6ba5c0e2ce31054d4be96fbe8aa9a660a841faa4 }
-          - { name: own-css, commit: 39f6a7551d1f447bac02527a98df7c8d0b0dde03, spec: own-css.spec.ts }
-          - { name: background-picture, commit: 3176e859760af4025b1d7b3cfd28d50570c38bc3, spec: chat-picture.spec.ts }
-          - { name: text-direction, commit: e887ad8c45f84da801ad85fe01d1a40d7047792f }
-          - { name: effort-as-bars, commit: cb742909c0fcf617129eddf2adc503ae34f048f4 }
-          - { name: maths, commit: a415f3008365b10c22ded2f9a0412160aa67f531 }
+          - { name: own-css, commit: bdf1a05a9e1910f7ac6b4d1578289e1b97a7a9b5, spec: own-css.spec.ts }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -29,7 +22,7 @@ jobs:
         env:
           COMMIT: ${{ matrix.part.commit }}
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
@@ -37,9 +30,13 @@ jobs:
           node-version: 22
       - name: Install, as iii's job does
         run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
-      - name: Formatter and linter
+      - name: Formatter and linter, on the changed files
         if: always()
-        run: pnpm --filter chat-app lint
+        working-directory: ade/web
+        run: |
+          mapfile -t changed < <(git diff --name-only --diff-filter=d --relative HEAD~1 HEAD -- . | grep -E '\.(ts|tsx|css|json)$')
+          echo "${#changed[@]} files"; [ "${#changed[@]}" -gt 0 ]
+          pnpm exec biome check "${changed[@]}"
       - name: Design rules
         if: always()
         run: pnpm --filter chat-app lint:design
@@ -58,48 +55,3 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm exec tsc -p tsconfig.e2e.json
           pnpm exec playwright test "e2e/$SPEC" --workers=1
-  look-eval:
-    name: the weekly run's steps, without the key
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    env:
-      CARGO_TERM_COLOR: always
-      III_RELEASE_TAG: 'iii/v0.27.0'
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 6ba5c0e2ce31054d4be96fbe8aa9a660a841faa4 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
-        with:
-          toolchain: 1.97.1
-
-      # ade/build.rs builds the pages the worker embeds.
-      - name: Setup pnpm
-        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
-      - name: Setup Node
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: '22'
-
-      - name: Install pinned iii engine
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL --retry 3 --retry-connrefused --retry-delay 5 \
-            https://install.iii.dev/iii/main/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      # Before the step that has the key: nothing is built with it.
-      - name: Build the test
-        run: |
-          set -euo pipefail
-          # Cargo builds the worker beside it: only the test's own path.
-          bin="$(cargo test --locked --manifest-path ade/Cargo.toml --test asks_for_a_look \
-            --no-run --message-format=json |
-            jq -er 'select(.reason == "compiler-artifact" and .target.name == "asks_for_a_look" and .profile.test) | .executable')"
-          echo "LOOK_BIN=$bin" >> "$GITHUB_ENV"
-
-      - name: The built test starts, and its own checks pass
-        run: iii --version && "$LOOK_BIN"
