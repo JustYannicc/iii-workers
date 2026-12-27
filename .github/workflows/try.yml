@@ -1,0 +1,79 @@
+name: Keys and archive in the chat list
+on:
+  push:
+    branches: ["proof/chat-keys-and-archive-2"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: keys, commit: 69b588bcd82973872e2cc4a9c2912728612184c2 }
+          - { what: archive, commit: b60af052b5e2be8ec8d159c335b41f62e170f03b }
+          - { what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      # Not `--with-deps`: that fetches packages from Ubuntu's server, which took 21 minutes on 25 December.
+      # They are only fetched when the browser doesn't start without them.
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      # A debug build of the console reads its pages from this folder, they aren't in the binary.
+      - name: The console's pages
+        working-directory: ade/web
+        run: node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B WHAT=${{ matrix.what }} TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-try.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ matrix.what }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
+  web:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { run: lint, what: keys, commit: 69b588bcd82973872e2cc4a9c2912728612184c2 }
+          - { run: lint, what: archive, commit: b60af052b5e2be8ec8d159c335b41f62e170f03b }
+          - { run: types, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { run: lint, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { run: tests-1, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { run: tests-2, what: several, commit: 877d162512ba8b5ae04c3b7731a1f95989548668 }
+          - { run: types, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
+          - { run: lint, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
+          - { run: tests-1, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
+          - { run: tests-2, what: pins, commit: 7f6b1bbf6c8a317281e5894280d69d1cd3adbf3d }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          case ${{ matrix.run }} in
+          types) pnpm typecheck && pnpm typecheck:e2e ;;
+          lint) pnpm lint:design ;;
+          tests-1) pnpm exec vitest run --shard=1/2 ;;
+          tests-2) pnpm exec vitest run --shard=2/2 ;;
+          esac
