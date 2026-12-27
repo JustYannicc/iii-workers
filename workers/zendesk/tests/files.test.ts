@@ -12,10 +12,9 @@ import { downloadAttachment } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
+import { SETTINGS } from "./harness.ts";
 
-const served = serve(...functions).pipe(
-  Layer.provide(settings.of({ pageSize: 25 }))
-);
+const served = serve(...functions).pipe(Layer.provide(settings.of(SETTINGS)));
 
 /** A page, and JSON with a name connect withholds elsewhere: each could be read as an answer. */
 const FILES = [

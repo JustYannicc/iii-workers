@@ -6,6 +6,7 @@ import { Layer } from "effect";
 import { layer, runMain, serve } from "iii-effect";
 
 import manifest from "../package.json" with { type: "json" };
+import { events } from "./events.ts";
 import { functions } from "./functions.ts";
 import { service } from "./service.ts";
 import { settings } from "./settings.ts";
@@ -18,9 +19,10 @@ const worker = layer({
   version: manifest.version,
 });
 
-// The functions, and the description connect needs, registered when the worker starts.
+// The functions, the ticket event, and the description connect needs, registered when the worker
+// starts.
 runMain(
-  Layer.mergeAll(serve(...functions), service.registered).pipe(
+  Layer.mergeAll(serve(...functions), events, service.registered).pipe(
     Layer.provide(settings.layer),
     Layer.provide(worker)
   )

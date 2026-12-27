@@ -34,6 +34,8 @@ export const service = defineService({
         },
       ],
     },
+    // When Zendesk answered, by its own clock: the ticket event goes by it (zendesk-time.ts).
+    pass_headers: ["date"],
     // Zendesk puts credentials in some answers: OAuth client secrets, signing secrets, OAuth and
     // API tokens, a target's password or token, a webhook's authentication. Connect blanks these
     // fields, so no function can pass one on. Names that are only ever a credential are blanked

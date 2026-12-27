@@ -10,10 +10,9 @@ import { test } from "vitest";
 import { downloadAttachment } from "../src/contracts.ts";
 import { functions } from "../src/functions.ts";
 import { settings } from "../src/settings.ts";
+import { SETTINGS } from "./harness.ts";
 
-const served = serve(...functions).pipe(
-  Layer.provide(settings.of({ pageSize: 25 }))
-);
+const served = serve(...functions).pipe(Layer.provide(settings.of(SETTINGS)));
 const attachment = {
   content_type: "image/png",
   content_url: "https://acme.zendesk.com/attachments/token/T0k3n?name=plan",
