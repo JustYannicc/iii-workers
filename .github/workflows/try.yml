@@ -1,0 +1,98 @@
+name: Try a public commit in a running console
+on:
+  push:
+    branches: ["proof/sent-from-try"]
+permissions:
+  contents: read
+env:
+  COMMIT: ce30a189c0c2e4496003e4ac638431fe7b673c52
+jobs:
+  pages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) &
+          a=$!
+          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build || exit 1; done; done
+          pnpm --dir ade/ui build && wait $a
+          tar --zstd -cf pages.tar.zst $(ls -d ade/web/dist ade/ui/dist */ui/dist */native-ui/dist */web/dist 2>/dev/null | sort -u)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: pages, path: pages.tar.zst, compression-level: 0, retention-days: 3 }
+  build:
+    name: build ${{ matrix.part }}
+    needs: pages
+    strategy:
+      matrix:
+        include:
+          - { part: harness, workers: "harness", extra: "-p harness-integration" }
+          - { part: ade, workers: "ade", extra: "" }
+          - { part: sessions, workers: "session-manager context-manager iii-directory", extra: "" }
+          - { part: rest, workers: "queue cron state database", extra: "" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: pages, path: got }
+      - name: Workers
+        run: |
+          tar --zstd -xf got/pages.tar.zst
+          rustup show active-toolchain || rustup toolchain install
+          for w in ${{ matrix.workers }}; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          [ -z "${{ matrix.extra }}" ] || cargo build --locked --manifest-path harness/Cargo.toml ${{ matrix.extra }}
+          mkdir -p bin; find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+          ls -la bin; tar --zstd -cf bin.tar.zst bin
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "bin-${{ matrix.part }}", path: bin.tar.zst, compression-level: 0, retention-days: 3 }
+  try:
+    name: try ${{ matrix.name }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: sends, specs: "e2e/ui-send.spec.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts" }
+          - { name: side chats, specs: "e2e/side-chat.spec.ts e2e/set-description.spec.ts" }
+          - { name: pictures, specs: "e2e/zz-try.spec.ts" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { path: got }
+      - run: for t in got/bin-*/bin.tar.zst; do tar --zstd -xf $t; done; tar --zstd -xf got/pages/pages.tar.zst; chmod +x bin/*; ls bin ade/web/dist/index.html
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test ${{ matrix.specs }} --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ matrix.name }}", path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
