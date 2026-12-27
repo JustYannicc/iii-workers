@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      COMMIT: adb4e5cbcdd45d71ea28608b6bca73b043dd855d
+      COMMIT: 05006280455b5672a5e3e80511ffda7dfb09a956
       MAIN: 9eb457d092ea2bdb41f125afa096f910a04b34f6
     steps:
       # A repository of the runner's own, so its short history is nobody else's.
