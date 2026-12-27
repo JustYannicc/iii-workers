@@ -251,8 +251,11 @@ test("whole percents hide up to one more in each period in use", () => {
   assert.ok((countedFor(10_000, true).five ?? 0) <= limit);
 });
 
-test("a limit that ever shows a fraction hides nothing", () => {
-  assert.deepEqual(countedFor(750, true), countedFor(750, false));
+test("a fraction in a stored balance takes nothing off that", () => {
+  const plain = countedFor(750, false);
+  const more = countedFor(750, true);
+  assert.equal((more.five ?? 0) - (plain.five ?? 0), 100);
+  assert.equal((more.week ?? 0) - (plain.week ?? 0), 100);
 });
 
 const burnOf = (provider: "claude" | "codex") => {

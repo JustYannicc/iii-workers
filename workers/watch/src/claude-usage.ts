@@ -243,6 +243,11 @@ const refilledBefore = (
     : undefined;
 };
 
+// A provider that answers in whole percents can hide almost one more of each
+// limit in use. What the answers look like can't tell whether it does: a stored
+// balance has finished bookings taken off, so any of them can show a fraction.
+const wholePercent = limit / 100;
+
 const closingEstimate = (
   frame: Frame,
   window: Counter,
@@ -250,7 +255,7 @@ const closingEstimate = (
   through: number,
   cutoff: number,
   readOn: boolean,
-  hidden: number
+  rounded: boolean | undefined
 ) => {
   const end = valueAt(frame.values, window.offset + 3);
   if (end === noReset) {
@@ -278,29 +283,9 @@ const closingEstimate = (
   if (unseen === undefined) {
     return refusal.reset;
   }
-  const extra = Math.min(limit - spent, unseen + (spent > 0 ? hidden : 0));
+  const hidden = rounded === true && spent > 0 ? wholePercent : 0;
+  const extra = Math.min(limit - spent, unseen + hidden);
   return { boundary, end, extra };
-};
-
-// A provider that answers in whole percents can hide almost one more of each
-// limit in use. A single fraction shows that it doesn't.
-const wholePercent = limit / 100;
-const hiddenIn = (frames: readonly Frame[], rounded = false) => {
-  const hidden = (frames[0]?.slots ?? []).flatMap((slot) =>
-    slot.counters.map(() => (rounded ? wholePercent : 0))
-  );
-  for (const frame of frames) {
-    let index = 0;
-    for (const slot of frame.slots) {
-      for (const w of slot.counters) {
-        if (valueAt(frame.values, w.offset + 1) % wholePercent !== 0) {
-          hidden[index] = 0;
-        }
-        index += 1;
-      }
-    }
-  }
-  return hidden;
 };
 
 // Each account-minute is one load with a component for each *reported*
@@ -331,7 +316,6 @@ export const measureUsage = (
   const steps: Step[] = [];
   const size = first.slots.reduce((n, s) => n + s.counters.length, 0);
   const totals = new Uint32Array(size);
-  const hidden = hiddenIn(frames, rounded);
   // Count a draw immediately. Only a real clock covering it can place
   // that debit in a cycle. Never let a later week date a closed one.
   const undated = new Map<number, number>();
@@ -372,7 +356,7 @@ export const measureUsage = (
           through,
           cutoff,
           readOn,
-          valueAt(hidden, index)
+          rounded
         );
         if (estimate === undefined) {
           index += 1;
