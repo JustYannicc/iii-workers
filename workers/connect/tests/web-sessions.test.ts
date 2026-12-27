@@ -1694,6 +1694,13 @@ test("a refused sign-in check shows only the status and clears on connection", a
   assert.equal(exit.value.connected.accounts[0]?.reason, undefined);
 });
 
+test("a security check is said as one to finish, and as the end only where it keeps coming back", () => {
+  assert.match(
+    reasonOf("captcha").text,
+    /security check\. Sign in again and finish it there\. If it keeps coming back, .*doesn't work/u
+  );
+});
+
 test("an unfinished handoff and a server problem give different next steps", () => {
   assert.match(reasonOf("sign_in_incomplete").text, /closed.*Sign in again/u);
   assert.match(

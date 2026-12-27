@@ -5,7 +5,7 @@ import { Clock, Effect, Schedule } from "effect";
 import { storageKeys } from "./auth.ts";
 import type { Probe, Tab } from "./browser.ts";
 import { isAllHere } from "./capture.ts";
-import type { Site } from "./contracts.ts";
+import type { Site, Why } from "./contracts.ts";
 import { isOwn, speaksFor } from "./origin.ts";
 import { apiSignIn, hostsOf, ownPage, pathMatches } from "./rules.ts";
 import { classify } from "./session.ts";
@@ -61,6 +61,49 @@ const kindOf = (site: Site, { matched, origin }: Probe) => {
   };
 };
 
+type LastPage = ReturnType<typeof kindOf>;
+
+/**
+ * Whether such a page is a check for people that lets nobody on: Cloudflare's in front of a site, or
+ * another site's with a captcha and nothing else iii knows. One beside a form may ask for nothing.
+ */
+const isCheck = ({ at, captcha, shows }: LastPage) =>
+  shows === "security_check" ||
+  (captcha && at === "elsewhere" && shows === "nothing_known");
+
+/** What the site's check says of a sign-in nobody finished, where the page they were on says more. */
+const SAYS_LITTLE = new Set<Why>([
+  "captcha",
+  "check_refused",
+  "sign_in_incomplete",
+  "unexpected_redirect",
+]);
+
+/** What asks a person who they are. A text field alone can be where a captcha's answer goes. */
+const ASKS_WHO = ["asks", "asks_name", "sign_in_form"];
+
+/** The page last seen, and whether it had a form to sign in with. */
+interface Seen {
+  readonly asksWho: boolean;
+  readonly page: LastPage;
+}
+
+/**
+ * Why an unfinished sign-in ended: at a security check they were not past, or, with a form to sign in
+ * with in front of them, only that it was not finished, whatever stood beside the form.
+ */
+export const endedAs = (why: Why, last: Seen | undefined): Why => {
+  if (last === undefined || !SAYS_LITTLE.has(why)) {
+    return why;
+  }
+  if (isCheck(last.page)) {
+    return "captcha";
+  }
+  return why === "captcha" && last.page.shows === "form" && last.asksWho
+    ? "sign_in_incomplete"
+    : why;
+};
+
 /** What the site's page last held, and whether it looked like somebody was in. */
 export interface HeldPage {
   readonly seemsIn: boolean;
@@ -111,7 +154,7 @@ export const noticing = (tab: Tab, site: Site) => {
   let held: HeldPage | undefined;
   let heldAt = "";
   let since = 0;
-  let last: ReturnType<typeof kindOf> | undefined;
+  let last: Seen | undefined;
   /**
    * What a page of the site holds, for when the tab is closed: read on each new page and every ten
    * seconds, and forgotten as soon as a page shows that nobody is in, or is not the app's own.
@@ -183,7 +226,10 @@ export const noticing = (tab: Tab, site: Site) => {
     });
   const look = Effect.gen(function* looking() {
     const all = yield* tab.probe(checks);
-    last = kindOf(site, all);
+    last = {
+      asksWho: ASKS_WHO.some((name) => all.matched.includes(name)),
+      page: kindOf(site, all),
+    };
     // Only for the word above: what is noticed and held goes by the site's own checks.
     const seen = {
       ...all,
@@ -222,7 +268,9 @@ export const noticing = (tab: Tab, site: Site) => {
     /** What the site's page last held, where that is all of a sign-in. */
     held: () => held,
     /** The kind of page last seen, for a sign-in that ends unfinished. */
-    lastPage: () => last,
+    lastPage: () => last?.page,
+    /** Why it ended unfinished, by the page last seen: `why` where that says no more. */
+    endedAs: (why: Why) => endedAs(why, last),
     next,
   };
 };
