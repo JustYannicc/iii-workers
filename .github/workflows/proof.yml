@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: f2f9bc9a44acb4f58c368e9d4cb4d4f62cc5b938
+      COMMIT: b3808abb14ad44c1df54f4afe8fc849d1176bca5
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
