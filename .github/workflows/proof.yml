@@ -14,7 +14,7 @@ jobs:
       - name: Get the script
         run: git init -q script && cd script && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
       - name: Get the commit
-        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 18ab799a28abc5e2016040d667d62a8ef5b2064a && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e28c17cda76dc822125246e8cd9ee3bb52c2bfe && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build it
         run: |
           (cd w && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir acp-client/ui build && cd ade/web && node_modules/.bin/playwright install chromium) & page=$!
