@@ -229,7 +229,7 @@ test("a call with a field it does not take is said to be refused, on the card to
       })
     );
   assert.deepEqual(await lines([{ ...input, note: "now" }]), [
-    "This will be refused: it takes no field note",
+    'This will be refused: it takes no field "note"',
   ]);
   assert.deepEqual(
     await toldOtherwise({
