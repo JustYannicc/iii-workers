@@ -319,14 +319,14 @@ test.each(providers)(
     const rate = 2;
     const steady = status(provider, [{ ...weekly, left: 9000, rate }]);
     assert.equal(steady.state, "healthy");
-    const low = status(provider, [{ ...weekly, left: 1200, rate }]);
+    const low = status(provider, [{ ...weekly, left: 400, rate }]);
     assert.equal(low.state, "low");
-    assert.equal(low.exhaustionAt, start + 2 * hour + 601 * minute);
+    assert.equal(low.exhaustionAt, start + 2 * hour + 201 * minute);
     // The other account has room. What this work would take from its five
     // hours is unknown, so it cannot move the date.
     const mixed = status(provider, [
       { ...both, left: 9000, rate: 1 },
-      { ...weekly, left: 1200, rate },
+      { ...weekly, left: 400, rate },
     ]);
     assert.equal(mixed.state, "low");
     assert.equal(mixed.exhaustionAt, low.exhaustionAt);

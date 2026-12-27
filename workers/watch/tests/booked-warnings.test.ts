@@ -129,7 +129,7 @@ test("the first bookings after a quiet hour open no incident", () => {
             ...r,
             windows: r.windows.map((w) => ({
               ...w,
-              remaining: 3000 - (row.at === at ? booked : 0),
+              remaining: 200 - (row.at === at ? booked : 0),
             })),
           };
         }),
