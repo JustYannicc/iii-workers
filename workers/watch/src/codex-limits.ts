@@ -92,15 +92,18 @@ const fullPeriodAhead = ({ observedAt, periodMs, resetAt }: Counter) =>
  * so the date moves as fast as the answers until the first use. A whole limit
  * dated like that needs no date: if its period has begun, a later answer tells.
  * A booking can lower the balance of an unused limit. Then the next answer
- * tells: a date it moved, though it was not reached, was none. Dates of one
- * period lie at most a minute apart. */
-const unused = (w: Counter, next: Counter | undefined) =>
+ * tells, if the date was not reached: the limit was unused then too, or its
+ * date is another one. Dates of one period lie at most a minute apart. */
+const unused = (
+  w: Counter,
+  next: Counter | undefined,
+  nextUnused: boolean | undefined
+) =>
   fullPeriodAhead(w) &&
   (w.remaining === w.limit ||
     (next !== undefined &&
       next.observedAt + lead < w.resetAt &&
-      Math.abs(next.resetAt - w.resetAt) >
-        Math.min((next.observedAt - w.observedAt) / 2, lead)));
+      (nextUnused === true || Math.abs(next.resetAt - w.resetAt) > lead)));
 
 // The provider can date one period a few seconds apart in different answers.
 // Give all of them the latest date. An earlier one could already be over in a
@@ -123,9 +126,11 @@ const oneDate = (periods: readonly Period[]) => {
 
 /** What the readings tell about one limit, from the last answer back. */
 interface Trail {
-  /** The answer in hand, and the one after it. */
+  /** The answer in hand, and the one after it. Whether each was unused. */
   own?: Counter;
+  ownUnused?: boolean;
   next?: Counter | undefined;
+  nextUnused?: boolean | undefined;
   /** The dates of an unused limit, from the last one back. */
   waited?: { readonly to: number; from: number } | undefined;
   readonly periods: Period[];
@@ -146,12 +151,14 @@ const datePeriod = ({ periods }: Trail, resetAt: number) => {
 const follow = (trail: Trail, w: Counter) => {
   const { own } = trail;
   // Two captures can hold the same answer.
-  const next =
-    own && own.observedAt - w.observedAt < sameAnswer ? trail.next : own;
-  trail.next = next;
+  if (own && own.observedAt - w.observedAt >= sameAnswer) {
+    trail.next = own;
+    trail.nextUnused = trail.ownUnused;
+  }
+  const { next, waited } = trail;
   trail.own = w;
-  const { waited } = trail;
-  if (unused(w, next)) {
+  trail.ownUnused = unused(w, next, trail.nextUnused);
+  if (trail.ownUnused) {
     const follows =
       next !== undefined && next.observedAt - w.observedAt < LONGEST_CARRIED_MS;
     const to = follows ? waited?.to : undefined;

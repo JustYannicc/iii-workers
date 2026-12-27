@@ -108,6 +108,18 @@ test.each([
   );
 });
 
+// A real team uses several models of one account, and they share its limits.
+test.each([
+  { limits: "the week only", plan: { weekOnly: true } },
+  { limits: "five hours and a week", plan: {} },
+] as const)("three models on $limits give the figures of one", ({ plan }) => {
+  const recorded = { ...pool, ...plan, ages: [26_000, 71_000] } as const;
+  const one = figuresOf(bookedPool(recorded));
+  assert.equal(one.required, pool.accounts);
+  assert.equal(one.dial, 71);
+  assert.deepEqual(figuresOf(bookedPool({ ...recorded, models: 3 })), one);
+});
+
 // One account through the capture's arithmetic, minute by minute.
 const minuteOf = (
   at: number,

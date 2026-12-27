@@ -170,6 +170,45 @@ test.each([
   );
 });
 
+// Every answer dates the same period a little differently, up to a minute apart.
+const spread = (_end: number, answered: number) =>
+  ((Math.floor(answered / 1000) * 37) % 59) * 1000;
+
+test.each([
+  ["start with use", moving],
+  ["follow each other", { ...pool, ages: [26_000, 71_000] }],
+  ["start with use in many requests", { ...moving, busy: 3, real: 10 }],
+] as const)(
+  "dates up to a minute apart keep the figures of periods that %s",
+  (_name, recorded) => {
+    assert.equal(
+      dialOf(bookedPool({ ...recorded, late: spread })),
+      dialOf(bookedPool(recorded))
+    );
+  }
+);
+
+test("a limit just used keeps its date, however the next answer dates it", () => {
+  const first = start + minute;
+  const rows = [0, 1, 2, 3, 4].map((i) => {
+    const at = start + i * minute + 1000;
+    const answered = at - 1000;
+    const used = i === 0 ? 0 : i * 100;
+    const five = i === 0 ? answered : first + (i % 2) * 45_000;
+    return sample(at, [
+      {
+        ...codex(answered, "a", [used, 500], [five + session, start + week]),
+        observedAt: answered,
+      },
+    ]);
+  });
+  const dates = planReadings(rows).rows.map(
+    (row) => row.routes[0]?.windows[0]?.resetAt
+  );
+  const real = first + 45_000 + session;
+  assert.deepEqual(dates, [null, real, real, real, real]);
+});
+
 test("an account that comes back unused proves no clock", () => {
   const history = lumpy("never");
   const step = 110_000;

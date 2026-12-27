@@ -55,8 +55,8 @@ export interface BookedPool {
   readonly joined?: true;
   /** How many models share the limits of an account. */
   readonly models?: number;
-  /** How late the provider dates the end of a period. */
-  readonly late?: (end: number) => number;
+  /** How late an answer dates the end of a period. */
+  readonly late?: (end: number, answered: number) => number;
   /** No request ends this close to a refill of joined periods. */
   readonly pause?: number;
   /** Requests that end on an account in the minute from this time, at most four
@@ -200,7 +200,7 @@ const makeAccount = (pool: BookedPool, index: number) => {
   // An unused limit of Codex gets another date with every answer.
   const dated = (end: number | null, at: number, length: number) => {
     const date = end === null && moves ? second(at) + length : end;
-    return date === null ? null : date + (pool.late?.(date) ?? 0);
+    return date === null ? null : date + (pool.late?.(date, at) ?? 0);
   };
   return {
     name,
