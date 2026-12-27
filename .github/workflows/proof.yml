@@ -24,7 +24,7 @@ jobs:
         run: |
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" try
           get() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$2" && git -C "$1" checkout -q FETCH_HEAD && git -C "$1" log --oneline -1; }
-          get code dd832240d24c82e0d48194d3bd049eb1bbcfcea9
+          get code 7fea227eb8b80b6ddc2abc3cf98153904008e4d7
           get mcp 72a3f7f3f3a6452359327e189ab80eebd66ec2ba
           gh run download 52098540227 -R "$GITHUB_REPOSITORY" -D got
           mkdir bin; for p in harness secrets ide ade; do mv "got/$p/$p" bin/; done; chmod +x bin/*
@@ -64,10 +64,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "console types and design", commit: dd832240d24c82e0d48194d3bd049eb1bbcfcea9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx" }
-          - { name: "console tests 1 of 2", commit: dd832240d24c82e0d48194d3bd049eb1bbcfcea9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
-          - { name: "console tests 2 of 2", commit: dd832240d24c82e0d48194d3bd049eb1bbcfcea9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
-          - { name: "each guard broken once", commit: dd832240d24c82e0d48194d3bd049eb1bbcfcea9, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+          - { name: "console types and design", commit: 7fea227eb8b80b6ddc2abc3cf98153904008e4d7, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx" }
+          - { name: "console tests 1 of 2", commit: 7fea227eb8b80b6ddc2abc3cf98153904008e4d7, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { name: "console tests 2 of 2", commit: 7fea227eb8b80b6ddc2abc3cf98153904008e4d7, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "each guard broken once", commit: 7fea227eb8b80b6ddc2abc3cf98153904008e4d7, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
