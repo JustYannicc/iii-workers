@@ -704,11 +704,12 @@ class OutsideReader(unittest.TestCase):
             self.pass_time(300)
             self.expect("cleared")
 
-    def left_out(self, *accounts, read=()):
+    def left_out(self, *accounts, read=(), order="a" * 16):
         """What the writer says: positions of Codex accounts left out, and of those read, with something left or not."""
         rows = [{"position": position, "provider": "codex", "reason": "credits_available"} for position in accounts]
         seen = [{"position": position, "provider": "codex", "left": left} for position, left in read]
-        return {"accounts": rows, "read": seen, "unserved": ["codex"] if rows and not seen else []}
+        return {"accounts": rows, "read": seen, "unserved": ["codex"] if rows and not seen else [],
+                "order": order}
 
     def test_an_account_left_out_for_weeks_is_said_once_and_holds_back_no_all_clear(self):
         out, none = self.left_out(2, read=[(1, True)]), self.left_out(read=[(1, True), (2, True), (3, True)])
@@ -780,6 +781,23 @@ class OutsideReader(unittest.TestCase):
             report["leftOut"] = self.left_out(read=[(2, True)])
             self.pass_time(600)
             self.expect()
+            self.end(clean=True)
+
+    def test_a_changed_accounts_file_makes_nothing_said_wrong(self):
+        report = {"renewals": [], "leftOut": self.left_out(2, read=[(1, True)])}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.start()
+            self.ready()
+            self.pass_time(300)
+            self.expect("account")
+            # The first entry is gone. The same account is now the first one, and the second place is another's.
+            report["leftOut"] = self.left_out(1, read=[(2, True)], order="b" * 16)
+            self.pass_time(900)
+            self.expect("account")
+            self.assertEqual(self.fresh().rules.out, ["account 1 " + "b" * 16])
+            report["leftOut"] = self.left_out(read=[(1, True), (2, True)], order="b" * 16)
+            self.pass_time(300)
+            self.expect("account_back")
             self.end(clean=True)
 
     def test_one_look_without_an_answer_starts_nothing_anew(self):

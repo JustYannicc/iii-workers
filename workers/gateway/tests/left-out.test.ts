@@ -63,7 +63,12 @@ test("accounts left out are passed on by position, with the ones that are read",
     slots
   );
   const found = leftOut(routes);
+  assert.match(found?.order ?? "", /^[a-f0-9]{16}$/u);
+  const moved = [...routes];
+  rememberLeftOut(moved, "v1", slots.toReversed());
+  assert.notEqual(leftOut(moved)?.order, found?.order);
   assert.deepEqual(found, {
+    order: found?.order,
     accounts: [
       { position: 1, provider: "codex", reason: "credits_available" },
       { position: 2, provider: "claude", reason: "extra_usage_enabled" },
@@ -158,7 +163,8 @@ test("the list and the account's own status come with the proxy's answer", async
   await once(server, "listening");
   const key = randomBytes(32).toString("hex");
   const client = proxyClient(socket, key, slots.slice(0, 1));
-  assert.deepEqual(leftOut(await client.inventory()), {
+  const { order: _order, ...seen } = leftOut(await client.inventory()) ?? {};
+  assert.deepEqual(seen, {
     accounts: [{ position: 1, provider: "codex", reason: "credits_available" }],
     read: [],
   });
