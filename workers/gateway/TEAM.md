@@ -195,6 +195,8 @@ A writer that starts while the store does not answer has read nothing yet and is
 
 **If an item was deleted in the store,** a running pool goes on without that account, but no new writer becomes ready, neither at a start nor at an automatic replacement. A sign-out closes the account and cannot clear a record it cannot read. Write an empty one over it with `secrets::set`, name `pool.<slot>`, value `empty` and `pools` as its only consumer, then sign the account in again. If it was signed out meanwhile, repeat the sign-out first. A metered account's key (`pool-key.<slot>`) needs its real value back instead.
 
+**An account that is only due for its next read is not in doubt.** All accounts are due together, 45 minutes after a start. Requests and readiness go on with the last read, which counts for 60 minutes, and the store is asked beside them. So a slow store holds nobody up in that round. `tests/vault-due-round.test.ts` holds it.
+
 **While an account is in doubt and the store hangs,** the writer tries its record again after 5 seconds, then ever more rarely. During such a try the pool is not ready for up to 5 seconds, and new requests get HTTP 503. Running answers go on. That is no fault, and it is too short for the supervisor to stop the pool. A live answer on the account in doubt itself ends within about three minutes, or at the next check if its record was replaced.
 
 A renewal has two writes. If the store does not take the second one, the writer keeps the sealed credential in memory and tries again for up to 90 minutes. The account is out meanwhile.
@@ -226,7 +228,7 @@ Known limits:
 - A renewal whose first write runs into its own time limit while the store hangs is `uncertain` at once, and the account waits to be reconciled. A second write that does so is looked for and sent again.
 - A revoked store token is learned from the readiness check. If that already fails for another reason, no new request is served, but a live answer can go on for up to an hour.
 - An item edited in the store itself during a request limit is noticed only when the limit ends or after 25 hours.
-- A record that is due is read within 3.5 seconds or counts as failed. If the store steadily needs longer for each read, accounts drop out 60 minutes after their last read, for up to about an hour.
+- A record that is due is read within eight seconds or counts as failed. If the store steadily needs longer for each read, accounts drop out 60 minutes after their last read, for up to about an hour.
 - Metered service slots read their key each time and are out as soon as the store does not answer.
 
 On a first attempt, a writer that cannot get a usable account reading returns HTTP 503 with `inventory_unavailable` and `Retry-After: 5`. Wait five seconds before trying again. This is a polling interval. It makes no promise about when a reading will return. A renewal, an account held for a change or an inventory timeout can cause it. One exhausted account and one unreadable account cannot establish that the pool has reached its limit. A usable alternative still wins, also when the chosen account begins to renew its sign-in right before the send: the request then gets one other account. If that one cannot serve it either, this answer stays: the first account is back in a moment.

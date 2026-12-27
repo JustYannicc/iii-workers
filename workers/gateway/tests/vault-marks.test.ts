@@ -136,10 +136,17 @@ test("a record edited in the store itself is seen within the round", async () =>
       yield* pass(45 * 60_000 - 1);
       assert.equal((yield* pool.ask(account, known)).status, 204);
       yield* pass(1);
-      assert.deepEqual(yield* pool.ask(account, known), {
-        status: 200,
-        body: next,
-      });
+      // The last read still counts for whoever asks first. The record is read
+      // beside that answer, and the edit is seen as soon as it is.
+      assert.equal((yield* pool.ask(account, known)).status, 204);
+      yield* waitFor(
+        "the edit to be seen",
+        pool
+          .ask(account, known)
+          .pipe(
+            Effect.map(({ status, body }) => status === 200 && body === next)
+          )
+      );
     })
   );
 });
@@ -154,6 +161,8 @@ test("many readers of one due record share one read", async () => {
         { concurrency: 12 }
       );
       assert.ok(replies.every(({ status }) => status === 204));
+      yield* waitFor("the due read", () => store.count.reads > before);
+      assert.equal((yield* pool.ask(account, known)).status, 204);
       assert.equal(store.count.reads, before + 1);
     })
   );

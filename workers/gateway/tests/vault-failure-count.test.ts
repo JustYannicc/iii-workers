@@ -153,12 +153,18 @@ const slowDay = (
     return { asked: store.total() - before, served };
   });
 
-test.each([true, false])(
-  "a store that takes eight seconds stays under the bound (records known: %s)",
-  async (known) => {
+// A known record is read beside whoever asks, and has ten seconds. One that
+// nobody knows yet is waited for, and the caller leaves after five.
+test.each([
+  { ms: 8000, known: true, last: 20 },
+  { ms: 11_000, known: true, last: 0 },
+  { ms: 8000, known: false, last: 0 },
+])(
+  "a store that takes $ms ms stays under the bound (records known: $known)",
+  async ({ ms, known, last }) => {
     const store = countingStore(accounts);
     const { asked, served } = await run(
-      slowDay(store, 8000, known).pipe(
+      slowDay(store, ms, known).pipe(
         Effect.provide(
           Layer.merge(
             testLayer({
@@ -178,7 +184,7 @@ test.each([true, false])(
         Array.from({ length: 13 }, () => 20)
       );
     }
-    assert.equal(served.at(-1), 0);
+    assert.equal(served.at(-1), last);
   }
 );
 

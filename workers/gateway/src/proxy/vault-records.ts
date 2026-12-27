@@ -155,6 +155,9 @@ const allowed = (policy: VaultPolicy, account: string, service: boolean) =>
 // leaves time for it. Without one the store has the whole time.
 const readMs = 3500;
 const lookMs = 1000;
+// Nobody waits for a due record that is read beside. The secrets worker gives
+// its store eight seconds, and fourteen records take a slow one several rounds.
+const besideMs = 10_000;
 
 /** Reads the record from its store, whatever is known of it. However it ends,
  * `settle` is told whether it brought a record a slot can hold: a refusal, a
@@ -186,7 +189,7 @@ export const readRecord = (
           Effect.sync(() => {
             // The secrets worker itself refused: no such record, or not ours.
             if (code === "SECRET_NOT_FOUND" || code === "SECRET_FORBIDDEN") {
-              marks?.drop(name);
+              marks?.drop(name, at);
             }
           })
         )
@@ -206,7 +209,7 @@ export const readRecord = (
       ) {
         marks?.confirm(name, { value: raw, kind }, stamp, at, wall);
       } else {
-        marks?.drop(name);
+        marks?.drop(name, at);
       }
       return granted;
     }).pipe(
@@ -233,6 +236,9 @@ const vouched = (
 /** Reads the slot's record unless the caller's, known by its mark, is still
  * the one there. The mark only asks: what vouches is this writer's own read of
  * the same record, and every check of `verifySlot` runs either way.
+ * A record that is due while its last read still counts is read beside the
+ * caller, who has the answer of that last read. All accounts are due together,
+ * and a store that needs a second for each would hold everybody up.
  * `heldEmpty`: the slot was signed out, so only an empty marker may answer.
  * `probe`: a readiness check asks, which needs to know of a limit. */
 export const readUnlessKnown = (
@@ -270,9 +276,29 @@ export const readUnlessKnown = (
               : Effect.succeed(vouched(mark, known))
           )
         );
-    const sure = yield* vouch(yield* stampNow);
+    const shown = yield* stampNow;
+    const sure = yield* vouch(shown);
     if (sure) {
       return sure;
+    }
+    const counts = heldEmpty
+      ? undefined
+      : vouched(yield* marks.held(name, shown), known);
+    if (counts) {
+      const read = Effect.gen(function* readDue() {
+        // Another caller's read may have ended since this one looked.
+        if (yield* marks.fresh(name, shown)) {
+          return;
+        }
+        const settle = yield* marks.begin(name, shown);
+        if (settle) {
+          yield* readRecord(policy, account, service, settle).pipe(
+            Effect.timeout(besideMs)
+          );
+        }
+      });
+      yield* marks.readBeside(name, read);
+      return counts;
     }
     const joined = yield* Clock.monotonicTimeNanos;
     return yield* Effect.gen(function* takeTurn() {
