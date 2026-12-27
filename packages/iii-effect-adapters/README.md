@@ -350,6 +350,7 @@ One chat follows one thing (a task, a calendar event, an issue) until it is done
 import { Effect, Schema } from "effect";
 import { watching } from "iii-effect-adapters/watch";
 import { defineWatch } from "iii-effect-adapters/watch-contract";
+import { takesOnly } from "person-approval/line";
 
 import { api, settings } from "./shop.ts";
 
@@ -364,6 +365,7 @@ export const orderWatch = defineWatch({
     order_id: Schema.String,
     state: Schema.String,
   }),
+  takesOnly,
   thing: Schema.Struct({ order_id: Schema.String }),
 });
 
@@ -397,6 +399,7 @@ export const orderWatching = watching({
 - **`untold` is what was found and no event has told.** `watch-status` names it, also after the end; `watch` names it once, and then it counts as told. After `unwatch` there is none.
 - **A `watch_id` nobody watches with** fails `watch-status` and `unwatch` with `WatchUnknown`, whose `code` is `watch_not_found`: by that a console tells it from a watch that could not be read.
 - **`watch` with the id of an ended watch starts it again,** whatever ended it, with the new `expires_at`. Its answer names what was never told, and what changed since the last look. If the thing is done, nothing starts: the answer is `completed` with `stopped_because: "done"`, and no event follows.
+- **`watch`, `unwatch` and `watch-look` refuse a field they do not take,** by its name, also inside `thing`: `takesOnly`, which a worker hands over from `person-approval/line`.
 - **A `watch_id` stays with its thing** until its record goes, a week after the end: `watch` with another thing fails with `WatchRefused`, since what the first watch never told would be lost.
 - **`watch` writes nothing once 25 s have passed when its answer names something untold,** its wait for a look that is running included, and fails with `WatchUnreadable`: a caller that gave up after 30 s would never read that, and it would count as told. The next `watch` names it, under the same ids. With nothing to name it starts however long it took, so a slow service can still be watched.
 - **It ends by itself,** with a last event: `done`, `expired` (`expires_at`, at most 30 days), `unreadable` (its account was removed, or 8 looks in a row that were answered and could not be read; a service that is down, silent or asks for time is waited for until `expires_at`), `no_progress` (10 events in a row that `progress` says led nowhere; without `progress` it never comes). Without one: `unwatched`, and any end after an hour alone. `limits` changes the numbers.

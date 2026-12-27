@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 
 import { withConnect } from "connect/testing";
 import type { Answer, Sent } from "connect/testing";
-import { Effect, Layer, Result } from "effect";
+import { Effect, Layer, Result, Schema } from "effect";
 import { call } from "iii-effect";
+import { droppedByWrites } from "person-approval/testing";
 import { test } from "vitest";
 
 import { settings } from "../src/settings.ts";
@@ -199,4 +200,24 @@ test("a task moved and completed between two looks is completed, not gone", asyn
   const answer = Result.getOrThrow(result);
   assert.equal(answer.snapshot.state, "completed");
   assert.deepEqual(kindsOf(answer), ["completed"]);
+});
+
+test("a field the watch does not take is refused by its name", () => {
+  const sent = {
+    expires_at: "2026-12-30T12:00:00Z",
+    thing: { task_id: "t1" },
+    watch_id: "w1",
+  };
+  const calls = {
+    "todoist::tasks::unwatch": { watch_id: "w1" },
+    "todoist::tasks::watch": sent,
+    "todoist::tasks::watch-look": {},
+  };
+  const exported = Object.values(taskWatch);
+  assert.deepEqual(droppedByWrites({ calls, exported }), []);
+  const inside = { ...sent, thing: { ...sent.thing, project: "x" } };
+  assert.throws(
+    () => Schema.decodeUnknownSync(taskWatch.watch.input)(inside),
+    /it takes no field thing\.project/u
+  );
 });

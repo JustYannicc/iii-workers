@@ -110,7 +110,7 @@ export interface WatchContractOptions<Thing, Snapshot> {
   /** `<worker>::<thing>`, such as `todoist::task`. */
   readonly prefix: string;
   /** What names the thing, as `watch` takes it: its ids, or its link. */
-  readonly thing: WireSchema<Thing>;
+  readonly thing: Schema.Codec<Thing, unknown>;
   /**
    * Its state as every answer and event carries it, with the ids that name it: never private text,
    * nor an id that is one (a shared calendar's is an email address).
@@ -124,6 +124,11 @@ export interface WatchContractOptions<Thing, Snapshot> {
   readonly kinds: string;
   /** The function that reads it whole, for descriptions. */
   readonly readWith: string;
+  /**
+   * `takesOnly` from `person-approval/line`: a write refuses a field it does not take, by its name.
+   * Handed over, since person-approval is built on connect, and connect on this package.
+   */
+  readonly takesOnly: <I>(struct: Schema.Codec<I, unknown>) => WireSchema<I>;
 }
 
 /** What `watching` needs to know of the contracts. */
@@ -138,8 +143,16 @@ export type WatchContract<Thing, Snapshot> = ReturnType<
 export const defineWatch = <Thing, Snapshot>(
   options: WatchContractOptions<Thing, Snapshot>
 ) => {
-  const { called, doneWhen, kinds, prefix, readWith, snapshot, thing } =
-    options;
+  const {
+    called,
+    doneWhen,
+    kinds,
+    prefix,
+    readWith,
+    snapshot,
+    takesOnly,
+    thing,
+  } = options;
   const Items = Schema.Array(
     Schema.Struct({
       event_id: Schema.String.annotate({
@@ -193,14 +206,16 @@ export const defineWatch = <Thing, Snapshot>(
     // Only the worker's own record of the watch: nothing at the service, and nobody is told.
     onBehalf: "nobody_else",
     id: `${prefix}::watch`,
-    input: Schema.Struct({
-      expires_at: Instant.annotate({
-        description:
-          "When the watch ends at the latest, with its offset (RFC 3339), at most 30 days ahead.",
-      }),
-      thing,
-      watch_id: WatchId,
-    }),
+    input: takesOnly(
+      Schema.Struct({
+        expires_at: Instant.annotate({
+          description:
+            "When the watch ends at the latest, with its offset (RFC 3339), at most 30 days ahead.",
+        }),
+        thing,
+        watch_id: WatchId,
+      })
+    ),
     output: Answer,
   });
   const unwatch = defineFunction({
@@ -210,7 +225,7 @@ export const defineWatch = <Thing, Snapshot>(
     // Only the worker's own record of the watch: nothing at the service, and nobody is told.
     onBehalf: "nobody_else",
     id: `${prefix}::unwatch`,
-    input: ById,
+    input: takesOnly(ById),
     output: Answer,
   });
   const watchStatus = defineFunction({
@@ -225,7 +240,7 @@ export const defineWatch = <Thing, Snapshot>(
     description: `Looks at what ${prefix}::watch follows and calls ${prefix}::on-event for what changed. Runs by itself while a watch is on; call it to look now.`,
     error: CallFailed,
     id: `${prefix}::watch-look`,
-    input: Schema.Struct({}),
+    input: takesOnly(Schema.Struct({})),
     internal: true,
     onBehalf: "nobody_else",
     output: LookReport,

@@ -6,6 +6,7 @@ import { withConnect } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { Layer, Result, Schema } from "effect";
 import { call } from "iii-effect";
+import { droppedByWrites } from "person-approval/testing";
 import { test } from "vitest";
 
 import { eventWatchOne } from "../src/event-watch-one-contracts.ts";
@@ -170,4 +171,24 @@ test("an event lists its changes as items, and only they have a kind", () => {
   };
   const read = Schema.decodeUnknownSync(eventWatchOne.onEvent.input);
   assert.deepEqual(read({ ...event, kind: "moved" }), event);
+});
+
+test("a field the watch does not take is refused by its name", () => {
+  const sent = {
+    expires_at: "2026-12-30T12:00:00Z",
+    thing: { calendar_event_id: "e1" },
+    watch_id: "w1",
+  };
+  const calls = {
+    "google-calendar::event::unwatch": { watch_id: "w1" },
+    "google-calendar::event::watch": sent,
+    "google-calendar::event::watch-look": {},
+  };
+  const exported = Object.values(eventWatchOne);
+  assert.deepEqual(droppedByWrites({ calls, exported }), []);
+  const inside = { ...sent, thing: { ...sent.thing, event_id: "x" } };
+  assert.throws(
+    () => Schema.decodeUnknownSync(eventWatchOne.watch.input)(inside),
+    /it takes no field thing\.event_id/u
+  );
 });

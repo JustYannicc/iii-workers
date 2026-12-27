@@ -4,6 +4,7 @@
 // also says the thing as the caller named it, with its site.
 import { Schema } from "effect";
 import { defineWatch } from "iii-effect-adapters/watch-contract";
+import { takesOnly } from "person-approval/line";
 
 import { account, IssueKey, site } from "./shared.ts";
 
@@ -47,6 +48,7 @@ export const issueWatch = defineWatch({
   prefix: "jira::issues",
   readWith: "jira::issues::get",
   snapshot: IssueState,
+  takesOnly,
   thing: WatchedIssue,
 });
 

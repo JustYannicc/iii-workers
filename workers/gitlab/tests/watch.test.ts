@@ -7,6 +7,7 @@ import { wentTo, withConnect } from "connect/testing";
 import type { Answer } from "connect/testing";
 import { Effect, Layer, Result, Schema } from "effect";
 import { call } from "iii-effect";
+import { droppedByWrites } from "person-approval/testing";
 import { test } from "vitest";
 
 import { issueWatch, mrWatch, pipelineWatch } from "../src/contracts/watch.ts";
@@ -472,3 +473,38 @@ test("a pipeline is done however it ended, and says neither its branch nor who r
   });
   assert.equal(canceling.status, "active");
 });
+
+test.each([
+  {
+    id: "gitlab::mr",
+    thing: { iid: 12, project: "team/engine" },
+    watch: mrWatch,
+  },
+  {
+    id: "gitlab::issue",
+    thing: { iid: 7, project: "team/engine" },
+    watch: issueWatch,
+  },
+  {
+    id: "gitlab::pipeline",
+    thing: { pipeline_id: 900, project: "team/engine" },
+    watch: pipelineWatch,
+  },
+])(
+  "a field $id's watch does not take is refused by its name",
+  ({ id, thing, watch }) => {
+    const sent = { expires_at: "2026-12-30T12:00:00Z", thing, watch_id: "w1" };
+    const calls = {
+      [`${id}::unwatch`]: { watch_id: "w1" },
+      [`${id}::watch`]: sent,
+      [`${id}::watch-look`]: {},
+    };
+    const exported = Object.values(watch);
+    assert.deepEqual(droppedByWrites({ calls, exported }), []);
+    const inside = { ...sent, thing: { ...thing, branch: "x" } };
+    assert.throws(
+      () => Schema.decodeUnknownSync(watch.watch.input)(inside),
+      /it takes no field thing\.branch/u
+    );
+  }
+);
