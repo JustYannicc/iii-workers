@@ -353,26 +353,40 @@ def _observation(directory, uid, snapshot, report, now, suffix, fields):
 SECRET_STORE_STATES = frozenset("ok limited read_only unreachable refused".split())
 
 
-def _secret_store(directory, uid, snapshot, report):
-    unknown = {"state": "unknown", "since": None}
+def _dated_word(directory, uid, snapshot, report, suffix, word, words, moment):
+    """One word of a closed list and its time, from exactly this publication, or None."""
     if report["status"] != "fresh_snapshot":
-        return unknown
+        return None
     try:
-        data = _read_private(directory, "operator.json.secret-store", uid)
+        data = _read_private(directory, "operator.json." + suffix, uid)
         item = json.loads(data.decode("ascii"), object_pairs_hook=_unique_object,
                           parse_constant=_reject_constant)
     except (OSError, ValueError, RecursionError):
-        return unknown
+        return None
     binding = ("version", "runSequence", "launchOrdinal", "generation",
                "startedAt", "sequence", "checkedAt")
     # A reader between renames must never join different publications.
-    if (type(item) is not dict or item.keys() != {*binding, "state", "since"}
+    if (type(item) is not dict or item.keys() != {*binding, word, moment}
             or any(type(item[k]) is not type(snapshot[k]) or item[k] != snapshot[k] for k in binding)
-            or type(item["state"]) is not str or item["state"] not in SECRET_STORE_STATES
-            or not _safe_integer(item["since"])
-            or not snapshot["startedAt"] <= item["since"] <= snapshot["checkedAt"]):
-        return unknown
-    return {"state": item["state"], "since": item["since"]}
+            or type(item[word]) is not str or item[word] not in words
+            or not _safe_integer(item[moment])
+            or not snapshot["startedAt"] <= item[moment] <= snapshot["checkedAt"]):
+        return None
+    return {word: item[word], moment: item[moment]}
+
+
+def _secret_store(directory, uid, snapshot, report):
+    found = _dated_word(directory, uid, snapshot, report, "secret-store", "state", SECRET_STORE_STATES, "since")
+    return found or {"state": "unknown", "since": None}
+
+
+MISSED_REASONS = frozenset(
+    "late still_reading busy ledger route lease slow_check proxy_failed proxy_slow unknown".split())
+
+
+def _missed_inventory(directory, uid, snapshot, report):
+    """Why the last scheduled inventory that gave nothing did so, or None if this writer names none."""
+    return _dated_word(directory, uid, snapshot, report, "missed", "reason", MISSED_REASONS, "at")
 
 
 RENEWAL_REASONS = frozenset(
@@ -483,6 +497,7 @@ def check_writer(
     )
     result["usageShape"] = _usage_shape(health_directory, expected_uid, snapshot, result, now_ms)
     result["secretStore"] = _secret_store(health_directory, expected_uid, snapshot, result)
+    result["missedInventory"] = _missed_inventory(health_directory, expected_uid, snapshot, result)
     result["renewals"] = _renewals(health_directory, expected_uid, snapshot, result, now_ms)
     result["outside"] = outside(health_directory, snapshot, expected_uid=expected_uid)
     result["teamAvailability"] = _team_availability(

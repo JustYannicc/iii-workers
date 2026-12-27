@@ -13,6 +13,7 @@ export const signalPublisher = (
         writer?: Snapshot;
         availability?: string;
         secretStore?: string;
+        missed?: string;
         outside?: string;
         usageCheck?: string;
         renewals?: string;
@@ -50,6 +51,7 @@ export const signalPublisher = (
       };
       await put("availability", written && current.availability);
       await put("secret-store", written && current.secretStore);
+      await put("missed", written && current.missed);
       await put("outside", current.outside);
       await put("usage-shape", written && current.usageCheck);
       await put("renewals", written && current.renewals);

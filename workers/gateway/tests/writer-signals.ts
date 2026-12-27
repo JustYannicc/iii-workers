@@ -1,4 +1,5 @@
 import type {
+  MissedReason,
   WriterCondition,
   WriterFault,
   WriterRecorder,
@@ -8,9 +9,13 @@ export const collectSignals = () => {
   const events: WriterCondition[] = [];
   const generations: number[] = [];
   const faults: WriterFault[] = [];
+  const missed: MissedReason[] = [];
   const signals: WriterRecorder = {
     generation: (value) => {
       generations.push(value);
+    },
+    missed: (reason) => {
+      missed.push(reason);
     },
     record: (code) => {
       events.push(code);
@@ -23,5 +28,5 @@ export const collectSignals = () => {
       return true;
     },
   };
-  return { signals, events, generations, faults };
+  return { signals, events, generations, faults, missed };
 };

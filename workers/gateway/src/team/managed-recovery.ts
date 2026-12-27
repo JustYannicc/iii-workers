@@ -12,6 +12,7 @@ import {
   EgressUnavailable,
   serveEgress,
 } from "iii-effect-adapters/pool-egress";
+import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 import type { Route } from "pool-routing";
@@ -53,7 +54,7 @@ import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
 import { reportedRenewals } from "./renewal-holds.ts";
 import { UsageStorageMismatch } from "./usage-storage.ts";
 import { WriterSignals } from "./writer-signals.ts";
-import type { WriterCondition } from "./writer-signals.ts";
+import type { MissedReason, WriterCondition } from "./writer-signals.ts";
 
 const trackingRefusals = {
   gateway_usage_progress: "tracking_refused_progress",
@@ -84,6 +85,16 @@ export const managedExclusions = (
         )
       )
     : Effect.fail(unavailable());
+
+/** Names the check that refuses an admission, for whoever asked to know. */
+const refusing = (reason: MissedReason) =>
+  RefusedBy.pipe(
+    Effect.tap((refused) =>
+      Effect.sync(() => {
+        refused?.(reason);
+      })
+    )
+  );
 
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
@@ -398,7 +409,11 @@ export const recover = (
       fresh
     );
     const probe = Effect.suspend(() =>
-      ledger.healthy ? egress.ready : Effect.succeed(false)
+      ledger.healthy
+        ? egress.ready.pipe(
+            Effect.tap((ok) => (ok ? Effect.void : refusing("route")))
+          )
+        : Effect.as(refusing("ledger"), false)
     );
     // Bind the vault only after recovery has returned a runtime. Its
     // requests must share the same admission and drain as model traffic.

@@ -255,6 +255,23 @@ Read `secretStore` in the same private report. `state` is what the writer last l
 
 The pool is not ready while it is `refused`, and once accounts were last read more than 60 minutes ago while it is `unreachable`. Then it [waits for the store](#wait-for-something-outside-the-pool), as long as the store’s own worker says so. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
 
+Read `missedInventory` in the same private report. It names why the last scheduled inventory that was skipped or unavailable gave nothing, and `at` is when. It stays until the next one or until the writer is replaced, so compare `at` with `inventoryEvidence`. `null` means that this writer has missed none, is older, or that `operator.json.missed` does not match this report. One missed minute costs nothing: the proxy's own reader reads the accounts about 15 seconds later.
+
+| Reason | Meaning |
+| --- | --- |
+| `late` | The writer woke more than five seconds after second 35. |
+| `still_reading` | The inventory before was still running. |
+| `busy` | The writer had no place left for another task. |
+| `ledger` | Usage records could not be written at that moment. |
+| `route` | The office route had no valid proof. See `outside`. |
+| `lease` | The writer could not confirm its lease in the database. |
+| `slow_check` | The readiness check took longer than five seconds. |
+| `proxy_failed` | The proxy did not answer, or with a list that does not match the accounts. |
+| `proxy_slow` | The proxy took longer than 21 seconds. |
+| `unknown` | None of these. |
+
+With `busy`, `ledger`, `route`, `lease` or `slow_check` the pool refused requests at that moment too.
+
 Read `outside` in the same private report. It names what the last readiness check found away outside the pool, and since when. `unknown` also means that nothing is.
 
 | State | Meaning | What to do |

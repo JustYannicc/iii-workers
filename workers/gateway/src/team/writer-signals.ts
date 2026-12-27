@@ -70,6 +70,21 @@ export const writerConditions = [
 ] as const;
 export type WriterCondition = (typeof writerConditions)[number];
 
+/** Why the last scheduled inventory gave nothing. Mirrored in the Python reader. */
+export const missedReasons = [
+  "late",
+  "still_reading",
+  "busy",
+  "ledger",
+  "route",
+  "lease",
+  "slow_check",
+  "proxy_failed",
+  "proxy_slow",
+  "unknown",
+] as const;
+export type MissedReason = (typeof missedReasons)[number];
+
 export interface TeamAvailability {
   readonly reason:
     | "candidate"
@@ -95,6 +110,8 @@ export interface WriterRecorder {
   readonly generation: (value: number) => void;
   readonly fault: (phase: WriterFault) => boolean;
   readonly record: (code: WriterCondition, usage?: UsageCheck) => void;
+  /** Told right before a skipped or unavailable inventory is recorded. */
+  readonly missed?: (reason: MissedReason) => void;
   /** What the vault last learned of its records' store. */
   readonly secretStore?: (state: StoreState) => void;
   /** Accounts that could not be renewed, by the last inventory and the journal.

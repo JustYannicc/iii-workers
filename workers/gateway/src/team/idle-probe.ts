@@ -1,12 +1,14 @@
 import { Clock, Context, Effect, References } from "effect";
 import { constUndefined } from "effect/Function";
+import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import type { StartedPoolRuntime } from "iii-effect-adapters/pool-runtime";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
-import type { TeamAvailability } from "./writer-signals.ts";
-import { WriterSignals } from "./writer-signals.ts";
+import { RoutingError } from "../routing/router.ts";
+import type { MissedReason, TeamAvailability } from "./writer-signals.ts";
+import { missedReasons, WriterSignals } from "./writer-signals.ts";
 
 const minute = 60_000;
 const phase = 35_000;
@@ -50,6 +52,58 @@ const observationsOf = <A>(
     };
   });
 
+/** The routes, false if the read failed, undefined if it never began, and why
+ * there are none.
+ * The gate tells its reason through the caller's context. The read can belong
+ * to another caller, so its own failure says why. */
+const readOnce = <A>(
+  runtime: Pick<StartedPoolRuntime, "run">,
+  inventory: Inventory<A>,
+  current: () => boolean
+) =>
+  Effect.gen(function* readScheduled() {
+    let why: MissedReason = "unknown";
+    const result = yield* runtime
+      .run(
+        Effect.suspend(() => {
+          if (!current()) {
+            // Nobody records it for a writer that is stopping.
+            why = "lease";
+            return Effect.fail("stopped");
+          }
+          return inventory.read.pipe(
+            Effect.provideService(ScheduledProbe, current),
+            Effect.match({
+              onFailure: (error) => {
+                if (error === inventorySkipped) {
+                  why = "lease";
+                  return;
+                }
+                why =
+                  error instanceof RoutingError && error.inventory === "timeout"
+                    ? "proxy_slow"
+                    : "proxy_failed";
+                return false as const;
+              },
+              onSuccess: (routes) => ({ routes }),
+            })
+          );
+        })
+      )
+      .pipe(
+        Effect.provideService(RefusedBy, (check) => {
+          const named = missedReasons.find((reason) => reason === check);
+          if (why === "unknown" && named) {
+            why = named;
+          }
+        }),
+        privateSql,
+        Effect.orElseSucceed(constUndefined)
+      );
+    const none = result === undefined || result === false;
+    return { result, why: none ? why : undefined };
+  });
+
 export const idleProbe = <A>(
   runtime: Pick<
     StartedPoolRuntime,
@@ -71,30 +125,25 @@ export const idleProbe = <A>(
     }
     let previous: boolean | undefined;
     let assessing = false;
+    const tell = (reason: MissedReason | undefined) => {
+      if (reason) {
+        signals?.missed?.(reason);
+      }
+    };
+    const skip = (reason: MissedReason) => {
+      tell(reason);
+      signals?.record("scheduled_inventory_skipped");
+    };
     const tick = Effect.gen(function* checkInventory() {
       const pauses = inventory.pauses?.();
-      const result = yield* runtime
-        .run(
-          Effect.suspend(() =>
-            current()
-              ? inventory.read.pipe(
-                  Effect.provideService(ScheduledProbe, current),
-                  Effect.match({
-                    onFailure: (error) =>
-                      error === inventorySkipped ? undefined : (false as const),
-                    onSuccess: (routes) => ({ routes }),
-                  })
-                )
-              : Effect.fail("stopped")
-          )
-        )
-        .pipe(privateSql, Effect.orElseSucceed(constUndefined));
+      const { result, why } = yield* readOnce(runtime, inventory, current);
       const observed = stopped()
         ? undefined
         : yield* observationsOf(inventory, result);
       if (stopped()) {
         return;
       }
+      tell(why);
       if (result === undefined) {
         // A refused start or failed lease check never reached the proxy.
         signals?.record("scheduled_inventory_skipped");
@@ -163,7 +212,7 @@ export const idleProbe = <A>(
       const now = yield* Clock.currentTimeMillis;
       // A previous read can span a scheduled start. Never replay the gap.
       if (now >= nextProbe(last)) {
-        signals?.record("scheduled_inventory_skipped");
+        skip("still_reading");
         last = now;
       }
       const due = nextProbe(Math.max(last, now));
@@ -176,7 +225,7 @@ export const idleProbe = <A>(
       if (at < due + 5000) {
         yield* tick;
       } else {
-        signals?.record("scheduled_inventory_skipped");
+        skip("late");
       }
     }
   });
