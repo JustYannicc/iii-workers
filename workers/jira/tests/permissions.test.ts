@@ -9,6 +9,7 @@ import { test } from "vitest";
 import { denied, denyList } from "../scripts/deny.ts";
 import { permissionsYaml } from "../scripts/permissions.ts";
 import { issueChanged, onAccountRemoved } from "../src/contracts/events.ts";
+import { lookForItemChanges } from "../src/contracts/items-change.ts";
 import { lookAtIssues } from "../src/contracts/watch.ts";
 
 test("iii-permissions.yaml is what scripts/permissions.ts writes", () => {
@@ -38,6 +39,7 @@ test("whatever decides who may do what is denied to agents twice, before anythin
     onAccountRemoved.id,
     `${issueChanged.id}::poll`,
     lookAtIssues.id,
+    lookForItemChanges.id,
   ];
   assert.deepEqual(
     rules.slice(0, firstAllowed),

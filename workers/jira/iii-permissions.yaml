@@ -22,6 +22,8 @@ rules:
   # One chat follows one issue: its look runs on the worker's own clock. jira::issues::on-event has no
   # rule: a deny would keep a chat from observing it. It is private, so only the worker calls it.
   - "!jira::issues::watch-look"
+  # Tells pages of changes: whoever could call it could tell them of changes there were not.
+  - "!jira::items::look"
   # What several projects or the whole site share, and who may do what: no approval of one call
   # says whom it reaches, so no agent ever calls them, and they always refuse.
   - "!jira::api::add-field-to-default-screen"
@@ -225,6 +227,10 @@ rules:
   - jira::worklogs::list
   - jira::attachments::download
   - jira::linked-items::read
+  - jira::items::sources
+  - jira::items::list
+  - jira::items::read
+  - jira::items::choices
   - jira::issues::export
   - jira::reports::get
   - jira::notifications::list

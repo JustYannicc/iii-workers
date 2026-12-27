@@ -25,6 +25,11 @@ import {
   transitionIssueLive,
   updateIssueLive,
 } from "./issues.ts";
+import { itemChoicesLive } from "./items/choices.ts";
+import { listItemsLive } from "./items/list.ts";
+import { itemChanges } from "./items/on-change.ts";
+import { readItemLive } from "./items/read.ts";
+import { itemSourcesLive } from "./items/sources.ts";
 import { readLinkedItemsLive } from "./linked.ts";
 import {
   listCreateFieldsLive,
@@ -61,6 +66,10 @@ export const implementations = [
   downloadAttachmentLive,
   ...ownThings,
   readLinkedItemsLive,
+  itemSourcesLive,
+  listItemsLive,
+  readItemLive,
+  itemChoicesLive,
   ...routes,
   ...Object.values(BY_HAND).map(({ asked }) => asked.describe),
   ...generated.served,
@@ -69,7 +78,9 @@ export const implementations = [
 
 export const served = serve(...implementations);
 
-/** Everything served, the watch of one issue with its own clock included. */
-export const functions = Layer.mergeAll(served, issueWatching.layer).pipe(
-  Layer.provide(sitesLayer(service, "jira"))
-);
+/** Everything served, with what has a clock of its own: the watch of one issue, and the event for pages. */
+export const functions = Layer.mergeAll(
+  served,
+  issueWatching.layer,
+  itemChanges
+).pipe(Layer.provide(sitesLayer(service, "jira")));

@@ -2587,6 +2587,9 @@ importers:
       iii-effect-adapters:
         specifier: workspace:*
         version: link:../../packages/iii-effect-adapters
+      item-pages:
+        specifier: workspace:*
+        version: link:../../packages/item-pages
       linked-items:
         specifier: workspace:*
         version: link:../../packages/linked-items
