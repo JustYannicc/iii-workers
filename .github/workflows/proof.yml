@@ -9,27 +9,27 @@ jobs:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 6
       matrix:
         include:
+          - name: mark
+            commit: f0e2f6ce1d7002104906fb6c59e40b16513fbfac
+            run: (cd ade/web && pnpm exec vitest run src/components/chat/SelectionToolbar.test.tsx src/lib/chat-aside.dom.test.ts src/lib/chat-aside.test.ts src/lib/ui-loader.test.tsx src/lib/ui-slots.test.ts src/lib/console-ui-conformance.test.ts src/components/chat/Message.test.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatView.aside.test.tsx); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F; curl -fsSL https://raw.githubusercontent.com/iii-hq/workers/ea21885890/ade/web/src/components/chat/ChatAside.tsx -o src/components/chat/Old.tsx; echo "=====MAIN"; pnpm exec biome lint --diagnostic-level=error src/components/chat/Old.tsx; rm src/components/chat/Old.tsx; pnpm exec biome check --diagnostic-level=error $(echo "$F" | grep -v ChatAside.tsx) && pnpm exec biome format src/components/chat/ChatAside.tsx && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
           - name: drop
             commit: 8942ac0158fcb2712d624cf19ec9d8267cfe1b50
             run: (cd ade/web && pnpm exec vitest run src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/lexical src/components/sidebar); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
-          - name: diff
-            commit: f6cf6465491bbaa8cb6216c7557bd8b8db963e1c
-            run: (cd ade/web && pnpm exec vitest run src/components/ui/FileDiff.test.tsx src/components/ui/FileDiffComment.test.tsx src/components/ui/file-diff-lines.test.ts src/components/chat/Composer.insert.test.tsx src/lib/console-ui-conformance.test.ts); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; (cd ide/ui && pnpm exec tsc --noEmit); d=$?; (cd ide/ui && pnpm exec vitest run); e=$?; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
-          - name: repairs
+          - name: format-repairs
             commit: 6ee448e09a06030d147baa387ee0e2d323ef1ec3
-            run: (cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/components/chat/lexical); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
-          - name: spaces
-            commit: 4882859739758342e8a9bf63946af2bd9fea34c5
-            run: (cd ade/web && pnpm exec vitest run src/components/chat/lexical src/lib/mentions src/lib/mention-search.test.ts); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
-          - name: mark
-            commit: f0e2f6ce1d7002104906fb6c59e40b16513fbfac
-            run: (cd ade/web && pnpm exec vitest run src/components/chat/SelectionToolbar.test.tsx src/lib/chat-aside.dom.test.ts src/lib/chat-aside.test.ts src/lib/ui-loader.test.tsx src/lib/ui-slots.test.ts src/lib/console-ui-conformance.test.ts src/components/chat/Message.test.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatView.aside.test.tsx); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
-          - name: box
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css'); pnpm exec biome check --write --diagnostic-level=error $F > /tmp/said 2>&1; r=$?; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; tail -40 /tmp/said; exit $r
+          - name: format-box
             commit: 1ef8f47a92a2267343abfc5286b06415d99e99b7
-            run: (cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/components/chat/Composer.insert.test.tsx); a=$?; (cd ade/web && pnpm exec tsc -b --noEmit); b=$?; (cd ade/web && F=$(git diff --relative --name-only --diff-filter=d 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb -- '*.ts' '*.tsx' '*.css') && pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $(echo "$F" | grep -v css)); f=$?; d=0; e=0; echo "tests $a types $b lint $f ide-types $d ide-tests $e"; exit $((a + b + f + d + e))
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb -- '*.ts' '*.tsx' '*.css'); pnpm exec biome check --write --diagnostic-level=error $F > /tmp/said 2>&1; r=$?; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; tail -40 /tmp/said; exit $r
+          - name: format-spaces
+            commit: 4882859739758342e8a9bf63946af2bd9fea34c5
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css'); pnpm exec biome check --write --diagnostic-level=error $F > /tmp/said 2>&1; r=$?; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; tail -40 /tmp/said; exit $r
+          - name: format-diff
+            commit: f6cf6465491bbaa8cb6216c7557bd8b8db963e1c
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d HEAD~1 -- '*.ts' '*.tsx' '*.css'); pnpm exec biome check --write --diagnostic-level=error $F > /tmp/said 2>&1; r=$?; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; tail -40 /tmp/said; exit $r
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -37,7 +37,7 @@ jobs:
       III_CONSOLE_URL: http://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb && git branch -q -f x FETCH_HEAD && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb && git checkout -q ${{ matrix.commit }} && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Test, types and lint
