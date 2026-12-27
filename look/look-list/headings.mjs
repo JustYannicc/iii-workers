@@ -10,7 +10,7 @@ const read = (p) => p.locator('.conversation-project-header').evaluateAll((l) =>
     buttons: [...h.querySelectorAll('[data-project-new],[data-project-menu]')].filter((e) => getComputedStyle(e).opacity === '1').map((e) => Math.round(o.right - box(e).right)) }
 }))
 await Promise.all([['dark', '', 220], ['light', 'theme=light', 220], ['wide', 'width=274', 274], ['phone', 'width=390', 390]].map(async ([name, q, w]) => {
-  const c = await b.newContext({ viewport: { width: w, height: 640 }, deviceScaleFactor: 2, ...(name === 'phone' ? { hasTouch: true, isMobile: true } : {}) })
+  const c = await b.newContext({ viewport: { width: name === 'phone' ? w : w + 380, height: 640 }, deviceScaleFactor: 2, ...(name === 'phone' ? { hasTouch: true, isMobile: true } : {}) })
   const p = await c.newPage(); p.setDefaultTimeout(15_000); const errors = []; p.on('pageerror', (e) => errors.push(e.message.slice(0, 200)))
   await p.goto(`${page}?${q}`); await p.locator('[data-conversation-id]').first().waitFor({ timeout: 60_000 }); await p.waitForTimeout(500)
   await p.screenshot({ path: `${shots}/h-${name}-open.png` })
@@ -28,7 +28,16 @@ await Promise.all([['dark', '', 220], ['light', 'theme=light', 220], ['wide', 'w
     check(`${name}: in the rows' corner, no buttons`, rest.every((h) => (!h.end || h.end.right === 10) && h.buttons.length === 0), rest.map((h) => [h.end?.right, h.buttons]))
     await p.locator('.conversation-project-header', { hasText: 'harbor' }).last().hover(); await p.waitForTimeout(300)
     const over = await read(p), one = over.filter((h) => h.buttons.length); check(`${name}: with the pointer its buttons, not its status`, one.length === 1 && one[0].end === null && !one[0].cut, one)
+    const card = await p.locator('[data-folder-card]').evaluateAll((all) => all.map((c) => { const box = c.closest('[data-slot="tooltip-content"]').getBoundingClientRect(); return { left: Math.round(box.left), text: c.innerText.replace(/\s+/g, ' ') } }))
+    const line = await p.locator('.conversation-project-header:hover').evaluate((h) => ({ right: Math.round(h.getBoundingClientRect().right), hit: [...h.querySelectorAll('[data-project-new],[data-project-menu]')].map((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }) }))
+    check(`${name}: its card stands beside the line, over no button`, card.length === 1 && card[0].left >= line.right && line.hit.every(Boolean), [card, line])
     await p.screenshot({ path: `${shots}/h-${name}-over.png` }); await p.mouse.move(w / 2, 630)
+    await p.locator('.conversation-project-header', { hasText: 'Trip' }).hover(); await p.waitForTimeout(400)
+    const word = await p.locator('[data-folder-card-status]').allInnerTexts(); check(`${name}: a group's card says the word`, word.length === 1 && /Input/.test(word[0]), word)
+    await p.mouse.move(w / 2, 630); await p.waitForTimeout(300)
+    // A finger on what stands in the corner is for the heading.
+    const under = await p.locator('.conversation-project-header', { hasText: 'Trip' }).evaluate((h) => { const r = h.querySelector('[data-heading-end]').getBoundingClientRect(); const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return at.closest('button')?.hasAttribute('aria-expanded') && !at.closest('[data-project-menu]') })
+    check(`${name}: nothing invisible lies on the status`, under === true, under)
     await p.locator('.conversation-project-header button').first().focus(); await p.keyboard.press('Shift'); 
     const held = await read(p); check(`${name}: the heading with the focus keeps its status`, held[0].end !== null && held[0].buttons.length === 0, held[0])
     await p.keyboard.press('Tab'); await p.waitForTimeout(250); const tab = await read(p); check(`${name}: Tab goes to its buttons, and they show`, tab[0].buttons.length >= 1 && tab[0].end === null, tab[0])
