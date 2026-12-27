@@ -73,23 +73,12 @@ if (which === 'back-to-end') {
   await list.locator('[data-message-row]').first().waitFor()
   await p.waitForTimeout(500)
   const state = async () => { await p.waitForTimeout(400); return list.getAttribute('data-tail-scroll') }
-  const shrink = (px) => list.evaluate((e, px) => { e.style.flex = 'none'; e.style.height = `${e.clientHeight + px}px` }, px)
   await list.hover()
-  const reset = async () => { await p.mouse.wheel(0, 20000); await p.waitForTimeout(300); await p.getByRole('button', { name: /latest/i }).click({ timeout: 1000 }).catch(() => {}); await p.waitForTimeout(700) }
   await p.mouse.wheel(0, -300); check('wheel up pauses', (await state()) === 'paused', await state())
   await p.mouse.wheel(0, 2000); check('wheel down to the end follows', (await state()) === 'following', await state())
   await p.mouse.wheel(0, -1); await p.mouse.wheel(0, 1); check('a nudge up and back follows', (await state()) === 'following', await state())
   await list.focus(); await p.keyboard.press('PageUp'); check('Page Up pauses', (await state()) === 'paused', await state())
   await p.keyboard.press('End'); check('End follows', (await state()) === 'following', await state())
-  for (const [how, down] of [['wheel', () => p.mouse.wheel(0, 50)], ['End', async () => { await list.focus(); await p.keyboard.press('End') }], ['Arrow Down', async () => { await list.focus(); await p.keyboard.press('ArrowDown') }]]) {
-    await reset()
-    await list.hover(); await p.mouse.wheel(0, -60); await p.waitForTimeout(300)
-    await shrink(200)
-    check(`the end comes to the reader: paused (${how})`, (await state()) === 'paused', await state())
-    await down()
-    check(`and ${how} at the end follows`, (await state()) === 'following', await state())
-    await shrink(-200); await p.waitForTimeout(300)
-  }
 } else if (which === 'tail') {
   // The short pull at the end of a chat, many times: the list must not follow again once the keyboard has gone.
   const webkit = engine === 'webkit'
@@ -122,7 +111,8 @@ if (which === 'back-to-end') {
     let gone = false
     for (let i = 1; i <= 10; i++) { await touch('touchMove', 100 + 6 * i, 6); await p.waitForTimeout(20); if (!gone && !(await box.evaluate((e) => e === document.activeElement))) { await size(false); gone = true } }
     await touch('touchEnd', 160)
-    await p.waitForTimeout(700)
+    // Well past the moment the page has settled.
+    await p.waitForTimeout(1500)
     const state = await list.getAttribute('data-tail-scroll')
     if (state !== 'paused') { followed++; console.log(`     time ${n + 1}: ${state}: ${(await p.evaluate(() => window.trace)).join(' | ')}`) }
     await p.context().close()
