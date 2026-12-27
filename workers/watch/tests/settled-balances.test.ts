@@ -15,7 +15,10 @@ const hour = 60 * minute;
 
 const balances = (rows: readonly Reading[]) =>
   rows.map((row) =>
-    row.routes.map((r) => r.windows.map((w) => [w.remaining, w.reserved]))
+    row.routes.map((r) => [
+      r.model,
+      r.windows.map((w) => [w.remaining, w.reserved]),
+    ])
   );
 
 test.each(["claude", "codex"] as const)(
@@ -25,6 +28,7 @@ test.each(["claude", "codex"] as const)(
       accounts: 2,
       booked: 30,
       busy: 2,
+      models: 3,
       provider,
       real: 20,
       running: 2,

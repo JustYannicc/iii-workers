@@ -20,6 +20,7 @@ import type { LayoutCache } from "../src/capture-layout.ts";
 import { decodeCapture, encodeCapture } from "../src/capture-layout.ts";
 import { limit, session, week } from "../src/claude-inventory.ts";
 import { capture, initialize, readings } from "../src/collector.ts";
+import { ranks } from "../src/reading-order.ts";
 import type { Reading } from "../src/readings.ts";
 import { minute, start } from "./claude-data.ts";
 
@@ -36,6 +37,8 @@ export interface BookedPool {
   /** Every midnight the gateway starts anew. It books this until it has seen 50
    * answers on an account. */
   readonly untilLearned?: number;
+  /** How many models share the limits of an account. */
+  readonly models?: number;
   /** Requests that still run at each capture of the working day. */
   readonly running?: number;
   readonly seed?: number;
@@ -174,8 +177,11 @@ const makeAccount = (pool: BookedPool, index: number) => {
   };
 };
 
-const modelOf = ({ provider }: BookedPool) =>
-  provider === "claude" ? "claude-opus-5-6" : "gpt-5";
+const modelsOf = ({ models = 1, provider }: BookedPool) =>
+  (provider === "claude"
+    ? ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
+    : ["gpt-5", "gpt-5-codex", "gpt-5-mini"]
+  ).slice(0, models);
 
 const chargesFor = (
   { provider }: BookedPool,
@@ -228,19 +234,22 @@ const minutesOf = (pool: BookedPool) => {
         chargesFor(pool, buckets, null, streams * booked)
       ),
     ].filter((charge) => charge.amount > 0);
-    const routes = accounts.map((account): Route => ({
-      account: account.name,
-      aliases: [],
-      billing: "quota",
-      connected: true,
-      healthy: true,
-      maxStreams: 8,
-      model: modelOf(pool),
-      observedAt: seen,
-      provider,
-      restriction: null,
-      windows: account.read(seen),
-    }));
+    const routes = accounts.flatMap((account) => {
+      const windows = account.read(seen);
+      return modelsOf(pool).map((model): Route => ({
+        account: account.name,
+        aliases: [],
+        billing: "quota",
+        connected: true,
+        healthy: true,
+        maxStreams: 8,
+        model,
+        observedAt: seen,
+        provider,
+        restriction: null,
+        windows,
+      }));
+    });
     return { at, charges, routes, seen, streams };
   };
   return { count, minuteAt };
@@ -273,18 +282,20 @@ export const capturedPool = async (pool: BookedPool, first = Infinity) => {
           const { at, charges, routes, seen, streams } = minuteAt(i);
           through = at;
           yield* TestClock.setTime(at);
+          const { length: models } = modelsOf(pool);
+          const accounts = routes.filter((_row, index) => index % models === 0);
           yield* capture(
             routes,
             {
               charges,
-              streams: routes.map(({ account, provider }) => ({
+              streams: accounts.map(({ account, provider }) => ({
                 account,
                 count: streams,
                 provider,
                 retryAt: 0,
               })),
             },
-            routes.map(({ account, provider }) => ({
+            accounts.map(({ account, provider }) => ({
               account,
               observedAt: seen,
               provider,
@@ -369,14 +380,17 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
     if (!("v" in raw)) {
       throw new Error("Not a compact capture");
     }
-    const stamps = rows.flatMap((r) => [r, ...r.windows]);
+    // A capture stores what the models of an account share once.
+    const { length: models } = modelsOf(pool);
+    const slots = rows.filter((_row, index) => index % models === 0);
+    const stamps = slots.flatMap((r) => [r, ...r.windows]);
     history.push(
       openCapture(
         {
           ...raw,
           at,
           routes: stamps.map(({ observedAt }) => ({ observedAt })),
-          values: rows.flatMap((r) => [
+          values: slots.flatMap((r) => [
             r.streams,
             ...r.windows.flatMap((w) => [
               w.remaining,
@@ -385,7 +399,7 @@ export const bookedPool = (pool: BookedPool): readonly Reading[] => {
             ]),
           ]),
         },
-        rows.map((_, rank) => rank),
+        ranks(rows),
         cache
       )
     );

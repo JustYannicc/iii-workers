@@ -30,9 +30,10 @@ const dialOf = (evidence: Evidence) => {
 
 type Pool = Omit<BookedPool, "booked" | "weeks">;
 const pools = {
-  "4 busy Claude accounts": {
+  "4 busy Claude accounts with three models": {
     accounts: 4,
     busy: 4,
+    models: 3,
     provider: "claude",
     real: 5,
   },
@@ -64,7 +65,7 @@ const evidenceOf = (name: keyof typeof pools, booked: number) => {
 test.each([
   ["4 Claude accounts", 30],
   ["4 Claude accounts", 100],
-  ["4 busy Claude accounts", 15],
+  ["4 busy Claude accounts with three models", 15],
   ["4 Codex accounts", 30],
   ["4 Codex accounts", 100],
   ["8 Codex accounts", 50],
