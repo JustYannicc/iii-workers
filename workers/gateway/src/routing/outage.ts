@@ -66,7 +66,7 @@ export const rejected = (cause: Cause.Cause<unknown>) => {
 
 // Nothing was sent. Settings that can never work, such as TLS ones, are
 // connection errors too, but those fail while connecting.
-const unreachable = (cause: Cause.Cause<unknown>) => {
+export const unreachable = (cause: Cause.Cause<unknown>) => {
   const error = only(cause);
   return (
     error !== undefined &&

@@ -49,6 +49,7 @@ import type { GrantWiring } from "./grant-wiring.ts";
 import { usageReporter } from "./health-file.ts";
 import { inventorySkipped, ScheduledProbe } from "./idle-probe.ts";
 import { adminJournal } from "./managed-admin-audit.ts";
+import { nextPass } from "./next-pass.ts";
 import { openOutbox } from "./outbox.ts";
 import { outsideReport } from "./outside-report.ts";
 import { matchesInventory, serviceProbe, vaultProbe } from "./readiness.ts";
@@ -90,7 +91,10 @@ export const managedExclusions = (
 type Loggers = (typeof References.CurrentLoggers)["Service"];
 
 export const usageMaintenance = (
-  outbox: Effect.Success<ReturnType<typeof openOutbox>>,
+  outbox: Pick<
+    Effect.Success<ReturnType<typeof openOutbox>>,
+    "certify" | "expiredPending" | "flush" | "flushWeeks" | "tools"
+  >,
   file?: string,
   loggers?: Loggers,
   fresh?: () => boolean
@@ -141,11 +145,17 @@ export const usageMaintenance = (
     ),
     Effect.asVoid
   );
+  const next = nextPass();
   const tick = pass.pipe(
-    Effect.matchCause({ onSuccess: () => true, onFailure: () => false }),
-    Effect.flatMap((ok) => {
-      ledger.healthy = ok;
-      return Effect.sleep(ok ? 1000 : 5000);
+    Effect.matchCauseEffect({
+      onSuccess: () => {
+        ledger.healthy = true;
+        return next.afterSuccess;
+      },
+      onFailure: (cause) => {
+        ledger.healthy = false;
+        return next.afterFailure(cause);
+      },
     }),
     Effect.forever
   );
