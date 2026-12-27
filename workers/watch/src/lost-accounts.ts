@@ -21,6 +21,8 @@ interface Spell {
   readonly from: number;
   after: Reading | undefined;
   to: number;
+  /** The first minute that says so. Unread ones before it may hide use. */
+  said: number;
   /** At least one of them says that it is signed out or held. */
   lost: boolean;
   /** How many in a row only say that it could not be read. */
@@ -55,8 +57,9 @@ const missingIn = ({ entries }: Pattern) =>
 // Nobody may see from the page that somebody had just started when an account
 // was lost. Its last minutes count as unseen, whatever they show.
 const hidden = 3 * minute;
-// A balance that refills before the next reading has nowhere to show its use.
-// Nor can planning date Codex use while any other account refills.
+// Use before a refill needs as many minutes before it, since all of it in one
+// could be more than an account takes. And planning cannot date Codex use in a
+// minute in which any other account refills.
 const refillsBy = (row: Reading, { key, provider }: Spell, at: number) =>
   row.routes.some((r) => {
     const own = accountKey(r) === key;
@@ -64,13 +67,14 @@ const refillsBy = (row: Reading, { key, provider }: Spell, at: number) =>
       (own || (r.provider === provider && provider !== "claude")) &&
       r.windows.some(
         ({ resetAt }) =>
-          resetAt !== null && resetAt <= at && (own || resetAt > row.at)
+          resetAt !== null &&
+          (own ? resetAt <= row.at + hidden : resetAt <= at && resetAt > row.at)
       )
     );
   });
 const lastReadings = (history: readonly Reading[], spell: Spell) => {
-  const { from, key } = spell;
-  const lostAt = history[from]?.at ?? 0;
+  const { from, key, said } = spell;
+  const lostAt = history[said]?.at ?? 0;
   let start = from;
   let before: Reading | undefined;
   for (let i = from - 1; i >= 0; i -= 1) {
@@ -119,6 +123,7 @@ const spellsIn = (history: readonly Reading[]) => {
         from: index,
         longest: 0,
         lost,
+        said: index,
         to: index,
       };
       if (!open.has(key)) {
@@ -126,6 +131,7 @@ const spellsIn = (history: readonly Reading[]) => {
         spells.push(spell);
       }
       spell.to = index + 1;
+      spell.said = spell.lost ? spell.said : index;
       spell.lost ||= lost;
       spell.blind = lost ? 0 : spell.blind + 1;
       spell.longest = Math.max(spell.longest, spell.blind);
@@ -278,7 +284,7 @@ const standIn = (
   return {
     ...spell,
     doubts: known?.doubts ?? [],
-    from: known ? start : from,
+    from: start,
     /** Whether the plan counts it, or leaves it out until it signs in. */
     kind: joins ? ("waiting" as const) : found,
     pattern: joins ? undefined : layout,

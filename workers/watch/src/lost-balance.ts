@@ -57,10 +57,10 @@ export const valuesAt = (w: Balance, at: number, observed: number) => {
   if (remaining === limit && observedAt + RESET_LEAD_MS < opened) {
     return [observedAt, limit, 0, -1];
   }
-  const begins = Math.min(opened, ends - 1);
   // A refill before the loss ends the balance, so all of it comes first.
-  const spread = periodMs === undefined && (resetAt ?? ends) >= ends;
-  const time = spread ? ends - begins : 1;
+  const until = Math.min(ends, resetAt ?? ends);
+  const begins = Math.min(opened, until - 1);
+  const time = periodMs === undefined ? until - begins : 1;
   const part = Math.min(1, Math.max(0, (at - begins) / time));
   const left = remaining - Math.ceil(unseen * part);
   return [observedAt, left, 0, resetAt ?? -1];

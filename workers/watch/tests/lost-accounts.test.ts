@@ -649,8 +649,52 @@ test.each([1, 2, 3])(
     const least = plain.minimumAccounts ?? 0;
     assert.ok(least > 0 && least <= (full?.required ?? 0), `${least}`);
     assert.deepEqual(again, plain);
+    // Nor do the readings behind it tell, should the plan's week end just then.
+    const [quiet, begun] = [history, used].map((rows) =>
+      restoreLost(rows)
+        .history.slice(from - 8, from + 2)
+        .map((row) => row.routes)
+    );
+    assert.deepEqual(begun, quiet);
   }
 );
+
+test("a week that refilled while the account was unread gives only a minimum too", () => {
+  const from = 2 * minutes + 1;
+  const pool: Pool = {
+    ...base,
+    out: (account) => (account === 0 ? [[from, never]] : []),
+    seed: 3,
+    unread: (i, account) => account === 0 && i >= from - 3 && i < from,
+    weeks: 4,
+  };
+  const { history } = readPool(pool);
+  const lost = forecastOf(evidenceFor(history, 5, "claude", "account-1"));
+  assert.equal(lost.required, null);
+  assert.ok((lost.minimumAccounts ?? 0) > 0);
+});
+
+test("the estimate before a five-hour refill does not fall into one minute", () => {
+  const from = 11_004;
+  const { history } = readPool({
+    ...base,
+    out: (account) => (account === 0 ? [[from, never]] : []),
+    seed: 3,
+    sessionCost: 100,
+  });
+  const steps = (rows: readonly Reading[]) =>
+    rows.slice(from - 20, from + 2).map((row, i, all) => {
+      const used = (spent(row) ?? 0) - (spent(all[i - 1]) ?? 0);
+      return Math.max(0, used);
+    });
+  const heaviest = Math.max(...steps(history));
+  const plan = steps(restoreLost(history).history);
+  assert.ok(heaviest > 0);
+  assert.ok(
+    Math.max(...plan) <= 2 * heaviest,
+    `${plan.join(" ")} for ${heaviest}`
+  );
+});
 
 // Both limits of the second Codex account refill in minute ten. It is lost two
 // minutes later, with one point of its old week left, and 52 of the new used.
@@ -699,7 +743,7 @@ test.each([
       [
         {
           certain: false,
-          from: start + 8 * minute,
+          from: start + 6 * minute,
           missing: undefined,
           used: 1,
         },
