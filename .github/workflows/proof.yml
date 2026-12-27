@@ -4,7 +4,7 @@ on:
     branches: ["proof/question-kept-1"]
 permissions:
   contents: read
-env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1", WITH_FIX: 3f0b470d74572aa2379161e5b2e495e336ca8a26, RELEASED: d64e51ba571d11201b08ae7d08721ee7700b9cf9 }
+env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", SKIP_UI_BUILD: "1", WITH_FIX: 3f0b470d74572aa2379161e5b2e495e336ca8a26, FOR_III: 9e562d706f2631860f4371759fd6798ea52248af, RELEASED: d64e51ba571d11201b08ae7d08721ee7700b9cf9 }
 jobs:
   context-manager:
     name: ${{ matrix.name }}
@@ -14,11 +14,13 @@ jobs:
         include:
           - { name: "1.4.2 as released: the three scenarios with a notice fail", at: RELEASED }
           - { name: "1.4.2 with the fix: everything, and Clippy", at: WITH_FIX }
+          - { name: "for iii: context-manager", at: FOR_III }
+          - { name: "for iii: harness", at: FOR_III, harness: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ env[matrix.at] }}" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir context-manager/ui build
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir context-manager/ui build && pnpm --dir harness/ui build
       - run: rustup show active-toolchain || rustup toolchain install
         working-directory: context-manager
       - name: The five scenarios on the released code
@@ -31,9 +33,23 @@ jobs:
           sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out" | tee "$RUNNER_TEMP/plain" | tail -n 120
           grep -q '5 scenarios (2 passed, 3 failed)' "$RUNNER_TEMP/plain"
       - name: Everything with the fix
-        if: matrix.at == 'WITH_FIX'
+        if: matrix.at != 'RELEASED' && !matrix.harness
         working-directory: context-manager
         run: |
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --all-features -- -D warnings
           cargo test --locked --all-features --no-fail-fast
+      - name: The harness half
+        if: matrix.harness
+        working-directory: harness
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && export III_ENGINE_BIN=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$III_ENGINE_BIN"
+          export PATH="$(dirname "$III_ENGINE_BIN"):$PATH"; cd - > /dev/null
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features --lib compact
+          cargo test --locked --all-features --test autocompact --test compact_command
