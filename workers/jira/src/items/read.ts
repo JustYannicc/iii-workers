@@ -1,5 +1,5 @@
 import { ServiceRefused, given } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import type { Result } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { keeping, problemOf, refreshAfter, stamp } from "item-pages";
@@ -281,27 +281,38 @@ const wholeOf = (who: Source, { key }: Address) =>
 const issueOnce = (
   who: Source,
   address: Address,
-  { age, fresh }: { readonly age: number; readonly fresh: boolean | undefined }
+  {
+    age,
+    fresh,
+    within,
+  }: {
+    readonly age: number;
+    readonly fresh: boolean | undefined;
+    readonly within: number;
+  }
 ) =>
   issues(
     who,
     idOf(address),
     { age, fresh },
-    wholeOf(who, address).pipe(asPage(who, { what: address.key }))
+    wholeOf(who, address).pipe(asPage(who, { what: address.key, within }))
   );
 
 const talkOnce = (
   who: Source,
   address: Address,
   before: number | undefined,
-  fresh: boolean | undefined
+  {
+    fresh,
+    within,
+  }: { readonly fresh: boolean | undefined; readonly within: number }
 ) =>
   talks(
     who,
     JSON.stringify([idOf(address), before]),
     { age: AGE, fresh },
     talkOf(who, address.key, before).pipe(
-      asPage(who, { what: `the comments of ${address.key}` })
+      asPage(who, { what: `the comments of ${address.key}`, within })
     )
   );
 
@@ -334,16 +345,18 @@ export const readItemLive = implement(
       if (older instanceof ItemsFailed) {
         return yield* older;
       }
-      return yield* asked(address, account, (who) =>
+      return yield* asked(address, account, (who, ends) =>
         Effect.gen(function* readWhole() {
+          const within = ends - (yield* Clock.currentTimeMillis);
           const [{ at: time, late: itemLate, value }, said] = yield* Effect.all(
             [
               issueOnce(who, address, {
                 // Whoever goes back in the comments has the issue in front of them.
                 age: older === undefined ? AGE : ROOM_AGE,
                 fresh,
+                within,
               }),
-              Effect.result(talkOnce(who, address, older, fresh)),
+              Effect.result(talkOnce(who, address, older, { fresh, within })),
             ],
             { concurrency: 2 }
           );

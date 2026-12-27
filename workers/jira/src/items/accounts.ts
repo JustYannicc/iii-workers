@@ -6,12 +6,13 @@ import { SiteLookup } from "atlassian";
 import { isServiceAccount, listAccounts } from "connect/contracts";
 import type { Account } from "connect/contracts";
 import { given } from "connect/service";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { call } from "iii-effect";
 import {
+  ANSWERS_WITHIN,
   invalid,
-  keeping,
   keepOnly,
+  keeping,
   problemOf,
   waitsForSignIn,
 } from "item-pages";
@@ -156,13 +157,9 @@ export const known = Effect.gen(function* findSources() {
 export const at = ({ account, host }: Source) =>
   siteOf({ account, site: host });
 
-/** The first answer of the accounts that can see it: the next one is asked for what one does not see. */
-export const asked = <A, R>(
-  { host }: Address,
-  account: string | undefined,
-  read: (who: Source) => Effect.Effect<A, ItemsFailed, R>
-) =>
-  Effect.gen(function* inTurn() {
+/** The accounts that reach the site of an issue, or why there is none. */
+export const reaching = ({ host }: Address, account?: string) =>
+  Effect.gen(function* findThere() {
     const { problems, sources } = yield* known;
     const there = sources.filter(
       (each) =>
@@ -173,15 +170,32 @@ export const asked = <A, R>(
     const waiting = problems.find(
       (one) => account === undefined || one.account === account
     );
-    let failure =
-      waiting === undefined
-        ? new ItemsFailed({
-            code: "not_signed_in",
-            said: `No connected Jira account${account === undefined ? "" : ` ${account}`} reaches ${host}.`,
-          })
-        : new ItemsFailed({ ...waiting, said: waiting.message });
+    if (there.length > 0) {
+      return there;
+    }
+    return yield* waiting === undefined
+      ? new ItemsFailed({
+          code: "not_signed_in",
+          said: `No connected Jira account${account === undefined ? "" : ` ${account}`} reaches ${host}.`,
+        })
+      : new ItemsFailed({ ...waiting, said: waiting.message });
+  });
+
+/**
+ * The first answer of the accounts that can see it: the next one is asked for what one does not see, and
+ * nobody once the time for all of it is over.
+ */
+export const asked = <A, R>(
+  address: Address,
+  account: string | undefined,
+  read: (who: Source, ends: number) => Effect.Effect<A, ItemsFailed, R>
+) =>
+  Effect.gen(function* inTurn() {
+    const ends = (yield* Clock.currentTimeMillis) + ANSWERS_WITHIN;
+    const there = yield* reaching(address, account);
+    let failure = invalid("Nobody could be asked.");
     for (const who of there) {
-      const answer = yield* Effect.result(read(who));
+      const answer = yield* Effect.result(read(who, ends));
       if (answer._tag === "Success") {
         return answer.success;
       }

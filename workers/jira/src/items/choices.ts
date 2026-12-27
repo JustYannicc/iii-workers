@@ -1,7 +1,14 @@
 import { ServiceRefused, given } from "connect/service";
 import { Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { ANSWERS_WITHIN, holdOf, keeping, problemOf } from "item-pages";
+import {
+  ANSWERS_WITHIN,
+  holdOf,
+  keeping,
+  problemOf,
+  tellingOf,
+  willPass,
+} from "item-pages";
 // People and labels to choose from. While somebody types, a question that was asked is not asked again.
 import { ItemsFailed } from "item-pages/format";
 import type { Item, Problem } from "item-pages/format";
@@ -10,9 +17,9 @@ import { itemChoices } from "../contracts/items.ts";
 import type { Choice, ChoicesInput } from "../contracts/items.ts";
 import { service } from "../service.ts";
 import { API } from "../site.ts";
-import { asked, at, forPeople, known } from "./accounts.ts";
+import { at, forPeople, known, reaching } from "./accounts.ts";
 import type { Source } from "./accounts.ts";
-import { addressIn, notAnId } from "./address.ts";
+import { addressIn, notAnId, scopeOf } from "./address.ts";
 import { inProjects } from "./jql.ts";
 import { knownItems, notShown, placesByHost } from "./list-ask.ts";
 import { validOf } from "./not-valid.ts";
@@ -182,29 +189,36 @@ const lookFor = (
     );
   });
 
-/** The names for these projects of one site: the next account is asked for what one is not shown. */
+/**
+ * The names for these projects of one site, or for one issue in one of them. The next account is asked for what
+ * one is not shown, and also where one gives no answer; with no time left nobody is.
+ */
 const lookIn = (
   there: readonly Source[],
   field: ChoicesInput["field"],
   search: string,
   scopes: readonly string[],
-  ends: number
+  ends: number,
+  issue?: string
 ) =>
   Effect.gen(function* inTurn() {
     const all: Choice[] = [];
     let missing = scopes;
     let isMore = false;
+    const failures: ItemsFailed[] = [];
     for (const who of there) {
       const found = yield* Effect.result(
-        lookFor(who, field, search, { scopes: missing }, ends)
+        lookFor(
+          who,
+          field,
+          search,
+          issue === undefined ? { scopes: missing } : { issue },
+          ends
+        )
       );
       if (found._tag === "Failure") {
-        const { code } = found.failure;
-        if (code === "not_found" || code === "forbidden") {
-          continue;
-        }
-        // Another wait would outlast the call.
-        return { all, more: isMore, problems: [problemOf(found.failure)] };
+        failures.push(found.failure);
+        continue;
       }
       all.push(...found.success.all);
       isMore ||= found.success.more;
@@ -213,7 +227,11 @@ const lookIn = (
         break;
       }
     }
-    return { all, more: isMore, problems: notShown(there, missing) };
+    const failure = tellingOf(failures);
+    if (missing.length === 0 || failure === undefined || !willPass(failure)) {
+      return { all, more: isMore, problems: notShown(there, missing) };
+    }
+    return { all, more: isMore, problems: [problemOf(failure)] };
   });
 
 /** What the issues that were listed had in them. */
@@ -264,14 +282,19 @@ export const itemChoicesLive = implement(itemChoices, (input) =>
       if (address === undefined) {
         return yield* notAnId;
       }
-      return yield* asked(address, undefined, (who) =>
-        lookFor(who, field, search, { issue: address.key }, ends)
-      ).pipe(
-        Effect.match({
-          onFailure: (failure) => answer([], false, [problemOf(failure)]),
-          onSuccess: ({ all, more }) => answer(once(all), more, []),
-        })
+      const there = yield* Effect.result(reaching(address));
+      if (there._tag === "Failure") {
+        return answer([], false, [problemOf(there.failure)]);
+      }
+      const { all, more, problems } = yield* lookIn(
+        there.success,
+        field,
+        search,
+        [scopeOf(address.key)],
+        ends,
+        address.key
       );
+      return answer(once(all), more, problems);
     }
     if (places === undefined) {
       const seen = seenIn(yield* knownItems, field).filter(fits(search));
