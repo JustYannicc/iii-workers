@@ -34,6 +34,7 @@ export const ruleAccount = (
 const ruleErrorCodes = new Set([
   "TIMEOUT",
   "FORBIDDEN",
+  "answer_unwritten",
   "function_not_found",
   "interrupted",
   "invalid_input",
