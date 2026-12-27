@@ -20,7 +20,11 @@ jobs:
           - { what: "moving, broken on purpose", run: "bash /tmp/look/mutants-move.sh" }
           - { what: "folded, a look in the browser", look: pics-folded, run: "bash /tmp/look/go.sh try-folded" }
           - { what: "moving, a look in the browser", look: pics-move, run: "bash /tmp/look/go.sh try-move" }
+          - { what: "tab title, tests and types", commit: 273cb31e4558324c1db2dce1f9167ccaf5c7f678, run: "cd ade/web && pnpm exec vitest run src/App src/components/workspace && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { what: "tab title, in the browser", commit: 273cb31e4558324c1db2dce1f9167ccaf5c7f678, look: pics-title, run: "bash /tmp/look/go.sh try-title" }
     name: ${{ matrix.what }}
+    env:
+      WANTED: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -28,6 +32,7 @@ jobs:
         with: { path: line }
       - name: Get the commit
         run: |
+          COMMIT=${WANTED:-$COMMIT}
           cp -r line/look /tmp/look && rm -rf line
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
