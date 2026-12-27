@@ -5,6 +5,7 @@ import { Message } from '../src/components/chat/Message'
 import { TooltipProvider } from '../src/components/shadcn/tooltip'
 import type { Message as MessageType } from '../src/types/chat'
 import '../src/components/chat/conversation-design.css'
+import '../src/components/chat/tool-group.css'
 import '../src/index.css'
 
 const createdAt = Date.UTC(2026, 0, 1, 9)

@@ -59,6 +59,9 @@ test('pictures', async ({ page }) => {
         asked.length = 0
         await page.evaluate((one) => (window as unknown as W).show(one), scene)
         await page.waitForTimeout(1200)
+        // The page draws no further than the window: make it as tall as what is in it.
+        const tall = await page.evaluate(() => Math.max(700, document.documentElement.scrollHeight))
+        if (tall > 700) await page.setViewportSize({ width, height: tall }).then(() => page.waitForTimeout(400))
         const name = `${PART}-${scene}-${theme}-${width}`
         const shot = await page.screenshot({ fullPage: true, path: `${OUT}/${name}.png` })
         said[name] = {
