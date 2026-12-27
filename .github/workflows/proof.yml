@@ -1,0 +1,70 @@
+name: Claude seats without a weekly limit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  behind:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: gateway 1
+            run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts --shard 1/4
+          - part: gateway 2
+            run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts --shard 2/4
+          - part: gateway 3
+            run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts --shard 3/4
+          - part: gateway 4
+            run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts --shard 4/4
+          - part: watch
+            run: pnpm -C workers/watch test
+          - part: routing
+            run: pnpm -C packages/pool-routing test
+          - part: both releases
+            run: pnpm -C workers/pools exec vitest run --config ../../vitest.config.ts tests/previous-release.test.ts
+          - part: operator report
+            run: python3 -m unittest discover -s examples/pool-runtime -p 'test_managed_signals.py'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - run: ${{ matrix.run }}
+  proxy:
+    name: proxy ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: format and vet
+            run: test -z "$(gofmt -d . | tee /dev/stderr)" && go vet ./...
+          - part: tests with race detection
+            run: go test -race -count=1 ./...
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: examples/cliproxy/go.sum
+      - run: ${{ matrix.run }}
