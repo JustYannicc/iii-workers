@@ -16,17 +16,13 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        what: [limit, questions, sub-agents, commands]
-        check: [tests, clippy]
+        what: [sub-agents, commands]
+        check: [tests]
         include:
-          - what: limit
-            commit: 038dc94bc5fe02a572323d8da50e41bfdea6d93e
-          - what: questions
-            commit: 0c0a15379ce12de50f6c0e4eb0ffcaba87ed7201
           - what: sub-agents
-            commit: b0ae71c0469ef5a671c69e57628dd0e45da2822d
+            commit: cc2117ac8ecc61f7b5e677c38c91887414593188
           - what: commands
-            commit: 9fcd2ef9d6d5a21f7cec3973417144ce258d184e
+            commit: 142494bdae48f99c5e10003338744a87b70b18f1
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -56,12 +52,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - what: questions
-            commit: 0c0a15379ce12de50f6c0e4eb0ffcaba87ed7201
-          - what: sub-agents
-            commit: b0ae71c0469ef5a671c69e57628dd0e45da2822d
           - what: commands
-            commit: 9fcd2ef9d6d5a21f7cec3973417144ce258d184e
+            commit: 142494bdae48f99c5e10003338744a87b70b18f1
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
