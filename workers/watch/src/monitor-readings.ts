@@ -104,7 +104,7 @@ const excuses = (
           refilled(route) !== undefined
       ) &&
       (writerSilent ||
-        group.some((r) => serves(r) || refilled(r)?.canServe === true))
+        group.some((r) => serves(r) || refilled(r)?.hasBalance === true))
     ) {
       unconfirmed.add(provider);
     }
