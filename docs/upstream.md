@@ -233,6 +233,12 @@ Status: **filed** [iii-hq/iii#2827](https://github.com/iii-hq/iii/pull/2827), op
 
 On React Native sockets without a finite `bufferedAmount`, the proposed `iii-browser-sdk` change limits each writer to 1 MiB or 1,024 frames over its lifetime. Each reader has the same limits on unread data. The Expo example shows how to close a connection when the app enters the background and reconnect when it returns.
 
+### Notice a browser connection that died without closing
+
+Status: **filed** [iii-hq/iii#2946](https://github.com/iii-hq/iii/pull/2946), open.
+
+After sleep or a change of network a browser can keep a dead socket open for minutes, and until it closes the SDK says `connected` while calls run into their timeouts. The change asks the engine with the `ping` it already answers, when the page or the network comes back, after a call that nothing followed and after 30 quiet seconds, and replaces a connection that stays silent.
+
 ## To iii: the engine
 
 ### Bind worker names to authenticated RBAC sessions
@@ -246,6 +252,12 @@ The proposed `worker_names` field lists the exact names an RBAC session may regi
 Status: **filed** [iii-hq/iii#2940](https://github.com/iii-hq/iii/pull/2940), open. Builds on [#2822](https://github.com/iii-hq/iii/pull/2822).
 
 When a worker's new connection closes while its `Reattach` is still running, the engine marks the observers connected to a connection that is gone, and they stay for good. With the change they stay suspended for the next `Reattach`, or are disposed when the grace period ends. A late answer of the registration hook no longer touches an observer that another connection has taken over.
+
+### Give `AuthResult` a default in the Rust helpers
+
+Status: **filed** [iii-hq/iii#2943](https://github.com/iii-hq/iii/pull/2943), open.
+
+A Rust auth function builds `AuthResult` with a struct literal, which stops compiling with every field the struct gains. With `Default` it names what it sets and ends in `..Default::default()`. The default is what an auth function that returns `{}` says: the worker is admitted and may register functions.
 
 ### Say who a calling connection belongs to
 
@@ -927,7 +939,7 @@ The proposed `tailscale::dns::config::*`, `users::*` and `tailnet::settings::*` 
 
 Status: **filed** [iii-hq/workers#2776](https://github.com/iii-hq/workers/pull/2776), open. Builds on [#2663](https://github.com/iii-hq/workers/pull/2663).
 
-An egress route sends one program's traffic out through a fixed exit node, while the host's own Tailscale stays as it is. Each route is a userspace `tailscaled` with its own node, behind a loopback proxy that forwards only while the exit node is online and in use. The pull request names the two moments in which traffic can still leave from the host. Two follow-ups build on it: a route can make its node's auth key ([#2780](https://github.com/iii-hq/workers/pull/2780)), and a locked route stays as it is until the worker restarts ([#2796](https://github.com/iii-hq/workers/pull/2796)).
+An egress route sends one program's traffic out through a fixed exit node, while the host's own Tailscale stays as it is. Each route is a userspace `tailscaled` with its own node, behind a loopback proxy that forwards only while the exit node is online and in use. The pull request names the two moments in which traffic can still leave from the host. Three follow-ups build on it: a route can make its node's auth key ([#2780](https://github.com/iii-hq/workers/pull/2780)), a locked route stays as it is until the worker restarts ([#2796](https://github.com/iii-hq/workers/pull/2796)), and the worker's page shows the routes and chooses their exit node ([#3000](https://github.com/iii-hq/workers/pull/3000)).
 
 ### `tailscale`: whois reports what the policy grants a caller
 
@@ -1187,7 +1199,7 @@ The proposed Voices section lets a person choose presets, voices by language and
 
 Status: **filed** [iii-hq/workers#2416](https://github.com/iii-hq/workers/pull/2416), open.
 
-When a worker offers `dictionary::list`, `voice` can use its entries to hint at likely words, correct transcription mistakes and respell words before speaking.
+When a worker offers `dictionary::list`, `voice` can use its entries to hint at likely words, correct transcription mistakes and respell words before speaking. [#3157](https://github.com/iii-hq/workers/pull/3157) lets a caller of `llm-router` give the names and terms a recogniser should listen for.
 
 ### Let a provider's upstream request carry its trace
 
