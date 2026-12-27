@@ -26,7 +26,7 @@ jobs:
           - what: sub-agents
             commit: 18ab799a28abc5e2016040d667d62a8ef5b2064a
           - what: commands
-            commit: 18ab799a28abc5e2016040d667d62a8ef5b2064a
+            commit: 3e28c17cda76dc822125246e8cd9ee3bb52c2bfe
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -61,7 +61,7 @@ jobs:
           - what: sub-agents
             commit: 18ab799a28abc5e2016040d667d62a8ef5b2064a
           - what: commands
-            commit: 18ab799a28abc5e2016040d667d62a8ef5b2064a
+            commit: 3e28c17cda76dc822125246e8cd9ee3bb52c2bfe
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
