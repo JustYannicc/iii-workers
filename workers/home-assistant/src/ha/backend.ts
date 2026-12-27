@@ -497,6 +497,13 @@ export const homeAssistantLayer = ({
 
       const act = (message: Message) =>
         liveWithin(ACT_WAITS_SECONDS).pipe(
+          Effect.mapError((failure) =>
+            failure instanceof Unavailable
+              ? new Unavailable({
+                  reason: `${failure.reason}; the action was not sent`,
+                })
+              : failure
+          ),
           Effect.flatMap(({ connection }) => connection.request(message))
         );
 
