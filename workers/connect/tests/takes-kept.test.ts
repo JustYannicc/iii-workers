@@ -589,6 +589,58 @@ test("a key a script writes over one given once is not the account's", async () 
   assert.equal(made.secrets.get(LICENCE), "st_a-scripts-3");
 });
 
+test("the worker a key is for can read it, whoever could before, and they never read the new one", async () => {
+  const { made, run, within } = world();
+  made.secrets.set(LICENCE, "a-scripts-own-key");
+  made.readersOf.set(LICENCE, ["a-script"]);
+  const readAt: unknown[] = [];
+  made.afterWrite = (name) => {
+    if (name === LICENCE) {
+      readAt.push(made.readersOf.get(name));
+    }
+  };
+  succeeded(
+    await run(
+      within(
+        Effect.gen(function* replaces() {
+          yield* registerDeclared;
+          const { consent } = yield* replaceConsentLive.handler({
+            service: "stealth",
+          });
+          yield* linkNewKeyLive.handler({
+            key: KEY,
+            replace: consent,
+            service: "stealth",
+          });
+        })
+      )
+    )
+  );
+  assert.equal(made.secrets.get(LICENCE), KEY);
+  assert.deepEqual(readAt, [[]], "nobody but connect, while it is written");
+  assert.deepEqual(made.readersOf.get(LICENCE), ["stealth"]);
+
+  // As an earlier connect left one: its own by its record, and closed to the worker it is for.
+  made.readersOf.set(LICENCE, ["a-script"]);
+  succeeded(await run(within(round)));
+  assert.deepEqual(made.readersOf.get(LICENCE), ["stealth"]);
+});
+
+test("a store that did not set the readers is asked again at the next round", async () => {
+  const { made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  made.refuseReaders.add(LICENCE);
+  succeeded(await run(within(started)));
+  assert.notDeepEqual(made.readersOf.get(LICENCE), ["stealth"]);
+  made.refuseReaders.delete(LICENCE);
+  succeeded(await run(within(round)));
+  const taken = await row();
+  assert.equal(taken.accounts, 1);
+  assert.equal(taken.keptElsewhere, false);
+  assert.equal(made.secrets.get(LICENCE), KEY);
+  assert.deepEqual(made.readersOf.get(LICENCE), ["stealth"]);
+});
+
 test("a yes that ran out replaces no key a round took over", async () => {
   const { made, row, run, within } = world();
   made.secrets.set(LICENCE, KEY);

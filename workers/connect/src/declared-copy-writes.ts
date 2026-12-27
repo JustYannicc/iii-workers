@@ -30,7 +30,7 @@ import type { Handover } from "./declared-entries.ts";
 import { keep } from "./declared-leftovers.ts";
 import { deliveryKey, nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
-import { TokenStore } from "./token-store.ts";
+import { readBy, TokenStore } from "./token-store.ts";
 
 /**
  * One change of the declared copies at a time: what decides a write or a delete is read again
@@ -184,8 +184,25 @@ const valueFor = Effect.fnUntraced(function* valueFor(
 });
 
 /**
- * Writes `next` over exactly `expected` and reads it back. Its record names it first, and says it
- * is being written until it is read back, so nothing is let go of before.
+ * Takes the readers `next` does not name off a secret that is there, before it holds the new value:
+ * one of them never reads what is another worker's. Those it had.
+ */
+const narrowed = Effect.fnUntraced(function* narrowed(next: Written) {
+  const had = Option.getOrElse(
+    yield* (yield* TokenStore).readersOf(next.secret),
+    (): readonly string[] => []
+  );
+  const stay = had.filter((reader) => next.readers.includes(reader));
+  if (stay.length < had.length) {
+    yield* readBy(next.secret, stay);
+  }
+  return had;
+});
+
+/**
+ * Writes `next` over exactly `expected`, reads it back and lets its readers read it. Its record
+ * names it first, and says it is being written until all of that is done, so nothing is let go of
+ * before and the next round does what was left.
  */
 const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
   copy: { readonly key: string; readonly service: string },
@@ -199,18 +216,44 @@ const writeOver = Effect.fn("connect.declared.writeOver")(function* writeOver(
     ...(before ?? { ...next, ...copy }),
     writing: next,
   });
+  const isThere = Option.isSome(expected);
+  const had = isThere ? yield* narrowed(next) : [];
   if (!(yield* store.write(next.secret, value, expected, next.readers))) {
-    // Someone else's write came first, so nothing of this one is there.
+    // Someone else's write came first, so nothing of this one is there, its readers included.
+    if (isThere) {
+      yield* readBy(next.secret, had);
+    }
     yield* before === undefined
       ? copies.remove(copy.key)
       : copies.set(copy.key, before);
     return "kept_elsewhere";
   }
   const back = yield* store.read(next.secret);
-  return Option.isSome(back) &&
-    (yield* fingerprintOf(back.value)) === next.written
-    ? "written"
-    : "unconfirmed";
+  if (
+    Option.isNone(back) ||
+    (yield* fingerprintOf(back.value)) !== next.written
+  ) {
+    return "unconfirmed";
+  }
+  if (isThere) {
+    yield* readBy(next.secret, next.readers);
+  }
+  return "written";
+});
+
+/**
+ * A copy an earlier connect wrote over a secret that was there kept the readers of before, and the
+ * worker it is for could not read it. One it can read is left alone, with whoever else was let in.
+ */
+const repairReaders = Effect.fnUntraced(function* repairReaders(next: Written) {
+  const allowed = yield* (yield* TokenStore).readersOf(next.secret);
+  if (
+    Option.exists(allowed, (each) =>
+      next.readers.some((reader) => !each.includes(reader))
+    )
+  ) {
+    yield* readBy(next.secret, next.readers);
+  }
 });
 
 /**
@@ -260,6 +303,7 @@ export const put = Effect.fn("connect.declared.put")(function* put(
     Option.isSome(ours) &&
     unchanged(stored, next, decision)
   ) {
+    yield* repairReaders(next);
     return "same";
   }
   // Someone else's, whatever it holds: only connect's own record of what it wrote makes a

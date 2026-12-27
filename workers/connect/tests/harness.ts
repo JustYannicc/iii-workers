@@ -289,7 +289,7 @@ const makeLayer = (
             : ("readable" as const)
         );
       }),
-    // As iii's secrets worker keeps them: readers set when a secret is written, gone with it.
+    // As iii's secrets worker keeps them: readers set when a secret is made, gone with it.
     readersOf: (name) =>
       Effect.suspend(() =>
         world.readsDown
@@ -357,7 +357,7 @@ const makeLayer = (
         readersOf.delete(name);
         world.afterRemove?.(name);
       }),
-    write: (name, value, expected, readers) =>
+    write: (name, value, expected, readers = []) =>
       Effect.suspend(() => {
         if (
           world.storeDown ||
@@ -379,8 +379,11 @@ const makeLayer = (
           onSome: (wanted) => Option.contains(current, Redacted.value(wanted)),
         });
         if (same) {
+          // A secret that was there keeps its readers, whatever the write names.
+          if (Option.isNone(current)) {
+            readersOf.set(name, readers);
+          }
           secrets.set(name, Redacted.value(value));
-          readersOf.set(name, readers ?? readersOf.get(name) ?? []);
           // Connect's own key is made with the first sign-in, whatever comes of that one.
           world.writes += name === KEY_NAME ? 0 : 1;
           world.afterWrite?.(name);
