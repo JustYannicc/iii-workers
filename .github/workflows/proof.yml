@@ -11,12 +11,12 @@ jobs:
       max-parallel: 2
       matrix:
         run:
-          - cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib && cargo test --locked --test appearance --test schemas && cargo test --locked --test integration tabs_
+          - cargo fmt --all -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked --lib && cargo test --locked --test schemas && for i in $(seq 20); do cargo test --locked --test appearance > out 2>&1 || { cat out; echo "red in try $i of 20"; exit 1; }; done && grep "test result" out && echo "light and dark green 20 of 20" && cargo test --locked --test integration tabs_
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b2b527deec5cd27abc82648ff5240f0a08d6be0e
+      COMMIT: 8ab45ddbf9ae58c4aabd0efa7943be1c8f09d836
       FOLDER: browser
       ALSO: ""
       SKIP_UI_BUILD: "1"
