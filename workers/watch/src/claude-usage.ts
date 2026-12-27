@@ -35,6 +35,8 @@ export const closingDebit = (
 
 export interface Step {
   readonly frame: Frame;
+  /** What a limit may still have taken at its end, unlike a measured use. */
+  readonly estimated?: boolean;
   readonly debit: Uint16Array;
   readonly at: number;
 }
@@ -380,7 +382,12 @@ export const measureUsage = (
       if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
         return refusal.enrollment;
       }
-      steps.push({ frame: { ...frame, enrolled }, at, debit: tail });
+      steps.push({
+        frame: { ...frame, enrolled },
+        at,
+        debit: tail,
+        estimated: true,
+      });
     }
     return undefined;
   };

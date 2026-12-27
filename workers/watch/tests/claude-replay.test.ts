@@ -338,6 +338,236 @@ test("a balance increase with no reported reset remains unexplained", () => {
   assert.equal(result, refusal.reset);
 });
 
+// Account b fills most of each session. Account a stands for new accounts.
+// Two of each piece of work need two accounts with a session at that time.
+const threeSessions = (used: (index: number) => number, dated: boolean) =>
+  minutes(870, (at, index) => {
+    const own = index % 300 >= 30 ? 9000 : 0;
+    const past = 9000 * Math.floor(index / 300);
+    const idle = route(at, [0, used(index)], "a");
+    return [
+      {
+        ...idle,
+        windows: idle.windows.map((window) => ({
+          ...window,
+          resetAt: dated ? window.resetAt : null,
+        })),
+      },
+      route(at, [own, Math.floor((past + own) / 100)], "b"),
+    ];
+  });
+
+test.each([
+  ["has dates", true],
+  ["was never used", false],
+])(
+  "new accounts refill by their own use, whether the one they copy %s",
+  (_name, dated) => {
+    const result = threeSessions(() => 0, dated);
+    assert.ok(!("reason" in result));
+    // The third session needs an account that worked in the first.
+    const request = { ...trial(3, 0), headcount: 2 };
+    assert.equal(replayClaude(result.steps, request, 0), null);
+    assert.equal(
+      replayClaude(result.steps, { ...request, headcount: 4 }, 0)?.at,
+      start + 30 * minute
+    );
+  }
+);
+
+test.each([
+  ["with a session", true],
+  ["unused", false],
+])(
+  "a limit refills a period after its first use, not when the real one did: opened %s",
+  (_name, dated) => {
+    // The work comes at minute 590, just before the real session ends, and again
+    // at minute 620.
+    const result = minutes(630, (at, index) => {
+      const used = (index >= 590 && index < 600) || index >= 620 ? 6000 : 0;
+      const own = route(at, [used, 0], "a");
+      const windows = own.windows.map((w, i) =>
+        i === 0 && index < 590 && !dated ? { ...w, resetAt: null } : w
+      );
+      return [{ ...own, windows }, route(at, [0, 0], "b")];
+    });
+    assert.ok(!("reason" in result));
+    const twice = (accountCount: number) =>
+      replayClaude(
+        result.steps,
+        { ...trial(accountCount, 0), headcount: 2 },
+        1
+      );
+    assert.equal(twice(3)?.at, start + 620 * minute);
+    assert.equal(twice(4), null);
+  }
+);
+
+test("only the use that a limit may have taken at its end is an estimate", () => {
+  const result = minutes(302, (at, index) => [route(at, [index % 300, 0])]);
+  assert.ok(!("reason" in result));
+  assert.deepEqual(
+    result.steps.flatMap((step) => (step.estimated === true ? [step.at] : [])),
+    [start + 300 * minute - 1]
+  );
+});
+
+test("a refilled limit holds the reserve back again", () => {
+  const result = minutes(320, (at, index) => {
+    const second = index >= 310 ? 9000 : 0;
+    return [route(at, [index >= 305 && index < 310 ? 5000 : second, 0])];
+  });
+  assert.ok(!("reason" in result));
+  assert.equal(replayClaude(result.steps, trial(1, 0.1), 0), null);
+  assert.equal(
+    replayClaude(result.steps, trial(1, 0.2), 0)?.at,
+    start + 310 * minute
+  );
+});
+
+test("an estimated use costs units but does not start a session", () => {
+  const result = minutes(310, (at, index) => {
+    let used = 0;
+    if (index >= 200) {
+      used = index >= 305 ? 9000 : 4500;
+    }
+    const row = route(at, [used, 0]);
+    const resetAt = index < 200 ? null : start + 200 * minute + session;
+    return [
+      {
+        ...row,
+        windows: row.windows.map((w, i) => (i === 0 ? { ...w, resetAt } : w)),
+      },
+    ];
+  });
+  assert.ok(!("reason" in result));
+  const { 4: early } = result.steps;
+  assert.ok(early);
+  // Five hours after the estimate, the session that really began in minute 200
+  // still runs.
+  const estimate = {
+    ...early,
+    debit: new Uint16Array([9, 0]),
+    estimated: true,
+  };
+  const steps = result.steps.toSpliced(5, 0, estimate);
+  assert.equal(replayClaude(steps, trial(1, 0.2), 0)?.at, start + 305 * minute);
+});
+
+// One account and what it uses of its week on some days, with the week end that
+// each reading shows, if any.
+type Day = readonly [on: number, used: number, ends?: number];
+const day = 1440 * minute;
+const onDays = (days: readonly Day[], limits: readonly number[] = [0, 0]) => {
+  const readings = minutes(days.length, (at) => [route(at, limits, "a")]);
+  assert.ok(!("reason" in readings));
+  return readings.steps.map((step, i) => {
+    const [on, used, ends] = days[i] ?? [0, 0];
+    const at = start + on * day;
+    const { counters = [] } = step.frame.slots[0] ?? {};
+    const values = [...step.frame.values];
+    for (const { name, offset } of counters) {
+      const known = name === "seven_day" && ends !== undefined;
+      values[offset + 3] = known ? start + ends * day : noReset;
+    }
+    // The work counts towards the last limit.
+    const debit = new Uint16Array([...limits.slice(1).fill(0), used]);
+    return { ...step, at, debit, frame: { ...step.frame, at, values } };
+  });
+};
+
+// The week ends on day 2 and on day 9. Nobody uses it before day 8.
+const lateUse = (last: number) =>
+  onDays([
+    [0, 0, 2],
+    [3, 0],
+    [8, 9000],
+    [last, 9000],
+  ]);
+
+test("a week ends at the account's own time, however late it was used", () => {
+  assert.equal(replayClaude(lateUse(9.5), trial(1, 0), 0), null);
+  assert.equal(
+    replayClaude(lateUse(8.5), trial(1, 0), 0)?.at,
+    start + 8.5 * day
+  );
+});
+
+test("the first date that any reading shows tells every end of a week", () => {
+  // It shows on day 10 and says day 17, so the week also ends on days 3 and 10.
+  // Counted from the first use, it would end on day 8.
+  const shown: Day = [10.5, 0, 17];
+  const fits = onDays([[0, 0], [1, 9000], [4, 9000], shown]);
+  assert.equal(replayClaude(fits, trial(1, 0), 0), null);
+  const again = onDays([[0, 0], [1, 9000], [4, 9000], [9, 9000], shown]);
+  assert.equal(replayClaude(again, trial(1, 0), 0)?.at, start + 9 * day);
+});
+
+test("a week that never shows a date lasts seven days from its first use", () => {
+  const used: Day[] = [
+    [0, 0],
+    [1, 9000],
+    [5, 500],
+  ];
+  const later = onDays([...used, [8.5, 9000]]);
+  assert.equal(replayClaude(later, trial(1, 0), 0), null);
+  const early = onDays([...used, [7.5, 9000]]);
+  assert.equal(replayClaude(early, trial(1, 0), 0)?.at, start + 7.5 * day);
+});
+
+test("a week for one model that never shows a date ends with the common week", () => {
+  const used: Day[] = [
+    [0, 0, 3],
+    [1, 9000, 3],
+    [4, 9000, 10],
+  ];
+  const fable = [0, 0, 0];
+  assert.equal(replayClaude(onDays(used, fable), trial(1, 0), 0), null);
+  const again = onDays([...used, [9, 9000, 10]], fable);
+  assert.equal(replayClaude(again, trial(1, 0), 0)?.at, start + 9 * day);
+});
+
+test("the week of a new account ends with that of the one it copies", () => {
+  const twice = { ...trial(2, 0), headcount: 2 };
+  const used: Day[] = [
+    [0, 0, 2],
+    [1, 9000, 2],
+    [3, 9000, 9],
+  ];
+  assert.equal(replayClaude(onDays(used), twice, 0), null);
+  const again = onDays([...used, [8.5, 9000, 9]]);
+  assert.equal(replayClaude(again, twice, 0)?.at, start + 8.5 * day);
+});
+
+test("a session in use at the opening ends when a later reading says so", () => {
+  // It ends in minute 200. Only the first reading lacks the date.
+  const origin = start - 100 * minute;
+  const result = minutes(220, (at, index) => {
+    const [first, second] = [index < 200, index >= 210];
+    const used = first ? 9000 : Number(second) * 3000;
+    const own = route(at, [used, 0], "a", "opus", origin);
+    const windows = own.windows.map((w, i) =>
+      i === 0 && index === 0 ? { ...w, resetAt: null } : w
+    );
+    return [{ ...own, windows }];
+  });
+  assert.ok(!("reason" in result), JSON.stringify(result));
+  assert.equal(replayClaude(result.steps, trial(1, 0), 0), null);
+});
+
+test("a new account starts without the session of the one it copies", () => {
+  // The session of account a ends in minute 100. The work comes before that and
+  // again after it.
+  const result = minutes(120, (at, index) => {
+    const used = (index >= 50 && index < 100) || index >= 110 ? 9000 : 0;
+    const origin = start - 200 * minute;
+    return [route(at, [used, 0], "a", "opus", origin)];
+  });
+  assert.ok(!("reason" in result));
+  const twice = { ...trial(2, 0), headcount: 2 };
+  assert.equal(replayClaude(result.steps, twice, 0)?.at, start + 110 * minute);
+});
+
 test("independent refills in one minute restore credit in timestamp order", () => {
   const result = minutes(2, (at, i) =>
     [40_000, 10_000].map((offset, index) => {
