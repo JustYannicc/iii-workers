@@ -88,3 +88,21 @@ jobs:
       - run: pnpm --dir voice/ui build
       - if: always()
         run: pnpm --dir voice/ui test
+  dialog:
+    name: New chat dialog
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 99b31c6a363925537b054aac5fbc572e920b9575 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: pnpm exec biome check src/components/chat/NewChatDialog.tsx src/components/chat/NewChatDialog.test.tsx
+      - if: always()
+        working-directory: ade/web
+        run: pnpm exec tsc -b --noEmit
+      - if: always()
+        working-directory: ade/web
+        run: pnpm exec vitest run src/components/chat/NewChatDialog.test.tsx src/App.voice.test.tsx src/lib/voice-setup.test.ts
