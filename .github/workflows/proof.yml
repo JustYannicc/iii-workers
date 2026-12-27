@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { commit: 55ecabf604d74163b5fad81050de952db1aaa08d, scenarios: "INT-086", more: "" }
+          - { commit: bc4726c4d72b456fb9a079f5e6d27ce60682dd9e, scenarios: "INT-087", more: "" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
