@@ -1,7 +1,7 @@
 name: Try a public commit in a running console
 on:
   push:
-    branches: ["proof/pictures-in-the-sentence-try"]
+    branches: ["proof/pictures-in-the-sentence-try*"]
 permissions:
   contents: read
 jobs:
