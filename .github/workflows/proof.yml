@@ -15,7 +15,7 @@ jobs:
             run: |
               cargo clippy --locked --all-targets --all-features --no-deps -- -D warnings; lint=$?
               UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff > ../schemas.diff; cat ../schemas.diff
-              cargo test --locked --all-features --lib --no-fail-fast; lib=$?
+              cargo test --locked --all-features --lib --no-fail-fast -- --test-threads=1; lib=$?
               BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --test render_app -- --test-threads=1 --nocapture; app=$?
               BROWSER_TEST_REQUIRE_ENGINE=1 cargo test --locked --all-features --test render_html -- --test-threads=1; html=$?
               echo "RESULT lint $lint lib $lib app $app html $html"; [ "$lint$lib$app$html" = 0000 ]
@@ -62,6 +62,17 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Get the pinned files the build and the tests need, as the browser's own workflow does
+        working-directory: browser
+        run: |
+          ./scripts/fetch_curl_impersonate_artifacts.sh x86_64-unknown-linux-gnu
+          ./scripts/fetch_chromium_artifacts.sh fetch x86_64-unknown-linux-gnu
+          chrome="$PWD/target/scrapling-chromium/x86_64-unknown-linux-gnu/chrome-linux64/chrome"
+          "$chrome" --version
+          echo "SCRAPLING_CHROMIUM_EXECUTABLE=$chrome" >> "$GITHUB_ENV"
+          echo "PYTHONHASHSEED=0" >> "$GITHUB_ENV"
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg && ffmpeg -version | head -1
       - name: Let Chromium have its sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; google-chrome --version
       - name: Run it
