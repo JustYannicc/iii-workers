@@ -18,9 +18,9 @@ jobs:
         check: [tests, clippy]
         include:
           - what: turns in traces
-            commit: ccbfd0a9fb63da7d55a993fe3d995dc359ae0213
+            commit: 2be3d104c96f3ea7cca54b86e82e188e2f9cf2a5
           - what: app server
-            commit: 60d93ac74db050ae33786ceb77ff51832ae32f81
+            commit: 3b98fb935a0069f43546d0fe2c6744473fe3df6e
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -52,7 +52,7 @@ jobs:
     timeout-minutes: 100
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 91277ef81b09856047c30f4e1abd23dd86cc9265 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f903a51e6a093dead57839d079e8a8fc1f513277 && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Add the listing, for this run only
         run: |
           git apply --recount <<'PATCH'
