@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/n37-servers-proof"]
+    branches: ["proof/n37-servers-proof-2"]
 permissions:
   contents: read
 jobs:
@@ -18,17 +18,25 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 92ed68cc66deb304776bd3aa1e6fbcde8e346187 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5d403e0392f95f88fb535ae9917c48dff3e92f10 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
       - name: Tests of the servers and the jobs, library and program
         if: matrix.part == 'tests'
         run: "cd ide && cargo test --locked --lib --bins --no-fail-fast -- servers:: jobs:: functions:: exec::"
-      - name: The test fails without the change
+      - name: Tests of the jobs from outside
+        if: matrix.part == 'tests'
+        run: "cd ide && cargo test --locked --no-fail-fast --test jobs_lifecycle --test function_handlers"
+      - name: Tests of the process helpers
+        if: matrix.part == 'tests'
+        run: "cd crates/processes && cargo test --locked --no-fail-fast"
+      - name: The new tests fail without the change
         if: matrix.part == 'tests' && runner.os == 'Linux'
         run: |
-          sed -i 's/found.unknown = unread \&\& .*/found.unknown = false \&\& unread \&\& !chat.is_some_and(|chat| self.is_all_from(chat, members));/' ide/src/servers/rows.rs; git diff --stat | grep -q rows.rs
-          cd ide; cargo test --locked --lib --no-run; if cargo test --locked --lib -- servers::rows; then echo "green without it"; exit 1; fi
+          sed -i 's/unread |= self.machine.is_running(\*pid);/unread |= self.machine.start_token(*pid).is_some();/; s/|| session.is_some_and(marked)/|| session.is_some_and(|_| false)/' ide/src/servers/rows.rs
+          test "$(git diff --numstat ide/src/servers/rows.rs | cut -f1)" = 2
+          cd ide; cargo test --locked --lib --no-run; cargo test --locked --lib -- servers::rows 2>&1 | tee ../without.log || true
+          grep -q 'an_unread_program_counts_for_as_long_as_it_runs ... FAILED' ../without.log; grep -q 'the_command_that_began_the_session_speaks_for_its_groups ... FAILED' ../without.log
       - name: Clippy and format
         if: matrix.part == 'clippy'
-        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+        run: (cd crates/processes && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings); cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
