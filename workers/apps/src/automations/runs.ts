@@ -39,7 +39,7 @@ import { Store } from "./store.ts";
 import type { Ended, Run } from "./store.ts";
 import { readRun } from "./transcript.ts";
 
-const PREFIX = "automation";
+export const PREFIX = "automation";
 /** The most calls one run makes. */
 const MOST_CALLS = 2000;
 

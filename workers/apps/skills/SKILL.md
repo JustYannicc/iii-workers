@@ -23,7 +23,7 @@ To build one: find the event and the functions (`directory::search_functions`, o
 
 - Do not add an `ask` step before a call that already asks: the person would be asked twice. Use `ask` for a choice only they can make, or to show a text where `notify::send` cannot deliver.
 - Prefer `if`, `collect` and plain calls over `think`: a `think` step costs tokens on every run.
-- "Each mail in its own chat" is a `chat` step inside `each` (every day at 9: a `schedule`, a call that lists, `each`, an `if` or a `think` that decides, `chat`), or after an event. Write its `task` out, with no `{{path}}`; what it is about goes whole into `about`. The agent in it calls nothing, so it knows only what `about` holds and what the person writes. One run starts at most five and one automation twenty within a day (settings of Apps); the person is told how many items were left out.
+- "Each mail in its own chat" is a `chat` step inside `each` (every day at 9: a `schedule`, a call that lists, `each`, an `if` or a `think` that decides, `chat`), or after an event. Write its `task` out, with no `{{path}}`; what it is about goes whole into `about`. The agent in it calls nothing, so it knows only what `about` holds and what the person writes. One run starts at most five, one automation twenty within a day and all together fifty (settings of Apps); the person is told how many items were left out.
 - For one message about a list, use `collect` and send its `text`; `each` would send one per item.
 - A run sees an answer whole or not at all: ask functions for few items and few fields, since more than about 250 KB fails the step.
 - Work that needs an agent to decide what to do next is not an automation: use a scheduled chat or iii's `workflow`.

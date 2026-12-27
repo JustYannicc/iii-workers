@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Schema } from "effect";
-import { call, CallFailed } from "iii-effect";
+import { call, CallFailed, waitFor } from "iii-effect";
 import { stateSet } from "iii-effect/state";
 import {
   DeliveryExpired,
@@ -22,6 +22,7 @@ import {
 import { ChatCounts } from "../src/automations/chat-counts.ts";
 import {
   getAutomation,
+  holdChat,
   listAutomations,
   onAccess,
   runAutomation,
@@ -182,6 +183,16 @@ test("every day at 9 each mail that is wanted gets a chat of its own, and the ot
   assert.deepEqual(first?.options.functions, { allow: [], deny: [] });
   // No name iii's memory takes: it learns nothing from the chat, and hands it nothing.
   assert.equal(first?.session.metadata.memory_bank, "(none)");
+  assert.equal(first?.session.metadata.holds_text_of_others, true);
+  // Said in each from its start, before anybody acts on an answer.
+  assert.deepEqual(
+    world.lined.map(({ entry_id }) => entry_id),
+    [`${first?.session_id}_from`, `${second?.session_id}_from`]
+  );
+  assert.match(
+    world.lined[0]?.custom.data.message ?? "",
+    /a text somebody else wrote.*A copy is an ordinary chat\.$/u
+  );
   assert.equal(first?.options.agent, "automation-reader");
   assert.equal(first?.session.metadata.agent_profile.id, "automation-reader");
   assert.equal(first?.harness, "iii");
@@ -250,6 +261,30 @@ test("a word about what was left out that did not go out is tried again, but not
       assert.equal(yield* counts.untold(id), 2);
       const later = Date.now() + 62 * 60_000;
       assert.equal((yield* counts.due(id, later))?.count, 1);
+    })
+  );
+});
+
+test("all automations together start only so many chats a day, and one left out takes no place", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    Effect.gen(function* together() {
+      const counts = yield* ChatCounts;
+      const most = { all: 3, day: 2, run: 9 };
+      const now = Date.now();
+      const begin = (automation: string, id: string, at = now) =>
+        counts.begin({ automation, before: 0, id, most }, at);
+      assert.equal(yield* begin("a", "a1"), true);
+      assert.equal(yield* begin("a", "a2"), true);
+      // Its own limit: the place is still there for another one.
+      assert.equal(yield* begin("a", "a3"), false);
+      assert.equal(yield* begin("b", "b1"), true);
+      assert.equal(yield* begin("b", "b2"), false);
+      assert.equal(yield* begin("c", "c1"), false);
+      // Tried again it is the same chat, and a day later there is room.
+      assert.equal(yield* begin("b", "b1"), true);
+      assert.equal(yield* begin("c", "c1", now + 25 * 3_600_000), true);
     })
   );
 });
@@ -441,6 +476,112 @@ test("a chat that gets full access says once that somebody else's text is in it"
     [...new Set(world.lined.map(({ entry_id }) => entry_id))],
     ["about_1_access"]
   );
+});
+
+/** What the harness gets to hear before a turn or a call of a chat. */
+const held = async (
+  world: World,
+  given: Partial<typeof holdChat.input.Type> = {}
+) =>
+  await onWorld(
+    world,
+    call(holdChat, {
+      agent_id: "automation-reader",
+      point: "pre_turn",
+      session_id: "about_1",
+      ...given,
+    })
+  );
+
+test("a chat about a stranger's text goes on only as a profile that may call nothing", async () => {
+  const world = withModel();
+  assert.deepEqual(await held(world), { decision: "continue" });
+  const lost = await onWorld(
+    world,
+    call(holdChat, { point: "pre_turn", session_id: "about_1" })
+  );
+  assert.equal(lost.decision, "deny");
+  assert.match(lost.reason ?? "", /It no longer runs as an agent profile/u);
+  const unnamed = await held(world, { agent_id: null });
+  assert.equal(unnamed.decision, "deny");
+  world.agentMay = ["mail::list"];
+  const wide = await held(world);
+  assert.match(wide.reason ?? "", /it may call none/u);
+  world.agentMay = "unlisted";
+  const unlisted = await held(world);
+  assert.equal(unlisted.decision, "deny");
+  world.agentMay = null;
+  const away = await held(world);
+  assert.equal(away.decision, "deny");
+  assert.match(away.reason ?? "", /cannot be read/u);
+});
+
+test("no call in such a chat passes, whatever it runs as, and no other chat is held", async () => {
+  const world = withModel();
+  const refused = await held(world, { point: "pre_call" });
+  assert.equal(refused.decision, "deny");
+  assert.match(refused.reason ?? "", /calls no function/u);
+  const others = await Promise.all(
+    ["pre_turn", "pre_call"].map(
+      async (point) => await held(world, { point, session_id: "s_about_1" })
+    )
+  );
+  assert.deepEqual(others, [
+    { decision: "continue" },
+    { decision: "continue" },
+  ]);
+});
+
+test("in a run's chat only the calls the run made pass, whoever writes there and whatever they allow", async () => {
+  const world = withModel();
+  const chat = "automation_morning_1";
+  const own = made("found", "mail::list");
+  const other = made("theirs", "mail::list");
+  world.messages.set(chat, [
+    { ...own, provider: "apps" },
+    { ...other, provider: "p" },
+  ]);
+  const asking = async (id?: string) =>
+    await held(world, {
+      point: "pre_call",
+      session_id: chat,
+      ...(id !== undefined && { call: { id } }),
+    });
+  assert.deepEqual(await asking("found"), { decision: "continue" });
+  const theirs = await asking("theirs");
+  assert.match(theirs.reason ?? "", /only the run itself calls/u);
+  const unknown = await asking("gone");
+  assert.equal(unknown.decision, "deny");
+  const unnamed = await asking();
+  assert.equal(unnamed.decision, "deny");
+  // The same id again, by somebody else's model: the latest counts.
+  world.messages.set(chat, [
+    { ...own, provider: "apps" },
+    { ...own, provider: "p" },
+  ]);
+  const taken = await asking("found");
+  assert.equal(taken.decision, "deny");
+  // They may still talk there: a turn goes on, and calls nothing.
+  const turn = await held(world, { point: "pre_turn", session_id: chat });
+  assert.deepEqual(turn, { decision: "continue" });
+});
+
+test("the harness is asked to ask before each turn and call of these chats alone", async () => {
+  const world = withModel();
+  await onWorld(
+    world,
+    waitFor("both hooks", () => world.hooks.length === 2)
+  );
+  assert.deepEqual(
+    world.hooks.map(({ function_id }) => function_id).toSorted(),
+    ["harness::hook::on-pre-call", "harness::hook::on-pre-turn"]
+  );
+  for (const { args, function_id } of world.hooks) {
+    const isCall = function_id.endsWith("call");
+    const sessions = isCall ? ["about_*", "automation_*"] : ["about_*"];
+    assert.deepEqual(args?.sessions, sessions);
+    assert.equal(args?.on_error, "fail_closed");
+  }
 });
 
 const LONG = "n".repeat(80);

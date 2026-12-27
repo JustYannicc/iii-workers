@@ -9,7 +9,11 @@ const DOORS = ["messages::notes::send", "notify::send"] as const;
 export const neverTaken = (failure: { readonly _tag: string }): boolean =>
   DOORS.some((door) => neverLanded(failure, door));
 
-const LOST: ReadonlySet<string> = new Set(["TIMEOUT", "invocation_stopped"]);
+const LOST: ReadonlySet<string> = new Set([
+  "TIMEOUT",
+  "interrupted",
+  "invocation_stopped",
+]);
 
 /** Whether one of the two took the word, or may have, and its answer never came: slow, or stopped. */
 export const isAnswerLost = (failure: { readonly _tag: string }): boolean =>

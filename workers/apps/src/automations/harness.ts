@@ -68,6 +68,7 @@ export const harnessStart = defineFunction({
           id: Schema.String,
           name: Schema.String,
         }),
+        holds_text_of_others: Schema.Literal(true),
         memory_bank: Schema.String,
         started_by: Schema.Struct({ id: Schema.String, name: Schema.String }),
       }),

@@ -11,6 +11,7 @@ export {
   describeSave,
   describeSwitch,
   getAutomation,
+  holdChat,
   listAutomations,
   NoAnswer,
   NoSuchAutomation,

@@ -5,7 +5,13 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { Clock, Effect, Option, Predicate, Schema } from "effect";
-import { call, EvlogLogger, implement, sayingChanges } from "iii-effect";
+import {
+  call,
+  EvlogLogger,
+  implement,
+  saidOnce,
+  sayingChanges,
+} from "iii-effect";
 import { notify } from "notify/contracts";
 import type { Failure } from "notify/contracts";
 
@@ -30,7 +36,8 @@ import { stepUnderWay } from "./under-way.ts";
 import type { UnderWay } from "./under-way.ts";
 import { asText, isObject } from "./values.ts";
 
-const PREFIX = "about_";
+/** What the id of each such chat begins with. */
+export const PREFIX = "about_";
 /** The most of a text a chat is given: more is cut, and the chat says so. */
 const MOST_TEXT = 60_000;
 const MOST_TURNS = 20;
@@ -108,6 +115,18 @@ const startedIn = (done: UnderWay["done"]): number =>
 
 const none = (note: string): Outcome => ({ note, started: false });
 
+/** Both lines are copied along with a chat, so they say of which one they are true. */
+const HELD =
+  "In the chat the automation started, the agent can call no function. A copy is an ordinary chat.";
+
+/** A line of this worker's in a chat of ours, once for each `what`; the model reads none of them. */
+const line = (chat: string, what: string, message: string) =>
+  call(appendEntry, {
+    custom: { custom_type: "notice", data: { message, tone: "warn" } },
+    entry_id: `${chat}_${what}`,
+    session_id: chat,
+  });
+
 const begin = (
   { done, next, run }: UnderWay,
   step: ChatStep,
@@ -123,7 +142,7 @@ const begin = (
     if (model === undefined) {
       return none("No model is set up on this engine.");
     }
-    const { chatTokens, mostChatsPerDay, mostChatsPerRun } =
+    const { chatTokens, mostChatsOfAll, mostChatsPerDay, mostChatsPerRun } =
       yield* settings.get;
     const chat = `${PREFIX}${hashOf(run.automation, run.id, next.callId)}`;
     const mayStart = yield* (yield* ChatCounts).begin(
@@ -131,13 +150,17 @@ const begin = (
         automation: run.automation,
         before: startedIn(done),
         id: chat,
-        most: { day: mostChatsPerDay, run: mostChatsPerRun },
+        most: {
+          all: mostChatsOfAll,
+          day: mostChatsPerDay,
+          run: mostChatsPerRun,
+        },
       },
       yield* Clock.currentTimeMillis
     );
     if (!mayStart) {
       return none(
-        `No chat: an automation starts at most ${mostChatsPerRun} in one run and ${mostChatsPerDay} within a day.`
+        `No chat: an automation starts at most ${mostChatsPerRun} in one run and ${mostChatsPerDay} within a day, and all together at most ${mostChatsOfAll}.`
       );
     }
     // The same key, chat and message however often it is tried: it is started once.
@@ -158,6 +181,8 @@ const begin = (
           metadata: {
             // The console reads this one, and then sends no prompt of its own, which would end the limit.
             agent_profile: { id: agent.id, name: agent.name },
+            // For whoever reads chats: what an agent finds in this one, somebody else may have written.
+            holds_text_of_others: true,
             memory_bank: NO_MEMORY,
             started_by: { id: run.automation, name: run.name },
           },
@@ -167,6 +192,14 @@ const begin = (
       },
       { timeout: "20 seconds" }
     ).pipe(triedAgain(() => true));
+    yield* line(
+      chat,
+      "from",
+      `An automation started this chat about a text somebody else wrote, such as a mail. That text can try to steer the agent, so check what the answer says before you act on it. ${HELD}`
+    ).pipe(
+      triedAgain(() => true),
+      saidOnce("saying in a chat whose text is in it")
+    );
     return { chat, started: true } satisfies Outcome;
   });
 
@@ -203,13 +236,13 @@ export const startChatLive = implement(startChat, () =>
 /** What the person is told: how many items got no chat, how many runs ended early, and where they are. */
 const wordOf = (
   { count, runs }: LeftOut,
-  most: { readonly day: number; readonly run: number }
+  most: { readonly all: number; readonly day: number; readonly run: number }
 ) => ({
   body: [
     ...(count === 0
       ? []
       : [
-          `${count === 1 ? "One item" : `${count} items`} got no chat, because more came than it may start (${most.run} in one run, ${most.day} within a day) or because one could not be started.`,
+          `${count === 1 ? "One item" : `${count} items`} got no chat, because more came than it may start (${most.run} in one run, ${most.day} within a day, ${most.all} of all automations together) or because one could not be started.`,
         ]),
     ...(runs.length === 0
       ? []
@@ -249,8 +282,10 @@ export const tellLeftOut = (automation: Automation) =>
     if (left === undefined) {
       return;
     }
-    const { mostChatsPerDay, mostChatsPerRun } = yield* settings.get;
+    const { mostChatsOfAll, mostChatsPerDay, mostChatsPerRun } =
+      yield* settings.get;
     const { body, said } = wordOf(left, {
+      all: mostChatsOfAll,
       day: mostChatsPerDay,
       run: mostChatsPerRun,
     });
@@ -278,25 +313,18 @@ const readAccess = Schema.decodeUnknownOption(
   Schema.Struct({ mode: Schema.Literal("full"), session_id: Schema.String })
 );
 
-/** Says once in a chat of ours whose text is in it, when the person gives it more access. */
+/** Says once in a chat of ours that more access changes nothing in it, when the person gives it some. */
 export const onAccessLive = implement(onAccess, ({ input }) =>
   Effect.gen(function* noteAccess() {
     const raised = Option.getOrUndefined(readAccess(input));
     if (raised?.session_id.startsWith(PREFIX) !== true) {
       return { noted: false };
     }
-    yield* call(appendEntry, {
-      custom: {
-        custom_type: "notice",
-        data: {
-          message:
-            "An automation started this chat about a text somebody else wrote, such as a mail. That text can try to steer the agent. The agent here can call no function, whatever access you choose.",
-          tone: "warn",
-        },
-      },
-      entry_id: `${raised.session_id}_access`,
-      session_id: raised.session_id,
-    });
+    yield* line(
+      raised.session_id,
+      "access",
+      `A text somebody else wrote is in this chat, so full access changes nothing in it. ${HELD}`
+    );
     return { noted: true };
   })
 );

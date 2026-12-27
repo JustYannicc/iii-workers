@@ -32,11 +32,13 @@ export interface ChatAgent {
 
 const read = (id: string) => call(getAgent, { id }, { timeout: "10 seconds" });
 
-/** The profile, and whether it holds a chat to calling nothing; `trying` says how often it is read. */
-export const chatAgent = Effect.fn("chatAgent")(function* readAgent(
-  trying: (once: ReturnType<typeof read>) => ReturnType<typeof read> = identity
+type Trying = (once: ReturnType<typeof read>) => ReturnType<typeof read>;
+
+/** The profile `id`, and whether it holds a chat to calling nothing; `trying` says how often it is read. */
+export const agentCalled = Effect.fn("agentCalled")(function* readAgent(
+  id: string,
+  trying: Trying = identity
 ) {
-  const { chatAgent: id } = yield* settings.get;
   const found = Option.getOrUndefined(
     yield* trying(read(id)).pipe(Effect.option)
   );
@@ -55,3 +57,9 @@ export const chatAgent = Effect.fn("chatAgent")(function* readAgent(
         problem: `The agent profile ${id} may call functions: with a stranger's text in the chat it may call none, so its front matter has functions_policy with an empty allow.`,
       };
 });
+
+/** The same for the profile the settings name, which new chats run as. */
+export const chatAgent = (trying?: Trying) =>
+  settings.get.pipe(
+    Effect.flatMap(({ chatAgent: id }) => agentCalled(id, trying))
+  );

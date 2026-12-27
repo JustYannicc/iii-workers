@@ -41,6 +41,16 @@ export const settings = defineSettings({
         "The model for the steps of an automation that need a judgment or a text, or empty for the default model of the first account that is set up.",
       title: "Model for thinking steps",
     }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+    mostChatsOfAll: Schema.Int.check(
+      Schema.isGreaterThanOrEqualTo(1),
+      Schema.isLessThanOrEqualTo(10_000)
+    )
+      .annotate({
+        description:
+          "All automations together start at most this many chats within a day, and you are told how many items were left out.",
+        title: "Most chats of all automations per day",
+      })
+      .pipe(Schema.withDecodingDefaultKey(Effect.succeed(50))),
     mostChatsPerDay: Schema.Int.check(
       Schema.isGreaterThanOrEqualTo(1),
       Schema.isLessThanOrEqualTo(1000)

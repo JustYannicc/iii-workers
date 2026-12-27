@@ -279,6 +279,28 @@ export const onAccess = defineFunction({
   output: Schema.Struct({ noted: Schema.Boolean }),
 });
 
+/**
+ * The harness's hook before a turn and before a call, for the chats of runs and those runs start alone.
+ * It is no private function: the engine takes none as an observer's target.
+ */
+export const holdChat = defineFunction({
+  description:
+    "Holds a chat an automation started to calling nothing, and a run's own chat to the calls the run makes. The harness asks it before each turn and call of these chats; it decides nothing for anybody else.",
+  id: "apps::hold-chat",
+  input: Schema.Struct({
+    agent_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    call: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+    point: Schema.String,
+    session_id: Schema.String,
+  }),
+  internal: true,
+  output: Schema.Struct({
+    decision: Schema.Literals(["continue", "deny"]),
+    reason: Schema.optionalKey(Schema.String),
+  }),
+  readOnly: true,
+});
+
 /** Where the engine delivers what automations watch. */
 export const onTrigger = defineFunction({
   callerBound: true,

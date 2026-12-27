@@ -19,6 +19,8 @@ rules:
   - "!apps::on-trigger"
   # The engine says when a chat gets full access; the worker then writes one line into it.
   - "!apps::on-access"
+  # The harness asks before each turn and call of a run's chat and of one a run started.
+  - "!apps::hold-chat"
   # llm-router's own calls: the worker as the model of its runs.
   - "!provider::apps::*"
   - apps::list
