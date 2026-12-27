@@ -1,0 +1,35 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+jobs:
+  pages:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "console types and design", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx" }
+          - { name: "console tests 1 of 2", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { name: "console tests 2 of 2", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "harness page", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test" }
+          - { name: "each guard broken once", commit: d35429cecfeaf4e3f375396e4136b63e7c044de9, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+          - { name: "MCP client page", commit: cc4839d4e0b87bd0e79679c2aca885566711afa4, run: "pnpm --dir mcp-client/ui build && pnpm --dir mcp-client/ui test" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github.raw" -o ../break.py "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/break.py?ref=$GITHUB_SHA"
+      - name: Packages
+        working-directory: code
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: code
+        run: ${{ matrix.run }}
