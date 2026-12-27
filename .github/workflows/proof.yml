@@ -4,6 +4,7 @@ on:
     branches: ["proof/machine-trouble-4"]
 permissions:
   contents: read
+  actions: read
 env:
   COMMIT: 5036f1eb553f7c282697c7fc5f45a31523c78d82
 jobs:
@@ -66,3 +67,43 @@ jobs:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
       - run: ${{ matrix.run }}
+  # A real volume that fills up, and CPUs that are really overloaded.
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - name: Get the commit and the scripts
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }}
+          git show FETCH_HEAD:zz-disk.spec.ts > ade/web/e2e/zz-disk.spec.ts && git show FETCH_HEAD:cpu.sh > "$RUNNER_TEMP/cpu.sh"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52052380617, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/*
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir system/native-ui build
+      - name: The worker
+        working-directory: system
+        run: (rustup show active-toolchain || rustup toolchain install) && cargo build --locked && ls -la target/debug/system
+      - name: The console's pages and the browser
+        working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs && pnpm exec vite build && ls dist/index.html
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch(() => process.exit(1))"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: A full disk, in the console
+        working-directory: ade/web
+        run: |
+          truncate -s 1G "$RUNNER_TEMP/small.img" && mkfs.ext4 -q -m 0 "$RUNNER_TEMP/small.img"
+          sudo mkdir -p /mnt/small && sudo mount -o loop "$RUNNER_TEMP/small.img" /mnt/small && sudo chown "$USER" /mnt/small && df -h / /mnt/small
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics TRY_SMALL=/mnt/small TRY_SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system
+          pnpm exec playwright test e2e/zz-disk.spec.ts --reporter=line --workers=1
+      - name: Overloaded CPUs
+        if: always()
+        run: III=$GITHUB_WORKSPACE/bin/iii SYSTEM=$GITHUB_WORKSPACE/system/target/debug/system bash "$RUNNER_TEMP/cpu.sh"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
