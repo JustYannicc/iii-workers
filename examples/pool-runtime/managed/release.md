@@ -189,7 +189,7 @@ It needs two things from a site:
 python3 -IBS managed/office_lock.py
 ```
 
-It ends with exit code 0 when this host can run the release. Otherwise it names what is missing. Without a running pool it can check the kernel only, and says so.
+It ends with exit code 0 when this host can run the release. Otherwise it names what is missing. If no running pool answers it can check the kernel only, and says so. Then look in the Tailscale admin console yourself whether network flow logs are on.
 
 **Keep the firewall.** The lock covers TCP. Tailscale reaches the exits over UDP, so that stays open to its program, and the lock says nothing about the host's other programs.
 
