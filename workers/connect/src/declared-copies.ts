@@ -33,6 +33,7 @@ import {
 } from "./declared-copy-records.ts";
 import type { Copy, Reviewed } from "./declared-copy-records.ts";
 import {
+  givenBack,
   holdsCopy,
   oneChange,
   put,
@@ -565,9 +566,12 @@ const reviseCopy = Effect.fn("connect.declared.reviseCopy")(
     }
     if (yield* mayTakeBack(copy, readable)) {
       yield* takeBack(copy);
-    } else if (readable && leftOf(copy).length > 0) {
+      return;
+    }
+    const looked = yield* givenBack(copy);
+    if (readable && leftOf(looked).length > 0) {
       // Copies left under names it moved from: tried again at every check while the file reads.
-      yield* letGo(copy);
+      yield* letGo(looked);
     }
   }
 );

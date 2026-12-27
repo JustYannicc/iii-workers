@@ -61,7 +61,16 @@ export const CopySchema = Schema.Struct({
    * may hold it or the value above: either is connect's to replace or delete. The first write of
    * a copy has no value above it yet, and names this one in both places.
    */
-  writing: Schema.optionalKey(Value),
+  writing: Schema.optionalKey(
+    Schema.Struct({
+      ...Value.fields,
+      /**
+       * Who read the secret before connect took its readers off to write this: given back when it
+       * turns out to be somebody else's still.
+       */
+      readers_before: Schema.optionalKey(Schema.Array(Schema.String)),
+    })
+  ),
   /** Written by an earlier connect: one copy left under a name moved away from. Read, never written. */
   left: Schema.optionalKey(Left),
   /**

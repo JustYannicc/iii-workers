@@ -13,10 +13,12 @@ import {
   services,
   storedAccount,
 } from "../src/accounts.ts";
+import { latestLaunch } from "../src/browser-launch.ts";
 import { browserChromium, workersList } from "../src/callees.ts";
 import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { copies } from "../src/declared-copy-records.ts";
+import { claimKept } from "../src/declared-copy-writes.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
 import { takeOverKept } from "../src/declared-takeover.ts";
@@ -321,6 +323,79 @@ test("a key given once on the page, before its entry kept accounts, is taken ove
   succeeded(await once.run(once.engine(round.pipe(now))));
   assert.equal(once.made.secrets.get(LICENCE), KEY);
   assert.equal(once.made.records("connect.accounts").length, 1);
+});
+
+/** Connect started again with another declaration. */
+const under = (entry: Entry) =>
+  Effect.provideService(Declared, declarationsOf(entry));
+
+test("what a key given once left under an earlier name is deleted once it can be, also after the key is taken over", async () => {
+  const { takes_kept: _taken, ...rest } = ENTRY;
+  const once = { ...rest, kind: "one_time" };
+  const { engine, made, run, within } = world({
+    ...once,
+    store_as: { readers: ["stealth"], secret: "EARLIER_KEY" },
+  });
+  succeeded(
+    await run(within(registerDeclared.pipe(Effect.andThen(paste(KEY)))))
+  );
+  made.refuseRemoves.add("EARLIER_KEY");
+  succeeded(
+    await run(
+      engine(registerDeclared.pipe(Effect.andThen(paste(KEY)), under(once)))
+    )
+  );
+  succeeded(await run(engine(started.pipe(under(ENTRY)))));
+  assert.equal(made.records("connect.accounts").length, 1);
+  assert.equal(made.secrets.get("EARLIER_KEY"), KEY, "not deleted yet");
+  made.refuseRemoves.clear();
+  succeeded(await run(engine(round.pipe(under(ENTRY)))));
+  assert.equal(made.secrets.has("EARLIER_KEY"), false);
+  assert.equal(made.secrets.get(LICENCE), KEY);
+});
+
+test("a key taken over gives back the readers of somebody else's secret connect closed under an earlier name", async () => {
+  const { made, run, within } = world();
+  made.secrets.set("OWN", KEY);
+  made.secrets.set(LICENCE, KEY);
+  made.secrets.set("EARLIER_KEY", "by-hand");
+  made.readersOf.set("EARLIER_KEY", []);
+  const at = new Date().toISOString();
+  const value = {
+    account: "",
+    at,
+    readers: ["stealth"],
+    secret: "EARLIER_KEY",
+    written: "never-landed",
+  };
+  const record = {
+    account: "main",
+    account_id: "a1",
+    connected_at: at,
+    identity: { id: "someone", name: "someone" },
+    scopes: [],
+    secret: "secret://OWN",
+    service: "stealth",
+    status: "connected" as const,
+  };
+  succeeded(
+    await run(
+      within(
+        Effect.gen(function* claims() {
+          yield* copies.set("stealth", {
+            ...value,
+            key: "stealth",
+            service: "stealth",
+            writing: { ...value, readers_before: ["a-script"] },
+          });
+          yield* claimKept(licence, ENTRY.store_as, record, Redacted.make(KEY));
+        })
+      )
+    )
+  );
+  assert.equal(made.secrets.get("EARLIER_KEY"), "by-hand");
+  assert.deepEqual(made.readersOf.get("EARLIER_KEY"), ["a-script"]);
+  assert.deepEqual(made.readersOf.get(LICENCE), ["stealth"]);
 });
 
 test("a launch with the key before says nothing of a new one whose copy is not written yet", async () => {
@@ -730,6 +805,47 @@ test("a key handed over on the Allow page before connect kept when it wrote it i
   );
   const [listed] = succeeded(read).accounts;
   assert.equal(listed?.proof, "proved");
+});
+
+test("a launch says nothing of a key whose Allow never came to its end", async () => {
+  const { browser, engine, made, run } = world();
+  made.secrets.set("OWN", KEY);
+  const at = new Date().toISOString();
+  const account = {
+    account: "main",
+    account_id: "a1",
+    connected_at: at,
+    identity: { id: "someone", name: "someone" },
+    scopes: [],
+    secret: "secret://OWN",
+    service: "stealth",
+    status: "connected" as const,
+  };
+  browser.launch = launched(Date.now() + 1000);
+  const said = await run(
+    engine(
+      Effect.gen(function* handed() {
+        const allowed = {
+          account: "main",
+          account_id: "a1",
+          bindings: [],
+          confirmed_at: at,
+          key: "stealth",
+          secret: "HANDED",
+          service: "stealth",
+          suite: "stealth",
+          worker: "stealth",
+          written: yield* fingerprintOf(Redacted.make(KEY)),
+          written_at: at,
+        };
+        yield* deliveries.set("stealth", { ...allowed, unfinished: true });
+        const cutOff = yield* latestLaunch(licence, account);
+        yield* deliveries.set("stealth", allowed);
+        return [cutOff, (yield* latestLaunch(licence, account))?.said];
+      })
+    )
+  );
+  assert.deepEqual(succeeded(said), [undefined, "took"]);
 });
 
 test("a kept key that is not this service's is left alone, and so is one whose entry does not say so", async () => {
