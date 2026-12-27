@@ -1,0 +1,26 @@
+name: What the SDK's documentation says, checked without an account
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: node ${{ matrix.node }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22.13.0", "24"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Get the SDK
+        run: npm init -y > /dev/null && npm install --ignore-scripts --no-audit --no-fund @cursor/sdk@1.7.0 && du -sh node_modules && ls node_modules
+      - name: Ask it, with no network and a home of its own
+        run: |
+          mkdir -p "$RUNNER_TEMP/home"
+          sudo unshare -n -- sudo -u "$USER" env HOME="$RUNNER_TEMP/home" PATH="$PATH" "$(command -v node)" check.mjs
