@@ -1,7 +1,7 @@
 // The person signs in and does nothing else: iii notices, saves the sign-in and closes the tab.
 import assert from "node:assert/strict";
 
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 import { call } from "iii-effect";
 import { test } from "vitest";
@@ -11,7 +11,15 @@ import type { Site } from "../src/contracts.ts";
 import { firstWords } from "../src/sign-in-banner.ts";
 import { fakeBrowser } from "../src/testing/fake-browser.ts";
 import { harness } from "./harness.ts";
-import { app, key, shop, SHOWS, who, world } from "./unconfirmed-world.ts";
+import {
+  app,
+  key,
+  provider,
+  shop,
+  SHOWS,
+  who,
+  world,
+} from "./unconfirmed-world.ts";
 
 /** A site that keeps no token in its pages, so only where the person is can say it. */
 const plain: Site = { ...shop, apis: [], endpoints: [] };
@@ -485,4 +493,154 @@ test("a page that showed them signed in as its tab closed is one to check again,
   assert.ok(result._tag === "Success", JSON.stringify(result));
   assert.equal(result.success?.why, "not_confirmed");
   assert.equal(h.unconfirmed.size, 1);
+});
+
+/** Cloudflare's page before a site's own, and the script it adds to a page that is the site's. */
+const cloudflare = (script: string, body: string) =>
+  `<html><head><script src="/cdn-cgi/challenge-platform/${script}"></script></head><body>${body}</body></html>`;
+const WALL = cloudflare("h/g/orchestrate/chl_page/v1", "<p>Wait</p>");
+const BESIDE = "scripts/jsd/main.js";
+
+/** A checkbox of a captcha's, which can be all of a page or stand beside a form. */
+const BOX = SHOWS.captcha;
+
+/** What a page can say of the person: in its title, its text and its address. */
+const PERSON = { mail: "ada.private@example.com", name: "Ada Lovelace" };
+const NAMED = `<title>${PERSON.name} (${PERSON.mail})</title><p>${PERSON.name}</p>`;
+
+/** A shop that shows this page everywhere but where its check looks: nobody is in there. */
+const on = (page: string) => (path: string) =>
+  path === "/account" ? SHOWS.visitor : page;
+
+/** What the sign-in's own wide event says of the page it ended on. */
+const lastPage = ({ events }: Awaited<ReturnType<typeof walk>>["h"]) => {
+  const own = events.find(({ action }) => action === `${signIn.id}#person`);
+  assert.ok(own !== undefined, "the sign-in has an event of its own");
+  assert.doesNotMatch(
+    JSON.stringify(own),
+    /example\.com|authorize|lovelace|ada\.private/iu
+  );
+  // Nor does any other event of the run hold what the page says of the person.
+  assert.doesNotMatch(JSON.stringify(events), /lovelace|ada\.private/iu);
+  const { web } = own;
+  assert.ok(Predicate.isObject(web));
+  return Predicate.hasProperty(web, "last_page") ? web.last_page : undefined;
+};
+
+test.each([
+  {
+    page: "a security check of the provider's",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: false, shows: "security_check" },
+    shown: WALL,
+  },
+  {
+    page: "a page with nothing but a captcha",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: true, shows: "nothing_known" },
+    shown: BOX,
+  },
+  {
+    page: "a form with a captcha beside it",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: true, shows: "form" },
+    shown: `${SHOWS.form}${BOX}`,
+  },
+  {
+    page: "a code's page",
+    path: `${provider}/code`,
+    says: { at: "elsewhere", captcha: false, shows: "second_factor" },
+    shown: SHOWS.code,
+  },
+  {
+    page: "a page to confirm who they are",
+    path: "/identity",
+    says: { at: "site", captcha: false, shows: "confirm_identity" },
+    shown: SHOWS.identity,
+  },
+  {
+    page: "the provider's form",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: false, shows: "form" },
+    shown: SHOWS.form,
+  },
+  {
+    page: "a provider's page with a plain text field and a captcha",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: true, shows: "form" },
+    shown: `<input type="text">${BOX}`,
+  },
+  {
+    page: "the site as a visitor sees it",
+    path: "/",
+    says: { at: "site", captcha: false, shows: "signed_out" },
+    shown: cloudflare(BESIDE, `${SHOWS.visitor}<input type="email">`),
+  },
+  {
+    page: "a page that shows both a member and a visitor",
+    path: "/",
+    says: { at: "site", captcha: false, shows: "signed_out" },
+    shown: `${SHOWS.member}${SHOWS.visitor}`,
+  },
+  {
+    page: "a provider's page that looks like the site's own for a member",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: false, shows: "form" },
+    shown: `${SHOWS.member}${SHOWS.form}`,
+  },
+  {
+    page: "a page iii knows nothing of",
+    path: `${provider}/authorize`,
+    says: { at: "elsewhere", captcha: false, shows: "nothing_known" },
+    shown: SHOWS.unsure,
+  },
+])(
+  "a tab closed on $page is said as that, whatever it says of the person",
+  async ({ path, says, shown }) => {
+    const hint = `${path}?login_hint=${encodeURIComponent(PERSON.mail)}`;
+    const bare = await walk(plain, on(shown), [path], "closes");
+    const named = await walk(plain, on(`${NAMED}${shown}`), [hint], "closes");
+    assert.equal(bare.states.at(-1), "needs_person");
+    assert.deepEqual(lastPage(bare.h), says);
+    assert.equal(named.states.at(-1), "needs_person");
+    assert.deepEqual(lastPage(named.h), says);
+  }
+);
+
+test("a sign-in whose time runs out says what page it waited on", async () => {
+  const { h, states } = await walk(
+    plain,
+    () => WALL,
+    [`${provider}/authorize`],
+    "nothing",
+    460
+  );
+  assert.equal(states.at(-1), "needs_person");
+  assert.deepEqual(lastPage(h), {
+    at: "elsewhere",
+    captcha: false,
+    shows: "security_check",
+  });
+});
+
+test("a tab closed on a sign-in that then connects says nothing of a last page", async () => {
+  const { h, states } = await walk(
+    { ...plain, ends_by_hand: true },
+    (path) => {
+      if (path === "/login") {
+        return FORM;
+      }
+      return path === "/account" ? SHOWS.member : "Welcome";
+    },
+    ["/login", "/"],
+    "closes"
+  );
+  assert.equal(states.at(-1), "connected");
+  assert.equal(lastPage(h), undefined);
+});
+
+test("a sign-in that connects says nothing of a last page", async () => {
+  const { h, states } = await walk(shop, () => SHOWS.member, ["/welcome"]);
+  assert.equal(states.at(-1), "connected");
+  assert.equal(lastPage(h), undefined);
 });
