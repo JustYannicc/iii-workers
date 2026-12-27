@@ -16,10 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "ide tests", commit: 429aeca447bc2a5609876e3046e41b12dc4f6887, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ide clippy", commit: 429aeca447bc2a5609876e3046e41b12dc4f6887, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "harness tests", commit: b1393c332515b895452763902caa336d6b76da65, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: b1393c332515b895452763902caa336d6b76da65, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ide tests", commit: 6f64461120af584b7d52e71f59a87630e10ad70a, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ide clippy", commit: 6f64461120af584b7d52e71f59a87630e10ad70a, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "env tests", commit: 82335f305db1a9e7821477d9c993e5c625d7f58b, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "env clippy", commit: 82335f305db1a9e7821477d9c993e5c625d7f58b, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "secrets tests", commit: cbe431bb9239c8f0a879b8c581dd2ff706666f63, folder: secrets, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "secrets clippy", commit: cbe431bb9239c8f0a879b8c581dd2ff706666f63, folder: secrets, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ide broken on purpose", commit: 6f64461120af584b7d52e71f59a87630e10ad70a, folder: ide, run: "python3 $RUNNER_TEMP/mutate.py ide" }
+          - { name: "secrets broken on purpose", commit: cbe431bb9239c8f0a879b8c581dd2ff706666f63, folder: secrets, run: "python3 $RUNNER_TEMP/mutate.py secrets" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -48,36 +52,14 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Get the script that breaks things
+        if: contains(matrix.name, 'broken')
+        run: curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github.raw" -o "$RUNNER_TEMP/mutate.py" "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/mutate.py?ref=$GITHUB_SHA"
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-
-  scenarios:
-    name: question scenarios on a real engine
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" b1393c332515b895452763902caa336d6b76da65 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Engine
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
-      - name: Scenarios
-        run: |
-          for s in INT-037 INT-047 INT-063 INT-064 INT-065; do
-            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
-          done
-          [ -z "${bad:-}" ]
 
   together:
     name: store and shell together on a real engine
@@ -87,9 +69,9 @@ jobs:
       - name: Get the test and both commits
         run: |
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" proof
-          for c in 32682003a4352eb76aac16705532ff967f17f179 429aeca447bc2a5609876e3046e41b12dc4f6887; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
+          for c in cbe431bb9239c8f0a879b8c581dd2ff706666f63 6f64461120af584b7d52e71f59a87630e10ad70a; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
           mkdir -p "$RUNNER_TEMP/person" run/workers/secrets run/workers/ide && cp proof/worker-compose.yaml run/
-          mkdir -p 429aeca447bc2a5609876e3046e41b12dc4f6887/ide/ui/dist && touch 429aeca447bc2a5609876e3046e41b12dc4f6887/ide/ui/dist/page.js 429aeca447bc2a5609876e3046e41b12dc4f6887/ide/ui/dist/styles.css 429aeca447bc2a5609876e3046e41b12dc4f6887/ide/ui/dist/xterm.js
+          mkdir -p 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist && touch 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist/page.js 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist/styles.css 6f64461120af584b7d52e71f59a87630e10ad70a/ide/ui/dist/xterm.js
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -107,31 +89,13 @@ jobs:
         env:
           SKIP_UI_BUILD: "1"
         run: |
-          (cd 32682003a4352eb76aac16705532ff967f17f179/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
-          (cd 429aeca447bc2a5609876e3046e41b12dc4f6887/ide && cargo build --locked)
-          cp 32682003a4352eb76aac16705532ff967f17f179/secrets/target/debug/secrets run/workers/secrets/ && cp 32682003a4352eb76aac16705532ff967f17f179/secrets/iii.worker.yaml run/workers/secrets/
-          cp 429aeca447bc2a5609876e3046e41b12dc4f6887/ide/target/debug/ide run/workers/ide/ && cp 429aeca447bc2a5609876e3046e41b12dc4f6887/ide/iii.worker.yaml run/workers/ide/
+          (cd cbe431bb9239c8f0a879b8c581dd2ff706666f63/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
+          (cd 6f64461120af584b7d52e71f59a87630e10ad70a/ide && cargo build --locked)
+          cp cbe431bb9239c8f0a879b8c581dd2ff706666f63/secrets/target/debug/secrets run/workers/secrets/ && cp cbe431bb9239c8f0a879b8c581dd2ff706666f63/secrets/iii.worker.yaml run/workers/secrets/
+          cp 6f64461120af584b7d52e71f59a87630e10ad70a/ide/target/debug/ide run/workers/ide/ && cp 6f64461120af584b7d52e71f59a87630e10ad70a/ide/iii.worker.yaml run/workers/ide/
       - name: Save, use, look for it everywhere
         run: |
           cd run
           env -i HOME="$RUNNER_TEMP/person" PATH="$PATH" LANG=C.UTF-8 III_TELEMETRY_ENABLED=false iii compose --up -f worker-compose.yaml > compose.log 2>&1 &
           python3 ../proof/together.py "$PWD" "$RUNNER_TEMP/person" || { tail -60 compose.log | cut -c1-300; exit 1; }
 
-  pages:
-    name: pages of ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "the card", commit: b1393c332515b895452763902caa336d6b76da65, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - name: Types and tests
-        run: ${{ matrix.run }}
