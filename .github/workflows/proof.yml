@@ -18,10 +18,10 @@ jobs:
         include:
           - { name: "ide tests", commit: 9c17fcee7a1b9015a00d449f28497fc2d6e9107f, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "ide clippy", commit: 9c17fcee7a1b9015a00d449f28497fc2d6e9107f, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "secrets tests", commit: a61055a40cfe4312828fcedfbf7349b26c1e650b, folder: secrets, run: "cargo test --locked --all-features --no-fail-fast -- --include-ignored" }
-          - { name: "secrets clippy", commit: a61055a40cfe4312828fcedfbf7349b26c1e650b, folder: secrets, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "secrets tests", commit: e3ef02b6eb12c2cf321a0ede2d13193d7c87a305, folder: secrets, run: "cargo test --locked --all-features --no-fail-fast -- --include-ignored" }
+          - { name: "secrets clippy", commit: e3ef02b6eb12c2cf321a0ede2d13193d7c87a305, folder: secrets, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
           - { name: "ide broken on purpose", commit: 9c17fcee7a1b9015a00d449f28497fc2d6e9107f, folder: ide, run: "python3 $RUNNER_TEMP/mutate.py ide" }
-          - { name: "secrets broken on purpose", commit: a61055a40cfe4312828fcedfbf7349b26c1e650b, folder: secrets, run: "python3 $RUNNER_TEMP/mutate.py secrets" }
+          - { name: "secrets broken on purpose", commit: e3ef02b6eb12c2cf321a0ede2d13193d7c87a305, folder: secrets, run: "python3 $RUNNER_TEMP/mutate.py secrets" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -68,7 +68,7 @@ jobs:
       - name: Get the test and both commits
         run: |
           git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" proof
-          for c in a61055a40cfe4312828fcedfbf7349b26c1e650b 9c17fcee7a1b9015a00d449f28497fc2d6e9107f; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
+          for c in e3ef02b6eb12c2cf321a0ede2d13193d7c87a305 9c17fcee7a1b9015a00d449f28497fc2d6e9107f; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
           mkdir -p "$RUNNER_TEMP/person" run/workers/secrets run/workers/ide && cp proof/worker-compose.yaml run/
           mkdir -p 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide/ui/dist && touch 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide/ui/dist/page.js 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide/ui/dist/styles.css 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide/ui/dist/xterm.js
       - name: Get the engine some tests start
@@ -88,9 +88,9 @@ jobs:
         env:
           SKIP_UI_BUILD: "1"
         run: |
-          (cd a61055a40cfe4312828fcedfbf7349b26c1e650b/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
+          (cd e3ef02b6eb12c2cf321a0ede2d13193d7c87a305/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
           (cd 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide && cargo build --locked)
-          cp a61055a40cfe4312828fcedfbf7349b26c1e650b/secrets/target/debug/secrets run/workers/secrets/ && cp a61055a40cfe4312828fcedfbf7349b26c1e650b/secrets/iii.worker.yaml run/workers/secrets/
+          cp e3ef02b6eb12c2cf321a0ede2d13193d7c87a305/secrets/target/debug/secrets run/workers/secrets/ && cp e3ef02b6eb12c2cf321a0ede2d13193d7c87a305/secrets/iii.worker.yaml run/workers/secrets/
           cp 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide/target/debug/ide run/workers/ide/ && cp 9c17fcee7a1b9015a00d449f28497fc2d6e9107f/ide/iii.worker.yaml run/workers/ide/
       - name: Save, use, look for it everywhere
         run: |

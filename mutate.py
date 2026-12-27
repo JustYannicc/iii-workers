@@ -25,7 +25,7 @@ SECRETS = [
     ("time never runs out", "src/once/file.rs", "        now >= self.expires_at\n", "        now < 0 && now >= self.expires_at\n"),
     ("a one-use value looks like a saved one", "src/functions.rs", "        once: true,\n", "        once: false,\n"),
     ("a failed save wakes nobody", "src/store/once.rs", "        self.once_changed.notify_one();\n        written?;\n", "        written?;\n        self.once_changed.notify_one();\n"),
-    ("the first value pins no key", "src/store/once.rs", "        state.pin_key()?;\n", ""),
+    ("a lost key is replaced while a value waits", "src/store/once.rs", "is_ok_and(|file| file.waits(now_ms()))", "is_ok_and(|file| !file.waits(now_ms()) && file.waits(0))"),
     ("a request is known for ever", "src/once/file.rs", "        now < self.expires_at.saturating_add(KNOWN_AFTER_MS)\n", "        now < self.expires_at.saturating_add(KNOWN_AFTER_MS * 9)\n"),
     ("a forgotten request can still be saved", "src/store/once.rs", "        file.admit(&request.request_id, now)?;\n", ""),
 ]
