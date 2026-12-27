@@ -25,6 +25,8 @@ export const ForecastInput = Schema.Struct({
   // Only clients that understand the wider single-stage limits request them.
   minimumAccounts: Schema.optionalKey(Schema.Literal(true)),
   singleAddition: Schema.optionalKey(Schema.Literal(true)),
+  // Only clients that say so when an account is kept apart.
+  apart: Schema.optionalKey(Schema.Literal(true)),
   teamSizes: Schema.Array(
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxStageSize }))
   ).check(
@@ -47,13 +49,20 @@ export const quotaReasons = {
   reset: "Claude quota reset timing or exposure is uncertain",
   stale: "Quota readings are stale",
   enrollment: "Enrollment is unknown during Claude replay",
+  weekless: "No Claude account has a weekly limit for all models",
+  grown: "The team grew beside an account without a weekly limit",
 } as const;
+
+/** An account without a weekly limit is kept apart, and so is its use. */
+export const unsizedWithApart =
+  "A larger team cannot be sized beside an account without a weekly limit";
 
 /** The planner's own reasons, word for word: fixed text that carries no figure. */
 export const ForecastReason = Schema.Literals([
   "A required peak-window limit is unknown",
   "A required quota limit is unknown",
   ...Object.values(quotaReasons),
+  unsizedWithApart,
   "Blocked work is not quantified",
   "Current enrollment is unavailable",
   "Fewer than two complete comparable periods are available",
@@ -81,6 +90,8 @@ export const MinimumFields = {
  */
 export const ForecastProvider = Schema.Struct({
   ...MinimumFields,
+  /** Accounts without a weekly limit, in none of the figures. */
+  apart: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   limitingWeek: Schema.optionalKey(Schema.Literal("fable")),
   provider: Schema.String,
   paid: Schema.Int,

@@ -11,6 +11,7 @@ import { plural } from "../pool/summary-format.ts";
 import { Again } from "./again.tsx";
 import {
   enrollmentMessage,
+  keptApart,
   learningMessage,
   missed,
 } from "./forecast-words.ts";
@@ -255,6 +256,9 @@ export const ProviderGauge = ({
     { label: "Reserve", value: `${row.reservePercent}%`, change: "watch" },
   ];
   describePace(row, dial, details);
+  if (row.apart !== undefined) {
+    details.unshift({ label: "Kept apart", value: keptApart(row.apart) });
+  }
   if (projectedAt !== undefined) {
     const minutes = Math.max(0, Math.floor((now - projectedAt) / 60_000));
     details.push({
@@ -273,16 +277,22 @@ export const ProviderGauge = ({
     },
     speedDetail(speedUnavailable)
   );
+  const said = status(row);
+  const others = row.apart === undefined ? "" : ` · ${row.apart} kept apart`;
   const line =
     row.speed === undefined
-      ? status(row)
+      ? `${said}${others}`
       : `${row.speed}×${row.speed === 10 ? " or more" : ""} faster than usual`;
   return (
     <GaugeCard
       {...shared}
       status={line}
       // A missing account is neither good nor bad news, whatever the dial shows.
-      statusTone={line === notMeasured(row) ? "neutral" : undefined}
+      statusTone={
+        row.speed === undefined && said === notMeasured(row)
+          ? "neutral"
+          : undefined
+      }
       dial={dial}
       details={details}
     />

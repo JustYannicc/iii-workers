@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import { GaugeView } from "health-contract/gauges";
 import type { Gauge, Gauges } from "health-contract/gauges";
 
+import { keepApart } from "./apart-accounts.ts";
 import { bridgeReadings } from "./bridged-readings.ts";
 import { observation } from "./gauge-projection.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
@@ -169,7 +170,8 @@ export const reuseGauges = (
   const { stamp, view } = plan;
   const { now, roster, policy } = context;
   const live = bridgeReadings(recorded);
-  const latest = live.at(-1);
+  // The stamp holds every account, the figures only those not kept apart.
+  const latest = keepApart(live).rows.at(-1);
   if (
     !stamp ||
     latest?.regular !== true ||
@@ -184,7 +186,11 @@ export const reuseGauges = (
   const speed =
     comparisons === null
       ? undefined
-      : gaugeSpeed([...comparisons, ...live], roster, policy.zone);
+      : gaugeSpeed(
+          keepApart([...comparisons, ...live]).rows,
+          roster,
+          policy.zone
+        );
   const providers: Gauge[] = [];
   for (const row of view.providers) {
     if (!("sparePercent" in row)) {

@@ -9,6 +9,7 @@ import {
 } from "./forecast-view.ts";
 
 const options = Schema.Struct({
+  apart: Schema.optionalKey(Schema.Literal(true)),
   accounts: Schema.optionalKey(Schema.Literal(true)),
   bounds: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
@@ -28,9 +29,12 @@ const percent = Schema.Int.check(
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const provider = Schema.NonEmptyString.check(Schema.isMaxLength(128));
 const timing = { observedAt: count, expiresAt: count };
+/** Accounts without a weekly limit, in none of the figures. */
+const apart = Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0)));
 
 const estimate = Schema.Struct({
   provider,
+  apart,
   ...timing,
   state: Schema.Literals(["limited", "ready"]),
   weeks: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 4 })),
@@ -63,6 +67,7 @@ export const GaugeRow = Schema.Union([
   estimate,
   Schema.Struct({
     provider,
+    apart,
     state: Schema.Literal("unavailable"),
     observedAt: Schema.NullOr(count),
     reason: Schema.optionalKey(GaugeReason),
@@ -115,6 +120,16 @@ export const forGaugeReader = (
     input.speed === true &&
     view.speedUnavailable === true && { speedUnavailable: true as const }),
   providers: view.providers.map((row) => {
+    // An older page would take the figures for those of all accounts.
+    if ("apart" in row && row.apart !== undefined && input.apart !== true) {
+      return {
+        provider: row.provider,
+        state: "unavailable" as const,
+        observedAt: row.observedAt,
+        // It may not know the reason either, and would refuse every row.
+        ...("reason" in row && row.reason && { reason: quotaReasons.unknown }),
+      };
+    }
     if (!("sparePercent" in row)) {
       return row;
     }

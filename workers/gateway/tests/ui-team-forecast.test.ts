@@ -173,6 +173,39 @@ test("the panel's model draws no figure derived from measured usage, whatever th
   );
 });
 
+test("an account without a weekly limit is named beside the count it is not in", () => {
+  const [currentStage, addedStage] = view.stages;
+  assert.ok(currentStage);
+  assert.ok(addedStage);
+  const now = { ...provider("claude", "ready", 3, 0), apart: 1, healthy: 3 };
+  const reason =
+    "A larger team cannot be sized beside an account without a weekly limit";
+  const later: ForecastProviderView = {
+    ...provider("claude", "review", null, null),
+    apart: 1,
+    reason,
+  };
+  const model = forecastModel({
+    ...view,
+    stages: [
+      { ...currentStage, monthEndUsd: null, providers: [now] },
+      { ...addedStage, monthEndUsd: null, providers: [later] },
+    ],
+  });
+  const [row] = model.rows;
+  assert.equal(row?.accounts, "3 healthy · 3 paid · 1 kept apart");
+  assert.deepEqual(row.now, { text: "3 accounts" });
+  assert.deepEqual(row.added, { text: "Not sized yet" });
+  assert.equal(row.review, null);
+  assert.equal(row.verdict.chip, "Covered");
+  assert.equal(
+    row.note,
+    `1 account kept apart, because it had no weekly limit at some time in the last 36 days. The figures leave out its quota and use, and hold while it goes on doing its share. ${reason}.`
+  );
+  assert.equal(model.monthNow, "monthly cost unknown");
+  assert.equal(forecastModel(view).rows[0]?.note, null);
+});
+
 test("an exact-not-computed review shows only its provider's weekly minimum", () => {
   const current = {
     ...provider("codex", "review", null, null),
@@ -305,8 +338,18 @@ test("the panel asks for current enrolment alone, or with the people added", asy
   assert.deepEqual(
     [...none.host.calls, ...eight.host.calls].map((entry) => entry.payload),
     [
-      { minimumAccounts: true, singleAddition: true, teamSizes: [] },
-      { minimumAccounts: true, singleAddition: true, teamSizes: [8] },
+      {
+        apart: true,
+        minimumAccounts: true,
+        singleAddition: true,
+        teamSizes: [],
+      },
+      {
+        apart: true,
+        minimumAccounts: true,
+        singleAddition: true,
+        teamSizes: [8],
+      },
     ]
   );
 });

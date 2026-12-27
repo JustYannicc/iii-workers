@@ -217,8 +217,18 @@ test("the forecast opts into minimums and explains the exact and weekly-only lim
   assert.deepEqual(
     forecastCalls.map(({ payload }) => payload),
     [
-      { minimumAccounts: true, singleAddition: true, teamSizes: [] },
-      { minimumAccounts: true, singleAddition: true, teamSizes: [1000] },
+      {
+        apart: true,
+        minimumAccounts: true,
+        singleAddition: true,
+        teamSizes: [],
+      },
+      {
+        apart: true,
+        minimumAccounts: true,
+        singleAddition: true,
+        teamSizes: [1000],
+      },
     ]
   );
 });
@@ -739,6 +749,20 @@ test("the dial stays with an account missing, and says so", async () => {
   assert.match(
     panel().querySelector("[popover]")?.textContent ?? "",
     /spare quota may be lower and more accounts may be needed/u
+  );
+});
+
+test("the dial says that an account without a weekly limit is kept apart", async () => {
+  const { panel } = await mount(() => ({
+    providers: [{ ...estimate, apart: 1 }],
+  }));
+  assert.equal(
+    panel().querySelector(".pool-gauge-status")?.textContent,
+    "Enough · 1 kept apart"
+  );
+  assert.match(
+    panel().querySelector("[popover]")?.textContent ?? "",
+    /1 account kept apart, because it had no weekly limit/u
   );
 });
 

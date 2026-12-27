@@ -1,3 +1,4 @@
+import { keepApart, seatShare } from "./apart-accounts.ts";
 import { bridgeReadings } from "./bridged-readings.ts";
 import {
   includesProvider,
@@ -108,7 +109,9 @@ export const prepareCapacity = (
   gauge: boolean,
   minima = false
 ) => {
-  const readings = bridgeReadings(recorded);
+  const captured = bridgeReadings(recorded);
+  const { others, rows: readings, seats } = keepApart(captured);
+  const apart = seats.size;
   const history = punctualCodex(readings);
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
@@ -434,8 +437,12 @@ export const prepareCapacity = (
     inventoryNow !== undefined &&
     missing.size > 0 &&
     missing.size === modelsOf(inventoryNow, name).size;
-  const providers = aggregate.providers.map((current): ProjectionProvider => {
+  const planned = aggregate.providers.map((current): ProjectionProvider => {
     const { provider: name } = current;
+    if (name === "claude" && apart > 0 && !others) {
+      const unavailableReason = refusal.weekless.reason;
+      return { ...current, periods: [], unavailableReason };
+    }
     const { plan, replay } = planWeeks(
       current,
       training,
@@ -475,6 +482,26 @@ export const prepareCapacity = (
       ? { ...current, periods: [], unknownLimit: true }
       : plan;
   });
+  // The use per person lacks the work of the seats kept apart. For the team of
+  // a complete week they have done their share, for a larger one nobody knows.
+  // What a little growth adds to that share lands on the others. It may take
+  // half of their reserve.
+  const share = apart > 0 ? seatShare(captured, seats, training.periods) : 0;
+  const growth = share === 0 ? 0.1 : Math.min(0.1, policy.reserve / 2 / share);
+  const outgrown = ({ periods, runs }: ProjectionProvider) => {
+    const weeks = runs?.flatMap((run) => run.provider.periods) ?? periods;
+    const teams = weeks.flatMap((w) => (w.complete ? [w.personWeeks] : []));
+    return (
+      // Fewer give no figures.
+      teams.length >= 2 &&
+      (aggregate.currentEnrolled ?? 0) > (1 + growth) * Math.max(...teams)
+    );
+  };
+  const providers = planned.map((row) =>
+    row.provider === "claude" && apart > 0
+      ? { ...row, apart, ...(outgrown(row) && { outgrown: true as const }) }
+      : row
+  );
   const request: ProjectionInput = {
     asOf: inventoryNow?.at ?? null,
     enrolled: aggregate.currentEnrolled,
@@ -494,6 +521,8 @@ export const prepareCapacity = (
     request,
     verify,
     inventoryNow: readings.at(-1),
+    /** The same minute with every account. */
+    captured: captured.at(-1),
     now,
     speed: gauge ? gaugeSpeed(readings, roster, policy.zone) : undefined,
   };

@@ -1,3 +1,4 @@
+import { quotaReasons } from "health-contract/forecast-view";
 import type { Gauge, Gauges } from "health-contract/gauges";
 
 import { compactCapture } from "./capture-format.ts";
@@ -326,9 +327,19 @@ const gauge = (snapshot: Snapshot, source: ProjectionProvider): Gauge => {
 };
 
 export const gaugeView = (snapshot: Snapshot): Gauges => ({
-  providers: snapshot.request.providers.map((provider) =>
-    gauge(snapshot, provider)
-  ),
+  providers: snapshot.request.providers.map((source) => {
+    const { apart, outgrown, provider } = source;
+    const row = gauge(snapshot, source);
+    if (apart !== undefined && outgrown === true && "sparePercent" in row) {
+      const { observedAt } = row;
+      const reason = quotaReasons.grown;
+      return { apart, observedAt, provider, reason, state: "unavailable" };
+    }
+    return apart !== undefined &&
+      ("sparePercent" in row || row.state === "unavailable")
+      ? { ...row, apart }
+      : row;
+  }),
 });
 
 // A projection can age out during replay or in the open dashboard.

@@ -1,4 +1,5 @@
 import { BigDecimal, Rational } from "effect";
+import { quotaReasons, unsizedWithApart } from "health-contract/forecast-view";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import type { Refusal } from "./claude-inventory.ts";
@@ -37,6 +38,10 @@ export interface ProjectionProvider {
   readonly partial?: true;
   /** Accounts the latest reading leaves out. Only a bound can carry them. */
   readonly unread?: ReadonlySet<string> | undefined;
+  /** Accounts without a weekly limit. The plan leaves out their use too. */
+  readonly apart?: number;
+  /** The team is larger than in any complete week beside them. */
+  readonly outgrown?: true;
   readonly minimumTemplate?: MinimumTemplate;
   readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];
@@ -568,6 +573,12 @@ export const exceedsBudget = (
     : stage.annualUsd !== null && stage.annualUsd > limit;
 };
 
+const apartIn = ({ apart }: ProjectionProvider) =>
+  apart === undefined ? {} : { apart };
+// Nobody knows the price of an account that is kept apart.
+const priceOf = ({ apart, monthlyUsdPerAccount }: ProjectionProvider) =>
+  apart === undefined ? monthlyUsdPerAccount : null;
+
 const projectionStage = (
   plans: readonly ProviderPlan[],
   headcount: number,
@@ -589,18 +600,16 @@ const projectionStage = (
           ? Math.max(0, required - previous)
           : null;
       let monthlyUsd = null;
+      const price = priceOf(provider);
       if (
         finiteNonNegative(additional) &&
         finiteNonNegative(required) &&
-        finiteNonNegative(provider.monthlyUsdPerAccount) &&
+        finiteNonNegative(price) &&
         finiteNonNegative(provider.fixedMonthlyUsd) &&
         finiteNonNegative(headcount) &&
         (provider.metered !== true || finiteNonNegative(forecast.demand))
       ) {
-        const account = Rational.multiply(
-          amount(provider.monthlyUsdPerAccount),
-          months
-        );
+        const account = Rational.multiply(amount(price), months);
         const usage =
           provider.metered === true && forecast.trend.projectedRate
             ? Rational.multiply(annualPerMicro, forecast.trend.projectedRate)
@@ -628,6 +637,7 @@ const projectionStage = (
       return {
         ...minimum,
         ...monitor,
+        ...apartIn(provider),
         ...(forecast.limitingWeek && { limitingWeek: forecast.limitingWeek }),
         additional,
         baseline: forecast.baseline,
@@ -1383,6 +1393,29 @@ export const projectCapacity = (
           reason: "Current enrollment is unavailable",
           required: null,
           replay: null,
+        });
+        continue;
+      }
+      if (
+        provider.apart !== undefined &&
+        (stageIndex > 0 || provider.outgrown === true)
+      ) {
+        // Their work is missing from the use per person.
+        plans.push({
+          provider,
+          forecast: forecastFor(
+            { ...provider, periods: [] },
+            headcount,
+            input.reserve
+          ),
+          quality: "review",
+          reason:
+            provider.outgrown === true ? quotaReasons.grown : unsizedWithApart,
+          required: null,
+          replay: null,
+          ...(minimumMode === "only" && {
+            minimum: { exactNotComputed: true },
+          }),
         });
         continue;
       }
