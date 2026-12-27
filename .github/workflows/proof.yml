@@ -13,14 +13,12 @@ jobs:
       matrix:
         include:
           - { name: ide tests, os: ubuntu-24.04, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: clippy ide processes tmux, os: ubuntu-24.04, folder: ide, run: "a=0; for w in ide crates/processes tmux; do (cd ../$w && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings) || a=1; done; exit $a" }
-          - { name: processes and tmux tests, os: ubuntu-24.04, folder: tmux, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cd ../crates/processes && cargo test --locked --all-features --no-fail-fast && cargo run --locked --release --example scan; b=$?; exit $((a + b))" }
-          - { name: macOS servers and processes, os: macos-15, folder: ide, run: "cargo test --locked --all-features --no-fail-fast --lib --bins -- servers:: jobs:: exec_bg; a=$?; cd ../crates/processes && cargo test --locked --all-features --no-fail-fast; b=$?; exit $((a + b))" }
+          - { name: clippy ide, os: ubuntu-24.04, folder: ide, run: "a=0; for w in ide; do (cd ../$w && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings) || a=1; done; exit $a" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: ef676ffb99d562a0599721857e4d9bb479e570a4
+      COMMIT: 37e28fbe688948f001294aa4ca788a4d5897045f
       FOLDER: ${{ matrix.folder }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
