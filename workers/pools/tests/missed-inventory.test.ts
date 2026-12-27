@@ -73,6 +73,7 @@ test("accounts left out are published only with the inventory that named them, w
     accounts: [{ position: 1, provider: "codex", reason: "credits_available" }],
     order: "0123456789abcdef",
     read: [{ position: 2, provider: "codex", left: true }],
+    withoutWeek: [3],
   } as const;
   const named = (signals: ReturnType<typeof writerSignals>) => {
     signals.leftOut(leftOut);

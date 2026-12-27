@@ -122,7 +122,11 @@ type reading struct {
 	notRotated bool
 	// When a complete answer said that use beyond the plan is paid. Such an
 	// account is out, and asking again at once would not change that.
-	paidAt     int64
+	paidAt int64
+	// When a complete answer kept the account closed: it showed no limit, did
+	// not say whether there is a week, or left out one that is known to be empty.
+	// Asking again for every request would only get the reads paused.
+	closedAt   int64
 	Connected  bool     `json:"connected"`
 	Healthy    bool     `json:"healthy"`
 	ObservedAt int64    `json:"observedAt"`
@@ -130,6 +134,9 @@ type reading struct {
 	// The provider said in so many words that this plan has no limit shorter
 	// than a week. Never inferred from a window that is merely absent.
 	NoSession bool `json:"noSession,omitempty"`
+	// The provider said that no weekly limit covers all models, and named the
+	// ones that cover single models. Every reading has to say so again.
+	NoWeek bool `json:"noWeek,omitempty"`
 }
 type route struct {
 	modelRefused bool
@@ -198,7 +205,7 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 // Publish active quota independently while its credential is still current.
 // Scheduled observations call observe and can only veto.
 func (a *slot) observeActive(ctx context.Context, version string, c credential, held bool, order observationOrder) reading {
-	r := a.observe(ctx, version, c, held)
+	r := a.observe(ctx, version, c, held, order.active)
 	if a.quota != nil {
 		a.quota.publish(order.active, r)
 	}
@@ -207,7 +214,7 @@ func (a *slot) observeActive(ctx context.Context, version string, c credential, 
 
 // observe never writes admission state. A probe may call it while a
 // refresh holds the gate (pending.go). Provider pauses cover every usage GET.
-func (a *slot) observe(ctx context.Context, version string, c credential, held bool) reading {
+func (a *slot) observe(ctx context.Context, version string, c credential, held bool, order uint64) reading {
 	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
 	if a.usagePaused() {
 		r.paused = true
@@ -253,7 +260,7 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 			return r
 		}
 	}
-	windows, blocked := a.windows(data, now)
+	windows, blocked := a.windowsSince(data, now, order)
 	r.blocked = blocked
 	if blocked.flags&paidUsage != 0 {
 		r.paidAt = now
@@ -265,8 +272,12 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		r.Windows = windows
 		r.ObservedAt = now
 		r.NoSession = blocked.noSession
+		r.NoWeek = blocked.noWeek
 		r.Healthy = true
 		a.usageSucceeded()
+	}
+	if blocked.flags&(noLimits|weekUnclear) != 0 || blocked.all && blocked.noWeek {
+		r.closedAt = now
 	}
 	return r
 }
@@ -297,7 +308,8 @@ func (r reading) fresh(now int64) bool {
 
 // Whether a probe answers with this reading instead of asking the provider.
 func (r reading) reusable(now int64) bool {
-	return now-r.ObservedAt < reuseMs && r.fresh(now) || r.paidAt != 0 && r.paidAt <= now && now-r.paidAt < reuseMs
+	left := max(r.paidAt, r.closedAt)
+	return now-r.ObservedAt < reuseMs && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
 }
 
 type readingClock struct {
@@ -471,7 +483,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			r.Healthy = false
 			r.blocked.flags |= paid
 		}
-		if r.NoSession || hasUndated || mixedReset {
+		if r.NoSession || r.NoWeek || hasUndated || mixedReset {
 			r.ObservedAt = mergedAt
 		}
 		if !r.Healthy {
@@ -480,7 +492,7 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
 			r.Healthy = false
 		}
 		if len(r.Windows) == 0 {
-			r.NoSession = false
+			r.NoSession, r.NoWeek = false, false
 		}
 	}
 	return routes
@@ -574,6 +586,9 @@ func (a *slot) project(m model, r reading, at time.Time) route {
 	}
 	if len(row.Windows) == 0 || a.meter != nil || slices.ContainsFunc(row.Windows, func(w window) bool { return w.PeriodMs < weekMs }) {
 		row.NoSession = false
+	}
+	if len(row.Windows) == 0 || a.meter != nil {
+		row.NoWeek = false
 	}
 	return row
 }

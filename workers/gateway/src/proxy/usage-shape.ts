@@ -9,6 +9,8 @@ const warnings = {
     "unknown_field",
     "unknown_exhausted",
     "conflicting_windows",
+    "no_limits",
+    "week_unclear",
   ],
   codex: [
     "invalid_usage",

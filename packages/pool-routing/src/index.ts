@@ -35,6 +35,8 @@ export interface Route {
   readonly inactive?: boolean | undefined;
   /** The proxy read an explicit null where the plan’s five-hour limit would be. */
   readonly noSession?: true | undefined;
+  /** The proxy read proof that no weekly limit covers all models of this plan. */
+  readonly noWeek?: true | undefined;
   readonly quotaScope?: string | undefined;
   readonly billing: "metered" | "quota";
   readonly connected: boolean;

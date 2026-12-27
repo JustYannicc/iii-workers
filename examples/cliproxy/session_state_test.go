@@ -62,7 +62,7 @@ func TestClaudeNoSessionNeedsUnambiguousWeeklyEvidence(t *testing.T) {
 		{"missing week", `{"five_hour":null}`, 0, false, false},
 		{"null week", `{"five_hour":null,"seven_day":null}`, 0, false, false},
 		{"malformed week", `{"five_hour":null,"seven_day":{}}`, 0, false, false},
-		{"session row contradicts null", `{"five_hour":null,` + week + `,"limits":[` + session + `]}`, 0, false, false},
+		{"session row beside null", `{"five_hour":null,` + week + `,"limits":[` + session + `]}`, 2, false, false},
 		{"scoped week keeps balance proof", `{"five_hour":null,` + week + `,"limits":[` + fable + `]}`, 2, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

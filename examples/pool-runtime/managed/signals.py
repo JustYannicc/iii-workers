@@ -317,6 +317,7 @@ def describe_snapshot(snapshot: dict[str, Any], *, now_ms: int) -> dict[str, Any
 USAGE_CODES = frozenset((
     "invalid_header", "claude_invalid_usage", "claude_extra_usage_enabled",
     "claude_unknown_field", "claude_unknown_exhausted", "claude_conflicting_windows",
+    "claude_no_limits", "claude_week_unclear",
     "codex_invalid_usage", "codex_additional_limit", "codex_additional_blocked",
     "codex_credits_available", "codex_credits_unclear",
 ))
@@ -414,10 +415,12 @@ LEFT_OUT_REASONS = {"claude": "extra_usage_enabled", "codex": "credits_available
 
 def _left_out(directory, uid, snapshot, report, now):
     """Accounts left out because use beyond their plan would be paid, or None while nobody can say."""
-    item, _ = _observation(directory, uid, snapshot, report, now, "left-out", {"accounts", "read", "order"})
-    if item is None or any(type(item[key]) is not list or len(item[key]) > 512 for key in ("accounts", "read")):
+    item, _ = _observation(directory, uid, snapshot, report, now, "left-out", {"accounts", "read", "withoutWeek", "order"})
+    if item is None or any(type(item[key]) is not list or len(item[key]) > 512 for key in ("accounts", "read", "withoutWeek")):
         return None
     if type(item["order"]) is not str or not re.fullmatch("[a-f0-9]{16}", item["order"]):
+        return None
+    if not all(_safe_integer(position) for position in item["withoutWeek"]):
         return None
     for row in item["accounts"]:
         if (type(row) is not dict or row.keys() != {"position", "provider", "reason"}
@@ -433,7 +436,7 @@ def _left_out(directory, uid, snapshot, report, now):
     unserved = {row["provider"] for row in item["accounts"]} - {row["provider"] for row in item["read"]}
     return {"accounts": sorted(item["accounts"], key=lambda row: row["position"]),
             "read": sorted(item["read"], key=lambda row: row["position"]), "unserved": sorted(unserved),
-            "order": item["order"]}
+            "withoutWeek": sorted(item["withoutWeek"]), "order": item["order"]}
 
 
 OUTSIDE_STATES = frozenset("office_route address_check secret_store checking".split())

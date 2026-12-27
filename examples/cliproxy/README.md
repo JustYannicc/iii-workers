@@ -58,10 +58,22 @@ A plan may have no five-hour limit. The proxy accepts one only when the provider
 
 | Provider | Accepted without a five-hour limit | Refused |
 | --- | --- | --- |
-| Claude | `five_hour` is null, `seven_day` is valid and `limits` has no row that names a session | `five_hour` missing or malformed, no valid `seven_day`, or a session row beside the null |
+| Claude | `five_hour` is null, the week is valid and `limits` has no row that names a session | `five_hour` missing or malformed, no valid week, or a malformed session row beside the null |
 | Codex | `primary_window` or `secondary_window` is null and the other is a valid window of exactly 604,800 seconds | Either name missing or malformed, both null, or a single window of any other length |
 
 A missing name is refused because it can also mean that the answer changed. An answer that would count as a plan without the limit is refused as well if it repeats the name of a limit field, since a decoder keeps only one of the values, or if it holds a balance under another name that mentions a session or hours. For Codex, any further window counts. A refused reading raises the `invalid_usage` warning for its provider. An accepted one raises none.
+
+A Claude seat may have no weekly limit for all models, only weeks for single ones. The proxy sets `noWeek: true` on its inventory row if one answer proves all of this:
+
+- `seven_day` is null, and the five-hour limit is valid.
+- `limits` has a week with a reset date for Opus, Sonnet or Fable, and apart from the session no row for anything else.
+- No other field could be such a week or paid use. A field the proxy does not know has to be empty, null or false, and a row in `limits` may hold plain values only. Weeks for a product (`seven_day_cowork`, `seven_day_oauth_apps`), shares of a common week and spending that is on refuse as well. An answer without `extra_usage`, or with null in it, passes: it does not prove that extra usage is off. Switch it off at Claude all the same.
+
+An empty week of one model then stops that model’s family alone. A model without a week of its own has only the session as its limit. As with every Claude account, ordinary routing wants room in each reported week, so a week that is almost empty can hold back the other models until it is at zero. If the running proxy saw a week empty, for all models or for one family, and a later answer no longer names it, the limit holds until that week ends, until a later answer for the same key is accepted and shows it with room, or until a new sign-in.
+
+A `limits` row supplies the value of `five_hour` or `seven_day` if that field is null, the list has no fault and the row covers all models. If a new field in every answer closes such seats with `claude_week_unclear`, they stay out until a proxy release knows the field. If both are null and `limits` is empty, the account is refused with `claude_no_limits`: a seat billed by use answers like that, and so does a free organization. If the week is null without the proof, the code is `claude_week_unclear`. Both answers are reused for 45 seconds, and the scheduled inventory asks again every minute.
+
+An old Enterprise seat can show a week that stays at 0% although it is used. The proxy cannot tell and takes the week as it is, so only the five-hour limit holds such a seat back.
 
 Codex buckets end in `-primary` and `-secondary`. A week alone or beside a shorter window is always `-secondary`, wherever the answer lists it, so its history, reservations and declaration stay with the same counter when a plan gains or loses the shorter limit. Any other pair keeps the names of its positions. When Codex reports `allowed: false` or `limit_reached: true`, every reported window reads as empty.
 
@@ -89,7 +101,7 @@ If the rows show a five-hour window, the plan has that limit and needs the usual
 | `claude_invalid_usage` or `codex_invalid_usage`, gone within five hours | One answer was not usable. The account is not known to be empty. | Wait. The code ends together with the hold. |
 | The same code for longer than five hours | The provider sends something the proxy does not accept, such as a missing name instead of null or a new field that mentions a session or hours. | Leave the account out of the pool until a new proxy release accepts the answer. A restart does not help. |
 | `claude_extra_usage_enabled`, `codex_credits_available` or `codex_credits_unclear` | Use beyond the plan is paid, or could be. | See [what to check](../pool-runtime/managed/supervisor.md#monitor-the-task-and-stop-it). |
-| No code | The proxy saw the five-hour limit empty before it disappeared. | Wait for its reset. |
+| No code | The proxy saw the five-hour limit empty before it disappeared. For a seat without a common week: it saw a week empty before the answers stopped naming it. | Wait for its reset. |
 
 The codes cover all accounts of a provider together, so check a new account before you add the next one. They do not name the field. The proxy never puts provider text into a header, and showing a field name safely needs a change in the proxy, Gateway and the report.
 

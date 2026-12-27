@@ -76,10 +76,41 @@ test("an optional session does not suppress an alternative to an exhausted famil
   );
 });
 
+// The seat has a session and a week of its own family, and no other limit.
+test.each([
+  [[0, 0], opus, "ok"],
+  [[empty, 0], opus, "exhausted"],
+  [[0, empty], opus, "exhausted"],
+  [[0, empty], sonnet, "limited"],
+] as const)(
+  "a seat without a common week, use %j on %s, reads %s",
+  (used, model, expected) => {
+    const [session, week] = used;
+    const seat = (at: number) => {
+      const row = route(at, [session, 0, week], "a", model);
+      return {
+        ...row,
+        windows: row.windows.filter((w) => w.claudeWindow !== "seven_day"),
+      };
+    };
+    assert.equal(
+      level((at) => [seat(at)]),
+      expected
+    );
+    // It is no unread account either, and hides nobody's level.
+    const { healthy, paid } = read((at) => [seat(at)]).providers[0] ?? {};
+    assert.deepEqual([healthy, paid], [1, 1]);
+  }
+);
+
 test("shared, incomplete, unnamed and conflicting counters cannot establish an exception", () => {
   for (const change of [
     (r: Route) => r.windows.map((w) => ({ ...w, shared: true })),
-    (r: Route) => r.windows.filter((w) => w.claudeWindow !== "seven_day"),
+    // Without the week alone it would be a seat that has none.
+    (r: Route) =>
+      r.windows.filter(
+        (w) => w.claudeWindow !== "seven_day" && w.claudeWindow !== "five_hour"
+      ),
     (r: Route) => r.windows.map(({ claudeWindow: _name, ...w }) => w),
     (r: Route) => [...r.windows, ...r.windows.slice(0, 1)],
     (r: Route) => r.windows.map((w) => ({ ...w, unit: "tokens" })),

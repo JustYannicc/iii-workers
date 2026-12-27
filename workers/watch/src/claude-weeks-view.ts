@@ -8,7 +8,11 @@ import {
   RESET_LEAD_MS,
 } from "pool-routing/claude-windows";
 
-import { claudeAlternatives, consistentAccount } from "./claude-weeks.ts";
+import {
+  claudeAlternatives,
+  consistentAccount,
+  lacksClaudeWeek,
+} from "./claude-weeks.ts";
 import { minute } from "./page-quarters.ts";
 import { consistentOwnership, DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading, RouteReading, WindowReading } from "./readings.ts";
@@ -26,7 +30,7 @@ const reported = (r: RouteReading) => {
     r.billing === "quota" &&
     names.size === r.windows.length &&
     !names.has(undefined) &&
-    names.has("seven_day") &&
+    (names.has("seven_day") || lacksClaudeWeek(r)) &&
     r.windows.every(
       (w) =>
         w.kind === "quota" &&

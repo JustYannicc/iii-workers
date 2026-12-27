@@ -8,7 +8,7 @@ import { keepsBalances } from "watch/collector";
 import type { Capability, Route } from "../proxy/client.ts";
 import type { OperatorInventory } from "./quota-expectations.ts";
 import { operatorInventory, windows } from "./quota-expectations.ts";
-import { inertRoute } from "./quota-sampling.ts";
+import { inertRoute, requiredBuckets } from "./quota-sampling.ts";
 
 // 32 slots x 64 models x 3 KiB (including seven windows), plus 2 MiB.
 export const proxyInventoryBytes = 8 * 1024 * 1024;
@@ -86,7 +86,11 @@ export const inventoryState = (
     : "current";
 };
 
-const withoutReading = ({ noSession: _plan, ...route }: Route): Route => ({
+const withoutReading = ({
+  noSession: _session,
+  noWeek: _week,
+  ...route
+}: Route): Route => ({
   ...route,
   healthy: false,
   observedAt: 0,
@@ -138,7 +142,7 @@ export const withoutMisfits = (
       );
       const differs = own.some(
         (r) =>
-          r.windows.length !== buckets.size ||
+          r.windows.length !== requiredBuckets([...buckets], r).length ||
           r.windows.some((w) => !buckets.has(w.bucket))
       );
       return measured.has(account.account) && theirs && differs
@@ -212,11 +216,12 @@ export const agrees = (
         return false;
       }
       const seen = new Set(row.windows.map((w) => w.bucket));
+      const required = requiredBuckets(buckets, row);
       return (
         (!row.windows.length && !account.service && withheld && !row.healthy) ||
         (seen.size === row.windows.length &&
-          seen.size === buckets.length &&
-          buckets.every((b) => seen.has(b)) &&
+          seen.size === required.length &&
+          required.every((b) => seen.has(b)) &&
           (account.service
             ? row.quotaScope === account.bucket
             : row.windows.every((w) => w.shared === account.shared)))

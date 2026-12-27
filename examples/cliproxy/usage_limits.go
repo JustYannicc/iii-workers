@@ -24,6 +24,7 @@ type usageBlocks struct {
 	all       bool
 	models    []string
 	noSession bool
+	noWeek    bool
 	session   sessionZero
 }
 
@@ -54,17 +55,25 @@ type usageWindows struct {
 	result  []window
 	blocked usageBlocks
 	listed  sessionListing
+	// The answer names a limit twice, so a null may have replaced a value.
+	repeated bool
+	// It names the models of a row twice.
+	scopeRepeated bool
 	// Buckets that read zero only because another one is full.
 	implied []string
 }
 
-func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
+// The order is the one the read took before the provider was asked.
+func (a *slot) windowsSince(data []byte, now int64, order uint64) ([]window, usageBlocks) {
 	u := usageWindows{slot: a, now: now}
 	var ok, repeated bool
 	u.listed, repeated = listing(a.Provider, data)
+	u.repeated = repeated
+	u.scopeRepeated = a.Provider == "claude" && repeatsAny(data, scopeNames)
 	switch a.Provider {
 	case "claude":
 		ok = u.claude(data)
+		a.rememberWeeks(data, &u, ok, order)
 		slices.SortFunc(u.result, func(a, b window) int { return cmp.Compare(a.Bucket, b.Bucket) })
 	case "codex":
 		ok = u.codex(data)
@@ -213,9 +222,38 @@ func (u *usageWindows) claude(data []byte) bool {
 	if common == 2 {
 		return true
 	}
-	week := slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-seven_day" })
-	u.blocked.noSession = common == 1 && week && u.listed == sessionNull
-	return u.blocked.noSession
+	// A missing name can also mean that the answer changed.
+	if body["five_hour"] == nil || body["seven_day"] == nil || u.repeated {
+		return false
+	}
+	session, week := u.has("five_hour"), u.has("seven_day")
+	if (session && explicitNull(body["five_hour"]) || week && explicitNull(body["seven_day"])) && !u.listSpeaks(body["limits"]) {
+		if !week {
+			u.blocked.flags |= weekUnclear
+		}
+		return false
+	}
+	switch {
+	case week && u.listed == sessionNull:
+		u.blocked.noSession = true
+	case session && week:
+		return true
+	case session && u.weekAbsent(body):
+		u.blocked.noWeek = true
+	case !session && !week && emptyList(body["limits"]):
+		u.blocked.flags |= noLimits
+		return false
+	case !week:
+		u.blocked.flags |= weekUnclear
+		return false
+	default:
+		return false
+	}
+	return true
+}
+
+func (u *usageWindows) has(name string) bool {
+	return slices.ContainsFunc(u.result, func(w window) bool { return w.Bucket == u.slot.Bucket+"-"+name })
 }
 
 func familyScope(name string) string {

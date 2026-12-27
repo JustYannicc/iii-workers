@@ -379,6 +379,22 @@ test("the observer keeps a confirmed plan without a session limit usable", () =>
   assert.notEqual(assess({ ...full, windows: row.windows }), "candidate");
 });
 
+test("the observer keeps a proven seat without a common week usable", () => {
+  const full = claudeRoute(sonnet, "one", []);
+  const windows = full.windows.filter((w) => !w.bucket.endsWith("-seven_day"));
+  const assess = (r: typeof full) =>
+    teamAvailability(
+      config,
+      [observationRoute(r)],
+      empty,
+      new Set(),
+      full.observedAt,
+      { inventoryMs: 10 }
+    )?.reason;
+  assert.equal(assess({ ...full, noWeek: true, windows }), "candidate");
+  assert.notEqual(assess({ ...full, windows }), "candidate");
+});
+
 test("the observer copies only known properties at every depth", () => {
   const extra = "extra".repeat(100_000);
   const value = {
