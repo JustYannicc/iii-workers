@@ -1,0 +1,87 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  RETURN: c5699b762ae52c5ca5f624dabab1653aee0775c5
+  BACK: 40f6244fead40a1dfe03614f6129e8433310c063
+  TYPED: ccb5dcf63259ce9f2cc02826a7279dd91bdd37c7
+  SHARE: a5231f05817212c3ea5693c4f52038777fd149bf
+  PULL: bef26e0c50841cdc044130f0d5bb661893a228af
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        head: [RETURN, BACK, TYPED, SHARE, PULL]
+    name: Console, ${{ matrix.head }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - &commit
+        name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ env[matrix.head] }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22 }
+      - &install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web lint:design
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web test
+  pages:
+    name: Worker pages, TYPED
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      matrix:
+        head: [TYPED]
+    steps:
+      - *commit
+      - *node
+      - *install
+      - name: Build and test each page that changed
+        run: |
+          bad=0
+          pnpm --dir packages/traces-ui typecheck && pnpm --dir packages/traces-ui test || bad=1
+          for w in harness control-plane memory sentinel ide; do echo "== $w"; pnpm --dir $w/ui build && pnpm --dir $w/ui test || { echo "RED: $w"; bad=1; }; done
+          echo "== kanban"; pnpm --dir kanban/ui build && pnpm --dir kanban/ui check || { echo "RED: kanban"; bad=1; }
+          exit $bad
+  look:
+    name: In ${{ matrix.browser }}, ${{ matrix.head }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { head: RETURN, page: return, browser: chromium }
+          - { head: RETURN, page: return, browser: webkit }
+          - { head: BACK, page: back, browser: chromium }
+          - { head: PULL, page: pull, browser: chromium }
+    steps:
+      - *commit
+      - *node
+      - *install
+      - run: pnpm --dir ade/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Get the script
+        run: |
+          mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - run: node "$RUNNER_TEMP/proof/look/look.mjs" ${{ matrix.page }} ${{ matrix.browser }}
+        env:
+          WEB: ${{ github.workspace }}/ade/web
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: look-${{ matrix.page }}-${{ matrix.browser }}
+          path: ${{ runner.temp }}/proof/look/out
+          retention-days: 5

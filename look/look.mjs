@@ -1,0 +1,185 @@
+// usage: node look.mjs return|back [webkit], WEB=<checkout>/ade/web to build from elsewhere   One page built from the worktree, no engine, nothing leaves the machine.
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+const which = process.argv[2]
+const here = import.meta.dirname
+const web = process.env.WEB ?? `${here}/../${which}/ade/web`
+const engine = process.argv[3] ?? 'chromium'
+const req = createRequire(`${web}/package.json`)
+const load = async (name) => import(pathToFileURL(req.resolve(name)).href)
+const { build } = await load('vite')
+const react = (await load('@vitejs/plugin-react')).default
+const tailwind = (await load('@tailwindcss/vite')).default
+const pw = await load('@playwright/test')
+const { devices, ...browsers } = pw.default ?? pw
+const out = `${here}/out`
+mkdirSync(out, { recursive: true })
+const entry = `${web}/e2e/zz-look.tsx`
+copyFileSync(`${here}/${which}.tsx`, entry)
+const files = new Map()
+let head = ''
+try {
+  const result = await build({ configFile: false, root: web, base: './', publicDir: false, logLevel: 'error', plugins: [react(), tailwind()],
+    resolve: { alias: { '@': `${web}/src` }, dedupe: ['react', 'react-dom'] }, build: { write: false, minify: false, rollupOptions: { input: entry } } })
+  for (const f of result.output) {
+    files.set(`/${f.fileName}`, f.type === 'chunk' ? f.code : f.source)
+    if (f.type === 'chunk' && f.isEntry) head += `<script type="module" src="./${f.fileName}"></script>`
+    else if (f.fileName.endsWith('.css')) head += `<link rel="stylesheet" href="./${f.fileName}">`
+  }
+} finally { rmSync(entry) }
+files.set('/', `<!doctype html><html data-theme="dark"><head><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">${head}</head><body class="bg-bg text-ink font-sans"><div id="root"></div></body></html>`)
+const types = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml' }
+let bad = 0
+const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : ` (got ${JSON.stringify(got)})`}`) }
+const browser = await browsers[engine].launch()
+async function page({ keyboard, ...device }) {
+  const options = { keyboard }
+  const context = await browser.newContext(device)
+  const p = await context.newPage()
+  p.on('pageerror', (e) => check(`no page error: ${e.message}`, false))
+  await p.route('**/*', (route) => {
+    const path = new URL(route.request().url()).pathname
+    const body = files.get(path)
+    return body === undefined ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: types[path.split('.').pop()] ?? 'text/html', body: typeof body === 'string' ? body : Buffer.from(body) })
+  })
+  // No browser on a runner has an on-screen keyboard: say that it covers 336 pixels, as iOS does.
+  if (options.keyboard) await p.addInitScript(() => {
+    const real = window.visualViewport
+    Object.defineProperty(window, 'visualViewport', { value: new Proxy(real, { get: (t, k) => k === 'height' ? t.height - 336 : typeof t[k] === 'function' ? t[k].bind(t) : t[k] }) })
+  })
+  await p.addInitScript(() => {
+    window.watchers = []
+    const Real = window.CloseWatcher
+    if (Real) window.CloseWatcher = class extends Real {
+      constructor() { super(); window.watchers.push(this) }
+      destroy() { super.destroy(); window.watchers = window.watchers.filter((w) => w !== this) }
+    }
+  })
+  await p.goto('http://ade.test/')
+  return p
+}
+const phone = devices['Pixel 7']
+if (engine === 'webkit') {
+  const iphone = devices['iPhone 15']
+  // An iPad says it is a Mac, and Lexical then doesn't take it for iOS.
+  const ipad = { ...devices['iPad Pro 11'], userAgent: devices['Desktop Safari'].userAgent }
+  for (const [name, options, keys, wanted] of [
+    ['iPhone, Return', { ...iphone, keyboard: true }, ['Enter'], { sent: 0, text: 'one\ntwo', blocks: 2 }],
+    ['iPhone, Return with Shift on', { ...iphone, keyboard: true }, ['Shift+Enter'], { sent: 0, text: 'one\ntwo', blocks: 2 }],
+    ['iPad, Return', { ...ipad, keyboard: true }, ['Enter'], { sent: 0, text: 'one\ntwo', blocks: 2 }],
+    ['iPad, Return with Shift on', { ...ipad, keyboard: true }, ['Shift+Enter'], { sent: 0, text: 'one\ntwo', blocks: 2 }],
+    ['iPad, attached keyboard', ipad, ['Enter'], { sent: 1, text: 'onetwo', blocks: 1 }],
+    ['Mac, Enter', devices['Desktop Safari'], ['Enter'], { sent: 1, text: 'onetwo', blocks: 1 }],
+  ]) {
+    const p = await page(options)
+    const box = p.locator('[contenteditable=true]')
+    await box.click()
+    await p.keyboard.type('one')
+    for (const key of keys) await p.keyboard.press(key)
+    await p.keyboard.type('two')
+    const got = await p.evaluate(() => ({ sent: window.sent, text: window.text, blocks: document.querySelector('[contenteditable=true]').children.length }))
+    check(name, JSON.stringify(got) === JSON.stringify(wanted), got)
+    await p.context().close()
+  }
+  const p = await page({ ...iphone, keyboard: true })
+  await p.locator('[contenteditable=true]').click()
+  await p.keyboard.type('- one')
+  await p.keyboard.press('Enter')
+  await p.keyboard.type('two')
+  const items = await p.locator('[contenteditable=true] li').count()
+  check('iPhone, Return in a list starts the next item', items === 2, items)
+  await p.screenshot({ path: `${out}/return-iphone.png` })
+} else if (which === 'return') {
+  for (const [name, options, code, wanted] of [
+    ['phone, on-screen Return', phone, '', { sent: 0, text: 'one\ntwo' }],
+    ['phone, attached keyboard', phone, 'Enter', { sent: 1, text: 'onetwo' }],
+    ['computer, Enter', devices['Desktop Chrome'], 'Enter', { sent: 1, text: 'onetwo' }],
+    ['computer, dictation tool', devices['Desktop Chrome'], '', { sent: 1, text: 'onetwo' }],
+  ]) {
+    const p = await page(options)
+    await p.locator('[contenteditable=true]').click()
+    await p.keyboard.type('one')
+    const cdp = await p.context().newCDPSession(p)
+    const key = { key: 'Enter', code, windowsVirtualKeyCode: 13, text: '\r' }
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', ...key })
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key, text: undefined })
+    await p.keyboard.type('two')
+    const got = await p.evaluate(() => ({ sent: window.sent, text: window.text }))
+    check(name, JSON.stringify(got) === JSON.stringify(wanted), got)
+    if (name.includes('Return')) await p.screenshot({ path: `${out}/return-phone.png` })
+    await p.context().close()
+  }
+} else if (which === 'pull') {
+  const draft = () => p.evaluate(() => ({ typing: document.activeElement?.isContentEditable === true, text: document.querySelector('[contenteditable=true]').textContent }))
+  const top = () => p.locator('[data-message-list]').evaluate((e) => e.scrollTop)
+  // A real finger, moved in small steps.
+  const drag = async (dx, dy) => {
+    const cdp = await p.context().newCDPSession(p)
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    await touch('touchStart', 200, 250)
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', 200 + (dx * i) / 10, 250 + (dy * i) / 10); await p.waitForTimeout(16) }
+    await touch('touchEnd')
+    await p.waitForTimeout(300)
+  }
+  let p = await page(phone)
+  const start = async () => { await p.locator('[data-message-list]').waitFor(); await p.waitForTimeout(500); await p.locator('[contenteditable=true]').click(); await p.keyboard.type('half a message') }
+  await start()
+  await drag(120, 5)
+  check('a drag across leaves the keyboard', (await draft()).typing, await draft())
+  await drag(0, -100)
+  check('a push up leaves it', (await draft()).typing, await draft())
+  const before = await top()
+  await drag(0, 120)
+  const after = await draft()
+  check('a pull puts it away and keeps the draft', !after.typing && after.text === 'half a message', after)
+  check('and still scrolls the list', (await top()) < before - 40, [before, await top()])
+  await p.screenshot({ path: `${out}/pull-phone.png` })
+  // The keyboard closes under a short pull: the list must not follow again.
+  await p.context().close()
+  p = await page(phone)
+  await p.setViewportSize({ width: 412, height: 500 })
+  await start()
+  await drag(0, 60)
+  await p.setViewportSize({ width: 412, height: 840 })
+  await p.waitForTimeout(500)
+  const tail = await p.locator('[data-message-list]').getAttribute('data-tail-scroll')
+  check('the list is not following after the keyboard closed', tail === 'paused', tail)
+} else {
+  const p = await page(phone)
+  // Chromium's own watcher, asked to close the way Android's Back asks it.
+  const back = async () => {
+    const took = await p.evaluate(() => { const w = window.watchers.pop(); if (!w) return false; w.requestClose(); return true })
+    await p.waitForTimeout(400)
+    return took
+  }
+  const dialogs = () => p.getByRole('dialog').count()
+  const menus = () => p.getByRole('menu').count()
+  check('nothing open: Back leaves', (await back()) === false)
+  await p.getByText('Open dialog').tap()
+  await p.getByText('Open menu').tap()
+  await p.getByRole('menuitem').waitFor()
+  await p.screenshot({ path: `${out}/back-1-menu.png` })
+  await back()
+  check('first Back closes the menu only', (await menus()) === 0 && (await dialogs()) === 1, [await menus(), await dialogs()])
+  await back()
+  check('second Back closes the dialog', (await dialogs()) === 0, await dialogs())
+  check('third Back leaves', (await back()) === false)
+  await p.getByText('Open picture').tap()
+  await p.getByRole('dialog').waitFor()
+  await back()
+  check('Back closes the picture', (await dialogs()) === 0, await dialogs())
+  await p.getByText('Open sheet').tap()
+  await p.getByRole('dialog').waitFor()
+  await p.getByRole('dialog').getByText('First').first().tap()
+  await p.getByRole('button', { name: /^Back from/ }).waitFor()
+  await p.waitForTimeout(400)
+  await back()
+  const page2 = await p.getByRole('button', { name: /^Back from/ }).isVisible()
+  check('Back in a sheet returns to its first page', !page2 && (await dialogs()) === 1, [page2, await dialogs()])
+  await back()
+  check('then closes the sheet', (await dialogs()) === 0, await dialogs())
+}
+await browser.close()
+console.log(bad ? `${bad} FAILED` : 'all ok')
+process.exit(bad ? 1 : 0)
