@@ -185,11 +185,18 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
               type: 'text_start',
               partial: message([{ type: 'text', text: '' }], 'end'),
             },
-            { type: 'text_delta', delta: reply.said },
+            { type: 'text_delta', delta: reply.said.slice(0, 4) },
           ],
         }
       }
       const reply = running.get(request_id) as Reply
+      if (part === 1) {
+        // Words that come right after others are shown with the next ones.
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        return {
+          frames: [{ type: 'text_delta', delta: reply.said.slice(4) }],
+        }
+      }
       while (held.has(reply.hold as string))
         await new Promise((resolve) => setTimeout(resolve, 100))
       return done([{ type: 'text', text: reply.said }], 'end')
@@ -309,21 +316,26 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
   /** Opens a chat from the list; sub-agents that are done are folded there. */
   const open = async (p: Page, id: string) => {
     if (!(await chat(p, id).count())) {
-      await until('its row is in the list', async () => {
-        if (await listed(p, id).isVisible()) return true
-        const fold = p.getByRole('button', {
-          name: /^show \d+ inactive sub-agents$/,
-        })
-        for (const button of await fold.all())
-          await button.click({ timeout: 2_000 }).catch(() => undefined)
-        return false
+      // The list folds a sub-agent once it is done, also under the click.
+      await until('it opens from the list', async () => {
+        const row = listed(p, id)
+        if (await row.isVisible()) {
+          const label = (await row.getAttribute('aria-label')) ?? ''
+          // The start of the title: the row's own buttons cover its end.
+          await row
+            .getByText(label.replace(/^open /, ''), { exact: true })
+            .first()
+            .click({ position: { x: 4, y: 4 }, timeout: 3_000 })
+            .catch(() => undefined)
+        } else {
+          const fold = p.getByRole('button', {
+            name: /^show \d+ inactive sub-agents$/,
+          })
+          for (const button of await fold.all())
+            await button.click({ timeout: 2_000 }).catch(() => undefined)
+        }
+        return (await chat(p, id).count()) > 0
       })
-      const label = (await listed(p, id).getAttribute('aria-label')) ?? ''
-      // The start of the title: the row's own buttons cover its end.
-      await listed(p, id)
-        .getByText(label.replace(/^open /, ''), { exact: true })
-        .first()
-        .click({ position: { x: 4, y: 4 } })
     }
     await expect(chat(p, id)).toHaveAttribute(
       'data-chat-session-hydrated',
@@ -355,7 +367,11 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
     const send = card.getByRole('button', { name: 'Send', exact: true })
     // Nothing is chosen for the person beforehand.
     await expect(send).toBeDisabled()
-    await card.getByText(choice, { exact: true }).click()
+    // Its label takes the click; the words in it let it through.
+    await card
+      .locator('label')
+      .filter({ has: page.getByText(choice, { exact: true }) })
+      .click()
     await expect(send).toBeEnabled()
     await send.click()
   }
@@ -467,7 +483,7 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
           PATH: process.env.PATH,
           HOME: dir,
           LANG: 'C.UTF-8',
-          RUST_LOG: 'warn',
+          RUST_LOG: 'info',
           III_CONFIG_NAME: 'acp-client',
           III_TELEMETRY_ENABLED: 'false',
         },
@@ -774,6 +790,24 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
       ],
     })
     await startAgents(work)
+    /** When an agent never gets ready: what each of the three says. */
+    const whyNot = async () => {
+      const { harnesses } = (await stack.invoke(
+        'harness::harnesses::list',
+        {},
+      )) as { harnesses: Json[] }
+      say('listed', harnesses.map(({ id, state, detail }) => ({ id, state, detail })))
+      for (const key of ['careful', 'plain'])
+        say(
+          `acp-${key}`,
+          await stack
+            .invoke(`acp-${key}::harness::describe`, {})
+            .catch((error: unknown) => String((error as Error).message)),
+          frames(key).map((frame) => frame.method ?? 'answer'),
+        )
+      say('worker ended', processes[0]?.exitCode ?? null, processes[0]?.signalCode ?? null)
+      say(readFileSync(path.join(PICS, 'acp-client.log'), 'utf8').slice(-3_000))
+    }
     await step(
       "6. A sub-agent in an agent with Codex's modes asks before it writes.",
       async () => {
@@ -783,7 +817,10 @@ test('sub-agents: how many, how they end, in Codex, and in the header', async ({
             const entry = await harness('acp-careful')
             return entry?.state === 'ready' && entry.capabilities.delegation
           },
-        )
+        ).catch(async (error) => {
+          await whyNot()
+          throw error
+        })
         await tell(elsewhere, 'Let the careful one write the notes.', work)
         const { session_id: child } = await childNamed(elsewhere, 'Note taker')
         const [asks] = await until('it asks', async () => {
