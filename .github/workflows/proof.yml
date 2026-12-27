@@ -53,6 +53,7 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
           iii --version
           (cd state/ui && pnpm install --frozen-lockfile && pnpm build)
+          (cd state/native-ui && pnpm install --frozen-lockfile && pnpm build)
           cargo build --locked --manifest-path state/Cargo.toml --bin state
           {
             echo "III_ENGINE_BIN=$(command -v iii)"
