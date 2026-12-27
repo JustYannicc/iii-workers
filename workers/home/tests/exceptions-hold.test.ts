@@ -13,6 +13,7 @@ import {
   control,
   play,
 } from "../src/contracts.ts";
+import type { Reached } from "../src/contracts/provider.ts";
 import type { HomeOptions } from "../src/testing.ts";
 import { withHome } from "../src/testing.ts";
 import { fakeBackend, flatOf } from "./fake-backend.ts";
@@ -244,23 +245,14 @@ test("a scene that sets a heater asks by whichever action it is turned on", asyn
   assert.equal(read._tag, "Success");
 });
 
-test("an exception for lights holds no relay called a gate or a heater, nor a heater on a dimmer", async () => {
+type Lamp = readonly [entity: string, name: string, facts?: Partial<Reached>];
+
+/** Which of these ask, each turned on by itself with lights and fans as exceptions. */
+const askedOf = async (lamps: readonly Lamp[]) => {
   const flat = flatOf();
   const [like] = flat.states;
   assert.ok(like);
-  const lights = [
-    ["light.yard", "Hoftor", false],
-    ["light.gate", "Relay 1", false],
-    ["light.terrace", "Infrarotheizung", false],
-    ["light.patio", "Patio heater", true],
-    ["light.channel_1", "Channel 1", false, "Hoftor"],
-    ["light.channel_2", "Channel 2", false, "Infrarotheizung"],
-    // These are lamps.
-    ["light.shelf", "Shelf", false],
-    ["light.drive", "Gate lamp", true],
-    ["light.inside", "Lamp", false, "Kitchen oven"],
-  ] as const;
-  for (const [entity, name, dimmable, deviceName = null] of lights) {
+  for (const [entity, name, facts = {}] of lamps) {
     flat.states.push({
       ...like,
       area: null,
@@ -268,36 +260,73 @@ test("an exception for lights holds no relay called a gate or a heater, nor a he
       device: null,
       deviceClass: null,
       entity,
-      kind: "light",
+      kind: entity.slice(0, entity.indexOf(".")),
       name,
     });
-    flat.facts.set(entity, { deviceName, dimmable });
+    flat.facts.set(entity, { dimmable: false, ...facts });
   }
-  const { fake, run } = setup(["light"], flat);
+  const { fake, run } = setup(["light", "fan"], flat);
   const results = await Promise.all(
-    lights.map(
+    lamps.map(
       async ([entity]) =>
         await run(
           call(callAction, {
-            action: "light.turn_on",
+            action: `${entity.slice(0, entity.indexOf("."))}.turn_on`,
             target: { entities: [`fake:${entity}`] },
           })
         )
     )
   );
-  const asked = lights.flatMap(([entity], index) => {
+  const asked = lamps.flatMap(([, name], index) => {
     const result = results[index];
     return result?._tag === "Failure" && result.failure._tag === "Sensitive"
-      ? [entity]
+      ? [name]
       : [];
   });
-  assert.deepEqual(asked, [
-    "light.yard",
-    "light.gate",
-    "light.terrace",
-    "light.patio",
-    "light.channel_1",
-    "light.channel_2",
-  ]);
-  assert.equal(fake.acted.length, 3);
+  assert.equal(fake.acted.length, lamps.length - asked.length);
+  return asked;
+};
+
+const THERMOSTAT: Partial<Reached> = {
+  siblings: [{ deviceClass: null, entity: "climate.hall", kind: "climate" }],
+};
+
+test("an exception for lights and fans holds no relay of a gate, a valve or a heater, nor a heater on a dimmer", async () => {
+  const relays: readonly Lamp[] = [
+    ["light.yard", "Hoftor"],
+    ["light.gate", "Relay 1"],
+    ["light.terrace", "Infrarotheizung"],
+    ["light.patio", "Patio heater", { dimmable: true }],
+    ["light.warm", "Heat lamp"],
+    ["light.spa", "Sauna"],
+    ["light.channel_1", "Channel 1", { deviceName: "Hoftor" }],
+    ["light.channel_2", "Channel 2", { deviceName: "Infrarotheizung" }],
+    ["light.channel_3", "Channel 3", { deviceName: "Gasventil" }],
+    ["fan.channel_4", "Channel 4", { deviceName: "Main water valve" }],
+    ["fan.space_heater", "Space heater"],
+    ["light.panel", "Infrarotheizung 2", THERMOSTAT],
+    ["light.dimmed", "Infrarotheizung 3", { ...THERMOSTAT, dimmable: true }],
+  ];
+  assert.deepEqual(
+    await askedOf(relays),
+    relays.map(([, name]) => name)
+  );
+});
+
+test("an exception for lights holds the lamps at a door, a stove or a heater, which call themselves one", async () => {
+  const lamps: readonly Lamp[] = [
+    ["light.shelf", "Shelf"],
+    ["light.drive", "Gate lamp", { dimmable: true }],
+    ["light.front_door_light", "Front door light"],
+    ["light.haustur_licht", "Haustür Licht", { deviceName: "Haustür Licht" }],
+    ["light.einfahrt_licht", "Einfahrt Licht"],
+    ["light.coffee_table_lamp", "Coffee table lamp"],
+    ["light.kaffeetisch", "Kaffeetisch"],
+    ["light.heizraum", "Heizraum"],
+    ["light.sauna_licht", "Sauna Licht"],
+    ["light.stove_light", "Stove light"],
+    ["light.inside", "Lamp", { deviceName: "Kitchen oven" }],
+    ["light.panel_licht", "Infrarotheizung Licht", THERMOSTAT],
+  ];
+  assert.deepEqual(await askedOf(lamps), []);
 });

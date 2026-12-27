@@ -33,7 +33,7 @@ export const Sensitive = Schema.Struct({
     Schema.Array(KindOrEntity).annotate({
       title: "These may change without asking",
       description:
-        "List full entity IDs such as home-assistant:light.hall or whole kinds such as light, or leave empty to ask before every change.",
+        "List full entity IDs such as home-assistant:light.hall or whole kinds such as light, which still ask when a built-in check applies, or leave empty to ask before every change.",
     }),
     []
   ),
