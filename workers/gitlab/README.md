@@ -819,7 +819,7 @@ Each invocation is one wide event in the engine's logs (`engine::logs::list` wit
 | `src/refusals.ts` | Why a merge request is not merged or approved, in words |
 | `src/requests.ts` | Paths, pages, text or bytes, a job log made readable |
 | `src/events.ts`, `src/pipeline-events.ts`, `src/event-poll.ts` | The events: what each reports, and whose a cursor is |
-| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `kept.ts` holds what was read, `list-asked.ts` the question behind a list, `actions.ts` the table of what can be pressed, `looks.ts` and `on-change.ts` the event |
+| `src/items/`, `src/contracts/items*.ts` | What a page of merge requests and issues reads: `list-asked.ts` the question behind a list, `actions.ts` the table of what can be pressed, `looks.ts` and `on-change.ts` the event. What was read is kept, and several lists become one, in [`item-pages`](https://github.com/JustYannicc/iii-workers/tree/main/packages/item-pages) |
 | `src/changed-since.ts`, `src/service-time.ts` | What changed in any GitLab list since the last look: paging, equal change times, GitLab's clock |
 | `src/settings.ts` | The settings |
 | `tests/` | The handlers against a stand-in for connect, at two GitLab addresses |

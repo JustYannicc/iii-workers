@@ -2,12 +2,12 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
+import { problemOf } from "item-pages";
 
 import { FILTERS, itemSources } from "../contracts/items.ts";
 import type { Source } from "../contracts/items.ts";
 import { accounts } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
-import { problemOf } from "./problems.ts";
 
 const sourceOf = (
   { account, failure, host, me, source }: Account,

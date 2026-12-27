@@ -5,11 +5,12 @@ import { createHash } from "node:crypto";
 import { isServiceAccount, listAccounts } from "connect/contracts";
 import { Effect } from "effect";
 import { call } from "iii-effect";
+import { waitsForSignIn } from "item-pages";
+import type { Who } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
 
-import { ItemsFailed } from "../contracts/items-format.ts";
 import { service } from "../service.ts";
 import { keepOnly } from "./desk.ts";
-import type { Who } from "./problems.ts";
 
 /**
  * What a page calls it: the same after a restart, and another one when somebody else signs in under the
@@ -59,7 +60,7 @@ export const accounts = call(listAccounts, { service: service.id }).pipe(
                 failure: new ItemsFailed({
                   account,
                   code: "not_signed_in",
-                  said: `The GitLab account ${account} waits for a person to sign in again.`,
+                  said: waitsForSignIn("GitLab", account),
                   sign_in_url,
                   source: who.source,
                 }),

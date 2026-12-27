@@ -1,16 +1,16 @@
 // What an item is tied to: the issues a merge request closes, the merge requests that close an issue, and
 // the issues one is linked with.
 import { Effect, Schema } from "effect";
+import type { Who } from "item-pages";
+import type { Tie } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
-import type { Tie } from "../contracts/items-read.ts";
 import { closedByAt, closesAt, linksAt } from "../item-places.ts";
 import { categoryOf } from "../linked.ts";
 import { get } from "../requests.ts";
 import type { At } from "../requests.ts";
 import type { Address } from "./address.ts";
 import { idOf, labelOf } from "./address.ts";
-import type { Who } from "./problems.ts";
 
 /** One of another tracker, such as Jira, has a number of its own kind and nothing else. */
 const Other = Schema.Struct({

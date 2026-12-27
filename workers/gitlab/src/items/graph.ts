@@ -4,12 +4,13 @@
 // https://docs.gitlab.com/api/graphql/
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Schema } from "effect";
+import { deskOf as readsDesk } from "item-pages";
+import type { Who } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
-import { ItemsFailed } from "../contracts/items-format.ts";
 import { service } from "../service.ts";
 import { deskOf } from "./desk.ts";
-import type { Who } from "./problems.ts";
 
 /** A part of a query that is worth asking without. */
 export interface Part {
@@ -48,7 +49,7 @@ const noteLimit = (
     const left = numberIn(headers["ratelimit-remaining"]);
     const used = numberIn(headers["ratelimit-observed"]);
     const resets = numberIn(headers["ratelimit-reset"]);
-    const desk = yield* deskOf;
+    const desk = yield* readsDesk;
     if (left === undefined || used === undefined || resets === undefined) {
       return;
     }

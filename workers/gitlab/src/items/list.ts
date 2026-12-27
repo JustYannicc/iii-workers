@@ -3,23 +3,28 @@
 import { given } from "connect/service";
 import { Clock, Effect } from "effect";
 import { implement } from "iii-effect";
+import {
+  ANSWERS_WITHIN,
+  invalid,
+  merged,
+  nextOf,
+  placeOf,
+  problemOf,
+  refreshAfter,
+  stamp,
+} from "item-pages";
+import type { Place } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
+import type { Late, Problem } from "item-pages/format";
 
-import { ItemsFailed } from "../contracts/items-format.ts";
-import type { Late, Problem } from "../contracts/items-format.ts";
 import { listItems } from "../contracts/items.ts";
 import type { ListInput } from "../contracts/items.ts";
 import { note } from "../service.ts";
 import { accounts } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
-import { placeOf } from "./cursor.ts";
-import type { Place } from "./cursor.ts";
-import { holdOf } from "./desk.ts";
-import { stamp } from "./kept.ts";
 import { askAll } from "./list-ask.ts";
 import type { Step } from "./list-ask.ts";
 import { othersIn, unsupportedIn } from "./list-asked.ts";
-import { merged, nextOf } from "./pages.ts";
-import { ANSWERS_WITHIN, invalid, problemOf } from "./problems.ts";
 
 /** When a page asks again. */
 const REFRESH = 120_000;
@@ -42,24 +47,6 @@ const chosenFrom = (
         )
       );
 };
-
-/** When it makes sense to ask again: not before a limit is over. */
-export const refreshAfter = (
-  sources: readonly Account[],
-  usual: number,
-  isList: boolean
-) =>
-  Effect.gen(function* findWait() {
-    const now = yield* Clock.currentTimeMillis;
-    const holds = yield* Effect.all(
-      sources.map(({ source }) => holdOf(source, isList))
-    );
-    // With several, the ones that answer are not kept waiting for the one that does not.
-    const waits = holds.map((hold) =>
-      hold === undefined ? usual : Math.max(usual, hold.until - now)
-    );
-    return Math.ceil(waits.length === 0 ? usual : Math.min(...waits));
-  });
 
 const FULL_SECOND: Problem = {
   code: "unsupported",

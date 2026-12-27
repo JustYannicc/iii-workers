@@ -12,23 +12,21 @@ import {
   sayingChanges,
   serve,
 } from "iii-effect";
+import { keeping } from "item-pages";
+import type { Who } from "item-pages";
+import { ChangeArgs } from "item-pages/change";
+import type { ItemsChanged } from "item-pages/change";
 
-import {
-  ChangeArgs,
-  itemsChanged,
-  lookForChanges,
-} from "../contracts/items-change.ts";
-import type { ItemsChanged, News } from "../contracts/items-change.ts";
+import { itemsChanged, lookForChanges } from "../contracts/items-change.ts";
+import type { News } from "../contracts/items-change.ts";
 import { get, projectAt } from "../requests.ts";
 import { note } from "../service.ts";
 import { accounts } from "./accounts.ts";
 import { idOf } from "./address.ts";
 import { deskOf } from "./desk.ts";
-import { keeping } from "./kept.ts";
 import { lookAt, roundOf } from "./looks.ts";
 import type { Watched } from "./looks.ts";
 import { asPage } from "./problems.ts";
-import type { Who } from "./problems.ts";
 
 /** The least between two looks. */
 const EVERY = "2 minutes";

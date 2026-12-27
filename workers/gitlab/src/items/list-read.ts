@@ -3,30 +3,19 @@
 // https://docs.gitlab.com/api/graphql/#limits
 import { UnexpectedAnswer } from "connect/service";
 import { Effect, Option, Schema } from "effect";
+import { timeOf } from "item-pages";
+import type { Place, Row, Rows, Who } from "item-pages";
+import type { Item, Kind } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
-import type { Item, Kind } from "../contracts/items-format.ts";
 import type { ListInput } from "../contracts/items.ts";
 import { UtcTime } from "../service-time.ts";
-import type { Place } from "./cursor.ts";
 import { deskOf } from "./desk.ts";
 import { graph } from "./graph.ts";
-import { streamsOf, timeOf, written } from "./list-asked.ts";
+import { streamsOf, written } from "./list-asked.ts";
 import type { Stream } from "./list-asked.ts";
-import type { Who } from "./problems.ts";
 import { IssueNode, listedIssue, MrNode, mrRow } from "./rows.ts";
 
-/** One of a list, at the time the list goes by. Without an item it is one that can't be shown. */
-export interface Row {
-  readonly at: string;
-  readonly id: string;
-  readonly item: Item | undefined;
-}
-/** The rows of one list, and whether GitLab has more after them. */
-export interface Rows {
-  readonly more: boolean;
-  readonly rows: readonly Row[];
-}
 export interface Found {
   /** GitLab found the jobs too costly: no row has checks. */
   readonly isLight: boolean;

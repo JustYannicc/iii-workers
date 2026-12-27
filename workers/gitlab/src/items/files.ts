@@ -2,11 +2,12 @@
 import { given } from "connect/service";
 import { Effect } from "effect";
 import { implement } from "iii-effect";
+import { invalid, keeping, refreshAfter, stamp } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
+import type { Problem } from "item-pages/format";
 
 import { itemFiles } from "../contracts/items-files.ts";
 import type { Change } from "../contracts/items-files.ts";
-import { ItemsFailed } from "../contracts/items-format.ts";
-import type { Problem } from "../contracts/items-format.ts";
 import type { Talk } from "../contracts/items-read.ts";
 import { note } from "../service.ts";
 import type { Account } from "./accounts.ts";
@@ -14,9 +15,7 @@ import type { Address } from "./address.ts";
 import { asked } from "./asked.ts";
 import { changesOf, commitOf, headMoved, newestFor } from "./diffs.ts";
 import type { Changes, Version } from "./diffs.ts";
-import { keeping, stamp } from "./kept.ts";
-import { refreshAfter } from "./list.ts";
-import { asPage, invalid } from "./problems.ts";
+import { asPage } from "./problems.ts";
 import { roomFor } from "./read.ts";
 import { talkOf } from "./talk-query.ts";
 import type { Discussion } from "./talk-query.ts";

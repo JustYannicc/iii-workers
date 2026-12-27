@@ -2,17 +2,16 @@
 // one that hangs costs the others nothing but its own time.
 import { Clock, Effect } from "effect";
 import type { Result } from "effect";
+import { keeping, problemOf } from "item-pages";
+import type { Got, Place } from "item-pages";
+import type { ItemsFailed, Problem } from "item-pages/format";
 
-import type { ItemsFailed, Problem } from "../contracts/items-format.ts";
 import type { ListInput } from "../contracts/items.ts";
 import { signedInOn } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
-import type { Place } from "./cursor.ts";
-import { keeping } from "./kept.ts";
-import type { Got } from "./kept.ts";
 import { listAs } from "./list-read.ts";
 import type { Found } from "./list-read.ts";
-import { asPage, problemOf } from "./problems.ts";
+import { asPage } from "./problems.ts";
 
 /** How old a list may be: a change made here is told at once. */
 const AGE = 110_000;

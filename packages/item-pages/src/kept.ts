@@ -1,11 +1,11 @@
-// One reader for everybody: the same question asked by five windows is one request, and when GitLab
+// One reader for everybody: the same question asked by five windows is one request, and when the service
 // gives no new answer the last one stands, with its age.
 import { Clock, Effect, Semaphore } from "effect";
 import type { IIIWorker } from "iii-effect";
 
-import type { ItemsFailed, Late } from "../contracts/items-format.ts";
 import { changedAt, deskOf, holdOf } from "./desk.ts";
 import type { Desk, Kept } from "./desk.ts";
+import type { ItemsFailed, Late } from "./format.ts";
 import { problemOf } from "./problems.ts";
 import type { Who } from "./problems.ts";
 
@@ -16,14 +16,14 @@ interface Slot<A> extends Kept {
   answer?: { readonly at: number; readonly value: A };
   failed?: { readonly failure: ItemsFailed; readonly turn: number };
   readonly gate: Semaphore.Semaphore;
-  /** Counts who asks here and when GitLab is asked: a clock can say the same for two in a row. */
+  /** Counts who asks here and when the service is asked: a clock can say the same for two in a row. */
   turn: number;
-  /** When GitLab was asked for the answer, in turns. */
+  /** When the service was asked for the answer, in turns. */
   asked: number;
 }
 
 export interface Got<A> {
-  /** When GitLab was asked for it. */
+  /** When the service was asked for it. */
   readonly at: number;
   readonly late?: Late;
   readonly value: A;
@@ -34,7 +34,7 @@ export interface Asked {
   readonly age: number;
   /** It stays as it is, such as a commit: a change elsewhere does not make it old. */
   readonly isFixed?: boolean;
-  /** Ask GitLab now. */
+  /** Ask the service now. */
   readonly fresh?: boolean | undefined;
   /** A list or a look, which stop before the limit is used up. */
   readonly isList?: boolean;
@@ -79,7 +79,7 @@ export const keeping = <A>() => {
           late: { problem: problemOf(failure), since: stamp(slot.answer.at) },
         });
 
-  /** The answer to a question of `who`, asked of GitLab only when nobody has a good one. */
+  /** The answer to a question of `who`, asked of the service only when nobody has a good one. */
   const read = <R>(
     who: Who,
     question: string,
@@ -119,10 +119,10 @@ export const keeping = <A>() => {
           Effect.matchEffect({
             onFailure: (failure) =>
               Effect.suspend(() => {
-                // Whoever came while GitLab was asked gets the same.
+                // Whoever came while the service was asked gets the same.
                 slot.turn += 1;
                 slot.failed = { failure, turn: slot.turn };
-                // Nor may it come back once GitLab only fails to answer.
+                // Nor may it come back once the service only fails to answer.
                 if (!PASSES.has(failure.code)) {
                   delete slot.answer;
                 }

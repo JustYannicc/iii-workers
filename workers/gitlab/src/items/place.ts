@@ -3,14 +3,14 @@
 // approval, which a page cannot ask for.
 import { Effect, Schema } from "effect";
 import { constUndefined } from "effect/Function";
+import { keeping } from "item-pages";
+import type { Who } from "item-pages";
 
 import { commentMrAny, maybe, ServiceRefused } from "../contracts.ts";
 import { ownAt } from "../own.ts";
 import type { Own } from "../own.ts";
 import { get, projectAt } from "../requests.ts";
-import { keeping } from "./kept.ts";
 import { asPage } from "./problems.ts";
-import type { Who } from "./problems.ts";
 
 const AGE = 300_000;
 const REFUSED = 403;

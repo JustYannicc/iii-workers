@@ -1,16 +1,15 @@
 // What a list is asked for, in the arguments of GitLab's GraphQL lists. Pure.
 // https://docs.gitlab.com/api/graphql/reference/objects/#mergerequest and queries/#issues
 import type { Schema } from "effect";
+import { limitOf } from "item-pages";
+import type { Place } from "item-pages";
 
-import type { Item } from "../contracts/items-format.ts";
 import type { ListInput } from "../contracts/items.ts";
-import type { Place } from "./cursor.ts";
 import type { Part } from "./graph.ts";
 import { ISSUE_FIELDS, mrFields } from "./rows.ts";
 
 /** GitLab gives no more of a list at once. */
 const MOST = 100;
-const DEFAULT = 50;
 const A_SECOND = 1000;
 
 /** The lists a question can be made of. */
@@ -28,13 +27,7 @@ export interface Stream {
   readonly name: Name;
 }
 
-export const limitOf = ({ limit }: ListInput) => limit ?? DEFAULT;
 const sortOf = ({ sort }: ListInput) => sort ?? "updated";
-/** The time a list goes by. */
-export const timeOf = (input: ListInput, item: Item) =>
-  sortOf(input) === "updated" ? item.updated_at : item.created_at;
-export const isBefore = (input: ListInput, a: string, b: string) =>
-  sortOf(input) === "oldest" ? a < b : a > b;
 
 const WAYS = ["author", "assignee", "review"] as const;
 type Way = (typeof WAYS)[number];

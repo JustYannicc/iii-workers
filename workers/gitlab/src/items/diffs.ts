@@ -2,17 +2,17 @@
 // never changes again. So all of one comes from one request, and no push can fall between two pages.
 // https://docs.gitlab.com/api/merge_requests/#retrieve-a-merge-request-diff-version
 import { Effect, Schema } from "effect";
+import { keeping } from "item-pages";
+import type { Who } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
 
 import { Diff, maybe, UnexpectedAnswer } from "../contracts.ts";
 import type { Change } from "../contracts/items-files.ts";
-import { ItemsFailed } from "../contracts/items-format.ts";
 import { commitDiffAt, versionAt, versionsAt } from "../item-places.ts";
 import { everyPage, get } from "../requests.ts";
 import type { Address } from "./address.ts";
 import { graph } from "./graph.ts";
-import { keeping } from "./kept.ts";
 import { asPage } from "./problems.ts";
-import type { Who } from "./problems.ts";
 
 const DAY = 24 * 60 * 60_000;
 /** Whether there is a newer version is asked this often. */

@@ -2,18 +2,18 @@
 // since those of the account (events.ts) miss what others do there; the account's only for an observer
 // that names no project. Where a look goes on from is in memory: after a restart it begins with now.
 import { Effect, Schema } from "effect";
+import { changedOn, holdOf } from "item-pages";
+import type { ChangeArgs } from "item-pages/change";
+import type { Kind } from "item-pages/format";
 
 import { changedSince } from "../changed-since.ts";
 import type { ChangedList, Place } from "../changed-since.ts";
-import type { ChangeArgs } from "../contracts/items-change.ts";
-import type { Kind } from "../contracts/items-format.ts";
 import { below, fixedAt, projectAt } from "../requests.ts";
 import { BETWEEN_REQUESTS, ifReadable } from "../service-time.ts";
 import { API } from "../service.ts";
 import { signedInOn } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
 import { idOf } from "./address.ts";
-import { changedOn, holdOf } from "./desk.ts";
 import { asPage } from "./problems.ts";
 
 /** Lists looked at in one round: 20 projects with both kinds. */

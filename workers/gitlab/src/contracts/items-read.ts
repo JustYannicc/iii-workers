@@ -3,86 +3,19 @@
 // with it now, each with the function that does it.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
-
 import {
+  Action,
   age,
   Item,
   ItemsFailed,
   Person,
   Problem,
-  State,
-} from "./items-format.ts";
+  Tie,
+} from "item-pages/format";
+
 import { optional } from "./shapes.ts";
 
-const Need = Schema.Struct({
-  field: Schema.String.annotate({ description: "The field of the input." }),
-  name: Schema.String,
-  of: optional(
-    Schema.Literals([
-      "boolean",
-      "number",
-      "line",
-      "line_comments",
-      "people",
-      "labels",
-      "milestone",
-    ]),
-    "What goes there; a text when it is missing. A line is an on, as gitlab::items::files gives it; line_comments a list of { on, body }. The names for people, labels and milestone are in gitlab::items::choices."
-  ),
-  removes: optional(Schema.Boolean, "It takes something away."),
-  required: Schema.Boolean,
-  value: optional(
-    Schema.Union([Schema.Boolean, Schema.String]),
-    "What the field starts with."
-  ),
-});
-export type Need = typeof Need.Type;
-
-const Fixed = Schema.Record(Schema.String, Schema.Json);
-
-/** Something that can be done, and with which call. */
-export const Action = Schema.Struct({
-  action: Schema.String.annotate({
-    description:
-      "comment, review, approve, unapprove, merge, auto_merge, stop_auto_merge, update_branch, close, reopen, draft, ready, edit, labels, assignees, reviewers, milestone, resolve, rerun or watch; edit and delete in a comment's own can. One can be there twice, each for its own field.",
-  }),
-  also: optional(
-    Schema.Array(Schema.String),
-    "What else happens with it, for the person to read before."
-  ),
-  asks: Schema.Boolean.annotate({
-    description:
-      "Whether a page asks the person first, and only for what is on the screen.",
-  }),
-  blocked: optional(
-    Schema.Struct({
-      name: optional(Schema.String, "GitLab's word, or needs_approval."),
-      why: Schema.String,
-    }),
-    "It exists, and cannot be done now."
-  ),
-  choices: optional(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        input: optional(Fixed, "Its own part of the input."),
-        name: Schema.String,
-        needs: optional(
-          Schema.Array(Need),
-          "What else goes in when it is chosen."
-        ),
-      })
-    ),
-    "One of these has to be chosen."
-  ),
-  function_id: Schema.String,
-  input: Fixed.annotate({
-    description:
-      "The part of its input that is fixed: what goes in is what was read here.",
-  }),
-  needs: optional(Schema.Array(Need), "What else goes into the input."),
-});
-export type Action = typeof Action.Type;
+export type { Action } from "item-pages/format";
 
 const Text = Schema.Struct({
   base_url: optional(
@@ -143,24 +76,6 @@ export const Check = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
 });
 export type Check = typeof Check.Type;
-
-export const Tie = Schema.Struct({
-  item: Schema.Struct({
-    id: Schema.String,
-    label: Schema.String,
-    state: State,
-    title: Schema.String,
-    url: Schema.String,
-  }),
-  relation: Schema.Literals([
-    "closes",
-    "closed_by",
-    "blocks",
-    "blocked_by",
-    "relates",
-  ]),
-});
-export type Tie = typeof Tie.Type;
 
 export const Id = Schema.String.annotate({
   description:

@@ -3,18 +3,18 @@
 import { given } from "connect/service";
 import { Effect, Schema } from "effect";
 import { implement } from "iii-effect";
+import { keeping, problemOf } from "item-pages";
+import type { Item, Problem } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
 import { itemChoices } from "../contracts/items-files.ts";
 import type { Choice, ChoicesInput } from "../contracts/items-files.ts";
-import type { Item, Problem } from "../contracts/items-format.ts";
 import { below, getPage, projectAt } from "../requests.ts";
 import type { Account } from "./accounts.ts";
 import { accounts, signedInOn } from "./accounts.ts";
 import { addressIn, notAnId } from "./address.ts";
-import { keeping } from "./kept.ts";
 import { knownItems, placesByHost } from "./list-ask.ts";
-import { asPage, problemOf } from "./problems.ts";
+import { asPage } from "./problems.ts";
 import { pictureAt } from "./rows.ts";
 
 const MOST = 50;

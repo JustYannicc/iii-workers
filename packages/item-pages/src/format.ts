@@ -1,13 +1,17 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // The shapes of a page's items. They name no service, so a page can show those of any worker that offers
-// `<worker>::items::list`. What GitLab does not have, or this GitLab does not say, is left out: never a
-// guess, an empty text or a zero.
+// `<worker>::items::list`. What a service does not have, or does not say, is left out: never a guess, an
+// empty text or a zero. The names and what they mean are the same for every worker.
 import { Schema } from "effect";
 
-import { optional } from "./shapes.ts";
+/** A field that can be missing, and what it says when it is there. */
+export const optional = <S extends Schema.Top>(
+  schema: S,
+  description: string
+) => Schema.optionalKey(schema.annotate({ description }));
 
 export const Kind = Schema.Literals(["pull_request", "issue"]).annotate({
-  description: "pull_request (a merge request) or issue.",
+  description: "pull_request (GitLab calls it a merge request) or issue.",
 });
 export type Kind = typeof Kind.Type;
 
@@ -15,7 +19,7 @@ export const Person = Schema.Struct({
   avatar_url: Schema.optionalKey(Schema.String),
   id: Schema.String.annotate({
     description:
-      "The username, which filters and the worker's other functions take.",
+      "What filters and the worker's other functions take: a username, or an account's id.",
   }),
   name: Schema.String,
 });
@@ -39,7 +43,7 @@ export type Checks = typeof Checks.Type;
 
 export const State = Schema.Struct({
   category: Schema.Literals(["open", "draft", "merged", "closed"]),
-  name: optional(Schema.String, "GitLab's own word where it says more."),
+  name: optional(Schema.String, "The service's own word where it says more."),
 });
 
 const Review = Schema.Struct({
@@ -55,9 +59,9 @@ export type Review = typeof Review.Type;
 const Merge = Schema.Struct({
   auto: optional(
     Schema.Struct({}),
-    "There while GitLab merges it by itself once nothing is missing."
+    "There while the service merges it by itself once nothing is missing."
   ),
-  name: optional(Schema.String, "GitLab's detailed_merge_status."),
+  name: optional(Schema.String, "The service's own word for it."),
   state: Schema.Literals([
     "ready",
     "conflict",
@@ -65,12 +69,12 @@ const Merge = Schema.Struct({
     "blocked",
     "unknown",
   ]).annotate({
-    description: "unknown while GitLab still works it out: ask again.",
+    description: "unknown while the service still works it out: ask again.",
   }),
 });
 export type Merge = typeof Merge.Type;
 
-/** A merge request or an issue, as a list shows it. */
+/** A pull request or an issue, as a list shows it. */
 export const Item = Schema.Struct({
   account: Schema.String.annotate({
     description: "The connected account that read it.",
@@ -88,13 +92,13 @@ export const Item = Schema.Struct({
   ),
   checks: optional(
     Checks,
-    "The jobs of the newest pipeline, without skipped ones. Missing without one, and when not all could be read."
+    "The jobs of its newest commit, without skipped ones. Missing without one, and when not all could be read."
   ),
   comments: Schema.optionalKey(Schema.Int),
   created_at: Schema.String,
   fields: optional(
     Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
-    "What else GitLab says of it, such as a milestone or a due date."
+    "What else the service says of it, such as a milestone or a due date."
   ),
   host: Schema.String,
   id: Schema.String.annotate({
@@ -103,7 +107,9 @@ export const Item = Schema.Struct({
   }),
   key: Schema.String,
   kind: Kind,
-  label: Schema.String.annotate({ description: "What people call it: !12." }),
+  label: Schema.String.annotate({
+    description: "What people call it: !12, SHOP-7.",
+  }),
   labels: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -112,12 +118,16 @@ export const Item = Schema.Struct({
       })
     )
   ),
-  merge: optional(Merge, "Only of an open merge request."),
+  merge: optional(Merge, "Only of an open pull request."),
   private: optional(Schema.Boolean, "Whether its project is not public."),
-  provider: Schema.Literal("gitlab"),
-  ref: optional(Schema.String, "GitLab's own lasting id, opaque."),
+  provider: Schema.String.annotate({
+    description: "The service, by its worker's name.",
+  }),
+  ref: optional(Schema.String, "The service's own lasting id, opaque."),
   review: Schema.optionalKey(Review),
-  scope: Schema.String.annotate({ description: "The project's full path." }),
+  scope: Schema.String.annotate({
+    description: "The project, as the service names it in an address.",
+  }),
   size: Schema.optionalKey(
     Schema.Struct({
       additions: Schema.Int,
@@ -152,7 +162,7 @@ const problem = {
   sign_in_url: Schema.optionalKey(Schema.String),
   source: optional(
     Schema.String,
-    "The id of the source in gitlab::items::sources."
+    "The id of the source in the worker's items::sources."
   ),
 };
 
@@ -189,7 +199,7 @@ export class ItemsFailed extends Schema.TaggedError<ItemsFailed>()(
 export const Late = Schema.Struct({
   problem: Problem,
   since: Schema.String.annotate({
-    description: "When GitLab last gave a new one.",
+    description: "When the service last gave a new one.",
   }),
 });
 export type Late = typeof Late.Type;
@@ -198,13 +208,101 @@ export type Late = typeof Late.Type;
 export const age = {
   late: optional(
     Late,
-    "There when GitLab gives no new answer now, and this is an older one."
+    "There when the service gives no new answer now, and this is an older one."
   ),
   read_at: Schema.String.annotate({
-    description: "When GitLab was read (RFC 3339, UTC).",
+    description: "When the service was read (RFC 3339, UTC).",
   }),
   refresh_after_ms: Schema.Int.annotate({
     description:
       "Ask again after this many milliseconds, and not while nobody looks.",
   }),
 };
+
+export const Need = Schema.Struct({
+  field: Schema.String.annotate({ description: "The field of the input." }),
+  name: Schema.String,
+  of: optional(
+    Schema.Literals([
+      "boolean",
+      "number",
+      "line",
+      "line_comments",
+      "people",
+      "labels",
+      "milestone",
+    ]),
+    "What goes there; a text when it is missing. A line is an on, as the worker's items::files gives it; line_comments a list of { on, body }. The names for people, labels and milestone are in its items::choices."
+  ),
+  removes: optional(Schema.Boolean, "It takes something away."),
+  required: Schema.Boolean,
+  value: optional(
+    Schema.Union([Schema.Boolean, Schema.String]),
+    "What the field starts with."
+  ),
+});
+export type Need = typeof Need.Type;
+
+const Fixed = Schema.Record(Schema.String, Schema.Json);
+
+/** Something that can be done, and with which call. */
+export const Action = Schema.Struct({
+  action: Schema.String.annotate({
+    description:
+      "comment, review, approve, unapprove, merge, auto_merge, stop_auto_merge, update_branch, close, reopen, draft, ready, edit, labels, assignees, reviewers, milestone, resolve, rerun or watch; edit and delete in a comment's own can. One can be there twice, each for its own field.",
+  }),
+  also: optional(
+    Schema.Array(Schema.String),
+    "What else happens with it, for the person to read before."
+  ),
+  asks: Schema.Boolean.annotate({
+    description:
+      "Whether a page asks the person first, and only for what is on the screen.",
+  }),
+  blocked: optional(
+    Schema.Struct({
+      name: optional(Schema.String, "The service's word, or needs_approval."),
+      why: Schema.String,
+    }),
+    "It exists, and cannot be done now."
+  ),
+  choices: optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        input: optional(Fixed, "Its own part of the input."),
+        name: Schema.String,
+        needs: optional(
+          Schema.Array(Need),
+          "What else goes in when it is chosen."
+        ),
+      })
+    ),
+    "One of these has to be chosen."
+  ),
+  function_id: Schema.String,
+  input: Fixed.annotate({
+    description:
+      "The part of its input that is fixed: what goes in is what was read here.",
+  }),
+  needs: optional(Schema.Array(Need), "What else goes into the input."),
+});
+export type Action = typeof Action.Type;
+
+export const Tie = Schema.Struct({
+  item: Schema.Struct({
+    id: Schema.String,
+    label: Schema.String,
+    state: State,
+    title: Schema.String,
+    url: Schema.String,
+  }),
+  relation: Schema.Literals([
+    "closes",
+    "closed_by",
+    "blocks",
+    "blocked_by",
+    "relates",
+  ]),
+});
+export type Tie = typeof Tie.Type;

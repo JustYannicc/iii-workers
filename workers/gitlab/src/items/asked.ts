@@ -1,12 +1,12 @@
 // Whose eyes one item is read with: an account on the item's GitLab, and never one on another.
 import { Effect } from "effect";
+import { invalid } from "item-pages";
+import { ItemsFailed } from "item-pages/format";
 
-import { ItemsFailed } from "../contracts/items-format.ts";
 import { accounts } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
 import { addressIn, notAnId } from "./address.ts";
 import type { Address } from "./address.ts";
-import { invalid } from "./problems.ts";
 
 const accountOn = (
   all: readonly Account[],

@@ -1,9 +1,9 @@
 // What the account can do with an item now. What it may never do is not there; what cannot be done just
 // now, or not from a page, is there with why.
 import { given } from "connect/service";
+import type { Who } from "item-pages";
+import type { Action, Item, Need } from "item-pages/format";
 
-import type { Item } from "../contracts/items-format.ts";
-import type { Action, Need } from "../contracts/items-read.ts";
 import { isDraft, newTitle } from "../follows.ts";
 import { nodesOf } from "../linked.ts";
 import { commandIn, need, onIssue, onMr, watching } from "./actions.ts";
@@ -13,7 +13,6 @@ import type { IssueDetail, MrDetail } from "./item-query.ts";
 import { mergeActions } from "./merging.ts";
 import type { Merging } from "./merging.ts";
 import type { Place } from "./place.ts";
-import type { Who } from "./problems.ts";
 import { linksOf, LOCKED } from "./talk.ts";
 import type { Room } from "./talk.ts";
 

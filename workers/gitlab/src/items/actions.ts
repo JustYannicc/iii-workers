@@ -3,6 +3,7 @@
 // of exactly that call. A page cannot ask for that yet, so what needs it is shown, and says so.
 import type { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
+import type { Action, Need } from "item-pages/format";
 
 import {
   approveMr,
@@ -34,7 +35,6 @@ import {
   watchIssue,
   watchMr,
 } from "../contracts.ts";
-import type { Action, Need } from "../contracts/items-read.ts";
 import { quickActionIn } from "../texts.ts";
 
 type Named = Pick<FunctionSpec<never, unknown, unknown>, "id">;
