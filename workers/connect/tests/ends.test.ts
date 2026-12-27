@@ -202,6 +202,7 @@ interface Reach {
     | "nowhere"
     | "refused"
     | "not_yet"
+    | "not_begun"
     | "too_fast"
     | "no_messages"
     | "lost"
@@ -219,6 +220,13 @@ interface Reach {
   /** How many more state calls go through before connect stops; never, unless told. */
   stateCallsLeft?: number;
 }
+
+/** What a caller gets while the engine does not say who called: notify's handler never began. */
+const notBegun = new CallFailed({
+  code: "caller_unanswered",
+  functionId: notifyPerson.id,
+  message: "the engine did not say who called",
+});
 
 const missing = (functionId: string) =>
   new CallFailed({
@@ -300,6 +308,9 @@ const told = () => {
     )
   );
   const world = makeWorld({}, ({ functionId, payload }, proceed) => {
+    if (reach.answer === "not_begun" && functionId === notifyPerson.id) {
+      return Effect.fail(notBegun);
+    }
     if (
       reach.stateCallsLeft !== undefined &&
       functionId.startsWith("state::")
@@ -644,9 +655,9 @@ test("with nobody to tell, or refused, it is tried again hours later, not every 
   await triedHoursLater("refused");
 });
 
-test("while notify is not told who called, the same notice goes at the next look", async () => {
+const goesAtTheNextLook = async (answer: Reach["answer"]) => {
   const { look, reach, run, said } = told();
-  reach.answer = "not_yet";
+  reach.answer = answer;
   const exit = await run(
     Effect.gen(function* notYet() {
       yield* signedOut;
@@ -661,6 +672,11 @@ test("while notify is not told who called, the same notice goes at the next look
     }).pipe(Effect.provide(TestClock.layer()))
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
+};
+
+test("while notify is not told who called, the same notice goes at the next look", async () => {
+  await goesAtTheNextLook("not_yet");
+  await goesAtTheNextLook("not_begun");
 });
 
 test("a notice is taken back once the account works again, however long notify was away", async () => {
