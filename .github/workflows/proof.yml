@@ -1,7 +1,7 @@
 name: Schedules beside a chat, on their page, and timers after a sleep
 on:
   push:
-    branches: ["proof/schedules-3"]
+    branches: ["proof/timers-2"]
 permissions:
   contents: read
 jobs:
@@ -10,18 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: timers cron tests, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved --test e2e_schedule" }
-          - { name: timers cron lint, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: timers harness tests, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: timers harness lint, commit: 5ba566e250975c2b3a40a266cda773320cb5759e, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: waits cron tests, commit: 00ece25c4b401add731e6d0168aa87fda66e7c1f, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved" }
-          - { name: waits cron lint, commit: 00ece25c4b401add731e6d0168aa87fda66e7c1f, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "new chat, quiet and the wait shown", commit: b67cff9587dcd3a31907ef1df03d5fa50417e7f1, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: block, commit: 6004d41c259a36f08121352064fcd98e91de9879, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: page, commit: 862ee276063507914e630755896408611b045f2b, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: reminders cron, commit: c78c81d3383c9fd944aef5c21dd20f8d32233d23, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: reminders console, commit: c78c81d3383c9fd944aef5c21dd20f8d32233d23, folder: ade/web, pages: only, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
-          - { name: sender console, commit: 7d9676b8ff234c1df756386385b129fae90b5b48, folder: ade/web, pages: only, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+          - { name: timers cron tests, commit: 872520c12b27ea0317a6f923c7360101a143eed8, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved --test e2e_schedule" }
+          - { name: timers cron lint, commit: 872520c12b27ea0317a6f923c7360101a143eed8, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -71,23 +61,3 @@ jobs:
         run: |
           [ "${{ matrix.pages }}" = only ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  pictures:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7d9676b8ff234c1df756386385b129fae90b5b48 && git checkout -q FETCH_HEAD
-      - name: Install
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs && timeout 600 pnpm exec playwright install --with-deps chromium
-      - name: The story of the kinds of sender, dark, light and narrow
-        run: |
-          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:shot.mjs > ade/web/shot.mjs
-          mkdir -p shots; cd ade/web
-          STORYBOOK_DISABLE_TELEMETRY=1 pnpm exec storybook dev --host 127.0.0.1 -p 6006 --exact-port --ci > ../../shots/storybook.log 2>&1 &
-          for _ in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:6006/iframe.html && break; sleep 1; done
-          node shot.mjs http://127.0.0.1:6006 ../../shots
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pictures, path: shots, retention-days: 3 }
