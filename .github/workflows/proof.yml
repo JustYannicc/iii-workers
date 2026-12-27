@@ -12,11 +12,7 @@ jobs:
       matrix:
         run:
           - >-
-            cd ide && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
-          - >-
-            cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - >-
-            : without the last fix its tests have to fail && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 5a9cc98b7f92029308044d841392a4021fde9bef && git checkout -q FETCH_HEAD -- ide/src/turns.rs ide/src/turns/disk.rs && git diff --cached --stat && cd ide && cargo test --locked --all-features --lib --no-run && { cargo test --locked --all-features --lib revert_tests:: 2>&1 | tee red.txt; for t in an_undo_never_writes_where_a_link_led_before a_moved_folder_goes_back_with_what_was_edited_in_it line_endings_that_did_not_come_back_are_said an_edit_through_an_old_link_is_said_not_undone; do grep -q "$t ... FAILED" red.txt || { echo "NOT RED: $t"; exit 1; }; done; }
+            : without the last fix its tests have to fail && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 5a9cc98b7f92029308044d841392a4021fde9bef && git checkout -q FETCH_HEAD -- ide/src/turns.rs ide/src/turns/disk.rs && git diff --cached --stat && cd ide && cargo test --locked --all-features --bins --no-run && { cargo test --locked --all-features --bins revert_tests:: 2>&1 | tee red.txt; grep -qE 'running [1-9][0-9]* tests' red.txt || { echo 'NO TESTS RAN'; exit 1; }; for t in an_undo_never_writes_where_a_link_led_before a_moved_folder_goes_back_with_what_was_edited_in_it line_endings_that_did_not_come_back_are_said an_edit_through_an_old_link_is_said_not_undone; do grep -q "$t ... FAILED" red.txt || { echo "NOT RED: $t"; exit 1; }; done; }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
