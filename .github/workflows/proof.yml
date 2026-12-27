@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  AFTER: f5af854b5c8ade9b0a7f09e4e97a47be8e8ae7af
+  AFTER: 78ec9c2fee0a617cc888e70bb020544ee4aa56aa
 jobs:
   check:
     runs-on: ubuntu-24.04
