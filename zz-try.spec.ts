@@ -3,7 +3,7 @@ import { expect, openSession, test } from './harness-stack'
 
 test.use({ scenario: 'multi-turn-traces', viewport: { width: 1440, height: 900 }, actionTimeout: 15_000 })
 test.setTimeout(400_000)
-const PICS = process.env.TRY_PICS as string
+const PICS = `${process.env.TRY_PICS}/${process.pid}-${Date.now()}`
 const say = (...w: unknown[]) => console.log('TRY', ...w.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))))
 const line = '[data-fold-line] button'
 
@@ -16,16 +16,17 @@ test('a real turn: seen while it runs, one line when it is over, the same after 
   await expect(page.locator(line)).toHaveCount(1, { timeout: 15_000 }); say('the line says', await page.locator(line).innerText()); await page.waitForTimeout(600)
   expect(await page.locator('[data-message-role="function-call"]').count()).toBe(0); await page.screenshot({ path: `${PICS}/turn-closed.png` })
   await page.locator(line).click(); await expect(page.locator('[data-message-role="function-call"]')).toHaveCount(1); await page.screenshot({ path: `${PICS}/turn-open.png` })
-  // A reload starts on a new, empty chat, with the fold and without it; the chat is opened again by its row.
-  const again = async (name: string) => {
-    await page.reload(); await expect(page.locator('[data-chat-session-id]')).toHaveCount(1, { timeout: 30_000 }); await expect(page.getByRole('button', { name: `open ${stack.ready.session.title}`, exact: true })).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(3000)
-    say(name, 'right after the reload it is the same chat:', (await page.locator('[data-chat-session-id]').getAttribute('data-chat-session-id')) === stack.ready.session.id, 'rows', await page.locator('[data-message-role]').count()); await page.screenshot({ path: `${PICS}/${name}-raw.png` })
-    await page.getByRole('button', { name: `open ${stack.ready.session.title}`, exact: true }).getByText(stack.ready.session.title, { exact: true }).click({ position: { x: 4, y: 4 } })
-    await expect(answer).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(600); await page.screenshot({ path: `${PICS}/${name}-opened.png` })
+  // After a reload nothing is clicked: what is there is what a person sees. Every look is written down, and the test fails at its end.
+  const faults: string[] = []
+  const now = () => page.evaluate(() => ({ chats: [...document.querySelectorAll('[data-chat-session-id]')].map((e) => [e.getAttribute('data-chat-session-id'), e.getAttribute('data-chat-session-hydrated')]), rows: [...document.querySelectorAll('[data-message-role]')].map((e) => [e.getAttribute('data-message-role'), (e as HTMLElement).innerText.slice(0, 40)]), lines: [...document.querySelectorAll('[data-fold-line]')].map((e) => (e as HTMLElement).innerText), kept: Object.fromEntries(Object.entries(localStorage).map(([k, v]) => [k, v.slice(0, 160)])) }))
+  const again = async (name: string, calls: number, lines: number) => {
+    const t = Date.now(); await page.reload(); await page.locator('[data-chat-session-id]').first().waitFor({ timeout: 30_000 }); say(name, 'first', await now())
+    const there = await answer.waitFor({ timeout: 30_000 }).then(() => true, () => false); say(name, 'answer without a click', there, 'after ms', Date.now() - t); await page.waitForTimeout(800); say(name, 'then', await now()); await page.screenshot({ path: `${PICS}/${name}.png` })
+    if (!there) { faults.push(`${name}: no answer after the reload`); await page.getByRole('button', { name: `open ${stack.ready.session.title}`, exact: true }).getByText(stack.ready.session.title, { exact: true }).click({ position: { x: 4, y: 4 } }); say(name, 'answer after a click on the chat', await answer.waitFor({ timeout: 30_000 }).then(() => true, () => false)); await page.waitForTimeout(800); say(name, 'clicked', await now()); await page.screenshot({ path: `${PICS}/${name}-clicked.png` }) }
+    const c = await page.locator('[data-message-role="function-call"]').count(), l = await page.locator(line).count(); if (c !== calls || l !== lines) faults.push(`${name}: ${c} calls and ${l} lines`)
   }
-  await again('folded'); await expect(page.locator(line)).toHaveCount(1); expect(await page.locator('[data-message-role="function-call"]').count()).toBe(0)
-  await page.locator(line).click(); await expect(page.locator('[data-message-role="function-call"]')).toHaveCount(1); await expect(answer).toBeVisible()
-  await page.evaluate(() => localStorage.setItem('iii-fold-turns', 'off')); await again('switched-off'); await expect(page.locator('[data-message-role="function-call"]')).toHaveCount(1); await expect(page.locator(line)).toHaveCount(0)
+  await again('reload-after-opening-the-line', 0, 1); await again('reload-with-the-line-closed', 0, 1)
+  await page.evaluate(() => localStorage.setItem('iii-fold-turns', 'off')); await again('switched-off-1', 1, 0); await again('switched-off-2', 1, 0); say('faults', faults); expect(faults).toEqual([])
   await page.evaluate(() => localStorage.removeItem('iii-fold-turns')); say('page errors', errors); expect(errors).toEqual([])
 })
 
