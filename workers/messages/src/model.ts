@@ -77,6 +77,19 @@ export const Attachment = Schema.Struct({
 });
 export type Attachment = typeof Attachment.Type;
 
+/** What a message holds beside its text, or in its place: its kind, unless it is only words. */
+export const HeldKind = Schema.Literals([
+  "image",
+  "video",
+  "voice",
+  "audio",
+  "file",
+  "sticker",
+  "location",
+  "other",
+]);
+export type HeldKind = typeof HeldKind.Type;
+
 export const Reaction = Schema.Struct({
   person: said("Who reacted, by their id."),
   reaction: said("The emoji, or the network's key for a custom one."),

@@ -24,6 +24,7 @@ import {
   NOT_KNOWN,
 } from "./approval-labels.ts";
 import { displayName, reference, shortReference } from "./display.ts";
+import type { HeldKind } from "./model.ts";
 
 interface InChat {
   readonly chat: string;
@@ -150,6 +151,7 @@ interface OnMessage extends InChat {
 }
 
 interface OwnMessage extends OnMessage {
+  readonly message_kind?: HeldKind;
   readonly message_text?: string;
   readonly sent_at: string;
 }
@@ -162,19 +164,42 @@ const START_LENGTH = 30;
 export const isStart = (text: string) =>
   text.trimStart().length >= START_LENGTH;
 
+/** What goes with a message beside its words, which a deletion takes too. */
+const HELD: Readonly<Record<HeldKind, Said>> = {
+  audio: shorter(own(", with an audio file"), own(", an audio file")),
+  file: shorter(own(", with a file"), own(", a file")),
+  image: shorter(own(", with a picture"), own(", a picture")),
+  location: shorter(own(", with a location"), own(", a location")),
+  other: shorter(
+    own(", with something not known here"),
+    own(", unknown content")
+  ),
+  sticker: shorter(own(", with a sticker"), own(", a sticker")),
+  video: shorter(own(", with a video"), own(", a video")),
+  voice: shorter(own(", with a voice note"), own(", a voice note")),
+};
+
 /**
  * One of the person's own messages, by how it begins and when it was sent, which the hub holds to
  * the message of that id (own-message.ts); the id says nothing to a person, and stands on the card.
  */
-const messageSaid = ({ message_text, sent_at }: OwnMessage) => {
-  const sent = line`sent ${moment(sent_at)}`;
+const messageSaid = ({ message_kind, message_text, sent_at }: OwnMessage) => {
+  const held = message_kind === undefined ? nothing : HELD[message_kind];
+  const sent = line`${held}${shorter(own(", sent "), own(", "))}${moment(sent_at)}`;
   if (message_text === undefined) {
-    return line`a message ${sent} ${shorter(own("(its text is not given here)"), own("(text not given)"))}`;
+    const missing =
+      message_kind === undefined
+        ? shorter(
+            own("what it holds is not given here"),
+            own("content not given")
+          )
+        : shorter(own("its text is not given here"), own("text not given"));
+    return line`a message${sent} (${missing}),`;
   }
   const text = message_text.trim();
   return text === ""
-    ? line`the message without text ${sent}`
-    : line`the message ${isStart(message_text) ? own("beginning ") : nothing}${cut(text)}, ${sent},`;
+    ? line`the message without text${sent},`
+    : line`the message ${isStart(message_text) ? own("beginning ") : nothing}${cut(text)}${sent},`;
 };
 
 export const editLine = (input: OwnMessage & { readonly text: string }) =>

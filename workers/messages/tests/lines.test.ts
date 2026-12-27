@@ -9,7 +9,7 @@ import { madeIn, unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
-import { notCarriedBy } from "../src/model.ts";
+import { HeldKind, notCarriedBy } from "../src/model.ts";
 
 const ada = {
   chat: "bridges:!abcdefghijABCDEFGH:example.org",
@@ -143,7 +143,10 @@ test("the lines of an edit, a deletion, a reaction and a read mark say the same 
       message: MESSAGE_HELD,
     },
     plain: mine,
-    samples: otherwiseMine,
+    samples: [
+      ...otherwiseMine,
+      ...HeldKind.literals.map((message_kind) => ({ message_kind })),
+    ],
   });
   await shows(c.react, c.askedLines.react, {
     crowd: group,
@@ -168,7 +171,7 @@ test("an edit or a deletion says which message by its words and its time, never 
   );
   assert.match(
     c.askedLines.remove({ ...mine, message_text: "" }),
-    /^Delete the message without text sent 2026-12-27 14:02:33\.512 UTC for everyone /u
+    /^Delete the message without text, sent 2026-12-27 14:02:33\.512 UTC, for everyone /u
   );
   // What may be only a start says so, however little room there is, and blanks do not hide it.
   const start = "I will pay the 500 francs back";
@@ -186,7 +189,40 @@ test("an edit or a deletion says which message by its words and its time, never 
   const { message_text: _message_text, ...unsaid } = mine;
   assert.match(
     c.askedLines.remove(unsaid),
-    /^Delete a message sent 2026-12-27 14:02:33\.512 UTC \(its text is not given here\) for everyone /u
+    /^Delete a message, sent 2026-12-27 14:02:33\.512 UTC \(what it holds is not given here\), for everyone /u
+  );
+});
+
+test("a deletion says what goes with the message beside its words, however little room there is", () => {
+  const crowd = {
+    ...group,
+    message_text: "See you at the station. ".repeat(8),
+  };
+  const words = new Map([
+    ["audio", "an audio file"],
+    ["file", "a file"],
+    ["image", "a picture"],
+    ["location", "a location"],
+    ["other", "(?:something not known here|unknown content)"],
+    ["sticker", "a sticker"],
+    ["video", "a video"],
+    ["voice", "a voice note"],
+  ]);
+  for (const message_kind of HeldKind.literals) {
+    const held = new RegExp(
+      `^Delete the message .*, (?:with )?${words.get(message_kind)}, (?:sent )?2026-12-27`,
+      "u"
+    );
+    for (const where of [{}, crowd, { message_text: "" }]) {
+      const line = c.askedLines.remove({ ...mine, ...where, message_kind });
+      assert.match(line, held);
+      assert.ok(line.length <= 256, line);
+    }
+  }
+  const { message_text: _message_text, ...unsaid } = mine;
+  assert.match(
+    c.askedLines.remove({ ...unsaid, message_kind: "image" }),
+    /^Delete a message, with a picture, sent 2026-12-27 14:02:33\.512 UTC \((?:its text is not given here|text not given)\), /u
   );
 });
 
@@ -199,7 +235,7 @@ test("in a group an edit says the new text, whom it reaches and as whom, all on 
   assert.ok(line.length <= 256, line);
   assert.match(
     line,
-    /^Change the message "See .*", sent 2026-12-27 14:02:33\.512 UTC, to say "See you .* in "Family and .*" on WhatsApp, seen by a group of at least 12 others: "Ada \(\+15550100\), .*…", chat #[0-9a-f]{12}\. As "bridges:whatsapp:15550199"$/u
+    /^Change the message "See .*", (?:sent )?2026-12-27 14:02:33\.512 UTC, to say "See you .* in "Family and .*" on WhatsApp, seen by a group of at least 12 others: "Ada \(\+15550100\), .*…", chat #[0-9a-f]{12}\. As "bridges:whatsapp:15550199"$/u
   );
 });
 

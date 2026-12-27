@@ -9,6 +9,7 @@ import { ask } from "./backends.ts";
 import { split } from "./ids.ts";
 import { isStart } from "./lines.ts";
 import { NotWhatWasShown } from "./model.ts";
+import type { HeldKind, Message } from "./model.ts";
 
 /** What a refusal says of a text: enough to pass on as it is, never half a character. */
 const START = /^.{0,60}/su;
@@ -52,7 +53,7 @@ export const checkedMessage = (input: {
       input.message_text === undefined &&
       (yield* reader).closed(input.network)
     ) {
-      return;
+      return message;
     }
     const { message_text: shown = "" } = input;
     const { text = "" } = message;
@@ -62,5 +63,40 @@ export const checkedMessage = (input: {
         shown,
         START.exec(text.trimStart())?.[0] ?? ""
       );
+    }
+    return message;
+  }).pipe(hidingFrom(input.network));
+
+/** What a message is beside its words: a backend may call one with a file a text all the same. */
+const heldIn = ({ attachments, kind }: Message) =>
+  kind === "text" || kind === "notice" ? attachments[0]?.kind : kind;
+
+/**
+ * Before a deletion: that the call shows what goes with the message beside its words, which is lost
+ * with it. That may go unsaid only where the text may too; the line then says that it is not given.
+ */
+export const checkedHeld = (
+  input: {
+    readonly message: string;
+    readonly message_kind?: HeldKind;
+    readonly message_text?: string;
+    readonly network: string;
+  },
+  message: Message
+) =>
+  Effect.gen(function* comparing() {
+    const { message_kind: shown, message_text: text, network } = input;
+    const actual = heldIn(message);
+    const unsaid =
+      shown === undefined &&
+      text === undefined &&
+      (yield* reader).closed(network);
+    if (shown !== actual && !unsaid) {
+      return yield* new NotWhatWasShown({
+        actual: actual ?? "text alone",
+        field: "message_kind",
+        id: input.message,
+        shown: shown ?? "text alone",
+      });
     }
   }).pipe(hidingFrom(input.network));
