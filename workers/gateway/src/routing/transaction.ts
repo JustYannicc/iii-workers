@@ -18,8 +18,8 @@ const current = Context.Reference<Attempt | null>("gateway/RouteAttempt", {
 });
 
 // Only a hook on this transaction's connection and generation participates.
-// A standalone write has no routing retry. A denial made again after an outage
-// keeps its first reservation, which leaves its quarter uncertified.
+// A standalone write has no routing retry. A denial that had begun when an outage
+// cut it off keeps that reservation, which leaves its quarter uncertified.
 export const onRouteRetry = (owner: Owner) =>
   Effect.gen(function* registerRetry() {
     const attempt = yield* current;
