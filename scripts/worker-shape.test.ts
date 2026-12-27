@@ -22,7 +22,6 @@ import {
 import {
   engineRange,
   functionProblems as functionFixes,
-  guardedDev,
   manifestProblems as manifestFixes,
   permissionProblems as permissionFixes,
   tsconfigChain,
@@ -96,19 +95,16 @@ test("a dev script loads the scratch-engine check before the worker", () => {
       "package.json scripts.dev starts the worker without checking that III_URL is this worktree's scratch engine",
     ]
   );
-  assert.equal(
-    guardedDev(dev),
-    "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts"
-  );
+  const guarded =
+    "node --import ../../scripts/engine-check.ts --env-file-if-exists=../../.env --watch src/index.ts";
   assert.deepEqual(
     manifestProblems(
       manifest,
-      { ...pkg, scripts: { ...pkg.scripts, dev: guardedDev(dev) } },
+      { ...pkg, scripts: { ...pkg.scripts, dev: guarded } },
       engine
     ),
     []
   );
-  assert.equal(guardedDev(guardedDev(dev)), guardedDev(dev));
 });
 
 test("only the 0.28 SDK line supports the preceding engine", () => {

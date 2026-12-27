@@ -36,7 +36,7 @@ const Manifest = Schema.fromJsonString(
 );
 
 /** A package's scripts by name, empty when it has none. */
-export const scriptsOf = (folder: string): Readonly<Record<string, string>> => {
+const scriptsOf = (folder: string): Readonly<Record<string, string>> => {
   const manifest = path.join(root, folder, "package.json");
   if (!existsSync(manifest)) {
     return {};
@@ -48,7 +48,7 @@ export const scriptsOf = (folder: string): Readonly<Record<string, string>> => {
 };
 
 /** The `test` script with every script of the package it runs by name, however deep. */
-export const testCommand = (folder: string): string => {
+const testCommand = (folder: string): string => {
   const scripts = scriptsOf(folder);
   const expand = (name: string, seen: ReadonlySet<string>): string[] => {
     const command = scripts[name] ?? "";
@@ -235,13 +235,13 @@ const main = () => {
     for (const file of files.sources) {
       if (importsIn(file).has("node:test")) {
         problems.push(
-          `${file}: imports node:test; node scripts/to-vitest.ts ${folder || "."} moves it to Vitest`
+          `${file}: imports node:test. Fix: import test and its hooks from vitest`
         );
       }
     }
     if (runners.node.length > 0) {
       problems.push(
-        `${folder || "the root"}/package.json: its test script runs node --test; node scripts/to-vitest.ts ${folder || "."} moves it to Vitest`
+        `${folder || "the root"}/package.json: its test script runs node --test. Fix: vitest run on the root's vitest.config.ts`
       );
     }
   }

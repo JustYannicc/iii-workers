@@ -25,7 +25,6 @@
     "check:worker": "node scripts/heavy-slot.ts check:worker:run",
     "check:worker:run": "node scripts/check-worker.ts",
     "check:runners": "node scripts/test-runners.ts",
-    "rename-plain": "node scripts/rename-plain.ts",
     "readme": "node scripts/readme.ts",
     "upstream": "node scripts/upstream-ledger.ts",
     "check:templates": "node scripts/heavy-slot.ts check:templates:run",

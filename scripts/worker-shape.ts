@@ -115,12 +115,10 @@ const scriptsOf = (manifest: Record<string, unknown>) =>
  * How a worker's `dev` starts: III_URL checked against this worktree's scratch engine first, by a
  * module node loads before the worker on every start, watch restarts included.
  */
-export const DEV_GUARD = "--import ../../scripts/engine-check.ts";
+const DEV_GUARD = "--import ../../scripts/engine-check.ts";
 /** Whether node loads the check before anything else it runs. */
 export const isGuardedDev = (dev: string): boolean =>
   dev.startsWith(`node ${DEV_GUARD} `);
-export const guardedDev = (dev: string): string =>
-  isGuardedDev(dev) ? dev : dev.replace(/^node /u, `node ${DEV_GUARD} `);
 
 /** The type check of one project, as a package's `typecheck` script runs it. */
 export const TYPECHECK = "tsc --noEmit -p tsconfig.json";
@@ -202,7 +200,7 @@ const MANIFEST_RULES: readonly ManifestRule[] = [
   (_manifest, pkg) => {
     const dev = text(isRecord(pkg.scripts) ? pkg.scripts.dev : undefined);
     return dev !== "" && !isGuardedDev(dev)
-      ? "package.json scripts.dev starts the worker without checking that III_URL is this worktree's scratch engine. Fix: `node scripts/guard-dev.ts` adds `--import ../../scripts/engine-check.ts` to it"
+      ? "package.json scripts.dev starts the worker without checking that III_URL is this worktree's scratch engine. Fix: `node --import ../../scripts/engine-check.ts …`, right after `node`"
       : undefined;
   },
   (_manifest, pkg) =>

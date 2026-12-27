@@ -677,7 +677,7 @@ const checkWorker = async (folder: string): Promise<string[]> => {
     ...(name === folder
       ? []
       : [
-          `its package is named ${name}, its folder ${folder}. Fix: name the package after its folder; an old signalbox-<name> is renamed by node scripts/rename-plain.ts`,
+          `its package is named ${name}, its folder ${folder}. Fix: name the package after its folder`,
         ]),
     ...(LAYER_NOUNS.includes(name) && !layered
       ? [
