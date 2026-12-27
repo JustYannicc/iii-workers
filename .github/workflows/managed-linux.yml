@@ -74,6 +74,11 @@ jobs:
         env:
           MANAGED_PG_BIN: /usr/lib/postgresql/18/bin
         run: node workers/pools/tests/setup-postgres.ts
+      - name: Check managed backup and restore refusals
+        timeout-minutes: 3
+        env:
+          MANAGED_PG_BIN: /usr/lib/postgresql/18/bin
+        run: node workers/pools/tests/restore-postgres.ts
       # Standard disposable VM only. Requires sudo for mount and PID namespaces
       # and numeric identities. Budget ten minutes for a cold run including
       # the harness download of the checksum-pinned iii and stock workers.
