@@ -16,12 +16,12 @@ jobs:
           - >-
             cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
           - >-
-            : without the fix these tests have to fail && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 0168aef03bae94d3d12e447f68229131dff1082c && git checkout -q FETCH_HEAD && cd ide && cargo test --locked --all-features --lib --bins --no-run && { cargo test --locked --all-features --lib --bins revert_tests:: 2>&1 | tee red.txt; grep -q "test result: FAILED" red.txt; }
+            : without the last fix its tests have to fail && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 5a9cc98b7f92029308044d841392a4021fde9bef && git checkout -q FETCH_HEAD -- ide/src/turns.rs ide/src/turns/disk.rs && git diff --cached --stat && cd ide && cargo test --locked --all-features --lib --no-run && { cargo test --locked --all-features --lib revert_tests:: 2>&1 | tee red.txt; for t in an_undo_never_writes_where_a_link_led_before a_moved_folder_goes_back_with_what_was_edited_in_it line_endings_that_did_not_come_back_are_said an_edit_through_an_old_link_is_said_not_undone; do grep -q "$t ... FAILED" red.txt || { echo "NOT RED: $t"; exit 1; }; done; }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 5a9cc98b7f92029308044d841392a4021fde9bef # the full hash, pushed to the fork
+      COMMIT: e29b6b7c68e5e076c82d5df37f85732542c0fecd # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
