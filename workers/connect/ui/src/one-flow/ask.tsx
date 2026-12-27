@@ -8,7 +8,11 @@ import { Input } from "console-blocks/ui/input";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { saysAppLacksRights, saysRanOut } from "../failure-words.ts";
+import {
+  saysAppLacksRights,
+  saysNotCompleted,
+  saysRanOut,
+} from "../failure-words.ts";
 import { keyPageAt } from "../site.ts";
 import type { Mutable } from "../suites.ts";
 import { CheckTheApp, GetIt, Said, WhereTheApp } from "./app-form.tsx";
@@ -248,6 +252,20 @@ const AtTheApp = ({
   if (saysAppLacksRights(said, service.name)) {
     // Said only of an app somebody registered, and it says already what to do there.
     return <WhereTheApp service={service} />;
+  }
+  if (
+    ownApp &&
+    service.appFrom?.noSecret === true &&
+    saysNotCompleted(said, service.name)
+  ) {
+    return (
+      <>
+        <p className="text-pretty">
+          {`An app added here without a secret has to be a public one at ${service.name}.`}
+        </p>
+        <WhereTheApp service={service} />
+      </>
+    );
   }
   return ownApp && saysRanOut(said, service.name) ? (
     <CheckTheApp addressAbove={addressAbove} service={service} />
