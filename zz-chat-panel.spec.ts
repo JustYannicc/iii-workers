@@ -27,8 +27,13 @@ test('a page an agent opens for its chat reaches both windows that show it', asy
   await page.locator('body').click({ position: { x: 4, y: 4 } })
   await expect(column(page)).toHaveCount(before[0] + 1)
   await page.screenshot({ path: `${pics}/other-when-used.png` })
-  // Closed by the person in one, it stays in the other.
   await page.reload()
   await expect(column(page)).toHaveCount(before[0] + 1)
   await expect(column(other)).toHaveCount(before[1] + 1)
+  // The agent closes it: gone at once in the one used last, in the other when it is used.
+  await stack.invoke('ade::workspace::close', { screen: 'ext:browser', conversation_id: stack.ready.session.id })
+  await expect(column(page)).toHaveCount(before[0])
+  await other.bringToFront()
+  await other.locator('body').click({ position: { x: 4, y: 4 } })
+  await expect(column(other)).toHaveCount(before[1])
 })
