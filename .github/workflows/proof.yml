@@ -22,6 +22,9 @@ jobs:
           - { name: "cron clippy", folder: cron, run: "lint && cargo fmt --all -- --check" }
           - { name: "session-manager tests", folder: session-manager, run: "cargo test --locked --no-fail-fast" }
           - { name: "session-manager clippy", folder: session-manager, run: "lint && cargo fmt --all -- --check" }
+          # The branch changes home/tests/golden/lines.txt; home/src/chat/lines.rs reads it. --lib runs that golden without an engine.
+          - { name: "home tests", folder: home, run: "cargo test --locked --lib --no-fail-fast" }
+          - { name: "home clippy", folder: home, run: "lint && cargo fmt --all -- --check" }
           # Under CI=true its real-engine tests fail without an engine; the version is the one iii's own CI gives it.
           - { name: "iii-cloud tests", folder: iii-cloud, engine: v0.27.0, run: "cargo test --locked --no-fail-fast" }
           - { name: "iii-cloud clippy", folder: iii-cloud, run: "lint && cargo fmt --all -- --check" }
