@@ -15,6 +15,7 @@ jobs:
       matrix:
         include:
           - { name: "page, pictures in place: tests, types, lint, and red without the change", kind: page, commit: e656da0a070787db7371f4ef8bc88123b79f0d5a, red: "src/lib/attachments/placement.ts src/lib/attachments/images.ts src/lib/attachments/index.ts src/lib/backend/real.ts src/components/chat/Composer.tsx", of: "src/lib/backend/real-message-input.test.ts" }
+          - { name: "page, chips in the sentence: tests, types, lint, and red without the change", kind: page, commit: 45ce0c4effe317d68aaa9d1ffd692c50d582ecb9, red: "src/components/chat/Message.tsx", of: "src/components/chat/Message.test.tsx" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -44,8 +45,8 @@ jobs:
         run: |
           pnpm exec vitest run; a=$?
           pnpm exec tsc -b --noEmit; b=$?
-          pnpm exec biome check src/lib/attachments src/lib/backend src/components/chat/Composer.tsx; c=$?
-          pnpm exec eslint src/lib/attachments src/lib/backend src/components/chat/Composer.tsx; d=$?
+          pnpm exec biome check src/lib/attachments src/lib/backend src/lib/markdown.tsx src/components/chat; c=$?
+          pnpm exec eslint src/lib/attachments src/lib/backend src/lib/markdown.tsx src/components/chat; d=$?
           e=0
           if [ -n "${{ matrix.red }}" ]; then
             git checkout -q HEAD~1 -- ${{ matrix.red }}
