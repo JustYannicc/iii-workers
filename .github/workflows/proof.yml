@@ -21,6 +21,7 @@ jobs:
           - { name: linked-words, commit: 2d39b5dc9eee7547a724654ba47e1a9ae9662e7d }
           - { name: keep-order, commit: 502fccbc0c8688e632bda2c7a921d3fa2afd68d2 }
           - { name: diff-settings, commit: 179787e67a7e6311f250c9bfeccec08788352ef0 }
+          - { name: artifacts, commit: 29effcff3f084851dce4c5d93050d9b06e7182ac }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
