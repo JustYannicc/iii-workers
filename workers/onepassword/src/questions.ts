@@ -22,38 +22,53 @@ export interface Answered {
   readonly question: Question;
 }
 
-/** `found`: it is there. `refused`: 1Password said no. `none`: no answer came. */
-export type Says = "found" | "refused" | "none";
+/** `found`: it is there. `refused`: 1Password said no to the vault, `token_refused` to everything.
+ * `none`: no answer came. */
+export type Says = "found" | "refused" | "token_refused" | "none";
 
 /** The last answer for each store. `saysOf` tells what it says. */
 export const answersKept = <A extends Answered>(
   saysOf: (answer: A) => Says
 ) => {
   const kept = new WeakMap<ItemStore, A>();
-  const overruled = new WeakMap<ItemStore, number>();
-  const counts = (store: ItemStore, answer: A) =>
-    saysOf(answer) === "refused" ||
-    answer.question.nth >= (overruled.get(store) ?? 0);
+  // The question whose refusal came last, and the first one asked after a refused token.
+  const vaultRefusals = new WeakMap<ItemStore, number>();
+  const tokenRefusals = new WeakMap<ItemStore, number>();
+  const counts = (store: ItemStore, answer: A) => {
+    const { nth } = answer.question;
+    const says = saysOf(answer);
+    if (says === "token_refused") {
+      return true;
+    }
+    return (
+      nth >= (tokenRefusals.get(store) ?? 0) &&
+      (says !== "found" || nth >= (vaultRefusals.get(store) ?? 0))
+    );
+  };
   // No answer says nothing against an earlier question's real one.
   const stands = (known: A, answer: A) =>
     known.question.nth >= answer.question.nth &&
     (saysOf(known) !== "none" || saysOf(answer) === "none");
+  const drop = (store: ItemStore) => {
+    const known = kept.get(store);
+    if (known !== undefined && !counts(store, known)) {
+      kept.delete(store);
+    }
+  };
   return {
     get: (store: ItemStore) => kept.get(store),
     forget: (store: ItemStore) => {
       kept.delete(store);
     },
-    /**
-     * 1Password refused `question`: what was found for an earlier one counts no more, kept or still
-     * under way. Without a question, for any asked until now. A refusal that is kept stays.
-     */
-    overrule: (store: ItemStore, question?: Question) => {
-      const nth = question?.nth ?? asked + 1;
-      overruled.set(store, Math.max(nth, overruled.get(store) ?? 0));
-      const known = kept.get(store);
-      if (known !== undefined && !counts(store, known)) {
-        kept.delete(store);
-      }
+    /** What was found for a question before this one counts no more, kept or still under way. */
+    vaultRefused: (store: ItemStore, { nth }: Question) => {
+      vaultRefusals.set(store, Math.max(nth, vaultRefusals.get(store) ?? 0));
+      drop(store);
+    },
+    /** Nothing asked until now counts any more, but that the token is refused. */
+    tokenRefused: (store: ItemStore) => {
+      tokenRefusals.set(store, asked + 1);
+      drop(store);
     },
     keep: (store: ItemStore, answer: A) => {
       const known = kept.get(store);
