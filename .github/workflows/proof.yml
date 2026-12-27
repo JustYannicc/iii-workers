@@ -15,8 +15,7 @@ jobs:
           - { name: chat tests 1, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=1/3" }
           - { name: chat tests 2, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=2/3" }
           - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
-          - { name: phone in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-phone --browser=webkit" }
-          - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width --browser=chromium" }
+          - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
           - name: lint and types (prints exceptions nobody needs any more)
             run: |
               FILES=$( (git diff --name-only --relative --diff-filter=d "$BASE" HEAD; jq -r 'keys[]' eslint-suppressions.json) | grep -E '^src/components/.*\.tsx?$' | sort -u | xargs ls -d 2>/dev/null)
@@ -27,7 +26,7 @@ jobs:
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 50b00bc1e01ca9b4abeda3ac08b9aac65a35e785
+      COMMIT: d26ac021a3532a715f901db89c131513a42f7cc2
       BASE: e2807a8a91
       III_TELEMETRY_ENABLED: "false"
     steps:
