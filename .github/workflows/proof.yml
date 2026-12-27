@@ -1,0 +1,20 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  cron:
+    name: the quiet cases of cron, format, Clippy and their own test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3f6682432d143112e134bd27d6bc922edd7b35d1 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the page the worker embeds
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && if [ -f cron/ui/package.json ]; then pnpm --dir cron/ui build; fi
+      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Run it
+        working-directory: cron
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-features --test quiet_prompt -- -D warnings && cargo test --locked --all-features --test quiet_prompt
