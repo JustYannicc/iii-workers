@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 54232412dd6f56b60e63b559761396681773fd08
+      COMMIT: 8a3f1315d816633a562a407fa3f1186553659653
       FOLDER: ${{ matrix.folder }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
@@ -64,13 +64,27 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Build the tests with a count over folders that are named when it runs
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_TEST_DEBUG: "0" }
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a3f1315d816633a562a407fa3f1186553659653 && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:count.rs.txt >> ide/src/functions/workspace_icon/wider/tests.rs
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css
+          rustup show active-toolchain || rustup toolchain install
+          cd ide && cargo test --locked --all-features --bin ide --no-run --message-format=json | jq -r 'select(.executable != null and .profile.test) | .executable' | tail -1 | xargs -I{} cp {} ../ide-tests && ls -la ../ide-tests
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: ide-tests, path: ide-tests, retention-days: 2 }
   try:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 54232412dd6f56b60e63b559761396681773fd08 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a3f1315d816633a562a407fa3f1186553659653 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-wider.spec.ts > ade/web/e2e/zz-wider.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
@@ -92,7 +106,7 @@ jobs:
           mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css
           cargo build --locked --manifest-path ide/Cargo.toml --bin ide && cp target/stack/debug/ide bin/ide
       - name: Made-up folders
-        run: sudo mkdir -p /home/ada && sudo chown -R "$USER" /home/ada && mkdir -p /home/ada/{two-themes,phone-app,readme-logo,site,garden}
+        run: sudo mkdir -p /home/ada && sudo chown -R "$USER" /home/ada && mkdir -p /home/ada/{two-themes,phone-app,readme-logo,site,one-black,own-dark,garden}
       - name: Try
         working-directory: ade/web
         run: |

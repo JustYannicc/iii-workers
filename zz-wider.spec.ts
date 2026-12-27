@@ -56,6 +56,9 @@ test('more places for an icon, and a dropped one, in a running console', async (
   put('two-themes/README.md', '# Two themes\n\n<picture>\n<source media="(prefers-color-scheme: dark)" srcset="art/white.svg">\n<img alt="Two themes logo" src="art/black.svg">\n</picture>\n')
   put('two-themes/art/black.svg', bars('#000'))
   put('two-themes/art/white.svg', bars('#fff'))
+  put('one-black/favicon.svg', svg('<path d="M12 2l10 18H2z" fill="#000"/>'))
+  // It knows the theme by itself.
+  put('own-dark/favicon.svg', svg('<style>path{fill:#000}@media (prefers-color-scheme: dark){path{fill:#fff}}</style><path d="M12 2l10 18H2z"/>'))
   for (const [density, side] of [['mdpi', 48], ['xhdpi', 96], ['xxxhdpi', 192]] as const) put(`phone-app/app/src/main/res/mipmap-${density}/ic_launcher.png`, await png(side, side === 192 ? '#0f766e' : '#b91c1c'))
   // The badge and the screenshot come first and don't count.
   put('readme-logo/README.md', '# Readme logo\n\n![build](docs/badge.svg) ![Screenshot](docs/screenshot.png)\n![Logo](docs/mark.svg)\n\n## Use\n')
@@ -67,7 +70,7 @@ test('more places for an icon, and a dropped one, in a running console', async (
 
   try {
     await expect.poll(() => call('shell::workspace::validate', { path: HOME }).then(() => true, () => false), { timeout: 60_000 }).toBe(true)
-    const all: [string, string, string][] = [['Two themes', 'blue', 'two-themes'], ['Phone app', 'amber', 'phone-app'], ['Readme logo', 'orchid', 'readme-logo'], ['Site', 'titanium', 'site'], ['Garden plans', 'matcha', 'garden']]
+    const all: [string, string, string][] = [['Two themes', 'blue', 'two-themes'], ['Phone app', 'amber', 'phone-app'], ['Readme logo', 'orchid', 'readme-logo'], ['Site', 'titanium', 'site'], ['One black', 'teal', 'one-black'], ['Own dark', 'rose', 'own-dark'], ['Garden plans', 'matcha', 'garden']]
     for (const [name, color, folder] of all) {
       await call('harness::projects::create', { name, color, folders: [`${HOME}/${folder}`] })
       const id = (await projects()).projects.find((p) => p.name === name)?.id
@@ -81,7 +84,7 @@ test('more places for an icon, and a dropped one, in a running console', async (
         paths[folder] = String(got.path ?? '').replace(`${HOME}/${folder}/`, '')
         say(folder, paths[folder], 'dark', Boolean(got.dark), Date.now() - from, 'ms')
       }
-      expect(paths).toEqual({ 'two-themes': 'art/black.svg', 'phone-app': 'app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', 'readme-logo': 'docs/mark.svg', site: 'apps/web/public/icon.svg', garden: '' })
+      expect(paths).toEqual({ 'two-themes': 'art/black.svg', 'phone-app': 'app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', 'readme-logo': 'docs/mark.svg', site: 'apps/web/public/icon.svg', 'one-black': 'favicon.svg', 'own-dark': 'favicon.svg', garden: '' })
     })
     await page.goto(stack.consoleUrl)
     await expect(page.getByRole('button', { name: 'open A chat in site', exact: true })).toBeVisible({ timeout: 40_000 })
@@ -96,6 +99,11 @@ test('more places for an icon, and a dropped one, in a running console', async (
         expect(seen.some((src) => src.endsWith(wanted(theme === 'dark' ? '#fff' : '#000')))).toBe(true)
         expect(seen.some((src) => src.endsWith(wanted(theme === 'dark' ? '#000' : '#fff')))).toBe(false)
       }
+      // Only the black one, in both places it is drawn.
+      const grounds = await page.locator('img[data-ground]').evaluateAll((all) => all.map((img) => [(img as HTMLImageElement).dataset.ground, getComputedStyle(img).backgroundColor]))
+      say('grounds', grounds)
+      expect(grounds.length).toBeGreaterThan(0)
+      for (const [ground, color] of grounds) expect([ground, color]).toEqual(['light', 'rgb(255, 255, 255)'])
       await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
     })
     const picker = page.getByRole('dialog', { name: 'Choose project icon' })

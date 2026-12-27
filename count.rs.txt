@@ -1,0 +1,15 @@
+
+// TEMPORARY-COUNT
+#[test]
+fn count_real_ones() {
+    for folder in std::env::var("ICON_COUNT").unwrap_or_default().lines() {
+        let from = Instant::now();
+        let icon = find(Path::new(folder));
+        println!(
+            "COUNT {folder} {:?} dark={} {:?}",
+            icon.as_ref().map(|i| i.path.clone()),
+            icon.as_ref().is_some_and(|i| i.dark.is_some()),
+            from.elapsed()
+        );
+    }
+}
