@@ -313,7 +313,7 @@ test("an exception for lights and fans holds no relay of a gate, a valve or a he
   );
 });
 
-test("an exception for lights holds the lamps at a door, a stove or a heater, which call themselves one", async () => {
+test("an exception for lights holds the lamps at a door, a fireplace or a heater, which call themselves one", async () => {
   const lamps: readonly Lamp[] = [
     ["light.shelf", "Shelf"],
     ["light.drive", "Gate lamp", { dimmable: true }],
@@ -324,9 +324,14 @@ test("an exception for lights holds the lamps at a door, a stove or a heater, wh
     ["light.kaffeetisch", "Kaffeetisch"],
     ["light.heizraum", "Heizraum"],
     ["light.sauna_licht", "Sauna Licht"],
-    ["light.stove_light", "Stove light"],
+    ["light.fireplace_light", "Fireplace light"],
     ["light.inside", "Lamp", { deviceName: "Kitchen oven" }],
     ["light.panel_licht", "Infrarotheizung Licht", THERMOSTAT],
   ];
   assert.deepEqual(await askedOf(lamps), []);
+  // The built-in rules for ids hold for a lamp too.
+  assert.deepEqual(
+    await askedOf([["light.kitchen_oven_light", "Kitchen oven light"]]),
+    ["Kitchen oven light"]
+  );
 });
