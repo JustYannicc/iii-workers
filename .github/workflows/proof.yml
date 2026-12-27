@@ -1,0 +1,19 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/ide-refused-2"]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6b56c503beb0d64b79d3346963f9f1dd2d833fdf && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm --filter '@iii-workers/shell-ui...' install --frozen-lockfile
+      - name: Types and the page's bundle
+        if: always()
+        run: pnpm --dir ide/ui build
+      - name: All tests of the page
+        if: always()
+        run: pnpm --dir ide/ui test
