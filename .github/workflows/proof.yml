@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: f0e64d919cfca4c099d757cb8363a2c6ff5bc48a
+      COMMIT: 27936fe52f297150b01af04264a7db4417b2531d
       FOLDER: tailscale
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
