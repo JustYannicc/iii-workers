@@ -1,0 +1,47 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/chat-file"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: a chat out whole and back in, on a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    defaults: { run: { working-directory: session-manager } }
+    steps:
+      - name: Get the commit
+        working-directory: .
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b8d5b2e4dec91b8cd84c52176d738ce975d5a29d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Does it compile
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-run
+      - name: Write the schemas
+        run: |
+          UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
+          git status --short; git diff --stat; mkdir -p /tmp/goldens; cp $(git ls-files -m -o --exclude-standard tests/golden) /tmp/goldens/ 2>/dev/null || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: goldens, path: /tmp/goldens/, retention-days: 3, if-no-files-found: ignore }
+      - name: All tests, on an engine of their own
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          E=$RUNNER_TEMP/engine; mkdir -p "$E"; curl -fsSL --retry 3 -o "$E/a.tar.gz" $at.tar.gz; curl -fsSL --retry 3 -o "$E/sum" $at.sha256
+          echo "$(cut -d' ' -f1 "$E/sum")  $E/a.tar.gz" | sha256sum -c -
+          tar xzf "$E/a.tar.gz" -C "$E"; I=$(find "$E" -name iii -type f | head -1); chmod +x "$I"
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > "$E/engine.yaml"
+          "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
+          for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:49555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
+          III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
+      - name: Clippy
+        if: success() || failure()
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Format
+        if: success() || failure()
+        run: cargo fmt --check
