@@ -1,0 +1,28 @@
+name: Personal details stay covered
+on:
+  push:
+    branches: ["proof/n41-details"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: engines, commit: 8bfc5135839a307abe48da60ba5d535016c66b08, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components src/pages/Configuration && pnpm lint:design" }
+          - { name: broadcast, commit: 2711b3edb74640c21d7e48fae475abaad55d95f2, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components src/pages && pnpm lint:design" }
+          - { name: broadcast in a browser, commit: 2711b3edb74640c21d7e48fae475abaad55d95f2, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/broadcast-mode.spec.ts --project=chromium --reporter=line --workers=2" }
+          - { name: console-ui, commit: 7c686903964a5b2dfd0bc57e6b47f79b460dfe03, dir: packages/console-ui, run: "node --test private-text.test.mjs" }
+          - { name: iii-cloud, commit: 7c686903964a5b2dfd0bc57e6b47f79b460dfe03, dir: iii-cloud/ui, run: "pnpm run build && pnpm test" }
+          - { name: ide, commit: 7c686903964a5b2dfd0bc57e6b47f79b460dfe03, dir: ide/ui, run: "pnpm run build && pnpm test" }
+          - { name: whatsapp, commit: 298e31d2c4d9ac7a70196e27fb7e8771f1fcdd3b, dir: whatsapp/ui, run: "pnpm run build && pnpm test" }
+          - { name: tailscale, commit: 0aef462f4593f695bcc864ad09cc32af544bac43, dir: tailscale/ui, run: "pnpm run build" }
+    name: ${{ matrix.name }}
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.run }}
+        working-directory: ${{ matrix.dir }}
