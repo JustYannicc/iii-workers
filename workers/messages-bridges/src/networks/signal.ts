@@ -21,6 +21,12 @@ export const signal: NetworkModule = {
   label: "Signal",
   lasts: { first: 45, next: 45 },
   network: "signal",
+  // pkg/signalid/ids.go L107-128. Somebody known by their number alone (`PNI:…`) is not in the room
+  // (pkg/connector/chatinfo.go, makeCreateDMResponse).
+  otherIn: (channel) =>
+    /^(?:PNI:)?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(channel)
+      ? channel.toLowerCase()
+      : undefined,
   // login.go:231-236 and handlesignal.go:977-984. Without a phone, RemoteName can be
   // the ACI both before and after profile sync. Keep it only as the login id.
   nameOf: ({ id, name, profile }) =>

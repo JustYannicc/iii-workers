@@ -15,7 +15,13 @@ import {
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
-import { fromParts, seenBy, senderLabel } from "./approval-labels.ts";
+import {
+  fromParts,
+  NOBODY_ELSE,
+  seenBy,
+  senderLabel,
+  NOT_KNOWN,
+} from "./approval-labels.ts";
 import { displayName, reference, shortReference } from "./display.ts";
 
 interface InChat {
@@ -39,9 +45,9 @@ const networkSaid = (network: string) =>
 const idSaid = (id: string) =>
   shorter(bare(reference(id)), bare(shortReference(id)));
 
-/** How recipients.ts begins a group's, then its first members, which it may have cut itself. */
+/** How recipients.ts begins those of several, then the first of them, whom it may have cut itself. */
 const GROUP =
-  /^a group of (?<many>\d+) besides the account(?:: (?<names>.*))?$/su;
+  /^a (?<kind>chat|group) of (?<many>\d+) besides the account(?:: (?<names>.*))?$/su;
 
 /** Somebody by name, and the number or handle that tells them from anybody of that name. */
 const PERSON = /^(?<name>.+) \((?<handle>[^()]+)\)$/su;
@@ -56,17 +62,23 @@ const personSaid = (words: string) => {
       );
 };
 
-/** Whom it reaches: one person, or how many a group has, then its first names. */
+/**
+ * Whom it reaches: one person, or how many a group has at least, since a bridge does not always know
+ * every member, then its first names.
+ */
 const seenSaid = ({ network, recipients }: InChat) => {
-  if (recipients === undefined || recipients === "nobody but the account") {
+  if (recipients === undefined || recipients === NOBODY_ELSE) {
     // The hub refuses such a call anywhere but in the person's own chat (shown.ts).
     return own("seen by nobody else");
+  }
+  if (recipients === NOT_KNOWN) {
+    return own("seen by others who are not known here");
   }
   const group = GROUP.exec(recipients)?.groups;
   if (group?.many === undefined) {
     return line`seen by ${personSaid(seenBy(network, recipients))}`;
   }
-  const many = line`seen by a group of ${Number(group.many)} others`;
+  const many = line`seen by ${group.kind === "group" ? own("a group of at least ") : own("at least ")}${count(Number(group.many), "other")}`;
   return group.names === undefined
     ? many
     : line`${many}: ${cut(seenBy(network, group.names))}`;
