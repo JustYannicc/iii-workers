@@ -7,6 +7,7 @@ import {
   quoted,
   richText,
   textAt,
+  textsAt,
   valueAt,
   whole,
   words,
@@ -72,7 +73,28 @@ const VALUES = {
 };
 
 /** What an issue's change gives new, beside whom it is given to and its title. */
-const CHANGES = { ...VALUES, description_adf: richText("saying") };
+const CHANGES = {
+  ...VALUES,
+  add_labels: exactList("adding labels"),
+  description_adf: richText("saying"),
+  remove_labels: exactList("taking off labels"),
+};
+
+/** Why labels are refused that a call both replaces and changes one by one, or gives and takes. */
+const oneWayForLabels = (given: Given) => {
+  const adds = textsAt(given, "add_labels");
+  const removes = textsAt(given, "remove_labels");
+  if (
+    adds.length + removes.length > 0 &&
+    valueAt(given, "labels") !== undefined
+  ) {
+    return "give labels, which replaces all of them, or add_labels and remove_labels, not both";
+  }
+  const both = adds.find((label) => removes.includes(label));
+  return both === undefined
+    ? undefined
+    : `${whole(both)} is in add_labels and in remove_labels`;
+};
 
 /** Jira's fields that have an input of their own here, by that input. */
 const OWN = {
@@ -177,6 +199,7 @@ export const updateIssueMark: JiraAsks = {
     )
       ? "it names nothing to change"
       : (oneText(given, "description") ??
+        oneWayForLabels(given) ??
         ownInput(OWN)(given) ??
         commentWithin(given, "fields") ??
         unsaidValues(given)),

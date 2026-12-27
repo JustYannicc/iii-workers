@@ -1430,6 +1430,14 @@ export const byHand = {
         unchanged_since: "2026-12-08",
       },
     },
+    {
+      call: {
+        add_labels: ["roof"],
+        key: ISSUE,
+        names: issue,
+        remove_labels: ["dry"],
+      },
+    },
   ],
   "worklogs::add": {
     call: {
