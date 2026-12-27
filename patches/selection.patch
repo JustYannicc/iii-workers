@@ -1,0 +1,3285 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..2c88e73ce3 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -20,6 +20,16 @@
+ 
+ ### Added
+ 
++- **A marked part of a chat is copied as Markdown.** Links keep their address, lists their numbers,
++  code its fence, and tables, mentions and pictures what they mean; a mail or a document gets clean
++  HTML. Words marked inside one line stay just those words, and lines inside one code block just those
++  lines. Across several messages the names, times and buttons stay out. The bar over marked text
++  copies the same.
++- **A table in a reply can be copied.** Point at it (or reach it with the keyboard; on a touch screen
++  the button is always there) and a button under its last column copies it as Markdown, CSV or HTML,
++  or as aligned text for chat apps. Markdown and HTML keep links, bold and code; CSV and the aligned
++  text hold the words, and what a spreadsheet would run as a formula arrives in CSV as text. Works in
++  worker pages' Markdown too.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/NOTICE b/ade/NOTICE
+index 1cda3c374b..977396bf44 100644
+--- a/ade/NOTICE
++++ b/ade/NOTICE
+@@ -1,4 +1,4 @@
+-ADE third-party notices: the logos in the console
++ADE third-party notices: the logos and copied code in the console
+ 
+ The logos of harnesses and model services belong to their companies and are
+ used to name them. iii's own is iii's.
+@@ -10,7 +10,17 @@ Anthropic, Google Antigravity, Cursor, OpenCode, Pi, Kiro, Muse, fx, xAI and
+ Grok, ElevenLabs, OpenRouter and Ollama. The drawings and their colours for
+ light and dark are unchanged; Grok shows xAI's, where T3 Code shows Cursor's.
+ OpenRouter, Ollama and Anthropic are Simple Icons' drawings
+-(https://simpleicons.org, CC0 1.0). T3 Code is under this license:
++(https://simpleicons.org, CC0 1.0).
++
++web/src/components/ui/MarkdownTable.tsx, web/src/lib/table-copy.ts,
++web/src/lib/markdown-copy.ts, web/src/lib/markdown-html.ts,
++web/src/lib/markdown-selection.ts and their tests are adapted from T3 Code
++(commit 80e9d12fb79): apps/web/src/components/chat/MarkdownTable.tsx,
++packages/shared/src/markdownClipboard.ts, apps/web/src/markdown-clipboard.test.ts,
++apps/web/src/markdown-clipboard.browser.test.ts and
++apps/web/src/components/ChatMarkdown.browser.test.tsx.
++
++T3 Code is under this license:
+ 
+ MIT License
+ 
+diff --git a/ade/web/e2e/stress/README.md b/ade/web/e2e/stress/README.md
+index ab53a9f7b0..a5ce87d149 100644
+--- a/ade/web/e2e/stress/README.md
++++ b/ade/web/e2e/stress/README.md
+@@ -43,6 +43,11 @@ a session grows, and scrolling, history landing and jumps keep the reader's
+ place. The same page with `?sidebar=300` does the same for `ConversationSidebar`.
+ It asserts behaviour, not timings, so it has no budgets.
+ 
++`pnpm test:marks` runs `transcript-marks.spec.ts`: it copies marked parts of
++replies (`?say=`) with the mouse and the keyboard. Browsers mark differently, so
++it runs in Chromium, Firefox and WebKit, against a production build of the page
++(`pnpm exec playwright install chromium firefox webkit` once before).
++
+ ## Cold start
+ 
+ `cold-start.spec.ts` measures opening the console with many workers installed,
+diff --git a/ade/web/e2e/stress/marks.config.ts b/ade/web/e2e/stress/marks.config.ts
+new file mode 100644
+index 0000000000..2fc405d54c
+--- /dev/null
++++ b/ade/web/e2e/stress/marks.config.ts
+@@ -0,0 +1,43 @@
++import { fileURLToPath, URL } from 'node:url'
++import { defineConfig } from '@playwright/test'
++
++/**
++ * Copying marked parts of a chat, in the three browsers: `pnpm test:marks`.
++ * Serves a production build of /transcript-stress.html, with no engine. The dev
++ * server reloads a page while it is still finding what to bundle, and sends
++ * hundreds of files for each.
++ */
++const port = Number(process.env.MARKS_PORT) || 4192
++const origin = `http://127.0.0.1:${port}`
++const vite = 'pnpm exec vite'
++const config = '--config e2e/stress/marks.vite.config.ts'
++
++export default defineConfig({
++  testDir: '.',
++  testMatch: 'transcript-marks.spec.ts',
++  fullyParallel: true,
++  workers: 2,
++  retries: 0,
++  forbidOnly: !!process.env.CI,
++  timeout: 60_000,
++  expect: { timeout: 10_000 },
++  reporter: [['list']],
++  outputDir: '../../../../target/console-marks/results',
++  use: {
++    baseURL: origin,
++    viewport: { width: 1440, height: 900 },
++    trace: 'retain-on-failure',
++  },
++  projects: (['chromium', 'firefox', 'webkit'] as const).map((browserName) => ({
++    name: browserName,
++    use: { browserName },
++  })),
++  webServer: {
++    command: `${vite} build ${config} && ${vite} preview ${config} --host 127.0.0.1 --port ${port} --strictPort`,
++    cwd: fileURLToPath(new URL('../..', import.meta.url)),
++    url: `${origin}/transcript-stress.html`,
++    // Never another checkout's server, or yesterday's build.
++    reuseExistingServer: false,
++    timeout: 300_000,
++  },
++})
+diff --git a/ade/web/e2e/stress/marks.vite.config.ts b/ade/web/e2e/stress/marks.vite.config.ts
+new file mode 100644
+index 0000000000..5162897940
+--- /dev/null
++++ b/ade/web/e2e/stress/marks.vite.config.ts
+@@ -0,0 +1,21 @@
++import { fileURLToPath, URL } from 'node:url'
++import { mergeConfig } from 'vite'
++import base from '../../vite.config'
++
++/** The transcript page as a production build: what `marks.config.ts` serves. */
++export default mergeConfig(base, {
++  build: {
++    outDir: fileURLToPath(
++      new URL('../../../../target/console-marks/dist', import.meta.url),
++    ),
++    emptyOutDir: true,
++    reportCompressedSize: false,
++    rollupOptions: {
++      input: fileURLToPath(
++        new URL('../../transcript-stress.html', import.meta.url),
++      ),
++    },
++  },
++  // The page has no engine, so nothing it asks for may reach a running one.
++  preview: { proxy: {} },
++})
+diff --git a/ade/web/e2e/stress/transcript-marks.spec.ts b/ade/web/e2e/stress/transcript-marks.spec.ts
+new file mode 100644
+index 0000000000..504cf47b4e
+--- /dev/null
++++ b/ade/web/e2e/stress/transcript-marks.spec.ts
+@@ -0,0 +1,125 @@
++import { expect, type Page, test } from '@playwright/test'
++
++/**
++ * Copying a marked part of a chat, with the browser's own mouse and keys: how
++ * far a mark reaches and how many ranges it has differs from browser to
++ * browser, and jsdom has neither. `pnpm test:marks` runs it in all three.
++ */
++
++const LIST = '[data-message-list]'
++
++const open = async (page: Page, ...replies: string[]) => {
++  // A page that never comes up says why.
++  page.on('pageerror', (error) => console.error(`the page: ${error}`))
++  const query = new URLSearchParams(replies.map((text) => ['say', text]))
++  await page.goto(`/transcript-stress.html?${query}`)
++  await expect(page.locator(`${LIST} [data-markdown]`)).toHaveCount(
++    replies.length,
++  )
++  await expect(page.locator('[data-transcript-opening]')).toHaveCount(0)
++}
++
++/** Where `words` stand on the screen: just inside their first or last letter. */
++const edge = (page: Page, words: string, side: 'start' | 'end') =>
++  page.evaluate(
++    ({ list, words, side }) => {
++      const texts = document.createTreeWalker(
++        document.querySelector(list) as Element,
++        NodeFilter.SHOW_TEXT,
++      )
++      while (texts.nextNode()) {
++        const text = texts.currentNode as Text
++        const at = text.data.indexOf(words)
++        if (at < 0) continue
++        const range = document.createRange()
++        range.setStart(text, at)
++        range.setEnd(text, at + words.length)
++        const box = range.getBoundingClientRect()
++        return {
++          x: side === 'start' ? box.left + 1 : box.right - 1,
++          y: box.top + box.height / 2,
++        }
++      }
++      throw new Error(`"${words}" is not on the page`)
++    },
++    { list: LIST, words, side },
++  )
++
++/** Drag from the start of the first words to the end of the last. */
++const drag = async (page: Page, from: string, to: string) => {
++  const start = await edge(page, from, 'start')
++  const end = await edge(page, to, 'end')
++  await page.mouse.move(start.x, start.y)
++  await page.mouse.down()
++  await page.mouse.move(end.x, end.y, { steps: 12 })
++  await page.mouse.up()
++}
++
++/** What the page put on the clipboard; null when it left that to the browser. */
++const copy = async (page: Page) => {
++  await page.evaluate(() => {
++    const state = window as { __copied?: unknown }
++    state.__copied = undefined
++    window.addEventListener(
++      'copy',
++      (event) => {
++        state.__copied = event.defaultPrevented
++          ? event.clipboardData?.getData('text/plain')
++          : null
++      },
++      { once: true },
++    )
++  })
++  // Playwright's WebKit takes no key for Copy on Linux. Asked by the page, the
++  // engine makes the same event, from what is marked, with its own clipboard.
++  if (page.context().browser()?.browserType().name() === 'webkit') {
++    await page.evaluate(() => document.execCommand('copy'))
++  } else {
++    await page.keyboard.press('ControlOrMeta+C')
++  }
++  const read = () =>
++    page.evaluate(() => (window as { __copied?: string | null }).__copied)
++  await expect.poll(read).not.toBeUndefined()
++  return read()
++}
++
++test('a mark over two replies is their Markdown, in order', async ({
++  page,
++}) => {
++  await open(page, '1. one\n2. two **bold**', 'three [four](https://e.com) end')
++  await drag(page, 'two', 'four')
++  expect(await copy(page)).toBe(
++    '2. two **bold**\n\nthree [four](https://e.com)',
++  )
++})
++
++test('a mark over a pill is one mark, however many ranges it has', async ({
++  page,
++}) => {
++  await open(page, 'Ask @fn(shell::exec) about **this** now')
++  await drag(page, 'Ask', 'now')
++  expect(await copy(page)).toBe('Ask @fn(shell::exec) about **this** now')
++})
++
++test('three clicks take the paragraph, not the block after it', async ({
++  page,
++}) => {
++  await open(page, 'plain words\n\n- an item')
++  const { x, y } = await edge(page, 'plain', 'start')
++  await page.mouse.click(x + 4, y, { clickCount: 3 })
++  expect(await copy(page)).toBe('plain words')
++})
++
++test('lines inside a code block are those lines', async ({ page }) => {
++  await open(page, 'Run\n\n```bash\nfirst one\nsecond one\n```')
++  await drag(page, 'first one', 'second one')
++  expect(await copy(page)).toBe('first one\nsecond one')
++})
++
++test("a table's button is in reach at the end of a reply", async ({ page }) => {
++  await open(page, '| Name | Role |\n| --- | --- |\n| Ada | Engineer |')
++  await page.locator('[data-markdown-table]').hover()
++  await page.getByRole('button', { name: 'Copy table' }).click()
++  await page.getByRole('menuitem', { name: 'Copy as HTML' }).click()
++  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
++})
+diff --git a/ade/web/package.json b/ade/web/package.json
+index a38f9c077a..e91c77f48f 100644
+--- a/ade/web/package.json
++++ b/ade/web/package.json
+@@ -21,6 +21,7 @@
+     "test:e2e:workers": "playwright test --config e2e/workers-harness/playwright.config.ts",
+     "test:e2e:autocompact": "playwright test --config e2e/autocompact-harness/playwright.config.ts",
+     "test:stress": "playwright test --config e2e/stress/playwright.config.ts",
++    "test:marks": "playwright test --config e2e/stress/marks.config.ts",
+     "test:cold-start": "playwright test --config e2e/stress/cold-start.config.ts",
+     "test:e2e:install": "playwright install chromium",
+     "storybook": "storybook dev -p 6006",
+diff --git a/ade/web/src/components/chat/ChatAside.tsx b/ade/web/src/components/chat/ChatAside.tsx
+index b54a03640f..db4d7cb58a 100644
+--- a/ade/web/src/components/chat/ChatAside.tsx
++++ b/ade/web/src/components/chat/ChatAside.tsx
+@@ -78,7 +78,7 @@ import {
+   sideChatsMadeHere,
+   withSideChatQuote,
+ } from '@/lib/chat-aside'
+-import { copyTextToClipboard } from '@/lib/clipboard'
++import { copyHtmlToClipboard, copyTextToClipboard } from '@/lib/clipboard'
+ import { composerForSession, insertIntoComposer } from '@/lib/composer-insert'
+ import {
+   allGroupsFolded,
+@@ -91,6 +91,7 @@ import { useConversationsCtx } from '@/lib/conversations-context'
+ import { errText } from '@/lib/errors'
+ import { getIiiClient } from '@/lib/iii-client'
+ import { bindingMatchesEvent } from '@/lib/keybindings/bindings'
++import { markedMarkdown } from '@/lib/markdown-selection'
+ import {
+   deleteSession,
+   setSessionDraft,
+@@ -1834,7 +1835,12 @@ export function SelectionToolbar({
+         variant="quiet"
+         size="sm"
+         onClick={() => {
+-          void copyTextToClipboard(quote.text).then((ok) => {
++          const marked = markedMarkdown(window.getSelection())
++          void (
++            marked
++              ? copyHtmlToClipboard(marked.html, marked.text)
++              : copyTextToClipboard(quote.text)
++          ).then((ok) => {
+             if (ok) setCopied(true)
+           })
+         }}
+diff --git a/ade/web/src/components/chat/Message.test.tsx b/ade/web/src/components/chat/Message.test.tsx
+index 7e8d1d8ef6..89fa234aee 100644
+--- a/ade/web/src/components/chat/Message.test.tsx
++++ b/ade/web/src/components/chat/Message.test.tsx
+@@ -152,8 +152,8 @@ describe('UserMessage', () => {
+     const html = renderToStaticMarkup(<Message message={message} />)
+ 
+     expect(html).toContain('data-slash-command="/skill:coder/index"')
+-    // The data attribute and the visible label only — no chip repeating it.
+-    expect(html.match(/coder\/index/g)).toHaveLength(2)
++    // Shown once: no chip repeats it.
++    expect(html.match(/>\/?coder\/index</g)).toHaveLength(1)
+     expect(html).not.toContain('skill:coder/index</span>')
+     expect(html).toContain('>/other</span>')
+   })
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a7509dc065..579a6bcd68 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -64,6 +64,7 @@ import {
+   assistantCopyText,
+   functionCallsByAssistant,
+ } from '@/lib/function-call-copy'
++import { copyMarkedMarkdown } from '@/lib/markdown-selection'
+ import {
+   entryIdOfMessage,
+   notificationBindingId,
+@@ -1881,6 +1882,7 @@ export function MessageList({
+           listPad,
+         )}
+         onScroll={handleScroll}
++        onCopy={copyMarkedMarkdown}
+         onClickCapture={pinInteractedRow}
+         onFocusCapture={pinInteractedRow}
+         onClick={(event) => {
+diff --git a/ade/web/src/components/chat/SelectionToolbar.test.tsx b/ade/web/src/components/chat/SelectionToolbar.test.tsx
+index e44fe52fae..3364e32edc 100644
+--- a/ade/web/src/components/chat/SelectionToolbar.test.tsx
++++ b/ade/web/src/components/chat/SelectionToolbar.test.tsx
+@@ -27,7 +27,7 @@ beforeEach(() => {
+   onAsk.mockReset()
+   container = document.createElement('div')
+   container.innerHTML =
+-    '<div data-message-list><p>text</p></div><nav><button>elsewhere</button></nav>'
++    '<div data-message-list><div data-message-row><p>text</p></div></div><nav><button>elsewhere</button></nav>'
+   document.body.appendChild(container)
+   root = createRoot(document.createElement('div'))
+   act(() =>
+@@ -95,4 +95,41 @@ describe('SelectionToolbar', () => {
+     fire(document, 'selectionchange')
+     expect(toolbar()).not.toBeNull()
+   })
++
++  it('copies Markdown for a marked reply, and the plain words of anything else', async () => {
++    const writeText = vi.fn().mockResolvedValue(undefined)
++    const write = vi.fn().mockResolvedValue(undefined)
++    Object.defineProperty(navigator, 'clipboard', {
++      configurable: true,
++      value: { write, writeText },
++    })
++    const made = vi.fn()
++    vi.stubGlobal(
++      'ClipboardItem',
++      class {
++        constructor(data: Record<string, Blob>) {
++          made(Object.keys(data))
++        }
++      },
++    )
++    const press = () =>
++      act(async () =>
++        [...document.querySelectorAll('button')]
++          .find((b) => /^Cop/.test(b.textContent ?? ''))
++          ?.click(),
++      )
++    const text = container.querySelector('p') as HTMLElement
++    fire(document, 'selectionchange')
++    await press()
++    expect(writeText).toHaveBeenCalledWith('views')
++
++    text.innerHTML = '<span data-markdown="">see <strong>views</strong></span>'
++    document
++      .getSelection()
++      ?.selectAllChildren(text.firstElementChild as Element)
++    await press()
++    expect(write).toHaveBeenCalledTimes(1)
++    expect(made).toHaveBeenCalledWith(['text/html', 'text/plain'])
++    Reflect.deleteProperty(navigator, 'clipboard')
++  })
+ })
+diff --git a/ade/web/src/components/chat/streaming-message.css b/ade/web/src/components/chat/streaming-message.css
+index 62159a1c65..983d554247 100644
+--- a/ade/web/src/components/chat/streaming-message.css
++++ b/ade/web/src/components/chat/streaming-message.css
+@@ -62,7 +62,7 @@
+  */
+ [data-assistant-stream-surface][data-streaming]
+   > :first-child
+-  > :last-child:not(ul, ol, pre, table)::after,
++  > :last-child:not(ul, ol, pre, [data-markdown-table])::after,
+ [data-assistant-stream-surface][data-streaming]
+   > :first-child
+   > :is(ul, ol):last-child
+@@ -86,7 +86,7 @@
+ @media (prefers-reduced-motion: reduce) {
+   [data-assistant-stream-surface][data-streaming]
+     > :first-child
+-    > :last-child:not(ul, ol, pre, table)::after,
++    > :last-child:not(ul, ol, pre, [data-markdown-table])::after,
+   [data-assistant-stream-surface][data-streaming]
+     > :first-child
+     > :is(ul, ol):last-child
+diff --git a/ade/web/src/components/ui/CodeBlock.tsx b/ade/web/src/components/ui/CodeBlock.tsx
+index dc0088e345..0305a1272a 100644
+--- a/ade/web/src/components/ui/CodeBlock.tsx
++++ b/ade/web/src/components/ui/CodeBlock.tsx
+@@ -78,7 +78,7 @@ export function CodeBlock({ code, language, className }: CodeBlockProps) {
+       data-language={language ?? undefined}
+       data-shell={shell || undefined}
+     >
+-      <div className="chat-code-block__head">
++      <div className="chat-code-block__head select-none">
+         <span className="chat-code-block__lang">
+           {language ?? (shell ? 'shell' : '')}
+         </span>
+diff --git a/ade/web/src/components/ui/MarkdownTable.test.tsx b/ade/web/src/components/ui/MarkdownTable.test.tsx
+new file mode 100644
+index 0000000000..545e4311e7
+--- /dev/null
++++ b/ade/web/src/components/ui/MarkdownTable.test.tsx
+@@ -0,0 +1,183 @@
++// @vitest-environment jsdom
++
++import { act, type ReactNode } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { MarkdownPreview } from '@/components/ui/MarkdownPreview'
++import { Markdown } from '@/lib/markdown'
++
++const TABLE = '| Name | Amount |\n| --- | ---: |\n| Ada | =1+1 |'
++
++let container: HTMLDivElement
++let root: Root
++const writeText = vi.fn()
++const write = vi.fn()
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal(
++    'ClipboardItem',
++    class {
++      constructor(readonly data: Record<string, Blob>) {}
++    },
++  )
++  writeText.mockReset().mockResolvedValue(undefined)
++  write.mockReset().mockResolvedValue(undefined)
++  Object.defineProperty(navigator, 'clipboard', {
++    configurable: true,
++    value: { writeText, write },
++  })
++  container = document.createElement('div')
++  document.body.append(container)
++  root = createRoot(container)
++})
++
++afterEach(async () => {
++  await act(async () => root.unmount())
++  container.remove()
++  Reflect.deleteProperty(navigator, 'clipboard')
++  vi.unstubAllGlobals()
++})
++
++const render = (children: ReactNode) => act(async () => root.render(children))
++const buttons = () => [
++  ...container.querySelectorAll<HTMLButtonElement>('[aria-label="Copy table"]'),
++]
++const items = () => [
++  ...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
++]
++const alert = () => document.querySelector('[role="alert"]')
++const open = (button = buttons()[0]) => act(async () => button.click())
++const pick = (label: string) =>
++  act(async () =>
++    items()
++      .find((item) => item.textContent === label)
++      ?.click(),
++  )
++
++describe('copying a table', () => {
++  it('offers its formats beside the table, outside what scrolls or is selected', async () => {
++    await render(<Markdown>{TABLE}</Markdown>)
++    const [button] = buttons()
++    expect(button.closest('[data-slot="table-container"]')).toBeNull()
++    expect(button.closest('.select-none')).not.toBeNull()
++    await open()
++    expect(items().map((item) => item.textContent)).toEqual([
++      'Copy as Markdown',
++      'Copy as CSV',
++      'Copy as HTML',
++      'Copy for chat apps',
++    ])
++  })
++
++  it('waits until the reply is written, and leaves the table in place', async () => {
++    await render(<Markdown streaming>{TABLE}</Markdown>)
++    const table = container.querySelector('table')
++    expect(table).not.toBeNull()
++    expect(buttons()).toEqual([])
++    await render(<Markdown>{TABLE}</Markdown>)
++    expect(buttons()).toHaveLength(1)
++    expect(container.querySelector('table')).toBe(table)
++  })
++
++  it('copies plain text and says so', async () => {
++    await render(<Markdown>{TABLE}</Markdown>)
++    await open()
++    await pick('Copy as Markdown')
++    expect(writeText).toHaveBeenLastCalledWith(TABLE)
++    expect(container.querySelector('[aria-label="Copied"]')).not.toBeNull()
++    expect(alert()).toBeNull()
++  })
++
++  it('copies HTML with its markup as the plain text', async () => {
++    await render(<Markdown>{TABLE}</Markdown>)
++    await open()
++    await pick('Copy as HTML')
++    const { data } = write.mock.calls[0][0][0]
++    expect(data['text/html'].type).toBe('text/html')
++    expect(data['text/plain'].type).toBe('text/plain')
++    expect(writeText).not.toHaveBeenCalled()
++  })
++
++  it('says in the menu that a copy failed, until the menu is opened again', async () => {
++    writeText.mockRejectedValue(new Error('denied'))
++    await render(<Markdown>{TABLE}</Markdown>)
++    await open()
++    await pick('Copy as CSV')
++    expect(alert()?.textContent).toContain('Could not copy the table.')
++    expect(alert()?.closest('[role="menu"]')).not.toBeNull()
++    expect(container.querySelector('[aria-label="Copied"]')).toBeNull()
++
++    await open()
++    await open()
++    expect(items()).toHaveLength(4)
++    expect(alert()).toBeNull()
++  })
++
++  it('says so too when the table cannot be read', async () => {
++    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
++    await render(<Markdown>{TABLE}</Markdown>)
++    await open()
++    const table = container.querySelector('table') as HTMLTableElement
++    Object.defineProperty(table, 'rows', {
++      get: () => {
++        throw new Error('unreadable')
++      },
++    })
++    await pick('Copy as CSV')
++    expect(alert()?.textContent).toContain('Could not copy the table.')
++    error.mockRestore()
++  })
++
++  it('keeps "Copied" for its full time after a second copy', async () => {
++    const started = vi.spyOn(window, 'setTimeout')
++    const cleared = vi.spyOn(window, 'clearTimeout')
++    const timers = () =>
++      started.mock.results
++        .filter((_, index) => started.mock.calls[index][1] === 1200)
++        .map(({ value }) => value)
++    await render(<Markdown>{TABLE}</Markdown>)
++    await open()
++    await pick('Copy as CSV')
++    const copied = container.querySelector<HTMLButtonElement>(
++      '[aria-label="Copied"]',
++    )
++    if (copied) await open(copied)
++    await pick('Copy as Markdown')
++    expect(timers()).toHaveLength(2)
++    expect(cleared).toHaveBeenCalledWith(timers()[0])
++    started.mockRestore()
++    cleared.mockRestore()
++  })
++
++  it('keeps the room for its button inside, whatever follows', async () => {
++    // A last block's margin is taken away, and a box cuts off what overflows.
++    await render(<Markdown>{TABLE}</Markdown>)
++    const shell = container.querySelector('[data-markdown-table]')
++    expect(shell?.className).toMatch(/(?:^| )pb-7(?: |$)/)
++    expect(shell?.className).not.toMatch(/(?:^| )mb-/)
++  })
++
++  it('copies its own table where the same text is shown twice', async () => {
++    const text = `${TABLE}\n\n${TABLE.replace('Ada', 'Bob')}`
++    await render(
++      <>
++        <Markdown>{text}</Markdown>
++        <Markdown>{text}</Markdown>
++      </>,
++    )
++    expect(buttons()).toHaveLength(4)
++    await open(buttons()[3])
++    await pick('Copy as Markdown')
++    expect(writeText).toHaveBeenLastCalledWith(TABLE.replace('Ada', 'Bob'))
++    // One "Copied", though both replies share one parsed tree.
++    expect(buttons()).toHaveLength(3)
++  })
++
++  it("works in a worker page's Markdown", async () => {
++    await render(<MarkdownPreview markdown={TABLE} />)
++    await open()
++    await pick('Copy as CSV')
++    expect(writeText).toHaveBeenLastCalledWith("Name,Amount\nAda,'=1+1")
++  })
++})
+diff --git a/ade/web/src/components/ui/MarkdownTable.tsx b/ade/web/src/components/ui/MarkdownTable.tsx
+new file mode 100644
+index 0000000000..13a01d6200
+--- /dev/null
++++ b/ade/web/src/components/ui/MarkdownTable.tsx
+@@ -0,0 +1,192 @@
++import {
++  Check,
++  Copy,
++  FileCode,
++  FileSpreadsheet,
++  FileText,
++  MessageSquareText,
++} from '@iii-workers/icons'
++import {
++  type ComponentProps,
++  type RefObject,
++  useContext,
++  useRef,
++  useState,
++} from 'react'
++import { Button } from '@/components/shadcn/button'
++import {
++  DropdownMenu,
++  DropdownMenuTrigger,
++} from '@/components/shadcn/dropdown-menu'
++import {
++  Tooltip,
++  TooltipContent,
++  TooltipTrigger,
++} from '@/components/shadcn/tooltip'
++import { ChatMenuContent, ChatMenuItem } from '@/components/ui/ChatMenu'
++import { MermaidStreamingContext } from '@/components/ui/MermaidDiagram'
++import { Table, TableViewport } from '@/components/ui/Table'
++import { copyHtmlToClipboard, copyTextToClipboard } from '@/lib/clipboard'
++import {
++  tableToChatText,
++  tableToCsv,
++  tableToHtml,
++  tableToMarkdown,
++} from '@/lib/table-copy'
++import { cn } from '@/lib/utils'
++
++/**
++ * A table in rendered Markdown, with a button under its last column that
++ * copies it. After T3 Code's `MarkdownTable.tsx` (see ade/NOTICE).
++ *
++ * The card's border and corners sit on the viewport, which stays the
++ * column's width, so all four edges show while a wide table scrolls under
++ * them. Inside, the table grows with its content (`inline-block
++ * min-w-full`) rather than losing its last columns; cells wrap their text
++ * at a bounded width, so one long column cannot crowd out the others.
++ */
++export function MarkdownTable({ className, ...rest }: ComponentProps<'table'>) {
++  const table = useRef<HTMLTableElement>(null)
++  const writing = useContext(MermaidStreamingContext)
++  return (
++    // The room below holds the button, while a reply is written too, so nothing
++    // moves when it appears. Padding, not a margin: the last block of a text
++    // loses its margin, and a box around it would cut the button off.
++    <div
++      data-markdown-table=""
++      className="group/table relative mt-4 pb-7 not-last:-mb-3 pointer-coarse:pb-11"
++    >
++      <TableViewport
++        variant="framed"
++        // A keyboard stop: Safari focuses no scroll container on its own.
++        tabIndex={0}
++      >
++        <div
++          data-slot="table-frame"
++          className="inline-block min-w-full align-top"
++        >
++          <Table
++            density="compact"
++            inset
++            variant="data"
++            className={className}
++            {...rest}
++            ref={table}
++          />
++        </div>
++      </TableViewport>
++      {writing ? null : <CopyTableButton table={table} />}
++    </div>
++  )
++}
++
++const FORMATS = [
++  {
++    label: 'Copy as Markdown',
++    Icon: FileText,
++    copy: (table: HTMLTableElement) =>
++      copyTextToClipboard(tableToMarkdown(table)),
++  },
++  {
++    label: 'Copy as CSV',
++    Icon: FileSpreadsheet,
++    copy: (table: HTMLTableElement) => copyTextToClipboard(tableToCsv(table)),
++  },
++  {
++    label: 'Copy as HTML',
++    Icon: FileCode,
++    // Mail and documents paste the table, a text field its markup.
++    copy: (table: HTMLTableElement) => {
++      const html = tableToHtml(table)
++      return copyHtmlToClipboard(html, html)
++    },
++  },
++  {
++    label: 'Copy for chat apps',
++    Icon: MessageSquareText,
++    copy: (table: HTMLTableElement) => {
++      const { html, text } = tableToChatText(table)
++      return copyHtmlToClipboard(html, text)
++    },
++  },
++]
++
++function CopyTableButton({
++  table,
++}: {
++  table: RefObject<HTMLTableElement | null>
++}) {
++  const [open, setOpen] = useState(false)
++  const [copied, setCopied] = useState(false)
++  const [failed, setFailed] = useState(false)
++  const copiedTimer = useRef<number>(undefined)
++  const label = copied ? 'Copied' : 'Copy table'
++
++  const run = async (copy: (table: HTMLTableElement) => Promise<boolean>) => {
++    window.clearTimeout(copiedTimer.current)
++    const attempt = async () =>
++      table.current !== null && (await copy(table.current))
++    // Waited for even when it fails at once: this click closes the menu first,
++    // and would close it over the message.
++    const ok = await attempt().catch((cause: unknown) => {
++      console.error('a table could not be read', cause)
++      return false
++    })
++    setCopied(ok)
++    if (ok) {
++      copiedTimer.current = window.setTimeout(() => setCopied(false), 1200)
++    } else {
++      // The click closed the menu; what went wrong is said in it.
++      setFailed(true)
++      setOpen(true)
++    }
++  }
++
++  return (
++    // Under a finger it is the button's 44px reach that clears the cells.
++    <div
++      className={cn(
++        'absolute right-0 bottom-0.5 transition-opacity select-none pointer-coarse:bottom-2.5',
++        !open &&
++          !copied &&
++          'opacity-0 group-focus-within/table:opacity-100 group-hover/table:opacity-100 pointer-coarse:opacity-100',
++      )}
++    >
++      <DropdownMenu
++        open={open}
++        onOpenChange={(next) => {
++          setOpen(next)
++          if (next) setFailed(false)
++        }}
++      >
++        <Tooltip>
++          <TooltipTrigger
++            render={
++              <DropdownMenuTrigger
++                render={<Button type="button" variant="quiet" size="icon-xs" />}
++                aria-label={label}
++              >
++                {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
++              </DropdownMenuTrigger>
++            }
++          />
++          <TooltipContent side="top">{label}</TooltipContent>
++        </Tooltip>
++        <ChatMenuContent align="end" className="min-w-52">
++          {failed ? (
++            <p role="alert" className="max-w-52 px-2 py-1.5 text-xs text-alert">
++              Could not copy the table. Try again, or select it and copy the
++              selection.
++            </p>
++          ) : null}
++          {FORMATS.map(({ label, Icon, copy }) => (
++            <ChatMenuItem key={label} onClick={() => void run(copy)}>
++              <Icon aria-hidden />
++              {label}
++            </ChatMenuItem>
++          ))}
++        </ChatMenuContent>
++      </DropdownMenu>
++    </div>
++  )
++}
+diff --git a/ade/web/src/components/ui/MermaidDiagram.tsx b/ade/web/src/components/ui/MermaidDiagram.tsx
+index be0a382562..c5532f519e 100644
+--- a/ade/web/src/components/ui/MermaidDiagram.tsx
++++ b/ade/web/src/components/ui/MermaidDiagram.tsx
+@@ -8,6 +8,7 @@ import {
+ import { Button } from '@/components/ui/Button'
+ import { ImageViewer } from '@/components/ui/ImageViewer'
+ import { type Theme, useTheme } from '@/hooks/use-theme'
++import { codeFence } from '@/lib/markdown-copy'
+ import { cachedMermaidSvg, renderMermaid } from '@/lib/mermaid'
+ 
+ export const MermaidStreamingContext = createContext(false)
+@@ -108,6 +109,8 @@ export function MermaidDiagram({ source }: { source: string }) {
+       ref={figureRef}
+       className="my-4 min-w-0 max-w-full rounded-lg border border-border bg-bg"
+       data-mermaid-diagram=""
++      data-markdown-copy={codeFence(source, 'mermaid')}
++      data-copy-text={source}
+     >
+       <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs text-ink-faint">
+         <span>Mermaid</span>
+diff --git a/ade/web/src/lib/clipboard.test.ts b/ade/web/src/lib/clipboard.test.ts
+index bd1e2ce79a..5c75c358ab 100644
+--- a/ade/web/src/lib/clipboard.test.ts
++++ b/ade/web/src/lib/clipboard.test.ts
+@@ -1,5 +1,7 @@
++// @vitest-environment jsdom
++
+ import { afterEach, describe, expect, it, vi } from 'vitest'
+-import { copyTextToClipboard } from './clipboard'
++import { copyHtmlToClipboard, copyTextToClipboard } from './clipboard'
+ 
+ afterEach(() => {
+   vi.unstubAllGlobals()
+@@ -77,3 +79,74 @@ describe('copyTextToClipboard', () => {
+     await expect(copyTextToClipboard('x')).resolves.toBe(false)
+   })
+ })
++
++describe('copyHtmlToClipboard', () => {
++  const HTML = '<b>hi</b>'
++
++  /** A browser's own copy: it asks the page what to put on the clipboard. */
++  function browserCopy(succeeds = true) {
++    const flavors = new Map<string, string>()
++    const execCommand = vi.fn(() => {
++      if (!document.getSelection()?.toString()) return false
++      const event = new Event('copy', { bubbles: true, cancelable: true })
++      Object.defineProperty(event, 'clipboardData', {
++        value: {
++          setData: (type: string, data: string) => flavors.set(type, data),
++        },
++      })
++      document.body.dispatchEvent(event)
++      return succeeds
++    })
++    Object.assign(document, { execCommand })
++    return flavors
++  }
++
++  afterEach(() => {
++    Reflect.deleteProperty(document, 'execCommand')
++    document.body.replaceChildren()
++  })
++
++  it('writes both flavors where the browser has a clipboard', async () => {
++    const write = vi.fn().mockResolvedValue(undefined)
++    vi.stubGlobal('navigator', { clipboard: { write } })
++    const made = vi.fn()
++    vi.stubGlobal(
++      'ClipboardItem',
++      class {
++        constructor(data: Record<string, Blob>) {
++          made(Object.keys(data))
++        }
++      },
++    )
++    await expect(copyHtmlToClipboard(HTML, 'hi')).resolves.toBe(true)
++    expect(made).toHaveBeenCalledWith(['text/html', 'text/plain'])
++    expect(write).toHaveBeenCalledTimes(1)
++  })
++
++  it('answers the browser copy on an insecure origin, and leaves focus and selection', async () => {
++    vi.stubGlobal('navigator', {})
++    const flavors = browserCopy()
++    document.body.innerHTML = '<button>menu</button><p>selected before</p>'
++    const button = document.querySelector('button')
++    button?.focus()
++    const text = document.querySelector('p')
++    if (text) document.getSelection()?.selectAllChildren(text)
++
++    await expect(copyHtmlToClipboard(HTML, 'hi')).resolves.toBe(true)
++    expect(flavors.get('text/html')).toBe(`<meta charset="utf-8">${HTML}`)
++    expect(flavors.get('text/plain')).toBe('hi')
++    expect(document.activeElement).toBe(button)
++    expect(document.getSelection()?.toString()).toBe('selected before')
++    expect(document.body.children).toHaveLength(2)
++  })
++
++  it('falls back when the clipboard refuses, and fails honestly after that', async () => {
++    const write = vi.fn().mockRejectedValue(new Error('denied'))
++    vi.stubGlobal('navigator', { clipboard: { write } })
++    vi.stubGlobal('ClipboardItem', class {})
++    expect(browserCopy().size).toBe(0)
++    await expect(copyHtmlToClipboard(HTML, 'hi')).resolves.toBe(true)
++    browserCopy(false)
++    await expect(copyHtmlToClipboard(HTML, 'hi')).resolves.toBe(false)
++  })
++})
+diff --git a/ade/web/src/lib/clipboard.ts b/ade/web/src/lib/clipboard.ts
+index 7391acd444..e02d603625 100644
+--- a/ade/web/src/lib/clipboard.ts
++++ b/ade/web/src/lib/clipboard.ts
+@@ -4,3 +4,74 @@
+  * `@iii-dev/console-ui/format` one so workers and the Console copy alike.
+  */
+ export { copyText as copyTextToClipboard } from '@iii-dev/console-ui/format'
++
++/**
++ * Copy the same thing as HTML and as plain text; the place it is pasted into
++ * takes what it knows. False when the HTML could not go along.
++ */
++export async function copyHtmlToClipboard(
++  html: string,
++  text: string,
++): Promise<boolean> {
++  const flavors = {
++    // Without it Windows apps read the bytes in their own encoding.
++    'text/html': `<meta charset="utf-8">${html}`,
++    'text/plain': text,
++  }
++  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
++    try {
++      const blobs = Object.entries(flavors).map(([type, data]) => [
++        type,
++        new Blob([data], { type }),
++      ])
++      await navigator.clipboard.write([
++        new ClipboardItem(Object.fromEntries(blobs)),
++      ])
++      return true
++    } catch {
++      // Permissions can reject even on secure origins: try the fallback.
++    }
++  }
++  return copyWithEvent(flavors)
++}
++
++/**
++ * The way without `navigator.clipboard`: the browser's own copy, answered with
++ * our flavors. It copies only while something is selected, so a hidden word
++ * is; focus stays where it is, or an open menu would close.
++ */
++function copyWithEvent(flavors: Record<string, string>): boolean {
++  const selection = document.getSelection()
++  if (!selection) return false
++  const ranges = Array.from({ length: selection.rangeCount }, (_, index) =>
++    selection.getRangeAt(index),
++  )
++  const word = document.createElement('span')
++  word.textContent = 'copy'
++  word.setAttribute('aria-hidden', 'true')
++  word.style.cssText =
++    'position:fixed;top:0;opacity:0;-webkit-user-select:text;user-select:text'
++  let copied = false
++  const answer = (event: ClipboardEvent) => {
++    if (!event.clipboardData) return
++    for (const [type, data] of Object.entries(flavors)) {
++      event.clipboardData.setData(type, data)
++    }
++    event.preventDefault()
++    event.stopPropagation()
++    copied = true
++  }
++  document.body.append(word)
++  document.addEventListener('copy', answer, true)
++  try {
++    selection.selectAllChildren(word)
++    return document.execCommand('copy') && copied
++  } catch {
++    return false
++  } finally {
++    document.removeEventListener('copy', answer, true)
++    word.remove()
++    selection.removeAllRanges()
++    for (const range of ranges) selection.addRange(range)
++  }
++}
+diff --git a/ade/web/src/lib/markdown-copy.ts b/ade/web/src/lib/markdown-copy.ts
+new file mode 100644
+index 0000000000..c6ef19940b
+--- /dev/null
++++ b/ade/web/src/lib/markdown-copy.ts
+@@ -0,0 +1,302 @@
++/**
++ * Reads what a line of rendered Markdown holds back from the page, as Markdown
++ * or as plain words. Adapted from T3 Code's `markdownClipboard.ts` (see
++ * ade/NOTICE). Tables are in `table-copy.ts`, a marked part of a chat in
++ * `markdown-selection.ts`.
++ *
++ * What the renderer draws in place of its Markdown says so in the page:
++ * - `data-markdown-copy`: the Markdown a pill, a picture's chip or a diagram
++ *   stands for, with `data-copy-text` for its words where they are not what
++ *   is shown
++ * - `data-markdown-href`: the address of a link drawn as a button; empty on a
++ *   control the reply never wrote as a link (inline code naming a file)
++ */
++
++interface Place {
++  /** In a table cell a pipe is escaped and a line break is a `<br>`. */
++  inCell?: boolean
++  /** In a link's label a closing bracket would end the label. */
++  inLink?: boolean
++}
++
++/** Drawn around the content, never part of it; also a footnote's way back. */
++export const CHROME =
++  'svg, [aria-hidden="true"], [role="alert"], .select-none, .sr-only, button:not([data-markdown-href]), a[href^="#user-content-fnref-"], [data-markdown-note-title]'
++
++const EMPHASIS: Record<string, string> = { STRONG: '**', EM: '*', DEL: '~~' }
++
++/** Prose that would read as Markdown once pasted: a backslash before
++    punctuation, backticks, brackets, tags, entities, emphasis, strikethrough. */
++const PROSE_MARKERS =
++  /\\(?=[!-/:-@[-`{-~]|$)|[`[\]]|<(?=[A-Za-z/!?])|&(?=#?[A-Za-z0-9]+;)|\*+|_+|~+/g
++const ESCAPED = /\\([!-/:-@[-`{-~])/g
++/** One tilde strikes text out only when a second one closes it: "~5 min" stays. */
++const hasTildePair = (text: string): boolean =>
++  text.split('\n').some((line) => {
++    const open = line.search(/~\S/)
++    if (open < 0) return false
++    let close = line.lastIndexOf('~')
++    while (close > open + 1 && /\s/.test(line[close - 1])) {
++      close = line.lastIndexOf('~', close - 1)
++    }
++    return close > open + 1
++  })
++
++export const isElement = (node: Node): node is Element =>
++  node.nodeType === Node.ELEMENT_NODE
++
++/** The renderer shows raw HTML as text, each tag in a node of its own, and
++    `<br>` is the only line break a Markdown table has. */
++export const isLineBreak = (node: Node): boolean =>
++  node.nodeName === 'BR' ||
++  (node.nodeType === Node.TEXT_NODE &&
++    /^<br\s*\/?>$/i.test(node.nodeValue ?? ''))
++
++const escapePipes = (text: string, { inCell }: Place) =>
++  inCell ? text.replaceAll('|', '\\|') : text
++
++function escapeProse(
++  text: string,
++  inLink = false,
++  strikes = () => hasTildePair(text),
++): string {
++  return text.replace(PROSE_MARKERS, (match, offset: number) => {
++    const before = text[offset - 1]
++    const after = text[offset + match.length]
++    // The text's edge may touch another marker, so it counts as neither.
++    const between = (pattern: RegExp) =>
++      before !== undefined &&
++      after !== undefined &&
++      pattern.test(before) &&
++      pattern.test(after)
++    if (match === ']' && !inLink) return match
++    if (match === '~' && !strikes()) return match
++    if (/[*_~]/.test(match[0]) && between(/\s/)) return match
++    if (match[0] === '_' && between(/[\p{L}\p{N}]/u)) return match
++    return match.replace(/[\s\S]/g, '\\$&')
++  })
++}
++
++/** An address as a link's destination: spaces and brackets would end it. */
++const destination = (href: string): string =>
++  href
++    .replace(/[ \p{Cc}]/gu, (char) => encodeURIComponent(char))
++    .replace(/[\\()]/g, '\\$&')
++    .replace(/&(?=#?[A-Za-z0-9]+;)/g, '&amp;')
++
++export const pictureMarkdown = (alt: string, src: string): string =>
++  `![${escapeProse(alt, true)}](${destination(src)})`
++
++const longestBackticks = (code: string): number =>
++  Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length))
++
++/** A code block whose fence is longer than any inside it. */
++export function codeFence(code: string, language = ''): string {
++  const fence = '`'.repeat(Math.max(3, longestBackticks(code) + 1))
++  return `${fence}${language}\n${code}\n${fence}`
++}
++
++function wrapInlineCode(code: string): string {
++  const fence = '`'.repeat(longestBackticks(code) + 1)
++  // CommonMark strips one edge space from code that has both.
++  const spaced = /^ .*[^ ].* $/.test(code)
++  const pad = spaced || code.startsWith('`') || code.endsWith('`') ? ' ' : ''
++  return `${fence}${pad}${code}${pad}${fence}`
++}
++
++function codeMarkdown(content: string, place: Place): string {
++  if (!content) return ''
++  return wrapInlineCode(escapePipes(content.replace(/\n/g, ' '), place))
++}
++
++const parseUrl = (url: string): string | null =>
++  URL.canParse(url) ? new URL(url).href : null
++
++/** Whether GFM links the address by itself, with nothing beside it to absorb. */
++function linksBare(link: Element, shown: string, href: string): boolean {
++  const web =
++    /^https?:\/\/[^\s\p{C}<>`"\\|]+(?<![?!.,:*_~';)])$/iu.test(shown) &&
++    parseUrl(shown) === parseUrl(href)
++  const mail =
++    href === `mailto:${shown}` &&
++    /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?<=[a-zA-Z])$/.test(shown)
++  if (!web && !mail) return false
++  if (link.parentElement && link.parentElement.tagName in EMPHASIS) return false
++  const { previousSibling: before, nextSibling: after } = link
++  if (before && (isElement(before) || !/[\s(>]$/.test(before.nodeValue ?? '')))
++    return false
++  if (!after) return true
++  if (isElement(after)) return false
++  const text = after.nodeValue ?? ''
++  return after.nextSibling
++    ? /^(?:[?!.,:]*\s|<)/.test(text)
++    : /^[?!.,:]*(?:\s|$)/.test(text)
++}
++
++export const linkAddress = (link: Element): string =>
++  link.getAttribute('data-markdown-href') ?? link.getAttribute('href') ?? ''
++
++/** The address of a note holds its name encoded: `gr%C3%B6sse`. */
++function noteName(encoded: string | undefined): string | undefined {
++  try {
++    return encoded && decodeURIComponent(encoded)
++  } catch {
++    return encoded
++  }
++}
++
++/** A footnote's reference is a link to the note, by the note's own name. */
++const footnoteName = (link: Element): string | undefined =>
++  noteName(/^#user-content-fn-(.+)$/.exec(linkAddress(link))?.[1])
++
++function linkMarkdown(link: Element, place: Place): string {
++  const note = footnoteName(link)
++  if (note) return `[^${note}]`
++  const href = linkAddress(link)
++  const label = inlineMarkdown(link.childNodes, { ...place, inLink: true })
++  if (!href || !label) return label
++  const shown = label.replace(ESCAPED, '$1')
++  if (linksBare(link, shown, href)) return shown
++  return `[${label}](${escapePipes(destination(href), place)})`
++}
++
++function nodeMarkdown(
++  node: Node,
++  place: Place,
++  strikes: () => boolean,
++): string {
++  if (node.nodeName === 'BR' && !place.inCell) {
++    // Two spaces make the break; the text after it brings the line's end.
++    return node.nextSibling?.nodeValue?.startsWith('\n') ? '  ' : '  \n'
++  }
++  if (isLineBreak(node)) return '<br>'
++  if (node.nodeType === Node.TEXT_NODE) {
++    return escapePipes(
++      escapeProse(node.nodeValue ?? '', place.inLink, strikes),
++      place,
++    )
++  }
++  if (!isElement(node)) return ''
++  const source = node.getAttribute('data-markdown-copy')
++  if (source !== null) return escapePipes(source, place)
++  if (node.matches(CHROME)) return ''
++  switch (node.tagName) {
++    case 'CODE':
++      return codeMarkdown(node.textContent ?? '', place)
++    case 'IMG':
++      return escapePipes(
++        pictureMarkdown(
++          node.getAttribute('alt') ?? '',
++          node.getAttribute('src') ?? '',
++        ),
++        place,
++      )
++    case 'A':
++    case 'BUTTON':
++      return linkMarkdown(node, place)
++  }
++  const content = inlineMarkdown(node.childNodes, place)
++  const marker = EMPHASIS[node.tagName]
++  const words = content.trim()
++  if (!marker || !words) return content
++  // A space inside the markers, left by a cut, would end the emphasis.
++  return content.replace(words, () => `${marker}${words}${marker}`)
++}
++
++/** The Markdown of a line's nodes. */
++export function inlineMarkdown(
++  nodes: Iterable<Node>,
++  place: Place = {},
++): string {
++  let out = ''
++  // Asked at the first "~", once for the line: its pair can be in another node.
++  let pair: boolean | undefined
++  const strikes = () => {
++    pair ??= hasTildePair([...nodes].map((node) => node.textContent).join(''))
++    return pair
++  }
++  for (const node of nodes) {
++    const next = nodeMarkdown(node, place, strikes)
++    // "!" right before a link would turn it into a picture.
++    if (next.startsWith('[') && out.endsWith('!')) {
++      const backslashes = /\\*$/.exec(out.slice(-9, -1))?.[0].length ?? 0
++      if (backslashes % 2 === 0) out = `${out.slice(0, -1)}\\!`
++    }
++    out += next
++  }
++  return out
++}
++
++/** What a pill shows, its parts a space apart. One still looking up its name
++    shows a cut id, so its Markdown says more. */
++export function pillText(pill: Element): string {
++  const text = pill.getAttribute('data-copy-text')
++  if (text !== null) return text
++  const unnamed = '[data-mention-state]:not([data-mention-state="ready"])'
++  if (pill.querySelector(unnamed)) {
++    return pill.getAttribute('data-markdown-copy') ?? ''
++  }
++  const shown = (element: Element): string => {
++    const parts = [...element.children].filter(
++      (part) => !part.matches('svg, [aria-hidden="true"]'),
++    )
++    return parts.length > 0
++      ? parts.map(shown).join(' ')
++      : (element.textContent ?? '')
++  }
++  return shown(pill)
++}
++
++/** Code keeps the spaces HTML would fold: at its edges and repeated ones. */
++export const codeText = (text: string): string =>
++  text.replaceAll('\t', '    ').replace(/^ | $| (?= )/g, '\u00a0')
++
++/** An element's words on one line. */
++export function plainText(element: Element): string {
++  let out = ''
++  let afterPicture = false
++  const add = (text: string) => {
++    if (!text) return
++    out += text
++    afterPicture = false
++  }
++  const collect = (node: Node, inCode: boolean) => {
++    for (const child of node.childNodes) {
++      // In code `<br>` is the text itself.
++      if (!inCode && isLineBreak(child)) {
++        add(' ')
++      } else if (child.nodeType === Node.TEXT_NODE) {
++        const text = child.nodeValue ?? ''
++        add(inCode ? codeText(text) : text.replaceAll('\u00a0', ' '))
++      } else if (isElement(child)) {
++        if (child.matches('img, [data-image-chip]')) {
++          const label =
++            child.getAttribute('data-copy-text') ?? child.getAttribute('alt')
++          if (!label) continue
++          // Badges side by side are "build coverage", not "buildcoverage".
++          add(afterPicture ? ` ${label}` : label)
++          afterPicture = true
++        } else if (child.hasAttribute('data-markdown-copy')) {
++          add(pillText(child))
++        } else if (footnoteName(child)) {
++          // Bracketed, so a note on "12" doesn't read as "121".
++          add(`[${footnoteName(child)}]`)
++        } else if (!child.matches(CHROME)) {
++          collect(child, inCode || child.tagName === 'CODE')
++        }
++      }
++    }
++  }
++  collect(element, false)
++  return out
++    .replace(/[ \t\n\r\f]+/g, ' ')
++    .replace(/^ | $/g, '')
++    .replaceAll('\u00a0', ' ')
++}
++
++export const escapeHtml = (text: string): string =>
++  text
++    .replaceAll('&', '&amp;')
++    .replaceAll('<', '&lt;')
++    .replaceAll('>', '&gt;')
++    .replaceAll('"', '&quot;')
+diff --git a/ade/web/src/lib/markdown-html.ts b/ade/web/src/lib/markdown-html.ts
+new file mode 100644
+index 0000000000..8a1dfe7e1a
+--- /dev/null
++++ b/ade/web/src/lib/markdown-html.ts
+@@ -0,0 +1,101 @@
++import {
++  CHROME,
++  codeText,
++  escapeHtml,
++  isElement,
++  isLineBreak,
++  linkAddress,
++  pillText,
++} from '@/lib/markdown-copy'
++
++/** Tags that mean the same anywhere; the page's others are its look. */
++const KEPT_TAGS =
++  'p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, strong, em, del, sup, table, thead, tbody, tfoot, tr, th, td'
++
++/** On a task's item in a copy: what its checkbox said. */
++export const TASK = 'data-task'
++
++export function alignOf(cell: HTMLTableCellElement | undefined): string {
++  const align = cell?.style.textAlign || cell?.getAttribute('align') || ''
++  return /^(?:left|center|right)$/.test(align) ? align : ''
++}
++
++export const codeHtml = (code: string): string =>
++  `<pre><code>${escapeHtml(code)}</code></pre>`
++
++/** Around a picture's name, so that two side by side get a space between. */
++const NAME_EDGE = '\ufdd0'
++const NAMES_SIDE_BY_SIDE = new RegExp(
++  `${NAME_EDGE}((?:<[^>]*>)*)${NAME_EDGE}`,
++  'g',
++)
++
++const pictureName = (name: string) =>
++  name && `${NAME_EDGE}${escapeHtml(name)}${NAME_EDGE}`
++
++function nodeHtml(node: Node): string {
++  if (!isElement(node)) {
++    // A table cell shows its line breaks as the tag they were written with.
++    if (isLineBreak(node) && node.parentElement?.closest('th, td'))
++      return '<br>'
++    return escapeHtml(node.nodeValue ?? '')
++  }
++  // Also a picture the person hasn't loaded: pasted, an <img> would ask its host.
++  if (node.matches('[data-image-chip]')) return pictureName(pillText(node))
++  if (node.hasAttribute('data-markdown-copy')) {
++    const words = pillText(node)
++    return node.tagName === 'FIGURE' ? codeHtml(words) : escapeHtml(words)
++  }
++  if (node.matches(CHROME)) return ''
++  const tag = node.tagName.toLowerCase()
++  switch (tag) {
++    case 'br':
++    case 'hr':
++      return `<${tag}>`
++    case 'pre':
++      return codeHtml(node.textContent ?? '')
++    case 'code':
++      return `<code>${escapeHtml(codeText(node.textContent ?? ''))}</code>`
++    case 'img': {
++      const src = node.getAttribute('src') ?? ''
++      const alt = node.getAttribute('alt') ?? ''
++      return /^https?:/i.test(src)
++        ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`
++        : pictureName(alt)
++    }
++  }
++  const content = nodesHtml(node.childNodes)
++  if (tag === 'a' || tag === 'button') {
++    const href = linkAddress(node)
++    // A file's path or a place on this page leads nowhere elsewhere.
++    return /^(?:https?|mailto):/i.test(href)
++      ? `<a href="${escapeHtml(href)}">${content}</a>`
++      : content
++  }
++  const note = node.getAttribute('data-markdown-note')
++  if (note) {
++    const title = escapeHtml(note[0].toUpperCase() + note.slice(1))
++    return `<blockquote><p><strong>${title}</strong></p>${content}</blockquote>`
++  }
++  if (!node.matches(KEPT_TAGS)) return content
++  const task = node.getAttribute(TASK)
++  return `<${tag}${attributesOf(node)}>${task ? `[${task}] ` : ''}${content}</${tag}>`
++}
++
++function attributesOf(node: Element): string {
++  // Without it a pasted table has no lines.
++  if (node.tagName === 'TABLE') return ' border="1"'
++  if (node.tagName === 'LI' && node.hasAttribute('value')) {
++    return ` value="${node.getAttribute('value')}"`
++  }
++  const align = node.matches('th, td') && alignOf(node as HTMLTableCellElement)
++  return align ? ` style="text-align:${align}"` : ''
++}
++
++const nodesHtml = (nodes: Iterable<Node>): string =>
++  [...nodes].map(nodeHtml).join('')
++
++/** Rendered Markdown as HTML to paste elsewhere: links and formatting, without
++    the chat's own classes, buttons and icons. */
++export const cleanHtml = (nodes: Iterable<Node>): string =>
++  nodesHtml(nodes).replace(NAMES_SIDE_BY_SIDE, '$1 ').replaceAll(NAME_EDGE, '')
+diff --git a/ade/web/src/lib/markdown-selection.test.tsx b/ade/web/src/lib/markdown-selection.test.tsx
+new file mode 100644
+index 0000000000..081da08e85
+--- /dev/null
++++ b/ade/web/src/lib/markdown-selection.test.tsx
+@@ -0,0 +1,636 @@
++// @vitest-environment jsdom
++
++import { act, type ReactNode } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { MessageList } from '@/components/chat/MessageList'
++import { FileNavigationContext } from '@/lib/file-navigation'
++import { Markdown } from '@/lib/markdown'
++import { copyMarkedMarkdown, markedMarkdown } from '@/lib/markdown-selection'
++import { setMentionRuntime } from '@/lib/mentions/runtime'
++import type { Message } from '@/types/chat'
++
++let container: HTMLDivElement
++let root: Root
++const pending = () => new Promise<never>(() => {})
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  // Mentions keep looking up their names, and never ask an engine.
++  setMentionRuntime({ listProviders: pending, search: pending, get: pending })
++  container = document.createElement('div')
++  document.body.append(container)
++  root = createRoot(container)
++})
++
++afterEach(async () => {
++  document.getSelection()?.removeAllRanges()
++  await act(async () => root.unmount())
++  container.remove()
++  vi.unstubAllGlobals()
++})
++
++const render = (children: ReactNode) =>
++  act(async () =>
++    root.render(
++      <FileNavigationContext.Provider value={() => {}}>
++        <section data-message-list="" onCopy={copyMarkedMarkdown}>
++          {children}
++        </section>
++      </FileNavigationContext.Provider>,
++    ),
++  )
++
++const reply = (text: string) => (
++  <div data-message-row="">
++    <header className="chat-agent-header">Agent</header>
++    <Markdown>{text}</Markdown>
++    <div className="chat-reply-footer-slot">12s 14:03</div>
++  </div>
++)
++
++/** Where `words` stand on the page: their text and the place in it. */
++function find(words: string): [Text, number] {
++  const texts = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
++  while (texts.nextNode()) {
++    const text = texts.currentNode as Text
++    const at = text.data.indexOf(words)
++    if (at >= 0) return [text, at]
++  }
++  throw new Error(`"${words}" is not on the page`)
++}
++
++/** Mark from the first words to the last, or to right before `until`. */
++function mark(from: string, to: string, until?: string) {
++  const [start, at] = find(from)
++  const [end, stop] = find(until ?? to)
++  document
++    .getSelection()
++    ?.setBaseAndExtent(start, at, end, until ? stop : stop + to.length)
++}
++
++function markAll(element: Element | null) {
++  if (element) document.getSelection()?.selectAllChildren(element)
++}
++
++const marked = () => markedMarkdown(document.getSelection())
++
++function copy(target: EventTarget) {
++  const flavors = new Map<string, string>()
++  const event = new Event('copy', { bubbles: true, cancelable: true })
++  Object.defineProperty(event, 'clipboardData', {
++    value: {
++      setData: (type: string, data: string) => flavors.set(type, data),
++    },
++  })
++  target.dispatchEvent(event)
++  return { answered: event.defaultPrevented, flavors }
++}
++
++const TABLE =
++  '| Name | Role |\n| :--- | ---: |\n| Ada | Engineer |\n| Bob | Designer |'
++const CODE = '```bash\n  first\n\nsecond\n```'
++
++describe('a marked part of a reply', () => {
++  // T3 Code's cases, with what iii shows for them.
++  it.each([
++    [
++      'plain words',
++      'Use 5 \\* x - or \\`1. this',
++      '5',
++      '`1.',
++      '5 * x - or `1.',
++    ],
++    [
++      'words inside bold',
++      'So **very bold words** here',
++      'bold',
++      'words',
++      'bold words',
++    ],
++    [
++      'part of code in a line',
++      'Read `items[0]*_x` now',
++      'items',
++      '*_',
++      'items[0]*_',
++    ],
++    ['part of a heading', '# One two\n\nText', 'two', 'two', 'two'],
++    ['one item', '- one two\n- three', 'one', 'two', 'one two'],
++    [
++      "a heading's words",
++      '## One `two` three\n\nx',
++      'One',
++      'three',
++      'One `two` three',
++    ],
++    [
++      'one item with bold in it',
++      '- one **two**\n- three',
++      'one',
++      'two',
++      'one **two**',
++    ],
++    ['one quoted line', '> quoted words', 'words', 'words', 'words'],
++    [
++      'bold cut in two',
++      'So **very bold words** here',
++      'bold',
++      'here',
++      '**bold words** here',
++    ],
++    [
++      'a space left in bold',
++      'So **very bold** here',
++      'So',
++      'very ',
++      'So **very** '.trim(),
++    ],
++    [
++      'a link in a line',
++      'See [the docs](https://example.com/a) now',
++      'See',
++      'now',
++      'See [the docs](https://example.com/a) now',
++    ],
++    [
++      'a link on from its middle',
++      'See [the docs](https://example.com/a) now',
++      'docs',
++      'now',
++      '[docs](https://example.com/a) now',
++    ],
++    [
++      'a bare address',
++      'See https://example.com/a, then go',
++      'See',
++      'go',
++      'See https://example.com/a, then go',
++    ],
++    [
++      'what looks like Markdown',
++      'a **b**\n\n\\- c\n\n\\# d\n\n1\\. e\n\n\\* f',
++      'a',
++      'f',
++      'a **b**\n\n\\- c\n\n\\# d\n\n1\\. e\n\n\\* f',
++    ],
++    [
++      'no table where none was',
++      'a | b\n\\---|---\n\nend',
++      'a |',
++      'end',
++      'a | b\n\\---|---\n\nend',
++    ],
++    [
++      'a line break',
++      'one  \ntwo **b**\n\nend',
++      'one',
++      'end',
++      'one  \ntwo **b**\n\nend',
++    ],
++    [
++      'headings',
++      '# One `x`\n\n## Two \\#\n\nend',
++      'One',
++      'end',
++      '# One `x`\n\n## Two \\#\n\nend',
++    ],
++    ['a rule', 'a\n\n---\n\nb', 'a', 'b', 'a\n\n---\n\nb'],
++    [
++      'numbers from the second item',
++      '10. First\n11. Second\n12. Third\n\nAfter.',
++      'Second',
++      'After.',
++      '11. Second\n12. Third\n\nAfter.',
++    ],
++    ['numbers that jump', '1. A\n2. B\n7. C\n8. D', 'B', 'C', '2. B\n7. C'],
++    [
++      'an inner list on its own',
++      '- outer\n  - child a\n  - child b',
++      'child a',
++      'child b',
++      '- child a\n- child b',
++    ],
++    [
++      'a list from its middle, and on',
++      '1. Outer\n2. Next\n   1. Inner\n   2. Deeper\n\nAfter.',
++      'Deeper',
++      'After.',
++      '2. Deeper\n\nAfter.',
++    ],
++    [
++      'nesting',
++      '- outer\n  - child a\n    1. deep\n- next',
++      'outer',
++      'next',
++      '- outer\n  - child a\n    1. deep\n- next',
++    ],
++    [
++      'loose items',
++      '- one\n\n  more\n\n- two',
++      'one',
++      'two',
++      '- one\n\n  more\n\n- two',
++    ],
++    [
++      'tasks from inside the first',
++      '- [x] Ship\n- [ ] Test',
++      'hip',
++      'Test',
++      '- [x] hip\n- [ ] Test',
++    ],
++    [
++      'a quote over two lines',
++      '> first line\n>\n> second line',
++      'line',
++      'second line',
++      '> line\n>\n> second line',
++    ],
++    [
++      'a list in a quote',
++      '> - item a\n> - item b',
++      'item a',
++      'item b',
++      '> - item a\n> - item b',
++    ],
++    [
++      'a quote in a quote',
++      '> outer\n>\n> > inner one\n> >\n> > inner two',
++      'inner one',
++      'two',
++      '> > inner one\n> >\n> > inner two',
++    ],
++    ['a whole table', TABLE, 'Name', 'Designer', TABLE],
++    ['part of one cell', TABLE, 'gin', 'gin', 'gin'],
++    [
++      'whole rows for two cells',
++      TABLE,
++      'gineer',
++      'Bob',
++      '| Ada | Engineer |\n| :--- | ---: |\n| Bob | Designer |',
++    ],
++    [
++      'rows and the words after them',
++      `${TABLE}\n\nAfter`,
++      'Designer',
++      'After',
++      '| Bob | Designer |\n| :--- | ---: |\n\nAfter',
++    ],
++    ['lines of one code block', CODE, 'first', 'second', 'first\n\nsecond'],
++    [
++      'a code block between words',
++      `Run\n\n${CODE}\n\nthen`,
++      'Run',
++      'then',
++      `Run\n\n${CODE}\n\nthen`,
++    ],
++    [
++      'a code block in a list',
++      '1. Run\n   ```js\n   a()\n\n\n     b()\n   ```\n2. Look',
++      'Run',
++      'Look',
++      '1. Run\n   ```js\n   a()\n\n\n     b()\n   ```\n2. Look',
++    ],
++    [
++      'a fence in a fence',
++      'See\n\n````md\n```js\n```\n````\n\nend',
++      'See',
++      'end',
++      'See\n\n````md\n```js\n```\n````\n\nend',
++    ],
++  ])('keeps %s', async (_what, source, from, to, text) => {
++    await render(reply(source))
++    mark(from, to)
++    expect(marked()?.text).toBe(text)
++  })
++
++  it.each([
++    ['a heading', '## Title\n\nNext', 'Title', 'Next', 'Title'],
++    ['a paragraph', 'One line\n\n- item', 'One', 'item', 'One line'],
++    ['a cell', TABLE, 'Ada', 'Engineer', 'Ada'],
++    ['a line of code', CODE, 'first', 'second', 'first\n'],
++  ])(
++    'ignores the start of the next block after %s',
++    async (_what, source, from, until, text) => {
++      await render(reply(source))
++      mark(from, '', until)
++      expect(marked()?.text).toBe(text)
++    },
++  )
++
++  it('keeps the indentation of whole lines and leaves the last line end', async () => {
++    await render(reply(CODE))
++    markAll(container.querySelector('pre code'))
++    expect(marked()?.text).toBe('  first\n\nsecond')
++  })
++
++  it.each([
++    'Ask @fn(shell::exec) about #file(src/a.ts:3-9) with /skill:review please',
++    'Open `src/app.ts`, [the app](src/app.ts:12) and @kanban(id="card-1") now',
++    'Look ![Sales](https://stranger.example/a.png) here',
++    'Look ![Sales](/a.png) here',
++    'Draw\n\n```mermaid\ngraph TD\n```\n\nhere',
++    'A claim[^why] here\n\n[^why]: First.\n\n    Second.',
++  ])('keeps what iii draws: %s', async (source) => {
++    await render(reply(source))
++    markAll(container.querySelector('[data-markdown]'))
++    expect(marked()?.text).toBe(source)
++  })
++
++  it.each([
++    [
++      'See [the docs](https://example.com/a) now',
++      'the docs',
++      '<a href="https://example.com/a">the docs</a>',
++    ],
++    ['So **very bold** here', 'very bold', '<strong>very bold</strong>'],
++    ['Read `a < b` now', 'a < b', '<code>a &lt; b</code>'],
++    ['Plain a < b words', 'a < b', 'a &lt; b'],
++  ])('gives the look with the words alone: %s', async (source, words, html) => {
++    await render(reply(source))
++    mark(words, words)
++    expect(marked()).toEqual({ text: words, html })
++  })
++
++  it('asks no host for a picture the person has not loaded', async () => {
++    await render(reply('Look ![Sales](https://stranger.example/a.png) here'))
++    markAll(container.querySelector('[data-markdown]'))
++    expect(marked()?.html).toBe('Look Sales here')
++  })
++
++  it('gives clean HTML', async () => {
++    await render(
++      reply(
++        [
++          '## A & B',
++          '',
++          '3. [docs](https://example.com/?a=1&b=2) and [file](src/a.ts)',
++          '4. `<b>` for @fn(shell::exec)',
++          '',
++          '| L | R |',
++          '| --- | ---: |',
++          '| a<br>b | **c** |',
++          '',
++          '```js',
++          'a < b',
++          '```',
++          '',
++          'end',
++        ].join('\n'),
++      ),
++    )
++    markAll(container.querySelector('[data-markdown]'))
++    expect(marked()?.html.replace(/>\s+</g, '><')).toBe(
++      [
++        '<h2>A &amp; B</h2>',
++        '<ol><li value="3"><a href="https://example.com/?a=1&amp;b=2">docs</a> and file</li>',
++        '<li value="4"><code>&lt;b&gt;</code> for shell::exec</li></ol>',
++        '<table border="1"><thead><tr><th>L</th><th style="text-align:right">R</th></tr></thead>',
++        '<tbody><tr><td>a<br>b</td><td style="text-align:right"><strong>c</strong></td></tr></tbody></table>',
++        '<pre><code>a &lt; b</code></pre>',
++        '<p>end</p>',
++      ].join(''),
++    )
++  })
++})
++
++describe('a mark over a chat', () => {
++  it('takes the messages in order, without names, times and buttons', async () => {
++    await render(
++      <>
++        {reply('- one\n- two')}
++        {reply(`three\n\n${CODE}`)}
++        {reply('four **five** six')}
++      </>,
++    )
++    mark('two', 'five')
++    expect(marked()?.text).toBe(`- two\n\nthree\n\n${CODE}\n\nfour **five**`)
++  })
++
++  it('begins at a name and ends at a time without them', async () => {
++    await render(reply('one **two**'))
++    mark('Agent', '14:03')
++    expect(marked()?.text).toBe('one **two**')
++  })
++
++  it.each([
++    ['an opened thought', '<p>I should look</p>', null],
++    ['an error', '<p role="alert">It failed</p>', null],
++    [
++      'a folded thought',
++      '<p aria-hidden="true" inert>I should look</p>',
++      'a\n\nb',
++    ],
++    ['a call that is one line', '<button>Ran ls</button>', 'a\n\nb'],
++  ])('loses no words between two replies: %s', async (_what, html, text) => {
++    await render(
++      <>
++        {reply('a')}
++        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: the test's own */}
++        <div data-message-row="" dangerouslySetInnerHTML={{ __html: html }} />
++        {reply('b')}
++      </>,
++    )
++    markAll(container.querySelector('[data-message-row]'))
++    const [end, at] = find('b')
++    const { anchorNode, anchorOffset } = document.getSelection() as Selection
++    document
++      .getSelection()
++      ?.setBaseAndExtent(anchorNode as Node, anchorOffset, end, at + 1)
++    expect(marked()?.text ?? null).toBe(text)
++  })
++
++  it('loses no words after the list either', async () => {
++    await render(reply('one **two**'))
++    const after = document.createElement('p')
++    after.textContent = 'a draft'
++    container.append(after)
++    mark('one', 'draft')
++    expect(marked()).toBeNull()
++    mark('one', '', 'a draft')
++    expect(marked()?.text).toBe('one **two**')
++  })
++
++  it('takes a Markdown block shown as its finished text once', async () => {
++    await render(
++      <div data-message-row="">
++        <div data-markdown="">
++          <p>before</p>
++          <div data-code-block="" data-language="md">
++            <Markdown>{'## Title\n\n```\ncode\n```'}</Markdown>
++          </div>
++          <p>after</p>
++        </div>
++      </div>,
++    )
++    mark('before', 'after')
++    expect(marked()?.text).toBe('before\n\n## Title\n\n```\ncode\n```\n\nafter')
++  })
++
++  // What md/notes draws for `> [!WARNING]`.
++  const note = (
++    <div data-message-row="">
++      <div data-markdown="">
++        <p>before</p>
++        <div role="note" data-markdown-note="warning">
++          <span aria-hidden="true" />
++          <p data-markdown-note-title="">Warning</p>
++          <p>Mind **this**</p>
++          <p>and that</p>
++        </div>
++      </div>
++    </div>
++  )
++
++  it.each([
++    [
++      'before',
++      'that',
++      'before\n\n> [!WARNING]\n> Mind \\*\\*this\\*\\*\n>\n> and that',
++    ],
++    ['Warning', 'Mind', '> [!WARNING]\n> Mind'],
++    ['Mind', 'that', '> [!WARNING]\n> Mind \\*\\*this\\*\\*\n>\n> and that'],
++    ['and', 'that', 'and that'],
++  ])("keeps a note's marker, from %s to %s", async (from, to, text) => {
++    await render(note)
++    mark(from, to)
++    expect(marked()?.text).toBe(text)
++  })
++
++  it("leaves a note's title on its own to the browser", async () => {
++    await render(note)
++    mark('Warning', 'Warning')
++    expect(marked()).toBeNull()
++    mark('Warning', 'that')
++    expect(marked()?.html).toBe(
++      '<blockquote><p><strong>Warning</strong></p><p>Mind **this**</p><p>and that</p></blockquote>',
++    )
++  })
++
++  it("keeps all of a fence's first line where the block says it", async () => {
++    await render(
++      <div data-message-row="">
++        <div data-markdown="">
++          <p>see</p>
++          <div
++            data-code-block=""
++            data-language="ts"
++            data-fence={'ts title="src/a.ts"'}
++          >
++            <pre>a()</pre>
++          </div>
++        </div>
++      </div>,
++    )
++    mark('see', 'a()')
++    expect(marked()?.text).toBe('see\n\n```ts title="src/a.ts"\na()\n```')
++  })
++
++  it('joins the ranges Firefox makes around a pill or a button', async () => {
++    await render(reply('Ask @fn(shell::exec) about **it** now'))
++    const range = (from: string, to: string) => {
++      const made = document.createRange()
++      made.setStart(...find(from))
++      const [end, at] = find(to)
++      made.setEnd(end, at + to.length)
++      return made
++    }
++    const selection = (...ranges: Range[]) =>
++      ({
++        isCollapsed: false,
++        rangeCount: ranges.length,
++        getRangeAt: (index: number) => ranges[index],
++      }) as unknown as Selection
++    expect(
++      markedMarkdown(selection(range('Ask', 'Ask '), range(' about', 'now')))
++        ?.text,
++    ).toBe('Ask @fn(shell::exec) about **it** now')
++    // Two marks made with the Ctrl key, with words between them.
++    expect(
++      markedMarkdown(selection(range('Ask', 'Ask '), range('it', 'now'))),
++    ).toBeNull()
++  })
++
++  it('is answered with both flavors', async () => {
++    await render(reply('See **this** now'))
++    mark('See', 'now')
++    const { answered, flavors } = copy(find('See')[0])
++    expect(answered).toBe(true)
++    expect(flavors.get('text/plain')).toBe('See **this** now')
++    expect(flavors.get('text/html')).toBe(
++      '<meta charset="utf-8">See <strong>this</strong> now',
++    )
++  })
++
++  it.each([
++    ['<textarea></textarea>', false],
++    ['<div contenteditable></div>', false],
++    ['<div contenteditable="plaintext-only"></div>', false],
++    ['<div contenteditable="false"></div>', true],
++  ])('leaves the field %s alone: %s', async (html, answered) => {
++    await render(reply('See **this** now'))
++    mark('See', 'now')
++    const list = container.querySelector('section') as Element
++    list.insertAdjacentHTML('beforeend', html)
++    expect(copy(list.lastElementChild as Element).answered).toBe(answered)
++  })
++
++  it('leaves a copy alone that somebody answered', async () => {
++    await render(reply('See **this** now'))
++    mark('See', 'now')
++    const stop = (event: Event) => event.preventDefault()
++    const target = find('See')[0]
++    target.addEventListener('copy', stop)
++    expect(copy(target).flavors.size).toBe(0)
++  })
++
++  it('leaves what begins or ends outside of Markdown to the browser', async () => {
++    await render(
++      <>
++        <div data-message-row="">Ran a command</div>
++        {reply('first **reply**')}
++        <div data-message-row="">its output</div>
++        <div data-message-row="">
++          <div data-iii-ui="memory">
++            <Markdown>from a worker</Markdown>
++          </div>
++        </div>
++      </>,
++    )
++    mark('Ran', 'first')
++    expect(marked()).toBeNull()
++    mark('first', 'output')
++    expect(marked()).toBeNull()
++    mark('from', 'worker')
++    expect(marked()).toBeNull()
++    // Only up to the row's start: nothing of it is marked.
++    mark('first', '', 'its output')
++    expect(marked()?.text).toBe('first **reply**')
++    // Around the whole list: Select all, which isn't ours.
++    markAll(document.body)
++    expect(marked()).toBeNull()
++  })
++
++  it('leaves Markdown outside a chat to the browser', async () => {
++    await act(async () => root.render(<Markdown>some **page**</Markdown>))
++    mark('some', 'page')
++    expect(marked()).toBeNull()
++  })
++
++  it('works in the real list', async () => {
++    const messages: Message[] = [
++      { id: 'u1', role: 'user', content: 'Show **me**', createdAt: 0 },
++      {
++        id: 'a1',
++        role: 'assistant',
++        content: '1. This\n2. That',
++        createdAt: 0,
++      },
++    ]
++    await act(async () => root.render(<MessageList messages={messages} />))
++    mark('Show', 'That')
++    const { answered, flavors } = copy(find('Show')[0])
++    expect(answered).toBe(true)
++    expect(flavors.get('text/plain')).toBe('Show **me**\n\n1. This\n2. That')
++  })
++})
+diff --git a/ade/web/src/lib/markdown-selection.ts b/ade/web/src/lib/markdown-selection.ts
+new file mode 100644
+index 0000000000..844ec9c244
+--- /dev/null
++++ b/ade/web/src/lib/markdown-selection.ts
+@@ -0,0 +1,392 @@
++import type { ClipboardEvent } from 'react'
++import {
++  CHROME,
++  codeFence,
++  inlineMarkdown,
++  isElement,
++} from '@/lib/markdown-copy'
++import { cleanHtml, codeHtml, TASK } from '@/lib/markdown-html'
++import { tableToMarkdown } from '@/lib/table-copy'
++
++/*
++ * The marked part of a chat as Markdown and as clean HTML. After T3 Code's
++ * `markdownClipboard.ts` (see ade/NOTICE), done the other way round: T3 clones
++ * the marked nodes and puts lists, quotes and tables back around them; here
++ * the whole reply is cloned and what isn't marked is cut away.
++ */
++
++const BLOCKS =
++  'p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, hr, table, tr, th, td, section, div, figure'
++
++/** The blocks that hold words and no other block (an item can hold both). */
++const WORD_BLOCKS = 'p, li, th, td, h1, h2, h3, h4, h5, h6'
++
++/** GitHub's notes are drawn as `[data-markdown-note="warning"]` with a title
++    of their own, which stands for the `[!WARNING]` the reply wrote. */
++const NOTE_TITLE = '[data-markdown-note-title]'
++
++/** Copied whole, however little of it is marked. */
++const ATOMS = `[data-markdown-copy], img, hr, ${NOTE_TITLE}`
++
++/** Around the messages in a chat: who, when, and what can be pressed. */
++const AROUND =
++  'button, svg, [aria-hidden="true"], [inert], .select-none, .sr-only, .chat-agent-header, .chat-reply-footer-slot'
++
++const elementOf = (node: Node): Element | null =>
++  isElement(node) ? node : node.parentElement
++
++const blockOf = (node: Node) => node.parentElement?.closest(BLOCKS) ?? null
++const cellOf = (node: Node) => node.parentElement?.closest('th, td') ?? null
++
++/** The Markdown of the messages in `list`, without what a worker's page renders
++    and what a Markdown block shows as its finished text: that is in the reply. */
++const markdownIn = (list: Element): Element[] =>
++  [...list.querySelectorAll('[data-markdown]')].filter(
++    (markdown) =>
++      !markdown.closest('[data-iii-ui]') &&
++      !markdown.parentElement?.closest('[data-markdown]'),
++  )
++
++/** The marked part of a text. */
++const wordsOf = (text: Node, range: Range): string =>
++  (text.nodeValue ?? '').slice(
++    text === range.startContainer ? range.startOffset : 0,
++    text === range.endContainer ? range.endOffset : undefined,
++  )
++
++/** The marked words and atoms. A mark often runs on to the start of the next
++    block, or over a button: neither counts. */
++function markedLeaves(parent: Node, range: Range): Node[] {
++  return [...parent.childNodes].flatMap((node) => {
++    if (!range.intersectsNode(node)) return []
++    if (isElement(node)) {
++      if (node.matches(ATOMS)) return [node]
++      return node.matches(CHROME) ? [] : markedLeaves(node, range)
++    }
++    const words = wordsOf(node, range)
++    // In code a line's indentation is part of what is marked.
++    const counts = words.trim() || (words && node.parentElement?.closest('pre'))
++    return counts ? [node] : []
++  })
++}
++
++/** From the first leaf to the last; whole rows once two cells are marked. */
++function tightRange(range: Range, first: Node, last: Node): Range {
++  const tight = document.createRange()
++  if (first === range.startContainer && !isElement(first)) {
++    tight.setStart(first, range.startOffset)
++  } else tight.setStartBefore(first)
++  if (last === range.endContainer && !isElement(last)) {
++    tight.setEnd(last, range.endOffset)
++  } else tight.setEndAfter(last)
++  if (cellOf(first) !== cellOf(last)) {
++    const [from, to] = [first, last].map((leaf) => cellOf(leaf)?.closest('tr'))
++    if (from) tight.setStartBefore(from)
++    if (to) tight.setEndAfter(to)
++  }
++  return tight
++}
++
++/** A list item says its number and its checkbox itself, so that both stay
++    when the items before it, or the box, are cut away. */
++function labelItems(copy: Element): void {
++  for (const list of copy.querySelectorAll('ol')) {
++    let next = list.start
++    for (const item of list.querySelectorAll(':scope > li')) {
++      const number = Number(item.getAttribute('value') ?? next)
++      item.setAttribute('value', String(number))
++      next = number + 1
++    }
++  }
++  for (const box of copy.querySelectorAll<HTMLInputElement>('li input')) {
++    box.closest('li')?.setAttribute(TASK, box.checked ? 'x' : ' ')
++    box.remove()
++  }
++}
++
++/** The items the mark begins in after their first block: their own words
++    aren't marked, so they lose their marker. */
++function itemsBegunBefore(start: Node, copy: Element): Element[] {
++  const items: Element[] = []
++  for (let node = start; node !== copy && node.parentNode; ) {
++    const parent = node.parentNode
++    const siblings = [...parent.childNodes]
++    const before = siblings.slice(0, siblings.indexOf(node as ChildNode))
++    if (
++      parent.nodeName === 'LI' &&
++      isElement(node) &&
++      node.matches(BLOCKS) &&
++      before.some((sibling) => sibling.textContent?.trim())
++    ) {
++      items.push(parent as Element)
++    }
++    node = parent
++  }
++  return items
++}
++
++/** A copy of `markdown` with only the marked part in it. Everything around that
++    part stays, so a list is still a list and a quote a quote. */
++function cutOut(markdown: Element, tight: Range): Element {
++  const copy = markdown.cloneNode(true) as Element
++  const inCopy = (node: Node): Node => {
++    if (node === markdown || !node.parentNode) return copy
++    const index = [...node.parentNode.childNodes].indexOf(node as ChildNode)
++    return inCopy(node.parentNode).childNodes[index]
++  }
++  const marked = document.createRange()
++  marked.setStart(inCopy(tight.startContainer), tight.startOffset)
++  marked.setEnd(inCopy(tight.endContainer), tight.endOffset)
++  labelItems(copy)
++  const begunBefore = itemsBegunBefore(marked.startContainer, copy)
++
++  const rest = document.createRange()
++  rest.setStart(marked.endContainer, marked.endOffset)
++  rest.setEnd(copy, copy.childNodes.length)
++  rest.deleteContents()
++  rest.setStart(copy, 0)
++  rest.setEnd(marked.startContainer, marked.startOffset)
++  rest.deleteContents()
++
++  for (const item of begunBefore) {
++    const list = item.parentElement
++    list?.before(...item.childNodes)
++    item.remove()
++    if (list?.childElementCount === 0) list.remove()
++  }
++  return copy
++}
++
++/** Words at the start of a line that would begin a heading, quote, list, rule
++    or table once pasted. */
++const BLOCK_START =
++  /^ {0,3}(?:\d{1,9}(?=[.)](?:\s|$))|(?=#{1,6}(?:\s|$)|>|[-+*](?:\s|$)|=+\s*$|\|?\s*:?-+:?\s*(?:\|[-:|\s]*)?$))/gm
++
++const paragraph = (nodes: Iterable<Node>): string =>
++  inlineMarkdown(nodes).trim().replace(BLOCK_START, '$&\\')
++
++function listMarkdown(list: Element): string {
++  const items = [...list.children].filter((item) => item.tagName === 'LI')
++  const loose = items.some((item) => item.querySelector(':scope > p'))
++  const gap = loose ? '\n\n' : '\n'
++  return items
++    .map((item) => {
++      const note = /^user-content-fn-(.+)$/.exec(item.id)?.[1]
++      const marker = note
++        ? `[^${note}]: `
++        : list.tagName === 'OL'
++          ? `${item.getAttribute('value')}. `
++          : '- '
++      const indent = ' '.repeat(note ? 4 : marker.length)
++      const task = item.getAttribute(TASK)
++      const content = `${task ? `[${task}] ` : ''}${blocksIn(item).join(gap)}`
++      return marker + content.replace(/\n(?=[^\n])/g, `\n${indent}`)
++    })
++    .join(gap)
++}
++
++const quoted = (blocks: string[]): string =>
++  blocks
++    .join('\n')
++    .split('\n')
++    .map((line) => (line ? `> ${line}` : '>'))
++    .join('\n')
++
++function blockMarkdown(block: Element): string[] {
++  const source = block.getAttribute('data-markdown-copy')
++  if (source !== null) return [source]
++  if (block.matches(CHROME)) return []
++  const note = block.getAttribute('data-markdown-note')
++  if (note) {
++    const body = blocksIn(block).join('\n\n')
++    return [quoted([`[!${note.toUpperCase()}]`, body])]
++  }
++  switch (block.tagName) {
++    case 'P':
++      return [paragraph(block.childNodes)]
++    case 'UL':
++    case 'OL':
++      return [listMarkdown(block)]
++    case 'BLOCKQUOTE':
++      return [quoted([blocksIn(block).join('\n\n')])]
++    case 'PRE': {
++      const card = block.closest('[data-code-block], [data-language]')
++      return [
++        codeFence(
++          (block.textContent ?? '').replace(/\n$/, ''),
++          // The fence's whole first line, where it says more than a language.
++          card?.getAttribute('data-fence') ??
++            card?.getAttribute('data-language') ??
++            '',
++        ),
++      ]
++    }
++    case 'HR':
++      return ['---']
++    case 'TABLE':
++      return [tableToMarkdown(block as HTMLTableElement)]
++  }
++  const level = /^H([1-6])$/.exec(block.tagName)?.[1]
++  if (!level) return blocksIn(block)
++  const title = inlineMarkdown(block.childNodes)
++    .trim()
++    .replace(/\s*\n\s*/g, ' ')
++    // A "#" at the end would be read as the heading's closing one.
++    .replace(/(^| )(#+)$/, '$1\\$2')
++  return [`${'#'.repeat(Number(level))} ${title}`]
++}
++
++function blocksIn(parent: Element): string[] {
++  const blocks: string[] = []
++  let words: Node[] = []
++  const endWords = () => {
++    blocks.push(paragraph(words))
++    words = []
++  }
++  for (const child of parent.childNodes) {
++    if (isElement(child) && child.matches(BLOCKS)) {
++      endWords()
++      blocks.push(...blockMarkdown(child))
++    } else {
++      words.push(child)
++    }
++  }
++  endWords()
++  return blocks.filter(Boolean)
++}
++
++export interface MarkedMarkdown {
++  text: string
++  html: string
++}
++
++/** The marked part of one reply; `alone` when no other reply is marked. */
++function markedPart(
++  markdown: Element,
++  range: Range,
++  leaves: Node[],
++  alone: boolean,
++): MarkedMarkdown {
++  const [first, last] = [leaves[0], leaves[leaves.length - 1]]
++  const tight = tightRange(range, first, last)
++  const inOneBlock = alone && blockOf(first) === blockOf(last)
++  if (inOneBlock && blockOf(first)?.tagName === 'PRE') {
++    // Without the last line's end, which a terminal would take as Enter.
++    const text = tight.toString().replace(/\n$/, '')
++    return { text, html: codeHtml(text) }
++  }
++  const copy = cutOut(markdown, tight)
++  const innermost = [...copy.querySelectorAll(BLOCKS)].at(-1)
++  if (!inOneBlock || !innermost?.matches(WORD_BLOCKS)) {
++    return {
++      text: blocksIn(copy).join('\n\n'),
++      html: cleanHtml(copy.childNodes),
++    }
++  }
++  // Part of one block is its words: no "#", "-" or ">" in front. With nothing
++  // but words in it, or inside one link or one bold, they are left as they are.
++  const sameWords = leaves.every(
++    (leaf) => !isElement(leaf) && leaf.parentNode === first.parentNode,
++  )
++  return {
++    text: sameWords ? tight.toString() : paragraph(innermost.childNodes),
++    html: cleanHtml(innermost.childNodes),
++  }
++}
++
++/** Whether the reader can see the words and mark them. */
++function canBeMarked(element: Element): boolean {
++  const { userSelect, webkitUserSelect } = getComputedStyle(element)
++  return (
++    (userSelect || webkitUserSelect) !== 'none' &&
++    element.checkVisibility?.({ visibilityProperty: true }) !== false
++  )
++}
++
++/** Whether `range` has words in it that are in none of `known` and aren't the
++    chat's own. */
++function hasWordsBeside(range: Range, known: readonly Element[] = []): boolean {
++  const inside = (parent: Element): boolean =>
++    [...parent.childNodes].some((node) => {
++      if (!range.intersectsNode(node)) return false
++      if (isElement(node)) {
++        return !node.matches(AROUND) && !known.includes(node) && inside(node)
++      }
++      return wordsOf(node, range).trim() !== '' && canBeMarked(parent)
++    })
++  const common = elementOf(range.commonAncestorContainer)
++  if (!common || common.closest(AROUND)) return false
++  return !known.some((element) => element.contains(common)) && inside(common)
++}
++
++/** What is marked, as one range. Firefox makes several of one mark, around
++    every button and pill in it; with words between them they are several marks. */
++function markedRange(selection: Selection | null): Range | null {
++  if (!selection?.rangeCount || selection.isCollapsed) return null
++  const range = selection.getRangeAt(0).cloneRange()
++  for (let index = 1; index < selection.rangeCount; index++) {
++    const next = selection.getRangeAt(index)
++    const between = document.createRange()
++    between.setStart(range.endContainer, range.endOffset)
++    between.setEnd(next.startContainer, next.startOffset)
++    if (hasWordsBeside(between)) return null
++    range.setEnd(next.endContainer, next.endOffset)
++  }
++  return range
++}
++
++/**
++ * What is marked in a chat, or null when the browser should copy it: the mark
++ * begins outside a message, or has words in it that are in no message's
++ * Markdown (an opened thought, a call's output). Those would be lost here.
++ */
++export function markedMarkdown(
++  selection: Selection | null,
++): MarkedMarkdown | null {
++  const range = markedRange(selection)
++  const list = range
++    ? elementOf(range.startContainer)
++        ?.closest('[data-message-row]')
++        ?.closest('[data-message-list]')
++    : null
++  if (!range || !list) return null
++  const replies = markdownIn(list).filter((reply) =>
++    range.intersectsNode(reply),
++  )
++  if (hasWordsBeside(range, replies)) return null
++  const marked = replies
++    .map((reply) => ({ reply, leaves: markedLeaves(reply, range) }))
++    .filter(({ leaves }) =>
++      leaves.some((leaf) => !isElement(leaf) || !leaf.matches(NOTE_TITLE)),
++    )
++  if (marked.length === 0) return null
++  const parts = marked.map(({ reply, leaves }) =>
++    markedPart(reply, range, leaves, marked.length === 1),
++  )
++  return {
++    text: parts.map((part) => part.text).join('\n\n'),
++    html: parts.map((part) => part.html).join('\n'),
++  }
++}
++
++/** For the `copy` of a chat's list. A field in it copies its own text. */
++export function copyMarkedMarkdown(event: ClipboardEvent): void {
++  if (event.defaultPrevented) return
++  const { target } = event
++  if (
++    target instanceof Element &&
++    target.closest(
++      'input, textarea, [contenteditable]:not([contenteditable="false"])',
++    )
++  ) {
++    return
++  }
++  const marked = markedMarkdown(document.getSelection())
++  if (!marked) return
++  event.clipboardData.setData('text/plain', marked.text)
++  event.clipboardData.setData(
++    'text/html',
++    `<meta charset="utf-8">${marked.html}`,
++  )
++  event.preventDefault()
++}
+diff --git a/ade/web/src/lib/markdown-table.test.tsx b/ade/web/src/lib/markdown-table.test.tsx
+index cfd8eeb65d..69443162dc 100644
+--- a/ade/web/src/lib/markdown-table.test.tsx
++++ b/ade/web/src/lib/markdown-table.test.tsx
+@@ -41,6 +41,7 @@ describe('Markdown tables', () => {
+     expect(html).toMatch(
+       /<td [^>]*class="[^"]*\bwhitespace-normal\b[^"]*"[^>]*><span class="[^"]*\bmax-w-\[32ch\][^"]*">Run a command/,
+     )
+-    expect(html).not.toContain('whitespace-nowrap')
++    // Up to the table's end: the button after it is one word.
++    expect(html.split('</table>')[0]).not.toContain('whitespace-nowrap')
+   })
+ })
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index 06ad680fcc..3cbac02095 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -27,13 +27,13 @@ import { SlashCommandPill } from '@/components/chat/lexical/SlashCommandNode'
+ import { WorkerMentionPill } from '@/components/chat/mentions/WorkerMentionPill'
+ import { Button } from '@/components/shadcn/button'
+ import { CodeBlock } from '@/components/ui/CodeBlock'
++import { MarkdownTable } from '@/components/ui/MarkdownTable'
+ import {
+   MermaidDiagram,
+   MermaidStreamingContext,
+ } from '@/components/ui/MermaidDiagram'
+ import { Pressable } from '@/components/ui/Pressable'
+ import {
+-  Table,
+   TableBody,
+   TableCaption,
+   TableCell,
+@@ -41,7 +41,6 @@ import {
+   TableHead,
+   TableHeader,
+   TableRow,
+-  TableViewport,
+ } from '@/components/ui/Table'
+ import {
+   type FileMentionRef,
+@@ -49,6 +48,7 @@ import {
+ } from '@/lib/file-mention-token'
+ import { useOpenMessageFile } from '@/lib/file-navigation'
+ import { inlineCodeKind, inlineFileIconSvg } from '@/lib/inline-code-kind'
++import { pictureMarkdown } from '@/lib/markdown-copy'
+ import {
+   markdownFileLinkError,
+   parseMarkdownFileLink,
+@@ -231,6 +231,7 @@ const linkClassName =
+ function FileReferenceButton({
+   reference,
+   problem,
++  href = '',
+   look,
+   className,
+   children,
+@@ -238,6 +239,8 @@ function FileReferenceButton({
+ }: {
+   reference?: FileMentionRef | null
+   problem?: string | null
++  /** The address the Markdown wrote; none for a file name in inline code. */
++  href?: string
+   look: 'link' | 'inline-file' | 'mention'
+   className?: string
+   children: ReactNode
+@@ -257,6 +260,7 @@ function FileReferenceButton({
+             'inline-flex cursor-pointer rounded-xs align-middle hover:bg-surface-hover focus-visible:ring-3 focus-visible:outline-none focus-visible:outline-ring',
+           className,
+         )}
++        data-markdown-href={href}
+         title={title}
+         aria-describedby={error ? id : undefined}
+         onClick={async () => {
+@@ -296,11 +300,14 @@ function FileReferenceButton({
+  */
+ function StorageLinkButton({
+   link,
++  href = '',
+   look,
+   className,
+   children,
+ }: {
+   link: StorageLink
++  /** The address the Markdown wrote; none for a reference in inline code. */
++  href?: string
+   look: 'link' | 'inline-file'
+   className?: string
+   children: ReactNode
+@@ -316,6 +323,7 @@ function StorageLinkButton({
+           look === 'inline-file' && 'chat-inline-file-button',
+           className,
+         )}
++        data-markdown-href={href}
+         title={`open ${storageLinkLabel(link)} in Storage`}
+         aria-describedby={error ? id : undefined}
+         onClick={(event) => {
+@@ -398,7 +406,12 @@ function LinkTarget({
+   const storage = href ? parseStorageLink(href) : null
+   if (storage) {
+     return (
+-      <StorageLinkButton link={storage} look="link" className={className}>
++      <StorageLinkButton
++        link={storage}
++        href={href}
++        look="link"
++        className={className}
++      >
+         {children}
+       </StorageLinkButton>
+     )
+@@ -410,6 +423,7 @@ function LinkTarget({
+       <FileReferenceButton
+         reference={ref}
+         problem={problem}
++        href={href}
+         look="link"
+         className={className}
+         title={
+@@ -500,6 +514,7 @@ function InlineCode({
+         rel="noopener noreferrer"
+         title={`open ${kind.href}`}
+         className="chat-inline-code-link"
++        data-markdown-href=""
+       >
+         <code className={cn(INLINE_CODE_CLASS, className)} {...rest}>
+           {children}
+@@ -659,6 +674,8 @@ function MarkdownImage({
+     <span
+       className={cn('chat-prose-image-chip', from && 'flex-wrap')}
+       data-image-chip=""
++      data-markdown-copy={pictureMarkdown(alt, src ?? '')}
++      data-copy-text={alt || name}
+       role="img"
+       aria-label={from ? `${alt || name}, ${from}` : alt || name}
+       // Its own address when it is held, not what the text calls it.
+@@ -750,6 +767,12 @@ const MARKDOWN_CELL_CLASS = 'whitespace-normal'
+ const MARKDOWN_CELL_CONTENT_CLASS =
+   'inline-block w-max max-w-[32ch] align-top break-words'
+ 
++/** The text a mention's marker span carries (see `splitMention`). */
++const mentionPayload = (children: ReactNode): string => {
++  const text = Array.isArray(children) ? children[0] : children
++  return typeof text === 'string' ? text : ''
++}
++
+ const components: Components = {
+   h1: ({ className, ...rest }) => (
+     <h1
+@@ -910,28 +933,38 @@ const components: Components = {
+       const name = data['data-mention-name']
+       const id = data['data-mention-id']
+       if (typeof name === 'string' && typeof id === 'string') {
+-        return <WorkerMentionPill name={name} id={id} openOnClick />
++        return (
++          <span data-markdown-copy={mentionPayload(children)}>
++            <WorkerMentionPill name={name} id={id} openOnClick />
++          </span>
++        )
+       }
+     }
+-    if (
+-      classes.includes('fn-mention') ||
+-      classes.includes('file-mention') ||
+-      classes.includes('skill-mention')
+-    ) {
+-      const payload =
+-        typeof children === 'string'
+-          ? children
+-          : Array.isArray(children) && typeof children[0] === 'string'
+-            ? children[0]
+-            : ''
+-      if (classes.includes('fn-mention')) {
+-        return <FunctionMentionPill functionId={payload} />
+-      }
+-      if (classes.includes('skill-mention')) {
+-        return <SlashCommandPill command={`${SKILL_PREFIX}${payload}`} />
+-      }
+-      const ref = parseFileMentionInner(payload)
+-      return <MarkdownFileMention path={ref.path} range={ref.range} />
++    if (classes.includes('fn-mention')) {
++      const id = mentionPayload(children)
++      return (
++        <span data-markdown-copy={`@fn(${id})`} data-copy-text={id}>
++          <FunctionMentionPill functionId={id} />
++        </span>
++      )
++    }
++    if (classes.includes('skill-mention')) {
++      const id = mentionPayload(children)
++      const command = `${SKILL_PREFIX}${id}`
++      return (
++        <span data-markdown-copy={command} data-copy-text={`/${id}`}>
++          <SlashCommandPill command={command} />
++        </span>
++      )
++    }
++    if (classes.includes('file-mention')) {
++      const file = mentionPayload(children)
++      const ref = parseFileMentionInner(file)
++      return (
++        <span data-markdown-copy={`#file(${file})`} data-copy-text={file}>
++          <MarkdownFileMention path={ref.path} range={ref.range} />
++        </span>
++      )
+     }
+     return (
+       <span className={className} {...rest}>
+@@ -939,32 +972,7 @@ const components: Components = {
+       </span>
+     )
+   },
+-  /* The card's border and corners sit on the viewport, which stays the
+-     column's width, so all four edges show while a wide table scrolls under
+-     them. Inside, the table grows with its content (`inline-block
+-     min-w-full`) rather than losing its last columns; cells wrap their text
+-     at a bounded width, so one long column cannot crowd out the others. */
+-  table: ({ className, ...rest }) => (
+-    <TableViewport
+-      variant="framed"
+-      className="my-4"
+-      // A keyboard stop: Safari focuses no scroll container on its own.
+-      tabIndex={0}
+-    >
+-      <div
+-        data-slot="table-frame"
+-        className="inline-block min-w-full align-top"
+-      >
+-        <Table
+-          density="compact"
+-          inset
+-          variant="data"
+-          className={className}
+-          {...rest}
+-        />
+-      </div>
+-    </TableViewport>
+-  ),
++  table: ({ node: _node, ...rest }) => <MarkdownTable {...rest} />,
+   thead: ({ className, ...rest }) => (
+     <TableHeader className={className} {...rest} />
+   ),
+@@ -1091,7 +1099,9 @@ export const Markdown = memo(function Markdown({
+   )
+   return (
+     <MermaidStreamingContext.Provider value={streaming}>
+-      <div className={cn('text-ink', className)}>{tree}</div>
++      <div data-markdown="" className={cn('text-ink', className)}>
++        {tree}
++      </div>
+     </MermaidStreamingContext.Provider>
+   )
+ })
+diff --git a/ade/web/src/lib/table-copy.test.tsx b/ade/web/src/lib/table-copy.test.tsx
+new file mode 100644
+index 0000000000..8ea22370f0
+--- /dev/null
++++ b/ade/web/src/lib/table-copy.test.tsx
+@@ -0,0 +1,358 @@
++// @vitest-environment jsdom
++
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { FileNavigationContext } from '@/lib/file-navigation'
++import { Markdown } from '@/lib/markdown'
++import { setMentionRuntime } from '@/lib/mentions/runtime'
++import {
++  tableToChatText,
++  tableToCsv,
++  tableToHtml,
++  tableToMarkdown,
++} from '@/lib/table-copy'
++
++let container: HTMLDivElement
++let root: Root
++const openFile = vi.fn()
++const pending = () => new Promise<never>(() => {})
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  // Mentions keep looking up their names, and never ask an engine.
++  setMentionRuntime({ listProviders: pending, search: pending, get: pending })
++  container = document.createElement('div')
++  document.body.append(container)
++  root = createRoot(container)
++})
++
++afterEach(async () => {
++  await act(async () => root.unmount())
++  container.remove()
++  openFile.mockReset()
++  vi.unstubAllGlobals()
++})
++
++/** The table as a chat shows it, or a page with no files to open. */
++async function render(markdown: string, inChat = true) {
++  await act(async () =>
++    root.render(
++      <FileNavigationContext.Provider value={inChat ? openFile : undefined}>
++        <Markdown>{markdown}</Markdown>
++      </FileNavigationContext.Provider>,
++    ),
++  )
++  const table = container.querySelector('table')
++  if (!table) throw new Error('no table')
++  return table
++}
++
++const oneCell = (cell: string) => `| Cell |\n| --- |\n| ${cell} |`
++const cellOf = (table: HTMLTableElement) => table.rows[1].cells[0]
++const csvOf = async (cell: string, inChat?: boolean) =>
++  tableToCsv(await render(oneCell(cell), inChat)).slice('Cell\n'.length)
++const markdownOf = async (cell: string, inChat?: boolean) =>
++  tableToMarkdown(await render(oneCell(cell), inChat))
++    .split('\n')[2]
++    .slice(2, -2)
++
++describe('a table as Markdown', () => {
++  it.each([
++    // T3 Code's cases: prose, links and code that must not change on the way.
++    'a\\*word\\*b and a_word_b; \\~\\~literal\\~\\~',
++    '\\- cell',
++    '\\[x\\](y) and \\`code\\` and \\<b> and \\&amp;',
++    'see C:\\\\me\\\\.t3\\\\shot.png',
++    '**bold** and *slanted* and ~~struck~~ and ***both***',
++    'red\\|blue',
++    '`red\\|blue`',
++    '`red\\\\|blue`',
++    '`red\\\\\\|blue`',
++    '`` a`b `` and `` ` ``',
++    '` a ` and `a  b`',
++    '<ops@example.com>+<admin@example.com>',
++    '<ops@example.com><admin@example.com>',
++    '<ops@example.com> + <admin@example.com>',
++    '<admin@example.com>.team',
++    '[https://example.com/api/](https://example.com/api/)?view=full',
++    '[https://example.com/](https://example.com/)[docs](https://example.com/docs)',
++    '[https://example.com/](https://example.com/)**(beta)**',
++    '**https://example.com/**',
++    'CORS allows [https://example.com/api/](https://example.com/api/)\\* only',
++    '[https://example.com/api/](https://example.com/api/)获取文档',
++    '[array\\[index\\]](https://example.com)',
++    '[C:\\\\work\\\\\\[id\\]\\\\page.tsx](https://example.com)',
++    '[a \\| b](https://example.com/?a=1&copy=2\\|3)',
++    '[Setup](#setup)',
++    'wow\\![docs](https://example.com)',
++    '![build](/ci.svg)![coverage](/cov.svg)',
++    '[![build \\[ok\\]](/ci.svg)](https://example.com/ci)',
++    // iii's own: chips, pills and the literal tags it shows.
++    '`src/app.ts` and [the app](src/app.ts:12)',
++    '[`src/app.ts`](src/app.ts)',
++    '`iii://storage/a/b.png` and [picture](iii://storage/a/b.png)',
++    '`https://example.com/a`',
++    'write `<br>` for a break',
++    '@fn(shell::exec) then #file(src/a.ts:3-9) and /skill:review',
++    '@kanban(id="card-1") is open',
++    '![shot](https://stranger.example/a.png)',
++    '~5 min to ~10 min',
++    '~struck~ and \\~not\\~',
++    'one<br>two<br/>three',
++    '',
++  ])('reads back the same: %s', async (cell) => {
++    const table = await render(oneCell(cell))
++    const before = cellOf(table).innerHTML
++    // `<br/>` is copied as `<br>`: the same break in another spelling.
++    const shown = (html: string) => html.replaceAll('&lt;br/&gt;', '&lt;br&gt;')
++
++    expect(shown(cellOf(await render(tableToMarkdown(table))).innerHTML)).toBe(
++      shown(before),
++    )
++  })
++
++  it.each([
++    ['https://example.com/a, then more', 'https://example.com/a, then more'],
++    ['mail ops@example.com', 'mail ops@example.com'],
++    ['see https://de.example.org/Straße', 'see https://de.example.org/Straße'],
++    ['~5 min', '~5 min'],
++    ['5 \\* 3', '5 * 3'],
++    ['snake_case_name', 'snake_case_name'],
++    ['`src/app.ts`', '`src/app.ts`'],
++    ['`https://example.com/a`', '`https://example.com/a`'],
++    ['[the app](/repo/src/app.ts:12)', '[the app](/repo/src/app.ts:12)'],
++    ['one<br />two', 'one<br>two'],
++    ['#file(/repo/deep/src/a.ts:3)', '#file(/repo/deep/src/a.ts:3)'],
++    ['a\\|b', 'a\\|b'],
++  ])('is written the way a person would: %s', async (cell, expected) => {
++    expect(await markdownOf(cell)).toBe(expected)
++  })
++
++  it('keeps links to files where no chat can open them', async () => {
++    expect(await markdownOf('[the app](src/app.ts)', false)).toBe(
++      '[the app](src/app.ts)',
++    )
++  })
++
++  it('keeps the alignment of each column and empty cells in place', async () => {
++    const markdown = [
++      '| L | C | R | none |',
++      '| :--- | :---: | ---: | --- |',
++      '| a |  | c |  |',
++      '| short |  |  |  |',
++    ].join('\n')
++    const table = await render(
++      markdown.replace('| short |  |  |  |', '| short'),
++    )
++    expect(tableToMarkdown(table)).toBe(markdown)
++  })
++
++  it.each([
++    ['why', 'why'],
++    // Footnotes ignore case, and to the parser "ß" is a small "SS".
++    ['Größe', 'grösse'],
++    ['100%', '100%'],
++  ])('names the footnote %s the way the reply does', async (name, shown) => {
++    const table = await render(
++      `${oneCell(`12[^${name}]`)}\n\n[^${name}]: Because.`,
++    )
++    expect(tableToMarkdown(table)).toContain(`| 12[^${shown}] |`)
++    expect(tableToCsv(table)).toBe(`Cell\n12[${shown}]`)
++  })
++})
++
++describe('a table as CSV', () => {
++  it('quotes commas and quotes and keeps a space at a line break', async () => {
++    const table = await render(
++      '| a, b | "said" |\n| --- | --- |\n| one<br>two | plain |',
++    )
++    expect(tableToCsv(table)).toBe('"a, b","""said"""\none two,plain')
++  })
++
++  it('keeps the spaces of inline code and folds those of prose', async () => {
++    expect(await csvOf('`"a  b"`')).toBe('"""a  b"""')
++    expect(await csvOf('`  a  `')).toBe('" a "')
++    expect(await csvOf('&nbsp;')).toBe('')
++    expect(await csvOf('&nbsp;a &nbsp; b&nbsp;')).toBe('a b')
++  })
++
++  it.each([
++    ['=1+1', "'=1+1"],
++    [
++      '`=HYPERLINK("https://x.example","y")`',
++      `"'=HYPERLINK(""https://x.example"",""y"")"`,
++    ],
++    ['@SUM(1)', "'@SUM(1)"],
++    ['+1+cmd', "'+1+cmd"],
++    ["-2+3+cmd\\|' /C calc'!A0", "'-2+3+cmd|' /C calc'!A0"],
++    ['\\- note', "'- note"],
++    ['&#9;=1+1', "'=1+1"],
++    ['`\t=1+1`', "'    =1+1"],
++  ])('leaves no formula behind: %s', async (cell, expected) => {
++    expect(await csvOf(cell)).toBe(expected)
++  })
++
++  it.each([
++    ['a; =1+1', `"a;' =1+1"`],
++    ['x;\\-2+3+cmd', `"x;'-2+3+cmd"`],
++    ['x;"=1+1"', `"x;'""=1+1"""`],
++    ['1;-5;+3 %', '"1;-5;+3 %"'],
++    ['a;b', '"a;b"'],
++  ])('is safe where ";" begins a new cell: %s', async (cell, expected) => {
++    expect(await csvOf(cell)).toBe(expected)
++  })
++
++  it.each([
++    '-5',
++    '-1200.50',
++    '+3',
++    '-12%',
++    '-$5',
++    '-4 ms',
++    '-1.5e-3',
++    '-',
++    '-.5',
++  ])('leaves a signed value alone: %s', async (cell) => {
++    expect(await csvOf(cell.replace(/^-$/, '\\-'))).toBe(cell)
++  })
++
++  it('says what a chip shows, without its glyph or its messages', async () => {
++    expect(await csvOf('@fn(shell::exec)')).toBe('shell::exec')
++    expect(await csvOf('#file(/repo/deep/src/a.ts:3)')).toBe(
++      '/repo/deep/src/a.ts:3',
++    )
++    expect(await csvOf('/skill:review it')).toBe('/review it')
++    expect(await csvOf('`src/app.ts` and [the app](src/app.ts)')).toBe(
++      'src/app.ts and the app',
++    )
++    // No name yet, so the mention itself instead of a cut id.
++    expect(await csvOf('@kanban(id="1234567890abc")')).toBe(
++      `"'@kanban(id=""1234567890abc"")"`,
++    )
++  })
++
++  it('names a mention the way its pill does', async () => {
++    setMentionRuntime({
++      listProviders: async () => [
++        {
++          v: 1,
++          name: 'kanban',
++          label: 'Tickets',
++          search: 'kanban::mention::search',
++          getFunctionId: 'kanban::mention::get',
++        },
++      ],
++      search: pending,
++      get: async (_provider, id) => ({ id, label: 'Fix login', hint: 'KAN-7' }),
++    })
++    const table = await render(oneCell('@kanban(id="card-1") is open'))
++    await vi.waitFor(() => expect(table.textContent).toContain('Fix login'))
++    expect(tableToCsv(table)).toBe('Cell\nKAN-7 Fix login is open')
++    expect(tableToMarkdown(table)).toContain('| @kanban(id="card-1") is open |')
++  })
++
++  it('keeps a tag named in code', async () => {
++    expect(await csvOf('write `<br>` for a break')).toBe(
++      'write <br> for a break',
++    )
++  })
++
++  it('names pictures, a held one without its host and its button', async () => {
++    expect(await csvOf('![Sales](https://stranger.example/a.png)')).toBe(
++      'Sales',
++    )
++    expect(await csvOf('![](https://stranger.example/a.png)')).toBe('a.png')
++    expect(await csvOf('![build](/ci.svg)![coverage](/cov.svg)')).toBe(
++      'build coverage',
++    )
++  })
++
++  it('leaves out what a click on a file had to say', async () => {
++    openFile.mockRejectedValue(new Error('The IDE is not installed.'))
++    const table = await render(oneCell('[the app](src/app.ts)'))
++    await act(async () => table.querySelector('button')?.click())
++    expect(table.textContent).toContain('The IDE is not installed.')
++    expect(tableToCsv(table)).toBe('Cell\nthe app')
++    expect(tableToMarkdown(table)).toContain('| [the app](src/app.ts) |')
++  })
++})
++
++describe('a table as HTML', () => {
++  it('escapes text and keeps alignment, line breaks and code spaces', async () => {
++    const table = await render(
++      [
++        '| Name | Amount |',
++        '| --- | ---: |',
++        '| A & B \\<"Ltd"> | 1,200 |',
++        '| one<br>two | `a  b c` |',
++      ].join('\n'),
++    )
++    const structure = tableToHtml(table).replace(
++      / style="([^"]*)"/g,
++      (_, style: string) => {
++        const align = /text-align:(\w+)/.exec(style)?.[1]
++        return align ? ` align="${align}"` : ''
++      },
++    )
++    expect(structure).toBe(
++      [
++        '<table>',
++        '  <thead>',
++        '    <tr><th align="left">Name</th><th align="right">Amount</th></tr>',
++        '  </thead>',
++        '  <tbody>',
++        '    <tr><td>A &amp; B &lt;&quot;Ltd&quot;&gt;</td><td align="right">1,200</td></tr>',
++        '    <tr><td>one<br>two</td><td align="right"><code>a\u00a0 b c</code></td></tr>',
++        '  </tbody>',
++        '</table>',
++      ].join('\n'),
++    )
++  })
++})
++
++describe('the cells of a table as HTML', () => {
++  it.each([
++    [
++      '[docs](https://example.com/?a=1&b=2) and **bold *both***',
++      '<a href="https://example.com/?a=1&amp;b=2">docs</a> and <strong>bold <em>both</em></strong>',
++    ],
++    ['`<b>` in [the app](src/app.ts)', '<code>&lt;b&gt;</code> in the app'],
++    ['@fn(shell::exec)', 'shell::exec'],
++    [
++      '[![build](/a.svg)](https://a.example)![coverage](/b.svg)',
++      '<a href="https://a.example">build</a> coverage',
++    ],
++    // Not loaded by the person, so not by what it is pasted into either.
++    ['![Sales](https://stranger.example/a.png)', 'Sales'],
++  ])('keep what the reply says: %s', async (cell, html) => {
++    const copied = tableToHtml(await render(oneCell(cell)))
++    expect(/<td [^>]*>(.*)<\/td>/.exec(copied)?.[1]).toBe(html)
++  })
++})
++
++describe('a table for chat apps', () => {
++  it('lines columns up inside a fence longer than any in it', async () => {
++    const table = await render(
++      [
++        '| Name | Amount |',
++        '| --- | ---: |',
++        '| Ada | 1,200 |',
++        '| 東京 | 5 |',
++        '| Acme™ | 7 |',
++        '| \\`\\`\\` | |',
++      ].join('\n'),
++    )
++    const aligned = [
++      'Name   Amount',
++      '-----  ------',
++      'Ada     1,200',
++      '東京        5',
++      'Acme™       7',
++      '```',
++    ].join('\n')
++    const { text, html } = tableToChatText(table)
++    expect(text).toBe(`\`\`\`\`\n${aligned}\n\`\`\`\``)
++    expect(html).toBe(`<pre>${aligned}</pre>`)
++  })
++})
+diff --git a/ade/web/src/lib/table-copy.ts b/ade/web/src/lib/table-copy.ts
+new file mode 100644
+index 0000000000..90ae0d4a95
+--- /dev/null
++++ b/ade/web/src/lib/table-copy.ts
+@@ -0,0 +1,155 @@
++import {
++  codeFence,
++  escapeHtml,
++  inlineMarkdown,
++  plainText,
++} from '@/lib/markdown-copy'
++import { alignOf, cleanHtml } from '@/lib/markdown-html'
++
++/*
++ * A rendered Markdown table as text to paste elsewhere. Adapted from T3 Code's
++ * `markdownClipboard.ts` (see ade/NOTICE). Merged cells and blocks inside a
++ * cell are left out: Markdown tables have neither.
++ */
++
++const rowsOf = (table: HTMLTableElement): HTMLTableCellElement[][] =>
++  [...table.rows].map((row) => [...row.cells])
++
++const SEPARATORS: Record<string, string> = {
++  left: ':---',
++  center: ':---:',
++  right: '---:',
++}
++
++export function tableToMarkdown(table: HTMLTableElement): string {
++  const line = (cells: string[]) => `| ${cells.join(' | ')} |`
++  const [header = [], ...body] = rowsOf(table)
++  const content = (cells: HTMLTableCellElement[]) =>
++    line(
++      cells.map((cell) =>
++        inlineMarkdown(cell.childNodes, { inCell: true }).trim(),
++      ),
++    )
++  return [
++    content(header),
++    line(header.map((cell) => SEPARATORS[alignOf(cell)] ?? '---')),
++    ...body.map(content),
++  ].join('\n')
++}
++
++/** A spreadsheet runs a cell that starts like this as a formula. */
++const FORMULA_START = /^\s*[=+\-@＝＋－＠]/
++/** A signed number with at most a unit ("-1,200.50", "+5 %", "-$3", "-4 ms"),
++    or only signs: nothing to run, and a quote would spoil it. */
++const SIGNED_VALUE =
++  /^(?:[+-]\s?\p{Sc}?(?:\d[\d.,\s]*|\.\d+)(?:e[+-]?\d+)?\s?[\p{L}\p{Sc}°%]*|[+-]+)$/iu
++
++const isFormula = (text: string) =>
++  FORMULA_START.test(text) && !SIGNED_VALUE.test(text)
++
++function csvField(text: string): string {
++  // Where a comma writes decimals, a spreadsheet begins a new cell at ";" and
++  // doesn't look at our quotes, so what follows one is guarded as well. The
++  // "'" is the spreadsheet's own mark for "this is text".
++  const value = text
++    .split(/([;\t])/)
++    .map((part, index) =>
++      isFormula(index === 0 ? part : part.replace(/^[\s"]+/, ''))
++        ? `'${part}`
++        : part,
++    )
++    .join('')
++  // Quoted too when code ends in a space, so a reader keeps it.
++  return /[",;\t\r\n\u2028\u2029]/.test(value) || value !== value.trim()
++    ? `"${value.replaceAll('"', '""')}"`
++    : value
++}
++
++export const tableToCsv = (table: HTMLTableElement): string =>
++  rowsOf(table)
++    .map((cells) => cells.map((cell) => csvField(plainText(cell))).join(','))
++    .join('\n')
++
++// Inline and the same in both themes: mail and editors drop stylesheets, and a
++// copy from the dark theme still has to read on a white page.
++const CELL_STYLE =
++  'border:1px solid #d0d7de;padding:6px 12px;vertical-align:top'
++const HEADER_STYLE = `${CELL_STYLE};background-color:#f6f8fa;color:#1f2328;font-weight:600`
++
++/** Markup with its own look, so mail, documents and wikis paste a table. */
++export function tableToHtml(table: HTMLTableElement): string {
++  const [header = [], ...body] = rowsOf(table)
++  const row = (tag: 'th' | 'td', cells: HTMLTableCellElement[]) => {
++    const content = cells.map((cell) => {
++      // Said for a header too: a paste target would centre it.
++      const align = alignOf(cell) || (tag === 'th' ? 'left' : '')
++      const style = `${tag === 'th' ? HEADER_STYLE : CELL_STYLE}${align && `;text-align:${align}`}`
++      return `<${tag} style="${style}">${cleanHtml(cell.childNodes).trim()}</${tag}>`
++    })
++    return `    <tr>${content.join('')}</tr>`
++  }
++  return [
++    '<table style="border-collapse:collapse">',
++    '  <thead>',
++    row('th', header),
++    '  </thead>',
++    ...(body.length > 0
++      ? ['  <tbody>', ...body.map((cells) => row('td', cells)), '  </tbody>']
++      : []),
++    '</table>',
++  ].join('\n')
++}
++
++/** CJK, emoji, flags and keycaps take two columns in a chat's fixed-width
++    font; symbols like ™ and ↔ take one unless a selector makes them emoji. */
++const WIDE_GRAPHEME =
++  /\p{Emoji_Presentation}|\ufe0f|\p{Regional_Indicator}|\u20e3|[\u1100-\u115f\u2e80-\u3029\u302e-\u3098\u309b-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{16fe0}-\u{16fe3}\u{16ff0}-\u{191d2}\u{1aff0}-\u{1b2fb}\u{20000}-\u{2fffd}\u{30000}-\u{3fffd}]/u
++
++function columnsOf(text: string): number {
++  if (/^[ -~]*$/.test(text)) return text.length
++  let columns = 0
++  for (const { segment } of new Intl.Segmenter().segment(text)) {
++    columns += WIDE_GRAPHEME.test(segment) ? 2 : 1
++  }
++  return columns
++}
++
++function pad(text: string, width: number, align: string): string {
++  const gap = width - columnsOf(text)
++  const left =
++    align === 'right' ? gap : align === 'center' ? Math.floor(gap / 2) : 0
++  return ' '.repeat(left) + text + ' '.repeat(gap - left)
++}
++
++/**
++ * Columns lined up with spaces, for chat apps that know no tables. The text is
++ * a code fence (Slack and WhatsApp show it in a fixed-width font); an app that
++ * takes HTML pastes a code block.
++ */
++export function tableToChatText(table: HTMLTableElement): {
++  text: string
++  html: string
++} {
++  const rows = rowsOf(table)
++  const texts = rows.map((cells) => cells.map(plainText))
++  const widths = (texts[0] ?? []).map((_, column) =>
++    Math.max(1, ...texts.map((cells) => columnsOf(cells[column] ?? ''))),
++  )
++  const line = (cells: string[]) =>
++    widths
++      .map((width, column) =>
++        pad(cells[column] ?? '', width, alignOf(rows[0][column])),
++      )
++      .join('  ')
++      .trimEnd()
++  const [header = [], ...body] = texts
++  const aligned = [
++    line(header),
++    widths.map((width) => '-'.repeat(width)).join('  '),
++    ...body.map(line),
++  ].join('\n')
++  return {
++    text: codeFence(aligned),
++    html: `<pre>${escapeHtml(aligned)}</pre>`,
++  }
++}
+diff --git a/ade/web/src/stress/transcript-main.tsx b/ade/web/src/stress/transcript-main.tsx
+index 0007a268cb..3b184e1717 100644
+--- a/ade/web/src/stress/transcript-main.tsx
++++ b/ade/web/src/stress/transcript-main.tsx
+@@ -11,6 +11,7 @@
+  *   ?headbatch=1  start the transcript on a batch, so a page can merge into it
+  *   ?uniform=46  one prose row per turn, this many repeats tall (46 is about
+  *  800px, well over the estimate) and short every fifth turn
++ *   ?say=text  a transcript of this reply instead (Markdown), once per reply
+  *   ?sidebar=300  the real `ConversationSidebar` over this many chats instead
+  */
+ 
+@@ -146,9 +147,19 @@ function turn(index: number): Message[] {
+ const range = (from: number, count: number) =>
+   Array.from({ length: count }, (_, offset) => turn(from + offset)).flat()
+ 
++const said = params.getAll('say').map(
++  (content, index): Message => ({
++    id: `said-${index}`,
++    role: 'assistant',
++    content,
++    stopReason: 'end',
++    createdAt: 0,
++  }),
++)
++
+ const initialMessages = (): Message[] => [
+   ...(headBatch ? [call('head-0'), call('head-1')] : []),
+-  ...range(0, initialTurns),
++  ...(said.length > 0 ? said : range(0, initialTurns)),
+ ]
+ 
+ function App() {
