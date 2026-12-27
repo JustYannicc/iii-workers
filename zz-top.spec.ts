@@ -107,6 +107,15 @@ test('the top of the chat list and New', async ({ page, stack }) => {
         await picture('7-desktop-menu')
         await page.keyboard.press('Escape')
       })
+      await step('a project is found, and a chat starts in it', async () => {
+        await page.getByRole('button', { name: 'Search and commands' }).first().click()
+        await page.keyboard.type('weather')
+        await expect(page.getByRole('dialog').getByText('~/weather-app').or(page.getByRole('dialog').getByText('/home/ada/weather-app')).first()).toBeVisible()
+        await picture('13-desktop-project')
+        await page.keyboard.press('Enter')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await picture('14-desktop-project-chat')
+      })
       await step('a setting is found, and opens at its row', async () => {
         await page.getByRole('button', { name: 'Search and commands' }).first().click()
         await page.keyboard.type('interface theme')
