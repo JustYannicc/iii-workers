@@ -26,7 +26,7 @@ Every operation Atlassian publishes for a product is a typed function, generated
 
 ## What each write does in a person's name
 
-`apiFunctions` leaves writes unmarked. A worker that has sorted its writes uses `markedFunctions` instead. It brings one table, `src/marks.ts`, and the look-ups its names need; the rest is here. What the marks mean is in [`person-approval`](../person-approval) and the repository's `AGENTS.md`.
+`apiFunctions` leaves writes unmarked. A worker that has sorted its writes uses `markedFunctions` instead. It brings one table, `src/marks.ts`, and the look-ups its names need; the rest is here. What the marks mean is in [`person-approval`](../person-approval) and [docs/acting-for-a-person.md](../../docs/acting-for-a-person.md#which-mark).
 
 ### The table
 

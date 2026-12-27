@@ -221,6 +221,6 @@ pnpm new-worker inbox "What it does, in one sentence."
 pnpm new-service notion Notion   # a service behind connect
 ```
 
-Each starts as a renamed copy of a template that passes every check. [AGENTS.md](AGENTS.md) holds the conventions and every rule `pnpm check:worker` enforces; [CONTEXT.md](CONTEXT.md) says what the words mean here; [docs/effect-on-iii.md](docs/effect-on-iii.md) says what each part of Effect becomes on an engine; [docs/publishing.md](docs/publishing.md) covers the registry. The tables above are written by `pnpm readme` from the workers themselves, and CI reruns it after every merge.
+Each starts as a renamed copy of a template that passes every check. [AGENTS.md](AGENTS.md) holds the conventions and says which page to read for what, [docs/check-worker.md](docs/check-worker.md) every rule `pnpm check:worker` enforces; [CONTEXT.md](CONTEXT.md) says what the words mean here; [docs/effect-on-iii.md](docs/effect-on-iii.md) says what each part of Effect becomes on an engine; [docs/publishing.md](docs/publishing.md) covers the registry. The tables above are written by `pnpm readme` from the workers themselves, and CI reruns it after every merge.
 
 Apache-2.0. Some tests are copied or ported from [Effect](https://github.com/Effect-TS/effect) under its MIT licence; [NOTICE](NOTICE) names them, the largest being `packages/iii-effect-workflow/tests/effect-suite/`.

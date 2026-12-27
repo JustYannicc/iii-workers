@@ -65,4 +65,4 @@ passes every check as it is. To make it yours, change:
   iii-permissions.yaml    which functions agents may call without approval
 Before building, read the layer map in docs/iii-way.md: if a stock iii worker does the job, use it.
 pnpm fix formats and fixes what it can; pnpm check, check:public, check:worker, typecheck and test
-must pass. Each check:worker failure names its fix; AGENTS.md lists every rule.`);
+must pass. Each check:worker failure names its fix; docs/check-worker.md lists every rule.`);
