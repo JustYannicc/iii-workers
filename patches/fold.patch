@@ -177,6 +177,31 @@ index 26a3bd6700..5375463249 100644
  /// Polls `check` every 10 ms for 5 s, then panics with `what`. Copied from
  /// `mcp-client/tests/support/mod.rs`.
  pub async fn eventually<F, Fut>(what: &str, check: F)
+diff --git a/ade/web/src/components/chat/MessageList.turn-folds.test.tsx b/ade/web/src/components/chat/MessageList.turn-folds.test.tsx
+index f80533cfbb..5b65851a5d 100644
+--- a/ade/web/src/components/chat/MessageList.turn-folds.test.tsx
++++ b/ade/web/src/components/chat/MessageList.turn-folds.test.tsx
+@@ -313,6 +313,20 @@ describe('the way to an answer', () => {
+     expect(onLoadOlder).toHaveBeenCalledTimes(2)
+   })
+ 
++  it('reads on for a turn that was at work when the chat opened', async () => {
++    const onLoadOlder = vi.fn()
++    const history = { hasMore: true } as never
++    const work = [call('e_t2_1_assistant:0'), call('e_t2_2_assistant:0')]
++    await render(work, { ...working, history, onLoadOlder })
++    expect(onLoadOlder).not.toHaveBeenCalled()
++    await render([...work, reply('e_t2_3_assistant:0')], {
++      history,
++      onLoadOlder,
++    })
++    expect(line()?.textContent).toBe('Worked')
++    expect(onLoadOlder).toHaveBeenCalledTimes(1)
++  })
++
+   it('gives up on a question that is very far up', async () => {
+     const onLoadOlder = vi.fn()
+     let messages: Message[] = [call('c'), reply('answer')]
 diff --git a/ade/web/src/components/chat/entry-ids.test.ts b/ade/web/src/components/chat/entry-ids.test.ts
 new file mode 100644
 index 0000000000..3d9b9404ed
@@ -335,10 +360,18 @@ index 0000000000..3d9b9404ed
 +  })
 +})
 diff --git a/ade/web/src/components/chat/turn-folds.test.ts b/ade/web/src/components/chat/turn-folds.test.ts
-index a7b3fa196c..104fbed64d 100644
+index a7b3fa196c..a780579bed 100644
 --- a/ade/web/src/components/chat/turn-folds.test.ts
 +++ b/ade/web/src/components/chat/turn-folds.test.ts
-@@ -48,6 +48,8 @@ const say = (
+@@ -3,6 +3,7 @@ import {
+   groupTimelineActivities,
+   observerActivityRows,
+ } from '@/components/observer-activity/grouping'
++import { clearTurnStartsForTests, noteTurnStart } from '@/lib/turn-starts'
+ import type {
+   AssistantMessage,
+   FunctionCallMessage,
+@@ -48,6 +49,8 @@ const say = (
    createdAt: second * 1000,
    ...over,
  })
@@ -347,7 +380,41 @@ index a7b3fa196c..104fbed64d 100644
  const step = (id: string, second = 0, content = id) =>
    say(id, second, { stopReason: 'function_call', content })
  const call = (
-@@ -643,20 +645,23 @@ describe('several stretches', () => {
+@@ -464,6 +467,33 @@ describe('several stretches', () => {
+     ])
+   })
+ 
++  it('counts from the message that was sent into a turn that ran again', () => {
++    const [t, begun] = ['t_again', 0]
++    noteTurnStart(t, begun)
++    const messages = [
++      call(`e_${t}_0_assistant:0`),
++      ask('also', 10),
++      call(`e_${t}_1_assistant:0`),
++      say(`e_${t}_2_assistant:0`, 30),
++    ]
++    expect(drawn(messages)).toEqual([
++      '[Worked for 30s]',
++      'also',
++      '[Continued for 20s]',
++      messages[3].id,
++    ])
++    clearTurnStartsForTests()
++  })
++
++  it('looks for a picture once, however many brackets open', () => {
++    const open = step('open', 3, `${'!['.repeat(50_000)} and no end`)
++    const chat = [ask('ask'), call('c1'), open, call('c2'), say('answer', 9)]
++    const before = performance.now()
++    // It is by far the longest reply, so it stays.
++    expect(drawn(chat)).toEqual(['ask', '[Worked for 9s]', 'open', 'answer'])
++    expect(performance.now() - before).toBeLessThan(500)
++  })
++
+   it('splits a turn at a message sent into it, with the whole time on top', () => {
+     const messages = [
+       ask('ask', 0),
+@@ -643,20 +673,23 @@ describe('several stretches', () => {
          cc(2),
        ])
        // An imported chat: each block is an entry, and each entry an end.
@@ -375,7 +442,7 @@ index a7b3fa196c..104fbed64d 100644
          call('c1'),
          say('two', 9),
          ask('next', 20),
-@@ -666,7 +671,7 @@ describe('several stretches', () => {
+@@ -666,7 +699,7 @@ describe('several stretches', () => {
          folds(rowsOf([...chat, ...more]), {
            idle: true,
            keepsInSight: () => false,
@@ -385,10 +452,32 @@ index a7b3fa196c..104fbed64d 100644
        // A step anywhere in it that says so, also one that comes later.
        const told = [step('note', 21), call('c2'), say('three', 29)]
 diff --git a/ade/web/src/components/chat/turn-folds.ts b/ade/web/src/components/chat/turn-folds.ts
-index 12bad68eaf..ed0a7185dc 100644
+index 12bad68eaf..9689c720ca 100644
 --- a/ade/web/src/components/chat/turn-folds.ts
 +++ b/ade/web/src/components/chat/turn-folds.ts
-@@ -204,15 +204,20 @@ function holdsMore({
+@@ -35,7 +35,11 @@ const QUESTION_IDS: ReadonlySet<string> = new Set([
+   'ade::working-directory::propose',
+ ])
+ 
+-const IMAGE_RE = /!\[[^\]]*\]/
++/** `![…]` anywhere. Not a pattern: that one reads the rest again at every `![`. */
++const hasImage = (text: string) => {
++  const at = text.indexOf('![')
++  return at !== -1 && text.includes(']', at + 2)
++}
+ const LINK_RE = /\]\(\s*<?([^)\s>]+)/g
+ /** As `parseStorageLink` reads it. */
+ const STORAGE_RE = /^iii:\/\/storage\//i
+@@ -187,7 +191,7 @@ function holdsMore({
+   pictures,
+   stopReason,
+ }: AssistantMessage): boolean {
+-  if (pictures?.length || IMAGE_RE.test(content)) return true
++  if (pictures?.length || hasImage(content)) return true
+   if (QUESTION_RE.test(content.trim())) return true
+   const links = Array.from(content.matchAll(LINK_RE), ([, href]) => href)
+   if (links.some((href) => STORAGE_RE.test(href))) return true
+@@ -204,15 +208,20 @@ function holdsMore({
  /** The entry a message is a block of: `<entry>:<index>`. */
  const entryOf = (message: Message) => message.id.replace(/:\d+$/, '')
  
@@ -412,7 +501,7 @@ index 12bad68eaf..ed0a7185dc 100644
   */
  function answersOnTheWay(
    messages: readonly Message[],
-@@ -228,8 +233,7 @@ function answersOnTheWay(
+@@ -228,8 +237,7 @@ function answersOnTheWay(
        const ended =
          message.stopReason === 'end' || message.stopReason === 'length'
        const sameEntry = entryOf(next) === entryOf(message)
@@ -422,6 +511,53 @@ index 12bad68eaf..ed0a7185dc 100644
        const isAnswer =
          sameEntry || (next.role === 'function-call' && !tellsItsEnd)
            ? found.has(next)
+@@ -406,7 +414,7 @@ function foldsOf(
+       partIndex === 0 || partIndex === turn.length - 1
+         ? over
+         : part.rows.flatMap(messagesOf).filter(isAgents).at(-1)
+-    const time = timeBetween(part.opener, partEnd)
++    const time = timeBetween(part.opener, partEnd, partIndex > 0)
+     // Not "You stopped": another chat or a limit can do it as well.
+     const did = partIndex > 0 ? 'Continued' : stopped ? 'Stopped' : 'Worked'
+     folds.push({
+@@ -424,8 +432,15 @@ function foldsOf(
+ function timeBetween(
+   opener: Message | null,
+   end: Message | null | undefined,
++  /** After a message sent into the turn: when the turn itself began, maybe for
++   *  a second time, says nothing about it. */
++  isLater: boolean,
+ ): string | null {
+   if (!end) return null
++  if (isLater && opener) {
++    const took = end.createdAt - opener.createdAt
++    return took > 0 ? formatTurnDuration(took) : null
++  }
+   // It measures from a message of the person: a notice began this one as well.
+   const start: Message[] = opener
+     ? [
+diff --git a/ade/web/src/components/chat/use-older-pages.ts b/ade/web/src/components/chat/use-older-pages.ts
+index 1195b9e0ec..2a1ca47864 100644
+--- a/ade/web/src/components/chat/use-older-pages.ts
++++ b/ade/web/src/components/chat/use-older-pages.ts
+@@ -64,9 +64,14 @@ export function useQuestionAbove({
+   firstId: string | undefined
+   load: () => void
+ }): boolean {
+-  // The line the chat opened on; undefined until it has.
+-  const [wanted, setWanted] = useState<string | null>()
+-  if (wanted === undefined && opened) setWanted(line)
++  // What the chat began with when it opened. Its line can come later, when the
++  // turn that was at work then has ended.
++  const [began, setBegan] = useState<string>()
++  if (began === undefined && opened && firstId !== undefined) setBegan(firstId)
++  const [wanted, setWanted] = useState<string | null>(null)
++  if (wanted === null && line !== null && opened && firstId === began) {
++    setWanted(line)
++  }
+   const [asked, setAsked] = useState(0)
+   const looks =
+     line !== null && line === wanted && asked < MOST_PAGES_FOR_A_QUESTION
 diff --git a/claude-code/tests/session-transcript.test.ts b/claude-code/tests/session-transcript.test.ts
 index 60b0808d24..1947c0df7e 100644
 --- a/claude-code/tests/session-transcript.test.ts
