@@ -50,8 +50,8 @@ test('a project gets an icon, in a running console', async ({ page, stack }) => 
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
   const drawn = (what: string) => page.locator(`[data-project-icon="${what}"]`).first()
-  // A picture with see-through corners, larger than what is kept.
-  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><script>document.title="ran"</script><circle cx="300" cy="300" r="280" fill="#0d9488"/><path d="M180 320l80 80 170-200" stroke="white" stroke-width="50" fill="none"/></svg>'
+  // A logo as many are: a viewBox and no size, with see-through corners.
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><script>document.title="ran"</script><circle cx="300" cy="300" r="280" fill="#0d9488"/><path d="M180 320l80 80 170-200" stroke="white" stroke-width="50" fill="none"/></svg>'
 
   try {
     const colors = { web: 'teal', notes: 'amber', garden: 'matcha' } as Record<string, string>
@@ -139,6 +139,11 @@ test('a project gets an icon, in a running console', async ({ page, stack }) => 
       await expect(picker).toBeVisible()
       await page.waitForTimeout(500)
       await picture('10-phone-picker')
+      // A short screen: the buttons stay in sight.
+      await page.setViewportSize({ width: 375, height: 550 })
+      await expect(picker.getByRole('button', { name: 'Use icon' })).toBeInViewport({ ratio: 1 })
+      await expect(picker.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 })
+      await picture('11-short-phone')
     })
     say('failed steps', failed)
     expect(failed).toEqual([])
