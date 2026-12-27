@@ -34,6 +34,7 @@ const held = (await fn('harness::send', { message: 'run it', session, ...model, 
 const [needs, needsMs] = await timed(async () => val(await tool('iii_chat_wait', { chat_id: held, wait_ms: 25000 })))
 step(`a held call, took ${needsMs} ms`, needs)
 assert.equal(needs.state, 'needs_person')
+assert.deepEqual(needs.waiting_for, [{ kind: 'approval', summary: 'Call shell::exec' }])
 assert(needsMs < 15000)
 const waiting = val(await tool('iii_chat_read', { chat_id: held }))
 step('read while it waits', waiting)
