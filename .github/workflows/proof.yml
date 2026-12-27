@@ -36,16 +36,40 @@ jobs:
           open(p, 'w').write(t.replace(a, '${name}'))
           S
           if pnpm exec vitest run src/lib/auto-fix.test.ts src/lib/auto-fix-eval.test.ts; then echo "green without the quoting"; exit 1; fi
-  name:
-    name: the whole name of a server
+  harness:
+    name: "${{ matrix.what }}: harness, ${{ matrix.part }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [links, servers, limits]
+        part: [lib, tests, clippy]
+        include:
+          - { what: links, commit: 988211819128d59daab25a9eb456e8783b7f1e11 }
+          - { what: servers, commit: 8a442a8d5103622d5f2a64643f79578dd5a11d72 }
+          - { what: limits, commit: 9bf213bacdd203cff5d340d1b29e7258b392d9ad }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; for d in harness/ui harness/native-ui harness/web; do [ ! -d $d ] || { mkdir -p $d/dist; touch $d/dist/page.js $d/dist/styles.css; }; done
+      - run: |
+          cd harness
+          case ${{ matrix.part }} in
+          lib) cargo test --locked --all-features --lib --bins --no-fail-fast -- --skip ui::tests ;;
+          tests) cargo test --locked --all-features --test '*' --no-fail-fast ;;
+          clippy) cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings ;;
+          esac
+  ide:
+    name: "servers: ide"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d75631efb70353a431d79d1c19fc12ee403b328e && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-      - run: "cargo test --locked --manifest-path ide/Cargo.toml --lib -- servers::"
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 8a442a8d5103622d5f2a64643f79578dd5a11d72 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - run: "cargo test --locked --manifest-path ide/Cargo.toml --lib -- --skip ui::"
       - if: success() || failure()
-        run: cargo clippy --locked --manifest-path ide/Cargo.toml --all-targets --all-features -- -D warnings
-      - if: success() || failure()
-        run: cd ide && cargo fmt --all -- --check
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
