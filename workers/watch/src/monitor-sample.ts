@@ -21,6 +21,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
     // Readiness and inventory may have waited past the next minute.
     const through = now;
     const {
+      between,
       status,
       routes,
       inventory,
@@ -64,6 +65,7 @@ export const sampleCapacity = (config: Monitor, now: number) =>
         unverifiedReadings(current, input, yield* Clock.currentTimeMillis)
           .size === 0);
     return {
+      between,
       status,
       planningWarning,
       planningInventory: {

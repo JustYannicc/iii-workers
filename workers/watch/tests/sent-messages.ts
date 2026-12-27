@@ -151,9 +151,16 @@ export const sentMessages = async (
           evaluate({
             at: Math.floor(now / minute) * minute,
             observedProviders: providers.map((p) => p.provider),
-            paused: pausedRecoveries(evidence),
+            paused: pausedRecoveries({
+              ...evidence,
+              unverifiedReadings: latest.between,
+            }),
             short: latest.short,
-            signals: alerts(evidence),
+            signals: alerts(evidence).filter(
+              (signal) =>
+                signal.kind !== "readings" ||
+                !latest.unconfirmed.has(signal.provider)
+            ),
           }).pipe(
             Effect.provideService(Publishing, {
               capture: latest.status.asOf,
