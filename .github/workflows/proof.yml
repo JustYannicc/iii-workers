@@ -16,7 +16,34 @@ jobs:
       - name: Get the commit
         run: |
           cp -r line/look /tmp/look && rm -rf line
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d7011349cb67c3cb61261cb895f0ed75d6dfe6ce && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 93ed8aedb20bf75ebbde3153ca5f379320011c98 && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
       - name: Run it
         run: bash /tmp/look/go.sh
+  harness:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: clippy, run: "cargo fmt --check; cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+    name: "archive-after-turn: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - name: Get the commit and an engine some tests start
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 93ed8aedb20bf75ebbde3153ca5f379320011c98 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2 && pnpm --dir harness/ui build | tail -3
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
