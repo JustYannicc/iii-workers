@@ -30,7 +30,7 @@ jobs:
         timeout-minutes: 15
         run: bash "$RUNNER_TEMP/set-up.sh"
       - name: Try
-        run: bash "$RUNNER_TEMP/try.sh" zz-servers.spec.ts --grep '30 to 35|42, 43|50, 51'
+        run: bash "$RUNNER_TEMP/try.sh" zz-servers.spec.ts --grep '50 to 52'
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pics-servers, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }

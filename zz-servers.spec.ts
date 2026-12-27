@@ -589,11 +589,13 @@ serversTest(
  * three functions are stand-ins here. The observer is a real one: the harness
  * keeps it for the chat, and the panel finds the watch through it.
  */
-serversTest('eye', 'a watched pull request (50, 51)', async (kit) => {
+serversTest('eye', 'a watched pull request (50 to 52)', async (kit) => {
   const { step, inBoth, row, menu, menuOf, say, call, session_id, stack, on } =
     kit
   const sdk = registerWorker(stack.ready.engine_url)
   const called: string[] = []
+  // As the real worker: what was ended stays ended.
+  let ended = false
   const answer = (over: Record<string, unknown> = {}) => ({
     watch_id: 'w1',
     repo: 'acme/shop',
@@ -616,10 +618,13 @@ serversTest('eye', 'a watched pull request (50, 51)', async (kit) => {
     sdk.registerFunction('github::pr::watch', async () => answer())
     sdk.registerFunction('github::pr::watch-status', async () => {
       called.push('watch-status')
-      return answer()
+      return ended
+        ? answer({ status: 'stopped', stopped_because: 'unwatched' })
+        : answer()
     })
     sdk.registerFunction('github::pr::unwatch', async () => {
       called.push('unwatch')
+      ended = true
       return answer({ status: 'stopped', stopped_because: 'unwatched' })
     })
     const eye = () =>
@@ -664,6 +669,9 @@ serversTest('eye', 'a watched pull request (50, 51)', async (kit) => {
           .poll(() => called, { timeout: 15_000 })
           .toContain('unwatch')
         await expect(eye()).toHaveCount(0, { timeout: 20_000 })
+        // It is read again after that, and still stays away.
+        await on.waitForTimeout(5_000)
+        await expect(eye()).toHaveCount(0)
       },
     )
 
@@ -683,6 +691,36 @@ serversTest('eye', 'a watched pull request (50, 51)', async (kit) => {
         await expect(composer).toContainText('github::pr::watch')
         await expect(composer).not.toContainText('Babysit')
         await inBoth('51-watch')
+      },
+    )
+
+    await step(
+      '52. Without an observer there is no eye, also while the watch goes on.',
+      async () => {
+        ended = false
+        const observed = await call('harness::observe', {
+          session_id,
+          function_id: 'github::pr::on-event',
+          args: { watch_id: 'w1' },
+          once: false,
+          action: 'Something else happened to #21',
+          lifecycle: { expires_in_ms: 600_000 },
+        })
+        say('observed', observed)
+        await expect(eye()).toHaveCount(1, { timeout: 30_000 })
+        const before = called.filter((one) => one === 'unwatch').length
+        say(
+          'removed',
+          await call('harness::observers::dispose', {
+            session_id,
+            observer_id: observed.observer_id,
+          }),
+        )
+        await expect(eye()).toHaveCount(0, { timeout: 20_000 })
+        await on.waitForTimeout(3_000)
+        await expect(eye()).toHaveCount(0)
+        expect(called.filter((one) => one === 'unwatch')).toHaveLength(before)
+        await inBoth('52-no-observer')
       },
     )
   } finally {
