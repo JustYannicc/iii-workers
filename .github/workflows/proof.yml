@@ -1,0 +1,33 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/picker-steady-1"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: all of the picker's browser tests, types and format
+            run: |
+              pnpm typecheck:e2e && pnpm exec biome check e2e/model-picker.spec.ts
+              node node_modules/@playwright/test/cli.js test model-picker --browser=chromium --retries=0
+          - name: both changed waits, 30 times each, none may fail
+            run: |
+              node node_modules/@playwright/test/cli.js test model-picker --browser=chromium --reporter=line --retries=0 --repeat-each=30 -g "level that stays|in a narrow pane"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env: { III_TELEMETRY_ENABLED: "false" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9764e25b1293129ce2b4767669050059564255e8 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
