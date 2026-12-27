@@ -10,6 +10,7 @@ import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  bookings,
   debits,
   observations,
   quarter,
@@ -92,7 +93,6 @@ const usage = Effect.gen(function* () {
 const scheduled = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const clock = yield* Clock.Clock;
-  const snapshot = { streams: [], charges: [] };
   for (const { at, routes } of observations(start, loads)) {
     const capabilities = routes.map(({ provider, account }) => ({
       provider,
@@ -105,7 +105,7 @@ const scheduled = Effect.gen(function* () {
       currentTimeMillis: { value: Effect.succeed(at) },
       currentTimeMillisUnsafe: { value: () => at },
     });
-    yield* capture(routes, snapshot, capabilities, "regular").pipe(
+    yield* capture(routes, bookings(at, loads), capabilities, "regular").pipe(
       Effect.provideService(Clock.Clock, readingClock)
     );
   }
