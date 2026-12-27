@@ -11,14 +11,13 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { what: "both, harness clippy", folder: harness, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "both, harness tests", folder: harness, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "gate tests", folder: approval-gate, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "gate clippy", folder: approval-gate, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "crash alone, harness tests", folder: harness, commit: 5722ed3b57f860be47100831a29866216abdb0d8, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { what: "crash alone, harness clippy", folder: harness, commit: 5722ed3b57f860be47100831a29866216abdb0d8, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { what: "iii main, how much stack", folder: harness, commit: 9eb457d092ea2bdb41f125afa096f910a04b34f6, run: "cargo test --locked --all-features --lib --no-run; for k in 2048 1792 1536 1280 1024 896 768; do RUST_MIN_STACK=$((k*1024)) timeout 240 cargo test --locked --all-features --lib turn_loop::stack_tests > /tmp/o 2>&1 || true; echo STACK $k KiB, $(grep -aE 'has overflowed its stack|^test result' /tmp/o | tail -1); done" }
-          - { what: "both, how much stack", folder: harness, commit: ef5061d3929c3227bc3086a96c251cdfa382ae5e, run: "cargo test --locked --all-features --lib --no-run; for k in 2048 1792 1536 1280 1024 896 768; do RUST_MIN_STACK=$((k*1024)) timeout 240 cargo test --locked --all-features --lib turn_loop::stack_tests > /tmp/o 2>&1 || true; echo STACK $k KiB, $(grep -aE 'has overflowed its stack|^test result' /tmp/o | tail -1); done" }
+          - { what: "both, harness clippy", folder: harness, commit: 6ce44a5aed74ba2f569e7799878f8f936a3eb34c, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "both, harness tests", folder: harness, commit: 6ce44a5aed74ba2f569e7799878f8f936a3eb34c, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "gate tests", folder: approval-gate, commit: 6ce44a5aed74ba2f569e7799878f8f936a3eb34c, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "gate clippy", folder: approval-gate, commit: 6ce44a5aed74ba2f569e7799878f8f936a3eb34c, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "crash alone, harness tests", folder: harness, commit: 333e392b52bdd693bc6212530bd5bb5b191803f1, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "crash alone, harness clippy", folder: harness, commit: 333e392b52bdd693bc6212530bd5bb5b191803f1, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "both, how much stack", folder: harness, commit: 6ce44a5aed74ba2f569e7799878f8f936a3eb34c, run: "cargo test --locked --all-features --lib --no-run; for k in 2048 1792 1536 1280 1024 896 768; do RUST_MIN_STACK=$((k*1024)) timeout 240 cargo test --locked --all-features --lib turn_loop::stack_tests > /tmp/o 2>&1 || true; echo STACK $k KiB, $(grep -aE 'has overflowed its stack|^test result' /tmp/o | tail -1); done" }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -39,7 +38,7 @@ jobs:
       - name: Build the pages the worker embeds, and those of the workers the gate's tests start
         run: |
           folders="$FOLDER"
-          [ "$WHAT" != "gate tests" ] || folders="approval-gate state queue session-manager harness"
+          [ "$FOLDER" != approval-gate ] || folders="approval-gate state queue session-manager harness"
           pages=$(for f in $folders; do for p in "$f/ui" "$f/native-ui" "$f/web"; do [ ! -f "$p/package.json" ] || echo "$p"; done; done)
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
