@@ -137,17 +137,19 @@ def generation(host, installed, task, revision, previous, check, cluster, *,
             sampling.bootstrap(host, release, project, task, container)
             after = 0
         else:
-            before, since = renewals.begin_pair(cluster, before, inventories)
+            # A new proxy never gets the record of an account that is on hold from its start.
+            reading = partial(sampling.observations, container, "held" if held_on_start else "complete")
+            before, since = renewals.begin_pair(cluster, before, inventories, reading)
             after = sampling.verify_history(
                 host, release, task, lambda at: database.check_routes(task, at, held=held_on_start), since=since)
-            renewals.confirm(cluster, before, 2, inventories, reporting, container)
+            renewals.confirm(cluster, before, 2, inventories, reporting, reading)
         with observe.observe(project, task, images["watch"], after) as readers:
             observe.verify_writer(readers, task, release, token, first, after)
             if phase == "enabled":
                 observe.verify_gap(readers, task, release, token, cluster)
             if replace_writer or (phase == "rollback" and not restart):
                 renewals.verify_override(cluster, token, release, task, project, container, after, before,
-                                         inventories, reporting)
+                                         inventories, reporting, reading)
             check(project, images)
             print("Identity and administrator routes passed over the managed socket")
             trace_checks.verify(project, cluster, host, host_reader, declared=declared, baseline=baseline,
