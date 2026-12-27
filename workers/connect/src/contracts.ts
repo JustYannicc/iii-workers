@@ -111,9 +111,18 @@ const RedirectIn = Schema.optionalKey(
   )
 );
 
+/** An app connect signs in with by its id alone. */
+const NoSecret = Schema.optionalKey(
+  Schema.Literal(true).annotate({
+    description:
+      "An app is made here without a client secret (a public client, which PKCE protects): the page asks for the client ID alone. Left out where an app has a secret.",
+  })
+);
+
 /** Where an OAuth app is registered, and the page that makes a new one from what connect knows. */
 const AppFrom = Schema.Struct({
   ...GetIt.fields,
+  no_secret: NoSecret,
   redirect_in: RedirectIn,
   new_app: Schema.optionalKey(
     NewAppLink.annotate({
@@ -126,6 +135,7 @@ const AppFrom = Schema.Struct({
 /** The same for the page: the address finished. */
 const AppFromShown = Schema.Struct({
   ...GetIt.fields,
+  no_secret: NoSecret,
   redirect_in: RedirectIn,
   new_url: Schema.optionalKey(
     Schema.String.annotate({

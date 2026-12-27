@@ -86,6 +86,8 @@ export interface Service {
    */
   readonly appFrom?: From & {
     readonly newUrl?: string;
+    /** An app is made there without a client secret. */
+    readonly noSecret?: true;
     /** The way through an app's settings to where the redirect address goes. */
     readonly redirectIn?: string;
   };
@@ -141,7 +143,10 @@ export interface App {
   readonly redirect: string;
   /** It has an account, and iii knows of no other address it was given beside. */
   readonly knowsRedirect?: true;
+  /** It should have a secret, and none is saved. */
   readonly noSecret?: true;
+  /** It has none and needs none. */
+  readonly needsNoSecret?: true;
   /** An account signs in through it: it cannot be removed, nor become another app. */
   readonly inUse?: true;
   /** What the accounts that sign in through it go by, each with connect's name for it. */
