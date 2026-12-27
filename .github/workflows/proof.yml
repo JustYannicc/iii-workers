@@ -1,0 +1,57 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/telemetry-sent-3"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: the engine's tests
+            run: |
+              cargo test --locked -p iii --lib telemetry --no-fail-fast
+              cargo test --locked -p iii -p iii-sandbox-contract --all-features --no-fail-fast
+          - what: format and CLI pages
+            run: |
+              cargo fmt --all -- --check
+              ./scripts/generate-cli-docs.sh
+              git diff --exit-code -- docs/next/cli-reference
+          - what: a real engine against a stand-in
+            run: |
+              cargo build --locked -p iii --bin iii
+              python3 "$RUNNER_TEMP/try.py" target/debug/iii
+          - what: clippy against the base
+            run: |
+              set -o pipefail
+              lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
+              lint "$RUNNER_TEMP/this"
+              git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BASE" && git checkout -q -f FETCH_HEAD
+              lint "$RUNNER_TEMP/base"
+              comm -23 "$RUNNER_TEMP/this" "$RUNNER_TEMP/base" > "$RUNNER_TEMP/new"; echo "only here:"; cat "$RUNNER_TEMP/new"
+              [ ! -s "$RUNNER_TEMP/new" ]
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/iii
+      COMMIT: 11872027f10cc0614fbfdee76b4f19cb7af28fb0
+      BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/try.py" -o "$RUNNER_TEMP/try.py"
+      - name: Build the page the engine carries
+        run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir engine/src/workers/observability/ui build
+      - name: Run it
+        shell: bash
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
