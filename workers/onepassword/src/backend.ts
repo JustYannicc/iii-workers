@@ -9,7 +9,7 @@ import type { ErrorReply, StatusReason } from "./contracts.ts";
 import { get, put, remove, status } from "./contracts.ts";
 import { TAG } from "./item.ts";
 import { answersKept, askNow } from "./questions.ts";
-import type { Answered, Question } from "./questions.ts";
+import type { Answered, Question, Says } from "./questions.ts";
 import { Refused, refusedBy, saidOf } from "./refusals.ts";
 import type { Problem } from "./refusals.ts";
 import { settings } from "./settings.ts";
@@ -53,9 +53,9 @@ interface Found extends Answered {
   readonly token: string;
   readonly vault: Vault;
 }
-const vaultFound = answersKept<Found>();
+const vaultFound = answersKept<Found>(() => "found");
 
-/** What 1Password says of the vault itself. Whatever it said of it before is forgotten then. */
+/** What a lookup hears of the vault itself. What was found before counts no more then. */
 const VAULT_REFUSED: ReadonlySet<Problem> = new Set([
   "auth_failed",
   "permission_denied",
@@ -90,7 +90,10 @@ const vaultAsked = (wanted: string, fresh: boolean, question: Question) =>
         Effect.sync(() => {
           if (VAULT_REFUSED.has(problem)) {
             for (const answers of [recentStatus, lastFresh, vaultFound]) {
-              answers.overrule(store, question.nth);
+              answers.overrule(
+                store,
+                problem === "auth_failed" ? undefined : question
+              );
             }
           }
         })
@@ -161,7 +164,8 @@ export const refusal = (problem: Problem) =>
     const store = yield* OnePassword;
     if (problem === "auth_failed") {
       for (const answers of [recentStatus, lastFresh, vaultFound]) {
-        answers.tokenRefused(store);
+        answers.forget(store);
+        answers.overrule(store);
       }
     }
     return {
@@ -311,9 +315,14 @@ interface Kept extends Answered {
   readonly reason: Reason;
 }
 
-/** No answer came, which says nothing of what 1Password would have said. */
-const unanswered = ({ reason }: Kept) =>
-  reason === "unreachable" || reason === "connect_server_unreachable";
+const saysOf = ({ reason }: Kept): Says => {
+  if (reason === "ok") {
+    return "found";
+  }
+  return reason === "unreachable" || reason === "connect_server_unreachable"
+    ? "none"
+    : "refused";
+};
 
 /**
  * How long after its question a status answer about the vault is reused: callers that poll it (a
@@ -321,7 +330,7 @@ const unanswered = ({ reason }: Kept) =>
  * `vault` setting, so a new token or another vault is asked about at once.
  */
 export const STATUS_CACHE_MS = 15_000;
-const recentStatus = answersKept<Kept>(unanswered);
+const recentStatus = answersKept<Kept>(saysOf);
 
 /**
  * How often `fresh: true` really asks 1Password: at most once in this window per process. Anyone,
@@ -330,7 +339,7 @@ const recentStatus = answersKept<Kept>(unanswered);
  * older than this, with the time it was looked up, instead of spending the limits.
  */
 export const FRESH_AT_MOST_EVERY_MS = 30_000;
-const lastFresh = answersKept<Kept>(unanswered);
+const lastFresh = answersKept<Kept>(saysOf);
 
 /** What `kept` holds for `store`, while it is for `key` and younger than `within`. */
 const keptFor = (

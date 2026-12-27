@@ -7,12 +7,18 @@ import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test, vi } from "vitest";
 
 import manifest from "../package.json" with { type: "json" };
-import { STATUS_CACHE_MS, statusLive, vaultNamed } from "../src/backend.ts";
+import {
+  FRESH_AT_MOST_EVERY_MS,
+  refusal,
+  STATUS_CACHE_MS,
+  statusLive,
+  vaultNamed,
+} from "../src/backend.ts";
 import { callersLayer } from "../src/callers.ts";
 import { status } from "../src/contracts.ts";
 import { settings } from "../src/settings.ts";
-import { layerOver } from "../src/store.ts";
-import type { Port, Vault, OnePassword } from "../src/store.ts";
+import { OnePassword, storeOver } from "../src/store.ts";
+import type { ItemStore, Port, Vault } from "../src/store.ts";
 
 const second = 1000;
 const minute = 60 * second;
@@ -24,7 +30,8 @@ const exercise = async (
   body: (
     asked: readonly PromiseWithResolvers<readonly Vault[]>[],
     pass: (ms: number) => void
-  ) => Effect.Effect<void, unknown, IIIWorker | OnePassword>
+  ) => Effect.Effect<void, unknown, IIIWorker | OnePassword>,
+  reached: Pick<ItemStore, "through"> = {}
 ) => {
   vi.useFakeTimers({ now: 0, toFake: ["Date"] });
   onTestFinished(() => {
@@ -49,7 +56,12 @@ const exercise = async (
         callersLayer
       )
     ),
-    Layer.provideMerge(layerOver(async () => await Promise.resolve(port))),
+    Layer.provideMerge(
+      Layer.sync(OnePassword, () => ({
+        ...storeOver(async () => await Promise.resolve(port)),
+        ...reached,
+      }))
+    ),
     Layer.provideMerge(testLayer({ name: manifest.name }))
   );
   await Effect.runPromise(
@@ -78,6 +90,12 @@ interface How {
 const reasonNow = (how: How) =>
   call(status, how).pipe(Effect.map(({ reason }) => reason));
 const asks = (asked: Asked, how: How = {}) => reaches(asked, reasonNow(how));
+
+/** What every read and write does first: look the vault up, unless it is remembered. */
+const heard = vaultNamed("Secrets").pipe(
+  Effect.flip,
+  Effect.map(({ problem }) => problem)
+);
 
 /** The status, answered without a request. */
 const keeps = (asked: Asked, how: How = {}) =>
@@ -168,6 +186,22 @@ test.each([{}, { fresh: true }])(
   }
 );
 
+test("a real answer through a Connect server replaces an unreachable too", async () => {
+  await exercise(
+    (asked) =>
+      Effect.gen(function* giveWay() {
+        const first = yield* asks(asked);
+        const later = yield* asks(asked);
+        later.request.reject(new Error("fetch failed"));
+        assert.equal(yield* later.says, "connect_server_unreachable");
+        first.request.resolve(secrets);
+        assert.equal(yield* first.says, "ok");
+        assert.equal(yield* keeps(asked), "ok");
+      }),
+    { through: "connect_server" }
+  );
+});
+
 const refusals = [
   {
     refuse: (request: Asked[number]) => {
@@ -187,10 +221,16 @@ const refusals = [
     },
     word: "vault_not_found",
   },
+  {
+    refuse: (request: Asked[number]) => {
+      request.resolve([...secrets, { id: "v2", title: "Secrets" }]);
+    },
+    word: "vault_ambiguous",
+  },
 ];
-const anyOrder = refusals.flatMap((refusal) =>
+const anyOrder = refusals.flatMap((refused) =>
   [{}, { fresh: true }].flatMap((first) =>
-    [{}, { fresh: true }].map((after) => ({ ...refusal, after, first }))
+    [{}, { fresh: true }].map((after) => ({ ...refused, after, first }))
   )
 );
 
@@ -230,13 +270,7 @@ test.each(refusals)(
         assert.equal(yield* known.says, "ok");
         pass(10 * minute);
         const hung = yield* asks(asked);
-        const other = yield* reaches(
-          asked,
-          vaultNamed("Secrets").pipe(
-            Effect.flip,
-            Effect.map(({ problem }) => problem)
-          )
-        );
+        const other = yield* reaches(asked, heard);
         refuse(other.request);
         assert.equal(yield* other.says, word);
         hung.request.resolve(secrets);
@@ -260,10 +294,66 @@ test.each(refusals)(
         const look = yield* asks(asked, { fresh: true });
         refuse(look.request);
         assert.equal(yield* look.says, word);
+        const other = yield* reaches(asked, heard);
+        refuse(other.request);
+        assert.equal(yield* other.says, word);
         pass(STATUS_CACHE_MS);
         const next = yield* asks(asked);
         refuse(next.request);
         assert.equal(yield* next.says, word);
+      })
+    );
+  }
+);
+
+test("a refused token that is heard late takes back an ok that was asked for after it", async () => {
+  await exercise((asked) =>
+    Effect.gen(function* hearLate() {
+      const refused = new Error("invalid service account token");
+      const hung = yield* asks(asked, { fresh: true });
+      const later = yield* asks(asked);
+      later.request.resolve(secrets);
+      assert.equal(yield* later.says, "ok");
+      hung.request.reject(refused);
+      assert.equal(yield* hung.says, "auth_failed");
+      assert.equal(yield* keeps(asked), "auth_failed");
+      const other = yield* reaches(asked, heard);
+      other.request.reject(refused);
+      assert.equal(yield* other.says, "auth_failed");
+    })
+  );
+});
+
+test("a token refused on a read takes back an ok that is still under way", async () => {
+  await exercise((asked) =>
+    Effect.gen(function* readRefused() {
+      const under = yield* asks(asked, { fresh: true });
+      yield* refusal("auth_failed");
+      under.request.resolve(secrets);
+      assert.equal(yield* under.says, "ok");
+      for (const how of [{}, { fresh: true }]) {
+        const next = yield* asks(asked, how);
+        next.request.reject(new Error("fetch failed"));
+        assert.equal(yield* next.says, "unreachable");
+      }
+    })
+  );
+});
+
+test.each(refusals)(
+  "a kept $word is still said when other calls hear it again",
+  async ({ refuse, word }) => {
+    await exercise((asked, pass) =>
+      Effect.gen(function* hearAgain() {
+        const look = yield* asks(asked, { fresh: true });
+        refuse(look.request);
+        assert.equal(yield* look.says, word);
+        const other = yield* reaches(asked, heard);
+        refuse(other.request);
+        assert.equal(yield* other.says, word);
+        assert.equal(yield* keeps(asked), word);
+        pass(FRESH_AT_MOST_EVERY_MS - 1);
+        assert.equal(yield* keeps(asked, { fresh: true }), word);
       })
     );
   }
