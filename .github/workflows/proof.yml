@@ -1,0 +1,60 @@
+name: Two page changes in a running console
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  try:
+    name: in ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the try and both commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" try
+          get() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$2" && git -C "$1" checkout -q FETCH_HEAD && git -C "$1" log --oneline -1; }
+          get code 442ae10eccf6c66dcfffdc7265f26223a51ec3ae
+          get mcp 746dd0ce5c62ae5df4f3e513b58128a8c3d743b0
+          gh run download 52098540227 -R "$GITHUB_REPOSITORY" -D got
+          mkdir bin; for p in harness secrets ide ade; do mv "got/$p/$p" bin/; done; chmod +x bin/*
+      - name: iii
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Packages and the browser
+        run: |
+          npm install -g pnpm@11.13.1
+          (cd code && pnpm install --frozen-lockfile)
+          (cd mcp && pnpm install --frozen-lockfile --ignore-scripts --filter '@iii-workers/mcp-client-ui...' && cd mcp-client/ui && node build.mjs)
+          (cd code/ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }})
+      - name: Try it
+        run: |
+          export III_BIN="$(command -v iii)" PERSON="$PWD/person" T="$PWD" B="$PWD/bin"
+          mkdir -p shots person; cd code
+          BUILT="harness=$B/harness secrets=$B/secrets ide=$B/ide ade=$B/ade" "$T/try/kit/scratch" up || { tail -80 "$HOME"/scratch/*/compose.log | cut -c1-300; exit 1; }
+          EXTRA_OVER="mcp-client=$T/mcp/mcp-client/ui/dist" "$T/try/kit/scratch" web harness | tail -4
+          . "$HOME/scratch/code/ports"
+          node "$T/try/kit/fake-mcp.mjs" 49777 > "$T/shots/mcp.log" 2>&1 &
+          timeout 900 node "$T/try/try.mjs" "http://127.0.0.1:$WEB_PORT/" "$T/try/kit/scratch" "$HOME/scratch/code" "$T/shots" "$PWD/ade/web" 49777 ${{ matrix.browser }} || bad=1
+          "$T/try/kit/scratch" down || true
+          [ -z "${bad:-}" ] || { tail -40 "$HOME/scratch/code/compose.log" | cut -c1-300; exit 1; }
+      - name: Pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures-${{ matrix.browser }}
+          path: shots
+          retention-days: 7
