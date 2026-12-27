@@ -23,7 +23,8 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
   const state = (): Json => JSON.parse(readFileSync(day, 'utf8'))
   const theOne = (from: Json, number: number, repo = 'shop') => from.items.find((i: Json) => i.number === number && i.repo === repo)
   const change = (number: number, more: Json) => { const now = state(); Object.assign(theOne(now, number), more); writeFileSync(day, JSON.stringify(now)) }
-  const times = (words: string) => JSON.stringify(state()).split(words).length - 1
+  // Not in `calls`, the log of what gh was asked.
+  const times = (words: string) => JSON.stringify(state().items).split(words).length - 1
   writeFileSync(path.join(dir, 'github.yaml'), JSON.stringify({ gh_executable: gh, token: day, media: { path: path.join(dir, 'media') } }))
   const worker = spawn(path.join(BIN, 'github'), ['--config', path.join(dir, 'github.yaml'), '--url', stack.ready.engine_url], { cwd: dir, stdio: ['ignore', log, log] })
   const outside = new Set<string>()
@@ -51,7 +52,11 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
         await page.keyboard.press('Escape').catch(() => undefined)
       }
     }
-    const open = async (hash: string) => { await page.goto(new URL(hash, stack.consoleUrl).href); await page.reload() }
+    // The console opens the page an address names and clears the address at once: a reload right after would lose it.
+    const open = async (hash: string) => {
+      await page.goto(new URL(hash, stack.consoleUrl).href)
+      await page.getByRole('heading', { name: hash.endsWith('issues') ? 'Issues' : 'Pull requests', exact: true }).first().waitFor()
+    }
     const row = (text: string) => page.locator('[data-item-id]').filter({ hasText: text }).first()
     const search = page.getByPlaceholder('Search, or paste an address')
     const box = () => page.getByPlaceholder(/comment/i).last()
@@ -78,7 +83,7 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
       say('rows', await page.locator('[data-item-id]').count(), 'of', (list.items ?? []).length)
     })
     await step('A search the service carries out', async () => {
-      await search.fill('repo:acme/billing'); await page.waitForTimeout(2_500)
+      await search.fill('footer'); await page.waitForTimeout(2_500)
       await row('Invoice footer for 2027').waitFor(); await expect(row('Retry warehouse-api')).toHaveCount(0)
     })
     await step('Everything, once a place is chosen', async () => {
@@ -87,17 +92,17 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     })
     await page.keyboard.press('Escape')
     await step('A view is saved on the server and there after a reload', async () => {
-      await search.fill('Postgres'); await page.waitForTimeout(1_500)
+      await search.fill('footer'); await page.waitForTimeout(1_500)
       await page.getByRole('button', { name: /^Saved views/ }).click()
       await page.getByRole('menuitem', { name: 'Save this view…' }).click()
       await page.getByRole('dialog').getByRole('textbox').fill('The database'); await page.keyboard.press('Enter')
       await expect(page.getByRole('dialog')).toHaveCount(0)
       const kept = await call('ade::saved-views::list', { kind: 'pull_request' }); say('kept', kept)
-      expect(kept.views[0].view.query).toBe('Postgres')
-      await search.fill(''); await page.evaluate(() => localStorage.clear()); await open('#/pull-requests')
+      expect(kept.views[0].view.query).toBe('footer')
+      await search.fill(''); await page.evaluate(() => localStorage.clear()); await page.reload(); await open('#/pull-requests')
       await row('Retry warehouse-api').waitFor()
       await page.getByRole('button', { name: /^Saved views/ }).click(); await page.getByRole('menuitem', { name: 'The database' }).click()
-      await expect(search).toHaveValue('Postgres'); await row('Move to Postgres 17').waitFor()
+      await expect(search).toHaveValue('footer'); await row('Invoice footer for 2027').waitFor(); await expect(row('Retry warehouse-api')).toHaveCount(0)
     })
     await step('The view is deleted', async () => {
       await page.getByRole('button', { name: /^Saved views/ }).click(); await page.getByRole('menuitem', { name: /^Delete/ }).click()
@@ -127,7 +132,7 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
       await expect(dialog).toContainText('#482'); await page.waitForTimeout(500); say('asks', (await dialog.innerText()).slice(0, 400))
     })
     await page.keyboard.press('Escape'); expect(theOne(state(), 482).state).toBe('OPEN')
-    await step('The code', async () => { await page.getByRole('tab', { name: /Code/ }).click(); await page.getByText('inventory/src/sync.ts').first().waitFor(); await page.waitForTimeout(2_000) })
+    await step('The code', async () => { await page.getByRole('tab', { name: /Code/ }).click(); await page.locator('[role=tabpanel]:visible').getByText('checkout/src/StockBanner.tsx').first().waitFor(); await page.waitForTimeout(2_000) })
     await step('A tick is kept at the service', async () => {
       const before = theOne(state(), 482).viewed.length; await page.getByRole('checkbox', { name: /viewed/i }).first().click()
       await expect.poll(() => theOne(state(), 482).viewed.length, { timeout: 20_000 }).not.toBe(before); say('viewed', theOne(state(), 482).viewed)
@@ -145,11 +150,15 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     })
     await step('It goes in at GitHub, and the page says so', async () => {
       const now = new Date().toISOString().replace(/\.\d+/, ''); change(482, { state: 'MERGED', mergedAt: now, closedAt: now, mergedBy: 'leo' })
-      await page.getByRole('button', { name: 'Look again' }).first().click(); await page.getByText('Merged', { exact: true }).first().waitFor({ timeout: 30_000 })
+      // The worker doesn't ask GitHub twice in two seconds.
+      await page.waitForTimeout(2_500); await page.getByRole('button', { name: 'Look again' }).first().click(); await page.getByText('Merged', { exact: true }).first().waitFor({ timeout: 30_000 })
     })
     await step('A ready one is merged with the second click, with the commit that was seen', async () => {
-      const ready = (list.items ?? []).find((i: Json) => i.merge?.state === 'ready' && i.key !== '482'); say('ready', ready?.label, ready?.scope); expect(ready).toBeTruthy()
-      await open('#/pull-requests'); await row(ready.title).click(); const main = page.getByRole('button', { name: /^(Squash and merge|Merge|Rebase and merge)$/ }).first(); await main.click(); await page.waitForTimeout(700); await page.getByRole('button', { name: /^Merge [0-9a-f]{7} into .*\?$/ }).click()
+      // Nothing of this day is ready to go in by itself.
+      change(477, { merge_state: 'CLEAN' })
+      const now = await keep('list-ready', 'github::items::list', { kind: 'pull_request', state: 'open', mine: 'any', fresh: true })
+      const ready = (now.items ?? []).find((i: Json) => i.key === '477'); say('ready', ready?.label, ready?.scope, ready?.merge); expect(ready?.merge?.state).toBe('ready')
+      await open('#/pull-requests'); await row(ready.title).click(); const main = page.getByRole('button', { name: /^(Squash and merge|Merge|Rebase and merge)$/ }).first(); await main.click(); await page.waitForTimeout(700); await page.getByRole('button', { name: /^(Merge|Squash|Rebase) [0-9a-f]{7} into .*\?$/ }).click()
       const repo = ready.scope.split('/')[1]; await expect.poll(() => theOne(state(), Number(ready.key), repo).state, { timeout: 30_000 }).toBe('MERGED'); await page.getByText('It is merged.').first().waitFor({ timeout: 30_000 })
     })
     await step('A chat about it: quotes, nothing sent', async () => {
@@ -161,13 +170,23 @@ test('the pull requests page with the real worker', async ({ page, stack }) => {
     })
     await step('The issues', async () => { await open('#/issues'); await row('Checkout shows an error page').click(); await page.getByText('How to see it').first().waitFor(); await page.waitForTimeout(1_500) })
     await step('On a phone', async () => {
-      await page.setViewportSize({ width: 390, height: 844 }); await open('#/pull-requests'); await page.waitForTimeout(3_000)
+      await page.setViewportSize({ width: 390, height: 844 }); await page.goto(new URL('#/pull-requests', stack.consoleUrl).href); await page.waitForTimeout(3_000)
       const second = page.getByRole('button', { name: 'show panel 2' }); if (await second.count()) await second.click()
+      // An open item takes the list's place here: its number has to be whole.
+      const pane = page.locator('[data-item-pane]:visible').last()
+      if (await pane.isVisible()) {
+        await page.screenshot({ path: `${PICS}/phone-item.png` })
+        const cut = await pane.locator('header a, header button, [data-item-number]').evaluateAll((all) => all.filter((e) => /^#\d+$/.test(e.textContent?.trim() ?? '') && e.checkVisibility() && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)); say('cut numbers', cut); expect(cut).toEqual([])
+        await pane.getByRole('button', { name: 'Close', exact: true }).first().click()
+      }
       await page.locator('[data-item-id]').first().waitFor()
     })
     await step('The worker goes away: the rows stay and it is said', async () => {
       await page.setViewportSize({ width: 1920, height: 1080 }); await open('#/pull-requests'); await page.locator('[data-item-id]').first().waitFor()
-      worker.kill('SIGTERM'); await page.waitForTimeout(8_000); say('rows without the worker', await page.locator('[data-item-id]').count())
+      const before = await page.locator('[data-item-id]').count(); worker.kill('SIGTERM'); await page.waitForTimeout(8_000)
+      await page.getByRole('button', { name: 'Look again' }).first().click(); await page.waitForTimeout(3_000)
+      const left = await page.locator('[data-item-id]').count(); say('rows without the worker', left, 'of', before); expect(left).toBe(before)
+      await page.getByText('isn’t running at the moment').first().waitFor()
     })
     writeFileSync(path.join(PICS, 'day-after.json'), JSON.stringify(state(), null, 1))
     say('outside', [...outside], 'page errors', pageErrors)
