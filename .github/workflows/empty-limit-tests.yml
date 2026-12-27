@@ -1,0 +1,98 @@
+name: The list of accounts that are out, on the old code, the new one and beside the release before
+on:
+  push:
+    branches: ["proof/release-pass-empty-limit-tests-1"]
+permissions:
+  contents: read
+env:
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+  III_URL: ws://127.0.0.1:9
+  GOTOOLCHAIN: local
+  GOWORK: "off"
+jobs:
+  tests:
+    name: ${{ matrix.code }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        code: [old, new]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --reporter=append-only
+      - name: The old code, with the new tests
+        if: matrix.code == 'old'
+        run: |
+          set -euo pipefail
+          base="$(git rev-parse HEAD~2)"
+          test "$base" = 1f7246c5b8706912068c477f968e5f410f26ca0f
+          # These two need functions of the new code to compile.
+          rm examples/cliproxy/accounts_out_test.go examples/cliproxy/zz_far_test.go workers/gateway/tests/zz-far.test.ts
+          rm workers/gateway/src/proxy/accounts-out.ts
+          git checkout "$base" -- workers/gateway/src workers/pools/src examples/pool-runtime/managed
+          git diff --name-only --diff-filter=M "$base" HEAD~1 -- 'examples/cliproxy/*.go' | grep -v _test.go | xargs git checkout "$base" --
+          test ! -n "$(grep -rlE 'accounts-out|Accounts-Out|accountsOut' workers/gateway/src workers/pools/src examples/pool-runtime/managed || true)"
+      - name: Run them
+        env:
+          CODE: ${{ matrix.code }}
+        run: |
+          set +e -uo pipefail
+          vitest="$PWD/node_modules/.bin/vitest"
+          if [ "$CODE" = old ]; then
+            go="-run TestAnEmptyLimit|TestEveryKeyOf ."
+            gateway="tests/accounts-out.test.ts tests/team-config.test.ts"
+            pools="tests/renewals-report.test.ts"
+          else
+            go="-race ./..."
+            gateway="tests/accounts-out tests/left-out tests/team-config tests/team-idle-probe tests/proxy- tests/claude-seat tests/odd-reading"
+            pools="tests/renewals-report tests/missed-inventory tests/signal tests/usage-shape tests/outside tests/secret-store tests/availability tests/previous-release"
+          fi
+          (cd examples/cliproxy && go vet ./... > "$RUNNER_TEMP/go.log" 2>&1 && go test -count=1 -v $go >> "$RUNNER_TEMP/go.log" 2>&1; echo $? > "$RUNNER_TEMP/go.code") &
+          (cd workers/gateway && "$vitest" run --config vitest.gateway.config.ts $gateway > "$RUNNER_TEMP/gateway.log" 2>&1; echo $? > "$RUNNER_TEMP/gateway.code") &
+          (cd workers/pools && "$vitest" run --config ../../vitest.config.ts $pools > "$RUNNER_TEMP/pools.log" 2>&1; echo $? > "$RUNNER_TEMP/pools.code") &
+          wait
+          (cd examples/pool-runtime && python3 -m unittest test_managed_signals test_managed_outside_reader > "$RUNNER_TEMP/report.log" 2>&1; echo $? > "$RUNNER_TEMP/report.code")
+          bad=0
+          for part in go gateway pools report; do
+            code="$(cat "$RUNNER_TEMP/$part.code")"
+            echo "=== $part, exit $code"
+            grep -E '^ *(×|✗|FAIL|AssertionError|Tests|Test Files|Duration|Ran |FAILED|OK|ERROR:|FAIL:|KeyError|--- FAIL|ok )|Error:|_test.go:|TheListStays|AnEmptyLimit|EveryKeyOf' "$RUNNER_TEMP/$part.log" | cut -c1-240 | head -70 || true
+            if [ "$CODE" = old ]; then test "$code" -ne 0 || bad=1; else test "$code" -eq 0 || bad=1; fi
+          done
+          if [ "$bad" -ne 0 ]; then
+            tail -n 120 "$RUNNER_TEMP"/{go,gateway,pools,report}.log
+          fi
+          exit "$bad"
+      - name: The new proxy's longest answer, to the new writer and to the one of the release before
+        if: matrix.code == 'new'
+        run: |
+          set -euo pipefail
+          (cd examples/cliproxy && go test -c -o "$RUNNER_TEMP/far" .)
+          cp workers/gateway/tests/zz-far.test.ts proof-files/older_reader.py "$RUNNER_TEMP/"
+          vitest="$PWD/node_modules/.bin/vitest"
+          far() {
+            export PROOF_WRITER="$1" PROOF_SOCKET="$RUNNER_TEMP/$1.sock"
+            "$RUNNER_TEMP/far" -test.run TestServeTheLongestLists > "$RUNNER_TEMP/far-$1.log" 2>&1 &
+            for _ in $(seq 50); do test -S "$PROOF_SOCKET" && break; sleep 0.2; done
+            (cd workers/gateway && "$vitest" run --config vitest.gateway.config.ts tests/zz-far.test.ts)
+          }
+          far new
+          git checkout -q --force a39aeb67510d24fb049273b02c689a4dc6d9de0d
+          pnpm install --frozen-lockfile --reporter=silent
+          cp "$RUNNER_TEMP/zz-far.test.ts" workers/gateway/tests/
+          far older
+          cd examples/pool-runtime && python3 -B "$RUNNER_TEMP/older_reader.py"
