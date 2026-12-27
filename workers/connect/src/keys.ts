@@ -326,6 +326,8 @@ interface LinkOptions {
   readonly allowed?: (
     service: Service
   ) => Effect.Effect<void, SignInFailed, CallingWorker | IIIWorker>;
+  /** The key was kept on this server before, and its declaration lets connect take it over. */
+  readonly takenOver?: boolean;
   /** The name of a key this very call put in the store: it is bound where it connects. */
   readonly fresh?: string;
   /** The item of the person's vault connect took the key from, by its name (vault-keys.ts). */
@@ -477,6 +479,13 @@ const keyed = Effect.fnUntraced(function* keyed(
     ...stillLeftOut(existing, Object.keys(on)),
   };
 });
+
+/** The mark of a key connect took over from where it was kept before (declared-takeover.ts). */
+const takenOverOf = (
+  { takenOver }: LinkOptions,
+  secret: string
+): Pick<AccountRecord, "taken_over"> =>
+  takenOver === true ? { taken_over: secret } : {};
 
 /**
  * The name a link starts with: the one asked for, the suite's default, or, when the account is to
@@ -706,6 +715,7 @@ export const link = (
       ...(existing?.labels === undefined ? {} : { labels: existing.labels }),
       ...pageMarkOf(options.onPage === true),
       ...vaultItemOf(options.fromVault),
+      ...takenOverOf(options, input.secret),
       ...namedBy(
         existing,
         !byIdentity && (options.named ?? input.account !== undefined)
@@ -907,7 +917,10 @@ const PASTED = { onPage: true } as const;
 export const pasteNew = (
   service: Service,
   input: typeof linkNewKey.input.Type,
-  from: Pick<LinkOptions, "allowed" | "fromVault" | "onPage"> = PASTED
+  from: Pick<
+    LinkOptions,
+    "allowed" | "fromVault" | "onPage" | "takenOver"
+  > = PASTED
 ) =>
   Effect.gen(function* pasteNewKey() {
     const store = yield* TokenStore;

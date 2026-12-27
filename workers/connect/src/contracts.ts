@@ -286,11 +286,25 @@ export const KeyField = Schema.Struct({
 });
 export type KeyField = typeof KeyField.Type;
 
+/** A key that licenses the program iii's browser worker launches, which checks it at each launch. */
+const LaunchCheck = Schema.Struct({
+  browser: Schema.Struct({
+    provider: Schema.String.check(Schema.isMinLength(1)).annotate({
+      description:
+        "The worker the browser's chromium_provider names, which hands the program and this key to the browser, such as cloakbrowser.",
+    }),
+    refused_exits: Schema.Array(Schema.Int).annotate({
+      description:
+        "The exit statuses the program ends a launch with when it does not take the key, such as 77. Any other failed launch says nothing of the key.",
+    }),
+  }),
+});
+
 const ApiKey = Schema.Struct({
   checked_by: Schema.optionalKey(
-    Schema.Literal("worker").annotate({
+    Schema.Union([Schema.Literal("worker"), LaunchCheck]).annotate({
       description:
-        "The service's own worker checks the key and reports it (connect::accounts::report), for a key no HTTP request can test: connect links it untested and shows the worker's report.",
+        "Who checks a key no HTTP request can test; connect links it untested. worker: the service's own worker, which reports it (connect::accounts::report). browser: the program iii's browser worker launches with it, so connect asks the browser how the last launch went (browser::chromium::status).",
     })
   ),
   ends: Schema.optionalKey(
@@ -1723,6 +1737,7 @@ export type AccountProof = typeof AccountProof.Type;
 export const AccountTrouble = Schema.Literals([
   "access_missing",
   "app_secret_missing",
+  "awaits_launch",
   "key_refused",
   "key_replacing",
   "renewal_refused",
@@ -1730,7 +1745,7 @@ export const AccountTrouble = Schema.Literals([
   "sign_in_check_refused",
 ]).annotate({
   description:
-    "What is wrong with the account, where connect knows it by name. access_missing: the service knows the account and doesn't allow what is needed with it; signing in again and allowing that access helps, or a key that has it. app_secret_missing: connect no longer has the client secret of the OAuth app the account signed in with, so it can't renew the sign-in; giving that app's client secret again helps, and signing in again doesn't. While the access token lasts the account works, and proof says so; after that proof is refused. key_refused: the service refused the key, or the client ID and secret, given for the account; giving another helps. key_replacing: connect asked the service for a new key in place of one that ends soon, and doesn't know yet what became of it; it finds out by itself, and asks for a new key only if both are gone. renewal_refused: the service keeps refusing to renew the sign-in, or to give the account's client a token, without an error that ends it; connect asks again every hour, and signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: the secret store doesn't let connect read the saved sign-in or key, so nothing can be checked; that says nothing against the account, and only allowing connect to read it there helps. sign_in_check_refused: the website refused the visit that checks its sign-in; signing in again later helps.",
+    "What is wrong with the account, where connect knows it by name. access_missing: the service knows the account and doesn't allow what is needed with it; signing in again and allowing that access helps, or a key that has it. app_secret_missing: connect no longer has the client secret of the OAuth app the account signed in with, so it can't renew the sign-in; giving that app's client secret again helps, and signing in again doesn't. While the access token lasts the account works, and proof says so; after that proof is refused. awaits_launch: only the program the key licenses can check it, and iii's browser has not started with this key yet; nothing is to be done, and the next start says. key_refused: the service refused the key, or the client ID and secret, given for the account; giving another helps. key_replacing: connect asked the service for a new key in place of one that ends soon, and doesn't know yet what became of it; it finds out by itself, and asks for a new key only if both are gone. renewal_refused: the service keeps refusing to renew the sign-in, or to give the account's client a token, without an error that ends it; connect asks again every hour, and signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: the secret store doesn't let connect read the saved sign-in or key, so nothing can be checked; that says nothing against the account, and only allowing connect to read it there helps. sign_in_check_refused: the website refused the visit that checks its sign-in; signing in again later helps.",
 });
 export type AccountTrouble = typeof AccountTrouble.Type;
 
@@ -1831,7 +1846,7 @@ export const Account = Schema.Struct({
   trouble: Schema.optionalKey(
     AccountTrouble.annotate({
       description:
-        "Which trouble last_error is, or reason while the account needs a person, where connect knows it by name. access_missing: signing in again and allowing the access helps, or a key that has it. app_secret_missing: giving the OAuth app's client secret again helps. key_refused: giving another key, or the client ID and secret again, helps. key_replacing: connect finds out by itself. renewal_refused: connect asks again every hour; signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: allowing connect to read the saved sign-in or key in the secret store helps. sign_in_check_refused: signing in again later helps. Absent for any other trouble, for none, and from an older connect.",
+        "Which trouble last_error is, or reason while the account needs a person, where connect knows it by name. access_missing: signing in again and allowing the access helps, or a key that has it. app_secret_missing: giving the OAuth app's client secret again helps. awaits_launch: iii's browser says at its next start. key_refused: giving another key, or the client ID and secret again, helps. key_replacing: connect finds out by itself. renewal_refused: connect asks again every hour; signing in again, or giving the client ID and secret again, helps at once. saved_unreadable: allowing connect to read the saved sign-in or key in the secret store helps. sign_in_check_refused: signing in again later helps. Absent for any other trouble, for none, and from an older connect.",
     })
   ),
   reason: Schema.optionalKey(
@@ -2286,6 +2301,12 @@ export const DeclaredEntry = Schema.Struct({
         "key (the default): an account connect keeps and checks, with a copy. one_time: a key its owner uses once, such as an auth key: only the copy is kept, never checked.",
     })
   ),
+  takes_kept: Schema.optionalKey(
+    Schema.Literal(true).annotate({
+      description:
+        "A key already kept under the copy's name, put there before its row could take one, is connected by itself, so nobody pastes it again: its account then works as one whose key was pasted, and removing it deletes the key. Only for a key with one copy name (store_as, no {ACCOUNT}) and a way to tell it is one of this service's: a stated value, an identity or an api.check. Without it such a key is left alone and the row says that one is there.",
+    })
+  ),
   logo: Schema.optionalKey(
     Schema.Unknown.annotate({
       description:
@@ -2315,6 +2336,7 @@ export const DeclaredReason = Schema.Literals([
   "one_time_without_store_as",
   "one_time_identity",
   "one_time_per_account",
+  "takes_kept_unfit",
   "on_allow_reader_not_owner",
   "on_allow_with_copy",
   "on_allow_one_time",

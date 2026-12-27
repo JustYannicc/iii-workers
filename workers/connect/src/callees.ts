@@ -314,6 +314,26 @@ export const typeSafeModels = defineFunction({
   ]),
 });
 
+/** iii's browser: how the worker its chromium_provider names fared at the latest launch. */
+export const browserChromium = defineFunction({
+  description: "Says which Chromium iii's browser launches, and how it went.",
+  id: "browser::chromium::status",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    provider: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          code: Schema.optionalKey(Schema.NullOr(Schema.String)),
+          exit_code: Schema.optionalKey(Schema.NullOr(Schema.Int)),
+          state: Schema.String,
+          timestamp: Schema.Finite,
+          worker: Schema.String,
+        })
+      )
+    ),
+  }),
+});
+
 /** The engine's settings entries and form registrations, without stored values. */
 export const configurationList = defineFunction({
   description: "Lists the engine's settings entries.",
