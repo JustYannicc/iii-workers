@@ -22,6 +22,9 @@ jobs:
           - { worker: iii-directory, what: names, commit: adfc67e963d12df7e04b59cf2668552603750fd9 }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -d "${{ matrix.worker }}/$p" ] || pnpm --dir "${{ matrix.worker }}/$p" build; done
       - name: The engine
         if: matrix.worker == 'harness'
         run: |
@@ -35,7 +38,6 @@ jobs:
         shell: bash {0}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist native-ui/dist && touch ui/dist/page.js ui/dist/styles.css
           cargo fmt --check; form=$?
           cargo test --locked --all-features --no-run || exit 1
           cargo test --locked --all-features --no-fail-fast --lib --bins > "$RUNNER_TEMP/unit.log" 2>&1 & unit=$!
