@@ -54,7 +54,7 @@ import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { copyPasted } from "./declared-copies.ts";
 import { BegunOnPage } from "./declared-gate.ts";
-import { fromSaid, signInFailed } from "./failures.ts";
+import { fromSaid, notBegun, signInFailed } from "./failures.ts";
 import { checkSoon } from "./first-checks.ts";
 import { askedOnly, askedScopes } from "./grant.ts";
 import { changedSince, keepSignIn, madeMeanwhile } from "./keep-renewal.ts";
@@ -443,7 +443,7 @@ const notStarted =
   (failure: OAuthNotSetUp | OAuthRejected | OAuthUnavailable) => {
     const suite = suiteNameOf(service);
     if (failure._tag !== "OAuthNotSetUp") {
-      return signInFailed("service", say("sign-in.not-reached", { suite }));
+      return notBegun(suite, failure);
     }
     return signInFailed(
       "not_set_up",

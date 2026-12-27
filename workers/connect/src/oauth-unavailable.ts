@@ -11,6 +11,8 @@ import { SaidReason, SaidSpec } from "./said-spec.ts";
 export class OAuthUnavailable extends Schema.TaggedError<OAuthUnavailable>()(
   "OAuthUnavailable",
   {
+    /** The service answered a sign-in's start and refused it: asking the same again changes nothing. */
+    at_start: Schema.optionalKey(Schema.Literal(true)),
     reason: SaidReason,
     refusal: Schema.optionalKey(Schema.Literals(["bare_403", "refused"])),
     said: Schema.optionalKey(SaidSpec),
