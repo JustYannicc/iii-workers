@@ -17,6 +17,8 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -78,6 +80,7 @@ writeFileSync(
   `#!/bin/bash
 case " $* " in *" --version "*) echo "Google Chrome for Testing 159.0.8154.58"; exit 0;; esac
 { printf 'licence %s\\n' "$(printf %s "$${NAME}" | sha256sum | cut -d' ' -f1)"; printf 'arg %s\\n' "$@"; } > '${given}'
+if grep -qs quietly '${refuse}'; then exec 2>&-; sleep 0.5; exit 77; fi
 if [ -e '${refuse}' ]; then exit 77; fi
 exec '${chrome}' "$@"
 `,
@@ -286,27 +289,35 @@ const readOr = (file: string) => {
     return "";
   }
 };
-/** A process's group, the third field of its stat past the name, which may hold spaces. */
-const groupOf = (pid: string) =>
-  readOr(`/proc/${pid}/stat`).split(") ").at(-1)?.split(" ")[2] ?? "";
+/** The program a process runs, by the kernel's word. */
+const programOf = (pid: string) => {
+  try {
+    return readlinkSync(`/proc/${pid}/exe`);
+  } catch {
+    // It ended meanwhile, or is another user's.
+    return "";
+  }
+};
 /** Whose arguments and whose environment hold the key now. */
 const processes = () => {
   const all = readdirSync("/proc")
     .filter((each) => /^\d+$/u.test(each))
     .map((pid) => ({
       env: readOr(`/proc/${pid}/environ`),
-      group: groupOf(pid),
       line: readOr(`/proc/${pid}/cmdline`).replaceAll("\0", " "),
-      pid: Number(pid),
+      program: programOf(pid),
     }));
   const holders = all.filter(({ env }) => env.includes(KEY));
   return {
-    groups: [...new Set(holders.map(({ group }) => group))],
     inArguments: all.filter(({ line }) => line.includes(KEY)).length,
-    names: [...new Set(holders.map(({ line }) => line.split(" ")[0] ?? ""))],
-    ofWorkers: holders.filter(({ pid }) =>
-      children.some((child) => child.pid === pid)
+    // iii's own programs: the engine and its workers, iii's browser, and node, which runs ours.
+    iiis: holders.filter(
+      ({ program }) =>
+        program === process.execPath ||
+        program === realpathSync(browserBin) ||
+        /\/(?:iii[^/]*|secrets|state|http|storage)$/u.test(program)
     ).length,
+    programs: [...new Set(holders.map(({ program }) => program))],
   };
 };
 const page = async () =>
@@ -342,13 +353,23 @@ const refusedStarts = async (
 
 /** The program refuses the key at every start, then takes it again. */
 const whileItRefuses = async (account: string, first: ChildProcess) => {
-  writeFileSync(refuse, "");
+  // Its output ends a moment before it does, so the browser never sees the exit status.
+  writeFileSync(refuse, "quietly");
   first.kill("SIGTERM");
   await until("the browser worker stopped", async () =>
     (await has("browser::chromium::status")) ? undefined : true
   );
   startBrowser("browser-again");
   await there("browser::chromium::status");
+  const quiet = await refusedStart(account);
+  check(
+    "without the exit status the page says that the program did not start",
+    quiet.exit !== 77 &&
+      quiet.drawn === "error" &&
+      quiet.said.includes("didn't start"),
+    `${quiet.drawn}: ${quiet.said}`
+  );
+  writeFileSync(refuse, "");
   const starts = await refusedStarts(account, 20);
   const withStatus = starts.filter(({ exit }) => exit === 77);
   say(
@@ -367,14 +388,6 @@ const whileItRefuses = async (account: string, first: ChildProcess) => {
     [...new Set(starts.map(({ drawn }) => drawn))].join(" ")
   );
   const named = starts.findIndex(({ exit }) => exit === 77);
-  const before = named === -1 ? starts : starts.slice(0, named);
-  check(
-    "without the exit status it says that the program did not start",
-    before.every(
-      ({ drawn, said }) => drawn === "error" && said.includes("didn't start")
-    ),
-    before.at(0)?.said ?? "never seen"
-  );
   check(
     "from the exit status on it asks for another key",
     named === -1 ||
@@ -418,9 +431,9 @@ const throughTheBrowser = async (account: string) => {
   const now = processes();
   check("no process has it in its arguments", now.inArguments === 0);
   check(
-    "only the program and what it started have it in their environment",
-    now.groups.length === 1 && now.ofWorkers === 0,
-    `${now.names.join(" ")} (${now.groups.length} process group)`
+    "the program has it in its environment, and none of iii's own does",
+    now.programs.length > 0 && now.iiis === 0,
+    now.programs.join(" ")
   );
   const works = await checkRow(account);
   check(
