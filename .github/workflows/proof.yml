@@ -12,9 +12,9 @@ jobs:
       matrix:
         run:
           - >-
-            cd approval-gate && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+            for w in state queue session-manager harness; do cargo build --locked --manifest-path $w/Cargo.toml --bin $w || exit 1; done && export III_STATE_BIN=$PWD/state/target/debug/state III_QUEUE_BIN=$PWD/queue/target/debug/queue III_SESSION_MANAGER_BIN=$PWD/session-manager/target/debug/session-manager III_HARNESS_BIN=$PWD/harness/target/debug/harness && ls -l $III_STATE_BIN $III_QUEUE_BIN $III_SESSION_MANAGER_BIN $III_HARNESS_BIN && cd approval-gate && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: 07961a5809774cda76686c5db8419be905533fcb # the full hash, pushed to the fork
@@ -30,7 +30,7 @@ jobs:
           git log --oneline -1
       - name: Build the worker's pages, if it has any
         run: |
-          pages=$(ls -d approval-gate/ui harness/ui 2>/dev/null || true)
+          pages=$(ls -d approval-gate/ui harness/ui state/ui session-manager/ui queue/ui 2>/dev/null || true)
           [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           for p in $pages; do pnpm --dir "$p" build; done
