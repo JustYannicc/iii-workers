@@ -12,7 +12,7 @@ jobs:
     container: mcr.microsoft.com/playwright:v1.61.1-noble
     steps:
       - name: Get the commit
-        run: git init -q . && git config --global --add safe.directory "$GITHUB_WORKSPACE" && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f220fdcb917c9946cef193c34ca18d319578e5b2 && git checkout -q FETCH_HEAD
+        run: git init -q . && git config --global --add safe.directory "$GITHUB_WORKSPACE" && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d6d118092244ddc634aa9490400de374f15a3dd8 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: The place after a reload, and the drag, ten times each
         working-directory: ade/web
