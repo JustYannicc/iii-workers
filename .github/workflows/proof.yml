@@ -1,0 +1,14 @@
+name: Which taps get their click
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  taps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: V=$(curl -fsSL https://raw.githubusercontent.com/JustYannicc/workers/composer/calm/ade/web/package.json | sed -nE 's/.*"@playwright\/test": *"[^0-9]*([0-9.]+)".*/\1/p'); echo "playwright ${V:-1.58.0}"; npm init -y >/dev/null && npm i "playwright@${V:-latest}" && npx playwright install --with-deps webkit chromium
+      - run: node tap.mjs
