@@ -10,6 +10,7 @@ import { describe, test } from "vitest";
 
 import { VAULT_APP } from "../src/vault-app.ts";
 import {
+  addressToCheck,
   appFor,
   asksBesidesApp,
   menuOf,
@@ -17,7 +18,7 @@ import {
   opened,
 } from "../ui/src/one-flow/flow.ts";
 import type { Flow, Happened } from "../ui/src/one-flow/flow.ts";
-import { AUTOMATIC } from "../ui/src/one-flow/service.ts";
+import { AUTOMATIC, ITS_OWN } from "../ui/src/one-flow/service.ts";
 import type { App, Kind, Service } from "../ui/src/one-flow/service.ts";
 import { workedWords } from "../ui/src/one-flow/status.ts";
 
@@ -54,6 +55,20 @@ describe("connecting an account", () => {
       { account: "sam@example.com", type: "connected" }
     );
     assert.deepEqual(flow.step, { account: "sam@example.com", at: "done" });
+  });
+
+  test("the address to check is said only for an app somebody surely registered", () => {
+    const redirect = "https://engine.example.com/connect/callback";
+    const own = serviceOf("oauth", { redirect });
+    const either = serviceOf("oauth", { automatic: true, redirect });
+    // Which of its apps an account has can be unknown, but each of them is somebody's.
+    assert.equal(addressToCheck(own, ITS_OWN, false), redirect);
+    assert.equal(addressToCheck(own, undefined, true), redirect);
+    assert.equal(addressToCheck(either, "one", false), redirect);
+    assert.equal(addressToCheck(either, AUTOMATIC, false), undefined);
+    assert.equal(addressToCheck(either, ITS_OWN, false), undefined);
+    // On the row the page does not know which one it went through.
+    assert.equal(addressToCheck(either, "one", true), undefined);
   });
 
   test("a service with no OAuth app opens on the app's form, and goes on with the saved one", () => {

@@ -53,6 +53,8 @@ export const spotify = {
   connecting: {
     app_from: {
       how: "Spotify does not let AI models or agents read its content, so connect it only for your own use by hand. Create a Web API app and add the redirect address shown here. The app owner needs Spotify Premium. In User Management, add up to five other people by full name and exact Spotify email address.",
+      redirect_in:
+        "Basic Information, then Edit next to App details, then Redirect URIs",
       url: "https://developer.spotify.com/dashboard",
     },
   },

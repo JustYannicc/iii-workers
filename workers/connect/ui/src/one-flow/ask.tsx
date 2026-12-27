@@ -230,10 +230,13 @@ const Uses = ({
 
 /** What to look at in the person's own app, for a sign-in through it that ended so. */
 const AtTheApp = ({
+  addressAbove,
   ownApp,
   said,
   service,
 }: {
+  /** Whether the address the app has to allow stands above this. */
+  readonly addressAbove: boolean;
   /** Whether it surely went through one. */
   readonly ownApp: boolean;
   readonly said: string | undefined;
@@ -247,7 +250,7 @@ const AtTheApp = ({
     return <WhereTheApp service={service} />;
   }
   return ownApp && saysRanOut(said, service.name) ? (
-    <CheckTheApp service={service} />
+    <CheckTheApp addressAbove={addressAbove} service={service} />
   ) : null;
 };
 
@@ -257,6 +260,7 @@ const nothing = () => {
 
 export const Ask = ({
   about,
+  addressAbove = false,
   apps,
   before,
   blocked,
@@ -269,6 +273,8 @@ export const Ask = ({
 }: {
   /** Where the sign-in goes, and what to do about one that was refused. */
   readonly about?: ReactNode;
+  /** Whether that says the address the app has to allow. */
+  readonly addressAbove?: boolean | undefined;
   readonly apps: readonly App[];
   /** What was asked and given before, to try again with. */
   readonly before?: Given["asked"] | undefined;
@@ -417,6 +423,7 @@ export const Ask = ({
         {about}
         <Said said={said} />
         <AtTheApp
+          addressAbove={addressAbove}
           ownApp={isOwnApp(service, picked)}
           said={said}
           service={service}

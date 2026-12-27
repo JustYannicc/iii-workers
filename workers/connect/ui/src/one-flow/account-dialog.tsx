@@ -169,6 +169,7 @@ const useNamed = (
 export const AccountDialog = ({
   about,
   account,
+  addressAbove,
   apps,
   attempt,
   before,
@@ -194,6 +195,8 @@ export const AccountDialog = ({
   readonly about?: ReactNode;
   /** The account that signs in again; none for a new one. */
   readonly account?: Called | undefined;
+  /** Whether what stands beside what is asked says the address the app has to allow. */
+  readonly addressAbove?: boolean;
   readonly apps: readonly App[];
   /** Which try it is, so that another one waits anew. */
   readonly attempt?: string | undefined;
@@ -276,6 +279,7 @@ export const AccountDialog = ({
       {step.at === "ask" && (
         <AskStep
           about={about}
+          addressAbove={addressAbove}
           apps={apps}
           before={before}
           blockedAction={blockedAction}

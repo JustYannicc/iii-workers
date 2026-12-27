@@ -84,20 +84,39 @@ const whyNotSaved = ({
 
 const REDIRECT = "Redirect address";
 
-/** The address the service sends people back to: folded away where nobody has to type it in. */
+/** The address the service sends people back to, to copy. */
+const Address = ({ address }: { readonly address: string }) => (
+  <div className="bg-muted flex items-center gap-2 rounded-lg py-1 pr-1 pl-2.5">
+    <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">
+      {address}
+    </code>
+    <CopyButton label="Copy the redirect address" value={address} />
+  </div>
+);
+
+/** Where the address goes in an app that is there: exactly, where the service's description says it. */
+export const redirectPlace = (name: string, from: Service["appFrom"]): string =>
+  from?.redirectIn === undefined
+    ? `Add it in the app's settings at ${name}, under the callback or redirect addresses.`
+    : `In the app at ${name}: ${from.redirectIn}.`;
+
+/** That address in the app's form: folded away where nobody has to type it in. */
 const Redirect = ({
   address,
   folded,
+  place,
 }: {
   readonly address: string;
   readonly folded: boolean;
+  /** Where it goes, for an app that is there. */
+  readonly place: string | undefined;
 }) => {
   const copied = (
-    <div className="bg-muted flex items-center gap-2 rounded-lg py-1 pr-1 pl-2.5">
-      <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">
-        {address}
-      </code>
-      <CopyButton label="Copy the redirect address" value={address} />
+    <div className="flex flex-col gap-1.5">
+      <Address address={address} />
+      {place !== undefined && (
+        <p className="text-muted-foreground text-pretty">{place}</p>
+      )}
     </div>
   );
   return folded ? (
@@ -153,14 +172,38 @@ export const WhereTheApp = ({ service }: { readonly service: Service }) => (
  * For a sign-in through the person's own app that nobody came back from, or that ran out: a service
  * that refuses for the app's sake can say so on its own page alone, and send nobody back.
  */
-export const CheckTheApp = ({ service }: { readonly service: Service }) => (
-  <>
-    <p className="text-pretty">
-      {`If ${service.name}'s page said something about permissions ("scopes") or the app, change that in the app's settings first.`}
-    </p>
-    <WhereTheApp service={service} />
-  </>
-);
+export const CheckTheApp = ({
+  addressAbove = false,
+  service,
+}: {
+  /** Whether the address and where it goes stand above this already. */
+  readonly addressAbove?: boolean;
+  readonly service: Service;
+}) => {
+  const { appFrom, name, redirect } = service;
+  return (
+    <>
+      <p className="text-pretty">
+        {`If ${name}'s page said something about permissions ("scopes") or the app, change that in the app's settings first.`}
+      </p>
+      {addressAbove && (
+        <p className="text-pretty">
+          If it named a redirect or callback address, the app lacks the one
+          above.
+        </p>
+      )}
+      {!addressAbove && redirect !== undefined && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-pretty">
+            {`If it named a redirect or callback address, the app lacks this one. ${redirectPlace(name, appFrom)}`}
+          </p>
+          <Address address={redirect} />
+        </div>
+      )}
+      <WhereTheApp service={service} />
+    </>
+  );
+};
 
 /** Where the app is made, and the address it has to allow. */
 const Making = ({
@@ -200,6 +243,7 @@ const Making = ({
         <Redirect
           address={redirect}
           folded={!making || appFrom?.newUrl !== undefined}
+          place={making ? undefined : redirectPlace(name, appFrom)}
         />
       )}
     </>

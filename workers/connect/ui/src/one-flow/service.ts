@@ -84,7 +84,11 @@ export interface Service {
    * For an OAuth app: `newUrl` opens the service's form for a new one with everything filled in that
    * it takes, `url` its list of the apps there are.
    */
-  readonly appFrom?: From & { readonly newUrl?: string };
+  readonly appFrom?: From & {
+    readonly newUrl?: string;
+    /** The way through an app's settings to where the redirect address goes. */
+    readonly redirectIn?: string;
+  };
   /** Where the service sends people back to after a sign-in. */
   readonly redirect?: string;
   /** It registers an app by itself, so nobody has to make one. */
@@ -135,7 +139,7 @@ export interface App {
   readonly site?: string;
   /** The address it has to allow. */
   readonly redirect: string;
-  /** It was given while iii showed that very address. */
+  /** It has an account, and iii knows of no other address it was given beside. */
   readonly knowsRedirect?: true;
   readonly noSecret?: true;
   /** An account signs in through it: it cannot be removed, nor become another app. */

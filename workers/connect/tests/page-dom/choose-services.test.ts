@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import { fakeConsole } from "iii-effect-ui/testing";
 import { act } from "react";
-import { beforeEach, test, vi } from "vitest";
+import { beforeEach, onTestFinished, test, vi } from "vitest";
 
 import type { accountAttempt } from "../../src/contracts.ts";
 import {
@@ -104,7 +104,11 @@ interface Told {
  */
 const mount = async (
   accounts: readonly Account[] = [],
-  offered: readonly ServiceEntry[] = SERVICES
+  offered: readonly ServiceEntry[] = SERVICES,
+  clients: readonly (typeof sample.clients)[number][] = sample.clients.slice(
+    0,
+    1
+  )
 ) => {
   const now: Told = {
     accounts,
@@ -121,7 +125,7 @@ const mount = async (
         return { accounts: now.accounts };
       }
       case "connect::clients::list": {
-        return { clients: sample.clients.slice(0, 1) };
+        return { clients };
       }
       case "connect::services::list": {
         return { services: offered };
@@ -802,6 +806,35 @@ test("what an account was granted is told from everything the suite has", async 
   await page.mayDo("Account at Google");
   assert.match(sheet().textContent, /Gmail[^.]*Already on\./u);
   assert.equal(sheet().textContent.match(/Already on/gu)?.length, 1);
+});
+
+test("a sign-in that waits says the address its app must allow once, when nobody came back for a while", async () => {
+  // Saved here, and no account yet: the service may lack the address.
+  const page = await mount(
+    [],
+    SERVICES,
+    sample.clients.slice(0, 1).map((client) => ({
+      ...client,
+      accounts_bound: [],
+      redirect_uri: callback,
+    }))
+  );
+  const said = () => page.container.textContent.split(callback).length - 1;
+  await page.press("Add account for Google");
+  await page.settled(callback);
+  vi.useFakeTimers({ toFake: ["clearTimeout", "setTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await page.submit();
+  await page.shows(/Go on without Google Admin/u);
+  await page.reviewedFor(["gmail", "google-drive"]);
+  assert.equal(said(), 0);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(31_000);
+  });
+  await page.shows(/the app lacks this one/u);
+  assert.equal(said(), 1);
 });
 
 test("what changed since the refused sign-in is on the page before the press that accepts it", async () => {

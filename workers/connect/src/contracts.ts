@@ -101,9 +101,17 @@ export const NewAppLink = Schema.Struct({
   ),
 });
 
+/** Where in an app's own settings the redirect address goes. */
+const RedirectIn = Schema.optionalKey(
+  ConnectingText(
+    "The way through the app's own settings to where the redirect address goes, without a full stop, such as: Authorization, then Configure next to OAuth 2.0 (3LO), then Callback URL. The page says it beside the address for an app that is there already, since a service that lacks the address may say so on its own page alone and send nobody back."
+  )
+);
+
 /** Where an OAuth app is registered, and the page that makes a new one from what connect knows. */
 const AppFrom = Schema.Struct({
   ...GetIt.fields,
+  redirect_in: RedirectIn,
   new_app: Schema.optionalKey(
     NewAppLink.annotate({
       description:
@@ -115,6 +123,7 @@ const AppFrom = Schema.Struct({
 /** The same for the page: the address finished. */
 const AppFromShown = Schema.Struct({
   ...GetIt.fields,
+  redirect_in: RedirectIn,
   new_url: Schema.optionalKey(
     Schema.String.annotate({
       description:

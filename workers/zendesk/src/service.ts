@@ -79,6 +79,8 @@ export const service = defineService({
     plans_url: "https://www.zendesk.com/pricing/",
     app_from: {
       how: "In Admin Center: Apps and integrations, then APIs, then OAuth clients, Add OAuth client, with the address shown here among its redirect URLs, and kind Confidential.",
+      redirect_in:
+        "Apps and integrations, then APIs, then OAuth clients, then Redirect URLs",
       url: "https://support.zendesk.com/hc/en-us/articles/4408845965210",
     },
     site_from: {

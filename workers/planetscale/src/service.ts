@@ -69,7 +69,9 @@ export const planetscale = defineService({
   },
   connecting: {
     app_from: {
-      how: "Optional, for creating and deleting branches and for deploy requests: in organization Settings → OAuth applications, create an app with Connect's callback on the app's domain, and tick every user and organization scope.",
+      how: "Optional, for creating and deleting branches and for deploy requests: in organization Settings → OAuth applications, create an app. Redirect URI: the address shown here. Domain: the same address up to the first slash after the host. Tick every user and organization scope.",
+      redirect_in:
+        "organization Settings, then OAuth applications, then its redirect URI",
       url: "https://planetscale.com/docs/api/reference/oauth",
     },
   },

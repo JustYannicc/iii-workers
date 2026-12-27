@@ -13,6 +13,7 @@ import type {
   SignInInput,
   SuiteRow,
 } from "../suites.ts";
+import { redirectPlace } from "./app-form.tsx";
 import type { App } from "./service.ts";
 
 export interface Reviewed {
@@ -42,7 +43,7 @@ export const asReviewed = (
     ? { ...action, first: review }
     : action;
 
-/** The address the app has to allow, unless iii knows that it does. */
+/** The address the app has to allow, unless it has an account, as far as iii knows at that address. */
 const toAllow = (
   app: App | undefined,
   review: ProviderReview | undefined
@@ -56,12 +57,20 @@ const toAllow = (
     : callback;
 };
 
+/** The address `ReviewLines` says the app has to allow, when it says one. */
+export const addressSaid = (
+  app: App | undefined,
+  { input, review }: Reviewed
+): string | undefined =>
+  input === undefined ? undefined : toAllow(app, review);
+
 const hostOf = (address: string): string => URL.parse(address)?.host ?? address;
 
 export const ReviewLines = ({
   app,
-  reviewed: { input, review },
+  reviewed,
   row,
+  saidBeside,
   suite,
 }: {
   /** The app it goes through, when that is known here. */
@@ -69,13 +78,21 @@ export const ReviewLines = ({
   readonly reviewed: Reviewed;
   /** The account it is for; none for a new one. */
   readonly row: AccountRow | undefined;
+  /** The address that what stands beside this says already: only another one is said here. */
+  readonly saidBeside?: string | undefined;
   readonly suite: SuiteRow;
 }) => {
+  const { input, review } = reviewed;
   if (input === undefined) {
     return null;
   }
   const pages = pagesOf(suite, input, row);
-  const callback = toAllow(app, review);
+  const callback = addressSaid(app, reviewed);
+  // One kept apart signs in through another service's app, whose own row says where it goes.
+  const place =
+    suite.apart === true
+      ? undefined
+      : redirectPlace(suite.name, (suite.needsApp ?? suite.newApp)?.from);
   return (
     <div className="text-muted-foreground flex flex-col gap-1 text-pretty [overflow-wrap:anywhere]">
       {review !== undefined && (
@@ -100,14 +117,17 @@ export const ReviewLines = ({
           {name} moved from {from} to {to}.
         </p>
       ))}
-      {callback !== undefined && (
-        <div className="flex items-center gap-2">
-          <p className="min-w-0 flex-1">
-            The app must allow this redirect address:{" "}
-            <code className="font-mono text-xs select-all">{callback}</code>
-          </p>
-          <CopyButton label="Copy the redirect address" value={callback} />
-        </div>
+      {callback !== undefined && callback !== saidBeside && (
+        <>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1">
+              The app must allow this redirect address:{" "}
+              <code className="font-mono text-xs select-all">{callback}</code>
+            </p>
+            <CopyButton label="Copy the redirect address" value={callback} />
+          </div>
+          {place !== undefined && <p>{place}</p>}
+        </>
       )}
     </div>
   );

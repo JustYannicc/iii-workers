@@ -9,7 +9,10 @@ import type {
   SuiteRow,
 } from "./suites.ts";
 
-type AppFrom = GetItRow & { readonly new_url?: string };
+type AppFrom = GetItRow & {
+  readonly new_url?: string;
+  readonly redirect_in?: string;
+};
 
 /**
  * Where a suite's app is registered, only when every service that says says the same: a suite of
@@ -24,9 +27,18 @@ const agreedFrom = (
 /** Where a new app is made: the service's own form, filled in, when it can be opened so. */
 const newAppFrom = ({
   new_url: newUrl,
-  ...from
-}: AppFrom): NonNullable<AppRedirects["from"]> =>
-  newUrl === undefined ? from : { ...from, newUrl };
+  redirect_in: redirectIn,
+  ...given
+}: AppFrom): NonNullable<AppRedirects["from"]> => {
+  const from: Mutable<NonNullable<AppRedirects["from"]>> = given;
+  if (newUrl !== undefined) {
+    from.newUrl = newUrl;
+  }
+  if (redirectIn !== undefined) {
+    from.redirectIn = redirectIn;
+  }
+  return from;
+};
 
 type SuiteApps = Pick<
   SuiteRow,
@@ -65,7 +77,15 @@ export const appOf = (
       site: item.site,
       usable,
     };
-    if (usable && item.registered_redirect_uri === item.redirect_uri) {
+    // Only the service knows what its app allows, and an app having been given beside the address
+    // says nothing of it. One with an account most likely has it, so nothing is said there; one
+    // given before connect kept that address counts by its accounts alone.
+    const given = item.registered_redirect_uri ?? item.redirect_uri;
+    if (
+      usable &&
+      item.accounts_bound.length > 0 &&
+      given === item.redirect_uri
+    ) {
       client.knowsAddress = true;
     }
     return [client];

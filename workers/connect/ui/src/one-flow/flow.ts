@@ -161,6 +161,24 @@ export const isOwnApp = (
   app !== AUTOMATIC &&
   (app !== ITS_OWN || automatic !== true);
 
+/**
+ * The same for a sign-in that waits on the row, where the page does not know which app it went
+ * through: a service that makes one by itself may have used that.
+ */
+export const surelyOwnApp = (service: Service): boolean =>
+  signsInWithApp(service) && service.automatic !== true;
+
+/** The address said with what to check in the person's own app, where that is said at all. */
+export const addressToCheck = (
+  service: Service,
+  app: string | undefined,
+  /** Whether the sign-in waits on the row, not in the dialog. */
+  onRow: boolean
+): string | undefined =>
+  (onRow ? surelyOwnApp(service) : isOwnApp(service, app))
+    ? service.redirect
+    : undefined;
+
 /** Whether nothing is left to ask for of what the person can tick. */
 export const nothingLeft = ({ uses }: Service, { leftOut }: Flow): boolean =>
   uses !== undefined &&
