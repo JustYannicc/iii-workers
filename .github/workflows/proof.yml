@@ -13,13 +13,13 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: background harness tests, folder: harness, commit: 8d0bb7800aa26b25ffc8b5befa542640f2ba7413, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
-          - { name: background harness clippy, folder: harness, commit: 8d0bb7800aa26b25ffc8b5befa542640f2ba7413, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: background scenarios, folder: harness/tests/integration, commit: 8d0bb7800aa26b25ffc8b5befa542640f2ba7413, run: "cargo test --locked --no-fail-fast" }
+          - { name: background harness tests, folder: harness, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: background harness clippy, folder: harness, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: background scenarios, folder: harness/tests/integration, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "cargo test --locked --no-fail-fast" }
           - { name: cache context-manager tests, folder: context-manager, commit: 8c5346f908037067b40ddcd549e0ee2c3478df2d, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
           - { name: cache context-manager clippy, folder: context-manager, commit: 8c5346f908037067b40ddcd549e0ee2c3478df2d, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: cache harness tests, folder: harness, commit: df1439c743ca07bed52117eb879e2baae905baae, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
-          - { name: cache harness clippy, folder: harness, commit: df1439c743ca07bed52117eb879e2baae905baae, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cache harness tests, folder: harness, commit: 06b6826f4536915df8f7b5067ec3248d072f1a44, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: cache harness clippy, folder: harness, commit: 06b6826f4536915df8f7b5067ec3248d072f1a44, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -81,8 +81,8 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: background page types, commit: 8d0bb7800aa26b25ffc8b5befa542640f2ba7413, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
-          - { name: background page tests, commit: 8d0bb7800aa26b25ffc8b5befa542640f2ba7413, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/hooks src/pages/Configuration" }
+          - { name: background page types, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: background page tests, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/hooks src/pages/Configuration" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -98,8 +98,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: background-harness, worker: harness, commit: 8d0bb7800aa26b25ffc8b5befa542640f2ba7413 }
-          - { name: cache-harness, worker: harness, commit: df1439c743ca07bed52117eb879e2baae905baae }
+          - { name: background-harness, worker: harness, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b }
+          - { name: cache-harness, worker: harness, commit: 06b6826f4536915df8f7b5067ec3248d072f1a44 }
           - { name: cache-context-manager, worker: context-manager, commit: 8c5346f908037067b40ddcd549e0ee2c3478df2d }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
