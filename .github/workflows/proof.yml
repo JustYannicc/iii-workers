@@ -26,7 +26,7 @@ jobs:
   provider-panel:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env: { COMMIT: 7a658519213d26dfb507650bcca6e9d80a9b1bcd }
+    env: { COMMIT: 5737e58fd202f891304168c7763d0f376a503010 }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
