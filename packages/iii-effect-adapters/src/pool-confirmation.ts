@@ -4,13 +4,16 @@ import { SqlClient, SqlError } from "effect/sql";
 
 import { check, LeaseLost, renew, withConfirmation } from "./generation.ts";
 import type { Generation } from "./generation.ts";
+import { lookAtLease } from "./lease-look.ts";
+import type { DatabaseReadOnly } from "./lease-look.ts";
 import { databaseAway } from "./pool-database-away.ts";
 
+type Failure = DatabaseReadOnly | LeaseLost | SqlError.SqlError;
 const nanos = 1_000_000n;
 const retryMs = 250;
 // Only the name of the fault depends on this. The deadline below ends a writer
 // that cannot renew, whatever the database answers.
-const transient = (error: LeaseLost | SqlError.SqlError) =>
+const transient = (error: Failure) =>
   SqlError.isSqlError(error) &&
   (error.isRetryable || databaseAway(error) !== undefined);
 
@@ -135,12 +138,10 @@ export const confirmation = (options: Options) => {
       }
       return Effect.void;
     });
-  const attempt = <R>(
-    work: Effect.Effect<void, LeaseLost | SqlError.SqlError, R>
-  ) =>
+  const attempt = <R>(work: Effect.Effect<void, Failure, R>) =>
     Effect.suspend(() => {
       const version = epoch;
-      const failed = (cause: LeaseLost | SqlError.SqlError) => {
+      const failed = (cause: Failure) => {
         if (cause instanceof LeaseLost) {
           return lost;
         }
@@ -171,9 +172,10 @@ export const confirmation = (options: Options) => {
         )
       );
     });
-  const ready = attempt(check(acquired)).pipe(
-    Effect.map((ok) => ok && (!pauseMs || fresh()))
-  );
+  const verified = check(acquired);
+  const observed = lookAtLease(acquired);
+  const held = (work: typeof verified | typeof observed) =>
+    attempt(work).pipe(Effect.map((ok) => ok && (!pauseMs || fresh())));
   const renewal = renew(acquired, ttlMs);
   const beat = Effect.gen(function* heartbeat() {
     while (!stopped()) {
@@ -235,7 +237,9 @@ export const confirmation = (options: Options) => {
     fresh,
     wait,
     next: waitForProof(true),
-    ready,
+    ready: held(verified),
+    /** `ready` for a look that lets nothing through. It takes no lock. */
+    look: held(observed),
     shared,
     retire: Effect.sync(() => {
       retiring = true;

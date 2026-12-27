@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Cause, Effect, Exit, Option, Predicate } from "effect";
+import { SqlClient } from "effect/sql";
 import {
   acquire,
   createLeaseTable,
@@ -167,7 +168,15 @@ test("a new generation distinguishes the two busy listeners from a directory fai
       );
       assert.equal(stale.exitCode, 103);
       const { ready } = yield* listeners(next, settings, 0, 0);
+      // PostgreSQL notes the last transaction that locked the row in it.
+      // Readiness only looks, so it never waits for a commit.
+      const lastLock = Effect.gen(function* readLastLock() {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql`SELECT xmax::text FROM pool_leases`;
+      });
+      const before = yield* lastLock;
       assert.equal(yield* ready, true);
+      assert.deepEqual(yield* lastLock, before);
     }).pipe(Effect.scoped, Effect.provide(postgres))
   );
 });
