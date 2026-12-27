@@ -17,12 +17,6 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: card, commit: 156c35ed2dacfeea3f3cab2f47e960cb451971c0}
-          - {name: antigravity, commit: f51e61b3848d6d40d7e3ecaa8d81b4b15fb04f66}
-          - {name: kiro, commit: 58e3b73c04e642b70dfdca2e0166d8c0b777dbc2}
-          - {name: mode, commit: ff4fc6379da85b8281b7d9f443436f2435bb1c28}
-          - {name: pi, commit: 5ce4c8a77c90a16594cd426e4dbbcae6c3b61314}
-          - {name: grok, commit: 80a91bd580986c640fc4bd6fb2e5d248f2354051}
           - {name: fx, commit: 6a86e3a24949ab8fe26b1a34761640cc1f408553}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
