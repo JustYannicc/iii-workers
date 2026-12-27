@@ -22,6 +22,7 @@ import type {
   ProjectionWeek,
 } from "./projection.ts";
 import {
+  answerThrough,
   consistentOwnership,
   consistentScopes,
   DEFAULT_MAX_SAMPLE_GAP_MS,
@@ -1187,7 +1188,7 @@ const latestRoutes = (
           observedInTime(
             route,
             latest.at,
-            now,
+            answerThrough(countsEachLimit(provider, latest), latest.at, now),
             maxSampleGapMs,
             ...planBalance(
               countsEachLimit(provider, latest),
@@ -1391,16 +1392,13 @@ const sampleFresh = (
   if (reading.at > referenceAt || referenceAt - reading.at >= maxSampleGapMs) {
     return false;
   }
-  const balance = planBalance(
-    countsEachLimit(provider, reading),
-    reading.at,
-    referenceAt,
-    maxSampleGapMs
-  );
+  const counted = countsEachLimit(provider, reading);
+  const through = answerThrough(counted, reading.at, referenceAt);
+  const balance = planBalance(counted, reading.at, referenceAt, maxSampleGapMs);
   const fresh = compactFresh(
     reading,
     provider,
-    referenceAt,
+    through,
     maxSampleGapMs,
     ...balance
   );
@@ -1418,13 +1416,7 @@ const sampleFresh = (
         route.unavailable !== true &&
         route.connected &&
         route.windows.length > 0 &&
-        observedInTime(
-          route,
-          reading.at,
-          referenceAt,
-          maxSampleGapMs,
-          ...balance
-        )
+        observedInTime(route, reading.at, through, maxSampleGapMs, ...balance)
     )
   );
 };

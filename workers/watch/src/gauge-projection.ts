@@ -14,6 +14,7 @@ import type {
 import {
   DEFAULT_MAX_SAMPLE_GAP_MS,
   LONGEST_CARRIED_MS,
+  NEXT_CAPTURE_MS,
   observedInTime,
 } from "./readings.ts";
 import type { Reading, RouteReading } from "./readings.ts";
@@ -168,7 +169,10 @@ export const observation = (
   );
   const observedAt = Math.min(...times);
   const expiresAt = Math.min(
-    observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
+    Math.max(
+      observedAt + DEFAULT_MAX_SAMPLE_GAP_MS,
+      counted ? inventoryNow.at + NEXT_CAPTURE_MS : 0
+    ),
     // A limit that refills in between has its whole allowance then.
     ...(counted ? [] : windows.flatMap((row) => row.resetAt ?? []))
   );

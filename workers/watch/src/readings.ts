@@ -71,6 +71,16 @@ export const DEFAULT_MAX_SAMPLE_GAP_MS = 120_000;
  * and 26 seconds if the last one ran late. */
 export const LONGEST_CARRIED_MS = 2 * DEFAULT_MAX_SAMPLE_GAP_MS;
 
+/** When the next capture has to be there: it follows after a minute, may start
+ * five seconds late and run for 21. */
+export const NEXT_CAPTURE_MS = 86_000;
+
+/** Until when a plan that counts each limit needs an account's answer to hold.
+ * The answer was current in its own capture, and no newer one can exist before
+ * the next. Once that is overdue, the age of the answer counts again. */
+export const answerThrough = (counted: boolean, at: number, through: number) =>
+  counted && through - at < NEXT_CAPTURE_MS ? Math.min(at, through) : through;
+
 // A recent poll does not make an old balance fresh.
 export const observedInTime = (
   route: RouteReading,
