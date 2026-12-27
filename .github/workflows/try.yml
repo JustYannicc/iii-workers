@@ -18,9 +18,9 @@ jobs:
           - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 10, background: "0" }
           - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 30, background: "0" }
           - { label: main, commit: 804d403ef44304a73e4edc5e3790481fbcccd362, windows: 30, background: "1" }
-          - { label: own, commit: 315bac8b56236ddb807397e7722fe11227bf4a05, windows: 1, background: "0" }
-          - { label: own, commit: 315bac8b56236ddb807397e7722fe11227bf4a05, windows: 30, background: "0" }
-          - { label: own, commit: 315bac8b56236ddb807397e7722fe11227bf4a05, windows: 30, background: "1" }
+          - { label: own, commit: 0d49bfb53f28da0eb894eb2620710a7246abeee3, windows: 1, background: "0" }
+          - { label: own, commit: 0d49bfb53f28da0eb894eb2620710a7246abeee3, windows: 30, background: "0" }
+          - { label: own, commit: 0d49bfb53f28da0eb894eb2620710a7246abeee3, windows: 30, background: "1" }
     steps:
       - name: Get the commit and the script
         run: |
@@ -61,7 +61,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 315bac8b56236ddb807397e7722fe11227bf4a05 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d49bfb53f28da0eb894eb2620710a7246abeee3 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
       # Engine and workers from an earlier public run; the pages are built here from the commit above.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
@@ -97,7 +97,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 315bac8b56236ddb807397e7722fe11227bf4a05 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d49bfb53f28da0eb894eb2620710a7246abeee3 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: The console's tests
@@ -109,7 +109,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 315bac8b56236ddb807397e7722fe11227bf4a05 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d49bfb53f28da0eb894eb2620710a7246abeee3 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, format and design rules
@@ -124,7 +124,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 315bac8b56236ddb807397e7722fe11227bf4a05 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0d49bfb53f28da0eb894eb2620710a7246abeee3 && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
