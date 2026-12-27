@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: de4bd1ef7439908492ab7809cd8cd6dc56ca36d4
+  COMMIT: 946035a887ec9828acdf519f0988c456791a26d8
   III_TELEMETRY_ENABLED: "false"
   FILES: e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SkillPhraseCard.tsx src/components/chat/composer/tiptap/hold-place.ts src/components/chat/composer/tiptap/skill-phrases.test.tsx src/components/chat/composer/tiptap/skill-phrases.ts src/components/chat/composer/tiptap/spoken-words.ts src/lib/composer-place.test.ts src/lib/composer-place.ts src/lib/skill-phrases.test.ts src/lib/skill-phrases.ts src/types/injectable-ui.ts 
 jobs:
