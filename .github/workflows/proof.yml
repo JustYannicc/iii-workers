@@ -9,22 +9,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        change:
-          - { name: data files, commit: 50a81bb779ec867eac75073b7b52e8c31f5bc231 }
-          - { name: paths in running text, commit: d5feea79001c25d8b51f69b6b40f9620eff5b5c8 }
-        part:
-          - { name: lint, run: "pnpm lint && pnpm lint:design" }
-          - { name: types, run: "pnpm exec tsc -b --noEmit" }
-          - { name: tests 1 of 2, run: "pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
-          - { name: tests 2 of 2, run: "pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
-    name: ${{ matrix.change.name }}, ${{ matrix.part.name }}
+        include:
+          - { change: data files, commit: a2f8bdb117b26d0472a4c8dd092ef56ccf87bb32, folder: ade/web, part: lint, run: "node scripts/generate-vendor-shims.mjs && pnpm lint && pnpm lint:design" }
+          - { change: data files, commit: a2f8bdb117b26d0472a4c8dd092ef56ccf87bb32, folder: ade/web, part: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { change: data files, commit: a2f8bdb117b26d0472a4c8dd092ef56ccf87bb32, folder: ade/web, part: tests 1 of 2, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { change: data files, commit: a2f8bdb117b26d0472a4c8dd092ef56ccf87bb32, folder: ade/web, part: tests 2 of 2, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { change: paths in running text, commit: d5feea79001c25d8b51f69b6b40f9620eff5b5c8, folder: ade/web, part: lint, run: "node scripts/generate-vendor-shims.mjs && pnpm lint && pnpm lint:design" }
+          - { change: paths in running text, commit: d5feea79001c25d8b51f69b6b40f9620eff5b5c8, folder: ade/web, part: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { change: paths in running text, commit: d5feea79001c25d8b51f69b6b40f9620eff5b5c8, folder: ade/web, part: tests 1 of 2, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { change: paths in running text, commit: d5feea79001c25d8b51f69b6b40f9620eff5b5c8, folder: ade/web, part: tests 2 of 2, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { change: Mermaid files, commit: ffd244475c81b92a5d5b79ee2cf092cfe730c9c7, folder: ide/ui, part: types, run: "pnpm exec tsc -p tsconfig.json --noEmit" }
+          - { change: Mermaid files, commit: ffd244475c81b92a5d5b79ee2cf092cfe730c9c7, folder: ide/ui, part: tests, run: "pnpm exec vitest run" }
+    name: ${{ matrix.change }}, ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.change.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: node scripts/generate-vendor-shims.mjs && ${{ matrix.part.run }}
+      - working-directory: ${{ matrix.folder }}
+        run: ${{ matrix.run }}
