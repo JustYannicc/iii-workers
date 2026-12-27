@@ -1,0 +1,87 @@
+name: Proof of public commits of acp-client
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+jobs:
+  worker:
+    name: ${{ matrix.what }}, ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        what: [limit, questions, sub-agents, commands]
+        check: [tests, clippy]
+        include:
+          - what: limit
+            commit: f60954aa99529e16a0aff450e069412e40be2b5a
+          - what: questions
+            commit: 90fa93a377496e5902ee4b8c7ea899a8741dbe54
+          - what: sub-agents
+            commit: ada1d5096e301229b6c8320a5d555e70712844ea
+          - what: commands
+            commit: 4a62d00cba3d1355c62a077a3998fb981d403777
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir acp-client/ui build
+      - name: Tests
+        if: matrix.check == 'tests'
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo test --locked --all-features --no-fail-fast
+      - name: Format and Clippy
+        if: matrix.check == 'clippy'
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          f=0; cargo fmt --check || f=1
+          c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
+          echo "fmt $f clippy $c"; [ "$f$c" = 00 ]
+  real-codex:
+    name: ${{ matrix.what }} through a real Codex
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - what: questions
+            commit: 90fa93a377496e5902ee4b8c7ea899a8741dbe54
+          - what: sub-agents
+            commit: ada1d5096e301229b6c8320a5d555e70712844ea
+          - what: commands
+            commit: 4a62d00cba3d1355c62a077a3998fb981d403777
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Install Codex
+        run: |
+          for version in 0.156.0 0.180.0 latest; do
+            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
+          done
+          wait
+          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
+      - name: Run it with each Codex
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          failed=0
+          for codex in "$RUNNER_TEMP"/codex/*; do
+            echo "Codex $(basename "$codex")"
+            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
+          done
+          exit "$failed"
