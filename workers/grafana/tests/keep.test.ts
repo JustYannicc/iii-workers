@@ -133,6 +133,7 @@ test("an invitation refused with 412 says that they may be a member already, or 
 
 test("an invitation refused with 500 says that they may be in the organisation with this role", async () => {
   const reason = await refusedInvite(500, "Failed to send email");
+  assert.match(reason, /look before sending it again\. The mail may/u);
   assert.match(reason, /may be in the organisation now, with this role/u);
   assert.match(reason, /the invitation may be kept unsent/u);
   assert.match(reason, LOOK);

@@ -117,6 +117,23 @@ test("a change connect did not answer may have been made, and a read says nothin
   assert.doesNotMatch(String(await silent("GET")), /change/u);
 });
 
+/** What adding a video to a list fails with when YouTube answers the change 503 with these headers. */
+const inTrouble = async (headers: Readonly<Record<string, string>>) => {
+  const { run } = standIn((request: Sent) =>
+    request.method === "GET"
+      ? ok(page([]))
+      : { body: null, headers, status: 503 }
+  );
+  return String(
+    failure(await run(call(watching.addToList, { item_id: "v1", list: "PL1" })))
+  );
+};
+test("a change YouTube had trouble with may have been made, unless it says when to come back", async () => {
+  const UNSURE = /Nobody can tell whether the change was made/u;
+  assert.match(await inTrouble({}), UNSURE);
+  assert.doesNotMatch(await inTrouble({ "retry-after": "30" }), UNSURE);
+});
+
 test("a token without the scope, said only as Google's ErrorInfo, asks the person to sign in again too", async () => {
   // The shape every Google API gives (https://google.aip.dev/193), with the reason and the words
   // https://docs.cloud.google.com/docs/authentication/troubleshoot-adc names, and no errors[].

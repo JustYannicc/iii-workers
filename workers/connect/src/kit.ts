@@ -43,7 +43,13 @@ import {
 import { GOOGLE_APIS_PAGE, googleApiOf } from "./google-apis.ts";
 import { REDIRECTS } from "./http-redirects.ts";
 import { isNotGivenFor } from "./inputs-ahead.ts";
-import { asksForChange, leftOpen, leftOpenAfter } from "./left-open.ts";
+import {
+  asksForChange,
+  failedOpenly,
+  leftOpen,
+  leftOpenAfter,
+} from "./left-open.ts";
+import type { Answered } from "./left-open.ts";
 import { fromSaying, say, sayingOf, statusMeant as meantBy } from "./said.ts";
 import { asksSecret, PAYLOADS_ON } from "./secret-answers.ts";
 import { wordsOf } from "./service-choice.ts";
@@ -94,20 +100,30 @@ export const unansweredMeant = (
 ): string => unanswered({ method }, failure, request).text;
 
 /** Why an answer is no 2xx, in connect's words: by its status, and for a write by what that leaves open. */
-const meantFor = (status: number, method: ServiceCall["method"]) =>
-  method !== "GET" && isUndecided(status)
-    ? leftOpen(say(REDIRECTS.has(status) ? "kit.redirected" : "kit.undecided"))
+const meantFor = (answered: Answered, isWrite: boolean) => {
+  const { status } = answered;
+  if (isWrite && isUndecided(status)) {
+    return leftOpen(
+      say(REDIRECTS.has(status) ? "kit.redirected" : "kit.undecided")
+    );
+  }
+  return isWrite && failedOpenly(answered)
+    ? leftOpenAfter(meantBy(status))
     : meantBy(status);
+};
 
 /**
  * What a status means, in connect's words (`has nothing there`): the reason the kit gives a
  * refusal, for a worker that builds a `ServiceRefused` from an answer it read itself. With the
- * `method` of a request that changes something, a redirect says that nobody can tell whether it did.
+ * `method` of a request that changes something, a redirect or a server error says that nobody can tell
+ * whether it did; a POST that only reads gives none. With the answer's `headers` a 503 that says when
+ * to come back is told apart: nothing was done.
  */
 export const statusMeant = (
   status: number,
-  method: ServiceCall["method"] = "GET"
-): string => meantFor(status, method).text;
+  method: ServiceCall["method"] = "GET",
+  headers?: Answered["headers"]
+): string => meantFor({ headers, status }, method !== "GET").text;
 
 /**
  * A refusal's machine code as the service's description declares it, and why it was refused: by the
@@ -115,25 +131,29 @@ export const statusMeant = (
  */
 const refusalIn = (
   service: Service,
-  refusal: Refusal,
-  method: ServiceCall["method"] = "GET"
+  refusal: Answered & Refusal,
+  isWrite: boolean
 ) => {
   const code = codeIn(service, refusal);
   return {
     code,
     reason: saysApiOff(service, refusal.status, code)
       ? say("kit.api-off")
-      : meantFor(refusal.status, method),
+      : meantFor(refusal, isWrite),
   };
 };
 
-/** The same for a worker that builds a `ServiceRefused` from an answer it read itself. */
+/** The same for a worker that builds a `ServiceRefused` from an answer it read itself: see statusMeant. */
 export const refusalMeant = (
   service: Service,
-  refusal: Refusal,
+  refusal: Answered & Refusal,
   method: ServiceCall["method"] = "GET"
 ) => {
-  const { code = "other", reason } = refusalIn(service, refusal, method);
+  const { code = "other", reason } = refusalIn(
+    service,
+    refusal,
+    method !== "GET"
+  );
   return { code, reason: reason.text };
 };
 
@@ -483,15 +503,24 @@ export const defineService = (service: Service) => {
   /** The answer, or `ServiceRefused` when it is not a 2xx. */
   const accepted = Effect.fnUntraced(function* accepted<
     A extends Pick<typeof request.output.Type, "body" | "headers" | "status">,
-  >(response: A, answer: "json" | "base64") {
+  >(
+    input: Parameters<typeof asksForChange>[0],
+    response: A,
+    answer: "json" | "base64"
+  ) {
     if (response.status < 200 || response.status >= 300) {
       // The status in connect's words, and the service's own code only when its description
       // declares it: the service's message may echo what the request carried. The body is still
       // the caller's to read, through the answer itself.
-      const { code, reason } = refusalIn(service, {
-        body: refusalBody(response.body, answer),
-        status: response.status,
-      });
+      const { code, reason } = refusalIn(
+        service,
+        {
+          body: refusalBody(response.body, answer),
+          headers: response.headers,
+          status: response.status,
+        },
+        asksForChange(input)
+      );
       return yield* serviceRefused(
         service.name,
         response.status,
@@ -514,7 +543,7 @@ export const defineService = (service: Service) => {
       "body" | "redirect" | "redirect_host" | "status"
     >
   ) {
-    const { account, method, redirects } = input;
+    const { account, redirects } = input;
     // An exact account's request follows none, and says nothing of one.
     if (
       redirects === "none" &&
@@ -531,7 +560,7 @@ export const defineService = (service: Service) => {
     return yield* serviceRefused(
       service.name,
       status,
-      isWrite ? meantFor(status, method) : say("kit.redirected"),
+      isWrite ? meantFor({ status }, true) : say("kit.redirected"),
       undefined,
       undefined,
       response.redirect_host ?? undefined
@@ -548,7 +577,7 @@ export const defineService = (service: Service) => {
       ? exactly(input, account, answer)
       : asNamed(input, account, answer);
     yield* stopped(input, response);
-    return yield* accepted(response, answer);
+    return yield* accepted(input, response, answer);
   });
 
   // Only a request that carries an input for one person can lack one: elsewhere it is a fault.
@@ -593,7 +622,7 @@ export const defineService = (service: Service) => {
       const where = to === undefined ? undefined : held(to);
       if (to === undefined || where === undefined || asked.method !== "GET") {
         yield* stopped(input, response);
-        const { body, headers } = yield* accepted(response, "json");
+        const { body, headers } = yield* accepted(input, response, "json");
         return { body, headers: headers ?? {} };
       }
       const log = yield* EvlogLogger;

@@ -15,6 +15,27 @@ export const asksForChange = ({
   readonly reads?: boolean | undefined;
 }) => method !== "GET" && !(method === "POST" && reads === true);
 
+/** An answer's status, and its headers as connect passes them on: names in lower case. */
+export interface Answered {
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+  readonly status: number;
+}
+
+const NOT_IMPLEMENTED = 501;
+const UNAVAILABLE = 503;
+
+/**
+ * Whether a server error says nothing of the change it answers: what stands in front of a service gives
+ * up on it too (a 502, a 504), and a service can fail once it made the change. Two say that nothing was
+ * done: a 501, for which the service cannot do such a request at all, and a 503 that says when to come
+ * back. No error code does: gRPC's UNAVAILABLE, which Google sends with a 503, is not safe to repeat for
+ * a change (https://grpc.io/docs/guides/status-codes/).
+ */
+export const failedOpenly = ({ headers, status }: Answered) =>
+  status >= 500 &&
+  status !== NOT_IMPLEMENTED &&
+  !(status === UNAVAILABLE && headers?.["retry-after"] !== undefined);
+
 /** Said after `first`, a whole sentence with its full stop: nobody can tell whether it was made. */
 export const leftOpen = (first: Said) =>
   say("said.joined", { first, rest: say("kit.redirected-write") });

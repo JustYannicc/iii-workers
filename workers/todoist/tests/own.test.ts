@@ -557,6 +557,21 @@ test("a command Todoist refuses inside a 200 is a refusal with its status, witho
   assert.ok(!JSON.stringify(result.failure).includes("priority 9"));
 });
 
+test("a command Todoist had trouble with inside a 200 may have been carried out", async () => {
+  const { run } = standIn((asked) =>
+    ok({ sync_status: { [commandIn(asked).uuid]: { http_code: 500 } } })
+  );
+  const result = await run(
+    call(createFilter, { name: "Important", query: "priority 1" })
+  );
+  assert.ok(result._tag === "Failure");
+  assert.deepEqual(refusedWith(result.failure), { code: "other", status: 500 });
+  assert.match(
+    String(result.failure),
+    /Nobody can tell whether the change was made/u
+  );
+});
+
 test("a sync answer that does not name the command is not taken for a success", async () => {
   const { run } = standIn(ok({ sync_status: {} }));
   const result = await run(

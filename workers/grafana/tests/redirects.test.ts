@@ -203,6 +203,21 @@ test("a redirect to another host is an answer to no function: it fails with that
   }
 });
 
+test("a query a person approved may have run when Grafana had trouble", async () => {
+  const query = {
+    datasource: "pg",
+    datasourceName: "Platform",
+    model: { rawSql: "delete from jobs" },
+  };
+  const { failure, said } = await allowed(runQuery, query, ({ method }) =>
+    method === "GET"
+      ? ok({ name: "Platform", uid: "pg" })
+      : { body: null, status: 504 }
+  );
+  assert.equal(failure, "ServiceRefused", said);
+  assert.match(said, /Nobody can tell whether the change was made/u);
+});
+
 test("neither a write nor a read it is held to is followed, not even to a path grafana::api::get reads", async () => {
   await Promise.all(
     // The folder, by the name it has, and the change itself.

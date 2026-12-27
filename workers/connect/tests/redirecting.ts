@@ -25,7 +25,7 @@ export const UNSURE = /Nobody can tell whether the change was made/u;
 const DROPPED = new Set(["/gone", "/lapsed", "/licence"]);
 /**
  * A server here: `/to/<status>` answers with that status and `leads` as its location, `/no/<status>`
- * refuses, `/gone` and `/licence` drop the connection, `/half` does so in the middle of its answer,
+ * refuses, `/no/<status>/later` with a Retry-After of 30 seconds, `/gone` and `/licence` drop the connection, `/half` does so in the middle of its answer,
  * `/lapsed` ends the first sign-in it gets, everywhere, and drops the connection of any other,
  * `/large` answers with 1000 letters, anything else 200 as a page.
  */
@@ -91,6 +91,9 @@ const serverHere = async (leads: (path: string) => string) => {
       } else {
         // As many services do, the body of a redirect names the address again.
         response.setHeader("content-type", "text/plain");
+        if (url.endsWith("/later")) {
+          response.setHeader("retry-after", "30");
+        }
         if (kind === "to") {
           response.setHeader("location", leads(url));
           response.setHeader("link", `<${leads(url)}>; rel=next`);

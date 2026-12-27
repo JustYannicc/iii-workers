@@ -2,14 +2,19 @@
 import assert from "node:assert/strict";
 
 import { refusedWith } from "connect/testing";
-import { call } from "iii-effect";
+import { Effect, Schema } from "effect";
+import type { FunctionSpec } from "iii-effect";
+import { call, CallFailed } from "iii-effect";
 import { test } from "vitest";
 
 import {
   listDatasources,
   queryDatasource,
+  runQuery,
   ServiceRefused,
 } from "../src/contracts.ts";
+import { grafana as description } from "../src/service.ts";
+import { gated, once } from "./gate.ts";
 import { grafana, ok } from "./harness.ts";
 
 test("data sources are listed with the uid a query needs", async () => {
@@ -228,4 +233,45 @@ test("any other refusal is ServiceRefused with its status, not Grafana's message
     status: 404,
   });
   assert.ok(!result.failure.message.includes("Data source not found"));
+});
+
+const saysItReads = Schema.is(Schema.Struct({ reads: Schema.Literal(true) }));
+/** How a query ends that connect does not answer, and whether connect was told that it only reads. */
+const unheard = async <I, O, E>(query: FunctionSpec<I, O, E>, input: I) => {
+  const told: boolean[] = [];
+  const { run } = grafana(
+    { "GET /api/datasources/uid/pg": ok({ name: "Platform", uid: "pg" }) },
+    gated,
+    {
+      intercept: ({ functionId, payload }, proceed) => {
+        if (
+          functionId !== "connect::request" ||
+          !JSON.stringify(payload).includes("/api/ds/query")
+        ) {
+          return proceed;
+        }
+        told.push(saysItReads(payload));
+        return Effect.fail(
+          new CallFailed({ code: "TIMEOUT", functionId, message: "too late" })
+        );
+      },
+      service: description.service,
+    }
+  );
+  const result = await run(once(query, input));
+  assert.ok(result._tag === "Failure");
+  return { said: JSON.stringify(result.failure), told };
+};
+
+test("a query a person approved may have run when connect did not answer, and one that reads says nothing of it", async () => {
+  const approved = await unheard(runQuery, {
+    datasource: "pg",
+    datasourceName: "Platform",
+    model: { rawSql: "delete from jobs" },
+  });
+  assert.match(approved.said, /Nobody can tell whether the change was made/u);
+  assert.deepEqual(approved.told, [false]);
+  const read = await unheard(queryDatasource, { datasource: "pg", expr: "up" });
+  assert.doesNotMatch(read.said, /change/u);
+  assert.deepEqual(read.told, [true]);
 });
