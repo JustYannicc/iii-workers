@@ -12,21 +12,26 @@ jobs:
       matrix:
         include:
           - name: retry
-            commit: f35db2cc016268347cc66ce90b51d33478cfdfb3
-            file: src/cli/stream.rs
-            tests: cli::stream
-            undo: "s/if std::mem::take\\(&mut self.again\\)/if std::mem::take(\\&mut self.again) \\&\\& false/"
-            fails: the_next_try_replaces_a_reply_that_broke_off
-            undo2: "s/if std::mem::take\\(&mut self.again\\)/if std::mem::take(\\&mut self.again) || true/"
-            fails2: a_reply_nobody_asks_for_again_stays
+            commit: f10279e3999f7623e59ea4f722c82912b8e9f7a8
+            tests: "cli::stream"
+            undo: |
+              the_next_try_replaces_a_reply_that_broke_off src/cli/stream.rs s/self.replaced.push\(cut\);/drop(cut);/
+              the_finished_blocks_of_a_reply_that_broke_off_stay src/cli/stream.rs s/if self.written.as_ref.. != Some..cut.message. /if true /
+              a_reply_nobody_asks_for_again_stays src/cli/stream.rs s/^        self.(broken|replaced).clear..;//
           - name: connections
-            commit: 84868625d99059f2b8165825f41ebc8cdf13cb2e
-            file: src/cli/proxy.rs
-            tests: cli::proxy
-            undo: "/u128::from.idle. < REUSE_WITHIN/d"
-            fails: a_connection_idle_for_long_gets_no_request
-            undo2: "s/tokio::time::timeout.CONNECT_TIMEOUT, connected..await[?][?]/connected.await?/"
-            fails2: a_server_that_never_answers_the_handshake_is_given_up
+            commit: 8fd8f6b240ba68f1d76d3b1ba04f4c1353a8dc3e
+            tests: "cli::proxy"
+            undo: |
+              a_connection_idle_for_long_gets_no_request src/cli/proxy.rs /u128::from.idle. < REUSE_WITHIN/d
+              a_server_that_never_answers_the_handshake_is_given_up src/cli/proxy.rs s/tokio::time::timeout.CONNECT_TIMEOUT, connected..await[?][?]/connected.await?/
+              the_next_address_is_tried src/cli/proxy.rs s/Err.error. => failed = error,/Err(error) => return Err(error),/
+          - name: model
+            commit: f8f51d234f66ab85d814b75bf8495ef83d4162d0
+            tests: "cli::"
+            undo: |
+              a_turn_on_the_model_claude_code_moved_to_restarts_nothing src/cli/turns.rs s/let fits = fits_with.moved_to.as_ref... *$/let fits = fits_with(None)/
+              the_conversation_follows_the_model_claude_code_moved_to src/cli/mirror.rs s/return self.model_moved.id, &moved..await;/return;/
+              fast_mode_that_does_not_run_is_said_once src/cli/mirror.rs s/if self.with.id, .s. slow_in_fast_mode.*$/if false {/
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -59,14 +64,17 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: provider-claude-code
         run: |
-          without() {
-            sed -i -E "$1" "${{ matrix.file }}"
-            if git diff --quiet; then echo "nothing undone"; exit 1; fi
+          red=0
+          while read -r test file undo; do
+            [ -n "$test" ] || continue
+            sed -i -E "$undo" "$file"
+            if git diff --quiet; then echo "nothing undone for $test"; red=1; continue; fi
             git diff | grep '^[+-]'
-            cargo test --locked --all-features --lib ${{ matrix.tests }} > out.txt 2>&1 || true
+            cargo test --locked --all-features --lib ${{ matrix.tests }} < /dev/null > out.txt 2>&1 || true
             grep -E "^test result|FAILED|^error" out.txt
-            grep -q "$2 ... FAILED" out.txt || exit 1
-            git checkout -q -- "${{ matrix.file }}"
-          }
-          without '${{ matrix.undo }}' '${{ matrix.fails }}'
-          without '${{ matrix.undo2 }}' '${{ matrix.fails2 }}'
+            grep -q "$test ... FAILED" out.txt || { echo "$test does not fail"; red=1; }
+            git checkout -q -- "$file"
+          done <<'UNDO'
+          ${{ matrix.undo }}
+          UNDO
+          exit $red
