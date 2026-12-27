@@ -138,7 +138,7 @@ One outside product each, reached as the accounts a person connected through `co
 | [patreon](workers/patreon) | A patron's Patreon memberships, tiers and the creators they support, as functions and behind the watching layer. |
 | [planetscale](workers/planetscale) | PlanetScale's organizations, databases, branches, metrics and Query Insights as functions, for any PlanetScale account connected through connect. |
 | [plex](workers/plex) | A person's own Plex Media Server and Plex account, with On Deck, the watchlist, history, progress and plays as they happen. |
-| [sbb](workers/sbb) | A person's own SBB account, from tickets and travelcards to buying a ticket and EasyRide, behind the routes that reach it. |
+| [sbb](workers/sbb) | A person's own SBB account, read as SBB's website shows it, from tickets and travelcards to companions and payment methods. |
 | [simplelogin](workers/simplelogin) | SimpleLogin email aliases as functions, including an alias for a website in one call, for any SimpleLogin account connected through the connect worker. |
 | [spotify](workers/spotify) | Spotify search, library, playlists, listening and playback control as functions, for any Spotify account connected through connect. |
 | [todoist](workers/todoist) | Todoist's tasks, projects, sections, labels, comments, reminders and filters as functions, for any Todoist account connected through the connect worker. |
