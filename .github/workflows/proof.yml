@@ -15,13 +15,11 @@ jobs:
             cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
           - >-
             cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - >-
-            : without the fix the new test has to fail && cd harness && grep -q "!limits_begin && !opts.summary" src/functions/ext_turn.rs && sed -i "s/!limits_begin \&\& !opts.summary/!limits_begin/" src/functions/ext_turn.rs && git diff && cargo test --locked --all-features --lib --no-run && { cargo test --locked --all-features --lib a_summary_is_never_taken 2>&1 | tee red.txt; grep -q "test result: FAILED. 0 passed; 1 failed" red.txt; }
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 5ac1e27ce3cafe9f8ed7fa016c308b53d9077ef3 # the full hash, pushed to the fork
+      COMMIT: 0d1afb42ed7bfe34747c1b2b71cebb3edaf9ace1 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
