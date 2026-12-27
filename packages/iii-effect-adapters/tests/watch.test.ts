@@ -273,7 +273,9 @@ test("a thing that cannot be read starts no watch", async () => {
     at,
     Effect.gen(function* body() {
       assert.equal((yield* Effect.flip(begin()))._tag, "WatchUnreadable");
-      assert.equal((yield* Effect.flip(status()))._tag, "WatchUnknown");
+      const unknown = yield* Effect.flip(status());
+      assert.ok(unknown._tag === "WatchUnknown");
+      assert.equal(unknown.code, "watch_not_found");
     })
   );
 });

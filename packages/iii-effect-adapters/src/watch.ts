@@ -8,7 +8,7 @@ import type { CallFailed, EvlogLogger, IIIWorker } from "iii-effect";
 
 import {
   WatchRefused,
-  WatchUnknown,
+  watchUnknown,
   WatchUnreadable,
 } from "./watch-contract.ts";
 import type {
@@ -238,7 +238,7 @@ export const watching = <
     Effect.gen(function* knownWatch() {
       const held = yield* store.read(watchId);
       return held.record === undefined
-        ? yield* new WatchUnknown({ watch_id: watchId })
+        ? yield* watchUnknown(watchId)
         : { held, record: held.record };
     });
 
