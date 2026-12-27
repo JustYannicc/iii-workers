@@ -1,11 +1,11 @@
-name: The final head for a console, its page and all web tests
+name: A head for a console without folded turns, its page and all web tests
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 2cc79dc0924c8dce66ff244231b7e9bf1c0badea
+  COMMIT: 4de956fa964d7cf976b12717ea7671bf1116c0fd
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -46,8 +46,8 @@ jobs:
           # Five known ones, in files whose owners decide; anything else is new.
           ! grep -vE 'file=(ade/web/)?src/components/(chat/ChatAside|chat/ShownModels.test|ui/Select|ui/code-editor-quick-edit)\.tsx' /tmp/kinds
           test -s /tmp/kinds
-  same:
-    name: only two test files differ from the commit whose programs were built
+  rust:
+    name: nothing of Rust or a worker differs from the head that was proven
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -55,4 +55,4 @@ jobs:
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git tag new FETCH_HEAD
           git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a0cb9349fac9a2ede7c69ba95095a83eb370fe46 && git tag built FETCH_HEAD
           git diff --name-only built new | tee /tmp/d
-          [ "$(cat /tmp/d)" = "$(printf 'ade/web/src/hooks/use-conversations.new-draft.test.tsx\nade/web/src/hooks/use-conversations.stash.test.tsx')" ]
+          ! grep -vE '^ade/(web/|CHANGELOG.md$|NOTICE$)' /tmp/d
