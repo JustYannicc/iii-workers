@@ -18,6 +18,7 @@ import type { Seal, Turn } from "ledger/contracts";
 import { day, record, retentionTime } from "ledger/ingest";
 
 import { openOutbox } from "../src/team/outbox.ts";
+import { proveBookingRestarts } from "./live-booking-restart.ts";
 import { proveDatabaseRestarts } from "./live-database-restart.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
@@ -278,4 +279,4 @@ await Effect.runPromise(
     )
   )
 );
-await proveDatabaseRestarts();
+await Promise.all([proveDatabaseRestarts(), proveBookingRestarts()]);

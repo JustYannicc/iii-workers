@@ -21,7 +21,7 @@ import { generationFailure } from "../../pools/src/setup/generation-failure.ts";
 const image =
   "postgres:18-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35";
 
-interface Server {
+export interface Server {
   readonly stop: () => Promise<string>;
   readonly crash: () => Promise<string>;
   readonly start: () => Promise<string>;
@@ -180,7 +180,8 @@ const prove = (server: Server, port: number) =>
     );
   });
 
-export const proveDatabaseRestarts = async () => {
+/** CI's container or LEASE_PG_BIN's programs. Undefined where there is neither. */
+export const disposableServer = async () => {
   const bin = process.env.LEASE_PG_BIN;
   if (bin === undefined && process.env.CI !== "true") {
     console.log("SKIPPED database restarts: set LEASE_PG_BIN to run them");
@@ -190,6 +191,15 @@ export const proveDatabaseRestarts = async () => {
   const server = await (bin === undefined
     ? container(port)
     : programs(bin, port));
+  return { port, server };
+};
+
+export const proveDatabaseRestarts = async () => {
+  const disposable = await disposableServer();
+  if (!disposable) {
+    return;
+  }
+  const { port, server } = disposable;
   try {
     await Effect.runPromise(prove(server, port));
   } finally {

@@ -181,6 +181,8 @@ export const proxySocket = (
         available = false;
       },
       aborted: aborted.promise,
+      /** Whether an answer has begun that `resume` can finish. */
+      answering: () => resume !== undefined,
       resume: () => {
         assert.ok(resume);
         resume();

@@ -9,6 +9,7 @@ import type { Route } from "pool-routing";
 import { accountLimit } from "./account-limit.ts";
 import { compatibleBudget, completeMeter } from "./budgets.ts";
 import { fallbackProof } from "./claude-fallback.ts";
+import type { Persistence } from "./outage.ts";
 import {
   authorized,
   catalog as visible,
@@ -423,10 +424,25 @@ export const routerWithStore = (
     request: Request,
     onDispatch: Dispatch,
     previous?: Ticket,
-    renewing = false
+    renewing = false,
+    persistence?: Persistence
   ) =>
     Effect.suspend(() => {
       const left = previous?.account;
+      // Whether a choice reached its hooks, and the one whose COMMIT got no answer.
+      let begun = false;
+      let unsure: Ticket | undefined;
+      // Under the row lock the lost transaction is over, either way. Only this
+      // caller could have ended its ticket in this generation.
+      const savedChoice = (state: State) => {
+        const saved = unsure && activeTicket(state, unsure) && unsure;
+        if (begun && !saved) {
+          begun = false;
+          unsure = undefined;
+          persistence?.again();
+        }
+        return saved;
+      };
       let prepared: readonly Route[] | undefined;
       let isReady: (() => boolean) | undefined;
       let checked = request.prepare === undefined;
@@ -465,8 +481,8 @@ export const routerWithStore = (
           return yield* refusal("forbidden");
         }
         const routes = prepared ?? (yield* inventory);
-        return yield* db.update<Ticket>((state, now) =>
-          Effect.gen(function* reserveTurn() {
+        const reserveTurn = (state: State, now: number) =>
+          Effect.gen(function* reserveOnce() {
             if (!verified(principal, now)) {
               return yield* refusal("forbidden");
             }
@@ -542,9 +558,25 @@ export const routerWithStore = (
             if (decision instanceof RoutingError) {
               return yield* decision;
             }
+            begun = true;
             yield* onDispatch(decision.ticket, principal);
             return [decision.state, decision.ticket] as const;
-          })
+          });
+        return yield* db.update<Ticket>(
+          (state, now) => {
+            const saved = savedChoice(state);
+            return saved
+              ? Effect.succeed([state, saved] as const)
+              : reserveTurn(state, now);
+          },
+          false,
+          undefined,
+          persistence && {
+            open: persistence.open,
+            unsure: (ticket) => {
+              unsure = ticket;
+            },
+          }
         );
       });
       return queue(request.principal, turn, request.signal, prepare);
@@ -554,12 +586,19 @@ export const routerWithStore = (
     ticket: Ticket,
     outcome: Outcome,
     onFinish: Hook = Effect.void,
+    persistence?: Pick<Persistence, "open">,
     retryAs?: Principal
   ) =>
-    db
-      .update<Settled>((state, now) =>
-        Effect.gen(function* settleTurn() {
+    Effect.suspend(() => {
+      let unsure: Settled | undefined;
+      const settleTurn = (state: State, now: number) =>
+        Effect.gen(function* settleOnce() {
           const hold = activeTicket(state, ticket);
+          // This row lock was the lost transaction's until its end. In this
+          // generation only that one can have removed the ticket.
+          if (!hold && unsure) {
+            return [state, unsure] as const;
+          }
           if (
             !hold ||
             (retryAs &&
@@ -573,17 +612,27 @@ export const routerWithStore = (
             release(state, now, hold, outcome, options.pinMs),
             { hold, now },
           ] as const;
-        })
-      )
-      .pipe(
-        // Only once the settlement has committed, and only for a whole answer.
-        Effect.tap(({ hold, now }) =>
-          outcome.kind === "completed"
-            ? Effect.sync(() => options.costs?.answered(hold, now))
-            : Effect.void
-        ),
-        Effect.asVoid
+        });
+      return db.update<Settled>(
+        settleTurn,
+        false,
+        undefined,
+        persistence && {
+          open: persistence.open,
+          unsure: (settled) => {
+            unsure = settled;
+          },
+        }
       );
+    }).pipe(
+      // Only once the settlement has committed, and only for a whole answer.
+      Effect.tap(({ hold, now }) =>
+        outcome.kind === "completed"
+          ? Effect.sync(() => options.costs?.answered(hold, now))
+          : Effect.void
+      ),
+      Effect.asVoid
+    );
 
   return {
     initialize: db.initialize,
@@ -789,17 +838,29 @@ export const routerWithStore = (
           .map(({ model, provider }) => ({ model, provider }))
       ),
     setEnabled,
-    admit: (request: Request, onDispatch: Dispatch) =>
-      admit(request, onDispatch),
-    finish: (ticket: Ticket, outcome: Outcome, onFinish?: Hook) =>
-      finish(ticket, outcome, onFinish),
+    // With `persistence`, both outlast a short outage of the database.
+    admit: (
+      request: Request,
+      onDispatch: Dispatch,
+      persistence?: Persistence
+    ) => admit(request, onDispatch, undefined, false, persistence),
+    finish: (
+      ticket: Ticket,
+      outcome: Outcome,
+      onFinish?: Hook,
+      persistence?: Pick<Persistence, "open">
+    ) => finish(ticket, outcome, onFinish, persistence),
     retry: (
       ticket: Ticket,
       rejection: Rejection | Renewing,
       request: Request,
       onDispatch: Dispatch,
       onFinish: Hook,
-      onSettled: Effect.Effect<void, RoutingError> = Effect.void
+      onSettled: Effect.Effect<void, RoutingError> = Effect.void,
+      persistence?: {
+        readonly settle: Pick<Persistence, "open">;
+        readonly admit: Persistence;
+      }
     ) =>
       Effect.gen(function* reselect() {
         if (
@@ -809,14 +870,21 @@ export const routerWithStore = (
         ) {
           return yield* refusal("conflict");
         }
-        yield* finish(ticket, rejection, onFinish, request.principal);
+        yield* finish(
+          ticket,
+          rejection,
+          onFinish,
+          persistence?.settle,
+          request.principal
+        );
         // A refusal here leaves the first settlement committed and no second hold.
         yield* onSettled;
         return yield* admit(
           request,
           onDispatch,
           ticket,
-          rejection.kind !== "rejected"
+          rejection.kind !== "rejected",
+          persistence?.admit
         );
       }),
   };

@@ -7,6 +7,7 @@ import { test } from "vitest";
 import {
   arm,
   close,
+  persistence,
   phase,
   unresolvedDeadlineMs,
   watched,
@@ -34,10 +35,7 @@ test("a possibly-writing phase that never returns faults at its deadline, even u
     Effect.gen(function* stalled() {
       const { faults, fault } = recorder();
       const work = yield* Effect.forkDetach(
-        watched(
-          fault,
-          "settlement_deadline",
-          "settlement_failed",
+        watched(fault, "settlement_deadline", "settlement_failed", () =>
           Effect.uninterruptible(Effect.never)
         )
       );
@@ -58,21 +56,15 @@ test("a phase that ends in time never faults on its deadline; any failure of a w
         fault,
         "settlement_deadline",
         "settlement_failed",
-        Effect.void
+        () => Effect.void
       );
       yield* Effect.exit(
-        watched(
-          fault,
-          "settlement_deadline",
-          "settlement_failed",
+        watched(fault, "settlement_deadline", "settlement_failed", () =>
           Effect.fail("lost acknowledgement")
         )
       );
       yield* Effect.exit(
-        watched(
-          fault,
-          "settlement_deadline",
-          "settlement_failed",
+        watched(fault, "settlement_deadline", "settlement_failed", () =>
           Effect.die("defect")
         )
       );
@@ -135,6 +127,37 @@ test("each phase's deadline reads only its own outcome", async () => {
       yield* advance(unresolvedDeadlineMs - 1);
       assert.deepEqual(faults, ["retry_deadline"]);
       yield* Fiber.interrupt(stalled);
+    })
+  );
+});
+
+test("a phase may write again until its deadline, and a proven rollback leaves nothing unknown", async () => {
+  await run(
+    Effect.gen(function* again() {
+      const { faults, fault } = recorder();
+      const admission = phase();
+      const time = persistence(admission);
+      assert.equal(time.open(), false);
+      const begin = arm(fault, admission, "admission_deadline");
+      yield* begin;
+      assert.equal(time.open(), true);
+      time.again();
+      assert.equal(time.open(), false);
+      const refused = Effect.fail("capacity").pipe(
+        close(fault, admission, "admission_unknown", () => admission.writing)
+      );
+      // The second try goes on with the first one's deadline.
+      yield* advance(unresolvedDeadlineMs - 1);
+      yield* begin;
+      assert.equal(time.open(), true);
+      yield* advance(1);
+      assert.equal(time.open(), false);
+      assert.deepEqual(faults, ["admission_deadline"]);
+      time.again();
+      yield* Effect.exit(refused);
+      assert.deepEqual(faults, ["admission_deadline"]);
+      yield* Effect.exit(Effect.andThen(begin, refused));
+      assert.deepEqual(faults, ["admission_deadline", "admission_unknown"]);
     })
   );
 });
