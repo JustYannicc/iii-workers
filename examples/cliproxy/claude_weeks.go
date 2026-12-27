@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -24,7 +25,7 @@ func (r claudeRow) scoped() bool {
 // without a fault, and with rows that limit every model everywhere.
 func (u *usageWindows) listSpeaks(limits json.RawMessage) bool {
 	var rows []claudeRow
-	if u.blocked.flags&invalidUsage != 0 || json.Unmarshal(limits, &rows) != nil {
+	if u.scopeRepeated || u.blocked.flags&invalidUsage != 0 || !plainRows(limits) || json.Unmarshal(limits, &rows) != nil {
 		return false
 	}
 	for _, row := range rows {
@@ -33,6 +34,39 @@ func (u *usageWindows) listSpeaks(limits json.RawMessage) bool {
 		}
 	}
 	return true
+}
+
+// A row describes its own limit in plain fields. An object or a list beside
+// them, or a scope of another sort, can hold a second limit or paid use.
+func plainRows(limits json.RawMessage) bool {
+	var rows []map[string]any
+	if json.Unmarshal(limits, &rows) != nil {
+		return false
+	}
+	for _, row := range rows {
+		for name, value := range row {
+			if name != "scope" && composite(value) {
+				return false
+			}
+		}
+		scope, _ := row["scope"].(map[string]any)
+		for name, value := range scope {
+			if name != "model" && name != "surface" && value != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func composite(value any) bool {
+	switch value := value.(type) {
+	case []any:
+		return len(value) > 0
+	case map[string]any:
+		return len(value) > 0
+	}
+	return false
 }
 
 // A Claude seat can have no weekly limit for all models. Its answer then gives
@@ -53,11 +87,22 @@ func (u *usageWindows) weekAbsent(body map[string]json.RawMessage) bool {
 			return false
 		}
 		switch name {
-		case "five_hour", "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "limits", "extra_usage", "member_dashboard_available":
+		case "five_hour", "seven_day_opus", "seven_day_sonnet", "seven_day_fable", "limits":
+			continue
+		case "extra_usage":
+			// Whether it is on was judged before. This is about anything beside it.
+			if switchedOn(value) {
+				return false
+			}
+			continue
+		case "member_dashboard_available":
+			if !claudeMetadata(name, value) {
+				return false
+			}
 			continue
 		case "spend":
 			// Spending that is switched on is no longer mere metadata.
-			if !claudeMetadata(name, value) {
+			if !claudeMetadata(name, value) || switchedOn(value) {
 				return false
 			}
 			continue
@@ -66,10 +111,17 @@ func (u *usageWindows) weekAbsent(body map[string]json.RawMessage) bool {
 				return false
 			}
 			continue
+		case "meter":
+			if value == "standard" {
+				continue
+			}
 		}
-		if says(name, value) {
+		if says(value) {
 			return false
 		}
+	}
+	if !plainRows(body["limits"]) {
+		return false
 	}
 	var rows []claudeRow
 	if json.Unmarshal(body["limits"], &rows) != nil {
@@ -97,12 +149,13 @@ func emptyList(raw json.RawMessage) bool {
 	return raw == nil || json.Unmarshal(raw, &rows) == nil && len(rows) == 0
 }
 
-// The separate credit for cloud sessions counts in dollars, not in a week.
+// The separate credit for cloud sessions counts in dollars, not in a week. It
+// is one flat block, so nothing else can hide in it.
 func cloudCredit(value any) bool {
 	object, _ := value.(map[string]any)
 	dollars := false
 	for name, entry := range object {
-		if entry == true {
+		if entry == true || composite(entry) {
 			return false
 		}
 		dollars = dollars || strings.Contains(name, "dollar")
@@ -110,37 +163,41 @@ func cloudCredit(value any) bool {
 	return dollars
 }
 
-// Whether an unfamiliar field says anything that could count or date a limit,
-// or that something is switched on. A plain word does not.
-func says(name string, value any) bool {
+func switchedOn(value any) bool {
+	switch value := value.(type) {
+	case []any:
+		return slices.ContainsFunc(value, switchedOn)
+	case map[string]any:
+		for name, entry := range value {
+			if entry == true && strings.Contains(name, "enabled") || switchedOn(entry) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Whether an unfamiliar field says anything at all. A word can stand for paid
+// use as well as a number can for a limit.
+func says(value any) bool {
 	switch value := value.(type) {
 	case nil:
 		return false
 	case bool:
 		return value
 	case string:
-		return value != "" && (strings.ContainsAny(value, "0123456789") || namesLimit(name))
+		return value != ""
 	case []any:
-		for _, entry := range value {
-			if says(name, entry) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(value, says)
 	case map[string]any:
-		for inner, entry := range value {
-			if says(inner, entry) {
+		for _, entry := range value {
+			if says(entry) {
 				return true
 			}
 		}
 		return false
 	}
 	return true
-}
-
-func namesLimit(name string) bool {
-	name = strings.ToLower(name)
-	return strings.Contains(name, "reset") || strings.Contains(name, "week") || strings.Contains(name, "seven_day") || namesSession(name)
 }
 
 // The weeks an answer lists, by the models they cover, "" for all of them.
@@ -187,11 +244,29 @@ func listedWeeks(data []byte, now int64) map[string]int64 {
 			continue
 		}
 		scope := row.Scope.model()
-		if row.Kind == "weekly_all" && !row.scoped() || row.Kind == "weekly_scoped" && scope != "" {
+		switch {
+		case row.Kind == "session":
+		case row.Kind == "weekly_all" && !row.scoped(), row.Kind == "weekly_scoped" && inCatalog(scope):
 			note(scope, row.Used, row.Reset)
+		case row.Used != nil && spent(*row.Used):
+			// Nobody can say which models it covers, so it covers all.
+			note("", row.Used, row.Reset)
 		}
 	}
 	return weeks
+}
+
+// Whether a scope names a family, or models that the catalog knows.
+func inCatalog(scope string) bool {
+	if knownFamily(scope) {
+		return true
+	}
+	for model := range claudeFamilies {
+		if scope != "" && (model == scope || strings.HasPrefix(model, scope+"-")) {
+			return true
+		}
+	}
+	return false
 }
 
 // An empty week, and the order of the read that saw it.
@@ -203,8 +278,8 @@ type emptyWeek struct {
 // On a seat without a common week nothing stands behind a week that vanishes
 // from the answers. One that was seen empty holds until it ends, or until a
 // later read with this key shows it with room. A new sign-in starts anew,
-// since it can be another seat. A read that began before the sign-in or before
-// the empty week was seen changes nothing. All of this is local to the
+// since it can be another seat, but a renewal does not. A read that began
+// before the sign-in, or before the empty week was seen, changes nothing. All of this is local to the
 // process, like the session's zero.
 func (a *slot) rememberWeeks(data []byte, u *usageWindows, ok bool, order uint64) {
 	if a.quota == nil {
@@ -214,7 +289,7 @@ func (a *slot) rememberWeeks(data []byte, u *usageWindows, ok bool, order uint64
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	shown := listedWeeks(data, u.now)
-	if order >= a.quota.fenced {
+	if order >= a.quota.signedIn {
 		for scope, until := range shown {
 			if until > 0 {
 				if g.weeks == nil {

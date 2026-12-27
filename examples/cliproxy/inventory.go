@@ -205,7 +205,7 @@ func (a *slot) look(ctx context.Context, version string, c credential) reading {
 // Publish active quota independently while its credential is still current.
 // Scheduled observations call observe and can only veto.
 func (a *slot) observeActive(ctx context.Context, version string, c credential, held bool, order observationOrder) reading {
-	r := a.observe(ctx, version, c, held)
+	r := a.observe(ctx, version, c, held, order.active)
 	if a.quota != nil {
 		a.quota.publish(order.active, r)
 	}
@@ -214,9 +214,8 @@ func (a *slot) observeActive(ctx context.Context, version string, c credential, 
 
 // observe never writes admission state. A probe may call it while a
 // refresh holds the gate (pending.go). Provider pauses cover every usage GET.
-func (a *slot) observe(ctx context.Context, version string, c credential, held bool) reading {
+func (a *slot) observe(ctx context.Context, version string, c credential, held bool, order uint64) reading {
 	r := reading{version: version, Connected: true, notRotated: held, Windows: []window{}}
-	order := a.quota.now()
 	if a.usagePaused() {
 		r.paused = true
 		return r

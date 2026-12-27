@@ -263,7 +263,7 @@ func (a *slot) observeOnce(ctx context.Context, version string, started uint64) 
 	order := a.beginLocked()
 	g.mu.Unlock()
 
-	r := a.observe(ctx, version, c, false)
+	r := a.observe(ctx, version, c, false, order.active)
 	// A completed zero counts even if a change has since canceled the read
 	// or a later-started active reading wins the display below.
 	a.quota.veto(order.active, r)

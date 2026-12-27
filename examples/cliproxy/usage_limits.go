@@ -63,7 +63,7 @@ type usageWindows struct {
 	implied []string
 }
 
-// The order is that of the moment before the provider was asked.
+// The order is the one the read took before the provider was asked.
 func (a *slot) windowsSince(data []byte, now int64, order uint64) ([]window, usageBlocks) {
 	u := usageWindows{slot: a, now: now}
 	var ok, repeated bool

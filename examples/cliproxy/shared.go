@@ -24,6 +24,8 @@ type quotaMember struct {
 	index            int
 	started          atomic.Uint64
 	fenced, replaced uint64 // under group.mu
+	// Under group.mu: reads from before it may be of another subscription.
+	signedIn uint64
 }
 
 type quotaView []contribution
@@ -98,15 +100,6 @@ func (m *quotaMember) begin() uint64 {
 	return m.started.Add(1)
 }
 
-// The order of a read that does not take one of its own. A sign-in or an empty
-// week noted later has a higher one.
-func (m *quotaMember) now() uint64 {
-	if m == nil {
-		return 0
-	}
-	return m.started.Load()
-}
-
 // Forget cancels outstanding usage reads. It does not itself replace a
 // grant, or invalidate a concurrent vault read that confirms the clear.
 func (m *quotaMember) forget() {
@@ -116,6 +109,7 @@ func (m *quotaMember) forget() {
 	m.group.mu.Lock()
 	defer m.group.mu.Unlock()
 	m.fenced = m.begin()
+	m.signedIn = m.fenced
 	delete(m.group.weeks, m.index)
 }
 
@@ -135,6 +129,7 @@ func (m *quotaMember) fence(order uint64, withdraw bool) {
 	if !withdraw {
 		return
 	}
+	m.signedIn = max(m.signedIn, order)
 	delete(m.group.weeks, m.index)
 	prior := (*m.group.view.Load())[m.index]
 	if len(prior.active) == 0 {
