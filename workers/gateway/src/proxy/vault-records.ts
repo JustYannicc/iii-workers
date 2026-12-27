@@ -202,15 +202,18 @@ export const readRecord = (
       const raw = Redacted.value(granted);
       const kind = kindOf(raw);
       good = service || kind !== "other";
-      if (
-        good &&
-        stamp !== undefined &&
-        stamp === (service ? after.service : after.envelope)
-      ) {
+      const shown = service ? after.service : after.envelope;
+      if (good && stamp !== undefined && stamp === shown) {
         marks?.confirm(name, { value: raw, kind }, stamp, at, wall);
-      } else {
+      } else if (
+        stamp === undefined ||
+        shown === undefined ||
+        stamp === shown
+      ) {
         marks?.drop(name, at);
       }
+      // Replaced meanwhile: the old mark vouches for nothing any more, and still
+      // tells a live answer that its record was replaced.
       return granted;
     }).pipe(
       Effect.onExit((exit) =>
