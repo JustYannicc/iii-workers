@@ -11,18 +11,20 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "banner tests 1", commit: b13cf81124a06d066f68cd06b5cdb1ef40ad0f33, run: "pnpm --dir ade/web exec vitest run --shard=1/3" }
-          - { name: "banner tests 2", commit: b13cf81124a06d066f68cd06b5cdb1ef40ad0f33, run: "pnpm --dir ade/web exec vitest run --shard=2/3" }
-          - { name: "banner tests 3", commit: b13cf81124a06d066f68cd06b5cdb1ef40ad0f33, run: "pnpm --dir ade/web exec vitest run --shard=3/3" }
-          - { name: "banner types and pictures", commit: b13cf81124a06d066f68cd06b5cdb1ef40ad0f33, run: "both 'pnpm --dir ade/web typecheck' 'pictures after'" }
-          - { name: "pictures before", commit: bd877e5206bde3aaddb07e774d958d552ed5af2e, run: "pictures before" }
-          - { name: "pages 0", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 0 4" }
-          - { name: "pages 1", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 1 4" }
-          - { name: "pages 2", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 2 4" }
-          - { name: "pages 3", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "pages 3 4" }
-          - { name: "add engine", commit: 26fb8aab3bcdf7f45b00b1d0f9ba7c1e4cc2ad6c, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/engine src/components/ui src/pages/Configuration'" }
-          - { name: "limit cards", commit: 2b58af79833bb536a46adb36a55de210773e548d, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/chat src/components/ui'" }
-          - { name: "page check", commit: 87be3a57e059810d4d491e38f4425a043c015594, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/lib/console-ui src/lib/risky' && for f in packages/console-ui/*.test.mjs; do node --test $f || exit 1; done; node packages/console-ui/lint-worker-ui.mjs --all" }
+          - { name: "banner tests 1", commit: 79e580ae58bf46d7d54169ea2b679bef2830ffd6, run: "pnpm --dir ade/web exec vitest run --shard=1/3" }
+          - { name: "banner tests 2", commit: 79e580ae58bf46d7d54169ea2b679bef2830ffd6, run: "pnpm --dir ade/web exec vitest run --shard=2/3" }
+          - { name: "banner tests 3", commit: 79e580ae58bf46d7d54169ea2b679bef2830ffd6, run: "pnpm --dir ade/web exec vitest run --shard=3/3" }
+          - { name: "banner types and pictures", commit: 79e580ae58bf46d7d54169ea2b679bef2830ffd6, run: "both 'pnpm --dir ade/web typecheck' 'pictures after banner'" }
+          - { name: "pictures before", commit: bd877e5206bde3aaddb07e774d958d552ed5af2e, run: "pictures before banner" }
+          - { name: "pages 0", commit: 4b10943ce4efbfdc3f17bda1a0461854f35b8dd9, run: "pages 0 4" }
+          - { name: "pages 1", commit: 4b10943ce4efbfdc3f17bda1a0461854f35b8dd9, run: "pages 1 4" }
+          - { name: "pages 2", commit: 4b10943ce4efbfdc3f17bda1a0461854f35b8dd9, run: "pages 2 4" }
+          - { name: "pages 3", commit: 4b10943ce4efbfdc3f17bda1a0461854f35b8dd9, run: "pages 3 4" }
+          - { name: "add engine", commit: 904628720346b31d9f139eaddca368bfdc0844ed, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/engine src/components/ui src/pages/Configuration'" }
+          - { name: "limit cards", commit: c9246e22afc13335c11d577613a0d3730ad2ad3c, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/components/chat src/components/ui'" }
+          - { name: "pictures limit after", commit: c9246e22afc13335c11d577613a0d3730ad2ad3c, run: "pictures after limit" }
+          - { name: "pictures limit before", commit: ffa4c481e9ca391c03095820e88993936d738996, run: "pictures before limit" }
+          - { name: "page check", commit: 4b10943ce4efbfdc3f17bda1a0461854f35b8dd9, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web exec vitest run src/lib/console-ui src/lib/risky' && for f in packages/console-ui/*.test.mjs; do node --test $f || exit 1; done; node packages/console-ui/lint-worker-ui.mjs --all" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -49,7 +51,7 @@ jobs:
           both() { bash -c "$1" & local a=$!; eval "$2"; local r=$?; wait $a && return $r; }
           pictures() {
             cp ../proof/pictures/* ade/web/e2e/ && mv ade/web/e2e/shoot.mjs ade/web/ && cd ade/web || return 1
-            node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node shoot.mjs e2e/banner.fixture.tsx "$GITHUB_WORKSPACE/pictures-$1"; local r=$?; cd ../..; return $r
+            node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 shoot.mjs e2e/$2.fixture.tsx "$GITHUB_WORKSPACE/pictures-$2-$1"; local r=$?; cd ../..; return $r
           }
           # Builds and tests every worker page whose number leaves $1 when divided by $2, three at a time.
           page() { local p=$1; { pnpm --dir "$p" build && { ! node -e "process.exit(require('./$p/package.json').scripts?.test ? 0 : 1)" || pnpm --dir "$p" test; }; } >"/tmp/${p%/ui}.log" 2>&1 && echo "ok $p" || { echo "BROKEN $p"; tail -60 "/tmp/${p%/ui}.log"; return 1; }; }
