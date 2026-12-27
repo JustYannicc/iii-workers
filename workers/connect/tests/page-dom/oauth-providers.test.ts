@@ -185,6 +185,8 @@ for (const { service, more, site } of providers) {
     if (siteHelp !== undefined) {
       assert.ok(dialog().textContent.includes(siteHelp));
     }
+    const secretless = from.no_secret === true;
+    assert.equal(/secret/iu.test(dialog().textContent), !secretless);
     await fillApp(service, "Work-id", site);
     await click(dialog(), "Cancel");
 
@@ -215,7 +217,11 @@ for (const { service, more, site } of providers) {
     await click(container, "OAuth apps");
     await click(container, `Edit ${name} app 2`);
     assert.equal(field("Client ID").value, "Home-id");
-    assert.equal(field("Client Secret").value, "");
+    if (secretless) {
+      assert.doesNotMatch(dialog().textContent, /secret/iu);
+    } else {
+      assert.equal(field("Client Secret").value, "");
+    }
     const check = dialog().querySelector<HTMLInputElement>(
       "input[type=checkbox]"
     );
@@ -231,6 +237,11 @@ for (const { service, more, site } of providers) {
       /Home-id.*New accounts use it/u
     );
     assert.doesNotMatch(listed(container, `${name} app`), /New accounts/u);
+    // Nothing is missing from an app that needs no secret.
+    assert.equal(
+      listed(container, `${name} app`).includes("No secret saved"),
+      !secretless
+    );
     await click(container, `Remove ${name} app`);
     assert.ok(container.textContent.includes("Work-id"), "asked first");
     await click(dialog(), "Remove");

@@ -459,6 +459,8 @@ export interface AppRedirects {
    */
   readonly from?: GetItRow & {
     readonly newUrl?: string;
+    /** An app here is made without a client secret, so none is asked for. */
+    readonly noSecret?: true;
     readonly redirectIn?: string;
   };
   readonly site?: string;
@@ -478,6 +480,8 @@ export interface OAuthApp {
   readonly isDefault: boolean;
   readonly accounts: readonly string[];
   readonly secretSet: boolean;
+  /** It has no secret and needs none: its service makes apps without one. */
+  readonly needsNoSecret?: true;
   readonly redirects: AppRedirects;
   readonly usable: boolean;
   /**

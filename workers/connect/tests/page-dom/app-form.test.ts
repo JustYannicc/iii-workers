@@ -108,6 +108,27 @@ test("an app that is there keeps its link and address, and asks for no fresh sec
   );
 });
 
+test("a service whose apps have no secret is asked for the client ID alone", () => {
+  const secretless: Service = {
+    ...service,
+    appFrom: { how: "Make a public client.", noSecret: true, url: URL },
+  };
+  const made = draw(undefined, secretless);
+  assert.doesNotMatch(made.container.textContent, /secret/iu);
+  type(made.field("Client ID"), "public-client");
+  assert.equal(made.save(), undefined);
+  assert.deepEqual(made.saved, [{ clientId: "public-client", secret: "" }]);
+
+  const { noSecret: _none, ...known } = app;
+  const kept = draw({ ...known, needsNoSecret: true }, secretless);
+  assert.doesNotMatch(kept.container.textContent, /secret/iu);
+  // One given with a secret before can still get another.
+  assert.equal(
+    draw(known, secretless).field("Client Secret").placeholder,
+    "Leave empty to keep it"
+  );
+});
+
 test("an app's name follows the allowed characters, and a wrong one costs no pasted secret", () => {
   const { field, save, saved } = draw(app);
   type(field("Client Secret"), "pasted-once");

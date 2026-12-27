@@ -66,7 +66,10 @@ export const service = defineService({
   // Where whoever runs the engine registers the app, for connect's Connections page.
   connecting: {
     app_from: {
-      how: "Open or create an app, then its OAuth 2.0 tab: make the client confidential, add the address shown here as a callback, and tick every scope for boards, workspaces and members, read and write.",
+      // A public client signs in with PKCE and has no secret, for the code as for every renewal.
+      // https://developer.atlassian.com/cloud/trello/guides/rest-api/oauth-2-client-configuration/
+      no_secret: true,
+      how: "Open or create an app, then its OAuth 2.0 tab: make the client public, add the address shown here as a callback, and tick every scope for boards, workspaces and members, read and write.",
       redirect_in: "OAuth 2.0 tab, then the callback URLs",
       url: "https://trello.com/apps/admin",
     },

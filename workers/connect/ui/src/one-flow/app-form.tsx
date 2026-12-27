@@ -56,6 +56,12 @@ export const Said = ({ said }: { readonly said: string | undefined }) =>
 const secretHint = ({ noSecret }: App): string =>
   noSecret === true ? "None saved" : "Leave empty to keep it";
 
+/** An app made without a secret is asked for none; one that has a secret can still get another. */
+const asksForSecret = (service: Service, editing: App | undefined): boolean =>
+  editing === undefined
+    ? service.appFrom?.noSecret !== true
+    : editing.needsNoSecret !== true;
+
 /** What was typed, the secret aside. */
 const appTyped = (form: FormData, editing: App | undefined) => {
   // An app accounts sign in through stays the same app.
@@ -364,11 +370,13 @@ export const AppForm = ({
             </p>
           )}
         </Field>
-        <SecretInput
-          fieldRef={fieldRef}
-          label="Client Secret"
-          placeholder={editing && secretHint(editing)}
-        />
+        {asksForSecret(service, editing) && (
+          <SecretInput
+            fieldRef={fieldRef}
+            label="Client Secret"
+            placeholder={editing && secretHint(editing)}
+          />
+        )}
         {editing !== undefined && <Default app={editing} others={others} />}
         <Said said={problem} />
       </FieldGroup>

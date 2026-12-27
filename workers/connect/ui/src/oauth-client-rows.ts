@@ -11,6 +11,7 @@ import type {
 
 type AppFrom = GetItRow & {
   readonly new_url?: string;
+  readonly no_secret?: true;
   readonly redirect_in?: string;
 };
 
@@ -27,12 +28,16 @@ const agreedFrom = (
 /** Where a new app is made: the service's own form, filled in, when it can be opened so. */
 const newAppFrom = ({
   new_url: newUrl,
+  no_secret: noSecret,
   redirect_in: redirectIn,
   ...given
 }: AppFrom): NonNullable<AppRedirects["from"]> => {
   const from: Mutable<NonNullable<AppRedirects["from"]>> = given;
   if (newUrl !== undefined) {
     from.newUrl = newUrl;
+  }
+  if (noSecret !== undefined) {
+    from.noSecret = noSecret;
   }
   if (redirectIn !== undefined) {
     from.redirectIn = redirectIn;
@@ -77,6 +82,9 @@ export const appOf = (
       site: item.site,
       usable,
     };
+    if (from?.no_secret === true && !item.secret_set) {
+      client.needsNoSecret = true;
+    }
     // Only the service knows what its app allows, and an app having been given beside the address
     // says nothing of it. One with an account most likely has it, so nothing is said there; one
     // given before connect kept that address counts by its accounts alone.
