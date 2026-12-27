@@ -1,7 +1,7 @@
 name: Schedules beside a chat, on their page, and timers after a sleep
 on:
   push:
-    branches: ["proof/timers-2"]
+    branches: ["proof/schedules-4"]
 permissions:
   contents: read
 jobs:
@@ -10,8 +10,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: timers cron tests, commit: 872520c12b27ea0317a6f923c7360101a143eed8, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved --test e2e_schedule" }
-          - { name: timers cron lint, commit: 872520c12b27ea0317a6f923c7360101a143eed8, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: waits cron tests, commit: ebb1830c8a503bbb42526d1005450202dc232336, folder: cron, also: state, run: "cargo test --locked --all-features --no-fail-fast && III_E2E_REQUIRE=1 III_STATE_BIN=$PWD/../state/target/debug/state cargo test --locked --all-features --test e2e_saved" }
+          - { name: waits cron lint, commit: ebb1830c8a503bbb42526d1005450202dc232336, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "new chat, quiet and the wait shown", commit: 823f2267fce5a0afca09e5a13a185cf96bc5b23f, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: page, commit: 2d1111d747ece5a8f60cd18925c3619b234e2873, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: reminders cron, commit: d9833795c2103994d23e90e8da95b6f718464581, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
