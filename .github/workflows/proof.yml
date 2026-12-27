@@ -45,7 +45,7 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: masking, commit: d8492aea7cfc26098e71f62de401ee9765f9648f, tests: "src/lib/broadcast src/pages/Configuration" }
+          - { name: masking, commit: 0edbdb6448cbc305cac16d6c8dcf27da6ce877d9, tests: "src/lib/broadcast src/pages/Configuration" }
           - { name: list, commit: 71c928a9aa0600c321efd89801385ff4b6d53e88, tests: "src/pages/Items" }
           - { name: find, commit: 5c0b0612efd5a9ba560ac9eec92763549f32858b, tests: "src/pages/Items" }
           - { name: read-one, commit: f37a97a9292c9af6cfa5865336706449df948464, tests: "src/pages/Items" }
