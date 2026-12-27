@@ -1,0 +1,41 @@
+name: The tests of three lines, with them and without each
+on:
+  push:
+    branches: ["proof/release-pass-empty-limit-tests-2"]
+permissions:
+  contents: read
+jobs:
+  counter-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: examples/cliproxy/go.sum
+      - run: |
+          set -uo pipefail
+          tests='TestAnEmptyLimit|TestAKeyWith|TestEveryKeyOf|TestAnAccountLeftOut|TestTheListStays'
+          try() { (cd examples/cliproxy && go test -count=1 -run "$tests" . > "$RUNNER_TEMP/log" 2>&1); code=$?; grep -E 'got |out "|--- FAIL|^ok|^FAIL|panic|\.go:' "$RUNNER_TEMP/log"; return "$code"; }
+          echo "== as it is"
+          try || exit 1
+          bad=0
+          without() {
+            echo "== without: $1"
+            git apply "proof-files/$1.patch" || exit 1
+            if try; then echo "still green"; bad=1; fi
+            # Exactly this test has to fail, and nothing else.
+            failed="$(grep -E '^--- FAIL' "$RUNNER_TEMP/log" | cut -d' ' -f3)"
+            test "$failed" = "$2" || { echo "failed: $failed, expected: $2"; bad=1; }
+            git apply -R "proof-files/$1.patch" || exit 1
+          }
+          without until TestAnEmptyLimitIsNamedOnceTheProviderStopsNamingIt
+          without key TestAKeyWithAnOlderReadingNamesTheEmptyLimit
+          without paid TestAnAccountLeftOutForPaidUseIsNamedOnlyThere
+          exit "$bad"

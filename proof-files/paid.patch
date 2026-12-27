@@ -1,0 +1,13 @@
+diff --git a/examples/cliproxy/usage_signals.go b/examples/cliproxy/usage_signals.go
+index f67bee493e..605624d5aa 100644
+--- a/examples/cliproxy/usage_signals.go
++++ b/examples/cliproxy/usage_signals.go
+@@ -111,7 +111,7 @@ func nameAccountsOut(header http.Header, rows []route) {
+ // Why a row is out although no code says so. The first reason that applies
+ // counts. Paid use has a list of its own.
+ func (r route) whyOut() (string, heldLimit) {
+-	if r.Inactive || r.paid() != 0 {
++	if r.Inactive {
+ 		return "", heldLimit{}
+ 	}
+ 	if held := r.blocked.heldFor(r.Model); held.until > 0 {

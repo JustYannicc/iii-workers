@@ -1,0 +1,16 @@
+diff --git a/examples/cliproxy/inventory.go b/examples/cliproxy/inventory.go
+index a25a910fd0..f7dccafa2d 100644
+--- a/examples/cliproxy/inventory.go
++++ b/examples/cliproxy/inventory.go
+@@ -450,9 +450,9 @@ func (p *pool) routes(observed map[string]reading, snapshot time.Time) []route {
+ 			}
+ 			if other.blocked.denies(r.Model) {
+ 				r.modelRefused = true
++				// Never into the other reading's own list.
++				r.blocked.held = slices.Concat(r.blocked.held, other.blocked.held)
+ 			}
+-			// It closes this key too. Never into the other reading's own list.
+-			r.blocked.held = slices.Concat(r.blocked.held, other.blocked.held)
+ 			// Its answer holds for the whole subscription, whichever key asked first.
+ 			if flags := other.paid(); flags != 0 {
+ 				paid |= flags

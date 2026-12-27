@@ -1,0 +1,39 @@
+diff --git a/examples/cliproxy/usage_signals.go b/examples/cliproxy/usage_signals.go
+index f67bee493e..bd0030409d 100644
+--- a/examples/cliproxy/usage_signals.go
++++ b/examples/cliproxy/usage_signals.go
+@@ -131,8 +131,7 @@ func accountsOutHeader(rows []route) string {
+ 			n = len(rows)
+ 		}
+ 		reason, partly := "", false
+-		// The first of its models to come back.
+-		var first heldLimit
++		var last heldLimit
+ 		for _, r := range rows[:n] {
+ 			why, held := r.whyOut()
+ 			if why == "" {
+@@ -140,8 +139,8 @@ func accountsOutHeader(rows []route) string {
+ 				continue
+ 			}
+ 			reason = why
+-			if first.until == 0 || held.until < first.until {
+-				first = held
++			if held.until > last.until {
++				last = held
+ 			}
+ 		}
+ 		rows = rows[n:]
+@@ -149,10 +148,10 @@ func accountsOutHeader(rows []route) string {
+ 			continue
+ 		}
+ 		entry := account + "=" + reason
+-		if first.until > 0 {
+-			entry += fmt.Sprintf(",%d", first.until)
++		if last.until > 0 {
++			entry += fmt.Sprintf(",%d", last.until)
+ 		}
+-		if first.estimated {
++		if last.estimated {
+ 			entry += ",estimated"
+ 		}
+ 		if partly {
