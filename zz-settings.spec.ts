@@ -47,6 +47,12 @@ test('the repository settings, for real', async ({ page, stack }) => {
   await page.setViewportSize(COMPUTER)
   await open()
   await picture(page, '1-computer')
+  await page.setViewportSize(PHONE)
+  await open()
+  await picture(page, '5-phone')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.setViewportSize(COMPUTER)
+  await open()
 
   // Chosen, kept by the harness, and still there after a reload.
   await page.getByRole('combobox', { name: METHOD }).click()
@@ -66,18 +72,14 @@ test('the repository settings, for real', async ({ page, stack }) => {
   await page.getByRole('button', { name: `${METHOD}: 1 project differs` }).click()
   await picture(page, '3-projects-that-differ')
   await page.getByRole('menuitem', { name: /ferry/ }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog.getByText('Agent credits when merging')).toBeVisible()
-  await dialog.getByText(METHOD).scrollIntoViewIfNeeded()
+  const dialog = page.getByRole('dialog', { name: 'Edit project' })
+  await expect(dialog.getByText('Agent credits when merging', { exact: true })).toBeVisible()
+  await dialog.getByText(METHOD, { exact: true }).scrollIntoViewIfNeeded()
   await picture(page, '4-project')
-  await page.keyboard.press('Escape')
+})
 
-  await page.setViewportSize(PHONE)
-  await open()
-  await picture(page, '5-phone')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-
-  // And what they do: a merge without the credit, squashed as it is set.
+test('a merge without the credit, squashed as it is set', async ({ page, stack }) => {
+  await stack.invoke('harness::chat-settings::set', { repositories: { merge_method: 'squash' } })
   await page.setViewportSize(COMPUTER)
   const merged: object[] = []
   const service = await serve(stack, {
