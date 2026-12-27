@@ -89,10 +89,11 @@ func (a *slot) answered(ctx context.Context, r *rotation, err error) {
 // settle is what a refresh's own extra read leaves: the new reading, unless
 // that read failed where an ordinary probe would still reuse the reading it
 // has, which then stays, with its own time. A credential the provider
-// refused never keeps the old reading.
+// refused never keeps the old reading, and neither does an account whose use
+// beyond the plan is paid.
 func settle(had, next reading) reading {
 	now := time.Now().UnixMilli()
-	if next.Connected && !next.fresh(now) && had.version == next.version && now-had.ObservedAt < reuseMs && had.fresh(now) {
+	if next.Connected && !next.fresh(now) && next.paidAt == 0 && had.version == next.version && had.reusable(now) {
 		had.notRotated = next.notRotated
 		return had
 	}
@@ -140,7 +141,7 @@ func (a *slot) whileRotating(ctx context.Context, r *rotation) reading {
 	for {
 		r.mu.Lock()
 		now := time.Now().UnixMilli()
-		if now-r.shown.ObservedAt < reuseMs && r.shown.fresh(now) {
+		if r.shown.reusable(now) {
 			defer r.mu.Unlock()
 			return r.shown
 		}

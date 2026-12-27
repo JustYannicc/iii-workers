@@ -280,9 +280,13 @@ Read `usageShape` in the same private report. `checked` lists each provider whos
 | `claude_conflicting_windows` | Compare duplicate counters for differences over one percentage point or one minute. |
 | `claude_invalid_usage` | Check required windows, scoped limits and the extra usage setting. An account without a five-hour limit can stay closed for up to five hours after one such answer. See [the first check](../../cliproxy/README.md#check-the-first-real-answer). |
 | `codex_invalid_usage` | Check that both windows are valid, or that one is null and the other is a week. The same hold and [first check](../../cliproxy/README.md#check-the-first-real-answer) apply. |
+| `codex_credits_available` | The account can spend credits, and Codex does so by itself once the plan is used up. Such an account is not used. OpenAI has no switch for it on Plus and Pro: use the credits up elsewhere and turn automatic reload off. In a workspace, ask its owner. After the next reading without credits the account serves again, without a new sign-in. A plan that shows no five-hour limit any more can take up to five hours. |
+| `codex_credits_unclear` | The answer describes credits in a form this release does not know. Leave the account out until a new proxy release accepts it. |
 | `codex_additional_limit` | Verify the scope of an additional rate limit. |
 | `codex_additional_blocked` | Check the extra limit for exhaustion, refusal or missing data. |
 | `invalid_header` | Check that the proxy and writer agree on the usage header format. |
+
+While an account is out because of `claude_extra_usage_enabled`, `codex_credits_available` or `codex_credits_unclear`, Watch has no balance for it. It then calls all quota readings of that provider stale, asks to check the provider connection and reports itself unhealthy, although the other accounts serve. Look at `codes` first, and deal with the account or take it out of the pool.
 
 With sampling on, Watch can open a critical capacity incident for a flat zero subscription balance even without an hour of demand. Health confirms Exhausted over two quarter ends. The healthy account count there measures connection evidence, so it can stay positive at the limit.
 

@@ -80,8 +80,10 @@ func (r codexRate) positive(now int64) bool {
 
 func (u *usageWindows) codex(data []byte) bool {
 	var body struct {
-		Rate  codexRate         `json:"rate_limit"`
-		Extra []json.RawMessage `json:"additional_rate_limits"`
+		Rate    codexRate         `json:"rate_limit"`
+		Extra   []json.RawMessage `json:"additional_rate_limits"`
+		Credits json.RawMessage   `json:"credits"`
+		Control json.RawMessage   `json:"spend_control"`
 	}
 	if json.Unmarshal(data, &body) != nil {
 		return false
@@ -101,6 +103,10 @@ func (u *usageWindows) codex(data []byte) bool {
 			u.blocked.flags |= additionalBlocked
 			u.blocked.refuse(model)
 		}
+	}
+	if paid := codexCredits(body.Credits, body.Control); paid != 0 {
+		u.blocked.flags |= paid
+		return false
 	}
 	primary, secondary, ok := body.Rate.windows(u.now)
 	if !ok {

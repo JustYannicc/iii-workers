@@ -120,6 +120,9 @@ type reading struct {
 	retired bool
 	// The credential serves, but its refresh claim was refused a drain.
 	notRotated bool
+	// When a complete answer said that use beyond the plan is paid. Such an
+	// account is out, and asking again at once would not change that.
+	paidAt     int64
 	Connected  bool     `json:"connected"`
 	Healthy    bool     `json:"healthy"`
 	ObservedAt int64    `json:"observedAt"`
@@ -172,7 +175,7 @@ func (a *slot) probe(ctx context.Context) reading {
 func (a *slot) look(ctx context.Context, version string, c credential) reading {
 	held := a.refused != "" && a.refused == version
 	now := time.Now().UnixMilli()
-	if version == a.reading.version && now-a.reading.ObservedAt < reuseMs && a.reading.fresh(now) {
+	if version == a.reading.version && a.reading.reusable(now) {
 		a.reading.notRotated = held
 		return a.reading
 	}
@@ -260,6 +263,9 @@ func (a *slot) observe(ctx context.Context, version string, c credential, held b
 		r.NoSession = blocked.noSession
 		r.Healthy = true
 		a.usageSucceeded()
+	} else if blocked.flags&paidUsage != 0 {
+		r.paidAt = now
+		a.usageSucceeded()
 	}
 	return r
 }
@@ -277,6 +283,11 @@ func (r reading) fresh(now int64) bool {
 		}
 	}
 	return true
+}
+
+// Whether a probe answers with this reading instead of asking the provider.
+func (r reading) reusable(now int64) bool {
+	return now-r.ObservedAt < reuseMs && r.fresh(now) || r.paidAt != 0 && r.paidAt <= now && now-r.paidAt < reuseMs
 }
 
 type readingClock struct {
