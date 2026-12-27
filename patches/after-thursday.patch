@@ -1,5 +1,5 @@
 diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
-index 359fc1996d..1b869b3ba7 100644
+index 359fc1996d..4aa101a89d 100644
 --- a/ade/CHANGELOG.md
 +++ b/ade/CHANGELOG.md
 @@ -303,6 +303,10 @@
@@ -8,11 +8,137 @@ index 359fc1996d..1b869b3ba7 100644
    could lose the buttons instead.
 +- **On an iPhone the text stays where it is when the finger lifts.** Rows that turned out higher or
 +  lower than expected while you scrolled were made up for all at once afterwards, and the chat jumped
-+  by up to a third of the screen. The chat list and the traces use the same code.
++  by up to a third of the screen.
 +- **The "latest" button has a solid fill.** In the dark theme the chat's words showed through it.
  - **A reply no longer loads a picture from another site by itself.** `![x](https://…)` in any text the
    ADE draws as Markdown (a reply, a tool's result, a diagnosis, a Markdown file's preview, a worker's
    page) became an `<img>`, so an agent talked into writing one sent whatever the address spelled out
+diff --git a/ade/web/e2e/stress/transcript-window.spec.ts b/ade/web/e2e/stress/transcript-window.spec.ts
+index 890d677ba6..3711174ce7 100644
+--- a/ade/web/e2e/stress/transcript-window.spec.ts
++++ b/ade/web/e2e/stress/transcript-window.spec.ts
+@@ -165,6 +165,121 @@ const worstCoverage = async (
+   })
+ }
+ 
++/** The list's library waits with its corrections on an iPhone, and nowhere else. */
++const IPHONE =
++  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1'
++
++test.describe('a finger on the transcript, on an iPhone', () => {
++  test.use({ userAgent: IPHONE })
++
++  const touch = (page: Page, type: 'touchstart' | 'touchend') =>
++    page.evaluate((kind) => {
++      const target = document.querySelector<HTMLElement>('[data-message-list]')
++      if (!target) throw new Error('no list')
++      const finger = new Touch({ identifier: 1, target, clientY: 400 })
++      target.dispatchEvent(
++        new TouchEvent(kind, {
++          bubbles: true,
++          touches: kind === 'touchstart' ? [finger] : [],
++          changedTouches: [finger],
++        }),
++      )
++    }, type)
++
++  /** Puts a finger down and pulls the list, so that the finger owns the scroll. */
++  const pull = async (page: Page, by: number) => {
++    await touch(page, 'touchstart')
++    for (let step = 0; step < 5; step++) {
++      await page.evaluate((y) => {
++        const list = document.querySelector<HTMLElement>('[data-message-list]')
++        if (list) list.scrollTop -= y
++      }, by / 5)
++      await page.waitForTimeout(30)
++    }
++  }
++
++  /** Changes the height of the last row that is above the view. */
++  const growAbove = async (page: Page, by: number) => {
++    await page.evaluate(
++      ({ px, row }) => {
++        const top =
++          document.querySelector('[data-message-list]')?.getBoundingClientRect()
++            .top ?? 0
++        const above = [...document.querySelectorAll<HTMLElement>(row)].findLast(
++          (el) => el.getBoundingClientRect().bottom <= top,
++        )
++        if (!above) throw new Error('no row above the view')
++        const now = Number.parseFloat(above.style.paddingBottom) || 0
++        above.style.paddingBottom = `${now + px}px`
++      },
++      { px: by, row: ROW },
++    )
++    await settle(page)
++  }
++
++  /** The first row whose top is in view: something above it can grow. */
++  const readRow = (page: Page) =>
++    page.evaluate((row) => {
++      const top =
++        document.querySelector('[data-message-list]')?.getBoundingClientRect()
++          .top ?? 0
++      const node = [...document.querySelectorAll<HTMLElement>(row)]
++        .slice(1)
++        .find((el) => el.getBoundingClientRect().top > top + 20)
++      return {
++        key: node?.dataset.messageRow ?? '',
++        top: node?.getBoundingClientRect().top ?? Number.NaN,
++      }
++    }, ROW)
++
++  // Twenty rows and fewer are all mounted: nothing stands above the first one.
++  for (const [chat, turns] of [
++    ['long', 60],
++    ['short', 5],
++  ] as const) {
++    test(`a row above that changes moves nothing in a ${chat} chat`, async ({
++      page,
++    }) => {
++      await open(page, `turns=${turns}`)
++      const m = await metrics(page)
++      await scrollTo(page, Math.floor((m.scrollHeight - m.clientHeight) / 2))
++      await pull(page, 60)
++      const read = await readRow(page)
++      const moved = async () =>
++        Math.abs(((await rowState(page, read.key))?.top ?? 1e9) - read.top)
++      for (const by of [254, -5, -200, 300]) {
++        await growAbove(page, by)
++        expect(await moved(), `after ${by}`).toBeLessThan(2)
++      }
++      await touch(page, 'touchend')
++      expect(await moved()).toBeLessThan(2)
++      // The scroll counts as over once nothing moved for a moment.
++      await page.waitForTimeout(500)
++      expect(await moved(), 'once the finger is up').toBeLessThan(2)
++    })
++  }
++
++  test('an older page that lands under the finger moves nothing', async ({
++    page,
++  }) => {
++    await open(page, 'turns=60&more=1')
++    const m = await metrics(page)
++    await scrollTo(page, Math.floor((m.scrollHeight - m.clientHeight) / 2))
++    await pull(page, 60)
++    const { key } = await readRow(page)
++    await growAbove(page, 254)
++    const { top } = (await rowState(page, key)) ?? { top: Number.NaN }
++    await page.evaluate(() => window.__transcript?.prepend(20))
++    await settle(page)
++    const under = await rowState(page, key)
++    expect(Math.abs((under?.top ?? 1e9) - top)).toBeLessThan(2)
++    await touch(page, 'touchend')
++    await page.waitForTimeout(500)
++    const after = await rowState(page, key)
++    expect(Math.abs((after?.top ?? 1e9) - top)).toBeLessThan(2)
++  })
++})
++
+ test.describe('transcript window', () => {
+   test('a short chat mounts every row and needs no spacer', async ({
+     page,
 diff --git a/ade/web/package.json b/ade/web/package.json
 index 660fb5bb72..f5459401ed 100644
 --- a/ade/web/package.json
@@ -26,6 +152,125 @@ index 660fb5bb72..f5459401ed 100644
      "@tiptap/core": "3.31.3",
      "@tiptap/extension-blockquote": "3.31.3",
      "@tiptap/extension-bold": "3.31.3",
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 8151bad9b6..25610d232d 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -132,6 +132,7 @@ import {
+   estimateRowSlot,
+   type FlatTimelineRow,
+   flattenTimelineRows,
++  heldOffset,
+   isHistoryPrepend,
+   isLiveRow,
+   isObserverFireRow,
+@@ -987,6 +988,7 @@ export function MessageList({
+       : rect.top < top
+   }
+   const virtualItems = windowed ? virtualizer.getVirtualItems() : null
++  const held = windowed ? heldOffset(virtualizer) : 0
+   useLayoutEffect(() => {
+     renderedRowKeysRef.current =
+       virtualItems?.map((item) => String(item.key)) ?? []
+@@ -1090,7 +1092,7 @@ export function MessageList({
+       // until then a row resize would write back from the stale offset. Told
+       // now, it reads that event as a no-op, so the window moves from here.
+       const before = virtualizer.range
+-      virtualizer.scrollOffset = container.scrollTop
++      virtualizer.scrollOffset = container.scrollTop + heldOffset(virtualizer)
+       const after = virtualizer.calculateRange()
+       const moved =
+         after?.startIndex !== before?.startIndex ||
+@@ -2083,6 +2085,7 @@ export function MessageList({
+         <div
+           ref={contentRef}
+           className="chat-message-stack mx-auto flex flex-col"
++          style={held === 0 ? undefined : { marginTop: -held }}
+         >
+           {header}
+           {history && messages.length > 0 ? (
+@@ -2099,6 +2102,7 @@ export function MessageList({
+                   virtualizer.getTotalSize(),
+                   (index) => renderFlatRow(flatRows[index], index),
+                   (key, slot) => <TranscriptSpacer key={key} slot={slot} />,
++                  held,
+                 )
+               : flatRows.map(renderFlatRow)}
+           </LetGoOfEndContext>
+diff --git a/ade/web/src/components/chat/transcript-window.test.ts b/ade/web/src/components/chat/transcript-window.test.ts
+index c4d194c745..2807a8245e 100644
+--- a/ade/web/src/components/chat/transcript-window.test.ts
++++ b/ade/web/src/components/chat/transcript-window.test.ts
+@@ -277,14 +277,30 @@ describe('rowsWithSpacers', () => {
+   const render = (
+     items: Parameters<typeof rowsWithSpacers>[0],
+     total: number,
++    held?: number,
+   ) =>
+     rowsWithSpacers(
+       items,
+       total,
+       (index) => `row ${index}`,
+       (key, slot) => `${key} ${slot}`,
++      held,
+     )
+ 
++  it('leaves a shift of every row to the stack', () => {
++    const plain = render([item(2, 80, 120), item(4, 160, 200)], 240)
++    for (const held of [254, 5, -5, -700]) {
++      const shifted = [
++        item(2, 80 - held, 120 - held),
++        item(4, 160 - held, 200 - held),
++      ]
++      expect(render(shifted, 240 - held, held)).toEqual(plain)
++      // The first row has nothing above it that could show the shift.
++      const top = [item(0, -held, 40 - held), item(1, 40 - held, 80 - held)]
++      expect(render(top, 80 - held, held)).toEqual(['row 0', 'row 1'])
++    }
++  })
++
+   it('adds nothing around a list with every row mounted', () => {
+     expect(render([item(0, 0, 40), item(1, 40, 80)], 80)).toEqual([
+       'row 0',
+diff --git a/ade/web/src/components/chat/transcript-window.ts b/ade/web/src/components/chat/transcript-window.ts
+index c7841a062c..d8f1505501 100644
+--- a/ade/web/src/components/chat/transcript-window.ts
++++ b/ade/web/src/components/chat/transcript-window.ts
+@@ -317,6 +317,21 @@ export function observeNonEmptyRect(
+   })
+ }
+ 
++/**
++ * How far the virtualizer holds its rows back: a correction that it can't write
++ * yet, on an iPhone while a finger or its momentum scrolls, in any WebKit just
++ * after the wheel. Until then it reports every row shifted by this much, and
++ * `scrollOffset` is this much ahead of the element. Spacers can't show such a
++ * shift, as there is none above the first row: the whole stack moves.
++ */
++export function heldOffset(
++  instance: Virtualizer<HTMLElement, HTMLDivElement>,
++): number {
++  const [first] = instance.getVirtualItems()
++  const own = first && instance.measurementsCache[first.index]
++  return own ? own.start - first.start : 0
++}
++
+ /**
+  * The mounted rows in order, with a spacer for each run of unmounted ones.
+  * `slot` is what the run adds to the list, gaps included; a spacer is a flex
+@@ -327,9 +342,11 @@ export function rowsWithSpacers(
+   totalSize: number,
+   renderRow: (index: number) => ReactNode,
+   renderSpacer: (key: string, slot: number) => ReactNode,
++  /** What `items` and `totalSize` are short by (`heldOffset`). */
++  held = 0,
+ ): ReactNode[] {
+   const nodes: ReactNode[] = []
+-  let previousEnd = 0
++  let previousEnd = -held
+   for (const item of items) {
+     if (item.start > previousEnd) {
+       nodes.push(renderSpacer(`spacer:${item.key}`, item.start - previousEnd))
 diff --git a/ade/web/src/components/ui/JumpPill.tsx b/ade/web/src/components/ui/JumpPill.tsx
 index 13d165ef2e..39e915c83d 100644
 --- a/ade/web/src/components/ui/JumpPill.tsx
