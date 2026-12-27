@@ -17,10 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         at:
-          - { folder: ade, commit: c275f29df74bd39ce212c4ee5a7dd640ebf51573, features: --all-features }
-          - { folder: crates/calling-chat, commit: c275f29df74bd39ce212c4ee5a7dd640ebf51573, features: --all-features }
+          - { folder: ade, commit: 6125a15e6aaff5723fbad705b40b820bd11956ba, features: --all-features }
+          - { folder: crates/calling-chat, commit: 6125a15e6aaff5723fbad705b40b820bd11956ba, features: --all-features }
           # iii's CI tests browser with its default features, too.
-          - { folder: browser, commit: c275f29df74bd39ce212c4ee5a7dd640ebf51573, features: "" }
+          - { folder: browser, commit: 6125a15e6aaff5723fbad705b40b820bd11956ba, features: "" }
         run: [test, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -65,7 +65,7 @@ jobs:
       III_CONSOLE_URL: http://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" c275f29df74bd39ce212c4ee5a7dd640ebf51573 338d8fc0349e4a6d545737126fdef6a80df8c888 && git checkout -q c275f29df74bd39ce212c4ee5a7dd640ebf51573 && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 6125a15e6aaff5723fbad705b40b820bd11956ba 338d8fc0349e4a6d545737126fdef6a80df8c888 && git checkout -q 6125a15e6aaff5723fbad705b40b820bd11956ba && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types
