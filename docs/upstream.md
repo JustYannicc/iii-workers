@@ -265,6 +265,12 @@ Status: **filed** [iii-hq/iii#2906](https://github.com/iii-hq/iii/pull/2906), op
 
 An auth function can return `caller_context`, an object of ids such as a chat's. The engine stamps it on every call the connection makes, as `caller.context`, and a client cannot set it. A function that keeps something per chat can then rely on it instead of an id in the payload, which is only a claim.
 
+### Tell an auth function the id its connection gets
+
+Status: **filed** [iii-hq/iii#2948](https://github.com/iii-hq/iii/pull/2948), open.
+
+An auth function knows who holds the token, and a called function knows `caller.worker_id`, but nothing connects the two. With `connection_id` in the auth function's input it can keep a note of its own and say later whose connection it was. `engine::workers::is-connected` answers whether a connection id is open, also for connections that `engine::workers::list` leaves out.
+
 ### Say which namespace a caller is in
 
 Status: **filed** [iii-hq/iii#2934](https://github.com/iii-hq/iii/pull/2934), open. Builds on [#2906](https://github.com/iii-hq/iii/pull/2906).
@@ -290,6 +296,18 @@ The console's part of the issue has no pull request yet: a realm and a connectio
 Status: **filed** [iii-hq/iii#2897](https://github.com/iii-hq/iii/pull/2897), open. Addresses [#2784](https://github.com/iii-hq/iii/issues/2784), also open.
 
 The proposed `writers` list on a configuration entry names the workers that may change it. For an entry with a list, `configuration::register`, `ensure`, `set` and `migrate` refuse other workers. An empty list allows no worker writes, and a new entry without the field stays open. The pull request builds on [#2822](https://github.com/iii-hq/iii/pull/2822), which [binds worker names to authenticated sessions](#bind-worker-names-to-authenticated-rbac-sessions), and includes its commits until that merges.
+
+### Save a configuration value only while it is still the one read
+
+Status: **filed** [iii-hq/iii#2947](https://github.com/iii-hq/iii/pull/2947), open.
+
+`configuration::set` replaces the whole value, so two callers that read the same value and change different settings undo one of the changes. With `expected`, the value the caller read, the call fails with `VALUE_CHANGED` when something else is stored by now. Without the field nothing changes.
+
+### Show which usage events the engine sent
+
+Status: **filed** [iii-hq/iii#2949](https://github.com/iii-hq/iii/pull/2949), open.
+
+`iii-telemetry::sent` returns the last 20 anonymous usage events the engine sent, taken from the payload after it was sent. Only email addresses are replaced. What is sent, and how it is turned off, stays the same. Events from the console in the browser and from other `iii` commands are not included.
 
 ### Find a log record by what it holds
 
