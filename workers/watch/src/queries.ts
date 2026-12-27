@@ -8,7 +8,7 @@ import { readings } from "./collector.ts";
 import type { RecordedMinute } from "./contracts.ts";
 import { LONGEST_BETWEEN_MS } from "./ended-limits.ts";
 import { WatchUnavailable } from "./failure.ts";
-import { gaugeView } from "./gauge-projection.ts";
+import { gaugeView, reserveByDial } from "./gauge-projection.ts";
 import { gaugePlan } from "./gauge-reuse.ts";
 import type { GaugePlan } from "./gauge-reuse.ts";
 import { openIncidents } from "./incidents.ts";
@@ -267,15 +267,27 @@ const buildPlan = (
           enrolled: null,
           stages: [],
         },
+        belowReserve: [],
         breaches: new Set<string>(),
+        nearReserve: [],
       };
     }
     const { request, verify } = result;
     const { providers } = request;
     const projection = projectCapacity(request, verify, input.minimumMode);
     const breaches = new Set<string>();
+    const belowReserve: string[] = [];
+    const nearReserve: string[] = [];
     if (view !== "forecast") {
-      for (const { provider } of providers) {
+      for (const source of providers) {
+        const { provider } = source;
+        const { below, near } = reserveByDial(request, source, verify);
+        if (below) {
+          belowReserve.push(provider);
+        }
+        if (near) {
+          nearReserve.push(provider);
+        }
         if (growthBreach(request, provider, verify)?.breach === true) {
           breaches.add(provider);
         }
@@ -289,7 +301,9 @@ const buildPlan = (
         result.cutoff !== null && learning === true
           ? { ...projection, learningSince: result.cutoff }
           : projection,
+      belowReserve,
       breaches,
+      nearReserve,
     };
   });
 export const plan = (

@@ -376,12 +376,14 @@ test("the panel asks for current enrolment alone, or with the people added", asy
     [
       {
         apart: true,
+        largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
         teamSizes: [],
       },
       {
         apart: true,
+        largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
         teamSizes: [8],

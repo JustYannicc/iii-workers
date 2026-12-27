@@ -1,7 +1,7 @@
 [
   { "name": "pool" },
   { "name": "health" },
-  { "name": "gauges", "seeded": { "bounds": true } },
+  { "name": "gauges", "seeded": { "bounds": true, "largeRequests": true } },
   { "name": "live-limits", "waiting": "LiveLimitsUnavailable" },
   { "name": "claude-weeks" },
   { "name": "tools" },
@@ -9,7 +9,11 @@
   {
     "name": "forecast",
     "input": { "teamSizes": [8] },
-    "seeded": { "minimumAccounts": true, "teamSizes": [3] }
+    "seeded": {
+      "largeRequests": true,
+      "minimumAccounts": true,
+      "teamSizes": [3]
+    }
   },
   { "name": "planning-status" }
 ]

@@ -283,7 +283,8 @@ export interface QuotaLimit {
 interface Place extends QuotaLimit {
   readonly offsets: number[];
 }
-const balanceKey = (provider: string, bucket: string) =>
+/** Names one subscription limit across the places that show it. */
+export const balanceKey = (provider: string, bucket: string) =>
   JSON.stringify([provider, bucket]);
 
 // A month of minutes repeats a few layouts, and they already say where each

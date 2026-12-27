@@ -50,6 +50,8 @@ export interface ProjectionProvider {
   /** The order of large requests decides the exact number, so only what the
    * week alone needs is told. */
   readonly largeRequests?: true;
+  /** The readings show how the periods of every limit begin. */
+  readonly periodsKnown?: true;
   readonly minimumTemplate?: MinimumTemplate;
   readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];
@@ -802,6 +804,16 @@ const leastOf = (
   return weekNeeds(provider, projectedRate, headcount, reserve);
 };
 
+/** Whether the week alone needs more accounts than there are, where the exact
+ * number isn't told. */
+const weekShort = (
+  provider: ProjectionProvider,
+  headcount: number,
+  reserve: number
+) =>
+  provider.largeRequests === true &&
+  (leastOf(provider, headcount, reserve) ?? 0) > provider.paid;
+
 const learningReason = (
   provider: ProjectionProvider,
   requirePrice = true
@@ -1068,9 +1080,6 @@ const assessGrowth = (
     provider.sharedCapacity,
     forecast
   );
-  const weekShort =
-    provider.largeRequests === true &&
-    (leastOf(provider, headcount, reserve) ?? 0) > provider.paid;
   return {
     provider: provider.provider,
     ...trend,
@@ -1078,7 +1087,7 @@ const assessGrowth = (
     breach:
       learningReason(provider) === null &&
       provider.healthy === provider.paid &&
-      (weekShort ||
+      (weekShort(provider, headcount, reserve) ||
         missedReservePeriods === 2 ||
         (trend.sustainedGrowth && !check.feasible)),
   };
@@ -1244,7 +1253,8 @@ const leastPlan = (
     true
   );
   if (plan.quality !== "review" || plan.reason !== null) {
-    return plan;
+    // Without a count the monitor can still warn about the week.
+    return named ? plan : { ...plan, monitor: { shortLimit: "week" } };
   }
   // The use of one or two people stays with them.
   const minimumAccounts =
@@ -1624,6 +1634,8 @@ export const growthBreach = (
       ...trend,
       missedReservePeriods: 0,
       breach:
+        (provider.healthy === provider.paid &&
+          weekShort(provider, input.enrolled, input.reserve)) ||
         (weeklyMinimum(
           provider,
           refusedRate(provider),

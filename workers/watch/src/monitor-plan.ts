@@ -1,6 +1,7 @@
 import { Clock, Effect, Result, Schema } from "effect";
 import type { Duration } from "effect";
 import { SqlError } from "effect/sql";
+import { largeRequests } from "health-contract/forecast-view";
 
 import type { WatchUnavailable } from "./failure.ts";
 import { PlanTimeout } from "./planning-inputs.ts";
@@ -12,12 +13,20 @@ import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import { Projection } from "./report.ts";
 import type { PlanTooLarge } from "./stored-reading.ts";
 
+/** Providers whose dial is below the reserve, and those where it is not yet clearly
+ * above it. */
+const DialReserve = Schema.Struct({
+  belowReserve: Schema.optionalKey(Schema.Array(Schema.String)),
+  nearReserve: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
 // Private reply only. The serialized stage loses the exact annual cost,
 // so the thread must make the comparison before posting it.
 export const MonitorReply = Schema.Struct({
   projection: Projection,
   breaches: Schema.Array(Schema.String),
   overBudget: Schema.Boolean,
+  ...DialReserve.fields,
 });
 
 export type MonitorRead = (
@@ -29,7 +38,7 @@ export type MonitorRead = (
     readonly projection: Projection;
     readonly breaches: ReadonlySet<string>;
     readonly overBudget: boolean;
-  },
+  } & typeof DialReserve.Type,
   WatchUnavailable | PlanTooLarge | PlanTimeout
 >;
 
@@ -72,7 +81,10 @@ export const admittedPlan = (
       now - cutoff.capture < DEFAULT_MAX_SAMPLE_GAP_MS &&
       rows !== undefined &&
       rows.length > 0 &&
-      rows.every((row) => row.quality === "ready");
+      // A pool with large requests is planned in full, though it has no number.
+      rows.every(
+        (row) => row.quality === "ready" || row.reason === largeRequests
+      );
     observe?.({ elapsed, deadline: false, ready });
     return result.success;
   });
@@ -99,7 +111,9 @@ export const monitorPlan = (limit: number | null, cutoff: PlanningCutoff) =>
         ? new PlanTimeout()
         : failure
     ),
-    Effect.map(({ projection, breaches }) =>
-      alarmEvidence(projection, breaches, limit)
-    )
+    Effect.map(({ belowReserve, breaches, nearReserve, projection }) => ({
+      ...alarmEvidence(projection, breaches, limit),
+      belowReserve,
+      nearReserve,
+    }))
   );

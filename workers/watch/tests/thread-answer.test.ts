@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { Worker } from "node:worker_threads";
 
 import { Effect, Layer, Redacted } from "effect";
+import { largeRequests, notVerified } from "health-contract/forecast-view";
 import { call, serve, testLayer } from "iii-effect";
 import { test } from "vitest";
 
@@ -31,7 +32,11 @@ const claude: Row = {
 
 const askedBy = async (
   provider: Row,
-  page: { readonly apart?: true; readonly minimumAccounts?: true }
+  page: {
+    readonly apart?: true;
+    readonly largeRequests?: true;
+    readonly minimumAccounts?: true;
+  }
 ) => {
   const projection: Projection = {
     asOf: 1000,
@@ -82,4 +87,27 @@ test("the figures beside an account kept apart reach the page", async () => {
   const older = await askedBy(beside, { minimumAccounts: true });
   assert.equal(older?.required, null);
   assert.equal(older.apart, undefined);
+});
+
+test("the least that a week needs reaches the page with its reason", async () => {
+  const least: Row = {
+    ...claude,
+    additional: null,
+    exactNotComputed: true,
+    minimumAccounts: 5,
+    monthlyUsd: null,
+    provider: "codex",
+    quality: "review",
+    reason: largeRequests,
+    required: null,
+  };
+  const shown = await askedBy(least, {
+    largeRequests: true,
+    minimumAccounts: true,
+  });
+  assert.equal(shown?.minimumAccounts, 5);
+  assert.equal(shown.reason, largeRequests);
+  const older = await askedBy(least, { minimumAccounts: true });
+  assert.equal(older?.reason, notVerified);
+  assert.equal(older.minimumAccounts, undefined);
 });

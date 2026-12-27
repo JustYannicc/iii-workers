@@ -108,6 +108,7 @@ const advanceCapture = (at: number) =>
 const emptyPlan = {
   projection: { asOf: null, enrolled: null, stages: [] },
   breaches: new Set<string>(),
+  nearReserve: [],
 };
 
 const evaluateMinute = (
@@ -261,6 +262,7 @@ const evaluateMinute = (
           connected,
           withdrawn,
           short,
+          nearReserve: forecast.nearReserve,
           present: new Set(
             inventory.map((r) => names.incident(r.provider, r.account))
           ),

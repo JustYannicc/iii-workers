@@ -108,15 +108,17 @@ const reads = panels.map(({ name, input, seeded: alternative, waiting }) => {
 // request takes 2,300 points of one. No figure lies on a threshold, where the
 // estimate for what nobody saw at the end of a period could tip it.
 const weekly = 2 * 6 * 925;
-const spare = Math.floor(100 - (100 * weekly) / 20_000);
+// Codex answers in whole percents, which can hide one more in each period. The week
+// before ends in this one, and this one's own period still runs at its close.
+const hidden = 2 * 2 * 100;
+const spare = Math.floor(100 - (100 * (weekly + hidden)) / 20_000);
 const paid = 2;
-const required = (people) => Math.ceil((people * weekly) / (3 * 8000));
+// With a five-hour limit the forecast names what the week alone needs, and no exact
+// number. Three people need 1.4 accounts, six need 2.8.
+const least = (people) => Math.ceil((people * weekly) / (3 * 8000));
 // A quarter missing from the newest week leaves three complete weeks of the
 // same use. Whatever the fourth used can only lower the spare share, so the
-// same share is the most there is. Three people need 1.5 accounts. The two
-// paid ones cover that, and then measured use proves just one. Six people
-// need three, more than are paid for.
-const minimum = (people) => (required(people) > paid ? required(people) : 1);
+// same share is the most there is. The least stays the same.
 
 function checked(spec, result) {
   if (spec === contracts.teamPool) {
@@ -138,7 +140,8 @@ function checked(spec, result) {
     assert.equal(row.reservePercent, 20);
     assert.equal(row.sparePercent, spare);
     assert.equal(row.bound, "weekly");
-    return `${complete ? "ready" : "bound"} ${row.sparePercent}`;
+    assert.equal(row.largeRequests, true);
+    return `${complete ? "about" : "bound"} ${row.sparePercent}`;
   }
   if (spec === contracts.teamLiveLimits) {
     assert.ok(result.rows.every((row) => row.provider === "codex"));
@@ -161,13 +164,6 @@ function checked(spec, result) {
       assert.equal(result.stages[i].headcount, people);
       assert.equal(row.paid, paid);
       assert.equal(row.healthy, paid);
-      if (complete) {
-        assert.equal(row.quality, "ready");
-        assert.equal(row.required, required(people));
-        assert.equal(row.additional, required(people) - paid);
-        assert.ok(!("exactNotComputed" in row));
-        continue;
-      }
       // A minimum and never a count to buy.
       assert.equal(row.quality, "review");
       // Some reason has to be there. Its words are left open: today they speak of
@@ -176,11 +172,9 @@ function checked(spec, result) {
       assert.equal(row.required, null);
       assert.equal(row.additional, null);
       assert.equal(row.exactNotComputed, true);
-      assert.equal(row.minimumAccounts, minimum(people));
+      assert.equal(row.minimumAccounts, least(people));
     }
-    return complete
-      ? `ready ${rows.map((row) => row.required).join(" ")}`
-      : `minimum ${rows.map((row) => row.minimumAccounts).join(" ")}`;
+    return `minimum ${rows.map((row) => row.minimumAccounts).join(" ")}`;
   }
   return "ok";
 }
