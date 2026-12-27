@@ -17,7 +17,7 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: fx, commit: 6a86e3a24949ab8fe26b1a34761640cc1f408553}
+          - {name: fx, commit: 8b494da8512c0b996b9c069466dd40cc6324aeb9}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
