@@ -18,6 +18,8 @@ export const checkPhrases = {
     "{{service}} refused a check of this account. It is asked once more before that counts.",
   "check.not-launched":
     "The key is saved. Whether it works shows the next time iii's browser starts with it.",
+  "check.launch-refused":
+    "{{service}} didn't take the key when iii's browser started it.",
   "check.launch-failed":
     "{{service}} didn't start the last time iii's browser launched it.",
   "check.unpaid":

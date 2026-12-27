@@ -204,6 +204,7 @@ const forgetAsked = (record: AccountRecord) =>
 /** Why an account asks for its person when its key was refused: over once it holds another. */
 const REFUSED = new Set([
   "api.renewed-refused",
+  "check.launch-refused",
   "credentials.key-refused",
   "credentials.key-refused-first-use",
   "credentials.key-renewal-lost",

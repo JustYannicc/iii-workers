@@ -19,6 +19,38 @@ const BROWSER_ANSWERS_WITHIN_MS = 8000;
 /** Why a launch went without the program that says nothing of how the program does. */
 const PASSING = new Set(["install_pending", "settings_changed"]);
 
+/** A fingerprint of the key the account has now, unless the store does not answer. */
+const keyNow = Effect.fnUntraced(function* keyNow(record: AccountRecord) {
+  const name = keyName(record.secret);
+  return name === undefined
+    ? Option.none<string>()
+    : yield* (yield* TokenStore).read(name).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeedNone,
+            onSome: (key) => Effect.asSome(fingerprintOf(key)),
+          })
+        ),
+        Effect.orElseSucceed(() => Option.none<string>())
+      );
+});
+
+/** The program's copy of a key as connect last wrote it for this very account, and when. */
+const copyFor = Effect.fnUntraced(function* copyFor(
+  service: Service,
+  record: AccountRecord
+) {
+  const copy = Option.getOrUndefined(yield* copies.get(service.id));
+  if (copy === undefined) {
+    return Option.getOrUndefined(yield* deliveries.get(service.id));
+  }
+  return copy.writing === undefined &&
+    copy.holder?.account_id === record.account_id &&
+    copy.holder?.grant === grantOf(record)
+    ? { written: copy.written, written_at: copy.at }
+    : undefined;
+});
+
 /**
  * From when a launch is given the key the account has now: since the program's copy of it was
  * written, a declared one or one the person allowed. None while that copy is another key's, or may
@@ -29,32 +61,10 @@ const givenSince = Effect.fnUntraced(function* givenSince(
   service: Service,
   record: AccountRecord
 ) {
-  const copy = Option.getOrUndefined(yield* copies.get(service.id));
-  if (copy !== undefined) {
-    return copy.writing === undefined &&
-      copy.holder?.account_id === record.account_id &&
-      copy.holder?.grant === grantOf(record)
-      ? Date.parse(copy.at)
-      : undefined;
-  }
-  const delivery = Option.getOrUndefined(yield* deliveries.get(service.id));
-  const name = keyName(record.secret);
-  if (delivery?.written_at === undefined || name === undefined) {
-    return;
-  }
-  const store = yield* TokenStore;
-  // A store that does not answer: not known this time.
-  const written = yield* store.read(name).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () => Effect.succeedNone,
-        onSome: (key) => Effect.asSome(fingerprintOf(key)),
-      })
-    ),
-    Effect.orElseSucceed(() => Option.none<string>())
-  );
-  return Option.contains(written, delivery.written)
-    ? Date.parse(delivery.written_at)
+  const copy = yield* copyFor(service, record);
+  return copy?.written_at !== undefined &&
+    Option.contains(yield* keyNow(record), copy.written)
+    ? Date.parse(copy.written_at)
     : undefined;
 });
 
