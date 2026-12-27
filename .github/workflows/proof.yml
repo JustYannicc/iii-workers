@@ -1,0 +1,123 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        include:
+          - { name: cached context-manager tests, folder: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: cached context-manager clippy, folder: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cached harness tests, folder: harness, commit: dd251c1b22e92501dddc92f7721430db47364177, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: cached harness clippy, folder: harness, commit: dd251c1b22e92501dddc92f7721430db47364177, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="${FOLDER%%/*} $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+      - name: What the formatter and the schema files would change
+        if: always()
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          cargo fmt --all || true
+          git --no-pager diff
+  programs:
+    name: build ${{ matrix.worker }}
+    strategy:
+      matrix:
+        include:
+          - { worker: harness, commit: dd251c1b22e92501dddc92f7721430db47364177 }
+          - { worker: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - name: Build its pages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ${{ matrix.worker }}/ui build
+      - name: Build it
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --release --locked --manifest-path ${{ matrix.worker }}/Cargo.toml --bin ${{ matrix.worker }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: { name: "program-${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
+  measure:
+    name: measure the cached summary
+    needs: programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the script
+        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { pattern: "program-*", path: built, merge-multiple: true }
+      - name: Get the engine and its SDK
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
+          cd "$GITHUB_WORKSPACE" && npm init -y >/dev/null && npm install --no-fund --no-audit iii-sdk@0.27.0 >/dev/null
+      - name: Measure
+        run: ls -la built && ./try.sh cached built
+      - name: The summary was written inside the chat every time it was asked for
+        run: |
+          jq -e '[.[] | select(.what | startswith("on"))] | length == 4 and all(.summaries_asked == 1 and .summaries_inside == 1 and .summary_tokens_cached > 0.9 * .summary_tokens_in)' logs/*/results.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: measured, path: logs, retention-days: 7 }
