@@ -12,26 +12,18 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - name: rich box tests
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && pnpm exec vitest run src/components/chat/composer/tiptap
-          - name: other tests around the box
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/composer-choice.test.ts src/lib/attachments --exclude 'src/components/chat/composer/tiptap/**'
-          - name: chat and settings tests
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && pnpm exec vitest run src/components/chat/Composer src/components/chat/ChatView src/pages/Configuration
-          - name: build that starts on the rich box
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web && VITE_ADE_COMPOSER=rich pnpm exec vite build
+          - name: question card tests
+            commit: e1914871fd09d052074b4c37c1a20817024c5bcd
+            base: 8bb620900702e7fee49d16d49a5b3f926e0a99d5
+            run: cd ade/web && pnpm exec vitest run src/components/chat/questions src/lib/type-to-compose.test.tsx
+          - name: the same tests on the rich box
+            commit: e1914871fd09d052074b4c37c1a20817024c5bcd
+            base: 8bb620900702e7fee49d16d49a5b3f926e0a99d5
+            run: cd ade/web && pnpm exec vitest run src/components/chat/composer/tiptap/like-classic
           - name: types and lint
-            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
-            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 3c58b005a407fc579ff7aff920f1d40cb42c821f HEAD -- '*.ts' '*.tsx'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $F; b=$?; pnpm exec eslint $F; e=$?; echo "types $a biome $b eslint $e"; exit $((a + b + e))
+            commit: e1914871fd09d052074b4c37c1a20817024c5bcd
+            base: 8bb620900702e7fee49d16d49a5b3f926e0a99d5
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 8bb620900702e7fee49d16d49a5b3f926e0a99d5 HEAD -- '*.ts' '*.tsx'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $F; b=$?; pnpm exec eslint $F; e=$?; echo "types $a biome $b eslint $e"; exit $((a + b + e))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
