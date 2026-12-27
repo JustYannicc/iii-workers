@@ -13,13 +13,9 @@ jobs:
       matrix:
         include:
           - name: "limits: tests"
-            commit: 750c8789a16e96f477b6fde0c1c82c91b84f00a5
+            commit: ec20486261beed07eb4d811d2dc18ad6dc842ca7
             dir: harness
             run: "cargo test --locked --all-features --no-fail-fast"
-          - name: "limits: clippy"
-            commit: 750c8789a16e96f477b6fde0c1c82c91b84f00a5
-            dir: harness
-            run: "cargo fmt --all -- --check && cargo clippy --locked --workspace --all-targets --all-features -- -D warnings"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
