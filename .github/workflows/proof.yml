@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  HARNESS: 6b9f86c03597b579352fbc6c5d7c6d955b4d68e8
+  HARNESS: f4063861324dfb32348a5a6b24c12f838b552a35
 jobs:
   prove:
     name: ${{ matrix.name }}
@@ -14,7 +14,9 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: "integration package tests, clippy and format", kind: harness, commit: none, red: "", of: "", run: "cargo fmt --all -- --check; a=$?; cargo clippy --locked -p harness-integration --all-targets --all-features -- -D warnings; b=$?; cargo test --locked -p harness-integration; exit $((a + b + $?))" }
+          - { name: "harness tests", kind: harness, commit: none, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo test --locked -p harness-integration; exit $((a + $?))" }
+          - { name: "harness clippy and format", kind: harness, commit: none, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "real engine scenarios", kind: harness, commit: none, also: "queue iii-directory session-manager context-manager cron state database", run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN" }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
