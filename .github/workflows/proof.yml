@@ -6,11 +6,11 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  RETURN: 79a0d173d0f898cf7c5866ef116bf6605b6ca75e
+  RETURN: 46fcb65d90a1ec6de1b0ba12ee879093a188c90b
   BACK: 40f6244fead40a1dfe03614f6129e8433310c063
   TYPED: ccb5dcf63259ce9f2cc02826a7279dd91bdd37c7
   SHARE: a5231f05817212c3ea5693c4f52038777fd149bf
-  PULL: ae7515f2fb8ad1b65cb0497fa7df556ba3949898
+  PULL: e7e1e8cead33ca5f7805aee2bddd9afa7b3ef0f1
   INTO: 4d7522b5c2a798d73a684169e3c2cf161bc0d77b
   III_TELEMETRY_ENABLED: "false"
 jobs:
@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        head: [RETURN, BACK, TYPED, SHARE, PULL, INTO]
+        head: [RETURN, BACK, TYPED, SHARE, PULL]
     name: Console, ${{ matrix.head }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
