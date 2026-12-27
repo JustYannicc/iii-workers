@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 
 import { Effect, Exit, Option, Redacted } from "effect";
+import type { Types } from "effect";
 import { implement, serve } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
@@ -15,6 +16,7 @@ import {
 } from "../src/accounts.ts";
 import { latestLaunch } from "../src/browser-launch.ts";
 import { browserChromium, workersList } from "../src/callees.ts";
+import { checkAccount } from "../src/check.ts";
 import type { Service } from "../src/contracts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { copies } from "../src/declared-copy-records.ts";
@@ -75,8 +77,22 @@ type Entry = Omit<typeof ENTRY, "takes_kept"> & {
 type Launch = NonNullable<(typeof browserChromium.output.Type)["provider"]>;
 
 interface Browser {
+  engine?: string;
+  /** It does not answer. */
+  isSilent?: boolean;
   launch: Launch | undefined;
 }
+
+const answerOf = ({ engine, launch }: Browser) => {
+  const answer: Types.Mutable<typeof browserChromium.output.Type> = {};
+  if (engine !== undefined) {
+    answer.engine = engine;
+  }
+  if (launch !== undefined) {
+    answer.provider = launch;
+  }
+  return answer;
+};
 
 const declarationsOf = (...entries: readonly unknown[]): Declarations => ({
   entries: judge(entries, true),
@@ -101,8 +117,10 @@ const world = (entry: Entry = ENTRY) => {
       })
     ),
     implement(browserChromium, () =>
-      Effect.sync(() =>
-        browser.launch === undefined ? {} : { provider: browser.launch }
+      Effect.suspend(() =>
+        browser.isSilent === true
+          ? Effect.die(new Error("the browser is away"))
+          : Effect.succeed(answerOf(browser))
       )
     )
   );
@@ -326,8 +344,36 @@ test("what a launch without the program came to stays until one works, and goes 
     await says(launched(at + 2500, { state: "installing" })),
     failed
   );
+  // A browser that does not answer says nothing, so nothing is taken back.
+  browser.isSilent = true;
+  assert.deepEqual(await says(again), failed);
+  browser.isSilent = false;
   const other = await says(launched(at + 3000, { worker: "another" }));
   assert.equal(other.state, "connected", "its key worked, and is not doubted");
+
+  assert.deepEqual(await says(again), failed);
+  browser.engine = "lightpanda";
+  const engine = await says(launched(at + 3500, { state: "unasked" }));
+  assert.equal(engine.state, "connected", "no program is asked for there");
+});
+
+test("a check that began before another one wrote what a launch came to leaves that standing", async () => {
+  const { browser, made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const at = Date.now() + 1000;
+  browser.launch = launched(at);
+  succeeded(await run(within(round)));
+  const [before] = succeeded(await run(within(accountsOf("stealth"))));
+  assert.ok(before);
+  browser.launch = { ...refusedAt(at + 1000), code: "install_pending" };
+  succeeded(await run(within(round)));
+  const failed = await row();
+  assert.equal(failed.status?.state, "error");
+  browser.launch = launched(at + 2000, { state: "installing" });
+  succeeded(await run(within(checkAccount(licence, before))));
+  const after = await row();
+  assert.deepEqual(after.status, failed.status);
 });
 
 /** What a sign-in elsewhere says of an account whose own key is not in the store any more. */

@@ -452,24 +452,27 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     return "connected";
   }
   // What an earlier launch came to stands until one works, or until the browser asks for the program no
-  // more: then nobody waits for its next start.
-  const stands = isAsked && wentWithout(record);
+  // more: then nobody waits for its next start. Judged on the account as it is stored now, since another
+  // check may have written it meanwhile.
+  const stands = (current: AccountRecord) => isAsked && wentWithout(current);
   if (provedAt(record, service) !== undefined) {
     yield* saveCheck(record, (current) => ({
       ...Struct.omit(
         current,
-        wentWithout(current) && !stands
+        wentWithout(current) && !stands(current)
           ? ["check_retry", "last_error"]
           : ["check_retry"]
       ),
       checked_at: at,
     }));
-    return stands ? "unreachable" : "connected";
+    return stands(record) ? "unreachable" : "connected";
   }
   yield* saveCheck(record, (current) => ({
     ...Struct.omit(current, ["check_retry"]),
     checked_at: at,
-    ...(stands ? {} : { last_error: sayingOf(say("check.not-launched")) }),
+    ...(stands(current)
+      ? {}
+      : { last_error: sayingOf(say("check.not-launched")) }),
   }));
   return "unreachable";
 });
