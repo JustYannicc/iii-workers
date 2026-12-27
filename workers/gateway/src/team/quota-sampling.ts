@@ -146,6 +146,18 @@ export const inertRoute = (route: Route) =>
   route.windows.length === 0 &&
   route.quotaScope === undefined;
 
+/** The declared limits a reading has to show. A seat without a week for all
+ * models is declared with one all the same: the release before this one knows
+ * no other kind, and the seat can get a week any day. Only the proxy's proof
+ * in this very reading excuses it. */
+export const requiredBuckets = (
+  declared: readonly string[],
+  { noWeek, provider }: Pick<Route, "noWeek" | "provider">
+) =>
+  provider === "claude" && noWeek === true
+    ? declared.filter((bucket) => !bucket.endsWith("-seven_day"))
+    : declared;
+
 type Model = ExpectedQuotaSlot["models"][number];
 const modelMatches =
   (
@@ -180,7 +192,7 @@ const modelMatches =
       !keepsBalances(row.status) ||
       (route.connected &&
         exact(
-          want.buckets,
+          requiredBuckets(want.buckets, route),
           route.windows,
           (id) => id,
           (w) => w.bucket,

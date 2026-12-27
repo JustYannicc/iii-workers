@@ -8,6 +8,7 @@ import { test } from "vitest";
 
 import { claudeWeeksLive } from "../src/claude-weeks-source.ts";
 import { weekReport } from "../src/claude-weeks-view.ts";
+import { hasClaudeWeek, lacksClaudeWeek } from "../src/claude-weeks.ts";
 import { claudeWeeks } from "../src/contracts.ts";
 import { minute, route, sample, start } from "./claude-data.ts";
 
@@ -46,6 +47,34 @@ test("a slot counts once per blocked family and reset, independent of model orde
     JSON.stringify(report),
     /private|bucket|claude-|remaining|streams/u
   );
+});
+
+// Three things: a week, no week, and nobody knows.
+test("a seat without a week is neither an ordinary account nor an unread one", () => {
+  const ordinary = partial("a");
+  const only = (...names: readonly string[]) => ({
+    ...ordinary,
+    windows: ordinary.windows.filter((w) =>
+      names.includes(w.claudeWindow ?? "")
+    ),
+  });
+  const kinds = (row: typeof ordinary) => [
+    hasClaudeWeek(row),
+    lacksClaudeWeek(row),
+  ];
+  const seat = only("five_hour", "seven_day_opus");
+  assert.deepEqual(kinds(ordinary), [true, false]);
+  assert.deepEqual(kinds(seat), [false, true]);
+  // It rests after a refusal and is still the same kind of seat.
+  assert.deepEqual(kinds({ ...seat, healthy: false }), [false, true]);
+  for (const unknown of [
+    only("five_hour"),
+    only("seven_day_opus"),
+    only(),
+    { ...seat, connected: false },
+  ]) {
+    assert.equal(lacksClaudeWeek(unknown), false);
+  }
 });
 
 // A pool that turned incomplete for a minute would show that somebody has

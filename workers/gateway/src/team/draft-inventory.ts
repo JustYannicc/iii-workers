@@ -73,7 +73,11 @@ const accountDraft = (
     bucket,
     shared: first.shared,
     ...(slot.provider === "claude" && {
-      claudeWindows: row.windows.map((w) => w.bucket.slice(bucket.length + 1)),
+      claudeWindows: [
+        ...row.windows.map((w) => w.bucket.slice(bucket.length + 1)),
+        // Declared even where it is missing: see requiredBuckets.
+        ...(row.noWeek === true ? ["seven_day"] : []),
+      ],
     }),
     ...(slot.provider === "codex" &&
       row.noSession === true && { codexWindows: ["secondary"] }),
@@ -119,7 +123,8 @@ export const draftInventory = async (
         ?.every(
           (route) =>
             route.connected &&
-            route.windows.some((w) => w.bucket.endsWith(`-${week}`)) &&
+            (route.noWeek === true ||
+              route.windows.some((w) => w.bucket.endsWith(`-${week}`))) &&
             (route.noSession === true ||
               route.windows.some((w) => w.bucket.endsWith(`-${session}`)))
         ) !== true

@@ -60,6 +60,12 @@ export const consistentAccount = (
   return first;
 };
 
+const familyWeeks = new Set<string>([
+  "seven_day_opus",
+  "seven_day_sonnet",
+  "seven_day_fable",
+]);
+
 // Older histories carry no counter names. Keep their existing projection,
 // but require an all-model week once the capture identifies its counters.
 export const hasClaudeWeek = (route: RouteReading) => {
@@ -74,6 +80,22 @@ export const hasClaudeWeek = (route: RouteReading) => {
     names.every((name) => name !== undefined) &&
     new Set(names).size === names.length &&
     names.includes("seven_day")
+  );
+};
+
+/** A subscription without a weekly limit for all models. The Gateway lets such
+ * a reading through only with the proxy's proof, so its limits identify it. */
+export const lacksClaudeWeek = (route: RouteReading) => {
+  const names = new Set(route.windows.map((w) => w.claudeWindow));
+  return (
+    route.provider === "claude" &&
+    route.billing === "quota" &&
+    route.connected &&
+    !names.has(undefined) &&
+    names.size === route.windows.length &&
+    names.has("five_hour") &&
+    !names.has("seven_day") &&
+    [...names].some((name) => name !== undefined && familyWeeks.has(name))
   );
 };
 
@@ -93,7 +115,7 @@ export const claudeAlternatives = (
       ? undefined
       : true;
     return positiveClaudeWindows(
-      { ...r, noSession },
+      { ...r, noSession, noWeek: lacksClaudeWeek(r) || undefined },
       through,
       (w) => w.claudeWindow
     );
