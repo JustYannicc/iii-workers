@@ -12,7 +12,7 @@ jobs:
       - name: Get the commit
         run: |
           git init -q code && cd code
-          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7a30b658e7384820f9cf97d335a84414210f633f && git checkout -q FETCH_HEAD && git log --oneline -1
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3418072764d5b43ec056505291ea86990c30d59a && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Write the schemas
         working-directory: code/crates/device-contract
         run: |
