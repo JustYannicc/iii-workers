@@ -1021,8 +1021,11 @@ const providerState = (
   if (unseen.length === 0 || state === "stale") {
     return state;
   }
+  // Anything else that is known of the others leaves open whether they can serve.
   const empty =
-    state === "exhausted" || confirmedEmptyBalance(others, last, now);
+    state === "exhausted" ||
+    state === "disconnected" ||
+    (state === null && confirmedEmptyBalance(others, last, now));
   return empty && !someRefilled(between) ? "exhausted" : "learning";
 };
 

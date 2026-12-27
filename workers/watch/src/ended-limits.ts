@@ -17,7 +17,9 @@ export const LONGEST_BETWEEN_MS = 2 * 60_000;
 
 /** An account whose limit ended after its last answer. */
 export interface Refilled {
-  /** Whether it can take a request now, as far as its other limits tell. */
+  /** Whether none of its other limits is empty for one of its models. */
+  readonly hasBalance: boolean;
+  /** Whether it has a free stream for such a model as well. */
   readonly canServe: boolean;
 }
 
@@ -62,12 +64,14 @@ const refilled = (
     !last ||
     last.at !== rows.at(-1)?.at ||
     last.at - first.at >= longestMissing ||
+    // The next capture can be late or fail. That buys an unread account no time.
+    now - first.at >= DEFAULT_MAX_SAMPLE_GAP_MS ||
     !last.routes.every((r) => answers(r, now))
   ) {
     return;
   }
   const answered = Math.max(...last.routes.map((r) => r.observedAt));
-  // Two answers can date the same end up to a minute apart.
+  // The newest answer can date the end up to a minute before the stored one did.
   const ended = ({ resetAt }: WindowReading) =>
     resetAt !== null &&
     resetAt + lateAnswer > answered &&
@@ -75,17 +79,20 @@ const refilled = (
   if (!before.routes.some((r) => r.windows.some(ended))) {
     return;
   }
+  const refilledSince = (w: WindowReading) =>
+    ended(w) || (w.resetAt !== null && w.resetAt <= last.at);
+  const usable = before.routes.filter((r) =>
+    r.windows.every(
+      (w) =>
+        refilledSince(w) ||
+        w.remaining > 0 ||
+        (!w.shared && !holdsBack(r.model, w))
+    )
+  );
   return {
-    canServe: before.routes.some(
-      (r) =>
-        last.routes.some(
-          ({ maxStreams, model, streams }) =>
-            model === r.model && streams < maxStreams
-        ) &&
-        r.windows.every(
-          (w) =>
-            ended(w) || w.remaining > 0 || (!w.shared && !holdsBack(r.model, w))
-        )
+    hasBalance: usable.length > 0,
+    canServe: usable.some(({ model }) =>
+      last.routes.some((r) => r.model === model && r.streams < r.maxStreams)
     ),
   };
 };
