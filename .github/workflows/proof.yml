@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 8bbc771bc9b9a0b1f96b282a2edbd6fa0a39f041
+  COMMIT: 68bc6a38d8de0a0eea4aadc5362ce66f2d21391c
   III_TELEMETRY_ENABLED: "false"
   FILES: e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/directory-prompts.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx
 jobs:
