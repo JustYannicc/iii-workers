@@ -6,16 +6,17 @@ permissions:
   contents: read
 env:
   HARNESS: b6457918432b5f22be3e05634fb66f9035e7e697
-  PAGE: 06f4b0394d4217c2047b6e321b62fa9d173ad709
 jobs:
   prove:
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 3
       matrix:
         include:
-          - { name: "page: tests, types, lint, and red without the change", kind: page }
+          - { name: "page, bytes: tests, types, lint, and red without the change", kind: page, commit: 06f4b0394d4217c2047b6e321b62fa9d173ad709, red: "src/lib/attachments/images.ts", of: "src/lib/attachments/images.test.ts" }
+          - { name: "page, more detail: tests, types, lint", kind: page, commit: ca99681f235c11ef08684f4c02733263aed06018, red: "", of: "" }
+          - { name: "page, HEIC notice: tests, types, lint", kind: page, commit: c7c2888f90cf4eaf2a2864f8d1f5dc5a41e155f3, red: "", of: "" }
           - { name: "harness clippy and format", kind: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
           - { name: "harness tests", kind: harness, run: "cargo test --locked --all-features --no-fail-fast; a=$?; cargo test --locked -p harness-integration; exit $((a + $?))" }
           - { name: "real engine scenarios, and the new one red without the change", kind: harness, also: "queue iii-directory session-manager context-manager cron state database", run: "make integration-test INTEGRATION_PROFILE=debug INTEGRATION_JOBS=4 III_BIN=$III_ENGINE_BIN || exit 1; git checkout -q HEAD~1 -- src; make integration-build INTEGRATION_PROFILE=debug III_BIN=$III_ENGINE_BIN || exit 1; if make integration-test INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=INT-084 III_BIN=$III_ENGINE_BIN 2>&1 | tee /tmp/red; [ ${PIPESTATUS[0]} -eq 0 ]; then echo 'INT-084 passes without the change'; exit 1; fi; grep -n 'provider-refused-picture\\|INT-084' /tmp/red" }
@@ -29,7 +30,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "${{ matrix.kind == 'page' && env.PAGE || env.HARNESS }}" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "${{ matrix.kind == 'page' && matrix.commit || env.HARNESS }}" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Install the packages and build the pages the workers embed
         run: |
@@ -48,11 +49,14 @@ jobs:
         run: |
           pnpm exec vitest run; a=$?
           pnpm exec tsc -b --noEmit; b=$?
-          pnpm exec biome check src/lib/attachments ; c=$?
-          pnpm exec eslint src/lib/attachments; d=$?
-          git checkout -q HEAD~1 -- src/lib/attachments/images.ts
-          pnpm exec vitest run src/lib/attachments/images.test.ts 2>&1 | tee /tmp/red
-          grep -q 'Tests .*failed' /tmp/red; e=$?
+          pnpm exec biome check src/lib/attachments src/components/chat/Composer.tsx; c=$?
+          pnpm exec eslint src/lib/attachments src/components/chat/Composer.tsx; d=$?
+          e=0
+          if [ -n "${{ matrix.red }}" ]; then
+            git checkout -q HEAD~1 -- ${{ matrix.red }}
+            pnpm exec vitest run ${{ matrix.of }} 2>&1 | tee /tmp/red
+            grep -q 'Tests .*failed' /tmp/red; e=$?
+          fi
           echo "tests $a, types $b, format $c, lint $d, red without the change $e"
           exit $((a + b + c + d + e))
       - name: Get the engine the tests start
