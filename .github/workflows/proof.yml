@@ -21,10 +21,10 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          cargo fmt --check
+          cargo fmt --check; form=$?
           cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
           cargo test --locked --all-features --no-fail-fast; tests=$?
-          exit $((lint + tests))
+          exit $((form + lint + tests))
         shell: bash {0}
   real-codex:
     name: a chat through a real Codex, with a made-up model
