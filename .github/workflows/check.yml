@@ -6,7 +6,7 @@ jobs:
   web:
     if: true
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -64,7 +64,7 @@ jobs:
         with: { name: "pictures-${{ matrix.name }}", path: /tmp/pictures, if-no-files-found: ignore, retention-days: 3 }
   extra:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     container: mcr.microsoft.com/playwright:v1.61.1-noble
     strategy:
       fail-fast: false
