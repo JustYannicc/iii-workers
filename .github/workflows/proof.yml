@@ -17,13 +17,13 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: single, commit: 6430ee5a1d639fee21f32506eb009f2151949faa}
+          - {name: single, commit: 7f362eb02a580e149cfec3b372a6519cf3f44c1e}
           - {name: questions, commit: a38b9820015e375cc848d99b01958f05194ec05b}
-          - {name: antigravity, commit: 14d7760281f6398fc8971e85970d522afc955cbe}
-          - {name: kiro, commit: 6a1f4a4aa9cae674a92b5e4ac6705e4bf3da2e7d}
-          - {name: pi, commit: 6c688e234398882147e24f0d68dccb07dea52466}
+          - {name: antigravity, commit: e1e4b1528bb1577e946c4915ccd2eaf052205fb6}
+          - {name: kiro, commit: dbf4eba875e67c24e31c6a6b6f4d5cc5fa67bd48}
+          - {name: pi, commit: d934ea1d8afb1eedf9bf0b235a41fc67f659bea0}
           - {name: rows, commit: 9b7e3b045d8e87d40638739b1e0c1e29aee18bc2}
-          - {name: fx, commit: b288c09906201ce6801d92eb8520c89617d23979}
+          - {name: fx, commit: 3b1035680fbeb76d3fb65da68ce5b503d065ac9f}
           - {name: registry, commit: e0bbeff31d74f13e611df07cdbe5d2359699b894}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -91,7 +91,7 @@ jobs:
         of:
           - {name: quiet, commit: b2bacd1139fa2cb0d5518ef4d0a6e0a34dd24d5e, tests: "src/components/chat src/components/sidebar src/hooks src/lib src/pages/Configuration", style: "src/components/chat/ChatView.tsx src/hooks/use-conversations.ts src/lib/chat-capabilities.ts"}
           - {name: replies, commit: 6bac4c1bafa6a38140f49d70e0c3352816c7fe74, tests: "src/components/chat src/lib/turn-summary", style: "src/lib/turn-summary.ts src/lib/turn-summary.test.ts src/components/chat/MessageList.tsx src/components/chat/MessageList.interaction.test.tsx src/components/chat/ChatView.tsx"}
-          - {name: opencode-and-pi, commit: 6c688e234398882147e24f0d68dccb07dea52466, tests: "src/lib/backend src/components/chat", style: "src/lib/backend/acp-options.ts src/components/chat/agent-options"}
+          - {name: opencode-and-pi, commit: d934ea1d8afb1eedf9bf0b235a41fc67f659bea0, tests: "src/lib/backend src/components/chat", style: "src/lib/backend/acp-options.ts src/components/chat/agent-options"}
           - {name: rows, commit: 9b7e3b045d8e87d40638739b1e0c1e29aee18bc2, tests: "src/lib/logos", style: "src/lib/logos src/components/chat/Logos.stories.tsx"}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
