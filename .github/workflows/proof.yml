@@ -1,0 +1,43 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: types and lint
+            run: |
+              pnpm --filter chat-app lint:design
+              node ade/web/scripts/check-suppression-growth.mjs "$RUNNER_TEMP/base.json" ade/web/eslint-suppressions.json
+              npx --yes @biomejs/biome@2.4.10 ci ade/web
+              (cd ade/web && node node_modules/typescript/bin/tsc -b --noEmit)
+          - part: page tests, first half
+            run: pnpm --filter chat-app exec vitest run --shard=1/2
+          - part: page tests, second half
+            run: pnpm --filter chat-app exec vitest run --shard=2/2
+          - part: ade/ui tests
+            run: pnpm --filter '@iii-workers/console-worker-ui' test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMMIT: e0130854aaba3dd0360049073c6ef4d1745f21cf
+      MAIN: 9eb457d092ea2bdb41f125afa096f910a04b34f6
+    steps:
+      # A repository of the runner's own, so its short history is nobody else's.
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base.json" "https://raw.githubusercontent.com/iii-hq/workers/$MAIN/ade/web/eslint-suppressions.json"
+      - name: Packages
+        run: |
+          npm install -g pnpm@11.13.1
+          pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Run it
+        run: ${{ matrix.run }}
