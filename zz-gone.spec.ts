@@ -128,6 +128,7 @@ test('a chat whose folder is gone', async ({ page, stack }) => {
     await list.getByRole('button', { name: /^Add folder/ }).last().click()
     await expect(notice).toHaveCount(0, { timeout: 30_000 })
     await expect.poll(async () => (await session(id))?.metadata?.fs_scope?.root, { timeout: 30_000 }).toBe(garden)
+    await expect(composer).toBeFocused()
     say('OK 3 another folder', (await session(id))?.metadata)
     await picture('5-chosen')
 
