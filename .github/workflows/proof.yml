@@ -12,46 +12,26 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - name: box tests
-            commit: d867204c15610b0ea8fa8bb0be8664ab24eb40b3
-            base: 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb
-            run: cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/components/chat/Composer.insert.test.tsx src/components/chat/Composer.undo-file.test.tsx src/lib/attachments
-          - name: box types and lint
-            commit: d867204c15610b0ea8fa8bb0be8664ab24eb40b3
-            base: 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 6c73e87937d0acfbc5926ac0b7124a2ebc09e5fb HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
-          - name: spaces tests
-            commit: 731fbac5f7d180f131c3692484fadb52c675f1a1
-            base: ea21885890c1b3df562394b620a72c7cf10d399a
-            run: cd ade/web && pnpm exec vitest run src/components/chat/lexical src/lib/mentions src/lib/mention-search.test.ts
-          - name: spaces types and lint
-            commit: 731fbac5f7d180f131c3692484fadb52c675f1a1
-            base: ea21885890c1b3df562394b620a72c7cf10d399a
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d ea21885890c1b3df562394b620a72c7cf10d399a HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
-          - name: drop tests
-            commit: 5d344f00366ff87e3e62e16fc188ea0a658f19da
-            base: ea21885890c1b3df562394b620a72c7cf10d399a
-            run: cd ade/web && pnpm exec vitest run src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/lexical src/components/sidebar
-          - name: drop types and lint
-            commit: 5d344f00366ff87e3e62e16fc188ea0a658f19da
-            base: ea21885890c1b3df562394b620a72c7cf10d399a
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d ea21885890c1b3df562394b620a72c7cf10d399a HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
-          - name: mark tests
-            commit: 6986bcef034241cd70122a7ae6f9a7aede877d92
-            base: ea21885890c1b3df562394b620a72c7cf10d399a
-            run: cd ade/web && pnpm exec vitest run src/components/chat/SelectionToolbar.test.tsx src/lib/chat-aside.dom.test.ts src/lib/chat-aside.test.ts src/lib/ui-loader.test.tsx src/lib/ui-slots.test.ts src/lib/console-ui-conformance.test.ts src/components/chat/Message.test.tsx src/components/chat/ChatAside.test.tsx src/components/chat/ChatView.aside.test.tsx
-          - name: mark types and lint
-            commit: 6986bcef034241cd70122a7ae6f9a7aede877d92
-            base: ea21885890c1b3df562394b620a72c7cf10d399a
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d ea21885890c1b3df562394b620a72c7cf10d399a HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F" | grep -v 'chat/ChatAside.tsx'); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
-          - name: undo tests
-            commit: f8ff5888f7ae44a35efa0fb20c1e0612deddafc5
-            base: 804d403ef44304a73e4edc5e3790481fbcccd362
-            run: cd ade/web && pnpm exec vitest run src/components/chat/Composer.undo-file.test.tsx src/lib/attachments/draft-attachments.test.ts src/components/chat/Composer.draft-send.test.tsx
-          - name: undo types and lint
-            commit: f8ff5888f7ae44a35efa0fb20c1e0612deddafc5
-            base: 804d403ef44304a73e4edc5e3790481fbcccd362
-            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 804d403ef44304a73e4edc5e3790481fbcccd362 HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
+          - name: rich box tests
+            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
+            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
+            run: cd ade/web && pnpm exec vitest run src/components/chat/composer/tiptap
+          - name: other tests around the box
+            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
+            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
+            run: cd ade/web && pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/composer-choice.test.ts src/lib/attachments --exclude 'src/components/chat/composer/tiptap/**'
+          - name: chat and settings tests
+            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
+            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
+            run: cd ade/web && pnpm exec vitest run src/components/chat/Composer src/components/chat/ChatView src/pages/Configuration
+          - name: build that starts on the rich box
+            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
+            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
+            run: cd ade/web && VITE_ADE_COMPOSER=rich pnpm exec vite build
+          - name: types and lint
+            commit: a0814b1ad037b7316e64b4ccda01830b942426b4
+            base: 3c58b005a407fc579ff7aff920f1d40cb42c821f
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 3c58b005a407fc579ff7aff920f1d40cb42c821f HEAD -- '*.ts' '*.tsx'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $F; b=$?; pnpm exec eslint $F; e=$?; echo "types $a biome $b eslint $e"; exit $((a + b + e))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
