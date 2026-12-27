@@ -1,0 +1,34 @@
+name: Unsent chats while their session takes them over
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - what: "the new tests on the code before: four red"
+            run: |
+              git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 19a83c430023b67b063fa3386c0ae399b5f69ab8
+              git checkout -q FETCH_HEAD -- src/hooks/use-unsent-chats.ts src/hooks/use-conversations.ts
+              pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > /tmp/o 2>&1 || true
+              sed 's/\x1b\[[0-9;]*m//g' /tmp/o | grep -E 'Tests |FAIL|Error:' | sort -u
+              for t in 'takes up the record again' 'typed on after another tab' 'typed meanwhile: "with files!"' 'typed meanwhile: ""'; do sed 's/\x1b\[[0-9;]*m//g' /tmp/o | grep 'FAIL' | grep -qF "$t" || { echo "NOT RED: $t"; bad=1; }; done
+              [ -z "$bad" ]
+    name: "2740: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 672b3ba968a2f94d3248d782e641d6602f0db129 && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
