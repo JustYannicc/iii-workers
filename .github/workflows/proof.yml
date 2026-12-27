@@ -14,10 +14,10 @@ jobs:
         include:
           - { name: "harness tests", commit: 2bc27a64ef5c72140bf380a5fbaf854adffa4c5f, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "harness clippy", commit: 2bc27a64ef5c72140bf380a5fbaf854adffa4c5f, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "Claude Code tests", commit: 6e9bd1c15c3e864b2b4a379e6f8ecf63905801d2, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Claude Code clippy", commit: 6e9bd1c15c3e864b2b4a379e6f8ecf63905801d2, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "ACP tests", commit: 973b2c75e28752daffa322927054c1bf14835c40, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ACP clippy", commit: 973b2c75e28752daffa322927054c1bf14835c40, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "Claude Code tests", commit: d791a6de65bc10c2a29992b51fb1f411266b9dc9, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "Claude Code clippy", commit: d791a6de65bc10c2a29992b51fb1f411266b9dc9, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "ACP tests", commit: d8f7f52561050193e9f70c0800ba8004a9f07769, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ACP clippy", commit: d8f7f52561050193e9f70c0800ba8004a9f07769, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
