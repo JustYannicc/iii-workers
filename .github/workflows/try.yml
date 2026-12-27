@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 43732cb823964dc8267296d979dfc279a0c64974 # the full hash, pushed to the fork
+  COMMIT: 670d19c575aa69c29d09addf26f350d55fbfc085 # the full hash, pushed to the fork
   III_TELEMETRY_ENABLED: "false"
 jobs:
   try:
