@@ -40,7 +40,7 @@ jobs:
   try:
     needs: build
     name: try ${{ matrix.part }}
-    strategy: { fail-fast: false, matrix: { part: [engine, button, fallback] } }
+    strategy: { fail-fast: false, matrix: { part: [engine, button, fallback, windows] } }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
