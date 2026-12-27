@@ -15,7 +15,47 @@
           // An Effect made and never run is a bug wherever it is, tests included.
           "floatingEffect": "error",
           // AGENTS.md: numbers are Schema.Finite or Schema.Int; `pnpm schema-number` rewrites.
-          "schemaNumber": "error"
+          "schemaNumber": "error",
+          // What follows is off or a suggestion in Effect's defaults and had no finding here when it
+          // was turned on, so it is held as an error from then on. First what hides a mistake: a
+          // failure typed away, a try that never catches, a catch that never runs.
+          "catchUnfailableEffect": "error",
+          "emptySchemaStructInTool": "error",
+          "globalRandom": "error",
+          "tryCatchInEffectGen": "error",
+          "unsafeEffectTypeAssertion": "error",
+          // Then the long way round something Effect has a shorter form for.
+          "acquireReleaseDisposable": "error",
+          "catchAllTagDispatchToCatchTag": "error",
+          "catchChainToFirstSuccessOf": "error",
+          "catchDieToOrDie": "error",
+          "catchRefailToTapError": "error",
+          "catchTagToCatchReason": "error",
+          "effectDoNotation": "error",
+          "effectMapFlatten": "error",
+          "effectMapVoid": "error",
+          "effectSleepZeroToYieldNow": "error",
+          "effectSucceedWithVoid": "error",
+          "failCauseToConstructor": "error",
+          "flatMapIdentityToFlatten": "error",
+          "flatMapIgnoredParamToAndThen": "error",
+          "flatMapProvideServiceToProvideServiceEffect": "error",
+          "flatMapToMap": "error",
+          "flatMapToTap": "error",
+          "manualMetricTapToTrack": "error",
+          "mapSomeCatchNoSuchElement": "error",
+          "matchBooleanToIsSuccess": "error",
+          "matchEffectToMapBoth": "error",
+          "matchEffectToMatch": "error",
+          "matchToResultOrOption": "error",
+          "preferSchemaTypeProperty": "error",
+          "provideLayerSucceedToProvideService": "error",
+          "redundantOrDie": "error",
+          "redundantSchemaTagIdentifier": "error",
+          "resultMatchToFromResult": "error",
+          "suspendFailToFailSync": "error",
+          "unnecessaryArrowBlock": "error",
+          "unnecessaryPipe": "error"
         },
         // The unstable Effect modules this repository builds on, each on purpose; any other one
         // warns, which fails the check.
