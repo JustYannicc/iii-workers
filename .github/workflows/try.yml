@@ -16,7 +16,7 @@ jobs:
           - { what: rec, commit: 08618382f139e85ff640a2a5230fabea19d3c3f0, voice: "" }
           - { what: taps, commit: da41708a1b4ba6f77ae137203179550cf3248ba6, voice: "" }
           - { what: mic, commit: 7fc469fcfe0beba43228d1934d0c9e8a73792815, voice: "" }
-          - { what: settings, commit: 2daa4d95a89fb6bd1b44e2a20ab71efc3501ea74, voice: "" }
+          - { what: settings, commit: efcb59e23dcb03ef8d759a7a9069bb0b3dc74d28, voice: "" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -66,7 +66,7 @@ jobs:
           - { name: kept dictation, commit: cc930bb335b60ffe6e6f12138d4aa123b1275894 }
           - { name: speak and send, commit: 08618382f139e85ff640a2a5230fabea19d3c3f0 }
           - { name: mic, commit: 7fc469fcfe0beba43228d1934d0c9e8a73792815 }
-          - { name: settings and switches, commit: 2daa4d95a89fb6bd1b44e2a20ab71efc3501ea74 }
+          - { name: settings and switches, commit: efcb59e23dcb03ef8d759a7a9069bb0b3dc74d28 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
