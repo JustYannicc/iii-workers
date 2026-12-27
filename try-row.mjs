@@ -26,7 +26,7 @@ await step('command', async () => {
 
 await step('server', async () => {
   // What stands behind the program's name may be a password: the row never shows it.
-  const ms = await start('shell::exec_bg', { command: 'python3', args: ['-m', 'http.server', '49377', '--bind', '127.0.0.1', '--directory', '/tmp'] }, /1 server/i)
+  const ms = await start('shell::exec_bg', { command: 'python3', args: ['-m', 'http.server', '49377', '--bind', '127.0.0.1', '--directory', '/tmp'] }, /1 server|Running 2/i)
   check('a server is told from a command', ms !== null, await words())
   await picture('row-a-server-too')
 })
@@ -39,6 +39,7 @@ await step('sub-agent', async () => {
   await until(async () => /finished/.test((await said('assistant')).join()), 60_000)
   await idle(); await wait(1_500)
   check('when it has ended it is gone from the row', !/Pear counter/.test(await words()), await words())
+  check('and nothing says that something could not be read', !/Couldn't check/.test(await words()), await words())
 })
 
 await step('details', async () => {
