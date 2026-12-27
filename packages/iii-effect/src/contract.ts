@@ -133,6 +133,8 @@ export interface FunctionSpec<I, O, E> {
   readonly callers?: Callers | undefined;
   /** Whether it acts on who calls it: see `CallerBound`, and `isCallerBound` for the answer. */
   readonly callerBound?: CallerBound | undefined;
+  /** Its handler answers a call whose caller the engine does not name. See `defineFunction`. */
+  readonly answersUnnamed?: true | undefined;
   /** It changes nothing: a view may call it, and MCP hosts may call it without asking. */
   readonly readOnly?: boolean | undefined;
   /**
@@ -443,18 +445,38 @@ const assertMarks = (spec: {
   }
 };
 
+const withKeyGuard = <I, O, E>(
+  contract: FunctionSpec<I, O, E>,
+  keyGuard: FunctionSpec<I, O, E>["keyGuard"]
+): FunctionSpec<I, O, E> =>
+  keyGuard === undefined ? contract : { ...contract, keyGuard };
+
 /** Adds what a contract says of whoever calls it, and of the keys it checks, where it says so. */
 const whoCalls = <I, O, E>(
-  spec: Pick<FunctionSpec<I, O, E>, "callerBound" | "keyGuard">,
+  spec: Pick<
+    FunctionSpec<I, O, E>,
+    "answersUnnamed" | "callerBound" | "callers" | "id" | "keyGuard"
+  >,
   contract: FunctionSpec<I, O, E>
 ): FunctionSpec<I, O, E> => {
   const bound =
     spec.callerBound === undefined
       ? contract
       : { ...contract, callerBound: spec.callerBound };
-  return spec.keyGuard === undefined
-    ? bound
-    : { ...bound, keyGuard: spec.keyGuard };
+  if (spec.answersUnnamed === true) {
+    if (spec.callerBound !== true) {
+      throw new Error(
+        `${spec.id}: answersUnnamed is for a function that acts on who calls it; it needs callerBound: true`
+      );
+    }
+    if (spec.callers === "app") {
+      throw new Error(
+        `${spec.id}: callers "app" refuses a call without a name before the handler; drop answersUnnamed`
+      );
+    }
+    return withKeyGuard({ ...bound, answersUnnamed: true }, spec.keyGuard);
+  }
+  return withKeyGuard(bound, spec.keyGuard);
 };
 
 /**
@@ -515,6 +537,14 @@ export const defineFunction = <I, O, E = never>(spec: {
    * caller. See `CallerBound`.
    */
   readonly callerBound?: CallerBound | undefined;
+  /**
+   * With `callerBound`: when the engine does not say who called, the handler starts after the same
+   * wait and answers itself, in place of the call failing as `caller_unanswered`. For a caller that
+   * is not built on this package and takes every failure for a call that may have done something.
+   * The handler reads `knownCaller`, which then answers at once, and does nothing for `unanswered`.
+   * Not beside `callers: "app"`. With `guard()` the call still fails: the rules need a name.
+   */
+  readonly answersUnnamed?: true | undefined;
   /** It changes nothing. The app's views may call it; a view may call nothing else but `["app"]` functions. */
   readonly readOnly?: boolean | undefined;
   /**

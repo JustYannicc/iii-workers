@@ -12,6 +12,7 @@ import {
   appCaller,
   appOnlyGuard,
   callerConnection,
+  callerFirst,
   callerIs,
   callerName,
   CallerWait,
@@ -302,6 +303,83 @@ test("an engine that never says is given up on: after eight seconds, or three fo
     callers: unsaid,
     found: nameless,
   });
+});
+
+const tell = {
+  callerBound: true,
+  description: "Tells.",
+  id: "shop::tell",
+  input: Schema.Struct({}),
+  output: Schema.Struct({}),
+} as const;
+const answersItself = defineFunction({ ...tell, answersUnnamed: true });
+
+/** What a handler behind the wait reads as its caller, `seconds` after the call, and how it ended. */
+const readBehind = async (
+  spec: Parameters<typeof callerFirst>[0],
+  invocation: Invocation,
+  seconds: number
+) => {
+  const logger = createLogger();
+  const exit = await Effect.runPromise(
+    Effect.gen(function* calling() {
+      const waiting = yield* Effect.forkChild(
+        callerFirst(spec).pipe(Effect.andThen(knownCaller))
+      );
+      yield* TestClock.adjust(Duration.seconds(seconds));
+      return yield* Effect.sync(() => waiting.pollUnsafe()).pipe(
+        Effect.tap((ended) =>
+          ended === undefined ? Fiber.interrupt(waiting) : Effect.void
+        )
+      );
+    }).pipe(
+      Effect.provideService(CurrentInvocation, invocation),
+      Effect.provideService(EvlogLogger, logger),
+      Effect.provide(TestClock.layer())
+    )
+  );
+  return { callers: logger.getContext().callers, exit };
+};
+
+test("a contract can leave the answer to its handler, which starts after the same wait", async () => {
+  const failed = await readBehind(
+    defineFunction(tell),
+    answering(silent).invocation,
+    8
+  );
+  assert.match(
+    String(failed.exit),
+    /did not say who called shop::tell, so nothing was done/u
+  );
+  const early = await readBehind(
+    answersItself,
+    answering(silent).invocation,
+    7
+  );
+  assert.equal(early.exit, undefined);
+  const late = await readBehind(answersItself, answering(silent).invocation, 8);
+  assert.deepEqual(late.exit, Exit.succeed(silent));
+});
+
+test("a handler that answers itself never asks a second time, so an answer after the wait changes nothing", async () => {
+  // Every half second from the start on: the engine would know it with the question after the last.
+  const slow = answering(...Array.from({ length: 16 }, () => silent), settled);
+  const { callers, exit } = await readBehind(answersItself, slow.invocation, 8);
+  assert.deepEqual(exit, Exit.succeed(silent));
+  assert.deepEqual(callers, { unrecognised: "unanswered" });
+  assert.ok(slow.asked() <= 16);
+});
+
+test("only a function that acts on who calls it, and is not its app's alone, answers for itself", () => {
+  const { callerBound: _bound, ...plain } = tell;
+  assert.throws(
+    () => defineFunction({ ...plain, answersUnnamed: true }),
+    /needs callerBound: true/u
+  );
+  assert.throws(
+    () => defineFunction({ ...tell, answersUnnamed: true, callers: "app" }),
+    /drop answersUnnamed/u
+  );
 });
 
 test("an answer is not asked for again", () => {

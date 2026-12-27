@@ -118,6 +118,8 @@ export const notices = defineFunction({
 
 /** What iii's harness calls as its `notices.phone_function`. The words and the link are notify's. */
 export const chatNotice = defineFunction({
+  // The harness takes a failure for a notice that may have rung, and never sends it again.
+  answersUnnamed: true,
   callerBound: true,
   id: "notify::chat-notice",
   onBehalf: "nobody_else",
