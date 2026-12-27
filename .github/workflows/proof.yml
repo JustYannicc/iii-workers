@@ -1,0 +1,123 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - { name: chip harness tests, folder: harness, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip harness clippy, folder: harness, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: chip router tests, folder: llm-router, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip router clippy, folder: llm-router, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: chip anthropic tests, folder: provider-anthropic, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip anthropic clippy, folder: provider-anthropic, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: chip claude-code tests, folder: provider-claude-code, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip claude-code clippy, folder: provider-claude-code, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: background harness tests, folder: harness, commit: 1393aa2d904311519ab194cbc2f2eba000c1455b, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: background harness clippy, folder: harness, commit: 1393aa2d904311519ab194cbc2f2eba000c1455b, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cache summary tests, folder: context-manager, commit: 431a63283b45dc0d8005cea254b7ad8ec10d761e, run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --no-fail-fast" }
+          - { name: cache summary clippy, folder: context-manager, commit: 431a63283b45dc0d8005cea254b7ad8ec10d761e, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: background scenarios, folder: harness/tests/integration, commit: 1393aa2d904311519ab194cbc2f2eba000c1455b, run: "cargo test --locked --no-fail-fast" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="${FOLDER%%/*} $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+      - name: What the formatter and the schema files would change
+        if: always()
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          cargo fmt --all || true
+          git --no-pager diff
+  page:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: chip page types, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: chip page chat 1, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=1/3" }
+          - { name: chip page chat 2, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=2/3" }
+          - { name: chip page chat 3, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "node node_modules/vitest/vitest.mjs run src/components/chat --shard=3/3" }
+          - { name: chip page rest, commit: c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d, run: "node node_modules/vitest/vitest.mjs run src/lib src/hooks src/pages/Configuration" }
+          - { name: background page types, commit: 1393aa2d904311519ab194cbc2f2eba000c1455b, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: background page tests, commit: 1393aa2d904311519ab194cbc2f2eba000c1455b, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/hooks src/pages/Configuration" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
+  pictures:
+    name: chip pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the script
+        run: git init -q script && cd script && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
+      - name: Get the commit
+        run: git init -q w && cd w && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c3e84908b5f1f7e2c190d5362ad0fdfc0bba280d && git checkout -q FETCH_HEAD
+      - run: cd w && npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && node_modules/.bin/playwright install --with-deps chromium
+      - name: Take the pictures
+        working-directory: w/ade/web
+        run: |
+          node_modules/.bin/storybook dev -p 6047 --host 127.0.0.1 --ci --no-open --disable-telemetry > "$RUNNER_TEMP/story.log" 2>&1 &
+          for _ in $(seq 90); do curl -sf http://127.0.0.1:6047/index.json > /dev/null && break; sleep 1; done
+          cp ../../../script/pictures.mjs . && node pictures.mjs "$GITHUB_WORKSPACE/pictures" || { tail -30 "$RUNNER_TEMP/story.log"; exit 1; }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always()
+        with: { name: pictures, path: pictures, retention-days: 7 }
