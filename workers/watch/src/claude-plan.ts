@@ -159,7 +159,9 @@ export const claudePlan = (
   });
   const inspect = inventory(latest, current.provider);
   if ("reason" in inspect && waitsNow(current)) {
-    return { provider: current };
+    return {
+      provider: { ...current, resetsAmbiguous: false, unknownLimit: false },
+    };
   }
   if ("reason" in inspect) {
     return decline(inspect);

@@ -1,5 +1,4 @@
 import { keepApart, seatShare } from "./apart-accounts.ts";
-import { bridgeReadings } from "./bridged-readings.ts";
 import {
   includesProvider,
   patternOf,
@@ -9,10 +8,10 @@ import { limitName, refusal } from "./claude-inventory.ts";
 import { claudePlan } from "./claude-plan.ts";
 import type { UnreadPlan } from "./claude-usage.ts";
 import { punctualCodex } from "./codex-dates.ts";
-import { countsCodexLimits, undatedCodex } from "./codex-limits.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
 import { aggregateHistory, currentHistory } from "./history.ts";
 import type { HistoryAggregate } from "./history.ts";
+import { planReadings } from "./plan-readings.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
 import { enrolledAt } from "./planning.ts";
 import type { Evidence } from "./planning.ts";
@@ -122,18 +121,12 @@ export const prepareCapacity = (
   gauge: boolean,
   minima = false
 ) => {
-  const countsCodex =
-    recorded.some((row) => includesProvider(row, "codex")) &&
-    recorded.every(
-      (row) => !includesProvider(row, "codex") || countsCodexLimits(row)
-    );
-  const codex = countsCodex
-    ? undatedCodex(recorded)
-    : { clocks: undefined, mayJoin: true, rows: recorded };
-  const captured = bridgeReadings(
-    codex.rows,
-    countsCodex ? ["claude", "codex"] : undefined
-  );
+  const {
+    clocks,
+    countsCodex,
+    mayJoin,
+    rows: captured,
+  } = planReadings(recorded);
   const { others, rows: readings, seats } = keepApart(captured);
   const apart = seats.size;
   // Both the plan and the share of the seats rest on settled balances. The
@@ -141,7 +134,7 @@ export const prepareCapacity = (
   const { rows: settled } = settleBalances(captured);
   const { rows: balances } = keepApart(settled);
   // Periods that start with use join nothing, so no date has to be moved.
-  const history = codex.mayJoin ? punctualCodex(balances) : balances;
+  const history = mayJoin ? punctualCodex(balances) : balances;
   // Percentages of different ceilings share no amount. The plan counts each of
   // these limits by itself.
   const counted = new Set<string>();
@@ -289,7 +282,7 @@ export const prepareCapacity = (
         template,
         readOn: to < cutoff,
         unread: view.unread,
-        clocks: name === "claude" ? undefined : codex.clocks,
+        clocks: name === "claude" ? undefined : clocks,
       });
       return replay ? { plan: verified(plan), replay } : { plan };
     }

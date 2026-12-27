@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { bridgeReadings } from "../src/bridged-readings.ts";
-import { recapture, withResets } from "../src/capture-format.ts";
+import { openCapture, recapture, withResets } from "../src/capture-format.ts";
+import { packCapture } from "../src/capture-layout.ts";
 import {
   inventory,
   limit,
@@ -15,6 +16,7 @@ import {
 import { replayClaude } from "../src/claude-replay.ts";
 import { measureUsage } from "../src/claude-usage.ts";
 import { gaugeView, observation } from "../src/gauge-projection.ts";
+import { gaugePlan, reuseGauges } from "../src/gauge-reuse.ts";
 import { trackHolds } from "../src/held-accounts.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { projectCapacity } from "../src/projection.ts";
@@ -356,6 +358,73 @@ test("without an answer a second missing minute stays missing", () => {
   assert.deepEqual(
     bridgeReadings(rows, ["codex"]).map((r) => r.routes[0]?.windows.length),
     [2, 2, 0]
+  );
+});
+
+// A failed capture as it is stored now, packed, and as older ones were.
+const failedAt = (at: number, packed: boolean): Reading =>
+  packed
+    ? openCapture(
+        packCapture({ at, regular: true, routes: [], unavailable: true }),
+        []
+      )
+    : { at, regular: true, routes: [], unavailable: true };
+
+test.each([true, false])(
+  "a failed capture before the plan keeps the dial's reuse (packed: %s)",
+  (packed) => {
+    const history = bookedPool({ ...pool, weeks: 3 });
+    // The next minute lacks an account, so only the plan's own rows match.
+    const at = history.findIndex(
+      (row, i) =>
+        row.at > start + 2 * week + 60 * minute &&
+        row.routes.some((r) => r.windows.length === 0) &&
+        history[i - 1]?.routes.every((r) => r.windows.length > 0) === true
+    );
+    const known = history.slice(0, at);
+    const evidence = evidenceFor(
+      known,
+      people,
+      "codex",
+      known[0]?.routes[0]?.account
+    );
+    const { policy, roster } = evidence;
+    const context = (now: number) => ({
+      now,
+      policy,
+      roster: { ...roster, cutoff: null },
+    });
+    const plan = gaugePlan(
+      gaugeView(prepareCapacity(evidence, [], true)),
+      context(evidence.now),
+      known.at(-1)
+    );
+    const [before, last, next] = history.slice(at - 2, at + 1);
+    assert.ok(before && last && next);
+    const again = reuseGauges(plan, context(next.at), [
+      failedAt(before.at, packed),
+      last,
+      next,
+    ]);
+    assert.equal(again?.projectedAt, evidence.now);
+  }
+);
+
+test("an account that waits right now is the reason for no count", () => {
+  const history = bookedPool(pool);
+  const last = history.at(-1);
+  assert.ok(last);
+  const evidence = evidenceFor(
+    [...history.slice(0, -1), holdFirst(last)],
+    people,
+    "codex",
+    last.routes[1]?.account
+  );
+  const { request, verify } = prepareCapacity(evidence, [], false, true);
+  const [stage] = projectCapacity(request, verify, "exhausted").stages;
+  assert.equal(
+    stage?.providers[0]?.reason,
+    "Restore disconnected accounts before sizing more capacity"
   );
 });
 
