@@ -1,0 +1,78 @@
+name: Proof of public commits on today's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  acp:
+    name: acp-client ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        of:
+          - {name: card, commit: 97ebde352bd2afd2905ed92d81717637ce4f37e0}
+          - {name: kiro, commit: 6edb42e504866c6feec6eed40e408f2386d943a3}
+          - {name: mode, commit: 20a249991818640cb309a2fe97a59028a62170b6}
+          - {name: pi, commit: 4998d4e7bcb7cf0e5cd9536409988efe9014ccc7}
+          - {name: real, commit: 9929f303c5479bf45bff98c5f447917f8cf76d8e}
+          - {name: grok, commit: 77a92ea97c55e227ad403f50e8bf81b225317190}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web acp-client/cursor; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Adapter tests
+        if: always()
+        run: |
+          [ -d acp-client/cursor ] || exit 0
+          curl -fsSL --retry 3 https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-x64.tar.xz | tar xJ -C "$RUNNER_TEMP"
+          (PATH="$RUNNER_TEMP/node-v22.13.0-linux-x64/bin:$PATH"; node --version; cd acp-client/cursor && node build.mjs && node node_modules/vitest/vitest.mjs run)
+          node --version && pnpm --dir acp-client/cursor test && npx --yes @biomejs/biome@2.4.10 ci acp-client/cursor
+      - name: Page tests
+        if: always()
+        run: pnpm --dir acp-client/ui test
+      - name: Format
+        working-directory: acp-client
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: acp-client
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  real:
+    name: real OpenCode and pi, ${{ matrix.versions }}
+    strategy:
+      fail-fast: false
+      matrix:
+        versions: [pinned, latest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.23.4'}
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9929f303c5479bf45bff98c5f447917f8cf76d8e && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Stub the embedded page
+        run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
+      - name: Who is asked, and what runs
+        run: rustup show active-toolchain || rustup toolchain install; acp-client/tests/real-agents.sh ${{ matrix.versions }}
