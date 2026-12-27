@@ -359,6 +359,13 @@ test("withheld accounts age out on tab return without a replay", async () => {
   assert.deepEqual(reads(), [teamGauges.id]);
 });
 
+test("a dial whose answer is over two minutes old stays until Watch ends it", async () => {
+  const { panel } = await mount(() => ({
+    providers: [{ ...estimate, observedAt: at - 150_000 }],
+  }));
+  assert.notEqual(panel().querySelector("meter"), null);
+});
+
 test("a failed refresh clears capacity, then Try again can show a new shortfall", async () => {
   let calls = 0;
   const { panel, click } = await mount(() => {

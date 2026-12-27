@@ -4,6 +4,7 @@ import { replayClaude } from "./claude-replay.ts";
 import type { StartsWithUse } from "./claude-replay.ts";
 import { measureUsage } from "./claude-usage.ts";
 import type { Step, UnreadPlan } from "./claude-usage.ts";
+import { trackHolds } from "./held-accounts.ts";
 import { enrollmentExposure } from "./history.ts";
 import type { HistoryAggregate, EnrollmentTimeline } from "./history.ts";
 import {
@@ -127,6 +128,11 @@ const replayFor = (
   };
 };
 
+// No limit is unknown then. The planner has its own reason for an account that
+// can't serve now.
+const waitsNow = ({ healthy, paid, provider }: ProjectionProvider) =>
+  provider !== "claude" && healthy < paid;
+
 export const claudePlan = (
   current: ProjectionProvider,
   {
@@ -152,6 +158,11 @@ export const claudePlan = (
     },
   });
   const inspect = inventory(latest, current.provider);
+  if ("reason" in inspect && waitsNow(current)) {
+    return {
+      provider: { ...current, resetsAmbiguous: false, unknownLimit: false },
+    };
+  }
   if ("reason" in inspect) {
     return decline(inspect);
   }
@@ -160,6 +171,7 @@ export const claudePlan = (
     return decline(now);
   }
   const frames: Frame[] = [];
+  const heldTooLong = trackHolds();
   for (const sample of samples) {
     const enrolled = enrolledAt(sample.at);
     if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
@@ -168,6 +180,9 @@ export const claudePlan = (
     const frame = inspect(sample, enrolled);
     if ("reason" in frame) {
       return decline(frame);
+    }
+    if (heldTooLong(frame)) {
+      return decline(refusal.model);
     }
     frames.push(frame);
   }
