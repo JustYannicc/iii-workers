@@ -1,0 +1,3651 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 9ad4c7f3e6..4f3cef81b2 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -63,6 +63,10 @@
+ - **A new workspace opens with the chat alone.** Traces no longer opens beside it; it is still
+   in the pane menus and the command palette. A saved layout stays as it is. A
+   console whose layout was never changed has none saved, so it opens with the chat alone too.
++- **The way to an answer is one line.** Once a turn is over, its thoughts, calls and words in
++  between stand behind "Worked for 9s" above the answer; a click shows them. What needs you stays in
++  sight: an approval, a question, a failed call, a card such as a sub-agent's or a picture, and a
++  turn that failed. A turn you were reading, or opened a call in, stays open.
+ - **What the agent did reads as quiet lines.** One call is one line without a card around it; several
+   are a line that opens to their list. A long list stays about ten lines high and scrolls by itself.
+   What waits for your approval keeps its card, so it stands out.
+@@ -128,7 +132,8 @@
+   `secrets`: with an older ADE, a newer `secrets` refuses to store a key from the Console.
+ - **A reply shows the reply.** The agent and model head a reply only where either changes, no longer
+   a first one the composer already speaks for, and by name ("Codex", "GPT-6.0 Astra") instead of by id. Under a reply are copy and the time, on hover or keyboard focus and always on a
+-  touch screen. How long the turn worked moved to its first batch of calls ("Worked for 39s").
++  touch screen. How long the turn worked stands on the line
++  above the answer, and on its first batch of calls where a turn has no such line.
+   Gone: the side chat button (select text, or New under Sidechats in the context pane), "Download
+   as Markdown", the ⋯ menu, the changed-file chips (the calls and the context pane's Changes name
+   the files) and the words "beginning of conversation".
+diff --git a/ade/NOTICE b/ade/NOTICE
+index 1a7c56b996..131669a9cc 100644
+--- a/ade/NOTICE
++++ b/ade/NOTICE
+@@ -64,6 +64,12 @@ web/src/lib/search-ranking.ts and the order in web/src/lib/slash-search.ts come
+ from T3 Code as well (commits 72387102edd and 04013154f47) and are under the
+ same license.
+ 
++web/src/components/chat/turn-folds.ts follows T3 Code's rules for what a
++finished turn hides behind its "Worked for" line (deriveTurnFolds in
++apps/web/src/components/chat/MessagesTimeline.logic.ts, commit
++8fb9f6273b833ca7644292281049bc3e554ec811), and FoldLine.tsx beside it the
++look of that line. They are under the license above.
++
+ T3 Code's too, under the same license (commit 77834a41996): the ranges of the
+ appearance settings and the two wider chat columns
+ (web/src/lib/appearance-prefs.ts, web/src/index.css).
+@@ -99,3 +105,7 @@ License above. Each file says what was changed:
+ - web/src/lib/sidebar-pointer-sensor.ts and web/src/lib/press-pointer.ts: a
+   drag with the mouse, a finger or a pen.
+ - web/src/lib/text-direction.ts: which way a title reads.
++
++What a progress note looks like, and how much longer than its closing words an
++answer is, follows T3 Code too (commit 14479b1e6ae), under the license above:
++web/src/components/chat/earlier-answer.ts.
+diff --git a/ade/web/e2e/adversarial-content.spec.ts b/ade/web/e2e/adversarial-content.spec.ts
+index cc7212175d..802f0051a6 100644
+--- a/ade/web/e2e/adversarial-content.spec.ts
++++ b/ade/web/e2e/adversarial-content.spec.ts
+@@ -112,6 +112,8 @@ test('keeps hostile user, model, and function content inert after reload', async
+   const card = transcript.locator('[data-message-role="function-call"]', {
+     hasText: functionId,
+   })
++  // The answer is there, so the call is folded away with the way to it.
++  await transcript.getByRole('button', { name: /^Worked for/ }).click()
+   await expect(card).toHaveCount(1)
+   await card.getByRole('button', { name: functionId }).click()
+   const requestPane = card.locator('[data-function-pane="request"]')
+diff --git a/ade/web/e2e/exactly-once-function.spec.ts b/ade/web/e2e/exactly-once-function.spec.ts
+index df1278c897..d6256adb6f 100644
+--- a/ade/web/e2e/exactly-once-function.spec.ts
++++ b/ade/web/e2e/exactly-once-function.spec.ts
+@@ -16,6 +16,14 @@ test('renders one completed function call and its durable result', async ({
+   const card = page.locator('[data-message-role="function-call"]', {
+     hasText: functionId,
+   })
++  // The answer is there, so the call is folded away with the way to it.
++  await expect(
++    page.locator('[data-message-role="assistant"]', {
++      hasText: 'recorded once',
++    }),
++  ).toHaveCount(1)
++  await expect(card).toHaveCount(0)
++  await page.getByRole('button', { name: /^Worked for/ }).click()
+   await expect(card).toHaveCount(1)
+   await expect(card).toHaveAttribute('data-function-id', functionId)
+   await expect(card).toHaveAttribute('data-function-status', 'done')
+diff --git a/ade/web/e2e/stress/transcript-window.spec.ts b/ade/web/e2e/stress/transcript-window.spec.ts
+index 890d677ba6..efa8708b0f 100644
+--- a/ade/web/e2e/stress/transcript-window.spec.ts
++++ b/ade/web/e2e/stress/transcript-window.spec.ts
+@@ -551,6 +551,44 @@ test.describe('transcript window', () => {
+     await expect(page.locator(group)).toHaveAttribute('data-expanded', 'false')
+   })
+ 
++  // In the long answer, with the line above the view, and around the line.
++  for (const up of [300, 2200]) {
++    test(`the line of a turn that ends moves nobody ${up}px up`, async ({
++      page,
++    }) => {
++      await open(page, 'turns=60&folds=1')
++      const line = page.locator('[data-fold-line] [aria-expanded="true"]')
++      await page.evaluate(() => {
++        window.__transcript?.setWorking(true)
++        window.__transcript?.stream('A long answer in many words. '.repeat(300))
++        window.__transcript?.finishStream()
++      })
++      await settle(page)
++      await expect(line).toHaveCount(0)
++      await page.hover('[data-message-list]')
++      await page.mouse.wheel(0, -up)
++      await settle(page)
++      const read = await page.evaluate((row) => {
++        const box = document
++          .querySelector('[data-message-list]')
++          ?.getBoundingClientRect()
++        const middle = box ? box.top + box.height / 2 : 0
++        const node = [...document.querySelectorAll<HTMLElement>(row)].find(
++          (el) => el.getBoundingClientRect().bottom > middle,
++        )
++        return {
++          key: node?.dataset.messageRow ?? '',
++          top: node?.getBoundingClientRect().top ?? Number.NaN,
++        }
++      }, ROW)
++      await page.evaluate(() => window.__transcript?.setWorking(false))
++      await settle(page)
++      await expect(line).toHaveCount(1)
++      const after = await rowState(page, read.key)
++      expect(Math.abs((after?.top ?? 1e9) - read.top)).toBeLessThan(2)
++    })
++  }
++
+   test('a batch the reader chose stays as they left it', async ({ page }) => {
+     await open(page, 'turns=100')
+     await page.evaluate(() => {
+diff --git a/ade/web/src/components/chat/FoldLine.tsx b/ade/web/src/components/chat/FoldLine.tsx
+new file mode 100644
+index 0000000000..4bd0eb201e
+--- /dev/null
++++ b/ade/web/src/components/chat/FoldLine.tsx
+@@ -0,0 +1,28 @@
++import { ChevronRight } from '@iii-workers/icons'
++import { Pressable } from '@/components/ui/Pressable'
++import './fold-line.css'
++
++/** Stands for what a fold hides, and opens it (`turn-folds.ts`). */
++export function FoldLine({
++  label,
++  open,
++  onToggle,
++}: {
++  label: string
++  open: boolean
++  onToggle: () => void
++}) {
++  return (
++    <div className="chat-fold-line" data-fold-line="">
++      <Pressable
++        className="chat-fold-line__button"
++        data-message-action="toggle"
++        aria-expanded={open}
++        onClick={onToggle}
++      >
++        {label}
++        <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
++      </Pressable>
++    </div>
++  )
++}
+diff --git a/ade/web/src/components/chat/MessageList.interaction.test.tsx b/ade/web/src/components/chat/MessageList.interaction.test.tsx
+index 846dbea3c8..6d242b02c0 100644
+--- a/ade/web/src/components/chat/MessageList.interaction.test.tsx
++++ b/ade/web/src/components/chat/MessageList.interaction.test.tsx
+@@ -326,7 +326,11 @@ describe('how long the last turn worked', () => {
+     const show = (messages: Message[], phase: 'idle' | 'waiting') =>
+       act(() =>
+         root.render(
+-          <MessageList messages={messages} turnVisualPhase={phase} />,
++          <MessageList
++            messages={messages}
++            turnVisualPhase={phase}
++            foldTurns={false}
++          />,
+         ),
+       )
+     const worked = () => host.querySelector('[data-turn-worked]')?.textContent
+@@ -378,6 +382,7 @@ describe('how long the last turn worked', () => {
+             messages={turn}
+             turnVisualPhase={phase}
+             stopping={stopping}
++            foldTurns={false}
+           />,
+         ),
+       )
+diff --git a/ade/web/src/components/chat/MessageList.question-jump.test.tsx b/ade/web/src/components/chat/MessageList.question-jump.test.tsx
+index 1b3bfac69e..51c24cabe7 100644
+--- a/ade/web/src/components/chat/MessageList.question-jump.test.tsx
++++ b/ade/web/src/components/chat/MessageList.question-jump.test.tsx
+@@ -143,6 +143,8 @@ describe('waiting question cards out of view', () => {
+     const view = (awaitingQuestionIds: readonly string[]) => (
+       <MessageList
+         messages={[ask, later, reply]}
++        // Once the turn is over a question stays in sight, answered or not.
++        turnVisualPhase="answering"
+         awaitingQuestionIds={awaitingQuestionIds}
+       />
+     )
+diff --git a/ade/web/src/components/chat/MessageList.test.tsx b/ade/web/src/components/chat/MessageList.test.tsx
+index b1a8638d23..5b28eab4e6 100644
+--- a/ade/web/src/components/chat/MessageList.test.tsx
++++ b/ade/web/src/components/chat/MessageList.test.tsx
+@@ -94,8 +94,11 @@ describe('MessageList function-call groups', () => {
+     expect(html).not.toContain('data-function-display-slot=""')
+   })
+ 
++  // While the turn runs: once it is over its steps are behind one line.
+   it('keeps lightweight call shells while mounting only the latest calls', () => {
+-    const html = renderToStaticMarkup(<MessageList messages={transcript()} />)
++    const html = renderToStaticMarkup(
++      <MessageList messages={transcript()} turnVisualPhase="answering" />,
++    )
+ 
+     expect(html.match(/data-message-role="function-call"/g)).toHaveLength(2)
+     expect(
+@@ -388,9 +391,13 @@ describe('MessageList paged history', () => {
+       step(1, 3_000, 'shell::run'),
+       step(2, 49_000),
+     ]
+-    const shown = (phase: 'idle' | 'calling') =>
++    const shown = (phase: 'idle' | 'calling', foldTurns = false) =>
+       renderToStaticMarkup(
+-        <MessageList messages={messages} turnVisualPhase={phase} />,
++        <MessageList
++          messages={messages}
++          turnVisualPhase={phase}
++          foldTurns={foldTurns}
++        />,
+       ).match(/(data-turn-worked="")?>Worked for[^<]*/g)
+     expect(shown('idle')).toEqual(['data-turn-worked="">Worked for 48s'])
+     expect(shown('calling')).toBeNull()
+@@ -403,9 +410,12 @@ describe('MessageList paged history', () => {
+             step(0, 2_000, 'shell::run'),
+             step(2, 49_000),
+           ]}
++          foldTurns={false}
+         />,
+       ),
+     ).toMatch(/data-function-call-count="1" data-worked=""/)
++    // Folded, the turn's own line says it, and nothing else does.
++    expect(shown('idle', true)).toEqual(['>Worked for 48s'])
+   })
+ 
+   it('says it on a batch that opens with observer records', () => {
+@@ -434,6 +444,7 @@ describe('MessageList paged history', () => {
+     ]
+     const html = renderToStaticMarkup(
+       <MessageList
++        foldTurns={false}
+         messages={[
+           ...fired(1),
+           ...fired(2),
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index d0a59e1ccb..6e28edd8ca 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -66,6 +66,7 @@ import {
+   splitQuotedMessage,
+ } from '@/lib/chat-aside'
+ import { useConversationsCtxOptional } from '@/lib/conversations-context'
++import { loadFoldTurns } from '@/lib/fold-turns'
+ import {
+   assistantCopyText,
+   functionCallsByAssistant,
+@@ -89,6 +90,7 @@ import type {
+   FunctionCallMessage,
+   Message as MessageType,
+ } from '@/types/chat'
++import type { FunctionCallRenderer } from '@/types/injectable-ui'
+ import { useLiveBackgroundCalls } from './background/background-store'
+ import { ConversationSkeleton } from './ConversationSkeleton'
+ import { withChecklistMarkers } from './checklist/checklist'
+@@ -96,6 +98,7 @@ import { hasComposerHandoff } from './composer-handoff'
+ import type { WorktreePickerOptions } from './DirectoryPicker'
+ import { EmptyState, type EmptyStateProps } from './EmptyState'
+ import { LetGoOfEndContext } from './FoldedText'
++import { FoldLine } from './FoldLine'
+ import { functionCallGroups } from './function-call-groups'
+ import { imageZoomTarget } from './image-zoom-target'
+ import { Message, type SpawnTaskContext } from './Message'
+@@ -149,7 +152,10 @@ import {
+   WINDOW_OVERSCAN_ROWS,
+   windowedRowIndexes,
+ } from './transcript-window'
++import { commandFailed, createTurnFolds, type Fold } from './turn-folds'
+ import type { TurnVisualPhase } from './turn-visual-state'
++import { useFolds } from './use-folds'
++import { useOlderHold, useQuestionAbove } from './use-older-pages'
+ import {
+   ARRIVE_MS,
+   isOpening,
+@@ -238,6 +244,11 @@ interface MessageListProps {
+    * surfaces whose whole point is the result renderers.
+    */
+   defaultOpenCalls?: boolean
++  /**
++   * Whether a finished turn's steps go behind one line ("Worked for 9s"). Off
++   * where the steps are what is shown, as with `defaultOpenCalls`.
++   */
++  foldTurns?: boolean
+   /** Observer rows by observer id, for observer-fired card detail. */
+   observersById?: ReadonlyMap<string, SessionObserverInfo>
+   /**
+@@ -294,6 +305,7 @@ interface MessageListProps {
+ 
+ const ACTIVITY_RESULT_DWELL_MS = 250
+ const NO_QUESTIONS: readonly string[] = []
++const NO_FOLDS: readonly Fold[] = []
+ 
+ /**
+  * How far above the viewport the top sentinel counts as "reached". A page is
+@@ -384,6 +396,8 @@ interface LiveTimelineRowProps {
+   /** A transcript-level row: how the window measures it and finds its index. */
+   rowRef?: Ref<HTMLDivElement>
+   rowIndex?: number
++  /** Its fold has just closed: it gives its height back and is gone. */
++  leaving?: boolean
+   /** Sibling spacing, from the row model: the neighbor may not be mounted. */
+   space?: number
+   /** A reply with calls or a thought right under it. */
+@@ -402,6 +416,7 @@ function LiveTimelineRow({
+   className,
+   rowRef,
+   rowIndex,
++  leaving,
+   space,
+   goesOn,
+   afterOwn,
+@@ -423,6 +438,8 @@ function LiveTimelineRow({
+     <div
+       ref={rowRef}
+       data-index={rowIndex}
++      data-leaving={leaving ? '' : undefined}
++      inert={leaving ? true : undefined}
+       data-space-above={space}
+       data-goes-on={goesOn ? '' : undefined}
+       data-after-own={afterOwn ? '' : undefined}
+@@ -489,6 +506,39 @@ function observeResultOf(output: unknown): {
+   return parseObserveResult(output)
+ }
+ 
++/** The signs the row's own status reads. */
++function callFailed(
++  renderers: readonly FunctionCallRenderer[],
++  call: FunctionCallMessage,
++): boolean {
++  if (call.running || call.pendingApproval) return false
++  return (
++    (call.unloaded === true && call.failed === true) ||
++    isErrorOutput(call.output) ||
++    rowSummaryOf(renderers, call)?.failed === true
++  )
++}
++
++/** Edits have a card on display too, but they are steps and not results. */
++const EDIT_IDS: ReadonlySet<string> = new Set([
++  'coder::create-file',
++  'coder::update-file',
++  'coder::delete-file',
++])
++
++/** Whether a worker draws a card for this call that is meant to stay in sight:
++ *  a sub-agent, a picture, a form. */
++function showsCard(
++  renderers: readonly FunctionCallRenderer[],
++  call: FunctionCallMessage,
++): boolean {
++  if (call.unloaded || EDIT_IDS.has(call.functionId)) return false
++  const rendered = firstRendered(renderers, (renderer) =>
++    renderer.isMatch(call.functionId) ? renderer.tryRender(call) : null,
++  )
++  return rendered?.renderer.metadata?.display === true
++}
++
+ /**
+  * Registration detail per message id, for observer-fired notices AND the
+  * notification deliveries their observers produce. Two-tier per
+@@ -621,6 +671,7 @@ export function MessageList({
+   defaultWorkingDir,
+   worktreePicker,
+   defaultOpenCalls,
++  foldTurns = !defaultOpenCalls,
+   observersById,
+   focusMessageId,
+   onFocusMessageHandled,
+@@ -689,22 +740,6 @@ export function MessageList({
+   if (sent.key !== sentKey || (sent.model === null && pickedModel !== null)) {
+     setSent({ key: sentKey, model: pickedModel })
+   }
+-  const replyHarness = useContext(ReplyHarnessContext)
+-  const firstReply = messages.find((m) => m.role === 'assistant')
+-  const nameFirst =
+-    firstReply !== undefined &&
+-    !(
+-      composer &&
+-      composerNames(
+-        { agent: composer.agent, model: sent.model },
+-        firstReply,
+-        replyHarness,
+-      )
+-    )
+-  const headerIds = useMemo(
+-    () => assistantHeaderIds(messages, agentName, nameFirst),
+-    [messages, agentName, nameFirst],
+-  )
+   const idle = turnVisualPhase === 'idle' && !stopping
+   const endedTurnsRef = useRef(new Set<string>())
+   const times = useMemo(
+@@ -788,13 +823,116 @@ export function MessageList({
+  row renders. */
+   const windowed = typeof ResizeObserver !== 'undefined'
+   const knownRowKeysRef = useRef<ReadonlySet<string>>(new Set())
+-  const flatRows = useMemo(
++  const unfoldedRows = useMemo(
+     () => flattenTimelineRows(rows, knownRowKeysRef.current),
+     [rows],
+   )
+   useLayoutEffect(() => {
+-    knownRowKeysRef.current = new Set(flatRows.map((flat) => flat.key))
+-  }, [flatRows])
++    knownRowKeysRef.current = new Set(unfoldedRows.map((flat) => flat.key))
++  }, [unfoldedRows])
++  const isDisplay = useMemo(() => {
++    const display = new Map<string, boolean>()
++    return (functionId: string) => {
++      let claimed = display.get(functionId)
++      if (claimed === undefined) {
++        claimed = renderers.some(
++          (renderer) =>
++            renderer.isMatch(functionId) && renderer.metadata?.display === true,
++        )
++        display.set(functionId, claimed)
++      }
++      return claimed
++    }
++  }, [renderers])
++  const liveBackgroundCalls = useLiveBackgroundCalls()
++  const leavesACard = useMemo(() => {
++    // Read once: a finished call no longer changes, and a reply that streams in
++    // asks many times a second.
++    const known = new WeakMap<FunctionCallMessage, boolean>()
++    return (call: FunctionCallMessage) => {
++      const leaves =
++        known.get(call) ??
++        (callFailed(renderers, call) ||
++          commandFailed(resultEnvelope(call.output)?.details ?? call.output) ||
++          (isDisplay(call.functionId) && showsCard(renderers, call)))
++      known.set(call, leaves)
++      return leaves
++    }
++  }, [renderers, isDisplay])
++  const keepsInSight = useCallback(
++    (call: FunctionCallMessage) =>
++      (call.functionCallId !== undefined &&
++        liveBackgroundCalls.has(call.functionCallId)) ||
++      leavesACard(call),
++    [liveBackgroundCalls, leavesACard],
++  )
++  const [turnFolds] = useState(createTurnFolds)
++  const [switchedOn] = useState(loadFoldTurns)
++  const foldsTurns = foldTurns && switchedOn
++  const folds = useMemo(
++    () =>
++      foldsTurns
++        ? turnFolds(unfoldedRows, { idle, keepsInSight, times: times.worked })
++        : NO_FOLDS,
++    [foldsTurns, turnFolds, unfoldedRows, idle, keepsInSight, times.worked],
++  )
++  // Said once: a turn with a line of its own says it there.
++  const turnsWorked = useMemo(() => {
++    const said = new Set(folds.map(({ firstCall }) => firstCall))
++    return new Map([...times.worked].filter(([call]) => !said.has(call)))
++  }, [folds, times.worked])
++  // Rows somebody clicked in, by key. Answering an approval is not reading.
++  const usedRowsRef = useRef(new Set<string>())
++  const isInUse = useCallback((rowKeys: readonly string[]) => {
++    if (tailStateRef.current === 'paused') return true
++    const focused = topLevelRowKey(document.activeElement)
++    if (rowKeys.some((key) => key === focused || usedRowsRef.current.has(key)))
++      return true
++    // Text marked in these rows. What is marked in an older answer stays.
++    const selection = document.getSelection()
++    if (!selection || selection.isCollapsed) return false
++    const marked = selection.getRangeAt(0)
++    const keys = new Set(rowKeys)
++    return Array.from(contentRef.current?.children ?? []).some(
++      (row) =>
++        keys.has((row as HTMLElement).dataset.messageRow ?? '') &&
++        marked.intersectsNode(row),
++    )
++  }, [])
++  const {
++    rows: flatRows,
++    hidden: foldedEntries,
++    setOpen: setFoldOpen,
++    lineComes,
++  } = useFolds(unfoldedRows, folds, {
++    isInUse,
++    focusMessageId,
++    still: reducedMotion,
++  })
++  // Of the replies that are there: one behind a line names nobody.
++  const shownMessages = useMemo(
++    () =>
++      foldedEntries.size > 0
++        ? messages.filter((m) => !foldedEntries.has(m.id))
++        : messages,
++    [messages, foldedEntries],
++  )
++  const replyHarness = useContext(ReplyHarnessContext)
++  const firstReply = shownMessages.find((m) => m.role === 'assistant')
++  const nameFirst =
++    firstReply !== undefined &&
++    !(
++      composer &&
++      composerNames(
++        { agent: composer.agent, model: sent.model },
++        firstReply,
++        replyHarness,
++      )
++    )
++  const headerIds = useMemo(
++    () => assistantHeaderIds(shownMessages, agentName, nameFirst),
++    [shownMessages, agentName, nameFirst],
++  )
+   const rowIndexById = useMemo(() => rowIndexByEntryId(flatRows), [flatRows])
+   // A thought folded into an earlier one has no row of its own: a jump to it
+   // lands on the fold, which carries the first thought's id.
+@@ -818,19 +956,8 @@ export function MessageList({
+   const requestedDisplayIdsRef = useRef(new Set<string>())
+   useEffect(() => {
+     if (!onLoadActivityEntries) return
+-    const display = new Map<string, boolean>()
+-    const isDisplay = (functionId: string) => {
+-      let claimed = display.get(functionId)
+-      if (claimed === undefined) {
+-        claimed = renderers.some(
+-          (renderer) =>
+-            renderer.isMatch(functionId) && renderer.metadata?.display === true,
+-        )
+-        display.set(functionId, claimed)
+-      }
+-      return claimed
+-    }
+-    const calls = flatRows.flatMap((flat) =>
++    // The folded ones too: only once it is read can a call show its card.
++    const calls = unfoldedRows.flatMap((flat) =>
+       flat.kind === 'activity-group'
+         ? flat.row.items.flatMap((item) =>
+             item.kind === 'function-call' &&
+@@ -847,7 +974,7 @@ export function MessageList({
+     if (ids.length === 0) return
+     for (const id of ids) requestedDisplayIdsRef.current.add(id)
+     void onLoadActivityEntries(ids)
+-  }, [flatRows, renderers, onLoadActivityEntries])
++  }, [unfoldedRows, isDisplay, onLoadActivityEntries])
+   const [stickyRowKeys, setStickyRowKeys] = useState<ReadonlySet<string>>(
+     () => new Set(),
+   )
+@@ -1404,13 +1531,34 @@ export function MessageList({
+   const hasOlderHistory = history?.hasMore === true
+   const loadingOlder = history?.loadingOlder === true
+   const olderHistoryError = history?.error
++  const holdsOlder = foldedEntries.size > 0
++  const {
++    held: olderHeld,
++    hold: holdOlder,
++    movedUp: movedUpForOlder,
++    touched: touchedForOlder,
++  } = useOlderHold()
+   const onLoadOlderRef = useRef(onLoadOlder)
+   onLoadOlderRef.current = onLoadOlder
++  const looksForQuestion = useQuestionAbove({
++    line:
++      hasOlderHistory && flatRows[0]?.kind === 'fold' ? flatRows[0].key : null,
++    opened: transcriptHydrated && flatRows.length > 0,
++    ready:
++      transcriptHydrated &&
++      !loadingOlder &&
++      !olderHistoryError &&
++      onLoadOlder !== undefined,
++    firstId: rawMessages[0]?.id,
++    load: useCallback(() => onLoadOlderRef.current?.(), []),
++  })
+   useEffect(() => {
+     if (
+       !hasOlderHistory ||
+       loadingOlder ||
+       olderHistoryError ||
++      olderHeld ||
++      looksForQuestion ||
+       !onLoadOlder ||
+       !transcriptHydrated ||
+       tailState !== 'paused' ||
+@@ -1436,6 +1584,8 @@ export function MessageList({
+     hasOlderHistory,
+     loadingOlder,
+     olderHistoryError,
++    olderHeld,
++    looksForQuestion,
+     onLoadOlder,
+     tailState,
+     transcriptHydrated,
+@@ -1490,9 +1640,37 @@ export function MessageList({
+       // Also a row that changed with the page: the first reply hands its
+       // agent's name to an older one.
+       takeHeights()
++      holdOlder(holdsOlder)
+     }
+     recordScrollMetrics(container)
+-  }, [rawMessages, recordScrollMetrics, takeHeights, writeScrollTop])
++  }, [
++    rawMessages,
++    holdsOlder,
++    holdOlder,
++    recordScrollMetrics,
++    takeHeights,
++    writeScrollTop,
++  ])
++  /** The row in the middle of the view, for somebody who reads further up. The
++   *  line a finished turn gets above it must not push it down. */
++  const readRowRef = useRef<{ row: Element; top: number } | null>(null)
++  useLayoutEffect(() => {
++    const container = containerRef.current
++    const read = readRowRef.current
++    readRowRef.current = null
++    if (!container || tailStateRef.current !== 'paused') return
++    if (read?.row.isConnected) {
++      const moved = read.row.getBoundingClientRect().top - read.top
++      if (moved !== 0) writeScrollTop(container, container.scrollTop + moved)
++      takeHeights()
++    }
++    if (!lineComes) return
++    const { top, height } = container.getBoundingClientRect()
++    const row = Array.from(contentRef.current?.children ?? []).find(
++      (child) => child.getBoundingClientRect().bottom > top + height / 2,
++    )
++    if (row) readRowRef.current = { row, top: row.getBoundingClientRect().top }
++  })
+   useEffect(() => {
+     if (typeof ResizeObserver === 'undefined') return
+     const container = containerRef.current
+@@ -1517,10 +1695,18 @@ export function MessageList({
+     transitionTailState('paused')
+   }, [cancelTailAnimation, transitionTailState])
+ 
++  /** The reader heads up, by wheel, touch or key. */
++  const headUp = useCallback(() => {
++    movedUpForOlder()
++    pauseTailFollow()
++  }, [movedUpForOlder, pauseTailFollow])
++
+   const handleScroll = useCallback(
+     (event: UIEvent<HTMLElement>) => {
+       const container = event.currentTarget
+       const currentScrollTop = container.scrollTop
++      // The list's own writes are recorded, so this one is the reader's.
++      if (currentScrollTop < lastScrollTopRef.current) movedUpForOlder()
+       const nextState = tailStateAfterScroll(
+         tailStateRef.current,
+         lastScrollTopRef.current,
+@@ -1537,6 +1723,7 @@ export function MessageList({
+     },
+     [
+       cancelTailAnimation,
++      movedUpForOlder,
+       recordScrollMetrics,
+       transitionTailState,
+       checkQuestions,
+@@ -1548,14 +1735,14 @@ export function MessageList({
+       arrivingRef.current = null
+       if (event.deltaY >= 0) return
+       // A list of calls that scrolls by itself: the chat doesn't move.
+-      if (!scrollsUpInside(event.target, containerRef.current))
+-        pauseTailFollow()
++      if (!scrollsUpInside(event.target, containerRef.current)) headUp()
+     },
+-    [pauseTailFollow],
++    [headUp],
+   )
+ 
+   const handleMouseDown = useCallback(() => {
+     arrivingRef.current = null
++    touchedForOlder()
+     mouseHeldRef.current = true
+     window.addEventListener(
+       'mouseup',
+@@ -1564,12 +1751,16 @@ export function MessageList({
+       },
+       { once: true },
+     )
+-  }, [])
++  }, [touchedForOlder])
+ 
+-  const handleTouchStart = useCallback((event: TouchEvent<HTMLElement>) => {
+-    arrivingRef.current = null
+-    lastTouchYRef.current = event.touches[0]?.clientY ?? null
+-  }, [])
++  const handleTouchStart = useCallback(
++    (event: TouchEvent<HTMLElement>) => {
++      arrivingRef.current = null
++      touchedForOlder()
++      lastTouchYRef.current = event.touches[0]?.clientY ?? null
++    },
++    [touchedForOlder],
++  )
+ 
+   const handleTouchMove = useCallback(
+     (event: TouchEvent<HTMLElement>) => {
+@@ -1581,11 +1772,11 @@ export function MessageList({
+         nextY > previousY &&
+         !scrollsUpInside(event.target, containerRef.current)
+       ) {
+-        pauseTailFollow()
++        headUp()
+       }
+       lastTouchYRef.current = nextY ?? null
+     },
+-    [pauseTailFollow],
++    [headUp],
+   )
+ 
+   const clearTouchPosition = useCallback(() => {
+@@ -1870,15 +2061,46 @@ export function MessageList({
+     below: FlatTimelineRow | undefined,
+   ): boolean =>
+     bubbleOf(above)?.last === true && bubbleOf(below)?.first === true
++  // What stays doesn't count the rows on their way out, or it would move once
++  // more when they are gone.
++  const isLeaving = (flat: FlatTimelineRow | undefined) =>
++    flat !== undefined && flat.kind !== 'fold' && flat.leaving === true
++  const rowAbove = (index: number) => {
++    let above = index - 1
++    if (!isLeaving(flatRows[index])) while (isLeaving(flatRows[above])) above--
++    return flatRows[above]
++  }
+   const measureRow = windowed ? virtualizer.measureElement : undefined
+   const renderFlatRow = (flat: FlatTimelineRow, index: number) => {
++    if (flat.kind === 'fold') {
++      return (
++        <LiveTimelineRow
++          key={flat.key}
++          rowRef={measureRow}
++          rowIndex={index}
++          messageRow={flat.key}
++          animate={false}
++        >
++          <FoldLine
++            label={flat.label}
++            open={flat.open}
++            onToggle={() => {
++              // Opened to be read: the end of the chat must not pull it away.
++              if (!flat.open) pauseTailFollow()
++              setFoldOpen(flat.key, !flat.open)
++            }}
++          />
++        </LiveTimelineRow>
++      )
++    }
+     if (flat.kind === 'activity-group') {
+       return (
+         <LiveTimelineRow
+           key={flat.key}
+           rowRef={measureRow}
+           rowIndex={index}
+-          space={spaceAbove(flatRows[index - 1], flat)}
++          leaving={flat.leaving}
++          space={spaceAbove(rowAbove(index), flat)}
+           messageRow={flat.key}
+           // Activity children own their stagger; animating the whole
+           // group too would double-transform rich worker surfaces.
+@@ -1887,12 +2109,13 @@ export function MessageList({
+         >
+           <FunctionCallGroup
+             row={flat.row}
++            kept={flat.kept}
+             renderers={renderers}
+             registrations={registrations}
+             reducedMotion={reducedMotion}
+             livePhaseChildKeys={livePresentationKeys}
+             groupKey={flat.key}
+-            turnsWorked={times.worked}
++            turnsWorked={turnsWorked}
+             expandedGroups={expandedGroupsRef.current}
+             agentMovedOn={agentMovedPast(
+               flatRows,
+@@ -1928,7 +2151,8 @@ export function MessageList({
+           key={flat.key}
+           rowRef={measureRow}
+           rowIndex={index}
+-          space={spaceAbove(flatRows[index - 1], flat)}
++          leaving={flat.leaving}
++          space={spaceAbove(rowAbove(index), flat)}
+           goesOn={isWorkRow(flatRows[index + 1])}
+           messageRow={flat.key}
+           animate={!reducedMotion && livePresentationKeys.has(summary.id)}
+@@ -1963,7 +2187,8 @@ export function MessageList({
+         key={flat.key}
+         rowRef={measureRow}
+         rowIndex={index}
+-        space={spaceAbove(flatRows[index - 1], flat)}
++        leaving={flat.leaving}
++        space={spaceAbove(rowAbove(index), flat)}
+         goesOn={isProseRow(flat) && isWorkRow(flatRows[index + 1])}
+         afterOwn={joined(flatRows[index - 1], flat)}
+         beforeOwn={joined(flat, flatRows[index + 1])}
+@@ -2043,7 +2268,14 @@ export function MessageList({
+         onScroll={handleScroll}
+         // A list of calls in here scrolls by itself, and can hide a question.
+         onScrollCapture={checkQuestions}
+-        onClickCapture={pinInteractedRow}
++        onClickCapture={(event) => {
++          pinInteractedRow(event)
++          const target = event.target as Element
++          const key = topLevelRowKey(target)
++          if (key && !target.closest('[data-approval-actions]')) {
++            usedRowsRef.current.add(key)
++          }
++        }}
+         onFocusCapture={pinInteractedRow}
+         onClick={(event) => {
+           if (event.defaultPrevented) return
+@@ -2059,7 +2291,8 @@ export function MessageList({
+             event.key === 'Home' ||
+             (event.key === ' ' && event.shiftKey)
+           ) {
+-            pauseTailFollow()
++            if (!event.repeat) touchedForOlder()
++            headUp()
+             return
+           }
+           if (event.key !== 'Enter' && event.key !== ' ') return
+@@ -2228,6 +2461,9 @@ const HistoryEdgeRow = forwardRef<
+ 
+ interface FunctionCallGroupProps {
+   row: TimelineActivityGroupRow
++  /** By id, what a closed fold leaves in sight: only that, and no line that
++   *  counts it. */
++  kept?: ReadonlySet<string>
+   renderers: ReturnType<typeof useFunctionCallRenderers>
+   registrations: ReadonlyMap<string, ObserverRegistration>
+   reducedMotion: boolean
+@@ -2340,6 +2576,7 @@ function useDwelledActivityKeys(
+  */
+ function FunctionCallGroup({
+   row,
++  kept,
+   renderers,
+   registrations,
+   reducedMotion,
+@@ -2398,20 +2635,15 @@ function FunctionCallGroup({
+       : null
+   const failedCount = row.items.filter(
+     (item) =>
+-      item.kind === 'function-call' &&
+-      !item.message.running &&
+-      !item.message.pendingApproval &&
+-      // The same signs the row's own status reads.
+-      ((item.message.unloaded && item.message.failed) ||
+-        isErrorOutput(item.message.output) ||
+-        rowSummaryOf(renderers, item.message)?.failed === true),
++      item.kind === 'function-call' && callFailed(renderers, item.message),
+   ).length
+   // Mounting settled means the window brought it back or history landed:
+   // nothing in it is arriving, so nothing in it animates in.
+   const [mountedSettled] = useState(!live)
+-  const [expanded, setExpanded] = useState(
++  const [opened, setExpanded] = useState(
+     () => expandedGroups.get(groupKey) ?? (!!defaultOpenCalls || live),
+   )
++  const expanded = opened && !kept
+   const sectionRef = useRef<HTMLElement>(null)
+   const contentId = useId()
+   const listRef = useRef<HTMLDivElement>(null)
+@@ -2424,7 +2656,7 @@ function FunctionCallGroup({
+       (renderer) =>
+         renderer.isMatch(functionId) && renderer.metadata?.display === true,
+     )
+-  const collapsedItems = collapsedTimelineActivities(row.items, (call) => {
++  const latestItems = collapsedTimelineActivities(row.items, (call) => {
+     if (awaitingQuestionIds?.has(call.id)) return true
+     // A call whose shell or monitor still runs keeps its chip or live card
+     // in sight in a folded batch (acp-agents §3.4, §4).
+@@ -2444,6 +2676,9 @@ function FunctionCallGroup({
+     })
+     return rendered?.renderer.metadata?.display === true
+   })
++  const collapsedItems = kept
++    ? row.items.filter((item) => kept.has(item.message.id))
++    : latestItems
+   const collapsedKeyValues = collapsedItems.map(timelineActivityPresentationKey)
+   const collapsedKeySignature = collapsedKeyValues.join('\u0000')
+   // biome-ignore lint/correctness/useExhaustiveDependencies: the primitive signature is the set's semantic identity.
+@@ -2520,13 +2755,15 @@ function FunctionCallGroup({
+   // shell or monitor still runs: fetched once, so the row shows its title
+   // and command, not a bare function id. (The batch's last call stays the
+   // lazy skeleton it always was; `display` placeholders MessageList fetches.)
++  // What a fold leaves in sight is read as well: it is there to be seen.
+   const keptUnloaded = expanded
+     ? []
+     : collapsedItems.flatMap((item) =>
+         item.kind === 'function-call' &&
+         item.message.unloaded &&
+-        item.message.functionCallId !== undefined &&
+-        liveBackgroundCalls.has(item.message.functionCallId)
++        (kept ||
++          (item.message.functionCallId !== undefined &&
++            liveBackgroundCalls.has(item.message.functionCallId)))
+           ? [item.message]
+           : [],
+       )
+@@ -2696,6 +2933,7 @@ function FunctionCallGroup({
+       data-worked={worked ? '' : undefined}
+       data-mounted-settled={mountedSettled ? '' : undefined}
+       data-expanded={expanded}
++      data-kept={kept ? '' : undefined}
+       data-can-collapse={canCollapse}
+       data-live={live}
+     >
+diff --git a/ade/web/src/components/chat/MessageList.turn-folds.test.tsx b/ade/web/src/components/chat/MessageList.turn-folds.test.tsx
+new file mode 100644
+index 0000000000..864750628f
+--- /dev/null
++++ b/ade/web/src/components/chat/MessageList.turn-folds.test.tsx
+@@ -0,0 +1,379 @@
++// @vitest-environment jsdom
++
++import { act, type ComponentProps } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import type { FunctionCallMessage, Message } from '@/types/chat'
++import { MessageList } from './MessageList'
++import { LEAVE_MS } from './use-folds'
++import { MOST_PAGES_FOR_A_QUESTION } from './use-older-pages'
++
++const call = (
++  id: string,
++  over: Partial<FunctionCallMessage> = {},
++): FunctionCallMessage => ({
++  id,
++  role: 'function-call',
++  functionId: 'garden::water',
++  input: {},
++  output: { ok: true },
++  createdAt: 1,
++  ...over,
++})
++const reply = (id: string, over: Record<string, unknown> = {}): Message => ({
++  id,
++  role: 'assistant',
++  content: id,
++  stopReason: 'end',
++  createdAt: 9000,
++  ...over,
++})
++const question: Message = {
++  id: 'ask',
++  role: 'user',
++  content: 'Water the garden',
++  createdAt: 0,
++}
++const steps = [
++  question,
++  reply('note', { stopReason: 'function_call', model: 'gpt-a' }),
++  call('c1'),
++  call('c2'),
++]
++const chat = [...steps, reply('answer', { model: 'gpt-a' })]
++
++let container: HTMLDivElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.useFakeTimers()
++  // jsdom has no scrolling; a landing scrolls to its row.
++  Element.prototype.scrollTo ??= () => {}
++  container = document.createElement('div')
++  document.body.append(container)
++  root = createRoot(container)
++})
++
++afterEach(async () => {
++  await act(() => root.unmount())
++  container.remove()
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++})
++
++const render = (
++  messages: Message[],
++  props: Partial<ComponentProps<typeof MessageList>> = {},
++) => act(() => root.render(<MessageList messages={messages} {...props} />))
++const row = (id: string) =>
++  container.querySelector<HTMLElement>(`[data-message-row~="${id}"]`)
++const line = () =>
++  container.querySelector<HTMLButtonElement>('[data-fold-line] button')
++/** Until the rows of a fold that closed are gone. */
++const gone = () =>
++  act(async () => {
++    vi.advanceTimersByTime(LEAVE_MS)
++  })
++const working = { turnVisualPhase: 'calling' } as const
++
++describe('the way to an answer', () => {
++  it('is a line that opens and closes', async () => {
++    await render(chat)
++    expect(line()?.textContent).toBe('Worked for 9s')
++    expect(line()?.getAttribute('aria-expanded')).toBe('false')
++    expect(row('note')).toBeNull()
++    expect(row('c2')).toBeNull()
++    expect(row('answer')).not.toBeNull()
++    await act(() => line()?.click())
++    expect(line()?.getAttribute('aria-expanded')).toBe('true')
++    expect(row('note')).not.toBeNull()
++    expect(row('c2')).not.toBeNull()
++    await act(() => line()?.click())
++    await gone()
++    expect(row('note')).toBeNull()
++  })
++
++  it('answers to the command that expands the focused message', async () => {
++    await render(chat)
++    const toggle = '[data-message-action="toggle"]'
++    expect(row('turn:ask')?.querySelector(toggle)).toBe(line())
++  })
++
++  it('folds when the answer is there', async () => {
++    await render(steps, working)
++    expect(line()).toBeNull()
++    expect(row('c2')).not.toBeNull()
++    await render(chat)
++    expect(line()?.getAttribute('aria-expanded')).toBe('false')
++    // Its steps ride out of the way of the answer, and are gone.
++    expect(row('note')?.dataset.leaving).toBe('')
++    expect(row('answer')?.dataset.leaving).toBeUndefined()
++    // It stands under the line from the start, not once they are gone.
++    expect(row('answer')?.dataset.spaceAbove).toBe('0.5')
++    await gone()
++    expect(row('answer')?.dataset.spaceAbove).toBe('0.5')
++    expect(row('note')).toBeNull()
++    expect(row('c2')).toBeNull()
++  })
++
++  it('takes the steps away at once where less motion is asked for', async () => {
++    vi.stubGlobal('matchMedia', (query: string) => ({
++      matches: query.includes('reduce'),
++      media: query,
++      addEventListener: () => {},
++      removeEventListener: () => {},
++    }))
++    await render(steps, working)
++    await render(chat)
++    expect(line()).not.toBeNull()
++    expect(row('note')).toBeNull()
++  })
++
++  it('does not fold under somebody who scrolled up to read', async () => {
++    // A landing leaves the list up there.
++    await render(steps, { ...working, focusMessageId: 'ask' })
++    await render(chat)
++    expect(line()?.getAttribute('aria-expanded')).toBe('true')
++    expect(row('note')).not.toBeNull()
++  })
++
++  it('stays open where somebody opened a call', async () => {
++    await render(steps, working)
++    const toggle = '[data-message-action="toggle"]'
++    await act(() => row('c2')?.querySelector<HTMLElement>(toggle)?.click())
++    const read = row('c2')
++    await render(chat)
++    expect(line()?.getAttribute('aria-expanded')).toBe('true')
++    // The same row: it was never taken out, not for a moment either.
++    expect(row('c2')).toBe(read)
++    // Until it is closed, whatever comes after it.
++    await act(() => line()?.click())
++    await gone()
++    expect(row('c2')).toBeNull()
++    await render([...chat, { ...question, id: 'next' }], working)
++    expect(row('c2')).toBeNull()
++  })
++
++  it('opens for a landing on a step, for good', async () => {
++    const handled = vi.fn()
++    await render(chat, { focusMessageId: 'c1', onFocusMessageHandled: handled })
++    expect(handled).toHaveBeenCalledOnce()
++    expect(row('c1')?.dataset.flash).toBe('true')
++    await render(chat)
++    expect(row('c1')).not.toBeNull()
++  })
++
++  it('leaves the calls that failed, each as itself', async () => {
++    const failed = { output: { error: { kind: 'x', message: 'boom' } } }
++    await render([
++      question,
++      call('c1'),
++      call('f1', failed),
++      // A command that ran and did not succeed is no error of the call.
++      call('f2', {
++        functionId: 'shell::exec',
++        output: { content: [], details: { exit_code: 1, stderr: 'no' } },
++      }),
++      call('c2'),
++      reply('answer'),
++    ])
++    expect(line()).not.toBeNull()
++    // The batch goes by the name of its first call, so ask for the call itself.
++    expect(container.querySelector('[data-message-id="c1"]')).toBeNull()
++    const visible = Array.from(
++      container.querySelectorAll('.chat-activity-item[data-visible="true"]'),
++    ).map((item) =>
++      item
++        .querySelector('[data-message-row]')
++        ?.getAttribute('data-message-row'),
++    )
++    expect(visible).toEqual(['f1', 'f2'])
++    // tool-group.css draws no line that counts them.
++    expect(
++      container.querySelector('.chat-tool-group[data-kept]'),
++    ).not.toBeNull()
++  })
++
++  it('names the model on the answer when the note that named it is folded', async () => {
++    const named = (id: string) => /gpt.?a/i.test(row(id)?.textContent ?? '')
++    await render(chat)
++    expect(named('answer')).toBe(true)
++    await act(() => line()?.click())
++    expect(named('note')).toBe(true)
++    expect(named('answer')).toBe(false)
++  })
++
++  it('waits for the reader before each older page', async () => {
++    // The top of the list is in view all the time, and a browser says so a
++    // moment after it was asked.
++    vi.stubGlobal(
++      'IntersectionObserver',
++      class {
++        private live = true
++        constructor(private readonly told: IntersectionObserverCallback) {}
++        observe() {
++          void Promise.resolve().then(() => {
++            const entry = { isIntersecting: true } as IntersectionObserverEntry
++            if (this.live) {
++              this.told([entry], this as unknown as IntersectionObserver)
++            }
++          })
++        }
++        disconnect() {
++          this.live = false
++        }
++      },
++    )
++    const onLoadOlder = vi.fn()
++    const older = [{ ...question, id: 'first' }, call('c0'), reply('before')]
++    const page = (messages: Message[], loadingOlder: boolean) =>
++      act(async () =>
++        root.render(
++          <MessageList
++            messages={messages}
++            // Lands up in the chat, so the list does not follow its end.
++            focusMessageId="answer"
++            history={{ hasMore: true, loadingOlder } as never}
++            onLoadOlder={onLoadOlder}
++          />,
++        ),
++      )
++    await page(chat, false)
++    expect(onLoadOlder).toHaveBeenCalledTimes(1)
++    await page(chat, true)
++    await page([...older, ...chat], false)
++    expect(onLoadOlder).toHaveBeenCalledTimes(1)
++    const wheel = () =>
++      act(async () => {
++        container
++          .querySelector('[data-message-list]')
++          ?.dispatchEvent(
++            new WheelEvent('wheel', { deltaY: -10, bubbles: true }),
++          )
++      })
++    await wheel()
++    expect(onLoadOlder).toHaveBeenCalledTimes(2)
++    // What is left of that flick when the page lands loads no other one.
++    const oldest = [{ ...question, id: 'zero' }, call('b0'), reply('long ago')]
++    const all = [...oldest, ...older, ...chat]
++    await page([...older, ...chat], true)
++    await page(all, false)
++    await wheel()
++    expect(onLoadOlder).toHaveBeenCalledTimes(2)
++    await act(async () => {
++      vi.advanceTimersByTime(300)
++    })
++    await wheel()
++    expect(onLoadOlder).toHaveBeenCalledTimes(3)
++    // Scrolling on without a pause gets the next page too, a moment later.
++    const first = [{ ...question, id: 'minus' }, call('a0'), reply('at first')]
++    await page(all, true)
++    await page([...first, ...all], false)
++    const turns: number[] = []
++    for (let turn = 0; turn < 10; turn++) {
++      await act(async () => {
++        vi.advanceTimersByTime(100)
++      })
++      await wheel()
++      turns.push(onLoadOlder.mock.calls.length)
++    }
++    expect(turns.slice(0, 7)).toEqual(Array(7).fill(3))
++    expect(turns.at(-1)).toBe(4)
++  })
++
++  it('reads on until the question of its first line is there', async () => {
++    const onLoadOlder = vi.fn()
++    const page = (messages: Message[], loadingOlder = false) =>
++      render(messages, {
++        history: { hasMore: true, loadingOlder } as never,
++        onLoadOlder,
++      })
++    const end = [call('e_t2_1_assistant:0'), reply('e_t2_2_assistant:0')]
++    const middle = [call('e_t2_0_assistant:0'), ...end]
++    await page(end)
++    expect(onLoadOlder).toHaveBeenCalledTimes(1)
++    await page(end, true)
++    await page(middle)
++    expect(onLoadOlder).toHaveBeenCalledTimes(2)
++    // The page with the question cuts the turn above it: that one can wait.
++    const cut = [call('e_t1_4_assistant:0'), reply('e_t1_5_assistant:0')]
++    await page([...cut, question, ...middle])
++    expect(line()?.textContent).toBe('Worked')
++    expect(onLoadOlder).toHaveBeenCalledTimes(2)
++    // Nor is it looked for when the reader has asked for another page.
++    const older = [call('e_t0_4_assistant:0'), reply('e_t0_5_assistant:0')]
++    await page([
++      ...older,
++      { ...question, id: 'q1' },
++      ...cut,
++      question,
++      ...middle,
++    ])
++    expect(onLoadOlder).toHaveBeenCalledTimes(2)
++  })
++
++  it('gives up on a question that is very far up', async () => {
++    const onLoadOlder = vi.fn()
++    let messages: Message[] = [call('c'), reply('answer')]
++    for (let page = 0; page < MOST_PAGES_FOR_A_QUESTION + 3; page++) {
++      await render(messages, { history: { hasMore: true }, onLoadOlder })
++      messages = [call(`c${page}`), ...messages]
++    }
++    expect(onLoadOlder).toHaveBeenCalledTimes(MOST_PAGES_FOR_A_QUESTION)
++  })
++
++  it('asks who is at the steps each time a turn ends', async () => {
++    await render(steps, working)
++    await render(chat)
++    expect(line()?.getAttribute('aria-expanded')).toBe('false')
++    // It goes on after all, and somebody opens a call.
++    const on = [...chat, call('c3')]
++    await render(on, working)
++    expect(line()).toBeNull()
++    const toggle = '[data-message-action="toggle"]'
++    await act(() => row('c1')?.querySelector<HTMLElement>(toggle)?.click())
++    await render([...on, reply('at last')])
++    expect(line()?.getAttribute('aria-expanded')).toBe('true')
++  })
++
++  it('stays open where text is marked, and only there', async () => {
++    const mark = (id: string) =>
++      document.getSelection()?.selectAllChildren(row(id) as HTMLElement)
++    const next = [
++      { ...question, id: 'ask2' },
++      reply('note2', { stopReason: 'function_call' }),
++      call('d1'),
++    ]
++    const both = () =>
++      Array.from(container.querySelectorAll('[data-fold-line] button')).map(
++        (button) => button.getAttribute('aria-expanded'),
++      )
++    await render([...chat, ...next], working)
++    await act(() => mark('answer'))
++    await render([...chat, ...next, reply('answer2')])
++    expect(both()).toEqual(['false', 'false'])
++
++    await act(() => root.unmount())
++    root = createRoot(container)
++    await render([...chat, ...next], working)
++    await act(() => mark('note2'))
++    await render([...chat, ...next, reply('answer2')])
++    expect(both()).toEqual(['false', 'true'])
++    document.getSelection()?.removeAllRanges()
++  })
++
++  it('can be switched off in the browser', async () => {
++    localStorage.setItem('iii-fold-turns', 'off')
++    await render(chat)
++    localStorage.removeItem('iii-fold-turns')
++    expect(line()).toBeNull()
++    expect(row('note')).not.toBeNull()
++  })
++
++  it('is not folded where the steps are what is shown', async () => {
++    await render(chat, { defaultOpenCalls: true })
++    expect(line()).toBeNull()
++    expect(row('c1')).not.toBeNull()
++  })
++})
+diff --git a/ade/web/src/components/chat/earlier-answer.test.ts b/ade/web/src/components/chat/earlier-answer.test.ts
+new file mode 100644
+index 0000000000..f120256c44
+--- /dev/null
++++ b/ade/web/src/components/chat/earlier-answer.test.ts
+@@ -0,0 +1,100 @@
++import { describe, expect, it } from 'vitest'
++import type { AssistantMessage, Message } from '@/types/chat'
++import { earlierAnswers } from './earlier-answer'
++
++const say = (id: string, content = id): AssistantMessage => ({
++  id,
++  role: 'assistant',
++  content,
++  stopReason: 'function_call',
++  createdAt: 0,
++})
++const call = (functionId = 'garden::water'): Message => ({
++  id: functionId,
++  role: 'function-call',
++  functionId,
++  input: {},
++  output: {},
++  createdAt: 0,
++})
++const long = (length: number) => say('answer', 'x'.repeat(length))
++const watch = call('github::pr::watch')
++
++describe('earlierAnswers', () => {
++  const done = say('done', 'Done')
++  /** What is found above the closing words, after a call. */
++  const found = (between: Message[], closing: Message = done) =>
++    earlierAnswers([call(), ...between, closing], between.length + 1).map(
++      ({ id }) => id,
++    )
++  const table = say('answer', '| a | b |\n| - | - |\n| 1 | 2 |')
++  const note = (length: number) => say('note', 'y'.repeat(length))
++
++  it.each<[string, Message[], Message?]>([
++    ['one call', [long(300), call()]],
++    ['two calls', [long(300), call(), call()]],
++    ['many calls', [long(1000), ...Array(9).fill(call())]],
++    ['closing words with a list', [long(1000), call()], say('x', '- a\n- b')],
++    ['calls that only tidy up', [long(200), ...Array(6).fill(watch)]],
++    ['a small note', [table, call(), note(100), call()]],
++    ['a longer note', [long(900), call(), note(420), call(), call()]],
++    [
++      'two calls, as code',
++      [say('answer', 'So:\n```ts\nrun()\n```'), call(), call()],
++    ],
++    [
++      'two calls, as a short list',
++      [
++        say('answer', '1. Bug in the list\n2. Slow start\n3. Typo'),
++        call(),
++        call(),
++      ],
++      say('x', 'I labelled them.'),
++    ],
++  ])('finds the answer above %s', (_, between, closing) => {
++    expect(found(between, closing)).toEqual(['answer'])
++  })
++
++  it.each<[string, Message[], Message?]>([
++    ['a short note', [say('Looking around.'), call()]],
++    [
++      'a long progress note',
++      [
++        say('note', `I'm checking which are fixed. ${'x '.repeat(300)}`),
++        call(),
++      ],
++    ],
++    // They say it all once more.
++    ['closing words as long', [long(300), call()], say('x', 'z'.repeat(250))],
++  ])('finds none that is %s', (_, between, closing) => {
++    expect(found(between, closing)).toEqual([])
++  })
++
++  it('takes the last table and the longest reply, and one that is both once', () => {
++    const small = say('small', '| x |\n| - |\n| 1 |')
++    expect(found([small, table, call(), note(2000), call()])).toEqual([
++      'answer',
++      'note',
++    ])
++    expect(found([note(2000), call(), table, call()])).toEqual([
++      'note',
++      'answer',
++    ])
++    const both = say('both', `${table.content}\n\n${'x'.repeat(500)}`)
++    expect(found([note(200), call(), both, call()])).toEqual(['both'])
++    // The closing words say the longer one once more, and the table not.
++    const again = say('again', 'z'.repeat(2000))
++    expect(found([table, call(), note(2000), call()], again)).toEqual([
++      'answer',
++    ])
++  })
++
++  it('takes "Let me be clear" for an answer', () => {
++    const clear = say('answer', `Let me be clear: ${'x '.repeat(100)}`)
++    expect(found([clear, call()])).toEqual(['answer'])
++  })
++
++  it('takes the last of two as long', () => {
++    expect(found([note(500), call(), long(500)])).toEqual(['answer'])
++  })
++})
+diff --git a/ade/web/src/components/chat/earlier-answer.ts b/ade/web/src/components/chat/earlier-answer.ts
+new file mode 100644
+index 0000000000..dc10c417cc
+--- /dev/null
++++ b/ade/web/src/components/chat/earlier-answer.ts
+@@ -0,0 +1,67 @@
++import type { AssistantMessage, Message } from '@/types/chat'
++
++/*
++ * What a reply looks like is judged as in T3 Code (packages/shared/src/
++ * turnFoldReplies.ts and orchestrationV2Timeline.ts), Copyright (c) 2026 T3
++ * Tools Inc., MIT: see ade/NOTICE. When it stays, and the calls, are iii's.
++ */
++
++const TABLE = /^\s*\|.+\|\s*$/m
++const CODE = /^\s*```/m
++const HEADING = /^#{1,6}\s+\S/m
++const LIST_ITEM = /^\s*(?:[-*+]|\d+\.)\s+\S/gm
++
++const PROGRESS_NOTE =
++  /^(?:now )?(?:let me|i(?:['’]ll| will| am|['’]m) (?:now |going to )?(?:check|read|look|inspect|run|search|edit|update|fix|test|verify|start|open|create|write|build|investigate|fetch|pull|push|commit|wait|watch|review|compare|trace|find|grep|scan|query|continue|proceed|try|clean|kill|stop)|i(?:['’]m| am) (?:now |still |currently )?(?:checking|reading|looking|inspecting|running|searching|editing|updating|fixing|testing|verifying|starting|opening|creating|writing|building|investigating|fetching|pulling|pushing|committing|waiting|watching|reviewing|comparing|tracing|finding|grepping|scanning|querying|continuing|proceeding|trying|cleaning|killing|stopping))\b/i
++/** "Let me" also opens answers: "Let me be clear: …". */
++const ANSWER_OPENER =
++  /^(?:now )?let me\s+(?:just |briefly )?(?:take a (?:moment|second) to )?(?:know|be (?:clear|honest|direct|upfront|explicit)|summari[sz]e|explain|clarify|recap|answer|restate|reiterate)\b/i
++
++/** Shorter ones are words on the way, unless they are a list or code. */
++const MIN_ANSWER = 180
++/** So much longer than the closing words, a reply isn't said again by them. */
++const CLEARLY_LONGER = 1.5
++
++const listItems = (text: string) => text.match(LIST_ITEM)?.length ?? 0
++
++/** "Let me check the tests": a step's words, not an answer. English only. */
++export const isProgressNote = (text: string) =>
++  !text.includes('\n\n') &&
++  !HEADING.test(text) &&
++  listItems(text) === 0 &&
++  PROGRESS_NOTE.test(text) &&
++  !ANSWER_OPENER.test(text)
++
++const isAnswer = (text: string) =>
++  !isProgressNote(text) &&
++  (text.length >= MIN_ANSWER || CODE.test(text) || listItems(text) > 1)
++
++/**
++ * What an agent answered before its closing words, which begin at `end`: "Saved
++ * and pushed." after the long reply it saved. Of all replies above it is the
++ * last table, and the longest one that is clearly longer than the closing words:
++ * neither pushes the other out. However many calls and small notes came after.
++ */
++export function earlierAnswers(
++  turn: readonly Message[],
++  end: number,
++): AssistantMessage[] {
++  const lengthOf = ({ content }: AssistantMessage) => content.trim().length
++  const isReply = (message: Message): message is AssistantMessage =>
++    message.role === 'assistant'
++  const above = turn.slice(0, end).filter(isReply)
++  const table = above.filter(({ content }) => TABLE.test(content)).at(-1)
++  let longest: AssistantMessage | undefined
++  for (const reply of above) {
++    if (!isAnswer(reply.content.trim())) continue
++    if (!longest || lengthOf(reply) >= lengthOf(longest)) longest = reply
++  }
++  const closing = turn
++    .slice(end)
++    .filter(isReply)
++    .reduce((sum, reply) => sum + lengthOf(reply), 0)
++  if (longest && lengthOf(longest) < closing * CLEARLY_LONGER) {
++    longest = undefined
++  }
++  return above.filter((reply) => reply === table || reply === longest)
++}
+diff --git a/ade/web/src/components/chat/fold-line.css b/ade/web/src/components/chat/fold-line.css
+new file mode 100644
+index 0000000000..fcb159957f
+--- /dev/null
++++ b/ade/web/src/components/chat/fold-line.css
+@@ -0,0 +1,79 @@
++/* The way to an answer as one quiet line, with a hairline under it that parts
++   it from the answer. Sizes are T3 Code's; a finger gets a higher one. */
++
++.chat-fold-line {
++  padding-bottom: 6px;
++  border-bottom: 1px solid var(--color-edge);
++  font-family: var(--font-inter);
++}
++
++.chat-fold-line__button {
++  display: flex;
++  min-height: 28px;
++  max-width: 100%;
++  align-items: center;
++  gap: 4px;
++  /* The words stand at the edge of the reply's. */
++  padding: 0 4px 0 0;
++  border-radius: var(--radius-md);
++  font-size: 14px;
++  line-height: 20px;
++  color: var(--color-ink-faint);
++  font-variant-numeric: tabular-nums;
++  cursor: pointer;
++  user-select: none;
++  transition: color 160ms ease-out;
++}
++
++@media (pointer: coarse) {
++  .chat-fold-line__button {
++    min-height: 44px;
++  }
++}
++
++@media (hover: hover) {
++  .chat-fold-line__button:hover {
++    color: var(--color-ink);
++  }
++}
++
++.chat-fold-line__button > svg {
++  transition: transform var(--acc-chevron, 250ms) var(--ease-smooth-out);
++}
++
++.chat-fold-line__button[aria-expanded="true"] > svg {
++  transform: rotate(90deg);
++}
++
++/* The rows of a fold that closes give their height back, and the gap that came
++   with it, so what stands under them rides up. `LEAVE_MS` takes them out. */
++.chat-message-stack > .chat-live-row[data-leaving] {
++  display: grid;
++  grid-template-columns: minmax(0, 1fr);
++  animation: chat-row-leave 220ms var(--chat-motion-ease) both;
++}
++
++.chat-message-stack > .chat-live-row[data-leaving] > * {
++  overflow: hidden;
++  min-height: 0;
++}
++
++@keyframes chat-row-leave {
++  from {
++    grid-template-rows: 1fr;
++    margin-bottom: 0;
++    opacity: 1;
++  }
++  to {
++    grid-template-rows: 0fr;
++    margin-bottom: calc(var(--chat-stack-gap) * -1);
++    opacity: 0;
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .chat-fold-line__button,
++  .chat-fold-line__button > svg {
++    transition: none;
++  }
++}
+diff --git a/ade/web/src/components/chat/tool-group.css b/ade/web/src/components/chat/tool-group.css
+index bab4e64e88..e80cdaf254 100644
+--- a/ade/web/src/components/chat/tool-group.css
++++ b/ade/web/src/components/chat/tool-group.css
+@@ -43,7 +43,8 @@
+ /* One call needs no line that counts it, unless that says how long the turn
+    took. */
+ .chat-tool-group[data-function-call-count="1"]:not([data-worked])
+-> .chat-tool-group__head {
++> .chat-tool-group__head,
++.chat-tool-group[data-kept] > .chat-tool-group__head {
+   display: none;
+ }
+ 
+@@ -143,7 +144,8 @@
+ }
+ 
+ .chat-tool-group[data-function-call-count="1"]:not([data-worked])
+-  > .chat-tool-group__list {
++  > .chat-tool-group__list,
++.chat-tool-group[data-kept] > .chat-tool-group__list {
+   padding-left: 0;
+ }
+ 
+diff --git a/ade/web/src/components/chat/transcript-window.test.ts b/ade/web/src/components/chat/transcript-window.test.ts
+index c4d194c745..4433c2c1f5 100644
+--- a/ade/web/src/components/chat/transcript-window.test.ts
++++ b/ade/web/src/components/chat/transcript-window.test.ts
+@@ -93,9 +93,17 @@ describe('spaceAbove', () => {
+     expect(spaceAbove(reply, batch)).toBe(0.625)
+     expect(spaceAbove(batch, batch)).toBe(0)
+     expect(spaceAbove(batch, 'waiting')).toBe(0)
+-    expect(spaceAbove(reply, 'waiting')).toBe(0.625)
++    const line: FlatTimelineRow = {
++      kind: 'fold',
++      key: 'f',
++      label: 'Worked for 9s',
++      open: false,
++      staggerIndex: 0,
++    }
++    expect(spaceAbove(line, batch)).toBe(0.375)
++    expect(spaceAbove(line, reply)).toBe(0.5)
+     // Under a question it is the same whatever comes first.
+-    for (const next of [batch, reply, 'waiting'] as const) {
++    for (const next of [line, batch, reply, 'waiting'] as const) {
+       expect(spaceAbove(ask, next)).toBe(1.75)
+     }
+     // Two questions, and what is over one, keep the stack's own space.
+@@ -138,6 +146,24 @@ describe('flattenTimelineRows', () => {
+     expect(row.key).toBe('fc_head')
+   })
+ 
++  it('parts the events of a batch from the calls they set off', () => {
++    const batch = groupRow('event', [
++      call('c1', { functionCallId: 'fc_1' }),
++      call('c2', { functionCallId: 'fc_2' }),
++    ])
++    const event = {
++      kind: 'observer-activity' as const,
++      id: 'event',
++      message: user('event'),
++    }
++    const mixed = { ...batch, items: [event, ...batch.items] }
++    const parts = flat([mixed])
++    expect(parts.map((row) => row.key)).toEqual(['event', 'fc_1'])
++    // An older page can put a call before the first one of the batch.
++    const known = flattenTimelineRows([mixed], new Set(['fc_2']))
++    expect(known.map((row) => row.key)).toEqual(['event', 'fc_2'])
++  })
++
+   it('keys a batch by its first item when nothing about it is known', () => {
+     const [row] = flat([groupRow('g', [call('c1')])])
+     expect(row.key).toBe('g')
+diff --git a/ade/web/src/components/chat/transcript-window.ts b/ade/web/src/components/chat/transcript-window.ts
+index c7841a062c..2f19d8e050 100644
+--- a/ade/web/src/components/chat/transcript-window.ts
++++ b/ade/web/src/components/chat/transcript-window.ts
+@@ -33,12 +33,17 @@ export type FlatTimelineRow =
+       key: string
+       row: TimelineActivityGroupRow
+       staggerIndex: number
++      /** What a closed fold leaves of the batch: the ids that stay in sight. */
++      kept?: ReadonlySet<string>
++      /** Its fold has just closed: the row is on its way out. */
++      leaving?: true
+     }
+   | {
+       kind: 'summary'
+       key: string
+       message: AssistantMessage
+       staggerIndex: number
++      leaving?: true
+     }
+   | {
+       kind: 'message'
+@@ -47,12 +52,24 @@ export type FlatTimelineRow =
+       staggerIndex: number
+       /** Thought ids folded into this row after its own (`mergeThoughtRuns`). */
+       absorbedIds?: readonly string[]
++      leaving?: true
++    }
++  | {
++      /** Stands for entries that are hidden, and opens them (`turn-folds.ts`). */
++      kind: 'fold'
++      key: string
++      label: string
++      open: boolean
++      staggerIndex: number
+     }
+ 
+ /**
+  * `knownKeys` are the keys already in use. A group is keyed by its first item,
+  * so an older page merging into the head batch would rename it; it keeps the
+  * key it is mounted and measured under instead.
++ *
++ * Events and the calls they set off are two rows: the calls fold away once the
++ * turn is over, and the event is the reason for the answer.
+  */
+ export function flattenTimelineRows(
+   rows: readonly TimelineMessageListRow[],
+@@ -61,14 +78,23 @@ export function flattenTimelineRows(
+   const flat: FlatTimelineRow[] = []
+   rows.forEach((row, rowIndex) => {
+     if (row.kind === 'activity-group') {
+-      flat.push({
+-        kind: 'activity-group',
+-        key:
+-          row.items
+-            .map(timelineActivityPresentationKey)
+-            .find((key) => knownKeys.has(key)) ?? row.id,
+-        row,
+-        staggerIndex: rowIndex,
++      const calls = row.items.findIndex((item) => item.kind === 'function-call')
++      const parts =
++        calls > 0
++          ? [row.items.slice(0, calls), row.items.slice(calls)]
++          : [row.items]
++      parts.forEach((items, part) => {
++        const id =
++          part === 0 ? row.id : timelineActivityPresentationKey(items[0])
++        flat.push({
++          kind: 'activity-group',
++          key:
++            items
++              .map(timelineActivityPresentationKey)
++              .find((key) => knownKeys.has(key)) ?? id,
++          row: parts.length === 1 ? row : { ...row, id, items },
++          staggerIndex: rowIndex,
++        })
+       })
+       // Summaries remain direct children of the transcript stack. If late
+       // protocol data reclassifies existing prose as a phase summary, the
+@@ -128,6 +154,11 @@ export function spaceAbove(
+   if (isOwnMessageRow(above) && below !== undefined) {
+     return below !== 'waiting' && isOwnMessageRow(below) ? undefined : 1.75
+   }
++  // The hairline of a fold parts the way from the answer.
++  if (above?.kind === 'fold') {
++    if (isWorkRow(below)) return 0.375
++    if (below !== 'waiting' && isProseRow(below)) return 0.5
++  }
+   // Lines of one height, like the calls in a list.
+   if (isWorkRow(above) && isWorkRow(below)) return 0
+   if (isProseRow(above) && isWorkRow(below)) return 0.625
+@@ -172,6 +203,7 @@ export function isLiveRow(flat: FlatTimelineRow): boolean {
+           item.message.functionId === 'harness::ask'),
+     )
+   }
++  if (flat.kind === 'fold') return false
+   const { message } = flat
+   return (
+     message.role === 'thought' ||
+@@ -180,25 +212,33 @@ export function isLiveRow(flat: FlatTimelineRow): boolean {
+ }
+ 
+ /**
+- * Every transcript entry id to the row showing it. A batch shows its calls, and
+- * a call that absorbed its observer notification shows that entry too.
++ * The transcript entry ids a row shows. A batch shows its calls, and a call
++ * that absorbed its observer notification shows that entry too. What a closed
++ * fold hides of a batch, it doesn't show.
+  */
++export function rowEntryIds(flat: FlatTimelineRow): string[] {
++  if (flat.kind === 'fold') return []
++  if (flat.kind !== 'activity-group') {
++    const absorbed = flat.kind === 'message' ? flat.absorbedIds : undefined
++    return [flat.message.id, ...(absorbed ?? [])]
++  }
++  const { kept } = flat
++  return flat.row.items.flatMap((item) => {
++    if (kept && !kept.has(item.message.id)) return []
++    return item.kind === 'observer-activity' && item.notification
++      ? [item.message.id, item.notification.id]
++      : [item.message.id]
++  })
++}
++
++/** Every transcript entry id, and every row key, to the row showing it. */
+ export function rowIndexByEntryId(
+   flatRows: readonly FlatTimelineRow[],
+ ): Map<string, number> {
+   const indexes = new Map<string, number>()
+   flatRows.forEach((flat, index) => {
+     indexes.set(flat.key, index)
+-    if (flat.kind === 'message') {
+-      for (const id of flat.absorbedIds ?? []) indexes.set(id, index)
+-    }
+-    if (flat.kind !== 'activity-group') return
+-    for (const item of flat.row.items) {
+-      indexes.set(item.message.id, index)
+-      if (item.kind === 'observer-activity' && item.notification) {
+-        indexes.set(item.notification.id, index)
+-      }
+-    }
++    for (const id of rowEntryIds(flat)) indexes.set(id, index)
+   })
+   return indexes
+ }
+diff --git a/ade/web/src/components/chat/turn-folds.test.ts b/ade/web/src/components/chat/turn-folds.test.ts
+new file mode 100644
+index 0000000000..f7f9b0e0c6
+--- /dev/null
++++ b/ade/web/src/components/chat/turn-folds.test.ts
+@@ -0,0 +1,860 @@
++import { describe, expect, it } from 'vitest'
++import {
++  groupTimelineActivities,
++  observerActivityRows,
++} from '@/components/observer-activity/grouping'
++import type {
++  AssistantMessage,
++  FunctionCallMessage,
++  Message,
++  SystemMessage,
++  UserMessage,
++} from '@/types/chat'
++import { functionCallGroups } from './function-call-groups'
++import { mergeThoughtRuns } from './thought-runs'
++import {
++  type FlatTimelineRow,
++  flattenTimelineRows,
++  rowEntryIds,
++} from './transcript-window'
++import {
++  commandFailed,
++  createTurnFolds,
++  type Fold,
++  foldRows,
++  foldView,
++} from './turn-folds'
++
++const ask = (
++  id: string,
++  second = 0,
++  over: Partial<UserMessage> = {},
++): UserMessage => ({
++  id,
++  role: 'user',
++  content: id,
++  createdAt: second * 1000,
++  ...over,
++})
++const say = (
++  id: string,
++  second = 0,
++  over: Partial<AssistantMessage> = {},
++): AssistantMessage => ({
++  id,
++  role: 'assistant',
++  content: id,
++  stopReason: 'end',
++  createdAt: second * 1000,
++  ...over,
++})
++const step = (id: string, second = 0, content = id) =>
++  say(id, second, { stopReason: 'function_call', content })
++const call = (
++  id: string,
++  over: Partial<FunctionCallMessage> = {},
++): FunctionCallMessage => ({
++  id,
++  role: 'function-call',
++  functionId: 'garden::water',
++  input: {},
++  output: {},
++  createdAt: 0,
++  ...over,
++})
++const thought = (id: string): Message => ({
++  id,
++  role: 'thought',
++  content: id,
++  durationMs: 1,
++  createdAt: 0,
++})
++const notice = (
++  id: string,
++  over: Partial<SystemMessage> = {},
++): SystemMessage => ({
++  id,
++  role: 'system',
++  kind: 'notice',
++  content: id,
++  createdAt: 0,
++  ...over,
++})
++/** An observer's delivery: the message that wakes the agent and its record. */
++const wake = (n: number, second = 0): Message[] => [
++  {
++    ...ask(`e_fire_obs_${n}`, second),
++    content: '[notification] CI: {}',
++    notification: true,
++  },
++  notice(`e_obsfired_obs_${n}`, {
++    kind: 'observer-fired',
++    observer: {
++      observer_id: 'obs',
++      target: 'harness::send',
++      once: false,
++      retired: false,
++      fired_at: 0,
++    },
++  }),
++]
++/** A row of the harness's turn `turn`. */
++const of = (turn: string, step: number, block = 0) =>
++  `e_${turn}_${step}_assistant:${block}`
++
++const rowsOf = (messages: Message[]) =>
++  flattenTimelineRows(
++    mergeThoughtRuns(
++      groupTimelineActivities(
++        observerActivityRows(functionCallGroups(messages)),
++      ),
++    ),
++  )
++const words = (row: FlatTimelineRow) => {
++  if (row.kind === 'fold') return `[${row.label}]`
++  if (row.kind !== 'activity-group') return row.message.id
++  const { kept } = row
++  return row.row.items
++    .map((item) => item.message.id)
++    .filter((id) => !kept || kept.has(id))
++    .join('+')
++}
++type FoldOptions = Partial<Parameters<ReturnType<typeof createTurnFolds>>[1]>
++type Options = FoldOptions & { open?: boolean }
++const turnFolds = (rows: FlatTimelineRow[], options: FoldOptions = {}) =>
++  createTurnFolds()(rows, {
++    idle: true,
++    keepsInSight: () => false,
++    ...options,
++  })
++/** What the list draws: ids, a batch as `a+b`, a line as `[its label]`. */
++const drawn = (
++  messages: Message[],
++  { open = false, ...options }: Options = {},
++) => {
++  const rows = rowsOf(messages)
++  const view = foldView(turnFolds(rows, options), () => open)
++  return foldRows(rows, view).map(words)
++}
++
++describe('a finished turn', () => {
++  const messages = [
++    ask('ask', 0),
++    thought('t1'),
++    step('note', 2),
++    call('c1'),
++    call('c2'),
++    thought('t2'),
++    say('answer', 9),
++  ]
++
++  it('is one line between the question and the answer', () => {
++    expect(drawn(messages)).toEqual(['ask', '[Worked for 9s]', 'answer'])
++  })
++
++  it('shows every step in its place once it is open', () => {
++    const plain = rowsOf(messages).map(words)
++    const open = drawn(messages, { open: true })
++    expect(open).toEqual([plain[0], '[Worked for 9s]', ...plain.slice(1)])
++  })
++
++  it('stays as it is while the agent works on it', () => {
++    expect(drawn(messages, { idle: false })).toEqual(
++      rowsOf(messages).map(words),
++    )
++    const streaming = say('answer', 9, { streaming: true })
++    expect(drawn([...messages.slice(0, -1), streaming])).toContain('c1+c2')
++  })
++
++  it('stays folded when the next message is sent', () => {
++    expect(drawn([...messages, ask('next')], { idle: false })).toEqual([
++      'ask',
++      '[Worked for 9s]',
++      'answer',
++      'next',
++    ])
++  })
++
++  it('folds one thought, and draws no line where nothing is hidden', () => {
++    expect(drawn([ask('ask'), thought('t'), say('answer', 3)])).toEqual([
++      'ask',
++      '[Worked for 3s]',
++      'answer',
++    ])
++    expect(drawn([ask('ask'), say('answer', 3)])).toEqual(['ask', 'answer'])
++  })
++
++  it('takes the time that is known by the first call', () => {
++    const labels = (ms: number | null) =>
++      turnFolds(rowsOf([ask('ask'), call('c1'), say('answer', 9)]), {
++        times: new Map([['c1', ms]]),
++      }).map(({ label, firstCall }) => [label, firstCall])
++    expect(labels(4_000)).toEqual([['Worked for 4s', 'c1']])
++    // Known not to be known: no time that would be wrong.
++    expect(labels(null)).toEqual([['Worked', 'c1']])
++  })
++
++  it('says only "Worked" where nobody knows for how long', () => {
++    expect(drawn([call('c1'), say('answer', 9)])).toEqual([
++      '[Worked]',
++      'answer',
++    ])
++  })
++
++  it('is not over while the chat rests on an approval', () => {
++    const messages = [
++      ask('ask'),
++      call('c1'),
++      step('note'),
++      call('x', { pendingApproval: true }),
++    ]
++    expect(drawn(messages)).toEqual(['ask', 'c1', 'note', 'x'])
++  })
++
++  it('has no line without an answer', () => {
++    expect(drawn([ask('ask'), call('c1'), call('c2')])).toEqual([
++      'ask',
++      'c1+c2',
++    ])
++  })
++
++  it('hides nothing that was said after the last call', () => {
++    const picture = {
++      ...say('shot', 7),
++      content: '',
++      pictures: [{ id: 'p', name: 'a.png' } as never],
++    }
++    expect(
++      drawn([ask('ask'), call('c1'), say('one', 6), picture, say('two', 9)]),
++    ).toEqual(['ask', '[Worked for 9s]', 'one', 'shot', 'two'])
++    expect(
++      drawn([
++        ask('ask'),
++        thought('t1'),
++        call('c1'),
++        say('one', 6),
++        thought('t2'),
++        say('two', 9),
++      ]),
++    ).toEqual(['ask', '[Worked for 9s]', 'one', 't2', 'two'])
++  })
++
++  it('takes a reply that was sent back for no answer', () => {
++    const nudge = ask('nudge', 0, { validation: true })
++    expect(
++      drawn([ask('ask'), call('c1'), say('one', 6), nudge, say('two', 9)]),
++    ).toEqual(['ask', '[Worked for 9s]', 'two'])
++  })
++
++  it.each<[string, Message[]]>([
++    ['a call', [step('words', 4), call('c2')]],
++    ['words that a call follows', [call('c2'), step('words', 4)]],
++    ['words that are not finished', [say('x', 4, { stopReason: undefined })]],
++  ])('is not over at %s, though the chat rests', (_, rest) => {
++    // The last rows and the notice of a stop come after it does.
++    const messages = [ask('ask'), call('c1'), ...rest]
++    expect(drawn(messages)).toEqual(rowsOf(messages).map(words))
++  })
++
++  it('has no line above a message that came into the middle of its work', () => {
++    const older = [
++      ask('ask'),
++      call('c1'),
++      step('words', 4),
++      call('c2'),
++      ask('next'),
++    ]
++    for (const idle of [true, false]) {
++      expect(drawn(older, { idle })).toEqual(rowsOf(older).map(words))
++    }
++    const goesOn = [...older, call('c3'), say('answer', 9)]
++    expect(drawn(goesOn)).toEqual([
++      ...rowsOf(older).map(words),
++      '[Worked for 9s]',
++      'answer',
++    ])
++  })
++
++  it('folds an older one that does not say how its reply ended', () => {
++    const old = say('answer', 9, { stopReason: undefined })
++    expect(drawn([ask('ask'), call('c1'), old, ask('next')])).toEqual([
++      'ask',
++      '[Worked for 9s]',
++      'answer',
++      'next',
++    ])
++  })
++
++  it('stays as it is around `/compact`', () => {
++    const compact = ask('compact', 0, { command: true })
++    const done = notice('k', { kind: 'compaction' })
++    expect(drawn([...messages, compact, done], { idle: false })).toEqual([
++      'ask',
++      '[Worked for 9s]',
++      'answer',
++      'compact',
++      'k',
++    ])
++    expect(
++      drawn([ask('ask'), call('c1'), compact, call('c2'), say('answer', 9)]),
++    ).toEqual(['ask', '[Worked for 9s]', 'compact', 'answer'])
++  })
++})
++
++describe('what is never behind the line', () => {
++  const shown = (kept: Message, options?: Options) =>
++    drawn([ask('ask'), call('c1'), kept, call('c2'), say('answer', 9)], options)
++
++  it.each<[string, FunctionCallMessage]>([
++    ['an approval', call('x', { pendingApproval: true })],
++    ['a call that runs', call('x', { running: true })],
++    ['a question', call('x', { functionId: 'harness::ask' })],
++    [
++      'a folder to choose',
++      call('x', { functionId: 'ade::working-directory::propose' }),
++    ],
++  ])('keeps %s out of a batch of others', (_, kept) => {
++    expect(shown(kept)).toEqual(['ask', '[Worked for 9s]', 'x', 'answer'])
++  })
++
++  it('keeps a call the list wants to have in sight', () => {
++    const keepsInSight = (c: FunctionCallMessage) => c.id === 'x'
++    expect(shown(call('x'), { keepsInSight })).toEqual([
++      'ask',
++      '[Worked for 9s]',
++      'x',
++      'answer',
++    ])
++  })
++
++  it.each<[string, Message]>([
++    ['a picture', step('x', 0, '![After](/tmp/after.png)')],
++    [
++      'a picture of the agent',
++      { ...step('x'), pictures: [{ id: 'p', name: 'a.png' } as never] },
++    ],
++    ['a notice', notice('x')],
++    ['a question in words', step('x', 0, 'Is the API v2? Or **v3?**')],
++    ['a question in Chinese', step('x', 0, '可以合并吗？')],
++    ['a question in Arabic', step('x', 0, 'هل أدمجه الآن؟')],
++    [
++      'a link to a stored file',
++      step('x', 0, 'Here is [it](iii://storage/out/report.pdf).'),
++    ],
++    ['another harness', notice('x', { kind: 'harness-switch' })],
++  ])('keeps %s', (_, kept) => {
++    expect(shown(kept)).toEqual(['ask', '[Worked for 9s]', 'x', 'answer'])
++  })
++
++  it.each<[string, Message]>([
++    ['the checklist', notice('c0:checklist')],
++    ['a link to a page', step('x', 0, 'Read [this](https://example.com).')],
++    ['a link to a line', step('x', 0, 'It is in [a.ts](/repo/a.ts:12).')],
++    ['the file it is at', step('x', 0, 'Updated [a.ts](/repo/a.ts), next one')],
++    ['what the model was told', notice('x', { kind: 'model-note' })],
++    ['a nudge of the harness', ask('x', 0, { validation: true })],
++  ])('takes %s for a step', (_, hidden) => {
++    expect(shown(hidden)).toEqual(['ask', '[Worked for 9s]', 'answer'])
++  })
++
++  it('keeps a longer reply that links to a file, and no progress note', () => {
++    const rest = 'It has all the steps in it. '.repeat(7)
++    const longer = step('longer', 6, rest.repeat(3))
++    const chat = (x: string) =>
++      drawn([
++        ask('ask'),
++        step('x', 5, x),
++        call('c1'),
++        longer,
++        call('c2'),
++        say('answer', 9),
++      ])
++    expect(chat(`Wrote [the plan](docs/plan.md). ${rest}`)).toContain('x')
++    expect(chat(`It is in [a.ts](/repo/a.ts:12). ${rest}`)).not.toContain('x')
++    expect(chat(`I'm writing [the plan](docs/plan.md). ${rest}`)).not.toContain(
++      'x',
++    )
++  })
++
++  it('keeps the words that lead up to a question', () => {
++    expect(
++      drawn([
++        ask('ask'),
++        call('c1'),
++        step('which'),
++        call('question', { functionId: 'harness::ask' }),
++        say('answer', 9),
++      ]),
++    ).toEqual(['ask', '[Worked for 9s]', 'which', 'question', 'answer'])
++  })
++
++  it('keeps the long answer before a short sign-off', () => {
++    const long = step('long', 5, 'Closed the ones that were fixed. '.repeat(8))
++    expect(
++      drawn([
++        ask('ask'),
++        call('c1'),
++        long,
++        call('watch', { functionId: 'github::pr::watch' }),
++        say('answer', 9, { content: 'Watching #12.' }),
++      ]),
++    ).toEqual(['ask', '[Worked for 9s]', 'long', 'answer'])
++    const table = step('table', 5, '| a |\n| - |\n| 1 |')
++    expect(
++      drawn([ask('ask'), table, call('c1'), call('c2'), say('answer', 9)]),
++    ).toEqual(['ask', '[Worked for 9s]', 'table', 'answer'])
++  })
++
++  it('keeps only the newest of several compactions, and needs more to fold', () => {
++    const compaction = (id: string) => notice(id, { kind: 'compaction' })
++    const [one, two] = [compaction('k1'), compaction('k2')]
++    expect(drawn([ask('ask'), one, call('c1'), two, say('answer', 9)])).toEqual(
++      ['ask', '[Worked for 9s]', 'k2', 'answer'],
++    )
++    expect(drawn([ask('ask'), one, two, say('answer', 9)])).toEqual([
++      'ask',
++      'k1',
++      'k2',
++      'answer',
++    ])
++  })
++})
++
++describe('a turn that did not go well', () => {
++  const failure = notice('x', { kind: 'turn-failure' })
++  const stop = notice('e_t1_stopped', { createdAt: 99_000 })
++  const stopped = [
++    ask('ask'),
++    call('c1', { createdAt: 4000 }),
++    step('words', 5),
++    call('c2', { createdAt: 9000 }),
++    stop,
++  ]
++
++  it('stays open when it failed', () => {
++    const messages = [ask('ask'), call('c1'), say('answer', 9), failure]
++    expect(drawn(messages)).toEqual(['ask', 'c1', 'answer', 'x'])
++    expect(drawn([...messages, ask('next')])).toContain('c1')
++  })
++
++  it('stays open when it was stopped and is the last', () => {
++    expect(drawn(stopped)).toEqual(['ask', 'c1', 'words', 'c2', 'e_t1_stopped'])
++  })
++
++  it('says that it was stopped once the chat went on', () => {
++    expect(drawn([...stopped, ask('next')], { idle: false })).toEqual([
++      'ask',
++      '[Stopped after 9s]',
++      'words',
++      'next',
++    ])
++    expect(
++      drawn([ask('ask'), thought('t'), stop, ask('next')]).slice(1, 2),
++    ).toEqual(['[Stopped]'])
++  })
++})
++
++describe('several stretches', () => {
++  it('gives an event its own line under it, and hides no answer', () => {
++    const messages = [
++      ask('ask'),
++      call('c1'),
++      say('first', 5),
++      ...wake(1, 60),
++      call('c2'),
++      say('second', 67),
++    ]
++    expect(drawn(messages)).toEqual([
++      'ask',
++      '[Worked for 5s]',
++      'first',
++      'e_obsfired_obs_1',
++      '[Worked for 7s]',
++      'second',
++    ])
++  })
++
++  it('splits a turn at a message sent into it, with the whole time on top', () => {
++    const messages = [
++      ask('ask', 0),
++      call(of('t1', 0)),
++      ask('also', 10),
++      call(of('t1', 1)),
++      say(of('t1', 2), 30),
++    ]
++    expect(drawn(messages)).toEqual([
++      'ask',
++      '[Worked for 30s]',
++      'also',
++      '[Continued for 20s]',
++      of('t1', 2),
++    ])
++  })
++
++  it('keeps the last words above every message sent into it, however short', () => {
++    const chat = [
++      ask('ask', 0),
++      step(of('t1', 0), 2, 'Looking.'),
++      call(of('t1', 0, 1)),
++      step(of('t1', 1), 5, "I'll rename it to main unless you object"),
++      call(of('t1', 1, 1)),
++      ask('NO', 10),
++      step(of('t1', 2), 12, 'Fine, it stays.'),
++      ask('thanks', 14),
++      step(of('t1', 3), 16, 'One more look.'),
++      call(of('t1', 3, 1)),
++      say(of('t1', 4), 30),
++    ]
++    expect(drawn(chat)).toEqual([
++      'ask',
++      '[Worked for 30s]',
++      of('t1', 1),
++      'NO',
++      of('t1', 2),
++      'thanks',
++      '[Continued for 16s]',
++      of('t1', 4),
++    ])
++  })
++
++  it('leaves the turn alone while nobody knows whether a message is for it', () => {
++    const running = [ask('ask'), call('c1'), step('note'), call('c2')]
++    expect(drawn([...running, ask('also')], { idle: false })).toContain('c1')
++  })
++
++  it('starts nothing new at an event that lands in a running turn', () => {
++    expect(
++      drawn([
++        ask('ask', 0),
++        call(of('t1', 0)),
++        ...wake(1, 10),
++        call(of('t1', 1)),
++        say(of('t1', 2), 30),
++      ]),
++    ).toEqual(['ask', '[Worked for 30s]', 'e_obsfired_obs_1', of('t1', 2)])
++  })
++
++  it('keeps an answer when an event lands as the agent finishes', () => {
++    const chat = (stopReason: 'end' | 'function_call') => [
++      ask('ask', 0),
++      call(of('t1', 0)),
++      say(of('t1', 1), 5, { content: 'All green.', stopReason }),
++      ...wake(1, 5),
++      call(of('t1', 2)),
++      say(of('t1', 3), 30),
++    ]
++    expect(drawn(chat('end'))).toEqual([
++      'ask',
++      '[Worked for 30s]',
++      of('t1', 1),
++      'e_obsfired_obs_1',
++      of('t1', 3),
++    ])
++    expect(drawn(chat('function_call'))).not.toContain(of('t1', 1))
++  })
++
++  describe('without a message of the person', () => {
++    /** Claude Code's entries name no turn. */
++    const cc = (n: number, block = 0) => `cc_msg_${n}:${block}`
++    const woke = (id: string, second: number) =>
++      notice(id, { content: 'A task ended', createdAt: second * 1000 })
++
++    it.each([
++      ['wakes', 'e_idem_cc_wake_0b1c-9f'],
++      ['is clicked at on a surface', 'e_idem_a2ui-action-7'],
++      ['takes a notice from the queue', 'e_q_1f'],
++      ['is sent one without a key', `e_${'0a'.repeat(16)}`],
++    ])('has an answer and a line each time it %s', (_, id) => {
++      expect(
++        drawn([
++          ask('ask', 0),
++          call(cc(1, 1)),
++          say(cc(2), 5),
++          woke(`${id}`, 60),
++          call(cc(3, 1)),
++          say(cc(4), 67),
++          woke(id.replace(/.$/, 'b'), 100),
++          call(cc(5, 1)),
++          say(cc(6), 109),
++        ]),
++      ).toEqual([
++        'ask',
++        '[Worked for 5s]',
++        cc(2),
++        id,
++        '[Worked for 7s]',
++        cc(4),
++        id.replace(/.$/, 'b'),
++        '[Worked for 9s]',
++        cc(6),
++      ])
++    })
++
++    it.each([
++      ['a message of another session', 'e_idem_cc_peer_1'],
++      ['an observer that lost its events', 'e_claimfail_sub_1'],
++      ['a condition that failed', 'e_condfail_sub_1'],
++    ])('has a line of its own for %s', (_, id) => {
++      const told = ask(id, 60, { notification: true })
++      expect(
++        drawn([
++          ask('ask', 0),
++          call('c1'),
++          say('one', 5),
++          told,
++          call('c2'),
++          say('two', 67),
++        ]),
++      ).toEqual(['ask', '[Worked for 5s]', 'one', id, '[Worked for 7s]', 'two'])
++    })
++
++    it('has one for what an agent says between its turns', () => {
++      expect(
++        drawn([
++          ask('ask', 0),
++          call(of('t1', 0)),
++          say(of('t1', 1), 5),
++          call(of('t1_after', 0)),
++          say(of('t1_after', 1), 50),
++        ]),
++      ).toEqual([
++        'ask',
++        '[Worked for 5s]',
++        of('t1', 1),
++        '[Worked]',
++        of('t1_after', 1),
++      ])
++    })
++
++    it.each<[string, Message[]]>([
++      ['nothing', []],
++      ['a thought', [thought('t')]],
++      ['a notice that was only written down', [notice('cc_n_1_a')]],
++      ['a note for the model', [notice('n', { kind: 'model-note' })]],
++    ])('keeps every answer when it goes on after %s', (_, between) => {
++      const chat = [
++        ask('ask', 0),
++        call(cc(1, 1)),
++        say(cc(2), 5),
++        ...between,
++        call(cc(3, 1)),
++        say(cc(4), 30),
++      ]
++      expect(drawn(chat)).toContain(cc(2))
++      expect(drawn(chat)).toContain(cc(4))
++      expect(drawn(chat)).not.toContain(cc(1, 1))
++    })
++
++    it('knows a step by its own call, whatever it says of its end', () => {
++      const same = [say(cc(1, 0), 1), call(cc(1, 1)), say(cc(2), 9)]
++      expect(drawn([ask('ask', 0), ...same])).toEqual([
++        'ask',
++        '[Worked for 9s]',
++        cc(2),
++      ])
++      // An imported chat: each block is an entry, and each entry an end.
++      const imported = [say('one', 1), call('c1'), say('two', 9)]
++      expect(drawn([ask('ask', 0), ...imported])).toEqual([
++        'ask',
++        '[Worked for 9s]',
++        'two',
++      ])
++      const noted = [say('one', 1), notice('n'), call('c1'), say('two', 9)]
++      expect(drawn([ask('ask', 0), ...noted])).toContain('one')
++    })
++
++    it('believes an end where the chat tells its steps apart', () => {
++      const chat = [
++        ask('ask', 0),
++        say('one', 1),
++        call('c1'),
++        say('two', 9),
++        ask('next', 20),
++      ]
++      const folds = createTurnFolds()
++      const hides = (...more: Message[]) =>
++        folds(rowsOf([...chat, ...more]), {
++          idle: true,
++          keepsInSight: () => false,
++        })[0].hidden.has('one')
++      expect(hides(say('three', 21))).toBe(true)
++      // A step anywhere in it that says so, also one that comes later.
++      const told = [step('note', 21), call('c2'), say('three', 29)]
++      expect(hides(...told)).toBe(false)
++      // A call without words says nothing about how its replies end.
++      const silent = say('blank', 21, {
++        content: '',
++        stopReason: 'function_call',
++      })
++      expect(hides(silent, call('c2'), say('three', 29))).toBe(true)
++    })
++
++    it('keeps two replies that ended one after the other', () => {
++      const chat = [
++        ask('ask', 0),
++        call('c1'),
++        say('one', 5),
++        say('two', 6),
++        call('c2'),
++        say('three', 9),
++      ]
++      expect(drawn(chat)).toContain('one')
++      expect(drawn(chat)).toContain('two')
++    })
++  })
++
++  it('waits for the agent when a message lands as it finishes', () => {
++    const folds = createTurnFolds()
++    const at = (idle: boolean, ...messages: Message[]) =>
++      folds(rowsOf(messages), { idle, keepsInSight: () => false }).length
++    const first = [
++      ask('ask', 0),
++      call(of('t1', 0)),
++      say(of('t1', 1), 5, { content: 'All green.' }),
++    ]
++    const also = ask('also', 5)
++    expect(at(false, ...first.slice(0, 2))).toBe(0)
++    expect(at(false, ...first)).toBe(0)
++    // It can be for this turn, or begin the next one.
++    expect(at(false, ...first, also)).toBe(0)
++    expect(at(false, ...first, also, call(of('t1', 2)))).toBe(0)
++    expect(at(false, ...first, also, call(of('t2', 0)))).toBe(1)
++  })
++
++  it('stays folded under a new message once it had come to rest', () => {
++    const folds = createTurnFolds()
++    const at = (idle: boolean, ...messages: Message[]) =>
++      folds(rowsOf(messages), { idle, keepsInSight: () => false }).length
++    const first = [ask('ask', 0), call(of('t1', 0)), say(of('t1', 1), 5)]
++    expect(at(false, ...first.slice(0, 2))).toBe(0)
++    expect(at(true, ...first)).toBe(1)
++    expect(at(false, ...first, ask('next'))).toBe(1)
++  })
++
++  it('measures no turn that was run again from the message of the first try', () => {
++    expect(
++      drawn([
++        ask('ask', 0),
++        call(of('t1', 0)),
++        say(of('t1', 1), 5),
++        call(of('t2', 0)),
++        say(of('t2', 1), 50),
++      ]),
++    ).toEqual(['ask', '[Worked for 5s]', of('t1', 1), '[Worked]', of('t2', 1)])
++  })
++})
++
++it('marks the rows of a fold that just closed, and names what stays', () => {
++  const rows = rowsOf([
++    ask('ask'),
++    step('note'),
++    call('c1'),
++    call('x', { pendingApproval: true }),
++    say('answer', 9),
++  ])
++  const closing = foldRows(
++    rows,
++    foldView(
++      turnFolds(rows),
++      () => false,
++      () => true,
++    ),
++  )
++  const leaving = closing.filter((row) => 'leaving' in row && row.leaving)
++  expect(leaving.map(({ key }) => key)).toEqual(['note'])
++  expect(closing[1]).toMatchObject({ kind: 'fold', open: false })
++  expect(closing[3]).toMatchObject({ kept: new Set(['x']) })
++  // It shows only that one, whoever asks.
++  expect(rowEntryIds(closing[3])).toEqual(['x'])
++})
++
++describe('a fold behind another one', () => {
++  const rows = rowsOf([ask('ask'), call('c1'), say('one'), say('two')])
++  const fold = (key: string, anchor: string, ...hidden: string[]): Fold => ({
++    key,
++    label: key,
++    anchor,
++    hidden: new Set(hidden),
++  })
++  const inner = fold('inner', 'c1', 'c1')
++  const outer = fold('outer', 'c1', 'c1', 'one')
++  const lines = (...open: string[]) =>
++    foldRows(
++      rows,
++      foldView([outer, inner], (key) => open.includes(key)),
++    ).map(words)
++
++  it('has no line of its own until that one is open', () => {
++    expect(lines()).toEqual(['ask', '[outer]', 'two'])
++    expect(lines('inner')).toEqual(['ask', '[outer]', 'two'])
++    expect(lines('outer')).toEqual(['ask', '[outer]', '[inner]', 'one', 'two'])
++  })
++})
++
++describe('on every word of a reply', () => {
++  const past = [ask('ask'), thought('t1'), call('c1'), say('answer', 9)]
++  const live = (content: string) =>
++    rowsOf([
++      ...past,
++      ask('next'),
++      say('live', 12, { content, streaming: true }),
++    ])
++
++  it('hands out the same folds, and reads no finished turn again', () => {
++    const folds = createTurnFolds()
++    let asked = 0
++    const keepsInSight = () => {
++      asked++
++      return false
++    }
++    const options = { idle: false, keepsInSight }
++    const before = folds(live('Wa'), options)
++    expect(before).toHaveLength(1)
++    expect(folds(live('Water'), options)).toBe(before)
++    expect(asked).toBe(1)
++    // A shell ended, say: what stays in sight can be something else now.
++    const after = folds(live('Water'), {
++      idle: false,
++      keepsInSight: () => true,
++    })
++    expect(after).not.toBe(before)
++    expect(after[0].hidden.has('c1')).toBe(false)
++  })
++})
++
++describe('the key of a line', () => {
++  const keys = (messages: Message[]) =>
++    turnFolds(rowsOf(messages)).map(({ key }) => key)
++  const turn = [
++    ask('ask'),
++    call(of('t1', 0)),
++    ask('also'),
++    call(of('t1', 1)),
++    say(of('t1', 2)),
++  ]
++
++  it('is the turn, whatever part of it is loaded', () => {
++    expect(keys(turn)).toEqual(['turn:t1', 'turn:t1:also'])
++    expect(keys([call(of('t1', 1)), say(of('t1', 2))])).toEqual(['turn:t1'])
++  })
++
++  it('is the message that began it where the turn has no name', () => {
++    expect(keys([ask('ask'), call('c1'), say('answer')])).toEqual(['turn:ask'])
++  })
++})
++
++describe('a command that failed', () => {
++  it.each([
++    [{ exit_code: 1 }, true],
++    [{ exit_code: -1 }, true],
++    [{ exit_code: null }, true],
++    [{ exit_code: 0, timed_out: true }, true],
++    [{ exit_code: 0, timed_out: false, stderr: 'a warning' }, false],
++    [{ stderr: 'no command at all' }, false],
++    [undefined, false],
++    [null, false],
++    ['exit_code: 1', false],
++  ])('%j: %s', (output, failed) => {
++    expect(commandFailed(output)).toBe(failed)
++  })
++})
+diff --git a/ade/web/src/components/chat/turn-folds.ts b/ade/web/src/components/chat/turn-folds.ts
+new file mode 100644
+index 0000000000..7f492d3388
+--- /dev/null
++++ b/ade/web/src/components/chat/turn-folds.ts
+@@ -0,0 +1,689 @@
++import { parseMarkdownFileLink } from '@/lib/markdown-file-link'
++import { turnStartedAt } from '@/lib/turn-starts'
++import {
++  formatTurnDuration,
++  harnessTurnOf,
++  type TurnTimes,
++} from '@/lib/turn-summary'
++import type {
++  AssistantMessage,
++  FunctionCallMessage,
++  Message,
++} from '@/types/chat'
++import { earlierAnswers, isProgressNote } from './earlier-answer'
++import { type FlatTimelineRow, rowEntryIds } from './transcript-window'
++
++/**
++ * Which rows of a chat stand behind one line. `createTurnFolds` says it for
++ * finished turns: the way to an answer is "Worked for 9s". The rule is T3
++ * Code's (`deriveTurnFolds`, see ade/NOTICE), read from iii's rows. Any other
++ * rule can make folds of its own: `foldRows` only asks what a fold hides, and
++ * where its line stands.
++ */
++export interface Fold {
++  /** Stays the same while the fold grows and older pages load. */
++  key: string
++  label: string
++  /** Key of the row the line stands above. */
++  anchor: string
++  /** The transcript entries behind the line. */
++  hidden: ReadonlySet<string>
++  /** The first call of the turn this line speaks for: `TurnTimes` has the
++   *  turn's time by it. */
++  firstCall?: string
++}
++
++/** Calls that put something in front of the person to answer. */
++const QUESTION_IDS: ReadonlySet<string> = new Set([
++  'harness::ask',
++  'ade::working-directory::propose',
++])
++
++const IMAGE_RE = /!\[[^\]]*\]/
++const LINK_RE = /\]\(\s*<?([^)\s>]+)/g
++/** As `parseStorageLink` reads it. */
++const STORAGE_RE = /^iii:\/\/storage\//i
++/** It may still wait for an answer. */
++const QUESTION_RE = /[?？؟]["'”’)*_]*$/
++
++/** What one message or event set off, down to the next one. */
++interface Stretch {
++  opener: Message | null
++  rows: FlatTimelineRow[]
++  /** The harness's name for the turn, where a row tells it. */
++  turn: string | null
++}
++
++type Turn = [Stretch, ...Stretch[]]
++
++const messagesOf = (row: FlatTimelineRow): Message[] => {
++  if (row.kind === 'fold') return []
++  return row.kind === 'activity-group'
++    ? row.row.items.map((item) => item.message)
++    : [row.message]
++}
++
++/**
++ * A notice that was sent to the agent, and not only written down: what woke
++ * Claude Code (`e_idem_cc_wake_…`), a click on an A2UI surface. `harness::send`
++ * names its message by the sender's key, the queue, or not at all, and so does a
++ * fork every copy. One too few hides an answer. One too many, as in a fork,
++ * leaves the work above it without a line.
++ */
++const isSentNotice = (message: Message) =>
++  message.role === 'system' &&
++  message.kind === 'notice' &&
++  /^e_(?:idem_|q_|[0-9a-f]{32}$)/.test(message.id)
++
++/** The message a row starts a turn with, if it does. */
++function openerOf(row: FlatTimelineRow): Message | null {
++  if (row.kind === 'activity-group') {
++    // An event that only called a function, or was not due yet, wakes nobody.
++    for (const item of row.row.items) {
++      if (item.kind !== 'observer-activity') return null
++      if (item.notification) return item.notification
++    }
++    return null
++  }
++  if (row.kind !== 'message') return null
++  if (isSentNotice(row.message)) return row.message
++  if (row.message.role !== 'user') return null
++  // The harness sent the reply back for its form, or somebody typed
++  // `/compact`: the turn goes on.
++  return row.message.validation || row.message.command ? null : row.message
++}
++
++const turnNames = new WeakMap<Message, string | null>()
++function turnNameOf(message: Message): string | null {
++  let name = turnNames.get(message)
++  if (name === undefined) {
++    name = harnessTurnOf(message.id)
++    turnNames.set(message, name)
++  }
++  return name
++}
++
++function turnOf(row: FlatTimelineRow): string | null {
++  if (row.kind === 'fold') return null
++  if (row.kind !== 'activity-group') return turnNameOf(row.message)
++  for (const { message } of row.row.items) {
++    const turn = turnNameOf(message)
++    if (turn) return turn
++  }
++  return null
++}
++
++/** The rows by turn. A message the person sent while it ran splits it in
++ *  parts, each with a line of its own. */
++function turnsOf(rows: readonly FlatTimelineRow[]): Turn[] {
++  const stretches: { opening: FlatTimelineRow | null; stretch: Stretch }[] = []
++  const start = (opening: FlatTimelineRow | null, opener: Message | null) => {
++    const stretch: Stretch = { opener, rows: [], turn: null }
++    stretches.push({ opening, stretch })
++    return stretch
++  }
++  let current: Stretch | undefined
++  for (const row of rows) {
++    const opener = openerOf(row)
++    if (opener) {
++      current = start(row, opener)
++      continue
++    }
++    const turn = turnOf(row)
++    // A turn that is run again has no message of its own.
++    if (!current || (turn && current.turn && turn !== current.turn)) {
++      current = start(null, null)
++    }
++    current.turn ??= turn
++    current.rows.push(row)
++  }
++
++  const turns: Turn[] = []
++  for (const { opening, stretch } of stretches) {
++    const turn = turns.at(-1)
++    const part = turn?.at(-1)
++    if (!turn || !part || !stretch.turn || stretch.turn !== part.turn) {
++      turns.push([stretch])
++      continue
++    }
++    const { opener } = stretch
++    if (opener?.role === 'user' && !opener.notification) {
++      turn.push(stretch)
++      continue
++    }
++    // An event or a notice in the middle of a turn begins nothing new.
++    if (opening) part.rows.push(opening)
++    part.rows.push(...stretch.rows)
++  }
++  return turns
++}
++
++/** Of the agent itself, and not about it. */
++const isAgents = (message: Message) =>
++  message.role !== 'system' && message.role !== 'user'
++
++const isStopNotice = (message: Message) =>
++  message.role === 'system' && message.id.endsWith('_stopped')
++
++const isCompaction = (message: Message) =>
++  message.role === 'system' && message.kind === 'compaction'
++
++const isCommand = (message: Message) =>
++  message.role === 'user' && message.command === true
++
++/** A reply that says something: one that is only calls has empty words. */
++const isWords = (message: Message): message is AssistantMessage =>
++  message.role === 'assistant' &&
++  (message.content.trim() !== '' || Boolean(message.pictures?.length))
++
++/** The agent goes on after this: with a call, or with a reply in the form the
++ *  harness asked for. */
++const goesOn = (message: Message) =>
++  message.role === 'function-call' ||
++  (message.role === 'user' && message.validation === true)
++
++/** Up to here a step with a link names the file it is at: "Updated a.ts". */
++const SHORT_NOTE = 180
++
++/** A reply with something in it that the person may want to have. */
++function holdsMore({
++  content,
++  pictures,
++  stopReason,
++}: AssistantMessage): boolean {
++  if (pictures?.length || IMAGE_RE.test(content)) return true
++  if (QUESTION_RE.test(content.trim())) return true
++  const links = Array.from(content.matchAll(LINK_RE), ([, href]) => href)
++  if (links.some((href) => STORAGE_RE.test(href))) return true
++  const isNote = stopReason !== 'end' && content.trim().length < SHORT_NOTE
++  if (isNote || isProgressNote(content.trim())) return false
++  for (const href of links) {
++    // One to a line shows where something is.
++    const file = parseMarkdownFileLink(href)
++    if (file && !file.range) return true
++  }
++  return false
++}
++
++/** The entry a message is a block of: `<entry>:<index>`. */
++const entryOf = (message: Message) => message.id.replace(/:\d+$/, '')
++
++/**
++ * The replies the agent had come to an end on, though the turn goes on below:
++ * something waited for it, or its harness went on by itself. With whatever there
++ * is between, also nothing: not every harness writes down what woke it.
++ *
++ * A step ends on its calls, and they are blocks of the same entry. Where every
++ * entry says `end` (the `claude-code` worker, a chat imported from Codex), a call
++ * that comes next is taken for the step's own; `tellsSteps` rules that out. A
++ * reply that the harness sent back for its form was no answer.
++ */
++function answersOnTheWay(
++  messages: readonly Message[],
++  tellsSteps: boolean,
++): Set<Message> {
++  const found = new Set<Message>()
++  let next: Message | undefined
++  for (let index = messages.length - 1; index >= 0; index--) {
++    const message = messages[index]
++    if (message.role === 'thought') continue
++    if (message.role === 'assistant' && !isWords(message)) continue
++    if (isWords(message) && next) {
++      const ended =
++        message.stopReason === 'end' || message.stopReason === 'length'
++      const sameEntry = entryOf(next) === entryOf(message)
++      const tellsItsEnd =
++        tellsSteps || turnNameOf(message) || message.id.startsWith('cc_')
++      const isAnswer =
++        sameEntry || (next.role === 'function-call' && !tellsItsEnd)
++          ? found.has(next)
++          : ended && !(next.role === 'user' && next.validation)
++      if (isAnswer) found.add(message)
++      // Two that ended, one after the other: the second is no step either.
++      if (
++        ended &&
++        next.role === 'assistant' &&
++        next.stopReason === 'end' &&
++        !sameEntry
++      ) {
++        found.add(next)
++      }
++    }
++    next = message
++  }
++  return found
++}
++
++interface TurnFacts {
++  messages: Message[]
++  /** Nothing from here on folds: the answer, and what comes after it. */
++  end: number
++  /** The last of the words that `end` begins. */
++  answer: AssistantMessage | null
++  /** The agent is done: it said so, and called nothing after its last words. */
++  closed: boolean
++  /** The same for a turn with another one below it, where a chat that was
++   *  written long ago may not say how a reply ended. */
++  wasClosed: boolean
++  stopped: boolean
++  /** Failed, or still being written. */
++  stays: boolean
++  /** Replies above `end` that don't fold. */
++  kept: ReadonlySet<Message>
++}
++
++/** Whether a reply in this chat says of itself that a call follows it. */
++const tellsSteps = (rows: readonly FlatTimelineRow[]) =>
++  rows.some(
++    (row) =>
++      (row.kind === 'message' || row.kind === 'summary') &&
++      isWords(row.message) &&
++      row.message.stopReason === 'function_call',
++  )
++
++function readTurn(turn: Turn, chatTellsSteps: boolean): TurnFacts {
++  const messages = turn.flatMap((part) => part.rows.flatMap(messagesOf))
++  const lastStep = messages.reduce(
++    (last, message, index) => (goesOn(message) ? index : last),
++    -1,
++  )
++  const words = messages.flatMap((m, index) => (isWords(m) ? [index] : []))
++  const closing = words.filter((index) => index > lastStep)
++  const last = words.at(-1)
++  const answer =
++    last === undefined ? null : (messages[last] as AssistantMessage)
++  const stopped =
++    messages.some(isStopNotice) || answer?.stopReason === 'aborted'
++  const closed =
++    closing.length > 0 &&
++    (answer?.stopReason === 'end' || answer?.stopReason === 'length')
++
++  const kept = new Set<Message>()
++  const end = closing[0] ?? messages.length
++  // Stopped before it came to an answer: its last words stand in for one.
++  if (stopped && closing.length === 0 && answer) kept.add(answer)
++  for (const reply of earlierAnswers(messages, end)) kept.add(reply)
++  let next: Message | undefined
++  for (let index = messages.length - 1; index >= 0; index--) {
++    const message = messages[index]
++    if (isWords(message)) {
++      const asks =
++        next?.role === 'function-call' && QUESTION_IDS.has(next.functionId)
++      if (asks || holdsMore(message)) kept.add(message)
++      next = undefined
++    } else if (message.role === 'function-call') next = message
++  }
++  const withOpeners = turn.flatMap(({ opener, rows }) => [
++    ...(opener ? [opener] : []),
++    ...rows.flatMap(messagesOf),
++  ])
++  for (const reply of answersOnTheWay(withOpeners, chatTellsSteps))
++    kept.add(reply)
++  for (const part of turn.slice(0, -1)) {
++    // The message under it may answer it: "I'll rename it unless you object".
++    const read = part.rows.flatMap(messagesOf).filter(isWords).at(-1)
++    if (read) kept.add(read)
++  }
++  return {
++    messages,
++    end,
++    answer,
++    closed,
++    wasClosed:
++      closed || (closing.length > 0 && answer?.stopReason === undefined),
++    stopped,
++    stays:
++      answer?.stopReason === 'error' ||
++      messages.some(
++        (m) =>
++          (m.role === 'system' && m.kind === 'turn-failure') ||
++          ((m.role === 'assistant' || m.role === 'thought') && m.streaming),
++      ),
++    kept,
++  }
++}
++
++/** Whether a message is a step on the way. Calls are asked one by one. */
++function isStep(message: Message): boolean {
++  switch (message.role) {
++    case 'thought':
++    case 'assistant':
++      return true
++    case 'user':
++      return message.validation === true
++    case 'system':
++      // What the model was told, and what the line itself says. Anything
++      // else is news for the person.
++      return (
++        message.kind === 'skills' ||
++        message.kind === 'model-note' ||
++        (message.kind === 'working-dir' && message.scope?.cause === 'moved') ||
++        message.id.endsWith(':checklist') ||
++        isStopNotice(message)
++      )
++    default:
++      return false
++  }
++}
++
++const firstCallOf = ({ messages }: TurnFacts) =>
++  messages.find((m) => m.role === 'function-call')?.id
++
++function foldsOf(
++  turn: Turn,
++  facts: TurnFacts,
++  keepsInSight: (call: FunctionCallMessage) => boolean,
++  worked: number | null | undefined,
++): Fold[] {
++  const { messages, end, answer, stopped, kept } = facts
++  const firstCall = firstCallOf(facts)
++  const lastCompaction = messages.filter(isCompaction).at(-1)
++  const hides = (message: Message, index: number) => {
++    if (index >= end || kept.has(message)) return false
++    if (isCompaction(message)) return message !== lastCompaction
++    if (message.role !== 'function-call') return isStep(message)
++    return (
++      !message.pendingApproval &&
++      !message.running &&
++      !QUESTION_IDS.has(message.functionId) &&
++      !keepsInSight(message)
++    )
++  }
++
++  const [first] = turn
++  const id =
++    first.turn ?? first.opener?.id ?? answer?.id ?? messages[0]?.id ?? ''
++  const over = stopped ? messages.filter(isAgents).at(-1) : answer
++  const folds: Fold[] = []
++  let index = 0
++  turn.forEach((part, partIndex) => {
++    const hidden = new Set<string>()
++    let steps = 0
++    for (const row of part.rows) {
++      const behind = messagesOf(row).filter((m) => hides(m, index++))
++      steps += behind.filter((message) => !isCompaction(message)).length
++      // A thought that stands for a run of them takes the others along.
++      const ids =
++        row.kind === 'activity-group'
++          ? behind.map((message) => message.id)
++          : behind.length > 0
++            ? rowEntryIds(row)
++            : []
++      for (const entry of ids) hidden.add(entry)
++    }
++    if (steps === 0) return
++    const partEnd =
++      partIndex === 0 || partIndex === turn.length - 1
++        ? over
++        : part.rows.flatMap(messagesOf).filter(isAgents).at(-1)
++    const ms =
++      worked === undefined || partIndex > 0 || stopped
++        ? msBetween(part.opener, partEnd)
++        : worked
++    const time = ms === null ? null : formatTurnDuration(ms)
++    // Not "You stopped": another chat or a limit can do it as well.
++    const did = partIndex > 0 ? 'Continued' : stopped ? 'Stopped' : 'Worked'
++    folds.push({
++      key: partIndex === 0 ? `turn:${id}` : `turn:${id}:${part.opener?.id}`,
++      label: !time
++        ? did
++        : `${did} ${did === 'Stopped' ? 'after' : 'for'} ${time}`,
++      anchor: part.rows[0].key,
++      hidden,
++      ...(partIndex === 0 && firstCall !== undefined ? { firstCall } : {}),
++    })
++  })
++  return folds
++}
++
++/** For what `TurnTimes` doesn't say: a turn without calls or a name, one that was
++ *  stopped, and the part after a message sent into it. */
++function msBetween(
++  opener: Message | null,
++  end: Message | null | undefined,
++): number | null {
++  if (!end) return null
++  const turn = harnessTurnOf(end.id)
++  const start = (turn ? turnStartedAt(turn) : undefined) ?? opener?.createdAt
++  return start !== undefined && end.createdAt > start
++    ? end.createdAt - start
++    : null
++}
++
++/** The rows are made anew on every word, and a run of thoughts is too. */
++function sameRow(a: FlatTimelineRow, b: FlatTimelineRow): boolean {
++  if (a.kind !== b.kind || a.key !== b.key) return false
++  if (a.kind === 'activity-group' && b.kind === 'activity-group') {
++    const other = b.row.items
++    return (
++      a.row.items.length === other.length &&
++      a.row.items.every((item, index) => item.message === other[index].message)
++    )
++  }
++  if (a.kind === 'message' && b.kind === 'message') {
++    return (
++      a.message === b.message ||
++      (a.message.role === 'thought' &&
++        b.message.role === 'thought' &&
++        a.message.streaming === b.message.streaming &&
++        a.absorbedIds?.length === b.absorbedIds?.length)
++    )
++  }
++  return a.kind === 'summary' && b.kind === 'summary' && a.message === b.message
++}
++
++const sameTurn = (a: Turn, b: Turn) =>
++  a.length === b.length &&
++  a.every((part, index) => {
++    const { opener, rows } = b[index]
++    return (
++      part.opener === opener &&
++      part.rows.length === rows.length &&
++      part.rows.every((row, at) => sameRow(row, rows[at]))
++    )
++  })
++
++interface KnownTurn {
++  turn: Turn
++  facts: TurnFacts
++  /** As of the last time. */
++  over: boolean
++  folds?: readonly Fold[]
++  /** What `folds` were told the turn took. */
++  worked?: number | null
++}
++
++const NO_FOLDS: readonly Fold[] = []
++
++/**
++ * The folds of every turn that is over. The last one is when the agent closed
++ * it: the chat rests a moment before the last rows arrive, and also while a
++ * turn waits for an approval or a sub-agent. A turn that failed has none, and
++ * neither has the last one when it was stopped: there is something to look at.
++ *
++ * A list asks on every word of a reply, so it has its own of these: a turn whose
++ * messages are the same is not read again, and the folds are the same array
++ * until one of them is another one.
++ *
++ * `keepsInSight` is the list's word on a call: it failed, still runs in the
++ * background, or shows a card.
++ */
++export function createTurnFolds() {
++  let known = new Map<string, KnownTurn>()
++  let askedWith: ((call: FunctionCallMessage) => boolean) | undefined
++  let readWith = false
++  let previous = NO_FOLDS
++  return (
++    rows: readonly FlatTimelineRow[],
++    {
++      idle,
++      keepsInSight,
++      times,
++    }: {
++      idle: boolean
++      keepsInSight: (call: FunctionCallMessage) => boolean
++      /** By a turn's first call: how long it took, `null` when unknown. */
++      times?: TurnTimes['worked']
++    },
++  ): readonly Fold[] => {
++    const turns = turnsOf(rows)
++    const tells = tellsSteps(rows)
++    const next = new Map<string, KnownTurn>()
++    const found: (readonly Fold[])[] = []
++    // Right after a message is sent nothing says yet whether it starts a turn
++    // or lands in the running one: until then the one above may be at work.
++    let atWork = !idle
++    for (let index = turns.length - 1; index >= 0; index--) {
++      const turn = turns[index]
++      const [{ turn: name, opener, rows: own }] = turn
++      const id = name ?? opener?.id ?? own[0]?.key ?? ''
++      const before = known.get(id)
++      const same =
++        before !== undefined &&
++        readWith === tells &&
++        sameTurn(before.turn, turn)
++      const facts = same ? before.facts : readTurn(turn, tells)
++      const worked = times?.get(firstCallOf(facts) ?? '')
++      const isLast = index === turns.length - 1
++      const over = isLast
++        ? !facts.stopped &&
++          facts.closed &&
++          // `/compact` keeps the chat busy and the turn above it as it was.
++          (idle || facts.messages.slice(facts.end).some(isCommand))
++        : facts.stopped ||
++          // Without closing words a message came into the middle of its work,
++          // and all of it is above that one. With them it may go on under the
++          // message, unless it had come to rest before, or was over when the
++          // list first saw it.
++          (facts.wasClosed && (!atWork || before?.over !== false))
++      if (facts.messages.some(isAgents)) atWork = false
++      const entry: KnownTurn = {
++        turn,
++        facts,
++        over,
++        worked,
++        folds:
++          same && askedWith === keepsInSight && before.worked === worked
++            ? before.folds
++            : undefined,
++      }
++      next.set(id, entry)
++      if (!over || facts.stays || !(facts.answer || facts.stopped)) continue
++      entry.folds ??= foldsOf(turn, facts, keepsInSight, worked)
++      found.push(entry.folds)
++    }
++    const folds = found.reverse().flat()
++    known = next
++    askedWith = keepsInSight
++    readWith = tells
++    if (
++      folds.length !== previous.length ||
++      folds.some((fold, index) => fold !== previous[index])
++    ) {
++      previous = folds
++    }
++    return previous
++  }
++}
++
++/** The entries that are behind a closed line. */
++export function closedEntries(
++  folds: readonly Fold[],
++  isOpen: (key: string) => boolean,
++): ReadonlySet<string> {
++  const closed = new Set<string>()
++  for (const fold of folds) {
++    if (isOpen(fold.key)) continue
++    for (const id of fold.hidden) closed.add(id)
++  }
++  return closed
++}
++
++/** What `foldRows` has to know, apart from the rows. */
++export interface FoldView {
++  /** By the key of the row they stand above. */
++  lines: ReadonlyMap<
++    string,
++    readonly Extract<FlatTimelineRow, { kind: 'fold' }>[]
++  >
++  closed: ReadonlySet<string>
++  gone: ReadonlySet<string>
++}
++
++export function foldView(
++  folds: readonly Fold[],
++  isOpen: (key: string) => boolean,
++  isLeaving: (key: string) => boolean = () => false,
++): FoldView {
++  const behind = new Map<string, number>()
++  for (const fold of folds) {
++    if (isOpen(fold.key)) continue
++    for (const id of fold.hidden) behind.set(id, (behind.get(id) ?? 0) + 1)
++  }
++  const lines = new Map<string, Extract<FlatTimelineRow, { kind: 'fold' }>[]>()
++  for (const { key, label, anchor, hidden } of folds) {
++    const open = isOpen(key)
++    // Another closed fold hides all of it: the line would open nothing.
++    const others = open ? 0 : 1
++    if ([...hidden].every((id) => (behind.get(id) ?? 0) > others)) continue
++    const line = { kind: 'fold' as const, key, label, open, staggerIndex: 0 }
++    const there = lines.get(anchor)
++    if (there) there.push(line)
++    else lines.set(anchor, [line])
++  }
++  return {
++    lines,
++    closed: new Set(behind.keys()),
++    gone: closedEntries(folds, (key) => isOpen(key) || isLeaving(key)),
++  }
++}
++
++/**
++ * The rows with each fold's line in its place, and without what a closed one
++ * hides. A batch that keeps some of its calls in sight stays, and names them.
++ * The rows of a closed fold that is leaving are still there, marked as going.
++ */
++export function foldRows(
++  rows: readonly FlatTimelineRow[],
++  { lines, closed, gone }: FoldView,
++): FlatTimelineRow[] {
++  const output: FlatTimelineRow[] = []
++  for (const row of rows) {
++    const above = lines.get(row.key)
++    if (above) output.push(...above)
++    if (row.kind === 'fold') continue
++    if (row.kind !== 'activity-group') {
++      if (!closed.has(row.message.id)) output.push(row)
++      else if (!gone.has(row.message.id)) {
++        output.push({ ...row, leaving: true })
++      }
++      continue
++    }
++    const { items } = row.row
++    const hidden = items.filter((item) => closed.has(item.message.id))
++    if (hidden.length === 0) output.push(row)
++    else if (hidden.length < items.length) {
++      const kept = new Set(items.map((item) => item.message.id))
++      for (const item of hidden) kept.delete(item.message.id)
++      output.push({ ...row, kept })
++    } else if (!items.some((item) => gone.has(item.message.id))) {
++      output.push({ ...row, leaving: true })
++    }
++  }
++  return output
++}
++
++/** Whether a command ended badly, by what it returned. Without an exit code (a
++ *  null, or a code runner's -1) a signal ended it. */
++export function commandFailed(output: unknown): boolean {
++  if (typeof output !== 'object' || output === null) return false
++  const { exit_code: exit, timed_out: timedOut } = output as {
++    exit_code?: unknown
++    timed_out?: unknown
++  }
++  return (
++    timedOut === true ||
++    exit === null ||
++    (typeof exit === 'number' && exit !== 0)
++  )
++}
+diff --git a/ade/web/src/components/chat/use-folds.ts b/ade/web/src/components/chat/use-folds.ts
+new file mode 100644
+index 0000000000..b71c3bd5c9
+--- /dev/null
++++ b/ade/web/src/components/chat/use-folds.ts
+@@ -0,0 +1,155 @@
++import {
++  useCallback,
++  useEffect,
++  useLayoutEffect,
++  useMemo,
++  useRef,
++  useState,
++} from 'react'
++import { type FlatTimelineRow, rowEntryIds } from './transcript-window'
++import { closedEntries, type Fold, foldRows, foldView } from './turn-folds'
++
++const NO_KEYS: ReadonlySet<string> = new Set()
++const NO_CHOICE: ReadonlyMap<string, boolean> = new Map()
++
++/** How long the rows of a fold take to go, as in fold-line.css. */
++export const LEAVE_MS = 220
++
++/**
++ * Which folds of the list are open: the one place that knows. All are closed
++ * until somebody opens one. A fold that takes rows away that were on screen,
++ * as a turn does when it ends, asks first whether somebody is at them.
++ */
++export function useFolds(
++  rows: FlatTimelineRow[],
++  /** The same array as long as no fold is another one. */
++  folds: readonly Fold[],
++  {
++    isInUse,
++    focusMessageId,
++    still,
++  }: {
++    /** Whether the reader is at one of these rows, by key. */
++    isInUse: (rowKeys: readonly string[]) => boolean
++    /** A landing on a hidden entry opens its fold. */
++    focusMessageId?: string | null
++    /** Rows go at once: the person asked for less motion. */
++    still: boolean
++  },
++) {
++  const [chosen, setChosen] = useState(NO_CHOICE)
++  // Closed folds whose rows are still on their way out.
++  const [leaving, setLeaving] = useState(NO_KEYS)
++  const setOpen = useCallback(
++    (key: string, open: boolean) => {
++      setChosen((current) => new Map(current).set(key, open))
++      setLeaving((current) => {
++        const next = new Set(current)
++        if (open || still) next.delete(key)
++        else next.add(key)
++        return next
++      })
++    },
++    [still],
++  )
++  useEffect(() => {
++    if (leaving.size === 0) return
++    const timer = window.setTimeout(() => setLeaving(NO_KEYS), LEAVE_MS)
++    return () => window.clearTimeout(timer)
++  }, [leaving])
++  // As of the last commit.
++  const shownRef = useRef<{
++    rows: readonly FlatTimelineRow[]
++    folds: readonly Fold[]
++    isOpen: (key: string) => boolean
++  }>({ rows: [], folds: [], isOpen: () => false })
++
++  // Folds whose rows were on screen a moment ago, and whether they stood under
++  // an open line there. They stay for this one render, so that it can be seen
++  // who is at them.
++  const ended = useMemo(() => {
++    const shown = shownRef.current
++    const known = new Set(shown.folds.map(({ key }) => key))
++    const fresh = folds.filter(({ key }) => !chosen.has(key) && !known.has(key))
++    if (fresh.length === 0 || shown.rows.length === 0) return NO_CHOICE
++    const onScreen = new Set(shown.rows.flatMap(rowEntryIds))
++    const open = new Set(
++      shown.folds.flatMap((fold) =>
++        shown.isOpen(fold.key) ? [...fold.hidden] : [],
++      ),
++    )
++    return new Map(
++      fresh
++        .filter(({ hidden }) => [...hidden].some((id) => onScreen.has(id)))
++        .map(({ key, hidden }) => [
++          key,
++          [...hidden].some((id) => open.has(id)),
++        ]),
++    )
++  }, [folds, chosen])
++
++  const isOpen = useCallback(
++    (key: string) => chosen.get(key) ?? ended.has(key),
++    [chosen, ended],
++  )
++  const hidden = useMemo(() => closedEntries(folds, isOpen), [folds, isOpen])
++  // A line that is new comes one draw later than its turn ends, before anything
++  // is shown: the list first sees where its reader is without it.
++  const lined = useMemo(() => {
++    const now = folds.filter(({ key }) => ended.get(key) !== false)
++    return now.length === folds.length ? folds : now
++  }, [folds, ended])
++  const view = useMemo(
++    () => foldView(lined, isOpen, (key) => leaving.has(key)),
++    [lined, isOpen, leaving],
++  )
++  const visible = useMemo(
++    () => (folds.length > 0 ? foldRows(rows, view) : rows),
++    [rows, folds, view],
++  )
++
++  useLayoutEffect(() => {
++    shownRef.current = { rows: visible, folds, isOpen }
++  }, [visible, folds, isOpen])
++  useLayoutEffect(() => {
++    if (ended.size === 0) return
++    for (const fold of folds) {
++      const wasOpen = ended.get(fold.key)
++      if (wasOpen === undefined) continue
++      const behind = rows.filter((row) =>
++        rowEntryIds(row).some((id) => fold.hidden.has(id)),
++      )
++      setOpen(fold.key, wasOpen || isInUse(behind.map(({ key }) => key)))
++    }
++  }, [rows, folds, ended, isInUse, setOpen])
++  // A turn that goes on after all has no fold. When it ends again, that is
++  // another time to ask who is at it.
++  useLayoutEffect(() => {
++    const keys = new Set(folds.map(({ key }) => key))
++    setChosen((current) => {
++      const left = [...current].filter(([key]) => keys.has(key))
++      return left.length === current.size ? current : new Map(left)
++    })
++  }, [folds])
++
++  /** Opens the fold that hides an entry, for good. */
++  const reveal = useCallback(
++    (entryId: string) => {
++      const fold = folds.find((one) => one.hidden.has(entryId))
++      if (fold) setOpen(fold.key, true)
++    },
++    [folds, setOpen],
++  )
++  // In the render the request arrives: it is handed back once the row is there.
++  if (focusMessageId && hidden.has(focusMessageId)) reveal(focusMessageId)
++
++  return {
++    rows: visible,
++    hidden,
++    isOpen,
++    setOpen,
++    reveal,
++    /** The next draw adds a line to what is on screen. */
++    lineComes: lined !== folds,
++  }
++}
+diff --git a/ade/web/src/components/chat/use-older-pages.ts b/ade/web/src/components/chat/use-older-pages.ts
+new file mode 100644
+index 0000000000..1195b9e0ec
+--- /dev/null
++++ b/ade/web/src/components/chat/use-older-pages.ts
+@@ -0,0 +1,80 @@
++import { useCallback, useEffect, useRef, useState } from 'react'
++
++/** Upward movement after a pause no longer than this is still the same flick. */
++const FLICK_GAP_MS = 250
++
++/** Somebody who keeps moving up for this long after a page wants the next. */
++const HOLD_MS = 800
++
++/** So many pages at most are read to find the question of a turn. */
++export const MOST_PAGES_FOR_A_QUESTION = 8
++
++/**
++ * A page of folded turns adds little height, so the top of the list stays in
++ * view and would ask for the next page, and the next. After one has landed the
++ * list is `held`: it reads no further until the reader heads up once more. What
++ * is left of the same flick doesn't count, or one would load page after page;
++ * but who scrolls on without a pause gets the next page after a moment.
++ */
++export function useOlderHold() {
++  const [held, setHeld] = useState(false)
++  const lastUpRef = useRef(Number.NEGATIVE_INFINITY)
++  const heldSinceRef = useRef(0)
++  const hold = useCallback((next: boolean) => {
++    heldSinceRef.current = performance.now()
++    setHeld(next)
++  }, [])
++  /** The reader moves up, also at the very top, where nothing scrolls. */
++  const movedUp = useCallback(() => {
++    const now = performance.now()
++    if (
++      now - lastUpRef.current > FLICK_GAP_MS ||
++      now - heldSinceRef.current > HOLD_MS
++    )
++      setHeld(false)
++    lastUpRef.current = now
++  }, [])
++  /** A finger, the mouse or a key goes down: what follows is a new movement. */
++  const touched = useCallback(() => {
++    lastUpRef.current = Number.NEGATIVE_INFINITY
++  }, [])
++  return { held, hold, movedUp, touched }
++}
++
++/**
++ * Reads older pages when a chat opens on the line of a turn whose question
++ * isn't loaded: "Worked for 9s" says nothing without it. Only for that turn: a
++ * page cuts the next one above it as well, and that one's question comes when
++ * the reader heads up. Returns whether it still looks.
++ */
++export function useQuestionAbove({
++  line,
++  opened,
++  ready,
++  firstId,
++  load,
++}: {
++  /** Key of the turn's line that the chat begins with, and more is above. */
++  line: string | null
++  /** The chat's first page is there. */
++  opened: boolean
++  /** A page can be asked for now. */
++  ready: boolean
++  /** The first message there is: another one means that a page landed. */
++  firstId: string | undefined
++  load: () => void
++}): boolean {
++  // The line the chat opened on; undefined until it has.
++  const [wanted, setWanted] = useState<string | null>()
++  if (wanted === undefined && opened) setWanted(line)
++  const [asked, setAsked] = useState(0)
++  const looks =
++    line !== null && line === wanted && asked < MOST_PAGES_FOR_A_QUESTION
++  // biome-ignore lint/correctness/useExhaustiveDependencies: a page that landed is the reason to ask for the next one.
++  useEffect(() => {
++    if (!looks || !ready) return
++    setAsked((count) => count + 1)
++    load()
++  }, [looks, ready, firstId, load])
++  return looks
++}
+diff --git a/ade/web/src/lib/engine-storage.ts b/ade/web/src/lib/engine-storage.ts
+index a09fba43f9..3a981d7bf8 100644
+--- a/ade/web/src/lib/engine-storage.ts
++++ b/ade/web/src/lib/engine-storage.ts
+@@ -33,6 +33,7 @@ export const SHARED_STORAGE_KEYS: ReadonlySet<string> = new Set([
+   'iii-appearance',
+   'iii-send-key',
+   'iii-keep-folder-row',
++  'iii-fold-turns',
+   'iii-ui-sounds-enabled',
+   'iii-completion-bell-enabled',
+   'iii-new-chat-mode',
+diff --git a/ade/web/src/lib/fold-turns.ts b/ade/web/src/lib/fold-turns.ts
+new file mode 100644
+index 0000000000..eb38bf1857
+--- /dev/null
++++ b/ade/web/src/lib/fold-turns.ts
+@@ -0,0 +1,13 @@
++const KEY = 'iii-fold-turns'
++
++/**
++ * Whether finished turns fold. There is no setting for it: this turns it off
++ * in one browser, without another build, should it hide something it must not.
++ */
++export function loadFoldTurns(): boolean {
++  try {
++    return localStorage.getItem(KEY) !== 'off'
++  } catch {
++    return true
++  }
++}
+diff --git a/ade/web/src/stress/transcript-main.tsx b/ade/web/src/stress/transcript-main.tsx
+index 8907f1bf48..1b3adba94f 100644
+--- a/ade/web/src/stress/transcript-main.tsx
++++ b/ade/web/src/stress/transcript-main.tsx
+@@ -63,6 +63,8 @@ const initialTurns = Number(params.get('turns')) || 100
+ const hasMore = params.get('more') === '1'
+ const headBatch = params.get('headbatch') === '1'
+ const uniform = Number(params.get('uniform')) || 0
++/** Finished turns as one line each; else every row counts. */
++const foldTurns = params.get('folds') === '1'
+ 
+ const PROSE =
+   'The transcript has to keep its reader in place while rows come and go. '
+@@ -267,6 +269,7 @@ function App() {
+         <MessageList
+           messages={messages}
+           turnVisualPhase={working ? 'calling' : 'idle'}
++          foldTurns={foldTurns}
+           focusMessageId={focusMessageId}
+           onFocusMessageHandled={() => setFocusMessageId(null)}
+           history={
