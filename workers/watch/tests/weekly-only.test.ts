@@ -140,7 +140,8 @@ test.each(providers)(
     );
     assert.ok("sparePercent" in gauge);
     assert.equal(gauge.window, "week");
-    assert.equal(gauge.sparePercent, 74);
+    // Codex answers in whole percents, which can hide one more of the week.
+    assert.equal(gauge.sparePercent, provider === "claude" ? 74 : 73);
   }
 );
 
@@ -151,7 +152,8 @@ test.each(providers)(
     assert.deepEqual(sized(stages), ["ready", 2]);
     assert.ok("sparePercent" in gauge);
     assert.equal(gauge.subscriptions, 2);
-    assert.equal(gauge.sparePercent, 74);
+    // Both weeks can hide one more percent, and one account may have to take both.
+    assert.equal(gauge.sparePercent, provider === "claude" ? 74 : 72);
   }
 );
 

@@ -187,7 +187,14 @@ export const claudePlan = (
     frames.push(frame);
   }
   const ranges = training.periods.slice(-current.periods.length);
-  const usage = measureUsage(frames, ranges, enrolledAt, readOn, unread);
+  const usage = measureUsage(
+    frames,
+    ranges,
+    enrolledAt,
+    readOn,
+    unread,
+    current.provider === "codex"
+  );
   if ("reason" in usage) {
     return decline(usage);
   }
