@@ -17,10 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         at:
-          - { folder: ade, commit: b2772df0452af6a01b7ea67948d52edd62ec9a51, features: --all-features }
-          - { folder: crates/calling-chat, commit: b2772df0452af6a01b7ea67948d52edd62ec9a51, features: --all-features }
+          - { folder: ade, commit: a668a66c260ad54c110b9ecec12f9870aa764564, features: --all-features }
+          - { folder: crates/calling-chat, commit: a668a66c260ad54c110b9ecec12f9870aa764564, features: --all-features }
           # iii's CI tests browser with its default features, too.
-          - { folder: browser, commit: b2772df0452af6a01b7ea67948d52edd62ec9a51, features: "" }
+          - { folder: browser, commit: a668a66c260ad54c110b9ecec12f9870aa764564, features: "" }
         run: [test, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -65,7 +65,7 @@ jobs:
       III_CONSOLE_URL: http://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" b2772df0452af6a01b7ea67948d52edd62ec9a51 338d8fc0349e4a6d545737126fdef6a80df8c888 && git checkout -q b2772df0452af6a01b7ea67948d52edd62ec9a51 && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" a668a66c260ad54c110b9ecec12f9870aa764564 338d8fc0349e4a6d545737126fdef6a80df8c888 && git checkout -q a668a66c260ad54c110b9ecec12f9870aa764564 && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types
@@ -90,14 +90,16 @@ jobs:
       III_CONSOLE_URL: http://127.0.0.1:9
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 8977ef1fe2aa8a7d789f58d14b7add311be01e5d 804d403ef44304a73e4edc5e3790481fbcccd362 && git checkout -q 8977ef1fe2aa8a7d789f58d14b7add311be01e5d && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 02f08833d67fb9733a5ee6e00aa3eb07fab1bd1c 804d403ef44304a73e4edc5e3790481fbcccd362 && git checkout -q 02f08833d67fb9733a5ee6e00aa3eb07fab1bd1c && git log --oneline -1
       - name: Install
         run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Without the fix the test must fail
         working-directory: ade/web
         run: |
           git show 804d403ef44304a73e4edc5e3790481fbcccd362:ade/web/src/App.tsx > src/App.tsx
-          if pnpm exec vitest run src/App.address-on-a-phone.test.tsx; then echo "passes without the fix"; exit 1; fi
+          NO_COLOR=1 pnpm exec vitest run src/App.address-on-a-phone.test.tsx 2>&1 | tee out.txt || true
+          grep -q "Tests  2 failed | 1 passed" out.txt && [ "$(grep -c '^AssertionError' out.txt)" = 2 ] || { echo "not the two failures expected without the fix"; exit 1; }
+          rm out.txt
           git checkout src/App.tsx
       - name: Types, lint and every test
         if: ${{ !cancelled() }}
