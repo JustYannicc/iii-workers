@@ -8,7 +8,7 @@ import {
   NeedsPersonApproval,
   QuoteRefused,
 } from "person-approval/contract";
-import { takesOnly } from "person-approval/line";
+import { asked, own, takesOnly } from "person-approval/line";
 
 import {
   BackendFailed,
@@ -112,6 +112,21 @@ export const askAction = defineFunction({
  */
 const CALL_SENSITIVE = "home::actions::call-sensitive";
 
+// The person reads the quote's own words (describeSensitiveLive), which the quote holds the call to. This
+// line stands for them, so that a call with a field the function does not take is said to be refused.
+export const quotedCall = asked(
+  Schema.Struct({
+    quote: Schema.String.annotate({
+      description: "The quote from home::actions::ask.",
+    }),
+    words: Schema.String.annotate({
+      description:
+        "The words home::actions::ask answered, unchanged: what the person allows.",
+    }),
+  }),
+  () => own("Run what was quoted")
+);
+
 export const callSensitive = defineFunction({
   approvalDescribe: describeId({ id: CALL_SENSITIVE }),
   description:
@@ -126,23 +141,16 @@ export const callSensitive = defineFunction({
   ]),
   guard: write,
   id: CALL_SENSITIVE,
-  input: takesOnly(
-    Schema.Struct({
-      quote: Schema.String.annotate({
-        description: "The quote from home::actions::ask.",
-      }),
-      words: Schema.String.annotate({
-        description:
-          "The words home::actions::ask answered, unchanged: what the person allows.",
-      }),
-    })
-  ),
+  input: quotedCall.input,
   onBehalf: "acts_physically",
   output: ActionOutput,
 });
 
 /** What approval-gate shows the person deciding a held call-sensitive: its words. */
-export const describeSensitive = describeContract(callSensitive);
+export const describeSensitive = describeContract({
+  ...callSensitive,
+  input: quotedCall.described,
+});
 
 const Scene = Schema.Struct({
   area: Schema.NullOr(Schema.String),

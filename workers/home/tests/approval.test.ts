@@ -4,8 +4,13 @@
 // and showing the same words. Everything else is refused, and nothing reaches the backend.
 import assert from "node:assert/strict";
 
+import type { Schema } from "effect";
 import { call } from "iii-effect";
-import { GateStandIn } from "person-approval/testing";
+import {
+  asTheGateAsks,
+  GateStandIn,
+  toldOtherwise,
+} from "person-approval/testing";
 import { test } from "vitest";
 
 import {
@@ -208,6 +213,33 @@ test("the person deciding reads the quote's words", async () => {
   const described = await run(call(describeSensitive, { arguments: input }));
   assert.ok(described._tag === "Success");
   assert.equal(described.success.summary, input.words);
+});
+
+test("a call with a field it does not take is said to be refused, on the card too", async () => {
+  const { run } = setup();
+  const input = await quoted(run);
+  const lines = async (calls: readonly Schema.Json[]) =>
+    await Promise.all(
+      calls.map(async (sent) => {
+        const described = await run(
+          call(asTheGateAsks(describeSensitive), { arguments: sent })
+        );
+        assert.ok(described._tag === "Success");
+        return described.success.summary;
+      })
+    );
+  assert.deepEqual(await lines([{ ...input, note: "now" }]), [
+    "This will be refused: it takes no field note",
+  ]);
+  assert.deepEqual(
+    await toldOtherwise({
+      calls: [input],
+      contract: callSensitive,
+      describe: describeSensitive,
+      lines,
+    }),
+    []
+  );
 });
 
 test("neither the data nor the target ids reach a wide event", async () => {

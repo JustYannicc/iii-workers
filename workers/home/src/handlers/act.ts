@@ -2,6 +2,7 @@
 import { Effect, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription } from "person-approval";
+import { REFUSED } from "person-approval/line";
 
 import {
   activateScene,
@@ -13,6 +14,7 @@ import {
   listAutomations,
   listScenes,
   runAutomation,
+  quotedCall,
 } from "../contracts/act.ts";
 import { NotFound, Refused } from "../contracts/errors.ts";
 import type { State } from "../contracts/shapes.ts";
@@ -345,5 +347,8 @@ export const enableAutomationLive = implement(
 /** The line approval-gate shows the person deciding a held call-sensitive; the whole call has it all. */
 export const describeSensitiveLive = implementDescription(
   describeSensitive,
-  ({ words }) => firstLine(words)
+  (input) => {
+    const held = quotedCall.line(input);
+    return held.startsWith(REFUSED) ? held : firstLine(input.words);
+  }
 );
