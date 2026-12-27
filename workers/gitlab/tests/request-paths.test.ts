@@ -463,12 +463,12 @@ const cases: readonly (readonly [
   [
     "downloading one report of a job",
     call(downloadFile, {
-      file_type: "junit",
+      file_type: "sast",
       job_id: 5001,
       kind: "job_report",
       project: PROJECT,
     }),
-    [`GET ${P}/jobs/5001/artifacts?file_type=junit`],
+    [`GET ${P}/jobs/5001/artifacts?file_type=sast`],
   ],
   // To-dos, events and variables.
   [

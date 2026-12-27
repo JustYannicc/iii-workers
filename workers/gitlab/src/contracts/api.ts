@@ -100,7 +100,7 @@ const Query = optional(
       (query: Readonly<Record<string, string>>) => wrongQuery(query) ?? true
     )
   ),
-  "Query parameters, as text. With file_type, a job's dotenv, sarif and secret_detection reports are not offered."
+  "Query parameters, as text. With file_type, a job's api_fuzzing, dast, dotenv, junit, sarif and secret_detection reports are not offered."
 );
 
 export const apiGet = defineFunction({

@@ -127,17 +127,14 @@ const moved = Schema.Struct({
 /** The reports GitLab hands out by type. */
 const REPORTS = [
   "accessibility",
-  "api_fuzzing",
   "browser_performance",
   "cluster_image_scanning",
   "cobertura",
   "codequality",
   "container_scanning",
   "cyclonedx",
-  "dast",
   "dependency_scanning",
   "jacoco",
-  "junit",
   "license_scanning",
   "load_performance",
   "metrics",
@@ -147,16 +144,23 @@ const REPORTS = [
   "sast",
 ] as const;
 /**
- * Those that can hold a secret in clear: dotenv has a job's variables, secret_detection the secrets it
- * found, and sarif what any scanner found, one for secrets too. Each is refused, naming where a person
- * opens it.
+ * Those that can hold a secret in clear, each refused with why (HOLDS in the worker's file-download.ts)
+ * and where a person opens it. What a scan records of its requests is in GitLab's report schema:
+ * https://gitlab.com/gitlab-org/security-products/security-report-schemas (vulnerabilities[].evidence).
  */
-export const HELD_REPORTS = ["dotenv", "sarif", "secret_detection"] as const;
+export const HELD_REPORTS = [
+  "api_fuzzing",
+  "dast",
+  "dotenv",
+  "junit",
+  "sarif",
+  "secret_detection",
+] as const;
 const jobReport = Schema.Struct({
   account,
   file_type: Schema.Literals([...REPORTS, ...HELD_REPORTS]).annotate({
     description:
-      "Which report. dotenv, sarif and secret_detection can hold secrets and fail with NotOffered: a person opens them in GitLab. performance and browser_performance are one: GitLab gives whichever there is. cobertura, cyclonedx, jacoco, junit and metrics come packed with gzip.",
+      "Which report. api_fuzzing, dast, dotenv, junit, sarif and secret_detection can hold secrets and fail with NotOffered: a person opens them in GitLab. What a test printed is in gitlab::job::log too, with masked variables replaced. performance and browser_performance are one: GitLab gives whichever there is. cobertura, cyclonedx, jacoco and metrics come packed with gzip.",
   }),
   job_id: NumericId,
   kind: Schema.Literal("job_report"),
