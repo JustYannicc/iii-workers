@@ -1,5 +1,7 @@
 // Accounts that are read and left out on purpose, because use beyond their
 // plan would be paid. Kept with that exact inventory, as usage-shape.ts does.
+import { createHash } from "node:crypto";
+
 import type { Route } from "pool-routing";
 import { hasQuotaLeft } from "pool-routing/claude-windows";
 
@@ -20,6 +22,8 @@ export interface LeftOut {
   })[];
   /** Subscriptions with a reading, and whether it has something left. */
   readonly read: readonly (Place & { readonly left: boolean })[];
+  /** Changes with the accounts file, whose places name nobody afterwards. */
+  readonly order: string;
 }
 
 const hasLeft = ({ model, windows }: Route) =>
@@ -57,7 +61,11 @@ export const rememberLeftOut = (
       ? []
       : [{ left: own.some(hasLeft), position: index + 1, provider }];
   });
-  kept.set(routes, { accounts, read });
+  const order = createHash("sha256")
+    .update(JSON.stringify(slots.map(({ account }) => account)))
+    .digest("hex")
+    .slice(0, 16);
+  kept.set(routes, { accounts, order, read });
 };
 /** Undefined if the proxy said nothing that could be understood. */
 export const leftOut = (routes: readonly Route[]) => kept.get(routes);
