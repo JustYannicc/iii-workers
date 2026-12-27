@@ -153,8 +153,9 @@ export const prepareCapacity = (
       for (const doubt of followed?.doubts ?? []) {
         if (doubt.provider === name && doubt.from < to && doubt.to >= from) {
           const inside = doubt.from >= from && doubt.to < to;
-          less += inside && doubt.certain ? 0 : doubt.used;
-          more += doubt.beyond + (inside ? 0 : doubt.used);
+          const { certain, missing = false, used } = doubt;
+          less += missing || (inside && certain) ? 0 : used;
+          more += inside && !missing ? 0 : used;
         }
       }
       return { less, more };

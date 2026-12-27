@@ -157,8 +157,8 @@ export interface Doubt {
   readonly from: number;
   readonly to: number;
   readonly used: number;
-  /** More use, which no reading of the plan holds. */
-  readonly beyond: number;
+  /** No reading of the plan holds it. */
+  readonly missing?: boolean;
   /** The account's return shows that it was used. */
   readonly certain: boolean;
 }
@@ -190,11 +190,21 @@ const balancesOf = (
         return;
       }
       slot.push(own.balance);
-      const { balance: _own, ...use } = own;
-      const weekly = claudeWindow === "seven_day" && periodMs === week;
-      if (weekly && use.used + use.beyond > 0) {
-        const to = use.certain && after ? after.at : spell.lostAt;
-        doubts.push({ ...use, from: before.at, provider, to });
+      const { balance, beyond, certain, shown, used } = own;
+      if (claudeWindow === "seven_day" && periodMs === week) {
+        const { lostAt } = spell;
+        const back = after?.at ?? lostAt;
+        const to = certain ? back : lostAt;
+        const old = { certain, from: before.at, provider, to, used };
+        const late = {
+          certain: shown,
+          from: balance.resetAt ?? lostAt,
+          missing: !shown,
+          provider,
+          to: shown ? back : lostAt,
+          used: beyond,
+        };
+        doubts.push(...[old, late].filter((doubt) => doubt.used > 0));
       }
     }
     slots.push(slot);

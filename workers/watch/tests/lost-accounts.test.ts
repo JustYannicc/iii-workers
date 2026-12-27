@@ -666,6 +666,64 @@ test("use after a refill counts, though the old balance had no room for it", () 
   assert.equal(lost?.required, twin?.required);
 });
 
+test("use after a refill counts in its own week, also when the account is back in the next", () => {
+  // The limits refill on Mondays, and the plan's weeks begin on Wednesdays.
+  const from = 2 * minutes + 3;
+  const pool: Pool = {
+    ...base,
+    accounts: 3,
+    out: (account) => (account === 0 ? [[from, from + 6 * 1440]] : []),
+    rate: (_week, account) => (account === 0 ? 1 : 2),
+    seed: 3,
+    weeks: 4,
+  };
+  const weeksOf = (idle: boolean) => {
+    const { history } = readPool({ ...pool, idle });
+    const spentFrom = history[from - 1]?.routes[0]?.observedAt ?? 0;
+    const left =
+      history[2 * minutes - 2]?.routes[0]?.windows[1]?.remaining ?? 0;
+    const faster = 9999 / (10_000 - left);
+    const used = changed(history, [minutes + 2, 3 * minutes + 2], (own) => ({
+      ...own,
+      windows: own.windows.map((w, i) => {
+        if (
+          i === 0 ||
+          w.observedAt < start + week ||
+          w.observedAt >= start + 3 * week ||
+          (w.observedAt >= start + 2 * week && w.observedAt < spentFrom)
+        ) {
+          return w;
+        }
+        const first = Math.ceil(10_000 - (10_000 - w.remaining) * faster);
+        return w.observedAt < start + 2 * week
+          ? { ...w, remaining: Math.max(0, first) }
+          : { ...w, remaining: w.remaining - 52, resetAt: start + 3 * week };
+      }),
+    }));
+    const evidence = evidenceFor(used, 5, "claude", "account-1");
+    const { request } = prepareCapacity(
+      { ...evidence, policy: { ...evidence.policy, weekStartsOn: 3 } },
+      [],
+      false,
+      true
+    );
+    const [provider] = request.providers;
+    return (provider?.periods ?? []).map(({ burn }, i) => ({
+      burn,
+      ...(provider?.unsure?.[i] ?? { less: 0, more: 0 }),
+    }));
+  };
+  const [lost, stayed] = [weeksOf(false), weeksOf(true)];
+  assert.ok(lost.length >= 2);
+  assert.equal(lost.length, stayed.length);
+  for (const [i, { burn, less, more }] of lost.entries()) {
+    const real = stayed[i]?.burn ?? 0;
+    const range = `${burn} -${less} +${more} for ${real}`;
+    assert.ok(burn - less <= real && real <= burn + more, range);
+    assert.ok(more < 200, range);
+  }
+});
+
 // Two Codex accounts, whose limits refill one minute apart. The second is lost.
 const codexPool = (from: number, refilled: number, idle: boolean) => {
   const cache: LayoutCache = new Map();
