@@ -169,7 +169,7 @@ Shared code the workers are built on; each is bundled into the workers that use 
 | [atlassian](packages/atlassian) | What the Atlassian suite's service workers share. |
 | [console-blocks](packages/console-blocks) | Dashboard Blocks' free blocks and the shadcn/ui components under them, for a worker's page in iii's console, with the build that makes them work there. |
 | [container-job](packages/container-job) | A worker can share work between calls and, when needed, run tools in rootless Podman. |
-| [device-contracts](packages/device-contracts) | These are schemas and pure functions for evaluating device reports. |
+| [device-contracts](packages/device-contracts) | These are schemas and pure functions for describing devices and evaluating their reports. |
 | [google-suite](packages/google-suite) | What every Google service worker (`gmail`, `google-drive`, `google-sheets`, `google-calendar` and the rest) shares beyond connect's kit. |
 | [health-contract](packages/health-contract) | Watch and Gateway share the team Health panel's contract without importing each other's runtime. |
 | [iii-effect](packages/iii-effect) | Write iii workers in Effect 4, with one evlog wide event per function invocation. |
