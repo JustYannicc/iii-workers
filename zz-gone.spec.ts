@@ -24,6 +24,7 @@ test('a chat whose folder is gone', async ({ page, stack }) => {
   const shop = path.join(dir, 'shop')
   const garden = path.join(dir, 'garden')
   const away = path.join(dir, 'shop-moved')
+  const home = path.join(dir, 'home')
   mkdirSync(shop)
   mkdirSync(garden)
 
@@ -136,15 +137,33 @@ test('a chat whose folder is gone', async ({ page, stack }) => {
     say('OK 3 another folder', (await session(id))?.metadata)
     await picture('5-chosen')
 
-    // 4. Without a project.
+    // 4. Without a project. With no default folder it stays, and says so.
     rmSync(garden, { recursive: true })
+    await reopen()
+    await expect(notice).toBeVisible({ timeout: 30_000 })
+    await press('Go on without a project')
+    await expect(page.getByText('There is no default folder to go on in')).toBeVisible()
+    await expect(notice).toBeVisible()
+    expect((await session(id))?.metadata?.fs_scope?.root).toBe(garden)
+    say('OK 4a no default folder: it stays')
+    // The test stack has it off.
+    mkdirSync(home)
+    let entry = ''
+    for (const name of ['default-harness', 'harness']) {
+      const value = (await call('configuration::get', { id: name, raw: true })).value as Json | undefined
+      if (!value || !('default_filesystem_root' in value)) continue
+      entry = name
+      say('default folder', name, await call('configuration::set', { id: name, value: { ...value, default_filesystem_root: home } }))
+    }
+    expect(entry).not.toBe('')
+    await expect.poll(async () => (await call('harness::filesystem::info')).default_root, { timeout: 30_000 }).toBe(home)
     await reopen()
     await expect(notice).toBeVisible({ timeout: 30_000 })
     await press('Go on without a project')
     await expect(notice).toHaveCount(0, { timeout: 30_000 })
     await page.waitForTimeout(3_000)
     say('without a project', (await session(id))?.metadata)
-    expect((await session(id))?.metadata?.fs_scope?.root).not.toBe(garden)
+    expect((await session(id))?.metadata?.fs_scope?.root).toBe(home)
     await picture('6-without')
     await write('And the hens')
     await send.click()
