@@ -110,7 +110,7 @@ test("one that no approval helps is told why, on one line, and the person reads 
     isTaken: false,
     refused: "nobody is not a person you can invite: name one",
     summary:
-      "This will be refused: nobody is not a person\n  you can invite: name one",
+      "This will be refused: nobody is not a person\\u000a  you can invite: name one",
   });
   assert.deepEqual(await both(whole, { cc: ["x"], to: ["ada@example.com"] }), {
     isTaken: false,

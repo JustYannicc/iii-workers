@@ -12,6 +12,7 @@
     "./client": "./src/client-entry.ts",
     "./connections-contract": "./src/connections-contract.ts",
     "./contract": "./src/contract-entry.ts",
+    "./example-calls": "./src/example-calls.ts",
     "./payloads-off": "./src/payloads-off.ts",
     "./private": "./src/private.ts",
     "./refusing-mark": "./src/refusing-mark-entry.ts",

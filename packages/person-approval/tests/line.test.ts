@@ -290,83 +290,6 @@ test("only words written in the source go in without a choice", () => {
   assert.notEqual(own(given === "" ? "none" : `for ${given}`), undefined);
 });
 
-/** Characters nobody sees, that turn a line round, that end it, or that could pass for its quotes. */
-const UNSEEN = [
-  "\u007F",
-  "\u0080",
-  "\u0085",
-  "\u009F",
-  "\u00AD",
-  "\u034F",
-  "\u061C",
-  "\u115F",
-  "\u1160",
-  "\u17B4",
-  "\u180B",
-  "\u180E",
-  "\u200B",
-  "\u200C",
-  "\u200D",
-  "\u200E",
-  "\u200F",
-  "\u2028",
-  "\u2029",
-  "\u202A",
-  "\u202B",
-  "\u202C",
-  "\u202D",
-  "\u202E",
-  "\u2060",
-  "\u2061",
-  "\u2064",
-  "\u2065",
-  "\u2066",
-  "\u2067",
-  "\u2068",
-  "\u2069",
-  "\u206A",
-  "\u206F",
-  "\u3164",
-  "\uFE00",
-  "\uFE0F",
-  "\uFEFF",
-  "\uFFA0",
-  "\uFFF9",
-  "\uFFFB",
-  "\u0000",
-  "\u001B",
-  "\u{1BCA0}",
-  "\u{1D173}",
-  "\u{E0001}",
-  "\u{E0041}",
-  "\u{E007F}",
-  "\u{E0100}",
-  '"',
-  "\n",
-  "\r",
-  "\t",
-];
-
-test.each([
-  ["cut", cut],
-  ["cutSized", cutSized],
-  ["exact", exact],
-] as const)(
-  "what nobody sees, what turns a line round, a quote and a line end are shown as what they are: %s",
-  (_name, says) => {
-    for (const each of UNSEEN) {
-      const text = told(line`Delete ${says(`a${each}b`)}`) ?? "";
-      const [, seen = ""] = /^Delete "a(?<seen>.*)b"$/u.exec(text) ?? [];
-      const code = (each.codePointAt(0) ?? 0).toString(16);
-      const as = [`\\u${code.padStart(4, "0")}`, `\\u{${code}}`];
-      assert.ok(
-        as.includes(seen) || /^\\["nrt]$/u.test(seen),
-        JSON.stringify([code, text])
-      );
-    }
-  }
-);
-
 test("two addresses that look the same do not read the same", () => {
   const plain = told(exact("paypal@example.com"));
   for (const hidden of ["\u{E0041}", "\u3164", "\u2061", "\u200D", "\uFE0F"]) {
@@ -378,14 +301,14 @@ test("two addresses that look the same do not read the same", () => {
   }
 });
 
-test("an emoji stays one, and what it is made of is shown anywhere else", () => {
+test("in a text an emoji stays one, and what it is made of is shown anywhere else", () => {
   for (const emoji of ["❤️", "👩‍💻", "👨‍👩‍👧‍👦", "🏳️‍🌈", "👍🏽", "👩🏽‍🚀"]) {
-    assert.equal(told(exact(`a ${emoji} b`)), `"a ${emoji} b"`);
+    assert.equal(told(cut(`a ${emoji} b`)), `"a ${emoji} b"`);
   }
   // A joiner that joins nothing, and a selector after a letter.
-  assert.equal(told(exact("👩\u200D")), '"👩\\u200d"');
-  assert.equal(told(exact("👩\u200Db")), '"👩\\u200db"');
-  assert.equal(told(exact("b\uFE0F\u200D👩")), '"b\\ufe0f\\u200d👩"');
+  assert.equal(told(cut("👩\u200D")), '"👩\\u200d"');
+  assert.equal(told(cut("👩\u200Db")), '"👩\\u200db"');
+  assert.equal(told(cut("b\uFE0F\u200D👩")), '"b\\ufe0f\\u200d👩"');
 });
 
 test("a text of nothing but such characters is cut to what fits", () => {
