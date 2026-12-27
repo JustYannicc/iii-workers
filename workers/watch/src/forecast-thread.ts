@@ -14,7 +14,7 @@ import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { privateSql } from "iii-effect-adapters/private-sql";
 
 import { published } from "./capacity-forecast.ts";
-import type { ReadForecast } from "./capacity-forecast.ts";
+import type { ForecastRequest, ReadForecast } from "./capacity-forecast.ts";
 import {
   WatchUnavailable,
   invalidCapture,
@@ -27,6 +27,7 @@ import { PlanTimeout } from "./planning-inputs.ts";
 import { planBudgetMs } from "./planning-pressure.ts";
 import { readGaugePlan, readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
+import type { Projection } from "./report.ts";
 import { requireServing, StopFlag } from "./shutdown.ts";
 import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
 
@@ -93,6 +94,24 @@ export const planningDatabase = (
   });
 };
 
+/** What the thread hands out for a forecast: all it knows. The worker outside
+ * knows what the asking page can show, and leaves out the rest. */
+export const forecastAnswer = <E, R>(
+  {
+    admittedThrough,
+    minimumMode,
+    teamSizes,
+  }: Omit<Extract<ForecastData, { role: "watch-forecast" }>, "database">,
+  read: (input: ForecastRequest) => Effect.Effect<Projection, E, R>
+) =>
+  read({
+    teamSizes,
+    ...(minimumMode && { minimumMode }),
+    ...(admittedThrough !== undefined && { admittedThrough }),
+  }).pipe(
+    Effect.flatMap((row) => published(row, minimumMode !== undefined, true))
+  );
+
 /** The thread's side: one read, one reply carrying nothing of a failure. */
 export const runForecastThread = (data: ForecastData, port: MessagePort) => {
   Effect.runFork(
@@ -106,15 +125,7 @@ export const runForecastThread = (data: ForecastData, port: MessagePort) => {
         }
         return yield* readGauges;
       }
-      return yield* readProject({
-        teamSizes: data.teamSizes,
-        ...(data.minimumMode && { minimumMode: data.minimumMode }),
-        ...(data.admittedThrough !== undefined && {
-          admittedThrough: data.admittedThrough,
-        }),
-      }).pipe(
-        Effect.flatMap((row) => published(row, data.minimumMode !== undefined))
-      );
+      return yield* forecastAnswer(data, readProject);
     }).pipe(
       Effect.provide(
         planningDatabase(Redacted.make(data.database), data.stopping)
