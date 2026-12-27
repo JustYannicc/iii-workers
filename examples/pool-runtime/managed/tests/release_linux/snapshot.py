@@ -29,6 +29,8 @@ def published(expected, since=0, until=0):
     assert routes.keys() == caps.keys() == {"a1", "a2"}
     now = time.time_ns() // 1_000_000
     for slot, route in routes.items():
+        if expected == "held" and slot == "a2":
+            continue
         cap = caps[slot]
         if not 0 <= now - cap["observedAt"] < 120_000:
             return False

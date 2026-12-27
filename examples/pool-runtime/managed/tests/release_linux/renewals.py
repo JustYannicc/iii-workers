@@ -55,26 +55,11 @@ def first_inventory(inventories):
         time.sleep(1)
 
 
-def begin_pair(cluster, startup, inventories):
-    first_inventory(inventories)
-    # Pools starts before the supervisor publishes readiness. Keep the
-    # startup challenge but count lookups only across two future ticks.
-    # The previous tick can start through second 6 and run for 30 seconds.
-    phase = time.time() % 60
-    if phase < 40 or phase >= 55:
-        time.sleep((40 - phase) % 60)
-    start = time.time_ns() // 1_000_000
-    lookups = settled(cluster, inventories)[2:]
-    now = time.time_ns() // 1_000_000
-    assert 40_000 <= start % 60_000 < 55_000 and start // 60_000 == now // 60_000
-    return (*startup[:2], *lookups), now
-
-
 # The slots missed so far in this whole rehearsal, over every installed release.
 missed = set()
 
 
-def excuse(slot, word, container, replaced):
+def excuse(slot, word, reading):
     """Accept one missed inventory in a rehearsal, if the proxy's own reader stood in for it."""
     if slot in missed:
         return
@@ -83,14 +68,38 @@ def excuse(slot, word, container, replaced):
     # It is rare. A fixed line, so that it can be counted.
     print(f"::warning title=Scheduled inventory missed::The scheduled inventory of {at} gave nothing ({word}).", flush=True)
     assert len(missed) == 1, "A second scheduled inventory was missed in this rehearsal"
-    assert replaced, "Another inventory followed before the reading in between could be checked"
     # It reads an account once its last reading is 75 seconds old, so about 15 seconds after the slot.
     start = slot * 60_000 + 35_000
-    sampling.observations(container, "complete", since=start, until=start + 20_000, once=True)
+    reading(since=start, until=start + 20_000, once=True)
     print("The proxy's own reader replaced it within 20 seconds")
 
 
-def confirm(cluster, before, ticks, inventories, reporting, container):
+def begin_pair(cluster, startup, inventories, reading):
+    first_inventory(inventories)
+    while True:
+        # Pools starts before the supervisor publishes readiness. Keep the
+        # startup challenge but count lookups only across two future ticks.
+        # The previous tick can start through second 6 and run for 30 seconds.
+        phase = time.time() % 60
+        if phase < 40 or phase >= 55:
+            time.sleep((40 - phase) % 60)
+        start = time.time_ns() // 1_000_000
+        lookups = settled(cluster, inventories)[2:]
+        now = time.time_ns() // 1_000_000
+        slot = start // 60_000
+        assert 40_000 <= start % 60_000 < 55_000 and slot == now // 60_000
+        if lookups[-1].good == slot:
+            return (*startup[:2], *lookups), now
+        # Count only from a good inventory, or a missed one here would go unseen.
+        # One that is still running ends within 21 seconds.
+        time.sleep(max(0, slot * 60 + 57 - time.time()))
+        found = inventories()
+        assert found.last == slot, "The writer made no inventory in the minute before the count"
+        if found.missed == slot:
+            excuse(slot, found.word, reading)
+
+
+def confirm(cluster, before, ticks, inventories, reporting, reading):
     after = settled(cluster, inventories)
     challenge, answer, checks, reports = (end - start for start, end in zip(before[:-1], after[:-1], strict=True))
     was, now = before[-1], after[-1]
@@ -98,16 +107,17 @@ def confirm(cluster, before, ticks, inventories, reporting, container):
     finished = slots - misses
     print("Sampler challenges", challenge, "writer confirmations", answer, "renewal queries", checks,
           "report queries", reports, "scheduled inventories", finished)
-    if misses or not ticks - 1 <= slots <= ticks + 1:
+    if misses or not ticks - 1 <= slots <= ticks:
         print("Scheduled inventories at the start", tuple(was), "and now", tuple(now), "expected about", ticks - 1)
     assert (challenge, answer, checks) == (1, 1, ticks)
-    # One inventory runs between two ticks. A slow one from before the count, or
-    # the next one already, can end inside it too. Each good one asks for the report once.
-    assert ticks - 1 <= slots <= ticks + 1
+    # One inventory runs between two ticks. The next one can end inside the count
+    # too. Each good one asks for the report once.
+    assert ticks - 1 <= slots <= ticks
     assert reports == (finished if reporting else 0)
     if misses:
-        assert misses == 1, "Scheduled inventories were missed more than once"
-        excuse(now.missed, now.word, container, now.missed == now.last)
+        assert misses == 1 and now.last - now.good <= 1, "Scheduled inventories were missed more than once"
+        assert now.missed == now.last or now.missed in missed, "The reading after a missed inventory went unchecked"
+        excuse(now.missed, now.word, reading)
 
 
 def hold(cluster, token):
@@ -125,7 +135,8 @@ def hold(cluster, token):
     assert result.splitlines() == [str(token).encode(), b"a2|claimed"]
 
 
-def verify_override(cluster, token, release, task, project, container, previous, before, inventories, reporting):
+def verify_override(cluster, token, release, task, project, container, previous, before, inventories, reporting,
+                    reading):
     # A hold can block the next active vault read. Let the scheduled
     # probe at second 35 finish before changing the journal.
     sweep = previous - previous % 60_000 + 35_000
@@ -151,7 +162,7 @@ def verify_override(cluster, token, release, task, project, container, previous,
         sampling.observations(container, "complete", since=sweep, until=boundary, once=True)
         assert time.time_ns() // 1_000_000 < sweep + 60_000
         database.check_routes(task, at, held=True)
-        confirm(cluster, before, 3, inventories, reporting, container)
+        confirm(cluster, before, 3, inventories, reporting, reading)
         print("Verified needs_reconciliation at", at, "age ms", age,
               "with no windows. Healthy accounts fell from two to one.")
         return
