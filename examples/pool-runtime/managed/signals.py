@@ -539,6 +539,10 @@ def check_host(directory, *, now_ms=None):
             event["explanation"] = (
                 "This worker was not registered with the engine. The pool refuses requests until it is back, or it stops."
             )
+        if key in host_schema.CLOSINGS:
+            event["explanation"] = (
+                host_schema.CLOSINGS[key] + " The pool refused requests until everything was in order again, or it stopped."
+            )
         trace = host_schema.TRACE_EVENTS.get(key)
         if trace:
             event["traceCause"], event["explanation"] = trace

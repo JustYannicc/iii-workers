@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from managed import docker_task, host_control as host, host_signals, host_task, launch
+from managed import docker_task, host_control as host, host_schema, host_signals, host_task, launch
 from managed import restart, restart_loop, restart_stop, signals, supervision, task_files
 from managed.supervision import Terminal
 from test_managed_restart import Clock, Observer
@@ -152,7 +152,7 @@ class Loop(Fixture):
 class Supervised(Fixture):
     """Drive the real launcher and private host reader with synthetic service replies."""
 
-    def exercise(self, *, stop_waiting=False, exit_code=81, declared=None, marker=False, blocked=None):
+    def exercise(self, *, stop_waiting=False, exit_code=81, declared=None, marker=False, blocked=None, stumbles=0):
         stopping = host_task.SupervisorShutdown()
         launches, probes = [], []
         health = self.driver.task / "pools-health"
@@ -230,6 +230,8 @@ class Supervised(Fixture):
                 host.running(self.driver.project, observe=lambda run: host_signals.observing(
                     run, self.driver, stopping)) as run:
             self.driver.supervision = run.attempt
+            for turn in range(stumbles):
+                self.driver.observer.record(*list(host_schema.CLOSINGS)[turn % len(host_schema.CLOSINGS)], short=True)
             result = host_task.run_locked(run, self.driver, stopping, 90_000, launch.supervise)
         value, code = signals.check_host(host.ROOT / "operator")
         refused = stop_waiting or blocked is not None
@@ -257,6 +259,20 @@ class Supervised(Fixture):
             ("restart_starting", "own_expired", 1), ("restart_recovered", "own_expired", 1),
             ("writer_exit", "writer_clean", 1),
         ])
+
+    def test_short_closings_neither_allow_nor_refuse_nor_spend_a_replacement(self):
+        def without(value):
+            return [(row["state"], row["cause"], row["stage"], row["launches"], row["recovered"]) for row in value["history"]
+                    if tuple(row[part] for part in ("state", "cause", "stage", "service")) not in host_schema.CLOSINGS]
+
+        # The same fault replaces the writer after a day of closings, and spends one of three as always.
+        value = self.exercise(stumbles=500)
+        self.assertEqual((value["lifecycle"], value["generation"], value["launches"], value["recovered"]), ("stopped", 8, 1, 1))
+        self.assertEqual([row[1] for row in without(value) if row[0].startswith("restart_")],
+                         ["lease_wait", "own_expired", "own_expired"])
+
+    def test_short_closings_do_not_lift_a_block(self):
+        self.exercise(exit_code=82, blocked="evidence_missing", stumbles=500)
 
     def test_stop_during_lease_wait_disarms_recovery_without_a_launch(self):
         value = self.exercise(stop_waiting=True)

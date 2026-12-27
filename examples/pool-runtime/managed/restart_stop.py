@@ -161,9 +161,12 @@ class ShutdownProof:
             if cutoff is None or veto() or time.monotonic() >= cutoff:
                 return False
             self.driver.probe_deadline = cutoff
+            began, healthy = time.monotonic(), False
             try:
                 healthy, _ = serving.observe()
             finally:
+                if not healthy and not self.stopping.is_set():
+                    serving.tell(time.monotonic() - began)
                 # Nothing later in this look can repair what it failed to verify.
                 self.unverified = self.unverified or serving.unverified
             if not healthy or veto() or not self.driver.live():

@@ -2,6 +2,7 @@
 from contextlib import ExitStack, redirect_stderr
 from io import StringIO
 import errno
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -276,13 +277,101 @@ class HostSignals(unittest.TestCase):
         value, code = self.check()
         self.assertEqual(code, 0)
         self.assertEqual((value["launchOrdinal"], value["launches"], value["recovered"]), (3, 0, 3))
-        self.assertEqual(len(value["history"]), 128)
+        self.assertEqual(len(value["history"]), 120)
         counts = {row["code"]: row["count"] for row in value["rows"]}
         self.assertEqual(counts["restart_waiting"], 90)
         decision = value["history"][-2]
         self.assertTrue(decision["needsPerson"])
         self.assertEqual(decision["explanation"], "Database grace expired. The writer was still running, "
                          "so the supervisor stopped it. No automatic restart. Start manually after verification.")
+        self.assertNotIn("explanation", self.path.read_text())
+
+    def test_a_day_of_short_closings_pushes_out_nothing_else_and_counts_nowhere(self):
+        with control.running(PROJECT) as run:
+            with host_signals.observing(run, self.driver, self.stopping) as observer:
+                run.replace("managed-" + "5" * 24, str(uuid.uuid4()), 5)
+                observer.restart("restart_starting", "admission_unknown", "engine",
+                                 priorGeneration=4, expectedGeneration=5, remainingMs=90_000)
+                run.recovered_once()
+                observer.restart("restart_recovered", "admission_unknown", "serving",
+                                 priorGeneration=4, generation=5, elapsedMs=70)
+                observer.record("failure", "registration_missing", "serving", "ledger")
+                observer.record("stage", "task_ready", "serving", generation=5)
+                before = host_schema.validate(observer.snapshot("active"))
+                for turn in range(24 * 60):
+                    observer.record(*list(host_schema.CLOSINGS)[turn % len(host_schema.CLOSINGS)], short=True)
+                    observer.record("stage", "task_ready", "serving", generation=5, short=True)
+                after = host_schema.validate(observer.snapshot("active"))
+                self.assertFalse(observer.failed)
+        # What was there stays, and of the closings only the last ones do.
+        self.assertEqual(after["history"][:len(before["history"])], before["history"])
+        self.assertEqual(len(after["history"]), len(before["history"]) + host_schema.CLOSING_HISTORY)
+        for key in ("launches", "launchOrdinal", "recovered", "limit", "generation", "publicationFailed"):
+            self.assertEqual(after[key], before[key], key)
+
+    def test_a_clock_set_back_after_a_short_closing_keeps_automatic_replacement(self):
+        """A failed observation rules out every replacement for the rest of the run."""
+        with control.running(PROJECT) as run:
+            for back, after in product((0, 500, 1_500, 4_900), (100, 500, 2_500, 4_900)):
+                with self.subTest(back=back, after=after):
+                    clock = [2_000_000_000_000]
+                    with patch.object(host_signals, "now", lambda clock=clock: clock[0]):
+                        observer = host_signals.Observer(run, self.stopping)
+                        observer.record("stage", "task_ready", "serving", generation=5)
+                        observer.dirty.clear()
+                        observer.publish()
+                        clock[0] += after
+                        observer.record(*next(iter(host_schema.CLOSINGS)), short=True)
+                        observer.record("stage", "task_ready", "serving", generation=5, short=True)
+                        # It waits for the heartbeat instead of writing at once.
+                        self.assertFalse(observer.dirty.is_set())
+                        clock[0] += 5_000 - after - back
+                        observer.publish()
+                        self.assertFalse(observer.failed)
+                        written = host_schema.validate(json.loads(self.path.read_bytes()))
+                        self.assertEqual(len(written["history"]), 3)
+                        # A clock that is behind the last write is still no evidence.
+                        clock[0] -= 60_000
+                        observer.publish()
+                        self.assertTrue(observer.failed)
+
+    def test_a_row_later_than_the_clock_is_no_bar_for_the_next_write(self):
+        with control.running(PROJECT) as run:
+            clock = [2_000_000_000_000]
+            with patch.object(host_signals, "now", lambda: clock[0]):
+                observer = host_signals.Observer(run, self.stopping)
+                observer.record("stage", "task_ready", "serving", generation=5)
+                observer.publish()
+                clock[0] += 4_500
+                observer.record(*next(iter(host_schema.CLOSINGS)), short=True)
+                # Set back by two seconds. The heartbeat comes, and a second later the pool ends.
+                clock[0] += 500 - 2_000
+                observer.publish()
+                first = host_schema.validate(json.loads(self.path.read_bytes()))
+                clock[0] += 1_000
+                observer.record("failure", "readiness_grace_expired", "serving")
+                observer.publish()
+                last = host_schema.validate(json.loads(self.path.read_bytes()))
+                self.assertFalse(observer.failed)
+        self.assertGreaterEqual(last["checkedAt"], first["checkedAt"])
+
+    def test_no_history_is_longer_than_an_earlier_release_reads(self):
+        with control.running(PROJECT) as run:
+            observer = host_signals.Observer(run, self.stopping)
+            for _ in range(200):
+                observer.record("stage", "checking", "database")
+                observer.record(*next(iter(host_schema.CLOSINGS)), short=True)
+            history = host_schema.validate(observer.snapshot("active"))["history"]
+        self.assertEqual(len(history), host_schema.MAX_HISTORY)
+
+    def test_the_report_says_in_words_which_look_closed_the_pool(self):
+        with control.running(PROJECT) as run, host_signals.observing(run, self.driver, self.stopping) as observer:
+            for key in list(host_schema.CLOSINGS)[:8]:
+                observer.record(*key, short=True)
+        value, code = self.check()
+        self.assertEqual(code, 0)
+        said = [row["explanation"] for row in value["history"] if row["state"] == "failure"]
+        self.assertEqual([text.split(" The pool refused")[0] for text in said], list(host_schema.CLOSINGS.values())[:8])
         self.assertNotIn("explanation", self.path.read_text())
 
     def test_staging_failures_block_before_launch_and_retired_directory_only_warns(self):

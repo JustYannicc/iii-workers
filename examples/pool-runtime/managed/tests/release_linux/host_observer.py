@@ -9,7 +9,7 @@ from threading import Event
 import time
 
 from managed import signals
-from managed.host_schema import CAUSES, SERVICES
+from managed.host_schema import CAUSES, CLOSINGS, SERVICES
 
 OPERATOR = Path("/var/lib/managed-pool/operator")
 MAX_AGE_MS = 30_000
@@ -137,7 +137,8 @@ class HostObserver:
                     or value["publicationFailed"]):
                 return unknown
             rows = [row for row in value["history"] if row["launchOrdinal"] == value["launchOrdinal"]]
-            failures = [row for row in rows if row["state"] == "failure"]
+            failures = [row for row in rows if row["state"] == "failure"
+                        and tuple(row.get(part) for part in ("state", "cause", "stage", "service")) not in CLOSINGS]
             writer = next((row for row in reversed(rows) if row["state"] == "writer_exit"), {})
             # A verified writer failure can be the only evidence of a failed drain.
             fallback = writer if writer and writer.get("cause") != "writer_clean" else next(iter(failures), {})

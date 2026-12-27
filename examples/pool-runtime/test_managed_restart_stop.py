@@ -228,7 +228,8 @@ class Deadline(unittest.TestCase):
         self.changed(freshnessDeadlineAt=103_000)
         self.assertIsNone(self.evidence.deadline_exit(self.container, 103_000_000_000))
 
-    def retry(self, inspection, *, ready=True, probe_seconds=0):
+    def retry(self, inspection, *, ready=True, probe_seconds=0, stopped=False):
+        self.is_set = lambda: stopped
         self.driver.serving_failure = None
         proof = restart_stop.ShutdownProof(self.driver, self, 7)
         serving = Mock(paused=True, unverified=False)
@@ -256,11 +257,18 @@ class Deadline(unittest.TestCase):
         self.driver.live.assert_called_once()
         self.driver.admission.assert_called_once_with(7)
         self.assertFalse(serving.paused)
+        serving.tell.assert_not_called()
 
     def test_renewal_does_not_readmit_on_an_unhealthy_recheck(self):
         resumed, serving, _ = self.retry(self.renew, ready=False)
         self.assertFalse(resumed)
         serving.observe.assert_called_once()
+        serving.tell.assert_called_once()
+        # Whoever stops the pool in that moment needs no reason why it stays closed.
+        self.setUp()
+        resumed, serving, _ = self.retry(self.renew, ready=False, stopped=True)
+        self.assertFalse(resumed)
+        serving.tell.assert_not_called()
         self.driver.admission.assert_not_called()
 
     def test_a_recheck_that_verified_too_little_vetoes_a_replacement(self):

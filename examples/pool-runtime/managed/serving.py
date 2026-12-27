@@ -27,6 +27,14 @@ def require(ok, reason, code=None):
         raise Failed(reason, code)
 
 
+def say(line):
+    """A terminal that is gone or full never decides about the pool."""
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
+
+
 class Serving:
     """Retry only observations of an already serving generation."""
 
@@ -42,6 +50,11 @@ class Serving:
         self.starting = self.only_pools = False
         # What failed to answer or was missing since the pool last served: (cause, stage, service).
         self.unanswered = set()
+        # What this look found wrong, in the order it looks, as (words for the terminal, row for the history),
+        # and the words said and rows written since the pool last served.
+        self.found, self.said, self.noted = [], set(), set()
+        # The check that was under way when the time ran out, should nothing else have a name.
+        self.cut = None
         # This look could not verify the containers or the generation, or could not even start a command.
         self.unverified = False
 
@@ -55,15 +68,37 @@ class Serving:
             if self.decisions:
                 self.decisions.pause()
 
-    def ask(self, check, *args):
-        """Return whether the check was answered, and its answer."""
+    def ask(self, check, *args, late):
+        """Return whether the check was answered, and its answer. `late`: what to say when it took too long."""
         try:
             return True, check(*args)
         except NoAnswer as error:
             self.missed(error)
         except (TimeoutError, subprocess.TimeoutExpired):
-            pass
+            end = self.driver.probe_deadline
+            words, *row = late
+            if end is None or time.monotonic() < end:
+                self.found.append((words + " took too long", ("command_timeout", *row)))
+            elif self.cut is None:
+                # It got only the rest of the time, or was never started, so it is not to blame.
+                self.cut = "the time ran out during " + words, ("command_timeout", *row)
         return False, None
+
+    def tell(self, seconds):
+        """Say which looks keep the pool closed, each once until it serves again. Seconds later nobody could find out."""
+        if self.cut and not (self.found or self.said or self.unanswered or self.waiting):
+            self.found = [self.cut]
+        order = list(host_schema.CLOSINGS)
+        news = sorted(((words, row) for words, row in self.found if words not in self.said),
+                      key=lambda one: order.index(("failure", *one[1])))
+        if not news:
+            return
+        self.said.update(words for words, _ in news)
+        # Different words can stand for the same row.
+        for row in dict.fromkeys(row for _, row in news if row not in self.noted):
+            self.noted.add(row)
+            self.record("failure", *row, short=True)
+        say(f"Admission is closed: {', '.join(words for words, _ in news)} (this look took {seconds:.1f} s).")
 
     def missed(self, error):
         """Close admission. The terminal hears of every failure, the short host history of the first of each kind."""
@@ -74,8 +109,7 @@ class Serving:
             return
         self.pause()
         self.first("command_failed", error.stage, error.service)
-        print(f"A serving check got no answer: {error.service or error.stage}, {error.reason}. Admission is closed.",
-              file=sys.stderr, flush=True)
+        say(f"A serving check got no answer: {error.service or error.stage}, {error.reason}. Admission is closed.")
 
     def absent(self, names):
         """Close admission. The engine starts its own workers again, and the others reconnect by themselves."""
@@ -84,7 +118,7 @@ class Serving:
         self.driver.clear_failure()
         for name in names:
             self.first("registration_missing", *host_schema.missing_worker(name))
-        print(f"Not registered with the engine: {', '.join(names)}. Admission is closed.", file=sys.stderr, flush=True)
+        say(f"Not registered with the engine: {', '.join(names)}. Admission is closed.")
 
     def first(self, *finding):
         if finding not in self.unanswered:
@@ -92,18 +126,21 @@ class Serving:
             self.record("failure", *finding)
 
     def live(self):
-        answered, live = self.ask(self.driver.live)
+        answered, live = self.ask(self.driver.live, late=("the look at the containers", "inspect", None))
         if not answered:
             self.unverified = True
         require(live or not answered, "a managed service exited", "service_state_unverified")
         return answered
 
     def status(self, role):
-        answered, value = self.ask(self.driver.status, role)
+        name = role.capitalize()
+        answered, value = self.ask(self.driver.status, role, late=(f"the answer from {name}", "detection", role))
         if not answered:
             return False
         if role == "ledger":
             require(value in ({"state": "ready"}, {"state": "unavailable"}), "invalid Ledger status")
+            if value["state"] == "unavailable":
+                self.found.append(("Ledger is unavailable", ("readiness_lost", "detection", role)))
             return value["state"] == "ready"
         require(isinstance(value, dict) and type(value.get("ready")) is bool, "invalid readiness")
         if role == "access":
@@ -117,15 +154,20 @@ class Serving:
                         value["reason"] in ("starting", "access_unavailable", "ledger_unavailable"),
                         "Pools stopped or invalid status")
                 self.starting = value["reason"] == "starting"
+        if not value["ready"]:
+            reason = f" ({value['reason']})" if "reason" in value else ""
+            self.found.append((f"{name} is not ready{reason}", ("readiness_lost", "detection", role)))
         return value["ready"]
 
     def observe(self):
         self.starting = False
         self.only_pools = False
         self.unverified = False
+        self.found, self.cut = [], None
         if not self.live():
             return False, False
-        answered, registered = self.ask(self.driver.serving_registered)
+        answered, registered = self.ask(self.driver.serving_registered,
+                                        late=("the list of workers", "detection", "engine"))
         if not answered:
             return False, False
         gone = () if registered else self.driver.missing
@@ -141,10 +183,12 @@ class Serving:
         # Only a positive connection failure on this final check can identify
         # database unavailability. No evidence carries across attempts.
         try:
-            answered, generation = self.ask(self.driver.generation)
+            answered, generation = self.ask(self.driver.generation, late=("the look at the lease", "database", None))
         except GenerationLost:
             raise Failed("lost the task generation", "generation_changed") from None
         except GenerationUnavailable as error:
+            self.found.append(("the database could not be used" if error.database_unavailable else "the lease could not be read",
+                               ("generation_unverified", "detection", None)))
             return False, error.database_unavailable and not gone
         if not answered:
             return False, False
@@ -165,15 +209,19 @@ class Serving:
             return
         self.waiting = away
         self.record(*host_schema.OUTSIDE[away])
-        print("Waiting for something outside the pool:", away + ". Admission stays closed.", file=sys.stderr, flush=True)
+        say(f"Waiting for something outside the pool: {away}. Admission stays closed.")
 
     def resumed(self):
-        if self.unanswered:
-            print("Every serving check answers again.", file=sys.stderr, flush=True)
-        if self.waiting or self.unanswered:
+        if self.unanswered or self.said:
+            say("Every serving check answers again.")
+        if self.waiting or self.unanswered or self.said:
+            # The end of a closing goes with its beginning, so that neither pushes out anything else.
+            short = not (self.waiting or self.unanswered)
             self.waiting = None
             self.unanswered.clear()
-            self.record("stage", "task_ready", "serving", generation=self.token)
+            self.said.clear()
+            self.noted.clear()
+            self.record("stage", "task_ready", "serving", generation=self.token, short=short)
 
     def record(self, *event, **details):
         observer = getattr(self.driver, "observer", None)
@@ -188,6 +236,7 @@ class Serving:
 
     def check(self):
         left, start, known = SERVING_GRACE, time.monotonic(), False
+        began = start
         patience = ANSWER_SECONDS
         try:
             while not self.stopping.is_set():
@@ -195,6 +244,7 @@ class Serving:
                 # next one. Until then only the length of one look is bounded.
                 deadline = start + (SERVING_GRACE if known else left)
                 self.driver.probe_deadline = deadline
+                began = time.monotonic()
                 healthy, unavailable = self.observe()
                 if self.stopping.is_set():
                     return
@@ -208,6 +258,8 @@ class Serving:
                         healthy = unavailable = False
                     if self.stopping.is_set():
                         return
+                if not healthy:
+                    self.tell(time.monotonic() - began)
                 away = None if healthy or unavailable else self.outside()
                 now = time.monotonic()
                 if healthy and now < deadline:
@@ -235,5 +287,10 @@ class Serving:
                     return
                 if not away and time.monotonic() - start >= left:
                     self.expired(unavailable)
+        except Exception:
+            # What else that look found would be lost with the task.
+            if not self.stopping.is_set():
+                self.tell(time.monotonic() - began)
+            raise
         finally:
             self.driver.probe_deadline = None
