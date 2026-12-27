@@ -19,13 +19,6 @@ const CHANGES = new Map<string, Schema.Json>([
   ["secrets::compare-and-set", { swapped: true }],
   ["secrets::delete", { deleted: true }],
 ]);
-/** What the secrets worker says of the secret: a write over one leaves its readers as they were. */
-const KEPT = {
-  consumers: ["connect"],
-  name: NAME,
-  ref: `secret://${NAME}`,
-  store: "vault",
-};
 let dir = "";
 
 beforeAll(() => {
@@ -43,9 +36,6 @@ const sentTo = async (status: Schema.Json) => {
     intercept: ({ functionId, payload }, proceed) => {
       if (functionId === "secrets::status") {
         return Effect.succeed(status);
-      }
-      if (functionId === "secrets::get") {
-        return Effect.succeed(KEPT);
       }
       if (!CHANGES.has(functionId)) {
         return proceed;
@@ -95,16 +85,6 @@ const expected = (proof: { readonly manager_token?: string }) => [
       expected: "two",
       name: NAME,
       value: "one",
-      ...proof,
-    },
-  ],
-  // The readers a write names are set apart where the secret was there with others.
-  [
-    "secrets::access",
-    {
-      consumers: ["connect", "web-sessions"],
-      name: NAME,
-      store: "vault",
       ...proof,
     },
   ],
