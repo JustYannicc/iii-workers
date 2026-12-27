@@ -9,7 +9,8 @@ let bad = 0
 const check = (n, ok, v) => { if (!ok) bad += 1; console.log(`${ok ? 'ok ' : 'BAD'} ${n}`.padEnd(64), JSON.stringify(v)?.slice(0, 500)) }
 const step = async (n, run) => { try { await run() } catch (e) { check(n, false, String(e.message).split('\n').slice(0, 3).join(' ')) } }
 const link = (n) => ({ id: `pull_request:github.com/acme/harbor#${n}`, kind: 'pull_request', provider: 'github', host: 'github.com', scope: 'acme/harbor', key: `${n}`, label: `#${n}`, url: `https://github.com/acme/harbor/pull/${n}`, title: 'Offline sync', state: { category: 'open' } })
-for (const [id, title, meta] of [['pier', 'Paint the pier', { linked_items: [link(482)] }], ['ropes', 'Order new ropes', {}]]) {
+const issue = { ...link(77), id: 'issue:github.com/acme/harbor#77', kind: 'issue', url: 'https://github.com/acme/harbor/issues/77', title: 'Paint peels' }
+for (const [id, title, meta] of [['pier', 'Paint the pier', { linked_items: [link(482), issue] }], ['ropes', 'Order new ropes', {}], ['coat', 'Second coat', { parent_session_id: 'arr-pier' }]]) {
   call('session::ensure', { session_id: `arr-${id}`, title, metadata: { surface: 'console', title_manual: true, ...meta } })
   call('session::append', { session_id: `arr-${id}`, message: { role: 'user', content: [{ type: 'text', text: 'hello' }], timestamp: Date.now() } })
 }
@@ -18,6 +19,7 @@ const browser = await chromium.launch(), problems = []
 const open = async (chat, options) => {
   const c = await browser.newContext({ viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, colorScheme: 'dark', ...options })
   const p = await c.newPage(); p.setDefaultTimeout(8_000); p.on('pageerror', (e) => problems.push(e.message.slice(0, 200)))
+  if (options?.stored) await c.addInitScript((all) => { for (const [k, v] of Object.entries(all)) localStorage.setItem(k, JSON.stringify(v)) }, options.stored)
   await p.goto(url, { timeout: 90_000 }); await p.getByLabel('message composer').first().waitFor({ timeout: 60_000 }); await p.waitForTimeout(2000)
   if (options?.isMobile) { await p.getByRole('button', { name: /show chats/i }).first().click(); await p.waitForTimeout(700) }
   await p.getByLabel(`open ${chat}`).first().click(); await p.waitForTimeout(700); return p
@@ -78,6 +80,28 @@ await step('worst', async () => {
   check('the title keeps half its line, the corner is there', seen.title >= 40 && !seen.cut && seen.top < 24, seen)
   await wide.screenshot({ path: `${shots}/5-worst.png` })
   await rows(wide).getByRole('button', { name: 'Undo' }).click()
+})
+// Everything that doesn't shrink in front of the title, beside the status: what of the title is really to be seen.
+await step('in front of the title', async () => {
+  await new Promise((r) => setTimeout(r, 61_000))
+  const got = arrange('pier', { items: [...['project_icon', 'project_name', 'pull_request', 'issues', 'harness', 'sub_agents', 'title'].map((item) => ({ item, line: 'top' }))] }); check('all of it in front of the title', got.shown === true, got.note)
+  await wide.waitForTimeout(800)
+  const seen = () => wide.locator('[data-conversation-id="arr-pier"] [data-row-title]').evaluate((t) => { let { left, right } = t.getBoundingClientRect(); const own = right - left; for (let e = t.parentElement; e; e = e.parentElement) if (getComputedStyle(e).overflowX !== 'visible') { const b = e.getBoundingClientRect(); left = Math.max(left, b.left); right = Math.min(right, b.right) } const line = t.parentElement.getBoundingClientRect().width; return { own: Math.round(own), seen: Math.round(right - left), line: Math.round(line) } })
+  const now = await seen(); check('half of the line is the title, and it is to be seen', now.seen >= now.line / 2 - 6, now)
+  // As narrow as beside "Approval" in the narrowest list.
+  await wide.locator('[data-conversation-id="arr-pier"] [data-row-title]').evaluate((t) => { t.parentElement.style.maxWidth = '107px' })
+  const tight = await seen(); check('also in 107 px', tight.seen >= 40, tight)
+  await wide.screenshot({ path: `${shots}/6-in-front.png` })
+  await rows(wide).getByRole('button', { name: 'Undo' }).click()
+})
+await step('compact', async () => {
+  const p = await open('Paint the pier', { stored: { 'iii-chat-list-view': { rows: 'compact' }, 'iii-chat-pinned': ['arr-pier'], 'iii-chat-tree-inactive-shown': ['arr-pier'] } })
+  const row = p.locator('[data-conversation-id="arr-pier"]').first(); check('it is compact', (await row.getAttribute('data-row-variant')) === 'folder' || (await row.locator('[data-row-variant="folder"]').count()) > 0, null)
+  const caret = p.getByRole('button', { name: /(expand|collapse) sub-agents/ }).first(); check('it has a caret', (await caret.count()) === 1, null)
+  const fits = async () => { const [c, r] = [await caret.boundingBox(), await row.boundingBox()]; return { caret: Math.round(c.x + c.width), row: Math.round(r.x + r.width) } }
+  const rest = await fits(); await row.hover(); await p.waitForTimeout(400); const over = await fits()
+  check('the caret stays in the row, at rest and under the pointer', rest.caret <= rest.row && over.caret <= over.row, [rest, over])
+  await p.screenshot({ path: `${shots}/7-compact.png` }); await p.context().close()
 })
 await step('phone', async () => {
   await new Promise((r) => setTimeout(r, 61_000)); await wide.context().close(); await other.context().close()
