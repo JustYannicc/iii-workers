@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/n37-links-main"]
+    branches: ["proof/n37-links-main-2"]
 permissions:
   contents: read
 jobs:
@@ -11,15 +11,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: refresh, part: lib, commit: e8d371d208fa98ca670bdf3e80af377bc48fcbdb }
-          - { what: refresh, part: tests, commit: e8d371d208fa98ca670bdf3e80af377bc48fcbdb }
-          - { what: refresh, part: clippy, commit: e8d371d208fa98ca670bdf3e80af377bc48fcbdb }
-          - { what: created, part: lib, commit: b061ee3bbd8f190ac7d0147bb0bd6ac5d48c1300 }
-          - { what: created, part: tests, commit: b061ee3bbd8f190ac7d0147bb0bd6ac5d48c1300 }
-          - { what: created, part: clippy, commit: b061ee3bbd8f190ac7d0147bb0bd6ac5d48c1300 }
-          - { what: branch, part: lib, commit: 75ff8964c42e3aab800519f1e04f040f42ea4007 }
-          - { what: branch, part: tests, commit: 75ff8964c42e3aab800519f1e04f040f42ea4007 }
-          - { what: branch, part: clippy, commit: 75ff8964c42e3aab800519f1e04f040f42ea4007 }
+          - { what: refresh, part: lib, commit: 704d7e14321ffb5e6b9902caf9ea2d4f04835923 }
+          - { what: refresh, part: tests, commit: 704d7e14321ffb5e6b9902caf9ea2d4f04835923 }
+          - { what: refresh, part: clippy, commit: 704d7e14321ffb5e6b9902caf9ea2d4f04835923 }
+          - { what: created, part: lib, commit: 0c5c1586222e30cba7a46fbf909f85d479272b8c }
+          - { what: created, part: tests, commit: 0c5c1586222e30cba7a46fbf909f85d479272b8c }
+          - { what: created, part: clippy, commit: 0c5c1586222e30cba7a46fbf909f85d479272b8c }
+          - { what: branch, part: lib, commit: 7cf3a5a0d5ac885aa4ff22aa66543e7dfce46c8d }
+          - { what: branch, part: tests, commit: 7cf3a5a0d5ac885aa4ff22aa66543e7dfce46c8d }
+          - { what: branch, part: clippy, commit: 7cf3a5a0d5ac885aa4ff22aa66543e7dfce46c8d }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
@@ -46,9 +46,9 @@ jobs:
     timeout-minutes: 40
     env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 75ff8964c42e3aab800519f1e04f040f42ea4007 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7cf3a5a0d5ac885aa4ff22aa66543e7dfce46c8d && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
-          rustup show active-toolchain || rustup toolchain install; for d in approval-gate/ui approval-gate/native-ui; do [ ! -d $d ] || { mkdir -p $d/dist; touch $d/dist/page.js $d/dist/styles.css; }; done
+          rustup show active-toolchain || rustup toolchain install; for d in */ui */native-ui */web; do [ ! -d $d ] || { mkdir -p $d/dist; touch $d/dist/page.js $d/dist/styles.css; }; done
       - run: cargo test --locked --manifest-path approval-gate/Cargo.toml --test repository_permissions
       - if: success() || failure()
         run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pytest pyyaml && /tmp/v/bin/python -m pytest -q .github/scripts/tests
