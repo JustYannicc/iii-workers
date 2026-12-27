@@ -392,7 +392,7 @@ test("a heater on a dimmer is named; a lamp in the boiler room or over the stove
   }
   assert.match(
     firstLine(await wordsOf(turnOffTheDen, flat)),
-    /: "Infrarotheizung Terrasse" \(light\), "Patio heater" \(light\); 12 lights\./u
+    /: "Infrarotheizung Terrasse" \(light\); "Patio heater" \(light\); 12 lights\./u
   );
 });
 
