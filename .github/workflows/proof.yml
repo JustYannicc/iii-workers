@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: engine, repository: JustYannicc/iii, commit: 99f6ec361193778036993714d4263ee13444a412, folder: ".", build: "cargo build --locked -p iii --bin iii", program: target/debug/iii }
-          - { what: identity, repository: JustYannicc/workers, commit: 2731468e8ad4af7585552f444fdee62b2abd3aaf, folder: identity, build: "cargo build --locked", program: identity/target/debug/identity }
+          - { what: engine, repository: JustYannicc/iii, commit: 5ed7f8e89bec799a9bb543fd205f37c51f7f0b4a, folder: ".", build: "cargo build --locked -p iii --bin iii", program: target/debug/iii }
+          - { what: identity, repository: JustYannicc/workers, commit: 006634109da9c5d91bbcb30c302116ba5e2c0f44, folder: identity, build: "cargo build --locked", program: identity/target/debug/identity }
     name: build the ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [authentik]
+        provider: [made-up, keycloak, authentik]
     name: people of ${{ matrix.provider }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
