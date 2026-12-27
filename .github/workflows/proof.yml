@@ -1,0 +1,66 @@
+name: The tab title, telemetry and the notices of what only the person can do
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "tab title: all tests, part 1 of 2", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "cd ade/web && pnpm exec vitest run --shard=1/2" }
+          - { what: "tab title: all tests, part 2 of 2", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "cd ade/web && pnpm exec vitest run --shard=2/2" }
+          - { what: "tab title: types and design lint", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "cd ade/web && pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { what: "tab title, in the browser", commit: dc3f145e1bfdd9b152c1d0f7e7dd4bcf461690c4, run: "bash /tmp/look/go.sh try-title" }
+          - { what: "2901: telemetry and the window", commit: 6555fa4ddb65d517c69daa7662fd4a4bfce778e8, run: "cd ade/web && pnpm exec vitest run src/lib/telemetry.test.ts src/components/chat/ChatWindow src/App && pnpm exec tsc -b --noEmit" }
+    name: ${{ matrix.what }}
+    env:
+      COMMIT: ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: { path: line }
+      - name: Get the commit
+        run: |
+          cp -r line/look /tmp/look && rm -rf line
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        run: ${{ matrix.run }}
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "notices of what only the person can do", commit: 3b104a4fa179c1e4aa6297566e57e14a79d072f3, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "notices of what only the person can do", commit: 3b104a4fa179c1e4aa6297566e57e14a79d072f3, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+    name: "${{ matrix.what }}: ${{ matrix.folder }}, ${{ matrix.kind }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ matrix.commit }}
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the worker's page
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2 && if [ -d ${{ matrix.folder }}/ui ]; then pnpm --dir ${{ matrix.folder }}/ui build | tail -3; fi
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
