@@ -8,13 +8,14 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { Schema } from "effect";
+import { Redacted, Schema } from "effect";
 import type { Route } from "pool-routing";
 import { validUndatedLimits } from "pool-routing/claude-windows";
 import { onTestFinished, test } from "vitest";
 
 import { leftOut, rememberLeftOut } from "../src/proxy/left-out.ts";
 import { readRoutes } from "../src/proxy/route-list.ts";
+import { fallbackProof, lastResort } from "../src/routing/claude-fallback.ts";
 import { reserve } from "../src/routing/reservations.ts";
 import { RoutingError } from "../src/routing/router.ts";
 import type { State } from "../src/routing/store.ts";
@@ -135,8 +136,62 @@ test("a spent week holds back its own family, and the session all of them", () =
       );
     }
   }
-  // No row of its own: nothing but the session limits it.
-  assert.ok(serves(withLimits(seat, noWeek, { model: opus })));
+  // No row of its own: nothing but the session limits it, also while the only
+  // week the seat has is spent.
+  for (const spent of ["", "seven_day_fable"]) {
+    for (const model of [opus, sonnet]) {
+      assert.ok(
+        serves(withLimits(seat, noWeek, { model, spent })),
+        `${model} beside ${spent}`
+      );
+    }
+  }
+  for (const spent of ["five_hour", "seven_day_fable"]) {
+    assert.ok(!serves(withLimits(seat, noWeek, { model: fable, spent })));
+  }
+  assert.ok(
+    !serves(withLimits(seat, noWeek, { model: opus, spent: "five_hour" }))
+  );
+});
+
+const ask = (row: Route) =>
+  lastResort({
+    routes: [row],
+    now,
+    maxAgeMs: 60_000,
+    estimate: { basis_points: 100 },
+    snapshot: { streams: [], charges: [] },
+  });
+
+test("an empty Fable week as the only week still leaves Opus the last resort", () => {
+  const spent = withLimits(seat, noWeek, { spent: "seven_day_fable" });
+  const found = ask(spent);
+  // It books the session alone, and the proof still names the whole reading.
+  assert.deepEqual(
+    found?.route.windows.map((w) => [w.bucket, w.remaining]),
+    [["seat-five_hour", 9000]]
+  );
+  assert.equal(found?.full, spent);
+  assert.match(Redacted.value(fallbackProof(spent)), /^[a-f0-9]{64}$/u);
+  for (const refused of [
+    withLimits(seat, noWeek, { model: fable, spent: "seven_day_fable" }),
+    withLimits(seat, noWeek, { spent: "five_hour" }),
+    withLimits(seat, {}, { spent: "seven_day_fable" }),
+    withLimits(["five_hour"], noWeek, { spent: "five_hour" }),
+    withLimits(["five_hour"], noWeek),
+    {
+      ...spent,
+      windows: spent.windows.map((w) =>
+        w.bucket.endsWith("-five_hour") ? { ...w, remaining: 50 } : w
+      ),
+    },
+    {
+      ...spent,
+      windows: spent.windows.map((w) => ({ ...w, shared: true })),
+    },
+  ]) {
+    assert.equal(ask(refused), undefined);
+  }
 });
 
 const declared = (claudeWindows: readonly string[]) =>

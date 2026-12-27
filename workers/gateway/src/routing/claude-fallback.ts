@@ -53,6 +53,16 @@ export const bindingWindows = (route: Route, now: number) => {
     : route.windows;
 };
 
+// A seat without a common week is known by the weeks of single families. Its
+// only one can be the empty one, so keep that in the reading that is judged,
+// with room, instead of leaving it out.
+const judged = (route: Route, positive: Route["windows"]) =>
+  route.noWeek === true
+    ? route.windows.map((w) =>
+        w.remaining === 0 ? { ...w, remaining: w.limit } : w
+      )
+    : positive;
+
 // Only a provider zero can unlock this path. Check the complete reading,
 // including every limit that will be omitted from the reservation.
 export const fallbackRoute = (
@@ -65,7 +75,7 @@ export const fallbackRoute = (
     !select({
       ...input,
       pin: undefined,
-      routes: [{ ...route, windows: positive }],
+      routes: [{ ...route, windows: judged(route, positive) }],
     })
   ) {
     return;
