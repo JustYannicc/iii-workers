@@ -1,0 +1,65 @@
+name: What the React Compiler saves with several windows
+on:
+  push:
+    branches: ["proof/own-windows-3"]
+permissions:
+  contents: read
+  actions: read
+env:
+  OWN: 59dbf238f9387d52a67aa77079416bccec10e4b0
+  MAIN: 9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2
+jobs:
+  measure:
+    name: "${{ matrix.name }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: one-chat-only, windows: 1, background: "0", traces: "0", profile: "0", label: compiler, commit: 36709547c5dd5ad31cce2795491b2a598017e06d, base: 45095a78dcace19cdbee12a8b0370c3cc9208e7d }
+          - { name: one-chat-only-profile, windows: 1, background: "0", traces: "0", profile: "1", label: compiler, commit: 36709547c5dd5ad31cce2795491b2a598017e06d, base: 45095a78dcace19cdbee12a8b0370c3cc9208e7d }
+          - { name: six-side-by-side-chat-only, windows: 6, background: "0", traces: "0", profile: "0", label: compiler, commit: 36709547c5dd5ad31cce2795491b2a598017e06d, base: 45095a78dcace19cdbee12a8b0370c3cc9208e7d }
+          - { name: thirty-behind-chat-only, windows: 30, background: "1", traces: "0", profile: "0", label: compiler, commit: 36709547c5dd5ad31cce2795491b2a598017e06d, base: 45095a78dcace19cdbee12a8b0370c3cc9208e7d }
+    env:
+      NEW: "${{ matrix.commit || 'c988c57a6f232b371cd72c144163829183ef62db' }}"
+      NAME: "${{ matrix.label || 'own' }}"
+      BASE: "${{ matrix.base || '9e6b3437b1cfd3f54da8beaa9b98eb392da1a2c2' }}"
+    steps:
+      - name: Get both commits and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $NEW && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $BASE && git worktree add -q main-tree FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-windows.spec.ts > /tmp/zz-windows.spec.ts
+      # Engine and workers from an earlier public run; the pages are built here from the commits above.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, run-id: 52051151288, github-token: "${{ github.token }}", path: got }
+      - run: tar --zstd -xf got/bin.tar.zst bin && chmod +x bin/* && ls bin
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && (cd main-tree && pnpm install --frozen-lockfile --ignore-scripts)
+      - name: The browser and both consoles' pages
+        run: |
+          MIN=$([ "${{ matrix.profile }}" = 1 ] && echo "--minify false" || true)
+          build() { (cd "$1/ade/web" && node scripts/generate-vendor-shims.mjs && pnpm exec vite build $MIN > "/tmp/vite-$2.log" 2>&1 && mv dist "/tmp/dist-$2" || { tail -40 "/tmp/vite-$2.log"; exit 1; }); }
+          build . $NAME & a=$!; build main-tree main & b=$!
+          cd ade/web
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo again; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+          wait $a && wait $b
+      - name: Measure, both on this machine in turns
+        timeout-minutes: 30
+        working-directory: ade/web
+        env: { WINDOWS: "${{ matrix.windows }}", BACKGROUND: "${{ matrix.background }}", TRACES: "${{ matrix.traces }}", PROFILE: "${{ matrix.profile }}" }
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database III_TELEMETRY_ENABLED=false
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          cp /tmp/zz-windows.spec.ts e2e/; nproc; red=0; n=0
+          for which in main $NAME $NAME main; do
+            n=$((n+1)); rm -rf dist; cp -r "/tmp/dist-$which" dist
+            LABEL=$which TRY_PICS="$GITHUB_WORKSPACE/pics/$n-$which" xvfb-run -a pnpm exec playwright test e2e/zz-windows.spec.ts --reporter=line --workers=1 || red=1
+          done
+          exit $red
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "measured-${{ matrix.name }}", path: pics/, retention-days: 7, if-no-files-found: ignore }
