@@ -1,4 +1,4 @@
-name: Voice, clean-up and light
+name: Voice, the clean-up asks the writing worker
 on:
   push:
     branches: ["proof/**"]
@@ -11,11 +11,10 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        name: [cleanup, light]
+        name: [cleanup]
         what: [test, clippy]
         include:
-          - { name: cleanup, commit: a7d1151bd29da31f0b876948e68645153431993e }
-          - { name: light, commit: 0c614ce6b830171857a69d35c6caf7ecb3c1dbf8 }
+          - { name: cleanup, commit: 22dd02448f8dc230338445b347d3c3be8ec8b059 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
