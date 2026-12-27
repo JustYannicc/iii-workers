@@ -15,7 +15,10 @@ import {
   alwaysNamed,
   COUNTED,
   guardedId,
+  HEATERS,
   isOpaque,
+  onHeater,
+  saidWhenHidden,
 } from "./sensitive.ts";
 import type { Judged } from "./sensitive.ts";
 import type { Settings } from "./settings.ts";
@@ -69,6 +72,12 @@ export interface AskedCall {
 export interface Reach {
   readonly reached: readonly Judged[];
   readonly sensitive: Settings["sensitive"];
+  /** What a number that was read holds now, and in which unit. */
+  readonly held: (
+    id: string
+  ) =>
+    | { readonly unit: string | null; readonly value: number | null }
+    | undefined;
   /** An entity's setpoint now, by its attribute. */
   readonly setpoint: (id: string, key: string) => number | null;
   readonly withheld: (id: string) => boolean;
@@ -78,11 +87,6 @@ const SETPOINTS: ReadonlyMap<string, string> = new Map([
   ["temperature", ""],
   ["target_temp_low", "low "],
   ["target_temp_high", "high "],
-]);
-
-export const HEATERS: ReadonlySet<string> = new Set([
-  "climate",
-  "water_heater",
 ]);
 
 export const degrees = (value: number | null, unit: string | null) =>
@@ -144,11 +148,71 @@ export const changeOf = (
   return `${name} ${changes.join(", ")}`;
 };
 
+const TEMPERATURE_UNIT = /^°[CF]$/u;
+
+/** Whether the call sets a number that is a temperature: a radiator's comfort setting, say. */
+const setsHeatingNumber = (
+  { action, data }: AskedCall,
+  held: Reach["held"],
+  { deviceClass, id, kind }: Judged
+) =>
+  kind === "number" &&
+  action === "number.set_value" &&
+  numberOf(data?.value) !== null &&
+  (deviceClass === "temperature" ||
+    TEMPERATURE_UNIT.test(held(id)?.unit ?? ""));
+
+/** The backend a layer id names. */
+const backendOf = (id: string) => id.slice(0, id.indexOf(":"));
+
+/** A heater's own switch or number where its heater is not reached, and so not named beside it. */
+const isStray = (reach: Reach, entity: Judged) =>
+  onHeater(entity) &&
+  !reach.reached.some(
+    ({ id, kind }) =>
+      HEATERS.has(kind) &&
+      !reach.withheld(id) &&
+      entity.siblings.some(
+        (sibling) => id === `${backendOf(entity.id)}:${sibling.entity}`
+      )
+  );
+
+/** Whether the question names an entity in its first line, rather than count it. */
+const isNamed = (call: AskedCall, reach: Reach, entity: Judged) =>
+  alwaysNamed(reach.sensitive, entity) ||
+  setsHeatingNumber(call, reach.held, entity) ||
+  isStray(reach, entity);
+
+/** An entity's name, with the heater it belongs to where that is not named itself. */
+const withHeater = (
+  call: AskedCall,
+  reach: Reach,
+  entity: Judged,
+  name: string
+) => {
+  const device = readable(entity.deviceName ?? "");
+  const own = nameOf(entity);
+  return device === null ||
+    own === device ||
+    !(
+      isStray(reach, entity) ||
+      (onHeater(entity) && setsHeatingNumber(call, reach.held, entity))
+    )
+    ? name
+    : `${name} of "${device}"`;
+};
+
 /** What the call does to one entity, where the action alone does not say it. */
 const doing =
-  (call: AskedCall, { reached, sensitive, setpoint }: Reach) =>
-  (entity: Judged, name: string) => {
+  (call: AskedCall, reach: Reach) => (entity: Judged, bare: string) => {
+    const { held, reached, setpoint } = reach;
     const { id, kind, unit } = entity;
+    const name = withHeater(call, reach, entity, bare);
+    if (setsHeatingNumber(call, held, entity)) {
+      const now = held(id);
+      const unitNow = now?.unit ?? null;
+      return `${name} from ${degrees(now?.value ?? null, unitNow)} to ${degrees(numberOf(call.data?.value), unitNow)}`;
+    }
     if (changesSetpoint(call, kind)) {
       return changeOf(call, setpoint, entity, name);
     }
@@ -157,7 +221,7 @@ const doing =
       !entity.targeted &&
       kind !== "scene" &&
       reached.some((each) => each.kind === "scene");
-    if (!byScene || !alwaysNamed(sensitive, entity)) {
+    if (!byScene || !isNamed(call, reach, entity)) {
       return name;
     }
     if (HEATERS.has(kind)) {
@@ -175,13 +239,33 @@ const saying = (call: AskedCall, reach: Reach) => {
     isOpaque(entity) ? `${does(entity, name)}${UNLISTED}` : does(entity, name);
 };
 
-/** How many a person keeps hidden, never which. */
-const hiddenOf = (hidden: readonly Judged[]) =>
-  hidden.length === 0
-    ? []
-    : [
-        `and ${hidden.length} you keep hidden${hidden.some(isOpaque) ? UNLISTED : ""}`,
-      ];
+const KINDS_AS_SAID: ReadonlyMap<string, string> = new Map([
+  ["alarm_control_panel", "alarm"],
+  ["climate", "heater"],
+  ["water_heater", "hot-water tank"],
+]);
+
+/** How many a person keeps hidden, never which; and the kind of one that is always named. */
+const hiddenOf = (
+  hidden: readonly Judged[],
+  setting: Reach["sensitive"]
+): string[] => {
+  if (hidden.length === 0) {
+    return [];
+  }
+  const kinds = hidden.flatMap((entity) =>
+    saidWhenHidden(setting, entity)
+      ? [KINDS_AS_SAID.get(entity.kind) ?? entity.kind.replaceAll("_", " ")]
+      : []
+  );
+  const among = [...new Set(kinds)].map((kind) => {
+    const count = kinds.filter((each) => each === kind).length;
+    return `${count} ${kind}${count === 1 ? "" : "s"}`;
+  });
+  return [
+    `and ${hidden.length} you keep hidden${among.length === 0 ? "" : `, among them ${among.join(", ")}`}${hidden.some(isOpaque) ? UNLISTED : ""}`,
+  ];
+};
 
 /** How many of each kind, as one part of the line: "9 lights, 2 players". */
 const countedKinds = (kinds: readonly string[]) => {
@@ -265,9 +349,12 @@ export const questionOf = (
     ({ id, kind }) => named.includes(id) || actsOn(call.action, kind)
   );
   const visible = affected.filter(({ id }) => !reach.withheld(id));
-  const must = visible.filter((entity) => alwaysNamed(reach.sensitive, entity));
+  const must = visible.filter((entity) => isNamed(call, reach, entity));
   const others = visible.filter((entity) => !must.includes(entity));
-  const hidden = hiddenOf(affected.filter(({ id }) => reach.withheld(id)));
+  const hidden = hiddenOf(
+    affected.filter(({ id }) => reach.withheld(id)),
+    reach.sensitive
+  );
 
   // One the backend did not report is still named, by its id.
   const targets = named.map((id) => {

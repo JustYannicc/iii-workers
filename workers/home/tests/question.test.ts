@@ -227,8 +227,8 @@ test("what a person keeps hidden is counted, never named", async () => {
   );
   const { words } = await ask(run, everything("den"));
   assert.match(words, /fake:light\.den \(Den lamp/u);
-  assert.match(words, /and 2 you keep hidden/u);
-  assert.doesNotMatch(words, /climate|heater|floor/iu);
+  assert.match(words, /and 2 you keep hidden, among them 2 heaters/u);
+  assert.doesNotMatch(words, /climate|Den heater|floor/iu);
 });
 
 test("a scene that holds something else by the yes is refused, and nothing runs", async () => {
@@ -419,7 +419,10 @@ test("a hidden script still says that it can do more", async () => {
     action: "scene.turn_on",
     target: { entities: ["fake:scene.leaving"] },
   });
-  assert.match(words, /and 1 you keep hidden \(can do more than is listed/u);
+  assert.match(
+    words,
+    /and 1 you keep hidden, among them 1 script \(can do more than is listed/u
+  );
   assert.doesNotMatch(words, /goodnight/u);
 });
 
@@ -539,4 +542,79 @@ test("a device's many sensors are counted, and a name nobody sees gives way to t
     data: { parameter: 3 },
   });
   assert.match(firstLine(words), /: lock\.den; 12 sensors, with parameter 3/u);
+});
+
+/** A radiator with a child lock and a comfort temperature on its device, in one room. */
+const radiator = () => {
+  const device = "Bathroom radiator";
+  const flat = inRoom("bath", [
+    ["climate.bath", device],
+    ["switch.bath_child_lock", "Child lock"],
+    ["number.bath_comfort", "Comfort", { state: "19", unit: "°C" }],
+  ]);
+  const heater = {
+    deviceClass: null,
+    entity: "climate.bath",
+    kind: "climate",
+  };
+  for (const entity of ["switch.bath_child_lock", "number.bath_comfort"]) {
+    flat.facts.set(entity, { deviceName: device, siblings: [heater] });
+  }
+  return flat;
+};
+
+test("a radiator's own switch is counted beside it, and named with it when it is reached alone", async () => {
+  const flat = radiator();
+  const [like] = flat.states;
+  assert.ok(like);
+  flat.states.push(
+    ...lights(9).map(([entity, name]) => ({
+      ...like,
+      area: "bath",
+      entity,
+      kind: "light",
+      name,
+    }))
+  );
+  const { run } = setup(flat);
+  const all = await ask(run, everything("bath"));
+  assert.match(
+    firstLine(all.words),
+    /"Bathroom radiator" \(climate\); 9 lights, 1 switch, 1 number/u
+  );
+  const alone = await ask(run, {
+    action: "switch.turn_off",
+    target: { areas: ["fake:bath"] },
+  });
+  assert.match(
+    alone.words,
+    /fake:switch\.bath_child_lock \(Child lock, in fake:bath\) of "Bathroom radiator"/u
+  );
+});
+
+test("a number that sets a temperature is asked about as heating, with its value before and after", async () => {
+  const { run } = setup(radiator());
+  const { words } = await ask(run, {
+    action: "number.set_value",
+    data: { value: 22 },
+    target: { areas: ["fake:bath"] },
+  });
+  assert.match(
+    words,
+    /\(Comfort, in fake:bath\) of "Bathroom radiator" from 19 °C to 22 °C/u
+  );
+});
+
+test("a lock a person keeps hidden is said by its kind, never by its name", async () => {
+  const { run } = setup(
+    inRoom("den", [
+      ["light.den", "Den lamp"],
+      ["lock.den", "Den door"],
+      ["fan.den", "Den fan"],
+    ]),
+    { withheld: ["lock", "fan"] }
+  );
+  const { words } = await ask(run, everything("den"));
+  assert.match(words, /and 2 you keep hidden, among them 1 lock$/u);
+  assert.doesNotMatch(words, /Den door|Den fan|lock\.den/u);
 });

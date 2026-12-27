@@ -12,11 +12,10 @@ import {
   changeOf,
   changesSetpoint,
   degrees,
-  HEATERS,
   questionOf,
 } from "../question.ts";
 import type { Reach } from "../question.ts";
-import { actsOn } from "../sensitive.ts";
+import { actsOn, HEATERS } from "../sensitive.ts";
 import type { Judged } from "../sensitive.ts";
 import { settings } from "../settings.ts";
 import { isWithheld } from "../withheld.ts";
@@ -82,12 +81,24 @@ export const approvalWords = (input: ActionInput, reached: readonly Judged[]) =>
     const isScene = reached.some(({ kind }) => kind === "scene");
     // A caller can name a room without knowing what is in it: a hidden heater is never read.
     const read = heaters.flatMap(({ id }) => (isHidden(id) ? [] : [id]));
-    const states =
-      read.length > 0 && (setsTemperature || isScene)
-        ? yield* statesById(read)
+    // A number may be a temperature, which only its unit says.
+    const numbers =
+      input.action === "number.set_value"
+        ? reached.flatMap(({ id, kind }) =>
+            kind === "number" && !isHidden(id) ? [id] : []
+          )
         : [];
+    const wanted = [...(setsTemperature || isScene ? read : []), ...numbers];
+    const states = wanted.length > 0 ? yield* statesById(wanted) : [];
     const byId = new Map(states.map((state) => [state.entity, state]));
     const reach: Reach = {
+      held: (id) => {
+        const state = byId.get(id);
+        const value = Number(state?.state);
+        return state === undefined
+          ? undefined
+          : { unit: state.unit, value: Number.isFinite(value) ? value : null };
+      },
       reached,
       sensitive,
       setpoint: (id, key) => numberOf(byId.get(id)?.attributes[key]),
