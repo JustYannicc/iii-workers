@@ -12,17 +12,13 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - { name: harness tests, folder: harness, run: cargo test --locked --all-features --no-fail-fast }
-          - { name: harness lint, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: ide tests, folder: ide, run: cargo test --locked --all-features --no-fail-fast }
-          - { name: ide lint, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: console, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm lint:design && pnpm exec tsc -b --noEmit && pnpm exec vitest run" }
+          - { name: schemas, folder: harness, run: cargo test --locked --test schemas }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: f645d0209d587101f6512a528966a5c3416095c4
+      COMMIT: 2885ccd7a12b2854f20f95059c5e8262e0c9fcbe
       FOLDER: ${{ matrix.folder }}
       ALSO: ""
       SKIP_UI_BUILD: "1"
@@ -61,15 +57,6 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
-      - name: Write the new schemas, which the commit doesn't have yet
-        if: matrix.name == 'harness tests'
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          (cd harness && UPDATE_GOLDENS=1 cargo test --locked --test schemas)
-          git add -A harness/tests/golden && git diff --cached -- harness/tests/golden > golden.patch && git diff --cached --stat
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: matrix.name == 'harness tests'
-        with: { name: golden, path: golden.patch, retention-days: 3 }
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
@@ -81,7 +68,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f645d0209d587101f6512a528966a5c3416095c4 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2885ccd7a12b2854f20f95059c5e8262e0c9fcbe && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-found.spec.ts > ade/web/e2e/zz-found.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
@@ -100,7 +87,7 @@ jobs:
           wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
           cp target/stack/debug/harness-integration bin/harness-integration
           cargo build --locked --manifest-path harness/Cargo.toml --bin harness && cp target/stack/debug/harness bin/harness
-          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css
+          mkdir -p ide/ui/dist && touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
           cargo build --locked --manifest-path ide/Cargo.toml --bin ide && cp target/stack/debug/ide bin/ide
       - name: Made-up folders
         run: sudo mkdir -p /home/ada && sudo chown -R "$USER" /home/ada && mkdir -p /home/ada/{web/public,docs/static,garden,dark,trick}
