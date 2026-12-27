@@ -1,0 +1,84 @@
+name: Proof of a public page change
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+  actions: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  try:
+    name: in ${{ matrix.browser }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the try and both commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" try
+          get() { git init -q "$1" && git -C "$1" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$2" && git -C "$1" checkout -q FETCH_HEAD && git -C "$1" log --oneline -1; }
+          get code 9d70e6a09c093e60187ca4f3b732e8639da9ce16
+          get mcp 72a3f7f3f3a6452359327e189ab80eebd66ec2ba
+          gh run download 52098540227 -R "$GITHUB_REPOSITORY" -D got
+          mkdir bin; for p in harness secrets ide ade; do mv "got/$p/$p" bin/; done; chmod +x bin/*
+      - name: iii
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Packages and the browser
+        run: |
+          npm install -g pnpm@11.13.1
+          (cd code && pnpm install --frozen-lockfile)
+          (cd mcp && pnpm install --frozen-lockfile --ignore-scripts --filter '@iii-workers/mcp-client-ui...' && cd mcp-client/ui && node build.mjs)
+          (cd code/ade/web && pnpm exec playwright install --with-deps ${{ matrix.browser }})
+      - name: Try it
+        run: |
+          export III_BIN="$(command -v iii)" PERSON="$PWD/person" T="$PWD" B="$PWD/bin"
+          mkdir -p shots person; cd code
+          BUILT="harness=$B/harness secrets=$B/secrets ide=$B/ide ade=$B/ade" "$T/try/kit/scratch" up || { tail -80 "$HOME"/scratch/*/compose.log | cut -c1-300; exit 1; }
+          EXTRA_OVER="mcp-client=$T/mcp/mcp-client/ui/dist" "$T/try/kit/scratch" web harness | tail -4
+          . "$HOME/scratch/code/ports"
+          node "$T/try/kit/fake-mcp.mjs" 49777 > "$T/shots/mcp.log" 2>&1 &
+          timeout 900 node "$T/try/try.mjs" "http://127.0.0.1:$WEB_PORT/" "$T/try/kit/scratch" "$HOME/scratch/code" "$T/shots" "$PWD/ade/web" 49777 ${{ matrix.browser }} || bad=1
+          "$T/try/kit/scratch" down || true
+          [ -z "${bad:-}" ] || { tail -40 "$HOME/scratch/code/compose.log" | cut -c1-300; exit 1; }
+      - name: Pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures-${{ matrix.browser }}
+          path: shots
+          retention-days: 7
+  pages:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "console types and design", commit: 9d70e6a09c093e60187ca4f3b732e8639da9ce16, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm lint:design && pnpm exec biome ci src/lib/pasted-keys src/components/chat/pasted-keys src/components/chat/Composer.pasted-keys.test.tsx" }
+          - { name: "console tests 1 of 2", commit: 9d70e6a09c093e60187ca4f3b732e8639da9ce16, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=1/2" }
+          - { name: "console tests 2 of 2", commit: 9d70e6a09c093e60187ca4f3b732e8639da9ce16, run: "cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib src/components/chat --shard=2/2" }
+          - { name: "each guard broken once", commit: 9d70e6a09c093e60187ca4f3b732e8639da9ce16, run: "(cd ade/web && node scripts/generate-vendor-shims.mjs) && python3 ../break.py" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          curl -fsSL -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github.raw" -o ../break.py "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/break.py?ref=$GITHUB_SHA"
+      - name: Packages
+        working-directory: code
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Run it
+        working-directory: code
+        run: ${{ matrix.run }}
