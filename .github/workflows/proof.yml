@@ -14,7 +14,7 @@ jobs:
         include:
           - { name: engines, commit: 8bfc5135839a307abe48da60ba5d535016c66b08, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/components src/pages/Configuration && pnpm lint:design" }
           - { name: broadcast, commit: b6f583b415ea93838c43208102207c91a87d6776, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm exec vitest run src/lib src/components src/pages && pnpm lint:design" }
-          - { name: broadcast in a browser, commit: b6f583b415ea93838c43208102207c91a87d6776, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/broadcast-mode.spec.ts --project=chromium --reporter=line --workers=2" }
+          - { name: broadcast in a browser, commit: b6f583b415ea93838c43208102207c91a87d6776, dir: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec playwright install --with-deps chromium && pnpm exec playwright test e2e/broadcast-mode.spec.ts --reporter=line --workers=2" }
           - { name: console-ui, commit: 68479fd32702e5c237a8d8d0ed1421299c1729fe, dir: packages/console-ui, run: "node --test private-text.test.mjs" }
           - { name: iii-cloud, commit: 68479fd32702e5c237a8d8d0ed1421299c1729fe, dir: iii-cloud/ui, run: "pnpm run build && pnpm test" }
           - { name: ide, commit: 68479fd32702e5c237a8d8d0ed1421299c1729fe, dir: ide/ui, run: "pnpm run build && pnpm test" }
