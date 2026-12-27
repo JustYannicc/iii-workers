@@ -12,7 +12,7 @@ jobs:
       matrix:
         include:
           - name: tests
-            commit: 1220ab5016fe41409d35cdd286e849d49cf77885
+            commit: 448db0ecc637808b20dd0f0a36b822461c7b96bd
             run: |
               cat /sys/kernel/security/lsm; uname -r
               cargo fmt --check
@@ -22,7 +22,7 @@ jobs:
               cargo test --locked --all-features lock -- --nocapture > lock.txt 2>&1; tail -n 40 lock.txt
               ! grep -n 'skipped:' lock.txt
           - name: program
-            commit: 1220ab5016fe41409d35cdd286e849d49cf77885
+            commit: 448db0ecc637808b20dd0f0a36b822461c7b96bd
             run: |
               cargo build --release --locked --bin tailscale
               sha256sum target/release/tailscale
