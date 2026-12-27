@@ -41,14 +41,25 @@ const current = (observedAt: number, at: number, longest: number) =>
 // further back, nobody looked at the account in between.
 const longestApart = 90_000;
 
+// Codex can date a limit a few seconds early. Then its last answer without a
+// balance comes just after that date.
+const earlyDate = 5000;
+
+const endedAfter = (
+  { resetAt }: WindowReading,
+  { observedAt, provider }: RouteReading
+) =>
+  resetAt !== null &&
+  (provider === "codex"
+    ? resetAt >= observedAt - earlyDate
+    : resetAt > observedAt);
+
 // The account is still connected, and a limit that ended after its last answer
 // explains why the capture has no balances. A failed read looks the same.
 const endedSince = (route: RouteReading, prior: RouteReading, at: number) =>
   route.connected &&
   current(route.observedAt, at, DEFAULT_MAX_SAMPLE_GAP_MS) &&
-  prior.windows.some(
-    (w) => ended(w, at) && (w.resetAt ?? 0) > route.observedAt
-  );
+  prior.windows.some((w) => ended(w, at) && endedAfter(w, route));
 
 const bridgeRoute = (
   route: RouteReading,
