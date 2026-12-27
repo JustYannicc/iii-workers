@@ -243,6 +243,24 @@ const recent = defineFunction({
   internal: true,
   readOnly: true,
 });
+const optionsBefore = Schema.Struct({
+  accounts: option,
+  ...recentOptions.fields,
+});
+// Watch before it could keep an account apart.
+const beforeApart = defineFunction({
+  id: gauges.id,
+  description: gauges.description,
+  input: Schema.StructWithRest(optionsBefore, [
+    Schema.Record(Schema.String, Schema.Unknown),
+  ])
+    .check(...dashboardInputChecks(Object.keys(optionsBefore.fields)))
+    .pipe(Schema.decodeTo(optionsBefore)),
+  output: gauges.output,
+  error: gauges.error,
+  internal: true,
+  readOnly: true,
+});
 const previous = defineFunction({
   id: gauges.id,
   description: gauges.description,
@@ -294,6 +312,40 @@ for (const mode of ["legacy", "redacted"]) {
     assert.deepEqual(result, view);
     assert.deepEqual(asked, [{ speed: true, subscriptions: true }, {}]);
     assert.equal(reads, 1);
+  });
+
+  test(`a ${mode} Watch that does not know accounts kept apart keeps every older option`, async () => {
+    vi.stubEnv("III_EFFECT_FAILURE_WIRE_MODE", mode);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const input = { accounts: true, bounds: true, live: true } as const;
+    const asked: unknown[] = [];
+    const result = await Effect.runPromise(
+      call(teamGauges, { ...input, apart: true }).pipe(
+        Effect.provide(
+          serve(
+            teamGaugesLive,
+            implement(beforeApart, (received) =>
+              Effect.sync(() => {
+                asked.push(received);
+                return view;
+              })
+            )
+          ).pipe(
+            Layer.provide(configured),
+            Layer.provideMerge(
+              testLayer({
+                name: "gateway",
+                caller: { worker: "browser:console-1" },
+              })
+            )
+          )
+        )
+      )
+    );
+    assert.deepEqual(result, view);
+    assert.deepEqual(asked, [input]);
   });
 
   test(`a ${mode} Watch that does not know missing accounts keeps every older option`, async () => {
@@ -406,6 +458,16 @@ test("figures without every account reach only a reader that can say so", async 
       ],
     });
   }
+});
+
+test("figures beside an account kept apart reach only a reader that can say so", async () => {
+  const partial: Gauges = { providers: [{ ...estimate, apart: 1 }] };
+  const read = async (input: typeof teamGauges.input.Type) =>
+    await Effect.runPromise(world(configured, undefined, partial, input).read);
+  assert.deepEqual(await read({ apart: true }), partial);
+  assert.deepEqual(await read({ accounts: true, bounds: true }), {
+    providers: [{ observedAt: now, provider: "codex", state: "unavailable" }],
+  });
 });
 
 test("a bound reaches only a reader that asked for it, even with an eager newer source", async () => {

@@ -373,6 +373,29 @@ test("an interrupted read frees the slot", async () => {
   );
 });
 
+test("only a gateway that asks for it learns of an account kept apart", async () => {
+  const [stage] = synthetic.stages;
+  const [row] = stage?.providers ?? [];
+  assert.ok(stage && row);
+  const beside = {
+    ...synthetic,
+    stages: [{ ...stage, providers: [{ ...row, apart: 1 }] }],
+  };
+  const live = serveWith(() => Effect.succeed(beside), "gateway");
+  const read = async (input: typeof forecast.input.Type) => {
+    const answer = await Effect.runPromise(
+      call(forecast, input).pipe(Effect.provide(live))
+    );
+    const [shown] = answer.stages[0]?.providers ?? [];
+    return [shown?.apart, shown?.required];
+  };
+  assert.deepEqual(await read({ apart: true, teamSizes: [] }), [
+    1,
+    row.required,
+  ]);
+  assert.deepEqual(await read({ teamSizes: [] }), [undefined, null]);
+});
+
 test("a read past its deadline is the fixed unavailable failure, and frees the slot", async () => {
   let reads = 0;
   const read: ReadForecast<never> = () =>

@@ -230,7 +230,7 @@ export const readGaugePlan = prepare({ teamSizes: [] }, "gauges").pipe(
       view.providers.some((row) => row.state === "learning")
         ? { ...view, learningSince: result.cutoff }
         : view;
-    return gaugePlan(answer, result, result.inventoryNow);
+    return gaugePlan(answer, result, result.captured);
   }),
   Effect.mapError((failure) =>
     failure instanceof PlanTimeout ||

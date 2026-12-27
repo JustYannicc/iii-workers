@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
 
 import { Effect } from "effect";
+import { quotaReasons } from "health-contract/forecast-view";
 
 import { WatchUnavailable } from "./failure.ts";
 import type { Signal } from "./incidents.ts";
@@ -103,6 +104,8 @@ const poolAlerts = (
 };
 
 const shortage = {
+  grown:
+    "The accounts with a weekly limit miss the configured reserve at the use of past weeks. The team has grown since.",
   past: "Demand exceeded the configured reserve in each of the last two weeks.",
   period:
     "Demand within one limit period exceeds that limit at the configured reserve.",
@@ -216,6 +219,9 @@ export const alerts = ({
         kind: "reserve",
         details: shortage[plan.shortLimit ?? "refused"],
       });
+    }
+    if (breaches.has(provider) && plan?.reason === quotaReasons.grown) {
+      signals.push({ ...common, kind: "reserve", details: shortage.grown });
     }
     if (breaches.has(provider) && plan?.quality === "ready") {
       signals.push({

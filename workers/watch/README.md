@@ -346,6 +346,20 @@ An account can lack a usable reading for longer, or for weeks when its provider 
 
 For other providers, only weeks in which every account was read count.
 
+### An account without a weekly limit
+
+Some Claude Team seats have a five-hour limit and a week for single models such as Fable, but none for all models. The plan counts in weeks, and no reading tells what a session of such a seat is worth in them. So Watch keeps the seat apart: the plan leaves out its limits and its use, as if the pool did not have it. The other accounts keep the figures they would have without it.
+
+- **Forecast:** the count for the people enrolled now, for the other accounts. It holds while the seat goes on doing its share. A larger team gets the reason instead of a count, because the work of the seat is missing from the use per person. The same goes for today’s team once it is about a tenth larger than the average team of each complete week: **The team grew beside an account without a weekly limit** stays until a week with the new team is complete. Less growth is enough if the seats did much of the work: what the figures cannot show may take at most half of the reserve. Watch measures that share by the five-hour limits, as if a session were worth the same on every account. On a larger plan it is worth more, and with a seat of more than about twice the size the missing work can take more than that half. There is no monthly cost, since the price of the seat is not known.
+- **Gauge:** the figures of the others, and how many accounts are kept apart.
+- **Warnings:** about the reserve as for a pool without the seat, also while the team has outgrown the figures. There is none about the budget while a seat is kept apart.
+- **Recognised by its limits** in the stored readings: a five-hour limit and a week for a model, without one for all models. A seat that gets such a week stays apart until the older readings leave the history, after 36 days. An account without any limit was [not read](#an-account-that-was-not-read).
+- **Once the seat is gone,** not connected or unread for an hour, others do its work. The weeks until then do not show that, so Claude starts over with **learning**. After you remove the seat it has figures again when two weeks are complete. While it is still there but signed out, the forecast treats it like any account that is not connected. When it is back, the earlier weeks count again at once.
+- **Only such seats:** no figures, and the reason **No Claude account has a weekly limit for all models**.
+- **Named in the prices as the account that new ones equal:** it cannot be copied, so there is a count only while the other accounts are enough.
+
+Both reads give the number as `apart`, to a caller that sends `apart: true`. Any other gets no figures for Claude while a seat is kept apart.
+
 ### Weekly minimum
 
 The administrator page also sends `minimumAccounts: true`. Watch returns `maxWithMinimum: 1000` for a single addition or the initial read. Above the exact limit, Watch checks the same inventory and history but skips placement for both current and proposed enrolment. Within the limit it can show a minimum alongside a review when the search actually ran out of attempts at 256 extra accounts. A blocked trial or a later stage inheriting an exhausted budget is insufficient. Older clients receive the previous fields and refusals.

@@ -14,6 +14,7 @@ import {
   ForecastAdditionLimit,
   ForecastReason,
   maxStageSize,
+  quotaReasons,
 } from "health-contract/forecast-view";
 import type { Forecast } from "health-contract/forecast-view";
 import { callerIs, EvlogLogger, implement } from "iii-effect";
@@ -58,8 +59,43 @@ class UnknownReason extends Schema.TaggedError<UnknownReason>()(
   {}
 ) {}
 
+type Plan = Projection["stages"][number]["providers"][number];
+
 // Field by field, so nothing the planner adds later reaches the page.
-export const published = (projection: Projection, minima = false) =>
+const minimumOf = ({ exactNotComputed, minimumAccounts }: Plan) =>
+  exactNotComputed && {
+    exactNotComputed: true as const,
+    ...(minimumAccounts !== undefined && { minimumAccounts }),
+  };
+const figuresOf = (plan: Plan, minima: boolean, apart: boolean) => {
+  // An older page would take the figures for those of all accounts.
+  if (plan.apart !== undefined && !apart) {
+    return {
+      additional: null,
+      monthlyUsd: null,
+      quality: "review" as const,
+      reason: quotaReasons.unknown,
+      required: null,
+    };
+  }
+  return {
+    ...(plan.apart !== undefined && { apart: plan.apart }),
+    ...(minima && minimumOf(plan)),
+    ...(plan.provider === "claude" &&
+      plan.quality === "ready" &&
+      plan.limitingWeek === "fable" && { limitingWeek: "fable" as const }),
+    additional: plan.additional,
+    monthlyUsd: plan.monthlyUsd,
+    quality: plan.quality,
+    required: plan.required,
+  };
+};
+
+export const published = (
+  projection: Projection,
+  minima = false,
+  apart = false
+) =>
   Effect.gen(function* publish() {
     const stages: Forecast["stages"][number][] = [];
     for (const stage of projection.stages) {
@@ -69,26 +105,11 @@ export const published = (projection: Projection, minima = false) =>
           return yield* new UnknownReason();
         }
         providers.push({
-          ...(minima &&
-            plan.exactNotComputed && {
-              exactNotComputed: true as const,
-              ...(plan.minimumAccounts !== undefined && {
-                minimumAccounts: plan.minimumAccounts,
-              }),
-            }),
-          ...(plan.provider === "claude" &&
-            plan.quality === "ready" &&
-            plan.limitingWeek === "fable" && {
-              limitingWeek: "fable" as const,
-            }),
+          reason: plan.reason,
+          ...figuresOf(plan, minima, apart),
           provider: plan.provider,
           paid: plan.paid,
           healthy: plan.healthy,
-          quality: plan.quality,
-          reason: plan.reason,
-          required: plan.required,
-          additional: plan.additional,
-          monthlyUsd: plan.monthlyUsd,
           baseline: EXACT_FIGURES ? plan.baseline : null,
           demand: EXACT_FIGURES ? plan.demand : null,
           weeklyGap: EXACT_FIGURES ? plan.weeklyGap : null,
@@ -142,7 +163,8 @@ export const forecastLive = <R = never, Size = never>(
   const once = (
     teamSizes: readonly number[],
     singleAddition = false,
-    minima = false
+    minima = false,
+    apart = false
   ) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
@@ -176,7 +198,7 @@ export const forecastLive = <R = never, Size = never>(
             ...(size && { admittedThrough: tier?.windows ?? null }),
           })
         ).pipe(
-          Effect.flatMap((row) => published(row, minima)),
+          Effect.flatMap((row) => published(row, minima, apart)),
           Effect.mapError(unavailable)
         ),
         new ForecastBusy({
@@ -191,26 +213,33 @@ export const forecastLive = <R = never, Size = never>(
           } satisfies Forecast)
         : answer;
     });
-  return implement(forecast, ({ teamSizes, singleAddition, minimumAccounts }) =>
-    Effect.gen(function* readForPage() {
-      const allowed = yield* callerIs((worker) => worker === "gateway");
-      if (!allowed) {
-        return yield* new ForecastRefused({
-          message: "watch::forecast answers the gateway only",
-        });
-      }
-      return yield* once(teamSizes, singleAddition, minimumAccounts).pipe(
-        Effect.timeoutOrElse({
-          duration: deadline,
-          orElse: () => Effect.fail(unavailable()),
-        })
-      );
-    }).pipe(
-      // Translate before iii-effect records the failure in the wide event.
-      Effect.catchDefect(() => Effect.fail(unavailable())),
-      Effect.tap(() => record("ok")),
-      Effect.tapError((failure) => record(outcomeOf(failure)))
-    )
+  return implement(
+    forecast,
+    ({ apart, teamSizes, singleAddition, minimumAccounts }) =>
+      Effect.gen(function* readForPage() {
+        const allowed = yield* callerIs((worker) => worker === "gateway");
+        if (!allowed) {
+          return yield* new ForecastRefused({
+            message: "watch::forecast answers the gateway only",
+          });
+        }
+        return yield* once(
+          teamSizes,
+          singleAddition,
+          minimumAccounts,
+          apart
+        ).pipe(
+          Effect.timeoutOrElse({
+            duration: deadline,
+            orElse: () => Effect.fail(unavailable()),
+          })
+        );
+      }).pipe(
+        // Translate before iii-effect records the failure in the wide event.
+        Effect.catchDefect(() => Effect.fail(unavailable())),
+        Effect.tap(() => record("ok")),
+        Effect.tapError((failure) => record(outcomeOf(failure)))
+      )
   );
 };
 

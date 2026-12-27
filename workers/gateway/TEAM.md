@@ -52,6 +52,8 @@ If some requests hit account limits, or one of the last four weeks is incomplete
 
 If an account could not be read, the dial stays and its status line says how many, such as **1 of 5 accounts not measured**. It counts that account as unused, so there may be less spare quota. The forecast shows a minimum (**≥**). Apps opt in with `accounts: true` beside `bounds: true`. With fewer than three people enrolled, the dial is withheld and only the number of accounts not measured appears.
 
+A Claude seat without a weekly limit for all models is [kept apart](https://github.com/JustYannicc/iii-workers/blob/main/workers/watch/README.md#an-account-without-a-weekly-limit). Dial and forecast show the other accounts and say so, for example **Enough · 1 kept apart**. The figures hold while that seat goes on doing its share. **Plan for more people** gives the reason instead of a count. Apps opt in with `apart: true`.
+
 **Details → Change** opens Watch’s **Capacity reserve (fraction)** setting. The default is 0.2 for 20%. The next successful monitor check saves the new reserve for both the dial and the forecast. Refresh each open view after that check. No restart is needed.
 
 A surge replaces the status line with a speed multiple. The dial multiplies the ordinary load (100 minus the spare percentage) by that multiple, up to ten. An estimate of 60% spare at double speed shows 20% spare. Zero means the higher pace could exhaust quota. A surge alone cannot establish how many accounts are missing. Open **Details** for both readings. A later refresh clears the speed when recent use no longer qualifies. Watch withholds speed and the adjustment for fewer than three enrolled people.

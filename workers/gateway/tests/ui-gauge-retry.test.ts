@@ -180,6 +180,7 @@ test("an older gateway can reject the new fields and still show an ordinary esti
     [
       {
         accounts: true,
+        apart: true,
         bounds: true,
         live: true,
         speed: true,

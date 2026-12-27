@@ -32,6 +32,8 @@ export interface ForecastRow {
   readonly added: ForecastCell;
   readonly review: { readonly reason: string; readonly short: boolean } | null;
   readonly verdict: LabVerdict;
+  /** What the counts leave out. */
+  readonly note: string | null;
 }
 
 export interface ForecastModel {
@@ -53,6 +55,20 @@ const usd = new Intl.NumberFormat("en-US", {
 });
 const money = (value: number | null) =>
   value === null ? null : `${usd.format(value)} a month`;
+
+/** The accounts that the figures leave out, for the forecast and the dial. */
+export const keptApart = (apart: number) =>
+  `${plural(apart, "account", "accounts")} kept apart, because ${apart === 1 ? "it" : "they"} had no weekly limit at some time in the last 36 days. The figures leave out ${apart === 1 ? "its" : "their"} quota and use, and hold while ${apart === 1 ? "it goes" : "they go"} on doing ${apart === 1 ? "its" : "their"} share.`;
+
+const apartNote = (now: ForecastProviderView, added?: ForecastProviderView) => {
+  if (now.apart === undefined) {
+    return null;
+  }
+  const shown = now.required !== null || now.minimumAccounts !== undefined;
+  const note = shown ? keptApart(now.apart) : null;
+  const later = added?.apart === undefined ? null : added.reason;
+  return [note, later && `${later}.`].filter(Boolean).join(" ") || null;
+};
 
 const refused = "Blocked work is not quantified";
 export const missed =
@@ -180,12 +196,17 @@ export const forecastModel = (view: ForecastView): ForecastModel => {
       const later = added?.providers.find(
         (entry) => entry.provider === row.provider
       );
-      const reason = reviewReason(row, later);
+      // Beside an account kept apart, the note says why nothing is sized.
+      const reason = reviewReason(
+        row,
+        later?.apart === undefined ? later : undefined
+      );
       return {
-        accounts: `${row.healthy} healthy · ${row.paid} paid`,
+        accounts: `${row.healthy} healthy · ${row.paid} paid${row.apart === undefined ? "" : ` · ${row.apart} kept apart`}`,
         added: later === undefined ? null : needs(later),
         key: row.provider,
         name: forecastName(row, later),
+        note: apartNote(row, later),
         now: needs(row),
         review:
           reason === null

@@ -21,6 +21,7 @@ export const refusal = {
   reset: { reason: quotaReasons.reset },
   stale: { reason: quotaReasons.stale },
   enrollment: { reason: quotaReasons.enrollment },
+  weekless: { reason: quotaReasons.weekless },
 } as const;
 export type Refusal = (typeof refusal)[keyof typeof refusal];
 

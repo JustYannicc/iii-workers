@@ -68,6 +68,7 @@ const Rows = ({ model }: { model: ForecastModel }) => (
             </div>
           </div>
           {row.review && <p className="pool-quiet-body">{row.review.reason}</p>}
+          {row.note !== null && <p className="pool-quiet-body">{row.note}</p>}
         </li>
       ))}
     </ul>
