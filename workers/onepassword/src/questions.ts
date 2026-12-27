@@ -1,6 +1,6 @@
 // What this worker remembers of 1Password's answers. An answer can arrive minutes after it was
 // asked for, so it counts from its question: it is as old as that, and what a later question found
-// out stands. A refused token is the exception: it takes back everything.
+// out stands. A refused token is the exception: whenever it is heard, nothing found before counts.
 
 import type { ItemStore } from "./store.ts";
 
@@ -22,40 +22,44 @@ export interface Answered {
   readonly question: Question;
 }
 
-/**
- * The last answer for each store. `unsure`: it only says that 1Password gave none, so a real answer
- * to an earlier question still replaces it.
- */
+/** `found`: it is there. `refused`: 1Password said no. `none`: no answer came. */
+export type Says = "found" | "refused" | "none";
+
+/** The last answer for each store. `saysOf` tells what it says. */
 export const answersKept = <A extends Answered>(
-  unsure: (answer: A) => boolean = () => false
+  saysOf: (answer: A) => Says
 ) => {
   const kept = new WeakMap<ItemStore, A>();
-  const refused = new WeakMap<ItemStore, number>();
-  const standsBefore = (known: A, answer: A) =>
+  const overruled = new WeakMap<ItemStore, number>();
+  const counts = (store: ItemStore, answer: A) =>
+    saysOf(answer) === "refused" ||
+    answer.question.nth >= (overruled.get(store) ?? 0);
+  // No answer says nothing against an earlier question's real one.
+  const stands = (known: A, answer: A) =>
     known.question.nth >= answer.question.nth &&
-    (unsure(answer) || !unsure(known));
-  /** 1Password refused question `nth`: no answer to an earlier one counts any more. */
-  const overrule = (store: ItemStore, nth: number) => {
-    refused.set(store, Math.max(nth, refused.get(store) ?? 0));
-    if ((kept.get(store)?.question.nth ?? nth) < nth) {
-      kept.delete(store);
-    }
-  };
+    (saysOf(known) !== "none" || saysOf(answer) === "none");
   return {
     get: (store: ItemStore) => kept.get(store),
     forget: (store: ItemStore) => {
       kept.delete(store);
     },
-    /** 1Password refused the token: nothing asked until now counts any more. */
-    tokenRefused: (store: ItemStore) => {
-      overrule(store, asked + 1);
+    /**
+     * 1Password refused `question`: what was found for an earlier one counts no more, kept or still
+     * under way. Without a question, for any asked until now. A refusal that is kept stays.
+     */
+    overrule: (store: ItemStore, question?: Question) => {
+      const nth = question?.nth ?? asked + 1;
+      overruled.set(store, Math.max(nth, overruled.get(store) ?? 0));
+      const known = kept.get(store);
+      if (known !== undefined && !counts(store, known)) {
+        kept.delete(store);
+      }
     },
-    overrule,
     keep: (store: ItemStore, answer: A) => {
       const known = kept.get(store);
       if (
-        answer.question.nth >= (refused.get(store) ?? 0) &&
-        (known === undefined || !standsBefore(known, answer))
+        counts(store, answer) &&
+        (known === undefined || !stands(known, answer))
       ) {
         kept.set(store, answer);
       }
