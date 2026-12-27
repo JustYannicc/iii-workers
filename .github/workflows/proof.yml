@@ -17,12 +17,12 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: card, commit: 97ebde352bd2afd2905ed92d81717637ce4f37e0}
-          - {name: kiro, commit: 6edb42e504866c6feec6eed40e408f2386d943a3}
-          - {name: mode, commit: 20a249991818640cb309a2fe97a59028a62170b6}
-          - {name: pi, commit: 4998d4e7bcb7cf0e5cd9536409988efe9014ccc7}
-          - {name: real, commit: 9929f303c5479bf45bff98c5f447917f8cf76d8e}
-          - {name: grok, commit: 77a92ea97c55e227ad403f50e8bf81b225317190}
+          - {name: card, commit: cc1f3e0047bc731c75b52850139e97098ec01963}
+          - {name: kiro, commit: 3b74e1c7be1afa9e2b33a00e6a526f93510e491b}
+          - {name: mode, commit: 1d31fb63303744d607fd18171f7860c969e5cb34}
+          - {name: pi, commit: cdead46798a947337429a9080f9e2bdd9e211b0c}
+          - {name: real, commit: 6d8c469fbdedcfcf68b833e76bf7f901d69309d4}
+          - {name: grok, commit: 8946e5c2f753cfbdaceac8af5a5e0d843a716a7c}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -70,7 +70,7 @@ jobs:
         with: {node-version: '22.23.4'}
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9929f303c5479bf45bff98c5f447917f8cf76d8e && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6d8c469fbdedcfcf68b833e76bf7f901d69309d4 && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Stub the embedded page
         run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
