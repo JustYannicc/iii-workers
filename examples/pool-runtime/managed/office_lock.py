@@ -13,17 +13,23 @@ QUERY = 444, 1  # landlock_create_ruleset(2) and the flag that only asks for its
 TCP_SINCE = 4  # Linux 6.7
 ENGINE = ["docker", "ps", "--quiet", "--no-trunc", "--filter", "label=com.docker.compose.service=engine"]
 SOCKETS = "/opt/pool/project/data/tailscale-egress/*/tailscaled.sock"
-# Of each route's own program, what its network asks of this machine. Nothing else leaves the container.
+SETTINGS = "/opt/pool/project/config/default-tailscale.yaml"
+# Of each route's own program, what its network asks of this machine, and the port of the page that confirms
+# the office address. Nothing else leaves the container.
 ASK = f"""
-import glob, json, subprocess
+import glob, json, re, subprocess
+from pathlib import Path
+from urllib.parse import urlsplit
 asked = []
 for socket in glob.glob({SOCKETS!r}):
     text = subprocess.run(["tailscale", "--socket=" + socket, "status", "--json", "--peers=false"],
                           capture_output=True, timeout=10).stdout
     asked += (json.loads(text)["Self"].get("CapMap") or {{}}).keys()
-print(json.dumps(sorted(asked)))
+page = re.search("^ *check_url: *(.+)", Path({SETTINGS!r}).read_text(), re.MULTILINE)
+print(json.dumps([sorted(asked), page and urlsplit(page[1].strip("' ")).port or 443]))
 """
 FLOW_LOGS = "https://tailscale.com/cap/data-plane-audit-logs"
+PORT = 443  # The only one the release lets a locked route be asked for.
 
 
 def version():
@@ -44,15 +50,16 @@ def refusal():
     return None
 
 
-def asked_of_the_node():
-    """What the Tailscale network asks of the pool that runs here, or None where no pool answers."""
+def running():
+    """What the Tailscale network asks of the pool that runs here and its address page's port, or None where no pool answers."""
     try:
         engines = subprocess.run(ENGINE, check=True, capture_output=True, text=True, timeout=10).stdout.split()
         if len(engines) != 1:
             return None
         done = subprocess.run(["docker", "exec", engines[0], "python3", "-I", "-c", ASK], check=True,
                               capture_output=True, text=True, timeout=30)
-        return json.loads(done.stdout) or None
+        asked, page = json.loads(done.stdout)
+        return (asked, page) if asked else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
@@ -60,14 +67,18 @@ def asked_of_the_node():
 def main():
     if refused := refusal():
         return "Not ready: " + refused + "."
-    asked = asked_of_the_node()
-    if asked is None:
+    found = running()
+    if found is None:
         print("The kernel can lock the office route. No running pool answered, so its Tailscale network was not checked: "
               "look in the Tailscale admin console whether network flow logs are on. They must be off for this network.")
         return 0
+    asked, page = found
     if FLOW_LOGS in asked:
         return ("Not ready: this Tailscale network requires its machines to send logs (network flow logs). The locked "
                 "office route's cannot send any, so the pool would stay closed until they are switched off.")
+    if page != PORT:
+        return (f"Not ready: the page at check_url in tailscale.yaml is on port {page}. The locked office route can be asked "
+                f"for port {PORT} only, so the pool would stay closed. Move the page to port {PORT} first.")
     print("This host can run the release: the kernel can lock the office route, and its Tailscale network asks for no logs.")
     return 0
 
