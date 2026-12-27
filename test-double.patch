@@ -1,0 +1,70 @@
+diff --git a/harness/tests/integration/src/scenarios/console_streamed_text.rs b/harness/tests/integration/src/scenarios/console_streamed_text.rs
+index 8ff422f48e..83db09f294 100644
+--- a/harness/tests/integration/src/scenarios/console_streamed_text.rs
++++ b/harness/tests/integration/src/scenarios/console_streamed_text.rs
+@@ -37,6 +37,7 @@ pub(super) fn scenario() -> ScenarioFixture {
+                 3,
+             )),
+     )
++    .scenario_timeout_ms(1_200_000)
+     .verify(|run| run.expect_no_duplicate_messages())
+     .build()
+ }
+diff --git a/harness/tests/integration/src/scripted_router.rs b/harness/tests/integration/src/scripted_router.rs
+index b260af3eb3..828a2df2fb 100644
+--- a/harness/tests/integration/src/scripted_router.rs
++++ b/harness/tests/integration/src/scripted_router.rs
+@@ -521,6 +521,13 @@ async fn chat(
+     client: Arc<IIIClient>,
+     input: Value,
+ ) -> Result<Value, Error> {
++    let past_script = {
++        let state = state.lock().expect("router state");
++        state.next >= state.script.generations.len()
++    };
++    if past_script {
++        return ask_the_try(client, input).await;
++    }
+     let matched_input = without_advisory_tail_messages(&input);
+     // Match under the lock; stream outside it.
+     let (generation, writer_ref, request_id) = {
+@@ -672,6 +679,39 @@ async fn chat(
+         .map_err(|e| Error::Handler(format!("integration/response_serialize: {e}")))
+ }
+ 
++/// For a try in a browser, which makes more calls than a script can list: past
++/// the script the answer comes from `try::model`, a function the browser's own
++/// script registers. It is asked part by part, and may take its time.
++async fn ask_the_try(client: Arc<IIIClient>, input: Value) -> Result<Value, Error> {
++    let writer: OutputStream =
++        serde_json::from_value(input.get("writer_ref").cloned().unwrap_or(Value::Null))
++            .map_err(|e| Error::Handler(format!("integration/writer_ref: {e}")))?;
++    let mut part = 0;
++    loop {
++        let answer = client
++            .call(CallRequest {
++                function_id: "try::model".to_string(),
++                payload: json!({
++                    "request_id": input["request_id"],
++                    "session_id": input["session_id"],
++                    "messages": input["messages"],
++                    "part": part,
++                }),
++                action: None,
++                timeout_ms: Some(900_000),
++            })
++            .await?;
++        for frame in answer["frames"].as_array().into_iter().flatten() {
++            writer.send_text(&frame.to_string()).await?;
++        }
++        if answer["response"].is_object() {
++            writer.close().await?;
++            return Ok(answer["response"].clone());
++        }
++        part += 1;
++    }
++}
++
+ async fn await_gate(state: &Arc<Mutex<State>>, name: &str) {
+     let notify = {
+         let mut state = state.lock().expect("router state");
