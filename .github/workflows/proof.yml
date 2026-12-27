@@ -12,7 +12,7 @@ jobs:
       matrix:
         commit: # full hashes, pushed to the fork
           - ba885ce41cf995693880ed6c5a81e3a710ccdf9a
-          - 8b2638fbb3ef30e2a85f33923c6792c02f749bc2
+          - 2cc7305b186629e7be1a97ef79822acda42cdb0d
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
