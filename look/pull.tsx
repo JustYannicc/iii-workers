@@ -15,7 +15,7 @@ createRoot(document.getElementById('root') as HTMLElement).render(
     <div className="flex h-dvh flex-col">
       <MessageList messages={messages} />
       <div className="border-t border-edge p-4">
-        <LexicalShell onChange={() => {}} onSubmit={() => {}} placeholder="Message" />
+        <LexicalShell clearToken={0} onChange={() => {}} onSubmit={() => {}} placeholder="Message" />
       </div>
     </div>
   </TooltipProvider>,

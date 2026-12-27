@@ -9,7 +9,7 @@ w.text = ''
 createRoot(document.getElementById('root') as HTMLElement).render(
   <TooltipProvider>
     <div className="p-4">
-      <LexicalShell onChange={(t: string) => { w.text = t }} onSubmit={() => { w.sent += 1 }} placeholder="Message" />
+      <LexicalShell clearToken={0} onChange={(t: string) => { w.text = t }} onSubmit={() => { w.sent += 1 }} placeholder="Message" />
     </div>
   </TooltipProvider>,
 )

@@ -6,11 +6,12 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  RETURN: c5699b762ae52c5ca5f624dabab1653aee0775c5
+  RETURN: 79a0d173d0f898cf7c5866ef116bf6605b6ca75e
   BACK: 40f6244fead40a1dfe03614f6129e8433310c063
   TYPED: ccb5dcf63259ce9f2cc02826a7279dd91bdd37c7
   SHARE: a5231f05817212c3ea5693c4f52038777fd149bf
-  PULL: bef26e0c50841cdc044130f0d5bb661893a228af
+  PULL: ae7515f2fb8ad1b65cb0497fa7df556ba3949898
+  INTO: 4d7522b5c2a798d73a684169e3c2cf161bc0d77b
   III_TELEMETRY_ENABLED: "false"
 jobs:
   web:
@@ -18,7 +19,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        head: [RETURN, BACK, TYPED, SHARE, PULL]
+        head: [RETURN, BACK, TYPED, SHARE, PULL, INTO]
     name: Console, ${{ matrix.head }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -68,6 +69,7 @@ jobs:
           - { head: RETURN, page: return, browser: webkit }
           - { head: BACK, page: back, browser: chromium }
           - { head: PULL, page: pull, browser: chromium }
+          - { head: INTO, page: share-into, browser: chromium }
     steps:
       - *commit
       - *node
@@ -76,7 +78,9 @@ jobs:
       - name: Get the script
         run: |
           mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-      - run: node "$RUNNER_TEMP/proof/look/look.mjs" ${{ matrix.page }} ${{ matrix.browser }}
+      - run: |
+          cd "$RUNNER_TEMP/proof/look"
+          if [ "${{ matrix.page }}" = share-into ]; then node share-into.mjs; else node look.mjs ${{ matrix.page }} ${{ matrix.browser }}; fi
         env:
           WEB: ${{ github.workspace }}/ade/web
       - if: "!cancelled()"
