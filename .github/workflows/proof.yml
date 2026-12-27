@@ -77,6 +77,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: the block, commit: 4790f8d08a63d9257e33afa3cd97c29d3e0381b4, script: look.mjs }
           - { name: the page, commit: bfe6f3e2f43986b2511c3ebf8da5a061e39d26c0, script: page.mjs }
     name: look at ${{ matrix.name }}
     runs-on: ubuntu-24.04
