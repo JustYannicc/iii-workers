@@ -132,7 +132,14 @@ test("players of two backends are never joined, and one's id is not taken for th
 });
 
 test("a play or a start refused after its first step says that the step ran", async () => {
-  const { fake, run } = setup(["media_player", "vacuum"]);
+  const { fake, live } = fakeBackend("fake");
+  // Somebody is home, and home may say so: a vacuum starts without asking.
+  const { run } = withHome(live, {
+    settings: {
+      sensitive: { withoutAsking: ["media_player", "vacuum"] },
+      withheld: [],
+    },
+  });
   fake.refuses.add("media_player.play_media").add("vacuum.start");
   const played = await run(
     call(play, {

@@ -140,9 +140,11 @@ test("a temperature number is named with both values, written as a number or as 
     wordsOf({ ...set, data: { value: 28 } }, flat),
   ]);
   for (const words of [asText, asNumber]) {
-    const line = firstLine(words);
     for (const [, name] of numbers) {
-      assert.ok(line.includes(`"${name}" (number) from 19 °C to 28 °C`), line);
+      assert.ok(
+        words.includes(`(${name}, in fake:den) from 19 °C to 28 °C`),
+        words
+      );
     }
   }
 });
