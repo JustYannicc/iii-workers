@@ -151,6 +151,12 @@ def teardown(project, dc):
     print("removed project containers, volumes and networks", project)
 
 
+def show_logs(dc):
+    # Without Docker's answer, the failure that led here still has to be the one reported.
+    with suppress(subprocess.SubprocessError):
+        print(dc("logs", "--tail", "50"))
+
+
 def interrupt_startup(project, dc):
     os.environ["STARTUP_CASE"] = "interrupt"
     try:
@@ -163,6 +169,9 @@ def interrupt_startup(project, dc):
         ident = dc("ps", "-aq", "pools")
         assert run("docker", "inspect", "-f", "{{.State.ExitCode}}", ident) == "137"
         print("killed after bind and before registration")
+    except BaseException:
+        show_logs(dc)
+        raise
     finally:
         os.environ["STARTUP_CASE"] = "normal"
         teardown(project, dc)
@@ -271,7 +280,7 @@ def exercise(managed, digest):
             raise AssertionError("replacement was not interrupted")
         replacement(project, dc)
     except BaseException:
-        print(dc("logs", "--tail", "10"))
+        show_logs(dc)
         raise
     finally:
         teardown(project, dc)

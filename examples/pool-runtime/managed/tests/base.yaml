@@ -19,6 +19,9 @@ services:
   engine:
     <<: *process
     network_mode: none
+    # Every container but the proxy uses this network. An outgoing connection must not get a listener's port.
+    sysctls:
+      net.ipv4.ip_local_reserved_ports: "39869-39870,39874"
     tmpfs:
       - "/tmp:mode=1777,nosuid,nodev,noexec"
       - "/run/pool/state:uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec"
