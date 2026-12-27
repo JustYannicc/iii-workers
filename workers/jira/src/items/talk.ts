@@ -1,3 +1,4 @@
+/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 import { fromAdf } from "atlassian";
 import { given } from "connect/service";
 import { Effect, Option, Schema } from "effect";
@@ -17,7 +18,6 @@ import { act, need } from "./actions.ts";
 import type { Input } from "./actions.ts";
 import { plainOf } from "./plain.ts";
 import type { Plain } from "./plain.ts";
-/* oxlint-disable no-redeclare -- a schema and its type share a name. */
 // An issue's comments for a page, the newest part first. Jira counts them from either end, and only from
 // the oldest one on does a place stay the same while others are written.
 import type { Readers } from "./readers.ts";
