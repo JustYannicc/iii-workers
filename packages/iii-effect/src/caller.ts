@@ -84,7 +84,12 @@ const ASKED_AGAIN_AFTER = Duration.millis(500);
  * is remembered for the connection, so whatever asks after it gets the same at once.
  */
 export const settledCaller = Effect.gen(function* settle() {
-  const given = (yield* CurrentInvocation)?.caller?.worker;
+  const invocation = yield* CurrentInvocation;
+  if (invocation !== undefined && settledFor.has(invocation)) {
+    // The wait is over for this call, and its answer does not change.
+    return yield* asked;
+  }
+  const given = invocation?.caller?.worker;
   const name = given === "" ? undefined : given;
   const wait = yield* CallerWait;
   const most = name === undefined ? Duration.min(wait, NAMED_WITHIN) : wait;
