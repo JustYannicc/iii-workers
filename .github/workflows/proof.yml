@@ -1,49 +1,139 @@
-name: Proof of a public commit
+name: Old chats are found, one head for a console
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
+  actions: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        commit: # full hashes, pushed to the fork
-          - ba885ce41cf995693880ed6c5a81e3a710ccdf9a
-          - 8b2638fbb3ef30e2a85f33923c6792c02f749bc2
+  browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      REPOSITORY: JustYannicc/workers
-      COMMIT: ${{ matrix.commit }}
-      FOLDER: acp-client # the worker; "." for iii-hq/iii
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+    timeout-minutes: 40
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          pages=$(ls -d "$FOLDER"/{ui,native-ui,web} 2>/dev/null || true)
-          [ -n "$pages" ] || exit 0
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git b58f692e52dbe2fa4538e4b5ecf2b03270856b02 && git checkout -q FETCH_HEAD
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got, run-id: "51974877200", github-token: "${{ github.token }}" }
+      - run: tar --zstd -xf got/bin.tar.zst && chmod +x bin/* && ls bin
+      - run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
+          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html
+      - name: The look, as a test
         run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
+          cat > ade/web/e2e/zz-found.spec.ts <<'SPEC'
+          import { existsSync, readFileSync, statSync } from 'node:fs'
+          import { createServer, request } from 'node:http'
+          import { connect } from 'node:net'
+          import { extname, join } from 'node:path'
+          import { expect, test } from './harness-stack'
+
+          const DIST = process.env.PAGE_DIST ?? join(process.cwd(), 'dist')
+          const TYPES: Record<string, string> = {
+            '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+            '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.json': 'application/json', '.png': 'image/png',
+          }
+
+          test.use({ scenario: 'streamed-text', serviceWorkers: 'block' })
+
+          /** A server of its own: the files of `dist`, and everything else, sockets too, from the console. */
+          async function ourPage(consoleUrl: string) {
+            const { hostname, port } = new URL(consoleUrl)
+            let served = 0
+            const server = createServer((req, res) => {
+              const { pathname } = new URL(req.url ?? '/', consoleUrl)
+              const file = join(DIST, pathname === '/' ? 'index.html' : pathname)
+              if (req.method === 'GET' && existsSync(file) && statSync(file).isFile()) {
+                served++
+                res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+                res.end(readFileSync(file))
+                return
+              }
+              req.pipe(request({ hostname, port, path: req.url, method: req.method, headers: req.headers }, (up) => {
+                res.writeHead(up.statusCode ?? 502, up.headers)
+                up.pipe(res)
+              }).on('error', () => res.destroy()))
+            })
+            server.on('upgrade', (req, socket, head) => {
+              const up = connect(Number(port), hostname, () => {
+                up.write(`${req.method} ${req.url} HTTP/1.1\r\n`)
+                for (let at = 0; at < req.rawHeaders.length; at += 2) up.write(`${req.rawHeaders[at]}: ${req.rawHeaders[at + 1]}\r\n`)
+                up.write('\r\n')
+                up.write(head)
+                socket.pipe(up).pipe(socket)
+              })
+              up.on('error', () => socket.destroy())
+              socket.on('error', () => up.destroy())
+            })
+            await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+            const at = server.address() as { port: number }
+            return { url: `http://${hostname}:${at.port}/`, served: () => served, close: () => server.closeAllConnections() }
+          }
+
+          test('an old chat is found, listed and stays pinned', async ({ page, stack }, info) => {
+            // The console program may carry an older page inside: this one is ours.
+            const console = await ourPage(stack.consoleUrl)
+            const ids: string[] = []
+            for (let at = 0; at < 260; at++) {
+              const id = `s_old_${String(at).padStart(3, '0')}`
+              ids.push(id)
+              await stack.invoke('session::ensure', {
+                session_id: id,
+                title: at === 0 ? 'Zeppelin plans' : `Chat number ${at}`,
+              })
+            }
+            await stack.invoke('session::append-many', {
+              session_id: ids[1],
+              messages: [{ role: 'user', content: [{ type: 'text', text: 'The marmalade is in the cellar.' }], timestamp: 1_760_000_000_000 }],
+            })
+            await page.setViewportSize({ width: 1280, height: 800 })
+            await page.goto(console.url)
+            // The row in the list: the open chat's name stands in its header too.
+            const row = (at: number) => page.locator(`[data-conversation-id="${ids[at]}"]`)
+            const oldest = row(0)
+            await expect(row(259)).toBeVisible()
+            await expect(oldest).toHaveCount(0)
+            expect(console.served()).toBeGreaterThan(5)
+            await page.screenshot({ path: info.outputPath('list.png') })
+
+            // Search finds a title that is past the newest 200.
+            await page.keyboard.press('ControlOrMeta+k')
+            const palette = page.getByRole('dialog', { name: 'Command palette' })
+            await palette.getByRole('textbox', { name: 'Search the ADE' }).fill('zeppelin')
+            const hit = palette.getByRole('button', { name: /Zeppelin plans/ })
+            await expect(hit).toBeVisible()
+            await page.screenshot({ path: info.outputPath('search.png') })
+            await hit.click()
+            await expect(page.locator(`[data-chat-session-id="${ids[0]}"]`)).toBeVisible()
+
+            // The list goes on to its end.
+            await page.evaluate(() => localStorage.clear())
+            await page.goto('about:blank')
+            await page.goto(console.url)
+            const top = row(259)
+            await expect(top).toBeVisible()
+            await top.hover()
+            await expect(async () => {
+              await page.mouse.wheel(0, 4000)
+              await expect(oldest).toBeVisible({ timeout: 300 })
+            }).toPass({ timeout: 60_000 })
+            await expect(row(2)).toBeVisible()
+            await page.screenshot({ path: info.outputPath('end-of-the-list.png') })
+
+            // A pinned old chat is there without scrolling.
+            await page.evaluate((id) => localStorage.setItem('iii-chat-pinned', JSON.stringify([id])), ids[0])
+            await page.reload()
+            await expect(oldest).toBeInViewport()
+            await page.screenshot({ path: info.outputPath('pinned.png') })
+            console.close()
+          })
+          SPEC
+      - name: The look in a real console
+        working-directory: ade/web
         run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-found.spec.ts --reporter=line --workers=1 --repeat-each=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: "target/console-e2e/playwright-output/**", retention-days: 3, if-no-files-found: ignore }
