@@ -234,6 +234,7 @@ const operatorCompanions = [
   ".availability",
   ".usage-shape",
   ".secret-store",
+  ".missed",
   ".renewals",
 ] as const;
 

@@ -40,6 +40,17 @@ export const RefusedBy = Context.Reference<
   defaultValue: constUndefined,
 });
 
+/** Names the check that refuses, for whoever asked to know. */
+export const refusing = (word: string) =>
+  RefusedBy.pipe(
+    Effect.tap((refused) =>
+      Effect.sync(() => {
+        refused?.(word);
+      })
+    ),
+    Effect.asVoid
+  );
+
 export interface RuntimeOptions<E, R> {
   readonly pool: string;
   readonly owner: string;

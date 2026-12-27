@@ -4,11 +4,12 @@ import { chmodSync } from "node:fs";
 import { createServer, isIP, Socket } from "node:net";
 import path from "node:path";
 
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Schema } from "effect";
 import type { IIIWorker } from "iii-effect";
 
 import { denied, EgressUnavailable, isAway, routeProof } from "./pool-route.ts";
 import type { RouteAway, RouteProof } from "./pool-route.ts";
+import { refusing } from "./pool-runtime.ts";
 
 export { EgressUnavailable } from "./pool-route.ts";
 export type { RouteAway } from "./pool-route.ts";
@@ -67,14 +68,20 @@ const admit = <R>(
   wait: RouteProof["wait"] = proof.wait
 ) =>
   Effect.gen(function* readProof() {
-    yield* o.check;
+    // Its failure, and a wait that is cut, is the lease's and not the route's.
+    const lease = o.check.pipe(
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit) ? Effect.void : refusing("lease")
+      )
+    );
+    yield* lease;
     const seen = yield* proof.look;
     const line = proof.stands(seen) ? seen : yield* wait(seen);
     return Effect.gen(function* unchanged() {
       if ((yield* proof.look) !== line || !proof.stands(line)) {
         return yield* denied;
       }
-      yield* o.check;
+      yield* lease;
       // The lease can take seconds to confirm. The proof must outlast that too.
       if (!proof.stands(line)) {
         return yield* denied;
