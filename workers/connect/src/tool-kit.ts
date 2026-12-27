@@ -141,14 +141,12 @@ export const defineTools = <const Name extends string>(
         { timeout: WAITS }
       ).pipe(
         Effect.catchTags({
-          CallFailed: (failure) => {
-            const silent = say("kit.connect-silent");
-            return Effect.fail(
-              neverLanded(failure)
-                ? unavailable(service.id, silent)
-                : noClearAnswer(service.id, silent)
-            );
-          },
+          CallFailed: (failure) =>
+            Effect.fail(
+              neverLanded(failure, callTool)
+                ? unavailable(service.id, say("kit.connect-not-asked"))
+                : noClearAnswer(service.id, say("kit.connect-silent"))
+            ),
           NotOwner: Effect.die,
           RequestRefused: Effect.die,
           UnknownService: Effect.die,
