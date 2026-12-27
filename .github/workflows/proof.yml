@@ -12,12 +12,11 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "harness tests", commit: 2bc27a64ef5c72140bf380a5fbaf854adffa4c5f, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 2bc27a64ef5c72140bf380a5fbaf854adffa4c5f, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "Claude Code tests", commit: 91ff67943ba9e5b18b158d33be4da0a183c650e8, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Claude Code clippy", commit: 91ff67943ba9e5b18b158d33be4da0a183c650e8, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "ACP tests", commit: d8f7f52561050193e9f70c0800ba8004a9f07769, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ACP clippy", commit: d8f7f52561050193e9f70c0800ba8004a9f07769, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "page, chips in the sentence", commit: c30220e16d84157a8cf462c71b07432b1235bea3, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
+          - { name: "Claude Code tests", commit: 9d46c9c6efabc9cfde1ede0b1f0c79353e7c5b8b, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "Claude Code clippy", commit: 9d46c9c6efabc9cfde1ede0b1f0c79353e7c5b8b, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "ACP tests", commit: 4b047adc1ba177ddc3d56687a7b9e5e69f93a1be, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ACP clippy", commit: 4b047adc1ba177ddc3d56687a7b9e5e69f93a1be, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
