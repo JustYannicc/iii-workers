@@ -4,17 +4,16 @@
 // line, what guards, heats or can do harm is still named there, and the list follows whole. Those
 // words are longer than the card, so person-approval takes only a yes to the call shown whole.
 // Pure: no backend, no Effect.
-import { Schema } from "effect";
+import type { Schema } from "effect";
 import { shownInFull } from "person-approval";
 
 import type { Target } from "./contracts/shapes.ts";
 import { withOutcome } from "./machine-actions.ts";
-import { kindOfId, numberOf } from "./model.ts";
+import { asNumber, matchesAny } from "./model.ts";
 import {
   actsOn,
   alwaysNamed,
   COUNTED,
-  guardedId,
   HEATERS,
   isOpaque,
   onHeater,
@@ -72,6 +71,8 @@ export interface AskedCall {
 export interface Reach {
   readonly reached: readonly Judged[];
   readonly sensitive: Settings["sensitive"];
+  /** What scene.apply sets, by id, each with its state. */
+  readonly applied: ReadonlyMap<string, Schema.Json>;
   /** What a number that was read holds now, and in which unit. */
   readonly held: (
     id: string
@@ -125,6 +126,14 @@ const IN_A_SCENE: ReadonlyMap<string, readonly [string, string]> = new Map([
   ["valve", ["may open or close", ""]],
 ]);
 
+/** A temperature a call asks for, as a number however it is written, or as it stands. */
+const asked = (value: Schema.Json | undefined, unit: string | null) => {
+  const degreesAsked = asNumber(value);
+  return degreesAsked === null
+    ? jsonOf(value ?? null)
+    : degrees(degreesAsked, unit);
+};
+
 /** Whether the call sets a heater of this kind to a temperature. */
 export const changesSetpoint = ({ action, data }: AskedCall, kind: string) =>
   HEATERS.has(kind) &&
@@ -142,7 +151,7 @@ export const changeOf = (
     data?.[key] === undefined
       ? []
       : [
-          `${label}from ${degrees(setpoint(heater.id, key), heater.unit)} to ${degrees(numberOf(data[key]), heater.unit)}`,
+          `${label}from ${degrees(setpoint(heater.id, key), heater.unit)} to ${asked(data[key], heater.unit)}`,
         ]
   );
   return `${name} ${changes.join(", ")}`;
@@ -150,17 +159,29 @@ export const changeOf = (
 
 const TEMPERATURE_UNIT = /^°[CF]$/u;
 
-/** Whether the call sets a number that is a temperature: a radiator's comfort setting, say. */
-const setsHeatingNumber = (
-  { action, data }: AskedCall,
+/** Whether it is a number that is a temperature: a radiator's comfort setting, say. */
+const isHeatingNumber = (
   held: Reach["held"],
   { deviceClass, id, kind }: Judged
 ) =>
   kind === "number" &&
-  action === "number.set_value" &&
-  numberOf(data?.value) !== null &&
   (deviceClass === "temperature" ||
     TEMPERATURE_UNIT.test(held(id)?.unit ?? ""));
+
+/** The temperature a heater or a heating number is set to now; undefined for anything else. */
+const nowOf = ({ held, setpoint }: Reach, entity: Judged) => {
+  if (HEATERS.has(entity.kind)) {
+    return degrees(setpoint(entity.id, "temperature"), entity.unit);
+  }
+  const now = held(entity.id);
+  return isHeatingNumber(held, entity)
+    ? degrees(now?.value ?? null, now?.unit ?? null)
+    : undefined;
+};
+
+/** What the call sets one entity to, where the call says it. */
+const setTo = ({ action, data }: AskedCall, { applied }: Reach, id: string) =>
+  applied.get(id) ?? (action === "number.set_value" ? data?.value : undefined);
 
 /** The backend a layer id names. */
 const backendOf = (id: string) => id.slice(0, id.indexOf(":"));
@@ -178,9 +199,9 @@ const isStray = (reach: Reach, entity: Judged) =>
   );
 
 /** Whether the question names an entity in its first line, rather than count it. */
-const isNamed = (call: AskedCall, reach: Reach, entity: Judged) =>
+const isNamed = (reach: Reach, entity: Judged) =>
   alwaysNamed(reach.sensitive, entity) ||
-  setsHeatingNumber(call, reach.held, entity) ||
+  isHeatingNumber(reach.held, entity) ||
   isStray(reach, entity);
 
 /** An entity's name, with the heater it belongs to where that is not named itself. */
@@ -196,39 +217,50 @@ const withHeater = (
     own === device ||
     !(
       isStray(reach, entity) ||
-      (onHeater(entity) && setsHeatingNumber(call, reach.held, entity))
+      (onHeater(entity) &&
+        isHeatingNumber(reach.held, entity) &&
+        setTo(call, reach, entity.id) !== undefined)
     )
     ? name
     : `${name} of "${device}"`;
 };
 
+/** What an entity may become through a scene, which a backend names without its states. */
+const byScene = (reach: Reach, entity: Judged, name: string) => {
+  if (!isNamed(reach, entity)) {
+    return name;
+  }
+  const now = nowOf(reach, entity);
+  if (now !== undefined) {
+    return `may change ${name}, now ${now}`;
+  }
+  const [before, after] = IN_A_SCENE.get(entity.kind) ?? ["may change", ""];
+  return `${before} ${name}${after}`;
+};
+
 /** What the call does to one entity, where the action alone does not say it. */
 const doing =
   (call: AskedCall, reach: Reach) => (entity: Judged, bare: string) => {
-    const { held, reached, setpoint } = reach;
-    const { id, kind, unit } = entity;
+    const { applied, held, reached, setpoint } = reach;
+    const { id, kind } = entity;
     const name = withHeater(call, reach, entity, bare);
-    if (setsHeatingNumber(call, held, entity)) {
-      const now = held(id);
-      const unitNow = now?.unit ?? null;
-      return `${name} from ${degrees(now?.value ?? null, unitNow)} to ${degrees(numberOf(call.data?.value), unitNow)}`;
+    const now = nowOf(reach, entity);
+    const to = setTo(call, reach, id);
+    if (to !== undefined && isHeatingNumber(held, entity)) {
+      return `${name} from ${now} to ${asked(to, held(id)?.unit ?? null)}`;
+    }
+    if (applied.has(id)) {
+      return `${name}${now === undefined ? "" : `, now ${now},`} to ${jsonOf(applied.get(id) ?? null)}`;
     }
     if (changesSetpoint(call, kind)) {
       return changeOf(call, setpoint, entity, name);
     }
     // What the call acts on itself is not softened by a scene beside it.
-    const byScene =
+    const isThroughScene =
       !entity.targeted &&
       kind !== "scene" &&
-      reached.some((each) => each.kind === "scene");
-    if (!byScene || !isNamed(call, reach, entity)) {
-      return name;
-    }
-    if (HEATERS.has(kind)) {
-      return `may change ${name}, now ${degrees(setpoint(id, "temperature"), unit)}`;
-    }
-    const [before, after] = IN_A_SCENE.get(kind) ?? ["may change", ""];
-    return `${before} ${name}${after}`;
+      (applied.size > 0 || reached.some((each) => each.kind === "scene"));
+    return isThroughScene ? byScene(reach, entity, name) : name;
   };
 
 const UNLISTED = " (can do more than is listed here)";
@@ -276,27 +308,6 @@ const countedKinds = (kinds: readonly string[]) => {
   return counts.length === 0 ? [] : [counts.join(", ")];
 };
 
-const isStates = Schema.is(Schema.Record(Schema.String, Schema.Json));
-
-/** What scene.apply sets, which stands in its data alone: what guards or heats first, by id. */
-const applied = ({ action, data }: AskedCall, setting: Reach["sensitive"]) => {
-  const states = data?.entities;
-  if (action !== "scene.apply" || !isStates(states)) {
-    return [];
-  }
-  const ids = Object.keys(states);
-  return [
-    ...ids.flatMap((id) =>
-      guardedId(setting, id)
-        ? [`${jsonOf(id)} to ${jsonOf(states[id] ?? null)}`]
-        : []
-    ),
-    ...countedKinds(
-      ids.flatMap((id) => (guardedId(setting, id) ? [] : [kindOfId(id)]))
-    ),
-  ];
-};
-
 const onTargets = (targets: readonly string[]) =>
   targets.length === 0 ? "" : ` on ${targets.join(", ")}`;
 
@@ -332,6 +343,23 @@ const startOf = (data: string, room: number) => {
         .join("")}…`;
 };
 
+// Actions whose effect is in their data alone, in words no backend explains: a program, a raw message.
+const REACH_UNKNOWN = [
+  "shell_command.*",
+  "python_script.*",
+  "rest_command.*",
+  "mqtt.publish",
+  "zha.*",
+  "zwave_js.multicast_set_value",
+  "zwave_js.invoke_cc_api",
+  "knx.send",
+  "modbus.write_*",
+  "deconz.configure",
+  "homematic.set_*",
+  "esphome.*",
+  "conversation.process",
+];
+
 const MORE = ". Open the whole call for all of it.";
 
 /**
@@ -349,11 +377,24 @@ export const questionOf = (
     ({ id, kind }) => named.includes(id) || actsOn(call.action, kind)
   );
   const visible = affected.filter(({ id }) => !reach.withheld(id));
-  const must = visible.filter((entity) => isNamed(call, reach, entity));
+  const must = visible.filter((entity) => isNamed(reach, entity));
   const others = visible.filter((entity) => !must.includes(entity));
   const hidden = hiddenOf(
     affected.filter(({ id }) => reach.withheld(id)),
     reach.sensitive
+  );
+
+  // A device may take an action of which its backend reports no entity.
+  const unknown =
+    matchesAny(REACH_UNKNOWN, call.action) ||
+    (affected.length === 0 && places(call.target).length > 0)
+      ? ["what your home does not say"]
+      : [];
+  // What scene.apply sets and no backend reports is still said, by its id.
+  const unreported = [...reach.applied].flatMap(([id, state]) =>
+    visible.some((entity) => entity.id === id)
+      ? []
+      : [`${id} to ${jsonOf(state)}`]
   );
 
   // One the backend did not report is still named, by its id.
@@ -364,14 +405,12 @@ export const questionOf = (
   const data = withData(call);
   const base = askedFor(call, targets);
   const beyond = [
+    ...unreported,
     ...[...must, ...others].flatMap((entity) =>
       named.includes(entity.id) ? [] : [says(entity, inFull(entity))]
     ),
     ...hidden,
-    // A device may take an action of which its backend reports no entity.
-    ...(affected.length === 0 && places(call.target).length > 0
-      ? ["what your home does not say"]
-      : []),
+    ...unknown,
   ];
   const whole = withOutcome(
     call.action,
@@ -388,13 +427,14 @@ export const questionOf = (
   );
   const isHolder = (entity: Judged) => holders.includes(entity);
   const parts = [
+    ...unreported,
     ...named.filter((id) => !visible.some((entity) => entity.id === id)),
     ...must.flatMap((entity) =>
       isHolder(entity) ? [] : [says(entity, inShort(entity))]
     ),
     ...countedKinds(others.map(({ kind }) => kind)),
-    ...applied(call, reach.sensitive),
     ...hidden,
+    ...unknown,
   ];
   const on = onTargets([
     ...holders.map((entity) => says(entity, inShort(entity))),
@@ -404,7 +444,11 @@ export const questionOf = (
     call.action,
     `${call.action}${on}${onBackend(call)}${parts.length === 0 ? "" : `: ${parts.join("; ")}`}`
   );
-  const start = startOf(data, CARD - lengthOf(head) - lengthOf(MORE));
+  // What scene.apply sets is said already; its data stands whole in the list.
+  const start =
+    reach.applied.size > 0
+      ? ""
+      : startOf(data, CARD - lengthOf(head) - lengthOf(MORE));
   if (start === undefined || lengthOf(head) + lengthOf(MORE) > CARD) {
     return;
   }

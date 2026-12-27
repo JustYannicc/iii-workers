@@ -16,6 +16,7 @@ import { settings } from "../settings.ts";
 import type { Settings } from "../settings.ts";
 import {
   afterActing,
+  afterStep,
   everyDevice,
   everyState,
   guardSensitive,
@@ -110,13 +111,19 @@ export const cleanLive = implement(clean, ({ areas, fanSpeed, vacuum }) =>
     const target = { entities: [vacuum] };
     const mower = kindOf(vacuum) === "lawn_mower";
     const action = startAction(mower, areas !== undefined);
-    const reached = yield* guardSensitive(action, target);
+    // The areas in the vacuum's backend's own ids.
+    const data =
+      areas === undefined
+        ? {}
+        : { cleaning_area_id: areas.map((area) => split(area).local) };
+    const reached = yield* guardSensitive(action, target, undefined, data);
     if (areas !== undefined && !before.canCleanAreas) {
       return yield* new Refused({
         reason: `${vacuum} does not clean by area here; call home::actions::list for its integration's own room or segment action`,
       });
     }
-    if (fanSpeed !== undefined && !mower) {
+    const setsSpeed = fanSpeed !== undefined && !mower;
+    if (setsSpeed) {
       const speedReached = yield* guardSensitive(
         "vacuum.set_fan_speed",
         target,
@@ -132,18 +139,10 @@ export const cleanLive = implement(clean, ({ areas, fanSpeed, vacuum }) =>
         speedReached
       );
     }
-    yield* runAction(
-      {
-        action,
-        // The areas in the vacuum's backend's own ids.
-        data:
-          areas === undefined
-            ? {}
-            : { cleaning_area_id: areas.map((area) => split(area).local) },
-        target,
-      },
-      reached
-    );
+    const starting = runAction({ action, data, target }, reached);
+    yield* setsSpeed
+      ? starting.pipe(Effect.mapError(afterStep("the fan speed is set")))
+      : starting;
     return { vacuum: yield* afterActing(robot(vacuum)) };
   })
 );

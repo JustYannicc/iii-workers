@@ -204,6 +204,25 @@ const againstEntry = (
   });
 
 /**
+ * The ids data may name: the target's, and each without its backend, as that backend writes it. Every
+ * backend of the call is sent the same data and reads such an id as its own, so with several it counts
+ * only where the target names it on each.
+ */
+const targetedIn = (targetIds: readonly string[]) => {
+  const full = new Set(targetIds.map((id) => id.toLowerCase()));
+  const backends = new Set(
+    [...full].map((id) => id.slice(0, id.indexOf(":") + 1))
+  );
+  const own = [...full].flatMap((id) => {
+    const local = id.slice(id.indexOf(":") + 1);
+    return [...backends].every((backend) => full.has(backend + local))
+      ? [local]
+      : [];
+  });
+  return new Set([...full, ...own]);
+};
+
+/**
  * What in an action's data needs a person: a template anywhere, or an entity id anywhere that the
  * target does not name, whatever the action (a trusted script's variables included); and, for an
  * action the `everyday` setting names, data that no entry for it lets through whole.
@@ -222,12 +241,7 @@ export const whatDataAsks = (
   if (data === undefined) {
     return [];
   }
-  const targeted = new Set(
-    context.targetIds.flatMap((id) => {
-      const lower = id.toLowerCase();
-      return [lower, lower.slice(lower.indexOf(":") + 1)];
-    })
-  );
+  const targeted = targetedIn(context.targetIds);
   // Even a custom everyday entry cannot widen the configured temperature limits.
   const temperatures = SETPOINT_ACTIONS.get(action);
   const strings = stringsIn(data);

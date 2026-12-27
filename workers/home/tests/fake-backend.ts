@@ -13,6 +13,7 @@ import {
 import { CONTRACT, providerContracts } from "../src/contracts/provider.ts";
 import type { Reached } from "../src/contracts/provider.ts";
 import type { Change, State } from "../src/contracts/shapes.ts";
+import { textsOf } from "../src/model.ts";
 import { HomeTestStorage } from "../src/testing.ts";
 
 const at = "2026-01-01T07:00:00+00:00";
@@ -221,6 +222,8 @@ export interface Fake {
   readonly reached: { action: string; target: unknown }[];
   /** Every address it was asked to put a picture at. */
   readonly uploads: string[];
+  /** Actions its devices refuse, as a busy one does. */
+  readonly refuses: Set<string>;
   /** Whether it answers no state once it has acted, as a backend that went away does. */
   goneAfterActing: boolean;
   imageBytes: Uint8Array;
@@ -272,6 +275,7 @@ export const fakeBackend = (
     name,
     extraReach: new Map(),
     reached: [],
+    refuses: new Set(),
     uploads: [],
   };
   const live = [
@@ -429,7 +433,14 @@ export const fakeBackend = (
             ...(fake.extraReach.get(action) ?? []),
           ]);
           for (const entity of direct) {
-            for (const member of flat.members.get(entity) ?? []) {
+            const speakers = textsOf(
+              flat.states.find((each) => each.entity === entity)?.attributes
+                .group_members
+            );
+            for (const member of [
+              ...(flat.members.get(entity) ?? []),
+              ...speakers,
+            ]) {
               all.add(member);
             }
           }
@@ -482,6 +493,9 @@ export const fakeBackend = (
           });
         }
         yield* fromLayer();
+        if (fake.refuses.has(action)) {
+          return yield* new Refused({ reason: "the device is busy" });
+        }
         if (action === "nope.nothing") {
           return yield* new NotFound({ id: action, kind: "action" });
         }

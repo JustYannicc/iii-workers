@@ -60,16 +60,18 @@ Every function is a provider operation of the home layer, marked internal; agent
 | `home-assistant::home::devices::list` | Devices with their entities, area (a part of a device in its parent's) and parent, a page at a time |
 | `home-assistant::home::states::list` | Current states, every entity or the ones named, a page at a time |
 | `home-assistant::home::actions::list` | Home Assistant's actions with their fields and the kinds they target |
-| `home-assistant::home::reach` | The entities an action on a target reaches, as Home Assistant expands the target, with a group's and a scene's members, and the facts the layer judges each by |
+| `home-assistant::home::reach` | The entities an action on a target reaches, as Home Assistant expands the target, with a group's and a scene's members and the other players of a speaker group, and the facts the layer judges each by |
 | `home-assistant::home::act` | Runs an action; `NotFound` when Home Assistant has no such action, `Refused` with its reason otherwise |
 | `home-assistant::home::history` | How entities' states changed over a window, a page of entities at a time |
 | `home-assistant::home::image` | Puts a camera's or an image entity's current picture with an HTTP PUT at the signed address of iii's storage the layer gives for its type (JPEG, with Home Assistant's `image/jpg`, PNG, WebP or GIF; any other type is refused), and answers its type and size: the picture never crosses the engine, and neither Home Assistant's token nor the address goes anywhere else |
 | `home-assistant::home::media::search` | Searches through Music Assistant when Home Assistant has it, else through a player that searches |
 | `home-assistant::home::media::browse` | A player's media library, a level at a time |
 
-`reach` says, for each entity, its kind and device class, its own name and the name of its device, for a heater or a hot-water tank the unit Home Assistant keeps temperatures in (from `get_config`), whether it is hidden (the switch behind a "Switch as X" lock or cover, or an add-on's own switch), whether it is opaque (a script, an automation, a template entity, a scene from an integration), and the other entities on its device; and whether nobody is home (no `person` is `home`).
+`reach` says, for each entity, its kind and device class, its own name and the name of its device, for a heater or a hot-water tank the unit Home Assistant keeps temperatures in (from `get_config`), whether it is hidden (the switch behind a "Switch as X" lock or cover, or an add-on's own switch), whether it is opaque (a script, an automation, a scene from an integration, an entity of the `template`, `universal`, `command_line` or `wake_on_lan` platform, and one of a kind these can make that has no registry entry to say so), and the other entities on its device; and whether nobody is home (no `person` is `home`).
 
 Every operation (`act`, `reach`, `image` and each read: `info`, `areas`, `devices`, `states`, `actions`, `history`, `media::search`, `media::browse`) takes calls from the worker `home` alone, read from the invocation: any other caller is refused before anything reaches Home Assistant. `on-config-change` is the configuration worker's. A named old-style `group.*` is reported beside the members Home Assistant expands it to, since the layer wants every entity a call names reported back.
+
+An action waits a second at most for a connection to Home Assistant, so that none runs after its caller gave up. One that Home Assistant took on and then failed may have acted on some of its entities, and its failure says so.
 
 Every id is checked where it enters (an entity id is two plain parts, other ids plain), and a picture is fetched only from a path of plain segments at Home Assistant's address, no redirect followed.
 

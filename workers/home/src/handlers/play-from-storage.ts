@@ -12,7 +12,7 @@ import { NotAllowed, Refused } from "../contracts/errors.ts";
 import { playFromStorage, PLAYS_FROM_OWN_STORAGE } from "../contracts/media.ts";
 import { settings } from "../settings.ts";
 import { signedForPlayer } from "../storage.ts";
-import { guardSensitive, runAction } from "./home.ts";
+import { afterStep, guardSensitive, runAction } from "./home.ts";
 import { requirePlayers } from "./media.ts";
 
 const PLAY_MEDIA = "media_player.play_media";
@@ -129,7 +129,7 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
         reachedVolume
       );
     }
-    yield* runAction(
+    const playingStored = runAction(
       {
         action: PLAY_MEDIA,
         data: { ...playing, media_content_id: url },
@@ -137,6 +137,9 @@ export const playFromStorageLive = implement(playFromStorage, (input) =>
       },
       reachedPlay
     );
+    yield* volume === undefined
+      ? playingStored
+      : playingStored.pipe(Effect.mapError(afterStep("the volume is set")));
     return {
       linkMinutes: media.storedLinkMinutes,
       // Player state can echo the signed link in contentId or other metadata.

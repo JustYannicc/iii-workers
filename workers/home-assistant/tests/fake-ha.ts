@@ -345,6 +345,8 @@ export interface FakeHa {
   /** Answers for action calls by domain.service, and for browse_media by its type; default is a
    * success with no response. */
   readonly responses: Map<string, Schema.Json>;
+  /** What opening a connection waits for first; nothing unless a test holds it. */
+  opening: Effect.Effect<void>;
   /** Actions during which the connection drops: sent, and never answered. */
   readonly dropsDuring: Set<string>;
   /** Errors Home Assistant answers action calls with, by domain.service. */
@@ -453,6 +455,7 @@ const fakeTransport = (fake: FakeHa) =>
         fake.tokens.push(Redacted.value(endpoint.token));
         fake.urls.push(Redacted.value(endpoint.url));
         fake.connections += 1;
+        yield* fake.opening;
         const incoming = yield* Queue.unbounded<Message, Unavailable>();
         const subscriptions = new Map<number, string>();
         const answer = (
@@ -705,6 +708,7 @@ export const newFake = (): FakeHa => ({
   errors: new Map(),
   fetched: [],
   home: flat(),
+  opening: Effect.void,
   rawMessage: constVoid,
   responses: new Map<string, Schema.Json>(),
   sent: [],

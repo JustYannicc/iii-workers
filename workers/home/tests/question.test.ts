@@ -390,7 +390,7 @@ test("a scene written in the call names its lock on the card, whatever stands be
     data: { entities },
   });
   const line = firstLine(words);
-  assert.match(line, /"lock\.front_door" to "unlocked"; 12 lights/u);
+  assert.match(line, /"Front door" \(lock\) to "unlocked"; 12 lights/u);
   assert.ok(shownInFull(line), line);
   assert.ok(words.includes(JSON.stringify(entities)));
 });
@@ -521,7 +521,7 @@ test("a group in what scene.apply sets is refused, and a guarded plug is named b
       },
     },
   });
-  assert.match(firstLine(words), /"switch\.kettle" to "on"; 14 lights/u);
+  assert.match(firstLine(words), /switch\.kettle to "on"; 14 lights/u);
 });
 
 test("a device's many sensors are counted, and a name nobody sees gives way to the id", async () => {
@@ -580,7 +580,7 @@ test("a radiator's own switch is counted beside it, and named with it when it is
   const all = await ask(run, everything("bath"));
   assert.match(
     firstLine(all.words),
-    /"Bathroom radiator" \(climate\); 9 lights, 1 switch, 1 number/u
+    /"Bathroom radiator" \(climate\); "Comfort" \(number\); 9 lights, 1 switch/u
   );
   const alone = await ask(run, {
     action: "switch.turn_off",

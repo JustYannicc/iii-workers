@@ -1,7 +1,12 @@
 // What every handler asks of Home Assistant: the registry, the current states, one action, what a
 // target reaches; the failures its errors become; and the paging every list shares.
 import { Effect, Schema } from "effect";
-import { BackendFailed, NotFound, Refused } from "home/errors";
+import {
+  BackendFailed,
+  MAY_HAVE_HAPPENED,
+  NotFound,
+  Refused,
+} from "home/errors";
 import type { Target } from "home/shapes";
 
 import { BACKEND } from "../contracts.ts";
@@ -47,6 +52,19 @@ export const failureOf =
       })
     );
   };
+
+/**
+ * An action Home Assistant took on and then failed: it answers for one entity of several, and the
+ * others may have acted. One it does not have, or whose data it would not take, ran nowhere.
+ */
+const partlyRun = (failure: NotFound | Refused | BackendFailed) =>
+  failure instanceof BackendFailed
+    ? new BackendFailed({
+        backend: failure.backend,
+        code: failure.code,
+        reason: `${failure.reason}; ${MAY_HAVE_HAPPENED}`,
+      })
+    : failure;
 
 /** A request, Home Assistant's error as the layer's failure. */
 export const read = (message: Message, notFound?: () => NotFound) =>
@@ -95,9 +113,16 @@ export const runAction = (input: {
     if (target !== undefined) {
       request.target = target;
     }
-    const answer = yield* read(
-      Schema.decodeUnknownSync(Schema.JsonObject)(request),
-      () => new NotFound({ id: input.action, kind: "action" })
+    const answer = yield* HomeAssistant.use((ha) =>
+      ha
+        .act(Schema.decodeUnknownSync(Schema.JsonObject)(request))
+        .pipe(
+          Effect.catchTag("HaError", (error) =>
+            failureOf(() => new NotFound({ id: input.action, kind: "action" }))(
+              error
+            ).pipe(Effect.mapError(partlyRun))
+          )
+        )
     );
     const response = Schema.is(Schema.JsonObject)(answer)
       ? answer.response

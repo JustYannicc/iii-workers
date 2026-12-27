@@ -3,7 +3,12 @@ import { Effect } from "effect";
 import type { Schema } from "effect";
 import { call } from "iii-effect";
 
-import { NotFound, Refused, Unavailable } from "../contracts/errors.ts";
+import {
+  BackendFailed,
+  NotFound,
+  Refused,
+  Unavailable,
+} from "../contracts/errors.ts";
 import type { LocalTarget } from "../contracts/provider.ts";
 import type { Target } from "../contracts/shapes.ts";
 import { whatDataAsks } from "../data-rules.ts";
@@ -349,6 +354,25 @@ export const judgedTargetOf = (
     : {
         entities: reached.flatMap((each) => (each.targeted ? [each.id] : [])),
       };
+
+const afterwards = (ran: string, why: string) =>
+  `${ran}; the rest failed: ${why}`;
+
+/** Says which step of a call already ran, where a later one fails. */
+export const afterStep =
+  (ran: string) =>
+  (failure: BackendFailure): BackendFailure => {
+    if (failure._tag === "Refused") {
+      return new Refused({ reason: afterwards(ran, failure.reason) });
+    }
+    return failure._tag === "BackendFailed"
+      ? new BackendFailed({
+          backend: failure.backend,
+          code: failure.code,
+          reason: afterwards(ran, failure.reason),
+        })
+      : new Unavailable({ reason: afterwards(ran, detailOf(failure)) });
+  };
 
 /** Reads what an action left behind. It ran, so a read that fails must not sound as if it had not. */
 export const afterActing = <A, R>(read: Effect.Effect<A, BackendFailure, R>) =>

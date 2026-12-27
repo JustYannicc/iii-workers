@@ -1,6 +1,7 @@
 // What an action reaches, with the facts the layer judges it by, and running it.
 import assert from "node:assert/strict";
 
+import { Deferred, Effect, Option } from "effect";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -297,6 +298,9 @@ test("act and reach log target counts without target ids", async () => {
   }
 });
 
+// It answers for one entity of several: the others may have acted.
+const MAY = "; it may have happened, so look before trying again";
+
 test("what Home Assistant fails with for other reasons is BackendFailed under its own code", async () => {
   const fake = newFake();
   fake.errors.set("lock.lock", {
@@ -328,16 +332,20 @@ test("what Home Assistant fails with for other reasons is BackendFailed under it
         : [failure._tag]
     ),
     [
-      ["home-assistant", "unauthorized", "User is not allowed to do that"],
+      [
+        "home-assistant",
+        "unauthorized",
+        `User is not allowed to do that${MAY}`,
+      ],
       [
         "home-assistant",
         "not_docked",
-        "Validation error: the vacuum is not docked",
+        `Validation error: the vacuum is not docked${MAY}`,
       ],
       [
         "home-assistant",
         "home_assistant_error",
-        "The thermostat did not answer",
+        `The thermostat did not answer${MAY}`,
       ],
     ]
   );
@@ -476,4 +484,86 @@ test("an action whose connection drops before the answer may have run, and says 
     /connection closed.*it may have happened, so look before trying again$/u
   );
   assert.equal(fake.sent.filter((m) => m.type === "call_service").length, 1);
+});
+
+test("an action waits only a moment for a connection, and is not sent once there is one", async () => {
+  const fake = newFake();
+  const opened = Deferred.makeUnsafe<undefined>();
+  fake.opening = Effect.asVoid(Deferred.await(opened));
+  const { result } = await run(
+    Effect.gen(function* late() {
+      const unlocked = yield* Effect.result(
+        call(act, {
+          action: "lock.unlock",
+          target: { entities: ["lock.front_door"] },
+        })
+      ).pipe(Effect.timeoutOption("4 seconds"));
+      yield* Deferred.succeed(opened, undefined);
+      // A read waits for the connection, so it is open after this.
+      yield* call(areas, {});
+      return unlocked;
+    }),
+    { fake, timeoutSeconds: 20 }
+  );
+  assert.ok(result._tag === "Success");
+  const unlocked = result.success;
+  assert.ok(Option.isSome(unlocked), "it gave up before its caller did");
+  assert.ok(
+    unlocked.value._tag === "Failure" &&
+      unlocked.value.failure._tag === "Unavailable"
+  );
+  assert.ok(!fake.sent.some((message) => message.type === "call_service"));
+});
+
+test("what may run its author's words is opaque: no registry entry, a template or a universal player of any kind", async () => {
+  const fake = newFake();
+  fake.home.entities.push(
+    { entity_id: "vacuum.template", platform: "template" },
+    { entity_id: "media_player.everywhere", platform: "universal" },
+    { entity_id: "switch.command", platform: "command_line" },
+    { entity_id: "sensor.template", platform: "template" }
+  );
+  fake.home.states.push(
+    state("light.yaml_template", "off"),
+    state("vacuum.template", "docked"),
+    state("media_player.everywhere", "idle"),
+    state("switch.command", "off"),
+    state("sensor.template", "1")
+  );
+  const entities = [
+    "light.yaml_template",
+    "vacuum.template",
+    "media_player.everywhere",
+    "switch.command",
+    // These do only what they are told, or nothing.
+    "sensor.template",
+    "light.ceiling",
+  ];
+  const answer = await reached("homeassistant.turn_off", { entities }, fake);
+  assert.deepEqual(
+    answer.entities.flatMap(({ entity, opaque }) => (opaque ? [entity] : [])),
+    entities.slice(0, 4)
+  );
+});
+
+test("a player reaches the others of its speaker group, judged and not sent", async () => {
+  const fake = newFake();
+  const group_members = ["media_player.living_room", "media_player.kitchen_ma"];
+  fake.home.states = fake.home.states.map((each) =>
+    each.entity_id === "media_player.living_room"
+      ? { ...each, attributes: { ...each.attributes, group_members } }
+      : each
+  );
+  const answer = await reached(
+    "media_player.media_pause",
+    { entities: ["media_player.living_room"] },
+    fake
+  );
+  assert.deepEqual(
+    answer.entities.map(({ entity, targeted }) => [entity, targeted]),
+    [
+      ["media_player.living_room", true],
+      ["media_player.kitchen_ma", false],
+    ]
+  );
 });

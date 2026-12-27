@@ -13,6 +13,7 @@ import type { InputOf } from "../router.ts";
 import { refuseWithheld } from "../withheld.ts";
 import {
   afterActing,
+  afterStep,
   everyState,
   guardSensitive,
   runAction,
@@ -155,8 +156,11 @@ export const playLive = implement(play, (input) =>
             { action: volumeAction, data: volume, target },
             playersReached
           );
+          return yield* runAction({ action, data, target }, reached).pipe(
+            Effect.mapError(afterStep("the volume is set"))
+          );
         }
-        yield* runAction({ action, data, target }, reached);
+        return yield* runAction({ action, data, target }, reached);
       });
     // A media type that speaks a command to an assistant is judged with the data it is sent in.
     const type = guessType(input.media, input.type);

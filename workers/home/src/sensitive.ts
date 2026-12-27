@@ -8,6 +8,7 @@
 // and scenes' members included, each with its kind, device class, device and siblings.
 import { Effect } from "effect";
 
+import { saysHeats, saysOpens } from "./called.ts";
 import { Sensitive } from "./contracts/errors.ts";
 import type { Reached } from "./contracts/provider.ts";
 import type { Everyday } from "./everyday.ts";
@@ -248,51 +249,51 @@ export const COUNTED: ReadonlyMap<string, readonly [string, string]> = new Map([
   ["event", ["event", "events"]],
 ]);
 
-// What a plug, a button or the like is called that opens or heats something, as whole words of an id
-// or of a name read as one. Only a hint: it adds to what a question names, and decides nothing else.
-const OPENS_OR_HEATS =
-  /(?:^|[._])(?:(?:front|back)?doors?|(?:un)?locks?|openers?|heaters?|heating|radiators?|boilers?|(?:haus|wohnungs|eingangs|garagen|balkon|keller|terrassen)?tue?r(?:en|offner|oeffner|schloss)?|schloss|heiz[a-z]*)(?=$|[._])/u;
-const HINTED = new Set([...RELAYS, "input_boolean", "remote"]);
-
-const soundsGuarded = (kind: string, name: string) =>
-  HINTED.has(kind) && OPENS_OR_HEATS.test(name);
-
-// A rule may name it with its backend, which the backend's own id does not say.
-const ruledId = (setting: Rules, id: string) =>
-  withFloor(setting).entities.some((pattern) =>
-    matches(pattern.slice(pattern.indexOf(":") + 1), id)
-  );
-
-/** Whether an entity's id says it is guarded, for one that is only known by its backend's id. */
-export const guardedId = (setting: Rules, id: string) => {
-  const kind = id.slice(0, id.indexOf("."));
-  return !COUNTED.has(kind) || soundsGuarded(kind, id) || ruledId(setting, id);
-};
-
 /** Whether an entity sits on a heater's device: a radiator's child lock, its mode, its offset. */
 export const onHeater = (entity: Judged) =>
   !HEATERS.has(entity.kind) &&
   entity.siblings.some(({ kind }) => HEATERS.has(kind));
 
-/** Whether what it is called says that it opens or heats; a radiator's own switches do not. */
-const calledGuarded = (entity: Judged) =>
-  !onHeater(entity) &&
-  [entity.entity, entity.deviceName, entity.name].some(
-    (name) => name !== null && soundsGuarded(entity.kind, normalised(name))
+// Kinds that can be a gate's relay or a heater's plug, whatever they are called.
+const HINTED = new Set([
+  ...RELAYS,
+  "fan",
+  "humidifier",
+  "input_boolean",
+  "light",
+  "remote",
+]);
+
+/**
+ * Whether what it is called says that it opens or heats. On a heater's device only what it is called
+ * itself counts, and only for opening: a radiator's own switches all sound like heating.
+ */
+const calledGuarded = (entity: Judged) => {
+  if (!HINTED.has(entity.kind)) {
+    return false;
+  }
+  const own = [entity.entity, entity.name];
+  const called = (onHeater(entity) ? own : [...own, entity.deviceName]).flatMap(
+    (name) => (name === null ? [] : [normalised(name)])
   );
+  return called.some(
+    (name) => saysOpens(name) || (!onHeater(entity) && saysHeats(name))
+  );
+};
 
 /**
  * Whether a question names an entity whatever the room: every kind not listed above (a lock, an
  * alarm, a cover, a valve, a siren, a camera, a heater), what does what its author wrote, whatever
- * the floor or the person's own always-ask rules guard, and what is named for a door or a heater.
+ * the floor or the person's own always-ask rules guard, what is named for a door or a heater, and a number that is a
+ * temperature.
  */
 export const alwaysNamed = (setting: Rules, entity: Judged) => {
   const rules = withFloor(setting);
   return (
     !COUNTED.has(entity.kind) ||
     isOpaque(entity) ||
-    ruledId(setting, entity.entity) ||
     calledGuarded(entity) ||
+    (entity.kind === "number" && entity.deviceClass === "temperature") ||
     inherently(rules, entity, setting) ||
     relay(rules, entity) ||
     onOpener(entity) ||
