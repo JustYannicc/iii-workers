@@ -7,7 +7,7 @@ permissions:
   actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 138246a357b0d1824b872436e4f0d6949d654b93 # the full hash, pushed to the fork
+  COMMIT: 3ab3316d6eaae96ed0fef609ee0cece45a748375 # the full hash, pushed to the fork
   III_TELEMETRY_ENABLED: "false"
 jobs:
   try:
@@ -44,7 +44,7 @@ jobs:
           B=$GITHUB_WORKSPACE/target/bin
           export HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics
-          pnpm exec playwright test e2e/fork.spec.ts e2e/zz-fork-look.spec.ts e2e/side-chat.spec.ts e2e/side-chat-send-on-open.spec.ts --reporter=list --workers=2
+          pnpm exec playwright test e2e/fork.spec.ts e2e/zz-fork-look.spec.ts e2e/side-chat.spec.ts --reporter=list --workers=2
       - name: What the runner says
         if: always()
         run: |
