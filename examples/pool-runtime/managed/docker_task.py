@@ -23,6 +23,13 @@ from supervise import unique_fields, validate_report_zone
 HERE = Path(__file__).resolve().parent
 COMMANDS = HERE.parent / "commands"
 COMPOSE_CONFIG_SECONDS = 15
+LEASE_SECONDS = 7
+# When a second look at the lease starts beside a first one without an answer. Its own three seconds to connect
+# then reach past the five after which a resolver asks again for a name whose answer was lost.
+SECOND_LEASE_AFTER = 2.5
+# The lease could not be read, the database is away, or it has no free connection.
+INCONCLUSIVE = (74, 75, 76)
+LEASE_LOST = 3
 EXIT_STATE = "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}"
 WRITER_EXITS = {
     b"exited 81 false": "81 writer_fault",
@@ -86,6 +93,70 @@ def command(*args, env=None, timeout=5, stopping=None):
         if child.returncode:
             raise subprocess.CalledProcessError(child.returncode, args)
         return output.strip()
+
+
+DYING = []
+
+
+def command_twice(*args, env=None, timeout=5, after=1, again=(), certain=(), stopping=None):
+    """The same command up to twice at the same time, both within `timeout`. The second starts once the first has
+    ended with a code in `again`, or runs for `after` seconds. The first answer counts. A failure of the first counts
+    at once, and so does one in `certain`. Any other failure of a second one beside it says nothing about the first."""
+    began, children, tries, inconclusive = time.monotonic(), [], 0, None
+    if timeout <= 0 or (stopping and stopping.is_set()):
+        raise TimeoutError
+    DYING[:] = [child for child in DYING if child.poll() is None]
+    try:
+        while True:
+            running = [child for child in children if child.returncode is None]
+            spent = time.monotonic() - began
+            if spent >= timeout or (stopping and stopping.is_set()):
+                raise inconclusive or subprocess.TimeoutExpired(args, timeout)
+            if tries == 0 or (tries == 1 and (not running or spent >= after)):
+                tries += 1
+                try:
+                    children.append(beside(args, env) if running else started(args, env))
+                except OSError:
+                    # Without a second one the first still counts for itself.
+                    if not children:
+                        raise
+            elif not running:
+                raise inconclusive
+            for child in running:
+                if child.poll() is None:
+                    continue
+                if child.returncode == 0:
+                    return child.stdout.read().strip()
+                failure = subprocess.CalledProcessError(child.returncode, args)
+                if child.returncode in again:
+                    inconclusive = failure
+                elif child is children[0] or child.returncode in certain or len(running) == 1:
+                    raise failure
+            time.sleep(0.02)
+    finally:
+        # Nobody waits for the end of a killed one. On a busy host that can take seconds, and the answer is there.
+        for child in children:
+            child.stdout.close()
+            if child.poll() is None:
+                child.kill()
+                DYING.append(child)
+
+
+def started(args, env):
+    # A session of its own, as for every command.
+    return subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def beside(args, env):
+    """At the lowest priority: on a busy host it must not slow down the answer that is coming."""
+    child = started(("nice", "-n", "19", *args), env)
+    try:
+        # Where the scheduler shares the time among sessions, only this counts between two of them.
+        Path(f"/proc/{child.pid}/autogroup").write_text("19")
+    except OSError:
+        pass
+    return child
 
 
 class DockerTask:
@@ -172,12 +243,12 @@ class DockerTask:
     def docker(self, *args, timeout=5):
         return command("docker", *args, timeout=self.bounded(timeout), env=self.host, stopping=self.probe_stop)
 
-    def setup(self, script, *args, role="writer", timeout=10, predecessor_file=None):
+    def setup(self, script, *args, role="writer", timeout=10, predecessor_file=None, run=None):
         if (HERE.parent / "release.json").is_file():
             entry = COMMANDS / Path(script).with_suffix(".mjs")
         else:
             entry = HERE.parents[2] / "workers/pools/src/setup" / script
-        return command("node", entry, *args, timeout=self.bounded(timeout), stopping=self.probe_stop, env={
+        return (run or command)("node", entry, *args, timeout=self.bounded(timeout), stopping=self.probe_stop, env={
             "PATH": self.host["PATH"], "POOL_NAME": self.pool,
             "POOL_OWNER_FILE": str(predecessor_file or self.task / "owner"),
             "POOL_DATABASE_URL_FILE": str((self.inputs if predecessor_file else self.task) / (role + ".dsn")),
@@ -560,20 +631,22 @@ class DockerTask:
         self.clear_failure()
         return True
 
-    def generation(self):
+    def generation(self, *, twice=False):
+        """`twice`: a look that finds nothing out about the lease gets a second one beside it, in the same time."""
         if getattr(self, "failure_cause", None) == "service_state_unverified":
             self.clear_failure()
         try:
-            raw = self.setup("generation.ts", timeout=7)
+            raw = self.setup("generation.ts", timeout=LEASE_SECONDS, **({"run": partial(
+                command_twice, after=SECOND_LEASE_AFTER, again=INCONCLUSIVE, certain=(LEASE_LOST,))} if twice else {}))
         except subprocess.CalledProcessError as error:
-            if error.returncode == 3:
+            if error.returncode == LEASE_LOST:
                 raise GenerationLost from None
             if error.returncode == 76 and not self.full_reported:
                 self.full_reported = True
                 print("The database has no free connection for the pool's login. "
                       "Check its connection limits and what holds the connections. The pool itself may hold too many.",
                       file=sys.stderr, flush=True)
-            if error.returncode in (74, 75, 76):
+            if error.returncode in INCONCLUSIVE:
                 raise GenerationUnavailable(error.returncode != 74) from None
             self.unanswered(error, "database")
             raise

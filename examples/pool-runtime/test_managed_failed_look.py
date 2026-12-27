@@ -83,6 +83,18 @@ class Pool(docker_task.DockerTask):
             raise answer
         return answer
 
+    def command_twice(self, *args, timeout, after, again, certain, **options):
+        """The second one starts when the first has failed, or beside it after a while."""
+        began = self.now
+        try:
+            return self.command(*args, timeout=timeout, **options)
+        except subprocess.CalledProcessError as error:
+            if error.returncode not in again:
+                raise
+        except subprocess.TimeoutExpired:
+            self.now = began + min(after, timeout)
+        return self.command(*args, timeout=timeout - (self.now - began), **options)
+
     def engine(self, function, args):
         role = function.partition("::")[0]
         if role in ROLES:
@@ -140,7 +152,8 @@ class FailedLook(unittest.TestCase):
             pool = Pool(Path(folder), console)
             pool.answers = answers(pool) if callable(answers) else answers
             errors = StringIO()
-            with patch.object(docker_task, "command", pool.command), patch.object(pool.stopping, "wait", pool.wait), \
+            with patch.object(docker_task, "command", pool.command), \
+                    patch.object(docker_task, "command_twice", pool.command_twice), patch.object(pool.stopping, "wait", pool.wait), \
                     patch("time.monotonic", lambda: pool.now), \
                     redirect_stdout(StringIO()), redirect_stderr(errors):
                 result = launch.supervise(pool, pool.stopping)
@@ -180,8 +193,10 @@ class FailedLook(unittest.TestCase):
                     self.assertEqual(self.exercise(0, {look: times(1, answer)})[0].ready, 2)
         for look in ("inspect", "generation"):
             for answer in (failed(125), failed(-9), OSError("private"), subprocess.TimeoutExpired("private", 5)):
+                # One look at the lease that took too long has a second one beside it.
+                count = 2 if look == "generation" and isinstance(answer, subprocess.TimeoutExpired) else 1
                 with self.subTest(look=look, answer=answer):
-                    self.assertEqual(self.exercise(0, {look: times(1, answer)})[0].ready, 2)
+                    self.assertEqual(self.exercise(0, {look: times(count, answer)})[0].ready, 2)
 
     def test_the_grace_stays_twenty_seconds(self):
         for console, look in self.each():
