@@ -1,0 +1,136 @@
+diff --git a/workers/watch/src/claude-replay.ts b/workers/watch/src/claude-replay.ts
+index aeb5ed0ae..36128f6fd 100644
+--- a/workers/watch/src/claude-replay.ts
++++ b/workers/watch/src/claude-replay.ts
+@@ -1,12 +1,11 @@
+-import { RESET_LEAD_MS } from "pool-routing/claude-windows";
+-
+-import { limit, noReset, valueAt } from "./claude-inventory.ts";
++import { limit, noReset, session, valueAt } from "./claude-inventory.ts";
+ import type { Frame, Slot } from "./claude-inventory.ts";
+ import type { Step } from "./claude-usage.ts";
+ import { reserveUnits, scaledBalance } from "./projection.ts";
+ import type { Balance, ProjectionReplayRequest } from "./projection.ts";
+ 
+ interface Credit extends Balance {
++  readonly period: number;
+   resetAt: number | null;
+   initialized: boolean;
+   available: number;
+@@ -41,6 +40,9 @@ const restoreCycle = (
+   credit.initialized = true;
+ };
+ 
++// Five hours run from the first use, and the plan uses every account at other
++// times than people did. So after the opening reading a session has a clock of
++// the plan's own. A week ends at a fixed time of the account, used or not.
+ const refreshCredit = (
+   credit: Credit,
+   reset: number,
+@@ -48,29 +50,18 @@ const refreshCredit = (
+   opening: number,
+   reserve: number
+ ) => {
++  const { period } = credit;
++  const weekly = period > session;
+   if (!credit.initialized) {
+     restoreCycle(credit, reset, opening, reserve);
+-    return;
+-  }
+-  if (reset === noReset) {
+-    if (
+-      credit.resetAt !== null &&
+-      credit.resetAt !== noReset &&
+-      credit.resetAt - RESET_LEAD_MS <= at
+-    ) {
+-      restoreCycle(credit, reset, limit, reserve);
+-      return;
+-    }
+-    credit.resetAt = noReset;
+-    return;
+-  }
+-  if (credit.resetAt === noReset) {
+-    // The first real date starts the clock without opening a new cycle.
++  } else if (weekly && credit.resetAt === noReset) {
++    // The first known date says when the week ends, not that it did.
+     credit.resetAt = reset;
+-    return;
+   }
+-  if (reset !== credit.resetAt) {
+-    restoreCycle(credit, reset, limit, reserve);
++  const { resetAt } = credit;
++  if (resetAt !== null && resetAt !== noReset && resetAt <= at) {
++    const next = resetAt + period * Math.ceil((at + 1 - resetAt) / period);
++    restoreCycle(credit, weekly ? next : noReset, limit, reserve);
+   }
+ };
+ 
+@@ -93,7 +84,8 @@ const candidates = (frame: Frame, count: number, template: number) => {
+       rank: clone ? i - count : 0,
+       streams: 0,
+       rate: 0,
+-      credits: slot.counters.map(() => ({
++      credits: slot.counters.map(({ period }) => ({
++        period,
+         resetAt: null,
+         initialized: false,
+         remaining: 0,
+@@ -139,11 +131,16 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
+       // Closing loads share the last poll. Earlier refills in that gap
+       // have already restored credit, with outstanding holds still due.
+       const next = valueAt(values, w.offset + 3);
+-      const reset = resetAfter(next, at, w.period);
++      // A new account starts without a session.
++      const first =
++        account.clone && w.period === session
++          ? noReset
++          : resetAfter(next, at, w.period);
+       const opening = account.clone
+         ? limit
+         : valueAt(values, w.offset + 1) + valueAt(step.debit, slot.start + i);
+-      refreshCredit(credit, reset, at, opening, reserve);
++      refreshCredit(credit, first, at, opening, reserve);
++      const reset = credit.resetAt ?? noReset;
+       const held = account.clone ? 0 : valueAt(values, w.offset + 2);
+       credit.available = scaledBalance(credit, enrolled) - held * enrolled;
+       credit.minutes =
+@@ -202,6 +199,21 @@ const choose = (
+   return best;
+ };
+ 
++const spend = (row: Candidate, step: Step, start: number, share: number) => {
++  // A closing load is only an estimate, so it costs units but starts no clock.
++  const measured = step.at === step.frame.at;
++  row.rate = Number.POSITIVE_INFINITY;
++  for (const [index, credit] of row.credits.entries()) {
++    const units = valueAt(step.debit, start + index) * share;
++    if (measured && units > 0 && credit.resetAt === noReset) {
++      credit.resetAt = step.at + credit.period;
++    }
++    credit.remaining -= units;
++    credit.available -= units;
++    row.rate = Math.min(row.rate, credit.available / credit.minutes);
++  }
++};
++
+ export const replayClaude = (
+   steps: readonly Step[],
+   trial: ProjectionReplayRequest,
+@@ -264,16 +276,7 @@ export const replayClaude = (
+               : ("template" as const),
+           };
+         }
+-        selected.rate = Number.POSITIVE_INFINITY;
+-        for (const [index, credit] of selected.credits.entries()) {
+-          const units = valueAt(debit, start + index) * share;
+-          credit.remaining -= units;
+-          credit.available -= units;
+-          selected.rate = Math.min(
+-            selected.rate,
+-            credit.available / credit.minutes
+-          );
+-        }
++        spend(selected, step, start, share);
+       }
+     }
+   }

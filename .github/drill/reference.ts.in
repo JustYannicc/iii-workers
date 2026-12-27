@@ -1,0 +1,58 @@
+// WATCH=... node reference.ts <kind> <first> <last>: the count of a pool that lost an account, against the same pool
+// where it stayed. Once with the lost account as the one whose plan stands for new accounts, once with another one.
+import { makePool } from "./rand.ts";
+
+const root = process.env.WATCH!;
+const { prepareCapacity } = await import(`${root}/src/prepare-capacity.ts`);
+const { projectCapacity } = await import(`${root}/src/projection.ts`);
+const { evidenceFor } = await import(`${root}/tests/session-pools.ts`);
+const [session, week] = [5 * 3_600_000, 7 * 86_400_000];
+
+// Without the planner: the fewest accounts that serve this work under Claude's own rules: five hours from the
+// first use, weeks that end at a fixed time of each account, a fifth of every limit held back, and the work given to the account with the most room for its time.
+const enough = (loads: readonly { t: number; w: number; s: number }[], copies: number) => {
+  for (let n = 1; n <= 120; n += 1) {
+    const accounts = Array.from({ length: n }, (_, k) => [{ end: 0, left: 8000, period: session }, { end: (loads[0]?.t ?? 0) + (week * (k + 1)) / n, left: 8000, period: week }]);
+    const fits = loads.every(({ t, w, s }) => {
+      for (let left = copies; left > 1e-9; left -= 1) {
+        const share = Math.min(1, left), costs = [s * share, w * share];
+        let best: (typeof accounts)[number] | undefined, top = 0;
+        for (const own of accounts) {
+          let room = Infinity, open = true;
+          for (const [i, c] of own.entries()) {
+            if (c.end !== 0 && c.end <= t) { c.end = i === 0 ? 0 : c.end + week * Math.ceil((t + 1 - c.end) / week); c.left = 8000; }
+            open &&= c.left >= costs[i]!;
+            room = Math.min(room, c.left / Math.max(60_000, c.end === 0 ? c.period : c.end - t));
+          }
+          if (open && room > top) { best = own; top = room; }
+        }
+        if (!best) return false;
+        for (const [i, c] of best.entries()) { if (c.end === 0) c.end = t + c.period; c.left -= costs[i]!; }
+      }
+      return true;
+    });
+    if (fits) return n;
+  }
+  return null;
+};
+const [kind, from, to] = [process.argv[2]!, Number(process.argv[3]), Number(process.argv[4])];
+
+for (let seed = from; seed <= to; seed += 1) {
+  if (seed % Number(process.env.PARTS) !== Number(process.env.PART) || seed % 5 < 3) continue;
+  const pool = makePool(seed);
+  if (kind !== "all" && !pool.aim(kind)) continue;
+  const plain = pool.run(false);
+  const rows = { lost: pool.run(true).history, stayed: plain.history };
+  const closed = plain.taken.filter((l: any) => l.t < pool.closed);
+  const real = process.env.CODE === "own" ? [enough(closed, 1), enough(closed, (pool.people + Math.ceil(pool.people / 2)) / pool.people)] : undefined;
+  let wide = true;
+  const need = (history: unknown[], reference: string) => {
+    const evidence = evidenceFor(history, pool.people, pool.provider, reference);
+    const { request, verify } = prepareCapacity(evidence, wide ? [Math.ceil(pool.people / 2)] : [], false, true);
+    return projectCapacity(request, verify, "exhausted").stages.map((s: any) => s.providers[0].required ?? (s.providers[0].minimumAccounts === undefined ? null : `>=${s.providers[0].minimumAccounts}`));
+  };
+  const other = `account-${pool.accounts - 1}`;
+  const stayedOther = need(rows.stayed, other);
+  wide = typeof stayedOther[0] === "number" && stayedOther[0] <= 15;
+  console.log(`REF ${JSON.stringify({ code: process.env.CODE, real, kind, seed, accounts: pool.accounts, people: pool.people, losses: pool.losses.map((l) => [l.account, l.kind, Number.isFinite(l.to) ? Math.round((l.to - l.from) / 60_000) : "gone"]), stayedOther, lostOther: need(rows.lost, other), stayedOwn: need(rows.stayed, "account-0"), lostOwn: need(rows.lost, "account-0") })}`);
+}
