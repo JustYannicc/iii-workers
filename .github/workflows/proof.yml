@@ -14,8 +14,8 @@ jobs:
         include:
           - { name: "harness tests", commit: 2bc27a64ef5c72140bf380a5fbaf854adffa4c5f, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "harness clippy", commit: 2bc27a64ef5c72140bf380a5fbaf854adffa4c5f, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "Claude Code tests", commit: d791a6de65bc10c2a29992b51fb1f411266b9dc9, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Claude Code clippy", commit: d791a6de65bc10c2a29992b51fb1f411266b9dc9, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "Claude Code tests", commit: 91ff67943ba9e5b18b158d33be4da0a183c650e8, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "Claude Code clippy", commit: 91ff67943ba9e5b18b158d33be4da0a183c650e8, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
           - { name: "ACP tests", commit: d8f7f52561050193e9f70c0800ba8004a9f07769, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
           - { name: "ACP clippy", commit: d8f7f52561050193e9f70c0800ba8004a9f07769, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
     runs-on: ubuntu-24.04
