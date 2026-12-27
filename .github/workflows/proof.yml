@@ -8,19 +8,23 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 7
       matrix:
         include:
-          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
             workers: provider-claude-code provider-command-code provider-kimi
-          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
             workers: provider-openai-codex provider-gemini provider-zai
-          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
-            workers: provider-antigravity provider-llamacpp provider-sarvam
-          - commit: 7463a6b5a240b68fcab1fbf1a92b8fef4af7744c
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
+            workers: provider-antigravity provider-llamacpp provider-sarvam provider-deepseek
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
             workers: provider-opencode-go provider-openrouter provider-github-copilot
-          - commit: a4b451edc920b30cb82d84df29748b7c8d12d1a3
-            workers: provider-command-code
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
+            workers: provider-anthropic provider-xai
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
+            workers: llm-router
+          - commit: e1021510ea8eb1905f4762c462296ae3c200a810
+            workers: provider-openai
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -40,7 +44,20 @@ jobs:
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
           pnpm --dir llm-router/ui build
-          pnpm --dir provider-openai-codex/ui build
+          for ui in provider-*/ui; do pnpm --dir "$ui" build; done
+      - name: Engine and state worker for the engine-backed tests
+        if: matrix.workers == 'llm-router' || matrix.workers == 'provider-openai'
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          iii --version
+          (cd state/ui && pnpm install --frozen-lockfile && pnpm build)
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          {
+            echo "III_ENGINE_BIN=$(command -v iii)"
+            echo "III_STATE_BIN=$GITHUB_WORKSPACE/state/target/debug/state"
+          } >> "$GITHUB_ENV"
       - name: Format, Clippy and tests of each provider
         env:
           WORKERS: ${{ matrix.workers }}
