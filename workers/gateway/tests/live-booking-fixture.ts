@@ -235,7 +235,7 @@ export const site = (server: Server, port: number) =>
       yield* router.recover;
       const outbox = yield* openOutbox(token);
       const faults: Unresolved[] = [];
-      const sent: Ticket[] = [];
+      const sent: Pick<Ticket, "id" | "account">[] = [];
       const begun: string[] = [];
       const refusals: (() => Response)[] = [];
       const runPromise = Effect.runPromiseWith(
@@ -292,7 +292,7 @@ export const site = (server: Server, port: number) =>
               : Effect.void
             ).pipe(
               Effect.andThen(outbox.finish(id, status, usage, stage, caller)),
-              Effect.andThen(hit(stage ?? "terminal"))
+              Effect.tap(hit(stage ?? "terminal"))
             ),
         },
       });
