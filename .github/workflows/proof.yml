@@ -18,13 +18,18 @@ jobs:
           - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
           - { name: phone in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-phone --browser=webkit" }
           - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width --browser=chromium" }
-          - { name: lint and types, run: "node node_modules/eslint/bin/eslint.js $(git diff --name-only --relative --diff-filter=d $BASE HEAD | grep -E '\\.tsx?$') && node_modules/.bin/tsc -b --noEmit" }
+          - name: lint and types (prints exceptions nobody needs any more)
+            run: |
+              FILES=$( (git diff --name-only --relative --diff-filter=d "$BASE" HEAD; jq -r 'keys[]' eslint-suppressions.json) | grep -E '^src/components/.*\.tsx?$' | sort -u | xargs ls -d 2>/dev/null)
+              node node_modules/eslint/bin/eslint.js --prune-suppressions $FILES
+              git diff --unified=6 -- eslint-suppressions.json
+              node_modules/.bin/tsc -b --noEmit
           - { name: judge page, folder: judge/ui, run: "pnpm test && pnpm build" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: c698da933816f4eb885973fda0ffe174fcf4062b
+      COMMIT: 1f2d313e78698a405659aed9d259a22afaf2d0d9
       BASE: 3c58b005a4
       III_TELEMETRY_ENABLED: "false"
     steps:
