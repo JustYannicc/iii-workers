@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/speed-3"]
+    branches: ["proof/speed-4"]
 permissions:
   contents: read
   actions: read
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 63dd6a17bb6c5fee2854c83b45d75c821e1b2c66 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git e94f9642cc27fa3a1eb19331cf6e406be52a60ab && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with: { node-version: "${{ matrix.node }}", package-manager-cache: false }
       - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...' --filter . && node --version
@@ -33,7 +33,7 @@ jobs:
   # The saved list in a browser: the ADE of run 52129921035 beside the released one, both on real engines.
   list:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 202e2968de4d8564c06b6b301280bf24d611a702 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
