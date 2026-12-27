@@ -54,11 +54,13 @@ class ReleaseRenewals(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "must report lost accounts"):
                     self.reports_lost(2, rules)
 
-    def begin(self, ready, ends, reading=True):
-        """Begin at second `ready`. `ends` has each inventory's end, in seconds, and the writer's word for it."""
+    def begin(self, ready, ends, reading=True, takes=0):
+        """Begin at second `ready`. `ends` has each inventory's end, in seconds, and the writer's word for it.
+        Each look at the writer's report `takes` so many seconds."""
         clock = Clock(ready)
 
         def snapshot(*_):
+            clock.sleep(takes)
             rows, current = {}, None
             for second, word in ends:
                 if clock.now >= 1_000 * MINUTE + second:
@@ -87,6 +89,14 @@ class ReleaseRenewals(unittest.TestCase):
                 look, since = self.begin(ready, ends)
                 self.assertEqual(since, begins)
                 look.assert_not_called()
+
+    def test_a_healthy_pool_can_begin_at_any_moment(self):
+        good = [(minute * MINUTE + 36, "available") for minute in range(-1, 5)]
+        for takes in (0.03, 0.1, 0.5):
+            for tenth in range(600):
+                with self.subTest(takes=takes, ready=tenth / 10):
+                    look, _ = self.begin(tenth / 10, good, takes=takes)
+                    look.assert_not_called()
 
     def test_a_slow_inventory_puts_the_count_off(self):
         look, since = self.begin(10, [(11, "available"), (56, "available"), (96, "available")])
