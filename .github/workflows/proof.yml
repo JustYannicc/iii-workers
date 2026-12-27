@@ -7,6 +7,7 @@ permissions:
 env:
   REPOSITORY: JustYannicc/workers
   COMMIT: "a9d45618c97c959309ce8011f2d8e3dd43de2879"
+  SWIPE: "858c186b8fbe1320ad7ad4fc580bbfd87f9cc46d"
   III_TELEMETRY_ENABLED: "false"
 jobs:
   web:
@@ -41,3 +42,42 @@ jobs:
       - if: "!cancelled()"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: look-strip, path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
+  swipe:
+    name: Console, swipe a chat
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SWIPE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web lint:design
+      - if: "!cancelled()"
+        run: pnpm --dir ade/web test
+  swipe-look:
+    name: Swipe a chat in ${{ matrix.browser }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit] } }
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SWIPE" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Get the script
+        run: |
+          mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - run: cd "$RUNNER_TEMP/proof/look" && node look.mjs swipe ${{ matrix.browser }}
+        env: { WEB: "${{ github.workspace }}/ade/web" }
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "look-swipe-${{ matrix.browser }}", path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }

@@ -6,6 +6,8 @@ const which = process.argv[2]
 const here = import.meta.dirname
 const web = process.env.WEB ?? `${here}/../${which === 'both' ? 'ours' : which}/ade/web`
 const engine = process.argv[3] ?? 'chromium'
+// `noios`: the same WebKit, but nothing on the page may take it for an iPhone (the list's library has a path of its own there).
+const noios = process.argv[4] === 'noios'
 const req = createRequire(`${web}/package.json`)
 const load = async (name) => import(pathToFileURL(req.resolve(name)).href)
 const { build } = await load('vite')
@@ -17,8 +19,8 @@ const out = `${here}/out`
 mkdirSync(out, { recursive: true })
 const entry = `${web}/e2e/zz-look.tsx`
 // iii's released console has only the one message box.
-const onlyClassic = which === 'both' && !existsSync(`${web}/src/components/chat/composer/tiptap`)
-copyFileSync(`${here}/${onlyClassic ? 'both-release' : which}.tsx`, entry)
+const onlyClassic = ['both', 'tail', 'back-to-end'].includes(which) && !existsSync(`${web}/src/components/chat/composer/tiptap`)
+copyFileSync(`${here}/${onlyClassic ? 'both-release' : which === 'tail' || which === 'back-to-end' ? 'both' : which}.tsx`, entry)
 const files = new Map()
 let head = ''
 try {
@@ -37,6 +39,7 @@ const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 
 const browser = await browsers[engine].launch()
 const phone = devices['Pixel 7']
 async function page({ keyboard, query = '', ...device }) {
+  if (noios) device.userAgent = 'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15'
   const options = { keyboard }
   const context = await browser.newContext(device)
   const p = await context.newPage()
@@ -51,6 +54,7 @@ async function page({ keyboard, query = '', ...device }) {
     const real = window.visualViewport
     Object.defineProperty(window, 'visualViewport', { value: new Proxy(real, { get: (t, k) => k === 'height' ? t.height - (window.kbd ?? 336) : typeof t[k] === 'function' ? t[k].bind(t) : t[k] }) })
   })
+  if (noios) await p.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'Linux aarch64' }))
   await p.addInitScript(() => {
     window.watchers = []
     const Real = window.CloseWatcher
@@ -62,7 +66,59 @@ async function page({ keyboard, query = '', ...device }) {
   await p.goto(`http://ade.test/${query}`)
   return p
 }
-if (which === 'both') {
+if (which === 'back-to-end') {
+  // Readers who are back at the end are followed again: wheel, keys, finger, a nudge, the button. `messages` grow by hand.
+  const p = await page(devices['Desktop Chrome'])
+  const list = p.locator('[data-message-list]')
+  await list.locator('[data-message-row]').first().waitFor()
+  await p.waitForTimeout(500)
+  const state = async () => { await p.waitForTimeout(400); return list.getAttribute('data-tail-scroll') }
+  await list.hover()
+  await p.mouse.wheel(0, -300); check('wheel up pauses', (await state()) === 'paused', await state())
+  await p.mouse.wheel(0, 2000); check('wheel down to the end follows', (await state()) === 'following', await state())
+  await p.mouse.wheel(0, -1); await p.mouse.wheel(0, 1); check('a nudge up and back follows', (await state()) === 'following', await state())
+  await list.focus(); await p.keyboard.press('PageUp'); check('Page Up pauses', (await state()) === 'paused', await state())
+  await p.keyboard.press('End'); check('End follows', (await state()) === 'following', await state())
+} else if (which === 'tail') {
+  // The short pull at the end of a chat, many times: the list must not follow again once the keyboard has gone.
+  const webkit = engine === 'webkit'
+  let followed = 0
+  for (let n = 0; n < 12; n++) {
+    const p = await page({ ...(webkit ? { ...devices['iPhone 15'], keyboard: true } : phone) })
+    const full = p.viewportSize()
+    const size = async (on) => webkit
+      ? p.evaluate((kbd) => { window.kbd = kbd; window.visualViewport.dispatchEvent(new Event('resize')) }, on ? 336 : 0)
+      : p.setViewportSize({ width: full.width, height: full.height - (on ? 300 : 0) })
+    const list = p.locator('[data-message-list]')
+    const box = p.locator('[contenteditable=true]').last()
+    await list.locator('[data-message-row]').first().waitFor()
+    await size(false)
+    await p.waitForTimeout(n % 2 ? 400 : 60)
+    await box.tap()
+    await size(true)
+    await p.waitForTimeout(n % 3 ? 400 : 60)
+    await list.evaluate((e) => {
+      window.trace = []
+      const note = (why) => window.trace.push(`${why} ${Math.round(e.scrollTop)}/${e.scrollHeight - e.clientHeight} h${e.clientHeight} ${e.dataset.tailScroll[0]}`)
+      e.addEventListener('scroll', () => requestAnimationFrame(() => note('s')))
+      new MutationObserver(() => note('STATE')).observe(e, { attributeFilter: ['data-tail-scroll'] })
+    })
+    const cdp = webkit ? null : await p.context().newCDPSession(p)
+    const touch = (type, y, by = 0) => webkit
+      ? list.evaluate((e, { type, y, by }) => { const event = new Event(type.toLowerCase(), { bubbles: true, cancelable: true }); Object.defineProperty(event, 'touches', { value: type === 'touchEnd' ? [] : [{ clientX: 150, clientY: y }] }); e.scrollTop -= by; e.querySelector('[data-message-row]').dispatchEvent(event) }, { type, y, by })
+      : cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 150, y }] })
+    await touch('touchStart', 100)
+    let gone = false
+    for (let i = 1; i <= 10; i++) { await touch('touchMove', 100 + 6 * i, 6); await p.waitForTimeout(20); if (!gone && !(await box.evaluate((e) => e === document.activeElement))) { await size(false); gone = true } }
+    await touch('touchEnd', 160)
+    // Well past the moment the page has settled.
+    await p.waitForTimeout(1500)
+    const state = await list.getAttribute('data-tail-scroll')
+    if (state !== 'paused') { followed++; console.log(`     time ${n + 1}: ${state}: ${(await p.evaluate(() => window.trace)).join(' | ')}`) }
+    await p.context().close()
+  }
+  check(`the list never follows again after a short pull at its end (12 times)`, followed === 0, followed)
+} else if (which === 'both') {
   // The pull and the box that folds, together: the keyboard goes during the pull, the box folds when the finger lifts.
   const webkit = engine === 'webkit'
   for (const [name, query] of onlyClassic ? [['classic', '']] : [['classic', ''], ['rich', '?rich']]) for (const draft of ['', 'half a message']) {
@@ -121,7 +177,7 @@ if (which === 'both') {
     const settle = async (id, why) => {
       const seen = [await place(id)]
       for (let i = 0, same = 0; i < 30 && same < 5; i++) { await p.waitForTimeout(100); const now = await place(id); same = now === seen.at(-1) ? same + 1 : 0; if (!same) seen.push(now) }
-      if (seen.length > 1) console.log(`     ${what}: ${why}: ${seen.join(' ')}`)
+      if (seen.length > 1 || why.includes('lifted')) console.log(`     ${what}: ${why}: ${seen.join(' ')}`)
       return seen.at(-1)
     }
     // Further up, reached by a finger.
@@ -316,6 +372,89 @@ if (which === 'both') {
   const text = await p.locator('[contenteditable=true]').innerText()
   check('it goes behind what was written, with its file', text.trim().startsWith('Here it is') && text.includes('The timetable from the station') && text.includes('timetable.png'), text)
   await p.screenshot({ path: `${out}/strip-2-added.png` })
+} else if (which === 'swipe') {
+  // A finger on the chat list. WebKit takes no real touches from a script: there it gets their pointer events.
+  const webkit = engine === 'webkit'
+  const start = async (query = '') => {
+    const p = await page({ ...(webkit ? devices['iPhone 15'] : phone), query })
+    await p.getByRole('button', { name: 'open Tidy the photo folder' }).waitFor()
+    await p.waitForTimeout(300)
+    const cdp = webkit ? null : await p.context().newCDPSession(p)
+    const touch = (type, x, y) => webkit
+      ? p.evaluate(({ type, x, y }) => {
+          const name = { touchStart: 'pointerdown', touchMove: 'pointermove', touchEnd: 'pointerup' }[type]
+          if (type === 'touchStart') window.under = document.elementFromPoint(x, y)
+          window.under.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y }))
+        }, { type, x, y })
+      : cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+    let at
+    const move = async (title, dx, dy = 0, { hold } = {}) => {
+      const box = await p.getByRole('button', { name: `open ${title}` }).boundingBox()
+      at = [box.x + box.width - 60, box.y + box.height / 2]
+      await touch('touchStart', ...at)
+      for (let i = 1; i <= 12; i++) { at = [at[0] + dx / 12, at[1] + dy / 12]; await touch('touchMove', ...at); await p.waitForTimeout(16) }
+      await p.waitForTimeout(150)
+      if (!hold) await up()
+    }
+    const up = async () => { await touch('touchEnd', ...at); await p.waitForTimeout(450) }
+    const row = (title) => p.getByRole('button', { name: `open ${title}` })
+    const actions = () => p.locator('[data-row-actions]').count()
+    return { p, move, up, row, actions }
+  }
+  const { p, move, up, row, actions } = await start()
+  const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  check('the page is no wider than the phone', wide === 0, wide)
+  await move('Tidy the photo folder', -90)
+  check('a short swipe leaves two buttons', (await p.locator('[data-row-actions] button').count()) === 2, await actions())
+  await p.screenshot({ path: `${out}/swipe-${engine}-1-buttons.png` })
+  const places = await p.locator('[data-row-actions] button').evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), b.scrollHeight > b.clientHeight] }))
+  check('each is 58px wide with its label in full', places.every(([w, , cut]) => w === 58 && !cut), places)
+  await row('Compare the two flats').tap()
+  await p.waitForTimeout(400)
+  check('a tap elsewhere closes it', (await actions()) === 0, await actions())
+  await p.evaluate(() => { window.opened = [] })
+  await move('Tidy the photo folder', -90)
+  await p.getByRole('button', { name: 'snooze Tidy the photo folder' }).tap()
+  await p.getByRole('menuitem', { name: 'Tomorrow' }).waitFor()
+  await p.waitForTimeout(300)
+  await p.screenshot({ path: `${out}/swipe-${engine}-2-snooze.png` })
+  await p.getByRole('menuitem', { name: 'Tomorrow' }).tap()
+  await p.waitForTimeout(400)
+  check('Snooze asks how long, and it is gone', (await row('Tidy the photo folder').count()) === 0)
+  await move('Compare the two flats', -290, 0, { hold: true })
+  await p.screenshot({ path: `${out}/swipe-${engine}-3-long.png` })
+  await up()
+  await p.waitForTimeout(400)
+  check('a long swipe archives', (await row('Compare the two flats').count()) === 0)
+  check('with Undo', await p.locator('[data-undo-notice]').isVisible())
+  await p.screenshot({ path: `${out}/swipe-${engine}-4-undo.png` })
+  await p.locator('[data-undo-notice] button').tap()
+  await p.waitForTimeout(300)
+  check('and Undo brings it back, closed', (await row('Compare the two flats').count()) === 1 && (await actions()) === 0)
+  check('no swipe opened a chat', (await p.evaluate(() => window.opened.length)) === 0, await p.evaluate(() => window.opened))
+  await row('Write to the caterer').tap()
+  check('a tap still does', (await p.evaluate(() => window.opened.join())) === 'chat-4', await p.evaluate(() => window.opened))
+  if (!webkit) {
+    const top = () => p.locator('.conversation-list-scroll').evaluate((e) => e.scrollTop)
+    await move('Write to the caterer', 0, -150)
+    check('up and down still scrolls', (await top()) > 60 && (await actions()) === 0, [await top(), await actions()])
+    const before = await top()
+    await move('Learn ten words of Danish', -90, 20)
+    check('a slanted swipe swipes and does not scroll', (await actions()) === 1 && (await top()) === before, [await actions(), before, await top()])
+    await move('What to pack', 0, 60)
+    check('scrolling closes it', (await actions()) === 0, await actions())
+  }
+  await p.context().close()
+  const settings = await start('?settings')
+  await settings.move('Tidy the photo folder', -90)
+  await settings.p.screenshot({ path: `${out}/swipe-${engine}-5-settings-light.png` })
+  await settings.p.getByRole('combobox', { name: 'Swipe a chat' }).tap()
+  await settings.p.getByRole('option', { name: 'Pin' }).tap()
+  await settings.p.waitForTimeout(400)
+  await settings.move('Tidy the photo folder', -290)
+  await settings.p.waitForTimeout(500)
+  await settings.p.screenshot({ path: `${out}/swipe-${engine}-6-pinned.png` })
+  check('Pin chosen in Settings pins', await settings.p.locator('[data-conversation-id="chat-2"][data-pinned]').count() === 1)
 } else if (which === 'share') {
   const p = await page(phone)
   // A test browser has no share sheet: note what it would get.
