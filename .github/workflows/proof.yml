@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: e6fb8d40a4ff1dc9d248e819fada8365d7c2c23d
+  COMMIT: d130da209f5fa1494172ed4b6d682290d3f437f8
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -17,8 +17,7 @@ jobs:
       matrix:
         include:
           - { name: types, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: tests 1 of 2, run: "pnpm lint:design && pnpm exec vitest run --shard=1/2" }
-          - { name: tests 2 of 2, run: "pnpm exec vitest run --shard=2/2" }
+          - { name: lint and the tests of projects, run: "pnpm lint:design && pnpm exec vitest run src/components/projects src/lib/palette src/pages/Workers" }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD

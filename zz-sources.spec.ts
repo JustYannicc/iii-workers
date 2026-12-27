@@ -39,11 +39,13 @@ test('every source is there, in a running console', async ({ page, stack }) => {
     await page.getByRole('button', { name: /Add project/ }).first().click()
     await expect(row('Git URL')).toBeVisible()
   }
+  // Back from the page is the whole palette, which closes with one more.
   const close = async () => {
-    for (let i = 0; i < 4 && (await palette.isVisible()); i++) {
+    for (let i = 0; i < 6 && (await page.getByRole('dialog').count()) > 0; i++) {
       await page.keyboard.press('Escape')
-      await page.waitForTimeout(250)
+      await page.waitForTimeout(300)
     }
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   }
 
   try {
