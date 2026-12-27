@@ -9,6 +9,7 @@
 import { Effect } from "effect";
 
 import {
+  saysAlarm,
   saysGuardedDevice,
   saysHeater,
   saysHeats,
@@ -229,10 +230,10 @@ const isLamp = (entity: Judged) =>
   entity.kind === "light" && entity.dimmable === true;
 
 /**
- * Whether what it is called says that it opens or heats. A light that dims opens nothing, but can be
- * an infrared heater. On a heater's device only what it is called itself counts, and only for a door
- * or a gate, since a radiator's own switches sound like heating and valves; a valve of the home's
- * water or gas counts there too.
+ * Whether what it is called says that it opens, heats or sounds an alarm. A light that dims opens
+ * nothing, but can be an infrared heater. On a heater's device only what it is called itself counts,
+ * and only for a door or a gate, since a radiator's own switches sound like heating and valves; a valve
+ * of the home's water or gas counts there too.
  */
 const calledGuarded = (entity: Judged) => {
   if (!HINTED.has(entity.kind)) {
@@ -246,7 +247,13 @@ const calledGuarded = (entity: Judged) => {
   }
   return isPart
     ? own.some(saysOpens) || all.some(saysSupply)
-    : all.some((name) => saysOpens(name) || saysValve(name) || saysHeats(name));
+    : all.some(
+        (name) =>
+          saysOpens(name) ||
+          saysValve(name) ||
+          saysHeats(name) ||
+          saysAlarm(name)
+      );
 };
 
 /** An id without its kind, as words: every light's id starts with "light". */

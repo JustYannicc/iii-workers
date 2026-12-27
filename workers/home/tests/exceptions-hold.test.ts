@@ -306,6 +306,25 @@ test("an exception for lights and fans holds no relay of a gate, a valve or a he
     ["fan.space_heater", "Space heater"],
     ["light.panel", "Infrarotheizung 2", THERMOSTAT],
     ["light.dimmed", "Infrarotheizung 3", { ...THERMOSTAT, dimmable: true }],
+    // A heater named after its room.
+    ["light.relay_1", "Ofen Wohnzimmer"],
+    ["light.relay_2", "Kamin Wohnzimmer"],
+    ["light.relay_3", "Sauna Keller"],
+    ["light.relay_4", "Coffee machine kitchen corner"],
+    // What works a door, whatever else it is called.
+    ["light.relay_5", "Türöffner Licht"],
+    ["light.relay_6", "Garage opener light"],
+    ["light.relay_7", "Gate relay light"],
+    ["light.relay_8", "Door lock LED"],
+    ["light.relay_9", "Channel 9", { deviceName: "Torantrieb Licht" }],
+    ["light.relay_10", "Elektrokamin"],
+    ["light.relay_11", "Tischgrill"],
+    ["light.relay_12", "Infrarot Strahler"],
+    ["light.relay_13", "Infrarot Panel", THERMOSTAT],
+    ["light.relay_14", "Quarzstrahler"],
+    ["light.relay_15", "Handtuchtrockner"],
+    ["light.relay_16", "Hot tub"],
+    ["light.relay_17", "Sirene"],
   ];
   assert.deepEqual(
     await askedOf(relays),
@@ -325,6 +344,15 @@ test("an exception for lights holds the lamps at a door, a fireplace or a heater
     ["light.heizraum", "Heizraum"],
     ["light.sauna_licht", "Sauna Licht"],
     ["light.fireplace_light", "Fireplace light"],
+    ["light.lamp_1", "Haustür Beleuchtung"],
+    ["light.lamp_2", "Haustür Laterne"],
+    ["light.lamp_3", "Front door sconce"],
+    ["light.lamp_4", "Kamin Lichtleiste"],
+    ["light.lamp_5", "Coffee corner"],
+    ["light.lamp_6", "Boiler room"],
+    ["light.lamp_7", "Schloss Licht"],
+    // The price of these: a relay set up as a light and called one is taken for the lamp.
+    ["light.lamp_8", "Hoftor Licht"],
     ["light.inside", "Lamp", { deviceName: "Kitchen oven" }],
     ["light.panel_licht", "Infrarotheizung Licht", THERMOSTAT],
   ];

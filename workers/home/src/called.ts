@@ -37,44 +37,64 @@ const HEATING_WORDS = new Set([
   "coffee",
   "cooker",
   "cooktop",
+  "dampfbad",
   "fireplace",
+  "fondue",
   "fritteuse",
   "fryer",
-  "grill",
   "heating",
   "hob",
   "hotplate",
   "iron",
-  "kamin",
+  "jacuzzi",
   "kettle",
   "kiln",
   "kochfeld",
   "microwave",
   "mikrowelle",
-  "sauna",
+  "raclette",
   "steamer",
   "stove",
   "therme",
   "toaster",
+  "whirlpool",
 ]);
 // Heater, Bodenheizung, Heizlüfter, Kaffeemaschine, Backofen, Wasserkocher, Durchlauferhitzer,
-// Herdplatte, Dampfgarer, Bügeleisen.
+// Herdplatte, Dampfgarer, Bügeleisen, Elektrokamin, Tischgrill, Handtuchtrockner.
 const HEATING =
-  /heiz|^(?:espresso|kaffee)|(?:heaters?|radiators?|boilers?|ofen|ovens?|herd|kocher|erhitzer|(?:herd|koch|wae?rme)platten?|garer|(?:bue?gel|waffel)eisen)$/u;
+  /heiz|^(?:espresso|kaffee)|(?:grills?|handtuch(?:trockner|wae?rmer)|kamine?|saunas?|wae?rmematten?|heaters?|radiators?|boilers?|ofen|ovens?|herd|kocher|erhitzer|(?:herd|koch|wae?rme)platten?|garer|(?:bue?gel|waffel)eisen)$/u;
+
+// What heats and is called so in two words.
+const HEATING_NAMES = /(?:^|_)(?:heat_mats?|hot_tub|towel_(?:rail|warmer))/u;
 
 // A heater and nothing else, for a light, which can be named for the stove it hangs over or the
 // boiler room it is in: Infrarotheizung, Heizstrahler, Patio heater, Heat lamp.
 const HEATER =
-  /heiz(?!(?:ungs?)?(?:keller|rae?um))|heaters?$|^heat(?:ing)?$|radiators?$|^infrarot(?:lampe|panel|strahler)|^wae?rme(?:lampe|strahler)/u;
+  /heiz(?!(?:ungs?)?(?:keller|rae?um))|heaters?$|^heat(?:ing)?$|radiators?$|^(?:dunkel|quarz)strahler|^rotlichtlampe|^wae?rme(?:lampe|strahler)/u;
+// The same in one word or two: Infrarotpanel, Infrarot Strahler, Infrared panel. And what is a lamp in
+// name only.
+const INFRARED =
+  /(?:^|_)infra(?:rot|red)_?(?:cabin|heater|kabine|lampe?|panel|sauna|strahler)s?/gu;
+const HEAT_LAMP = /heat_?(?:lamp|light)s?/gu;
 
 // What a lamp is called: Front door light, Haustür Licht, Kaminlampe, Einfahrtsleuchte. A skylight is a
 // window, and a heat lamp heats.
 const LAMP =
-  /(?:(?<!sky)lights?|lighting|lamps?|licht(?:er)?|lampen?|leuchten?|bulbs?|spots?|strahler|chandeliers?)$|^leds?$/u;
-const HEAT_LAMP = /heat_?(?:lamp|light)s?/gu;
-// Where a lamp hangs that is not what heats there: Coffee table, Kaffeetisch, Heizraum, Boiler room.
+  /(?:(?<!sky)lights?|lighting|lamps?|licht(?:er)?|licht(?:band|kette|leisten?)|lichterketten?|lampen?|leuchten?|beleuchtung|laternen?|lanterns?|sconces?|bulbs?|spots?|strahler|chandeliers?)$|^leds?$/u;
+// What works a door or switches a thing is no lamp, whatever else its name says: Türöffner Licht, Gate
+// relay light, Door lock LED. A Schloss by itself can be a castle.
+const WORKS =
+  /(?:openers?|oe?ffner|summer|antrieb|motor|relais|relay|strike|[a-z]schloss|verriegelung|riegel)$|^(?:door)?locks?$|^unlock$/u;
+// Where a lamp hangs that is not what heats there, in one word (Kaffeetisch, Heizraum) or as the word
+// right behind it (Coffee table, Boiler room). A room elsewhere in a name says where a heater stands:
+// Ofen Wohnzimmer, Sauna Keller.
 const PLACE =
   /(?:tisch|table|room|rae?ume?|keller|zimmer|ecke|corner|nische|regal|shelf)$/u;
+const PLACE_BEHIND =
+  /^(?:tisch|table|room|rae?ume?|ecke|corner|nische|regal|shelf)$/u;
+
+// What makes a noise nobody can call back: Sirene, Alarmanlage.
+const ALARM = /^alarm(?:anlage)?s?$|siren(?:en?|s)?$/u;
 
 // A child lock keeps a hand off the buttons: it opens nothing.
 const BUTTON_LOCK = /(?:child|kinder|tasten)_?(?:locks?|sicherung|sperre)/gu;
@@ -105,35 +125,62 @@ export const saysValve = (name: string) =>
 export const saysSupply = (name: string) =>
   saysValve(name) && SUPPLY.test(name);
 
+/** Whether a name says that it is a siren or an alarm. */
+export const saysAlarm = (name: string) =>
+  wordsOf(name).some((word) => ALARM.test(word));
+
 const isHeating = (word: string) =>
-  HEATING_WORDS.has(word) || HEATING.test(word);
+  [word, word.replace(DRIVE, "")].some(
+    (each) => HEATING_WORDS.has(each) || HEATING.test(each)
+  );
 
 /** Whether a name says that it heats or cooks. */
 export const saysHeats = (name: string) =>
-  wordsOf(name).some(
-    (word) => isHeating(word) || isHeating(word.replace(DRIVE, ""))
+  name.search(INFRARED) !== -1 ||
+  HEATING_NAMES.test(name) ||
+  wordsOf(name).some(isHeating);
+
+/** The same of a light, but for one that is called after a place: Kaffeetisch, Boiler room. */
+const saysHeatsItself = (name: string) => {
+  const words = wordsOf(name);
+  return (
+    HEATING_NAMES.test(name) ||
+    words.some(
+      (word, at) =>
+        isHeating(word) &&
+        !PLACE.test(word) &&
+        !PLACE_BEHIND.test(words[at + 1] ?? "")
+    )
   );
+};
 
 /** Whether a light's name says that it is a heater: on a dimmer, an infrared one is a light. */
 export const saysHeater = (name: string) =>
+  name.search(INFRARED) !== -1 ||
   wordsOf(name).some((word) => HEATER.test(word));
 
-/** Whether a name says that it is a lamp, and not one that heats. */
-const saysLamp = (name: string) =>
-  wordsOf(name.replaceAll(HEAT_LAMP, "")).some(
-    (word) => LAMP.test(word) && !HEATER.test(word)
+/** Whether a name says that it is a lamp, and not one that heats or what works a door. */
+const saysLamp = (name: string) => {
+  const words = wordsOf(
+    name.replaceAll(HEAT_LAMP, "").replaceAll(INFRARED, "")
   );
+  return (
+    words.some((word) => LAMP.test(word) && !HEATER.test(word)) &&
+    !words.some((word) => WORKS.test(word))
+  );
+};
 
 /**
  * Whether the name of a light that only goes on and off says that it is no lamp, but the relay of a
- * door, a valve or something that heats. What calls itself a lamp is one, unless it is a heater.
+ * door, a valve, a siren or something that heats. What calls itself a lamp is one, unless it is a heater.
  */
 export const saysRelay = (name: string) =>
   saysHeater(name) ||
   (!saysLamp(name) &&
     (saysOpens(name) ||
       saysValve(name) ||
-      (saysHeats(name) && !wordsOf(name).some((word) => PLACE.test(word)))));
+      saysAlarm(name) ||
+      saysHeatsItself(name)));
 
 /** Whether the name of a light's or a fan's device says that it is no lamp, but a door, a gate, a valve
  * of the home's water or gas, or a heater. A stove or a sauna can have a lamp of its own. */
