@@ -1,0 +1,41 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/skills-by-meaning-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: 100af1c24b89750a31da0eec081ccf0be4ff4a7c
+  III_TELEMETRY_ENABLED: "false"
+  FILES: e2e/skill-phrases.fixture.tsx e2e/skill-phrases.spec.ts src/components/chat/composer/host.ts src/components/chat/composer/tiptap/RichComposer.tsx src/components/chat/composer/tiptap/SkillPhraseCard.tsx src/components/chat/composer/tiptap/hold-place.ts src/components/chat/composer/tiptap/skill-phrases.test.tsx src/components/chat/composer/tiptap/skill-phrases.ts src/components/chat/composer/tiptap/spoken-words.ts src/components/chat/composer/tiptap/use-skill-by-meaning.test.tsx src/components/chat/composer/tiptap/use-skill-by-meaning.ts src/lib/composer-place.test.ts src/lib/composer-place.ts src/lib/skill-meaning-source.ts src/lib/skill-meaning.sentences.json src/lib/skill-meaning.test.ts src/lib/skill-meaning.ts src/lib/skill-phrase-source.ts src/lib/skill-phrases.test.ts src/lib/skill-phrases.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/SkillMeaningRow.test.tsx src/pages/Configuration/tabs/SkillMeaningRow.tsx 
+jobs:
+  page:
+    name: the message box, its tests, types and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec biome check $FILES
+          pnpm exec vitest run src/components/chat src/lib src/pages/Configuration
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
+  browser:
+    name: the card in a browser, with pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/skill-phrases.spec.ts --reporter=line --workers=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: target/console-e2e/, retention-days: 3, if-no-files-found: ignore }
