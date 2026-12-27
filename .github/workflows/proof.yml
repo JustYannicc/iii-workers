@@ -1,0 +1,51 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  OURS: "a668530dc6ad6fb4756c0ff9e29a853bb498097d"
+  RELEASE: "cf41b136b1a89b4a6921d40b6c129370cf5ebc9c"
+  BASE: "e2807a8a919b05b29ba562dfd3975da0a0deb80a"
+  JOINED: "eb3629b95d60a4ebe15eddaa327de02af2a4f883"
+  INTO: "766a63850c37064fa02184c718f4ac5a8d18199c"
+  SHARE: "a5231f05817212c3ea5693c4f52038777fd149bf"
+  III_TELEMETRY_ENABLED: "false"
+jobs:
+  look:
+    name: ${{ matrix.page }} in ${{ matrix.browser }} ${{ matrix.as }}, ${{ matrix.head }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { head: RELEASE, page: both, browser: webkit, as: noios }
+          - { head: BASE, page: both, browser: webkit, as: noios }
+          - { head: JOINED, page: both, browser: webkit, as: noios }
+    steps:
+      - &commit
+        name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/${{ matrix.head == 'RELEASE' && 'iii-hq/workers' || env.REPOSITORY }}.git" "${{ env[matrix.head] }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - &install
+        run: npm install -g "$(node -p "require('./package.json').packageManager.split('+')[0]")" && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web exec playwright install --with-deps ${{ matrix.browser }}
+      - name: Get the script
+        run: |
+          mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - run: cd "$RUNNER_TEMP/proof/look" && if [ "${{ matrix.page }}" = share-into ]; then node share-into.mjs; else node look.mjs ${{ matrix.page }} ${{ matrix.browser }} ${{ matrix.as }}; fi
+        env:
+          WEB: ${{ github.workspace }}/ade/web
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: look-${{ matrix.head }}-${{ matrix.page }}-${{ matrix.browser }}
+          path: ${{ runner.temp }}/proof/look/out
+          retention-days: 5
