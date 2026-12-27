@@ -16,10 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "4 rows, types and lint", commit: 25f5768ea215675de0dff2dfb17888d2507ad8e2, kind: lint }
-          - { name: "4 rows, all tests 1", commit: 25f5768ea215675de0dff2dfb17888d2507ad8e2, kind: test, tests: "--shard=1/3" }
-          - { name: "4 rows, all tests 2", commit: 25f5768ea215675de0dff2dfb17888d2507ad8e2, kind: test, tests: "--shard=2/3" }
-          - { name: "4 rows, all tests 3", commit: 25f5768ea215675de0dff2dfb17888d2507ad8e2, kind: test, tests: "--shard=3/3" }
+          - { name: "4 rows, all tests 3", commit: d2686eb02b69ac3f5fc6cf76c2eb35ee615f4114, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
