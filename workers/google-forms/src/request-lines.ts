@@ -3,13 +3,14 @@
 import { between, clearest, inWords } from "google-suite/words";
 import {
   address,
+  cutName,
+  cutNameSized,
   cutSized,
   exact,
   joined,
   line,
   nothing,
   own,
-  cut,
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
@@ -96,7 +97,7 @@ const GO_TO = {
 
 const sectionCalled = (sections: Sections, id: string) => {
   const title = sections.get(id) ?? null;
-  return title === null ? line`without a title (${exact(id)})` : cut(title);
+  return title === null ? line`without a title (${exact(id)})` : cutName(title);
 };
 
 /** Places are counted from 1 for the person. */
@@ -189,7 +190,7 @@ const gradingSaid = (grading: Grading) =>
             ? line`nothing`
             : slashed(
                 grading.correctAnswers.answers.map(({ value }) =>
-                  cutSized(value)
+                  cutNameSized(value)
                 )
               )
         }`,
@@ -209,7 +210,7 @@ const dateSaid = ({
   ]);
 
 const end = (value: number, label: string | undefined) =>
-  label === undefined ? line`${value}` : line`${value} ${cutSized(label)}`;
+  label === undefined ? line`${value}` : line`${value} ${cutNameSized(label)}`;
 const scaleSaid = ({
   high,
   highLabel,
@@ -254,7 +255,7 @@ const gridSaid = ({ grid, image, questions }: Grid, sections: Sections) =>
     line`a grid of ${slashed(
       questions.map(
         ({ grading, required, rowQuestion }) =>
-          line`${cutSized(rowQuestion.title)}${aside(
+          line`${cutNameSized(rowQuestion.title)}${aside(
             given([
               flag(line`required`, required),
               grading && gradingSaid(grading),
@@ -269,7 +270,7 @@ const gridSaid = ({ grid, image, questions }: Grid, sections: Sections) =>
 const newItemSaid = (item: NewItem, sections: Sections) => {
   const { imageItem, questionGroupItem, questionItem, videoItem } = item;
   return given([
-    item.title === undefined ? line`untitled` : cutSized(item.title),
+    item.title === undefined ? line`untitled` : cutNameSized(item.title),
     item.pageBreakItem && line`a new section`,
     item.textItem && line`a text block`,
     imageItem && imageSaid(imageItem.image),
@@ -322,11 +323,11 @@ const goneSaid = (
   const each = (name: Said, values: readonly string[], after = nothing) =>
     values.length === 0
       ? undefined
-      : line`${name} ${slashed(values.map((value) => cutSized(value)))}${after}`;
+      : line`${name} ${slashed(values.map((value) => cutNameSized(value)))}${after}`;
   // A choice that goes and is a right answer is said once, as both.
   const left = choices.map(
     (value) =>
-      line`${cutSized(value)}${right_answers.includes(value) ? line` (right answer)` : nothing}`
+      line`${cutNameSized(value)}${right_answers.includes(value) ? line` (right answer)` : nothing}`
   );
   const isAll = [...FEEDBACK].every((part) => parts.includes(part));
   const goes = given([
@@ -460,7 +461,7 @@ const GONE = {
 } as const;
 
 const thereCalled = (title: string | null, index: number) =>
-  line`${nth(index)} ${title === null ? line`(untitled)` : cut(title)}`;
+  line`${nth(index)} ${title === null ? line`(untitled)` : cutName(title)}`;
 
 type Update = Extract<NamedRequest, { readonly updateItem: object }>;
 

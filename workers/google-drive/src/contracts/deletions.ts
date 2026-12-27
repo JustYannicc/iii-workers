@@ -6,7 +6,7 @@ import { clearest } from "google-suite/words";
 import { defineFunction } from "iii-effect/contract";
 import {
   approvalLine,
-  cut,
+  cutName,
   exact,
   joined,
   line,
@@ -80,7 +80,7 @@ const binLine = (input: {
   return clearest([
     says(
       joined([
-        ...latest.map(cut),
+        ...latest.map(cutName),
         ...(others > 0 ? [line`${others} not named here`] : []),
       ])
     ),

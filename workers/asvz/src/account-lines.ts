@@ -4,7 +4,7 @@ import { Predicate } from "effect";
 import type { Schema } from "effect";
 import {
   approvalLine,
-  cut,
+  cutName,
   exact,
   line,
   moment,
@@ -75,7 +75,9 @@ export const leaveWaitlistLine = (
   }
 ) => {
   const course =
-    input.title === null ? own("a course without a name") : cut(input.title);
+    input.title === null
+      ? own("a course without a name")
+      : cutName(input.title);
   const starts =
     input.starts === null
       ? nothing
@@ -105,7 +107,7 @@ export const courseLine = (
   }
 ) =>
   approvalLine(
-    line`Register for the ASVZ course ${cut(input.title)} and pay ${costs(input.price)}`,
+    line`Register for the ASVZ course ${cutName(input.title)} and pay ${costs(input.price)}`,
     { account: input.account, id: input.class_id }
   );
 
@@ -113,6 +115,6 @@ export const membershipLine = (
   input: AsAccount & { readonly membership: string; readonly price: Price }
 ) =>
   approvalLine(
-    line`Take the ASVZ membership ${cut(input.membership)} and pay ${costs(input.price)}`,
+    line`Take the ASVZ membership ${cutName(input.membership)} and pay ${costs(input.price)}`,
     { account: input.account }
   );

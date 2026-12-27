@@ -3,6 +3,7 @@
 import {
   address,
   count,
+  cutNameSized,
   cutSized,
   exact,
   joined,
@@ -16,9 +17,13 @@ import type { Said } from "person-approval/line";
 /** Words that stay as they are until only the fewest have room. */
 export const fewer = (said: Said, fewest: Said) => shorter(said, said, fewest);
 
-/** A title or a text by how it begins, and how long all of it is when it was cut. */
-export const sized = (words: string) =>
-  cutSized(words, shorter(own(" characters"), nothing));
+const CHARACTERS = shorter(own(" characters"), nothing);
+
+/** A text by how it begins, and how long all of it is when it was cut. */
+export const sized = (words: string) => cutSized(words, CHARACTERS);
+
+/** The same for a title: two may differ in any character of it. */
+export const titleSaid = (title: string) => cutNameSized(title, CHARACTERS);
 
 /** A long text by its beginning and length; an empty one takes away what was there. */
 export const textSaid = (what: Said, text: string | undefined) => {
@@ -56,7 +61,7 @@ export const filesSaid = (attachments: readonly File[] | undefined) => {
   const names = attachments.map(({ file_url, title }) =>
     title === undefined
       ? address(file_url)
-      : line`${sized(title)} ${address(file_url)}`
+      : line`${titleSaid(title)} ${address(file_url)}`
   );
   return names.length === 0
     ? own("NO files")

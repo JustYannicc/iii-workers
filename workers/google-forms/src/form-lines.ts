@@ -4,10 +4,10 @@ import {
   address,
   approvalLine,
   count,
+  cutName,
   exact,
   line,
   nothing,
-  cut,
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
@@ -25,7 +25,7 @@ export const formCalled = ({
   id,
   title_now,
 }: Pick<OnForm, "id" | "title_now">) =>
-  line`the Google Form ${title_now === "" ? line`without a title` : cut(title_now)} ${ending(id)}`;
+  line`the Google Form ${title_now === "" ? line`without a title` : cutName(title_now)} ${ending(id)}`;
 
 /** The same as a file in Drive, whose name is never cut. */
 const fileCalled = ({

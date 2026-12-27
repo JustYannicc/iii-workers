@@ -14,7 +14,7 @@ import {
 } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
-import { fewer, sized, spreads } from "./event-parts.ts";
+import { fewer, sized, spreads, titleSaid } from "./event-parts.ts";
 import type { RightsNow } from "./event-parts.ts";
 import { mailed, mails, thenPublic, toPublic } from "./reached.ts";
 import type { SendUpdates } from "./reached.ts";
@@ -33,7 +33,7 @@ export interface EventNow {
 }
 
 export const titled = (title: string | null) =>
-  title === null || title === "" ? own("without a title") : sized(title);
+  title === null || title === "" ? own("without a title") : titleSaid(title);
 
 /** Whose event it is, when it is someone else's. A calendar's own address says nothing to a person. */
 const organizedBy = (organizer: string | null) => {

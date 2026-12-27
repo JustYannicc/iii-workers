@@ -16,7 +16,7 @@ import {
   describeId,
   NeedsPersonApproval,
 } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line } from "person-approval/line";
+import { approvalLine, asked, cutNameSized, line } from "person-approval/line";
 import type { Said } from "person-approval/line";
 
 import { AsksFirst, REMOVE_FOLLOWED, SET_ACCESS } from "./access.ts";
@@ -369,7 +369,7 @@ export const itemsSwap = asked(
       swapped(
         items_now,
         uris.length,
-        line`the Spotify playlist ${cutSized(name_now)}`
+        line`the Spotify playlist ${cutNameSized(name_now)}`
       ),
       { account: named, id }
     )

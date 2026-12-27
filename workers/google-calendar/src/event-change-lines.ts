@@ -23,9 +23,9 @@ import {
   remindersSaid,
   repeatSaid,
   rightsSaid,
-  sized,
   spreads,
   textSaid,
+  titleSaid,
   together,
 } from "./event-parts.ts";
 import type { File, Look, Remind, Rights, RightsNow } from "./event-parts.ts";
@@ -192,7 +192,7 @@ const changesSaid = (input: Changes) => {
   return [
     input.summary === undefined
       ? undefined
-      : mayGo(1, line`call it ${sized(input.summary)}`, own("a new title")),
+      : mayGo(1, line`call it ${titleSaid(input.summary)}`, own("a new title")),
     times === undefined
       ? undefined
       : line`${shorter(own("move it"), own("move"))}: ${times}`,

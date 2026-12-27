@@ -11,7 +11,7 @@ import {
 import {
   approvalLine,
   asked,
-  cutSized,
+  cutNameSized,
   line,
   moment,
   takesOnly,
@@ -233,7 +233,7 @@ export const forgetting = asked(
   }),
   ({ started_at_now, title_now }) =>
     approvalLine(
-      line`Take ${cutSized(title_now)}, begun ${moment(started_at_now)}, out of your watch history for good; reading the service's history again does not bring it back`
+      line`Take ${cutNameSized(title_now)}, begun ${moment(started_at_now)}, out of your watch history for good; reading the service's history again does not bring it back`
     )
 );
 

@@ -4,7 +4,13 @@ import { Id } from "connect/service";
 // NotOffered. Checked against the Docs API's request list:
 // https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request
 import { Schema } from "effect";
-import { approvalLine, cut, exact, line, nothing } from "person-approval/line";
+import {
+  approvalLine,
+  cutName,
+  exact,
+  line,
+  nothing,
+} from "person-approval/line";
 
 import {
   account,
@@ -238,7 +244,7 @@ export const {
   }),
   line: (input) =>
     approvalLine(
-      line`Insert ${cut(input.kind)}${input.value === undefined ? nothing : line`, ${cut(input.value)},`} in the Google Doc ${exact(input.document_title)}${placed(input)}. What it does, and whom it tells, depends on its kind`,
+      line`Insert ${cutName(input.kind)}${input.value === undefined ? nothing : line`, ${cutName(input.value)},`} in the Google Doc ${exact(input.document_title)}${placed(input)}. What it does, and whom it tells, depends on its kind`,
       { account: input.account }
     ),
   onBehalf: "sends",

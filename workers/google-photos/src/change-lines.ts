@@ -3,7 +3,7 @@
 import {
   approvalLine,
   count,
-  cut,
+  cutName,
   cutSized,
   exact,
   joined,
@@ -33,7 +33,7 @@ const SEEN = own("Whoever the album is shared with sees it");
 /** The line with the album's whole title, or, where that does not fit, with the title cut. */
 const titled = (title: string, lineWith: (title: Said) => Said): Said => {
   const whole = lineWith(exact(title));
-  return shown(whole) === undefined ? lineWith(cut(title)) : whole;
+  return shown(whole) === undefined ? lineWith(cutName(title)) : whole;
 };
 
 /** The line of a change to an album, named by its title. */
@@ -96,7 +96,7 @@ export const updateAlbumLine = (
   const title =
     input.title === undefined
       ? nothing
-      : line`rename it to ${cut(input.title)}`;
+      : line`rename it to ${cutName(input.title)}`;
   const cover =
     input.cover === undefined
       ? nothing
@@ -113,8 +113,8 @@ export const updateAlbumLine = (
 
 const placeOf = ({ latitude, longitude, name }: Place) =>
   latitude === undefined || longitude === undefined
-    ? cut(name)
-    : line`${cut(name)} (${latitude}, ${longitude})`;
+    ? cutName(name)
+    : line`${cutName(name)} (${latitude}, ${longitude})`;
 
 type Enrichment =
   | { readonly kind: "text"; readonly text: string }

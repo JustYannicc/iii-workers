@@ -2,7 +2,7 @@
 // everyone on the board sees them.
 import {
   approvalLine,
-  cut,
+  cutName,
   cutSized,
   exact,
   line,
@@ -49,7 +49,7 @@ const frameOf = ({ frame_id, frame_title }: Put) => {
   }
   return frame_title === undefined
     ? line` in the frame ${exact(frame_id)}, which has no title`
-    : line` in the frame ${cut(frame_title)} (${exact(frame_id)})`;
+    : line` in the frame ${cutName(frame_title)} (${exact(frame_id)})`;
 };
 
 const placeOf = (input: Put) => {
@@ -63,7 +63,7 @@ const placeOf = (input: Put) => {
 
 const putLine = (what: Said, input: Put) =>
   approvalLine(
-    line`Put ${what} ${cutSized(input.content)} on the Miro board ${cut(input.board_name)}${placeOf(input)}. Everyone on the board sees it`,
+    line`Put ${what} ${cutSized(input.content)} on the Miro board ${cutName(input.board_name)}${placeOf(input)}. Everyone on the board sees it`,
     { account: input.account, id: input.board_id }
   );
 
