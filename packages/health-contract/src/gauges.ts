@@ -12,6 +12,7 @@ const options = Schema.Struct({
   apart: Schema.optionalKey(Schema.Literal(true)),
   accounts: Schema.optionalKey(Schema.Literal(true)),
   bounds: Schema.optionalKey(Schema.Literal(true)),
+  largeRequests: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
   subscriptions: Schema.optionalKey(Schema.Literal(true)),
@@ -47,6 +48,10 @@ const estimate = Schema.Struct({
     Schema.Struct({ measured: count, unknown: count })
   ),
   upperBound: Schema.optionalKey(Schema.Literal(true)),
+  /** The order of large requests decides how many accounts are enough. So
+   * `additional` and `additionalAtZero` only say whether some are missing, with
+   * 0 or 1, and never how many. */
+  largeRequests: Schema.optionalKey(Schema.Literal(true)),
   sparePercent: percent,
   reservePercent: percent,
   distancePoints: percent,
@@ -144,6 +149,14 @@ export const forGaugeReader = (
     }
     // An older page would label the bound as an exact reading.
     if (row.upperBound && !input.bounds) {
+      return {
+        provider: row.provider,
+        state: "unavailable" as const,
+        observedAt: row.observedAt,
+      };
+    }
+    // An older page would show the 1 as one more account.
+    if (row.largeRequests && !input.largeRequests) {
       return {
         provider: row.provider,
         state: "unavailable" as const,

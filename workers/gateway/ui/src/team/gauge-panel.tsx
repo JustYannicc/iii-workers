@@ -100,7 +100,7 @@ const reading = (row: Estimate): Dial => {
   const reserve = row.reservePercent;
   const counts =
     row.subscriptions === undefined ? {} : { accounts: row.subscriptions };
-  if (row.upperBound && row.additionalAtZero > 0) {
+  if (row.upperBound && row.additionalAtZero > 0 && !row.largeRequests) {
     return {
       ...counts,
       percent: 0,
@@ -128,12 +128,17 @@ const reading = (row: Estimate): Dial => {
     ...bound,
     percent: row.sparePercent,
     reserve,
-    additionalAtZero: row.additionalAtZero,
+    ...(!row.largeRequests && { additionalAtZero: row.additionalAtZero }),
     tone: row.additionalAtZero > 0 ? "short" : covered,
   };
 };
 
 const reserveNeed = (row: Estimate) => {
+  if (row.largeRequests) {
+    return row.additional === 0
+      ? "Nothing"
+      : "More accounts. How many depends on the order of large requests.";
+  }
   if (row.additional === 0) {
     return row.upperBound ? "Unknown" : "No extra accounts";
   }
@@ -171,6 +176,12 @@ const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
     details.unshift({
       label: "Missing",
       value: `${absent}. It counts as unused, so spare quota may be lower and more accounts may be needed.`,
+    });
+  } else if (row.largeRequests) {
+    details.unshift({
+      label: "Large requests",
+      value:
+        "Whether they fit beside each other within five hours changes with their order, so spare quota may be lower.",
     });
   } else if (row.upperBound) {
     details.unshift({

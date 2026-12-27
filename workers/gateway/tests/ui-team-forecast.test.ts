@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 
 import { Effect, Option, Schema, Stream } from "effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { ForecastAdditionLimit } from "health-contract/forecast-view";
+import {
+  ForecastAdditionLimit,
+  largeRequests,
+} from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
 
@@ -237,11 +240,44 @@ test("an exact-not-computed review shows only its provider's weekly minimum", ()
     [
       { minimum: "137" },
       null,
-      { reason: "Team too large for an exact answer.", short: true },
+      {
+        chip: "Review",
+        reason: "Team too large for an exact answer.",
+        short: true,
+      },
     ]
   );
   assert.equal(model.monthNow, null);
   assert.equal(model.monthAdded, null);
+});
+
+test("a pool with large requests names the least, why, and what to watch", () => {
+  const [stage] = view.stages;
+  assert.ok(stage);
+  const rowFor = (minimumAccounts?: number) => {
+    const own = {
+      ...provider("codex", "review", null, null),
+      exactNotComputed: true as const,
+      paid: 8,
+      reason: largeRequests,
+      ...(minimumAccounts !== undefined && { minimumAccounts }),
+    };
+    return forecastModel({ ...view, stages: [{ ...stage, providers: [own] }] })
+      .rows[0];
+  };
+  const [covered, short, small] = [rowFor(5), rowFor(9), rowFor()];
+  assert.deepEqual(covered?.now, { minimum: "5" });
+  assert.deepEqual(covered.review, {
+    chip: "Watch the dial",
+    reason:
+      "This is what the week alone needs. Large requests within five hours can need more accounts, so watch the dial.",
+    short: false,
+  });
+  assert.equal(short?.review?.short, true);
+  // Nobody can tell what a team of one or two needs from a number that is missing.
+  assert.equal(small?.now, null);
+  assert.match(small.review?.reason ?? "", /watch the dial/u);
+  assert.doesNotMatch(JSON.stringify([covered, short, small]), /more\)/u);
 });
 
 test("learning evidence never draws an exact-not-computed minimum", () => {
