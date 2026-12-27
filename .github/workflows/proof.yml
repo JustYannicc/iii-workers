@@ -1,14 +1,9 @@
-name: Proof of a public commit
+name: Programs of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
-env:
-  REPOSITORY: JustYannicc/workers
-  III_TELEMETRY_ENABLED: "false"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   rust:
     name: ${{ matrix.name }}
@@ -16,117 +11,35 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "permissions", commit: 32682003a4352eb76aac16705532ff967f17f179, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
-          - { name: "ide tests", commit: c189200068bb2d3d720d34358fb6c81765ae4ac9, folder: ide, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ide clippy", commit: c189200068bb2d3d720d34358fb6c81765ae4ac9, folder: ide, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "harness tests", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "terminal client", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "scenario crate", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
-          - { name: "permissions with the card", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+          - { name: scenario crate, folder: harness, run: "cargo test --locked -p harness-integration && cargo run --quiet --locked -p harness-integration -- validate --scenario all" }
+          - { name: harness, folder: harness, run: "cargo build --locked --bin harness", keep: harness }
+          - { name: secrets, folder: secrets, run: "cargo build --locked --bin secrets", keep: secrets }
+          - { name: ide, folder: ide, run: "cargo build --locked --bin ide", keep: ide }
+          - { name: ade, folder: ade, run: "cargo build --locked --bin ade", keep: ade }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2dc28b3f306cf1ad7d47fc5a56c5bef12c18ee7c && git checkout -q FETCH_HEAD
           git log --oneline -1
-      - name: Build the worker's pages, if it has any
+      - name: Build the pages that are compiled in
+        if: matrix.folder != 'secrets'
         run: |
-          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web harness/ui 2>/dev/null | sort -u || true)
-          [ -n "$pages" ] || exit 0
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+          for p in harness/ui llm-router/ui ide/ui ade/ui; do pnpm --dir "$p" build; done
+          mkdir -p ade/web/dist && touch ade/web/dist/index.html ade/web/dist/NOTICE.txt
       - name: Run it
         working-directory: ${{ matrix.folder }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-
-  scenarios:
-    name: question scenarios on a real engine
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 3cd7d9c31abc7f89c07e908bec48a1771b227c94 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Engine
-        run: |
-          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
-      - name: Build the stack
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          npm install -g pnpm@11.13.1
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
-      - name: Scenarios
-        run: |
-          for s in INT-037 INT-047 INT-063 INT-064 INT-065; do
-            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
-          done
-          [ -z "${bad:-}" ]
-
-  together:
-    name: store and shell together on a real engine
-    runs-on: ubuntu-24.04
-    timeout-minutes: 50
-    steps:
-      - name: Get the test and both commits
-        run: |
-          git clone -q --depth 1 -b "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" proof
-          for c in 32682003a4352eb76aac16705532ff967f17f179 c189200068bb2d3d720d34358fb6c81765ae4ac9; do git init -q "$c" && git -C "$c" fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$c" && git -C "$c" checkout -q FETCH_HEAD; done
-          mkdir -p "$RUNNER_TEMP/person" run/workers/secrets run/workers/ide && cp proof/worker-compose.yaml run/
-          mkdir -p c189200068bb2d3d720d34358fb6c81765ae4ac9/ide/ui/dist && touch c189200068bb2d3d720d34358fb6c81765ae4ac9/ide/ui/dist/page.js c189200068bb2d3d720d34358fb6c81765ae4ac9/ide/ui/dist/styles.css c189200068bb2d3d720d34358fb6c81765ae4ac9/ide/ui/dist/xterm.js
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Build the two workers
-        env:
-          SKIP_UI_BUILD: "1"
-        run: |
-          (cd 32682003a4352eb76aac16705532ff967f17f179/secrets && { rustup show active-toolchain || rustup toolchain install; } && cargo build --locked)
-          (cd c189200068bb2d3d720d34358fb6c81765ae4ac9/ide && cargo build --locked)
-          cp 32682003a4352eb76aac16705532ff967f17f179/secrets/target/debug/secrets run/workers/secrets/ && cp 32682003a4352eb76aac16705532ff967f17f179/secrets/iii.worker.yaml run/workers/secrets/
-          cp c189200068bb2d3d720d34358fb6c81765ae4ac9/ide/target/debug/ide run/workers/ide/ && cp c189200068bb2d3d720d34358fb6c81765ae4ac9/ide/iii.worker.yaml run/workers/ide/
-      - name: Save, use, look for it everywhere
-        run: |
-          cd run
-          env -i HOME="$RUNNER_TEMP/person" PATH="$PATH" LANG=C.UTF-8 III_TELEMETRY_ENABLED=false iii compose --up -f worker-compose.yaml > compose.log 2>&1 &
-          python3 ../proof/together.py "$PWD" "$RUNNER_TEMP/person" || { tail -60 compose.log | cut -c1-300; exit 1; }
-
-  pages:
-    name: pages of ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "the card", commit: 3cd7d9c31abc7f89c07e908bec48a1771b227c94, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
-          - { name: "the shell", commit: c189200068bb2d3d720d34358fb6c81765ae4ac9, run: "pnpm --dir ide/ui build && pnpm --dir ide/ui test" }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Packages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
-      - name: Types and tests
-        run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: matrix.keep
+        with: { name: "${{ matrix.keep }}", path: "${{ matrix.folder }}/target/debug/${{ matrix.keep }}", retention-days: 3, if-no-files-found: error }
