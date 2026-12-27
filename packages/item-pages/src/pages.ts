@@ -103,8 +103,20 @@ export const merged = (
   return pageOf(true);
 };
 
-/** Where the page after this one goes on; undefined at the end. */
-export const nextOf = (input: Listing, { items, more, place }: Page) =>
-  !more || items.length === 0 || place === undefined
-    ? undefined
-    : cursorOf(input, place.at, place.seen);
+/**
+ * Where the page after this one goes on; undefined at the end. `isCut`: a list gave nothing this time and
+ * may give more on the next try, so the end of the others is not the end.
+ */
+export const nextOf = (
+  input: Listing,
+  { items, more, place }: Page,
+  isCut = false
+) => {
+  if (place === undefined) {
+    // It got nowhere: the same place again.
+    return isCut ? input.cursor : undefined;
+  }
+  return isCut || (more && items.length > 0)
+    ? cursorOf(input, place.at, place.seen)
+    : undefined;
+};

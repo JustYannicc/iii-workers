@@ -2,7 +2,7 @@
 // one that hangs costs the others nothing but its own time.
 import { Clock, Effect } from "effect";
 import type { Result } from "effect";
-import { keeping, problemOf } from "item-pages";
+import { keeping, problemOf, willPass } from "item-pages";
 import type { Got, Place } from "item-pages";
 import type { ItemsFailed, Problem } from "item-pages/format";
 
@@ -62,6 +62,8 @@ export const knownItems = lists.kept.pipe(
 /** What came of the question: the answers, and what to say of the rest. */
 interface Heard {
   readonly answers: readonly Got<Found>[];
+  /** Somebody gave no answer now, and may on the next try. */
+  readonly isCut: boolean;
   readonly problems: readonly Problem[];
 }
 
@@ -109,9 +111,14 @@ const heardOf = (
   asked: Result.Result<Got<Found>, ItemsFailed>
 ): Heard =>
   asked._tag === "Failure"
-    ? { answers: [], problems: [problemOf(asked.failure)] }
+    ? {
+        answers: [],
+        isCut: willPass(asked.failure),
+        problems: [problemOf(asked.failure)],
+      }
     : {
         answers: [asked.success],
+        isCut: false,
         problems: gapsIn(who, asked.success.value),
       };
 
@@ -175,6 +182,7 @@ const askPlaces = (
     }
     return {
       answers: heard.flatMap(({ answers }) => answers),
+      isCut: heard.some(({ isCut }) => isCut),
       problems: [
         ...heard.flatMap(({ problems }) => problems),
         ...(isSure ? notShown(there, missing) : []),
@@ -255,5 +263,10 @@ export const askAll = (
     ([host, scopes]) =>
       askPlaces(signedInOn(chosen, host), input, step, scopes, ends),
     { concurrency: "unbounded" }
-  ).pipe(Effect.map((heard): Heard[] => [{ answers: [], problems }, ...heard]));
+  ).pipe(
+    Effect.map((heard): Heard[] => [
+      { answers: [], isCut: false, problems },
+      ...heard,
+    ])
+  );
 };

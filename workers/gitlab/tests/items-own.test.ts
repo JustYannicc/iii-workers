@@ -346,9 +346,10 @@ test("while GitLab merges it by itself only what can't set it off is lit, and th
   ]);
   // The approval that could set it off has its own button.
   const review = all.find(({ action }) => action === "review");
+  // It says that nothing is sent for it, so nobody has to look for a field for its id.
   assert.deepEqual(
-    review?.choices?.map(({ id }) => id),
-    ["comment"]
+    review?.choices?.map(({ id, input }) => [id, input]),
+    [["comment", {}]]
   );
   assert.deepEqual(whole.item.merge?.auto, {});
   for (const name of ["approve", "resolve"]) {

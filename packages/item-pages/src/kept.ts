@@ -42,8 +42,17 @@ export interface Asked {
 
 /** What an older answer may stand in for: never for an account that may no longer see it. */
 const PASSES = new Set(["rate_limited", "timeout", "unavailable"]);
+/** Whether another try a while later may get an answer. */
+export const willPass = ({ code }: Pick<ItemsFailed, "code">) =>
+  PASSES.has(code);
 
 export const stamp = (ms: number) => new Date(ms).toISOString();
+
+/** Of several answers the first that is an older one, and why the others are that are too. */
+export const stillLate = (answers: readonly Pick<Got<unknown>, "late">[]) => {
+  const [late, ...others] = answers.flatMap((each) => each.late ?? []);
+  return { late, problems: others.map(({ problem }) => problem) };
+};
 
 /** A shelf for answers of one shape. */
 export const keeping = <A>() => {
@@ -72,7 +81,7 @@ export const keeping = <A>() => {
 
   /** The older answer in place of a failure that will pass. */
   const orLast = (slot: Slot<A>, failure: ItemsFailed) =>
-    slot.answer === undefined || !PASSES.has(failure.code)
+    slot.answer === undefined || !willPass(failure)
       ? Effect.fail(failure)
       : Effect.succeed<Got<A>>({
           ...slot.answer,
@@ -123,7 +132,7 @@ export const keeping = <A>() => {
                 slot.turn += 1;
                 slot.failed = { failure, turn: slot.turn };
                 // Nor may it come back once the service only fails to answer.
-                if (!PASSES.has(failure.code)) {
+                if (!willPass(failure)) {
                   delete slot.answer;
                 }
                 return orLast(slot, failure);

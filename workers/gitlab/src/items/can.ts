@@ -171,7 +171,8 @@ const reviewing = (who: Who, mr: MrDetail, room: Room): Action[] => {
       asks: isAuto && isApproval,
       blocked: lockedIn(room),
       choices: [
-        { id: "comment", name: "Comment", needs },
+        // Nothing more is sent for it than what is filled in.
+        { id: "comment", input: {}, name: "Comment", needs },
         ...(isApproval
           ? [
               {
