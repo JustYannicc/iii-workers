@@ -1,0 +1,26 @@
+name: Proof of two public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  page:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: chip page types, commit: 75f03e0c6d8fcb4a8c2f67b213d7730ded260a75, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: chip page tests, commit: 75f03e0c6d8fcb4a8c2f67b213d7730ded260a75, run: "node node_modules/vitest/vitest.mjs run src/components/chat/ChatView src/components/chat/Composer src/components/chat/AutocompactDialog src/lib/backend src/hooks" }
+          - { name: background page types, commit: 59bf6f14d128101c82a7844430d89b606ef12cdc, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
+          - { name: background page tests, commit: 59bf6f14d128101c82a7844430d89b606ef12cdc, run: "node node_modules/vitest/vitest.mjs run src/components/chat/ChatView src/components/chat/Composer src/components/chat/AutocompactDialog src/lib/backend src/hooks" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
