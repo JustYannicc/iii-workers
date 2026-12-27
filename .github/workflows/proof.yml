@@ -1,4 +1,4 @@
-name: Voice, four branches
+name: Voice, six branches
 on:
   push:
     branches: ["proof/**"]
@@ -14,8 +14,8 @@ jobs:
         name: [words, cleanup]
         what: [test, clippy]
         include:
-          - { name: words, commit: 542fc6938d38fb9ae16e96420f8f2242ca695b24 }
-          - { name: cleanup, commit: adabb2fa638ba5ddd9cbf16e4da04cbabb4a1ed0 }
+          - { name: words, commit: db65f70a963d91b63ca075534c39f7789fd63933 }
+          - { name: cleanup, commit: 3abd6e626d690c91f38c544a8e52babe505cea46 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -74,11 +74,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: words, commit: 542fc6938d38fb9ae16e96420f8f2242ca695b24 }
-          - { name: mic, commit: 4a7edc1f459c8c4a514c215f1f61b509205717d8 }
-          - { name: recording, commit: b7f218f70f7c0765820dd8112e20edbc0b9c115c }
-          - { name: escape alone, commit: 6c461cf4f8c4d768b4619b29bf572203fc3b31e8 }
-          - { name: cleanup, commit: adabb2fa638ba5ddd9cbf16e4da04cbabb4a1ed0 }
+          - { name: words, commit: db65f70a963d91b63ca075534c39f7789fd63933 }
+          - { name: mic, commit: c318069251981a2a3f17009af0c20c4c470c4aff }
+          - { name: speak and send, commit: 5ca155e1084c08aaa73ad954033ba38623a66ed8 }
+          - { name: kept dictation, commit: 93127583c146fd2faadbe7308b6f561679c36688 }
+          - { name: escape alone, commit: 423c33273e4784bf74ce0303d05f0cf2673b216a }
+          - { name: cleanup, commit: 3abd6e626d690c91f38c544a8e52babe505cea46 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -97,7 +98,7 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "b7f218f70f7c0765820dd8112e20edbc0b9c115c" && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "5ca155e1084c08aaa73ad954033ba38623a66ed8" && git checkout -q FETCH_HEAD
           git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
