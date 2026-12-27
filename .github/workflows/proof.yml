@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 6fd5fb361e1fbc8061567a767d4fb8aafc5e2916 # the full hash, pushed to the fork
+      COMMIT: 2731468e8ad4af7585552f444fdee62b2abd3aaf # the full hash, pushed to the fork
       FOLDER: identity # the worker; "." for iii-hq/iii
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
