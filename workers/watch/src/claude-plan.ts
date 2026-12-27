@@ -1,4 +1,10 @@
-import { hasSession, inventory, limit, refusal } from "./claude-inventory.ts";
+import {
+  hasSession,
+  inventory,
+  limit,
+  refusal,
+  session,
+} from "./claude-inventory.ts";
 import type { Frame, Refusal } from "./claude-inventory.ts";
 import { replayClaude } from "./claude-replay.ts";
 import type { StartsWithUse } from "./claude-replay.ts";
@@ -20,6 +26,7 @@ import type {
   ProjectionReplayRequest,
 } from "./projection.ts";
 import type { Reading } from "./readings.ts";
+import { weekAlone } from "./week-alone.ts";
 
 interface Plan {
   readonly provider: ProjectionProvider;
@@ -128,6 +135,12 @@ const replayFor = (
   };
 };
 
+const hasFiveHours = ({ routes }: Reading) =>
+  routes.some(
+    (r) =>
+      r.provider === "codex" && r.windows.some((w) => w.periodMs === session)
+  );
+
 // No limit is unknown then. The planner has its own reason for an account that
 // can't serve now.
 const waitsNow = ({ healthy, paid, provider }: ProjectionProvider) =>
@@ -147,10 +160,27 @@ export const claudePlan = (
     clocks,
   }: Inputs
 ): Plan => {
+  const ranges = training.periods.slice(-current.periods.length);
+  // Nothing can be placed then. The week alone can still tell that accounts are
+  // missing.
+  const weeksAlone = () => {
+    if (current.provider !== "codex" || !hasFiveHours(latest)) {
+      return {};
+    }
+    const shown = weekAlone(samples, ranges);
+    return {
+      largeRequests: true as const,
+      periods: current.periods.map((period, i) => ({
+        ...period,
+        shownBurn: shown[i] ?? 0,
+      })),
+    };
+  };
   // The named reasons speak of Claude. The planner's own say it for others.
   const decline = (refused: Refusal): Plan => ({
     provider: {
       ...current,
+      ...weeksAlone(),
       ...(current.provider === "claude"
         ? { unavailableReason: refused.reason }
         : { resetsAmbiguous: refused === refusal.reset }),
@@ -186,7 +216,6 @@ export const claudePlan = (
     }
     frames.push(frame);
   }
-  const ranges = training.periods.slice(-current.periods.length);
   const usage = measureUsage(
     frames,
     ranges,

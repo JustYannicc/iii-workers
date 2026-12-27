@@ -112,6 +112,9 @@ const shortage = {
   refused:
     "Measured weekly demand alone exceeds capacity at the configured reserve.",
   week: "Weekly demand exceeds capacity at the configured reserve.",
+  // The calculation gave nothing, and the forecast says why.
+  weekAlone:
+    "Accounts are probably running short. The weekly limits alone need more accounts than there are at the configured reserve.",
   // The page can name fewer accounts than there are while this warns.
   largeRequests:
     "Accounts are probably running short. Large requests within five hours can need more accounts than the week alone, and the least the forecast names counts only the week.",
@@ -186,9 +189,10 @@ const reserveDetails = ({
   if (reason === quotaReasons.grown) {
     return shortage.grown;
   }
-  return quality === "ready"
-    ? `Repeated or projected reserve breach. Limiting interval ${when(bindingAt)}. Additional accounts ${count(additional)}. Incremental monthly USD ${count(monthlyUsd)}.`
-    : undefined;
+  if (quality !== "ready") {
+    return shortLimit === "week" ? shortage.weekAlone : undefined;
+  }
+  return `Repeated or projected reserve breach. Limiting interval ${when(bindingAt)}. Additional accounts ${count(additional)}. Incremental monthly USD ${count(monthlyUsd)}.`;
 };
 
 export const alerts = ({

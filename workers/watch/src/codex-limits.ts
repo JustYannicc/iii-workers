@@ -44,8 +44,8 @@ export const countsCodexLimits = (row: Reading) => {
 export const countsEachLimit = (name: string, row: Reading) =>
   name === "claude" || (name === provider && countsCodexLimits(row));
 
-// The dated limits of every account that was read, whatever the others lack.
-const datedIn = (row: Reading) => {
+/** The dated limits of every account that was read, whatever the others lack. */
+export const datedIn = (row: Reading) => {
   const capture = compactCapture(row);
   return (capture?.pattern.entries ?? []).flatMap(({ s, offset }) =>
     s.provider === provider

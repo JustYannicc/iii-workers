@@ -9,7 +9,7 @@ import { test } from "vitest";
 
 import { alerts, pausedRecoveries } from "../src/alarms.ts";
 import { published } from "../src/capacity-forecast.ts";
-import { recapture } from "../src/capture-format.ts";
+import { recapture, withResets } from "../src/capture-format.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { limit, session, week } from "../src/claude-inventory.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
@@ -17,6 +17,7 @@ import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
 import type { Reading } from "../src/readings.ts";
+import { weekAlone } from "../src/week-alone.ts";
 import { bookedPool } from "./booked-pools.ts";
 import type { BookedPool } from "./booked-pools.ts";
 import { minute, sample, start } from "./claude-data.ts";
@@ -195,6 +196,59 @@ test("Claude keeps its exact number beside such a pool", () => {
       alone.dials.providers[0].sparePercent
   );
   assert.ok(claude && !("largeRequests" in claude));
+});
+
+// Every third answer dates the five hours two minutes later, so no period can be
+// followed.
+const muddled = (history: readonly Reading[]) =>
+  history.map((row, i) =>
+    i % 3 === 0
+      ? withResets(row, "codex", (bucket, resetAt) =>
+          bucket.endsWith("primary") ? resetAt + 2 * minute : resetAt
+        )
+      : row
+  );
+
+const muddledPool = (busy: number) =>
+  evidenceFor(
+    muddled(bookedPool({ ...pool, accounts: 1, busy, joined: true })),
+    people,
+    "codex",
+    "slot-0"
+  );
+
+test("a pool whose dates don't fit together still warns by its week", () => {
+  const heavy = muddledPool(0.9);
+  assert.equal(
+    read(heavy).row("codex")?.reason,
+    "Quota reset boundaries are ambiguous"
+  );
+  assert.match(warningOf(heavy).details ?? "", /weekly limits alone/u);
+  assert.equal(warningOf(muddledPool(0.2)).details, undefined);
+});
+
+test("only a new lowest balance of a period counts for the week alone", () => {
+  const first = start + 3 * day;
+  const rows = [
+    [9000, first],
+    // A booking that comes back, and a date a minute later.
+    [8500, first],
+    [8800, first + minute],
+    [8500, first],
+    // The next period, already used, and then the next span.
+    [9700, first + week],
+    [9600, first + week],
+    [9400, first + week],
+  ].map(([left = 0, ends = 0], i) =>
+    sample(start + i * hour, [
+      codex(start + i * hour, "a", [0, limit - left], [null, ends]),
+    ])
+  );
+  const spans = [
+    { from: start, to: start + 6 * hour },
+    { from: start + 6 * hour, to: start + day },
+  ];
+  assert.deepEqual(weekAlone(rows, spans), [500 + 400, 200]);
 });
 
 test("a pool whose week is right at the edge warns all day or not at all", () => {
