@@ -78,18 +78,10 @@ const weekUsage = (
 ) => {
   const cycles = new Map<string, Cycle>();
   let burn = 0;
-  let shown = 0;
   return {
-    add(
-      slot: Slot,
-      counter: Counter,
-      end: number,
-      debit: number,
-      estimated = false
-    ) {
+    add(slot: Slot, counter: Counter, end: number, debit: number) {
       if (counter.name === "seven_day") {
         burn += debit;
-        shown += estimated ? 0 : debit;
       }
       // A peer without a session can take this work, so no sum of sessions
       // bounds it. The minute replay still enforces both accounts' limits.
@@ -133,7 +125,7 @@ const weekUsage = (
           capacityPerAccount: limit,
         });
       }
-      return { burn, shown, peaks: peaks.toSorted((a, b) => a.at - b.at) };
+      return { burn, peaks: peaks.toSorted((a, b) => a.at - b.at) };
     },
   };
 };
@@ -384,7 +376,7 @@ export const measureUsage = (
           // Like replay, date the closing load just before refill. A
           // local week can start between the last poll and that instant.
           const after = boundary > (ranges[period]?.to ?? cutoff);
-          weeks[after ? period + 1 : period]?.add(s, w, end, extra, true);
+          weeks[after ? period + 1 : period]?.add(s, w, end, extra);
           closing ??= new Map();
           const tail = closing.get(boundary) ?? new Uint16Array(size);
           tail[index] = extra;

@@ -27,6 +27,8 @@ export interface Signal {
   readonly details: string;
   /** Unknown samples pause warning streaks and recovery until observations resume. */
   readonly state?: "active" | "unknown";
+  /** How many minutes in a row open it, instead of two. */
+  readonly observations?: number;
 }
 
 export interface OpenIncident {
@@ -308,7 +310,7 @@ const processActiveSignal = (signal: Signal, at: number) =>
     } else if (
       signal.severity === "critical" ||
       signal.kind === "failures" ||
-      streak >= WARNING_OBSERVATIONS
+      streak >= (signal.observations ?? WARNING_OBSERVATIONS)
     ) {
       yield* createIncident(signal, at);
     }
@@ -435,7 +437,7 @@ const recordHealthyMinute = (
   connected: ReadonlySet<string> | undefined,
   withdrawn: ReadonlySet<string>,
   present: ReadonlySet<string> | undefined,
-  short: boolean
+  held: ReadonlySet<string>
 ) =>
   Effect.gen(function* recordKnownHealth() {
     const sql = yield* SqlClient.SqlClient;
@@ -487,7 +489,7 @@ const recordHealthyMinute = (
       ) {
         continue;
       }
-      if (short && incident.kind === "capacity") {
+      if (held.has(incident.kind)) {
         yield* sql`UPDATE watch_incidents SET healthy_samples = 0, updated_at = ${at}
           WHERE incident_id = ${incident.incident_id} AND state = 'open'`;
         continue;
@@ -531,7 +533,8 @@ const processProvider = (
   withdrawn: ReadonlySet<string>,
   present: ReadonlySet<string> | undefined,
   failureCapture: number | undefined,
-  short = false
+  /** Kinds whose condition has not clearly ended, though nothing warns now. */
+  held: ReadonlySet<string>
 ) =>
   Effect.gen(function* processProviderSample() {
     const sql = yield* SqlClient.SqlClient;
@@ -561,7 +564,7 @@ const processProvider = (
       connected,
       withdrawn,
       present,
-      short
+      held
     );
   });
 
@@ -586,7 +589,8 @@ export const observeUsageSeals = (at: number, since: number | null) => {
     undefined,
     new Set(),
     undefined,
-    undefined
+    undefined,
+    new Set()
   );
 };
 
@@ -615,6 +619,8 @@ export const evaluate = (input: {
   readonly paused?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Providers whose capacity has not come back yet, though nothing runs out soon. */
   readonly short?: ReadonlySet<string>;
+  /** Providers whose dial is not yet clearly above the reserve. */
+  readonly nearReserve?: readonly string[] | undefined;
 }) =>
   Effect.gen(function* evaluateSignals() {
     const unique = new Map<string, Signal>();
@@ -656,7 +662,12 @@ export const evaluate = (input: {
         input.withdrawn ?? new Set<string>(),
         input.present,
         input.failureCaptures?.get(provider),
-        input.short?.has(provider)
+        new Set([
+          ...(input.short?.has(provider) === true ? ["capacity"] : []),
+          ...(input.nearReserve?.includes(provider) === true
+            ? ["reserve"]
+            : []),
+        ])
       );
     }
     if (input.connected && input.observedProviders.length > 0) {

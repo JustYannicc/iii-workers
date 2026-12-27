@@ -769,7 +769,6 @@ const largeDial = async (additionalAtZero: number) => {
         largeRequests: true,
         relation: "below",
         sparePercent: additionalAtZero === 0 ? 9 : 0,
-        upperBound: true,
       },
     ],
   }));
@@ -778,7 +777,7 @@ const largeDial = async (additionalAtZero: number) => {
 
 test("the dial of a pool with large requests counts no missing accounts", async () => {
   const low = await largeDial(0);
-  assert.match(low, /At most 9%/u);
+  assert.match(low, /About 9%/u);
   assert.match(low, /changes with their order/u);
   const empty = await largeDial(1);
   assert.match(empty, /Not enough/u);
