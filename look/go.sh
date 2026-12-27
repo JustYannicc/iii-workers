@@ -11,6 +11,8 @@ chmod +x /tmp/look/scratch; mkdir -p /tmp/pics
 BUILT="ade=$built" /tmp/look/scratch up || { tail -40 "$HOME/.t3/scratch/chat-scratch/$(basename "$PWD")/compose.log"; exit 1; }
 /tmp/look/scratch web || exit 1
 . "$HOME/.t3/scratch/chat-scratch/$(basename "$PWD")/ports"
+sdk=$(ls -d "$PWD"/node_modules/.pnpm/iii-sdk@*/node_modules/iii-sdk | tail -1); cp /tmp/look/holder.mjs "$(dirname "$sdk")/.holder.mjs"
+node "$(dirname "$sdk")/.holder.mjs" "ws://127.0.0.1:$ENGINE_PORT" > /tmp/holder.log 2>&1 & holder=$!
 cp /tmp/look/try-arrange.mjs ade/web/node_modules/.try.mjs
-PAGE_URL=http://localhost:$WEB_PORT/ SHOTS=/tmp/pics timeout 600 node ade/web/node_modules/.try.mjs; c=$?
-/tmp/look/scratch reset; exit $c
+PAGE_URL=http://localhost:$WEB_PORT/ SHOTS=/tmp/pics timeout 780 node ade/web/node_modules/.try.mjs; c=$?
+kill $holder; [ $c = 0 ] || tail -3 /tmp/holder.log; /tmp/look/scratch reset; exit $c
