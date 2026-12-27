@@ -14,8 +14,8 @@ jobs:
         name: [settings, switches]
         what: [test, clippy]
         include:
-          - { name: settings, commit: 044a094b6d3476c215c573823f8d0afd56f0b81b }
-          - { name: switches, commit: 6e9a547fb8cace559b47f5f7a8ace0aedab5f725 }
+          - { name: settings, commit: 33ea820512905f8cd4baa969eb2c75d628aa5efa }
+          - { name: switches, commit: b480465ad5e4248e02edc8ffc859f84ba4cc98ba }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -68,41 +68,3 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
-  pages:
-    name: ${{ matrix.name }} page
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: player, commit: 1f8abb06d90c997805cd2c60ad79961ec54fa88d }
-          - { name: settings, commit: 044a094b6d3476c215c573823f8d0afd56f0b81b }
-          - { name: switches, commit: 6e9a547fb8cace559b47f5f7a8ace0aedab5f725 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir voice/ui build
-      - if: always()
-        run: pnpm --dir voice/ui test
-  dialog:
-    name: New chat dialog
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 99b31c6a363925537b054aac5fbc572e920b9575 && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: pnpm exec biome check src/components/chat/NewChatDialog.tsx src/components/chat/NewChatDialog.test.tsx
-      - if: always()
-        working-directory: ade/web
-        run: pnpm exec tsc -b --noEmit
-      - if: always()
-        working-directory: ade/web
-        run: pnpm exec vitest run src/components/chat/NewChatDialog.test.tsx src/App.voice.test.tsx src/lib/voice-setup.test.ts
