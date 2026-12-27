@@ -1,0 +1,33 @@
+# iii's released workers with made-up data; acp-client is the one under test (try.sh puts it in).
+namespace: default
+startup_timeout: 180s
+stop_timeout: 10s
+engine:
+  url: ws://127.0.0.1:49720
+containers:
+  state: { worker: "package://state", version: "0.23.5" }
+  queue: { worker: "package://queue", version: "0.22.6" }
+  cron: { worker: "package://cron", version: "0.22.4" }
+  iii-directory:
+    worker: package://iii-directory
+    version: "1.5.2"
+    config_override: { skills_folder: data/skills, agents_folder: agents, claude_skills_folder: "", registry_search: false, auto_download: false }
+  ade:
+    worker: package://ade
+    version: "1.18.1"
+    start_after: [state, queue, cron, iii-directory]
+    config_override: { http_host: 127.0.0.1, http_port: 49721, http_port_up_to: 49721 }
+    environment: { III_CONSOLE_ONBOARDING_AUTO_OPEN: "false", III_TELEMETRY_ENABLED: "false" }
+  session-manager: { worker: "package://session-manager", version: "1.7.4" }
+  llm-router: { worker: "package://llm-router", version: "1.7.4", start_after: [state] }
+  context-manager: { worker: "package://context-manager", version: "1.4.2", start_after: [llm-router] }
+  harness:
+    worker: package://harness
+    version: "1.27.1"
+    start_after: [ade, context-manager, cron, iii-directory, llm-router, queue, session-manager, state]
+  acp-client:
+    worker: path://./workers/acp-client
+    working_dir: .
+    scripts: { run: "@DIR@/workers/acp-client/acp-client" }
+    start_after: [harness, session-manager, state]
+    config_override: { codex_app_server: true, login_shell_path: false }
