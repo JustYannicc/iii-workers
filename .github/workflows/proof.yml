@@ -1,0 +1,60 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/chat-list-e2e-1"]
+permissions:
+  contents: read
+env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
+jobs:
+  list:
+    name: the saved chat list on a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2ae93998b27e8e248151b0596fffec24b557a66a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
+      - run: pnpm typecheck:e2e && pnpm exec biome check e2e/stress
+        working-directory: ade/web
+      - run: rustup show active-toolchain || rustup toolchain install; SKIP_UI_BUILD=1 SKIP_WEB_BUILD=1 cargo build --locked
+        working-directory: ade
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: ade/web
+      - name: As iii's own check runs it
+        working-directory: ade/web
+        env: { COLD_START_ADE_BIN: "${{ github.workspace }}/ade/target/debug/ade" }
+        run: |
+          pnpm test:cold-start || { tail -n 40 "$GITHUB_WORKSPACE"/target/console-stress/cold-start-logs/*/*.log; exit 1; }
+          cat "$GITHUB_WORKSPACE/target/console-stress/saved-chat-list.json"
+      - name: Five times more, to see whether it is steady
+        working-directory: ade/web
+        env: { COLD_START_ADE_BIN: "${{ github.workspace }}/ade/target/debug/ade" }
+        run: pnpm exec playwright test --config e2e/stress/cold-start.config.ts saved-chat-list --repeat-each 5
+  sdk:
+    name: the browser SDK notices a dead line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 97e3b073584b90ddca72daa19e88587bf3e7c9d2 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine/home" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin"
+          printf 'workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: 45671 }\n  - name: configuration\n    config: { adapter: { name: fs, config: { directory: %s/c } } }\n' "$PWD" > engine.yaml
+          HOME=$PWD/home III_COMPOSE_DIR=$PWD/home nohup "$bin" --config engine.yaml --no-update-check > log 2>&1 &
+          for n in $(seq 100); do grep -q "127.0.0.1:45671" log 2>/dev/null && break; sleep 0.2; done; tail -3 log
+          echo "III_URL=ws://127.0.0.1:45671" >> "$GITHUB_ENV"; echo "III_ENGINE_WS_URL=ws://127.0.0.1:45671" >> "$GITHUB_ENV"
+      - run: pnpm exec tsc --noEmit && pnpm exec vitest run --exclude 'tests/integration/**'
+        working-directory: sdk/packages/node/iii-browser
+      - run: pnpm exec vitest run --config vitest.integration.config.ts tests/integration/dead-connection.test.ts
+        working-directory: sdk/packages/node/iii-browser
