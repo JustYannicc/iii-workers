@@ -21,7 +21,7 @@ export const checkPhrases = {
   "check.launch-refused":
     "{{service}} didn't take the key when iii's browser started it.",
   "check.launch-downloading":
-    "A new version of {{service}} was still downloading the last time iii's browser started, so it didn't run.",
+    "{{service}} was still downloading the last time iii's browser started, so it didn't run.",
   "check.launch-failed":
     "{{service}} didn't start the last time iii's browser launched it.",
   "check.unpaid":

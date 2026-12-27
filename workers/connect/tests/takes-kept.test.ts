@@ -263,7 +263,7 @@ test("a launch the program ended because of the key asks for another; one that f
   const downloading = await row();
   assert.match(
     downloading.status?.said ?? "",
-    /new version of Stealth was still downloading .* so it didn't run/u
+    /Stealth was still downloading .* so it didn't run/u
   );
   assert.deepEqual(downloading.status?.fix, { does: "check" });
   assert.equal(await says(launched(at + 700)), "connected");
@@ -292,6 +292,42 @@ test("a launch the program ended because of the key asks for another; one that f
     "needs_sign_in"
   );
   assert.equal(await says(launched(at + 4000)), "connected");
+});
+
+test("what a launch without the program came to stays until one works, and goes once the browser asks for the program no more", async () => {
+  const { browser, made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const at = Date.now() + 1000;
+  const says = async (launch: Launch | undefined) => {
+    browser.launch = launch;
+    succeeded(await run(within(round)));
+    const { status } = await row();
+    return { said: status?.said ?? "", state: status?.state };
+  };
+  const without = { ...refusedAt(at), code: "install_pending" };
+  const underWay = launched(at + 200, { state: "installing" });
+  // A key that never ran: the start under way takes nothing back.
+  const first = await says(without);
+  assert.equal(first.state, "error");
+  assert.deepEqual(await says(underWay), first);
+  assert.deepEqual(await says(launched(at + 300, { state: "unasked" })), first);
+  // The browser is set to another program, or to none: nobody waits for this one's next start.
+  const away = await says(undefined);
+  assert.equal(away.state, undefined);
+  assert.match(away.said, /next time iii's browser starts with it/u);
+
+  const works = await says(launched(at + 1000));
+  assert.equal(works.state, "connected");
+  const again = { ...refusedAt(at + 2000), code: "settings_changed" };
+  const failed = await says(again);
+  assert.equal(failed.state, "error");
+  assert.deepEqual(
+    await says(launched(at + 2500, { state: "installing" })),
+    failed
+  );
+  const other = await says(launched(at + 3000, { worker: "another" }));
+  assert.equal(other.state, "connected", "its key worked, and is not doubted");
 });
 
 /** What a sign-in elsewhere says of an account whose own key is not in the store any more. */

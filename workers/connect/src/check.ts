@@ -367,6 +367,11 @@ const saidNo = Effect.fnUntraced(function* saidNo(
   return "needs_sign_in";
 });
 
+/** Whether the last launch that said something of the account went without its program. */
+const wentWithout = ({ last_error: failure }: AccountRecord) =>
+  failure?.id === "check.launch-failed" ||
+  failure?.id === "check.launch-downloading";
+
 /** Why an account asks for another key when its own program did not take it at a launch. */
 const LAUNCH_REFUSED = "check.launch-refused";
 
@@ -382,7 +387,9 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
   service: Service,
   record: AccountRecord
 ) {
-  const launch = yield* latestLaunch(service, record);
+  const said = yield* latestLaunch(service, record);
+  const isAsked = said?.said !== "not_asked";
+  const launch = said?.said === "not_asked" ? undefined : said;
   const at = yield* now;
   // The program refused the key at a launch, and takes it now: its person sorted it out at the service,
   // as with a licence renewed under the same key. What else an account asks its person for, such as
@@ -444,17 +451,25 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     }));
     return "connected";
   }
+  // What an earlier launch came to stands until one works, or until the browser asks for the program no
+  // more: then nobody waits for its next start.
+  const stands = isAsked && wentWithout(record);
   if (provedAt(record, service) !== undefined) {
     yield* saveCheck(record, (current) => ({
-      ...Struct.omit(current, ["check_retry"]),
+      ...Struct.omit(
+        current,
+        wentWithout(current) && !stands
+          ? ["check_retry", "last_error"]
+          : ["check_retry"]
+      ),
       checked_at: at,
     }));
-    return "connected";
+    return stands ? "unreachable" : "connected";
   }
   yield* saveCheck(record, (current) => ({
     ...Struct.omit(current, ["check_retry"]),
     checked_at: at,
-    last_error: sayingOf(say("check.not-launched")),
+    ...(stands ? {} : { last_error: sayingOf(say("check.not-launched")) }),
   }));
   return "unreachable";
 });
