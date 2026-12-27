@@ -18,12 +18,12 @@ jobs:
           - >-
             cd harness && cargo fmt --check && cargo test --locked --all-features go_back && cargo test --locked --all-features --test schemas && cd ../approval-gate && cargo test --locked --test repository_permissions
           - >-
-            npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm run typecheck; T=$?; pnpm exec vitest run src/components/chat src/components/ui src/lib; V=$?; pnpm exec biome check src/components/chat/go-back.tsx src/components/chat/go-back-files.tsx src/components/chat/go-back.stories.tsx src/components/chat/go-back.test.tsx src/components/ui/ConfirmDialog.tsx src/lib/backend/take-back.ts src/lib/chat-capabilities.ts; [ "$T$V$?" = 000 ]
+            npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm run typecheck; T=$?; pnpm --dir ../../ide/ui exec vitest run src/page/__tests__/panel-context.test.ts && pnpm exec vitest run src/components/chat src/components/ui src/lib; V=$?; pnpm exec biome check src/components/chat/go-back.tsx src/components/chat/go-back-files.tsx src/components/chat/go-back.stories.tsx src/components/chat/go-back.test.tsx src/components/ui/ConfirmDialog.tsx src/lib/backend/take-back.ts src/lib/chat-capabilities.ts; [ "$T$V$?" = 000 ]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 8538b18ed92ba9d9b1f4ba6fd56c91263809306f # the full hash, pushed to the fork
+      COMMIT: 89ba1a6f2736613dfeb0bfac9f12fbc39597aea5 # the full hash, pushed to the fork
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
