@@ -57,11 +57,7 @@ const observationsOf = <A>(
     const { routes } = result;
     const renewals = yield* inventory.renewals?.(routes) ?? Effect.undefined;
     return {
-      accountsOut: withRenewals(
-        inventory.accountsOut?.(routes),
-        renewals,
-        yield* Clock.currentTimeMillis
-      ),
+      accountsOut: withRenewals(inventory.accountsOut?.(routes), renewals),
       leftOut: inventory.leftOut?.(routes),
       renewals,
       usage: inventory.usageCheck?.(routes),

@@ -90,6 +90,31 @@ func TestOnlyAnAccountThatShouldServeIsNotRead(t *testing.T) {
 	}
 }
 
+// The pool keeps trying then, and the account comes back by itself. That is only
+// said of a record that was read: a sign-in whose reply was lost leaves the old
+// trouble behind, and nothing tries any more.
+func TestAnEndedAccessIsToldOnlyOfARecordThatWasRead(t *testing.T) {
+	f := setup(t)
+	a := dueSlot(t, f, "one")
+	b := breakRoute(t, f)
+	b.at.Store(nameUnknown)
+	plant(t, a, "old", time.Time{}, 30*time.Second)
+	for look := range 3 {
+		if got := toldOf(t, f, "one"); got != "expired" {
+			t.Fatalf("look %d: got %q", look, got)
+		}
+		waitFor(t, "the end of the try", func() bool { return a.gate.during() == nil })
+		retryNow(a)
+	}
+	if got := f.troubles(); !strings.HasPrefix(got, "v1;one=route_closed,") {
+		t.Fatal("got", got)
+	}
+	f.store.refuse.Store(true)
+	if got := toldOf(t, f, "one"); got != "not_read" {
+		t.Fatalf("a record nobody gave: got %q", got)
+	}
+}
+
 // A claim nobody answered leaves the account in doubt. Once its record was read
 // unchanged it serves, also while it waits for the others to try again.
 func TestAnAccountThatServesWhileItWaitsIsNotOut(t *testing.T) {
@@ -142,6 +167,10 @@ func TestARefusedSignInSaysSo(t *testing.T) {
 				check("500", "")
 				status = 200
 				check("connected again", "")
+				if provider == "claude" {
+					body = fmt.Sprintf(`{"five_hour":{"utilization":1,"resets_at":%[1]q},"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":5,"resets_at":%[1]q,"scope":{"model":{"display_name":"Opus"}}}]}`, stamp(time.Now().Add(time.Hour)))
+					check("no common week", "")
+				}
 				body = quotaBody(provider, 100)
 				check("used up", "")
 				body = `{}`
@@ -153,10 +182,6 @@ func TestARefusedSignInSaysSo(t *testing.T) {
 				}
 				// It has a list of its own.
 				check("paid use", "")
-				if provider == "claude" {
-					body = fmt.Sprintf(`{"five_hour":{"utilization":1,"resets_at":%[1]q},"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":5,"resets_at":%[1]q,"scope":{"model":{"display_name":"Opus"}}}]}`, stamp(time.Now().Add(time.Hour)))
-					check("no common week", "")
-				}
 				status = 429
 				check("429", "")
 			})

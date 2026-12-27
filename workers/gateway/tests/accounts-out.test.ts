@@ -77,15 +77,11 @@ test("no account out is an answer, and no list is none", () => {
   }
 });
 
-const late = (
-  position: number,
-  reason: "lost" | "provider_busy",
-  until = 7
-) => ({
+const late = (position: number, reason: "lost" | "provider_busy") => ({
   position,
   provider: "claude",
   reason,
-  until,
+  until: 7,
 });
 const told = (
   position: number,
@@ -98,41 +94,18 @@ const told = (
 
 test.each([
   ["one that was lost", [], [late(2, "lost")], [[2, "lost"]]],
-  [
-    "a late one whose access has ended",
-    [],
-    [late(2, "provider_busy")],
-    [[2, "expired"]],
-  ],
-  ["a late one that still serves", [], [late(2, "provider_busy", 101)], []],
+  ["a late one still serves", [], [late(2, "provider_busy")], []],
   [
     "a lost one before what its last look found",
     [told(2, "refused")],
     [late(2, "lost")],
     [[2, "lost"]],
   ],
+  // The pool may have stopped trying: an old trouble proves nothing.
   [
-    "what the last look found before the end of its access",
-    [told(2, "refused")],
-    [late(2, "provider_busy")],
-    [[2, "refused"]],
-  ],
-  [
-    "the end of its access before an empty limit",
-    [told(2, "empty_limit")],
-    [late(2, "provider_busy")],
-    [[2, "expired"]],
-  ],
-  [
-    "the end of its access before a look without an answer",
+    "a look without a record, whatever the renewal said before",
     [told(2, "not_read")],
     [late(2, "provider_busy")],
-    [[2, "expired"]],
-  ],
-  [
-    "a look without an answer, while its access still lasts",
-    [told(2, "not_read")],
-    [late(2, "provider_busy", 101)],
     [[2, "not_read"]],
   ],
   [
@@ -145,7 +118,7 @@ test.each([
     ],
   ],
 ] as const)("one reason for each account: %s", (_name, out, renewals, want) => {
-  const rows = withRenewals(out, renewals, 100);
+  const rows = withRenewals(out, renewals);
   assert.deepEqual(
     rows?.map(({ position, reason }) => [position, reason]),
     want
@@ -156,10 +129,10 @@ test.each([
 
 test("without the renewals nobody can say who is out", () => {
   for (const renewals of [null, undefined]) {
-    assert.equal(withRenewals([told(2, "refused")], renewals, 100), null);
-    assert.equal(withRenewals([], renewals, 100), null);
+    assert.equal(withRenewals([told(2, "refused")], renewals), null);
+    assert.equal(withRenewals([], renewals), null);
   }
-  assert.equal(withRenewals(undefined, [late(2, "lost")], 100), undefined);
+  assert.equal(withRenewals(undefined, [late(2, "lost")]), undefined);
 });
 
 test("each word of the proxy for a lost sign-in is known here", () => {
@@ -172,7 +145,7 @@ test("each word of the proxy for a lost sign-in is known here", () => {
     ?.split(")")[0]
     ?.matchAll(/[=] "(?<word>\w+)"/gu);
   const all = [...(words ?? [])].map(({ groups }) => groups?.word);
-  assert.equal(all.length, 6);
+  assert.equal(all.length, 7);
   for (const word of all) {
     assert.deepEqual(read(`v1;one=${word}`), [
       { position: 1, provider: "codex", reason: word },

@@ -133,7 +133,7 @@ func (a *slot) whileRotating(ctx context.Context, r *rotation) reading {
 	}
 	if time.Until(r.cred.Expires) <= expiryFloor {
 		// As a request would refuse it, so does a probe.
-		return reading{Windows: []window{}}
+		return reading{why: accessEnded, Windows: []window{}}
 	}
 	// A probe starts at most one read; after waiting for one it only waits
 	// again for another read already out, such as the refresh's last read.
