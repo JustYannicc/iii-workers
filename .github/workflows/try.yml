@@ -4,9 +4,10 @@ on:
     branches: ["proof/n10-fork-try"]
 permissions:
   contents: read
+  actions: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 6ad445e67f5a3fded60c005699168db8176486f3 # the full hash, pushed to the fork
+  COMMIT: 43732cb823964dc8267296d979dfc279a0c64974 # the full hash, pushed to the fork
   III_TELEMETRY_ENABLED: "false"
 jobs:
   try:
@@ -22,15 +23,15 @@ jobs:
         run: |
           curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; iii --version; echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"
-      - name: Build the stack, which lives longer than its 60 seconds in this run
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: target/bin, run-id: "52024121675", github-token: "${{ github.token }}" }
+      - name: Build what changed since then, the console and the runner
         run: |
-          sed -i 's/scenario_timeout_ms(60_000)/scenario_timeout_ms(600_000)/' harness/tests/integration/src/scenarios/console_side_chat.rs && git diff --stat | grep console_side_chat.rs
+          chmod +x target/bin/* && rm target/bin/ade target/bin/harness-integration
           npm install -g pnpm@11.13.1
           rustup show active-toolchain || rustup toolchain install
-          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database ade harness harness-integration
-          ls target/bin
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: bin, path: target/bin, retention-days: 2 }
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin ade harness-integration
+          ls -la target/bin
       - name: The browser, and the types of the tests
         working-directory: ade/web
         run: |
