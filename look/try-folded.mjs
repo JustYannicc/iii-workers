@@ -29,7 +29,7 @@ for (const [i, [text, title, project]] of chats.entries()) {
 }
 await new Promise((r) => setTimeout(r, 4000))
 const browser = await chromium.launch(), problems = []
-const status = (p) => p.locator('[data-heading-status]').evaluateAll((l) => l.map((e) => { const b = e.closest('button') ?? e.parentElement, r = e.getBoundingClientRect(), o = b.getBoundingClientRect(); return { of: b.innerText.replace(/\s+/g, ' '), says: e.innerText.trim(), inside: r.right <= o.right + 1 && r.left >= o.left, height: Math.round(o.height) } }))
+const status = (p) => p.locator('[data-heading-status]').evaluateAll((l) => l.map((e) => { const b = e.closest('button') ?? e.parentElement, r = e.getBoundingClientRect(), o = b.getBoundingClientRect(); return { of: b.innerText.replace(/\s+/g, ' '), says: e.innerText.trim(), inside: r.right <= o.right + 1 && r.left >= o.left, height: Math.round(o.height), name: Math.round([...b.querySelectorAll('.truncate')][0]?.getBoundingClientRect().width ?? 0) } }))
 for (const [name, options] of [['dark', { colorScheme: 'dark' }], ['phone', { colorScheme: 'light', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]]) {
   const c = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, ...options })
   const p = await c.newPage(); p.setDefaultTimeout(8_000); p.on('pageerror', (e) => problems.push(e.message.slice(0, 200)))
@@ -42,7 +42,7 @@ for (const [name, options] of [['dark', { colorScheme: 'dark' }], ['phone', { co
   for (const project of Object.keys(projects)) await p.getByRole('button', { name: new RegExp(`^${project}`) }).first().click()
   await p.waitForTimeout(700)
   const folded = await status(p)
-  check(`${name}: both folded projects say it`, folded.length === 2 && folded.some((f) => /Approval/.test(f.says)) && folded.some((f) => /Input/.test(f.says)) && folded.every((f) => f.inside), folded)
+  check(`${name}: both folded projects say it`, folded.length === 2 && folded.some((f) => /Approval/.test(f.says)) && folded.some((f) => /Input/.test(f.says)) && folded.every((f) => f.inside && f.name >= 40), folded)
   await clip('folded')
   if (name === 'dark') {
     await p.locator('[data-chat-project]').nth(0).hover(); await p.waitForTimeout(400); await clip('hover')
