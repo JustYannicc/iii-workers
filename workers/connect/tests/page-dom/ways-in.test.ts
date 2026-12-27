@@ -237,6 +237,24 @@ test("a website no link ties to an account keeps a line of its own, whatever its
   assert.equal(list()?.querySelectorAll("li li").length, 3);
 });
 
+test("a website connect ties to no account offers what still works: to remove it", async () => {
+  const { calledWith, list, page } = await draw({
+    accounts: [
+      account("shop-app", "home"),
+      account("shop", "old", "needs_sign_in"),
+    ],
+    ready: { apps: [{ account: "home" }], ready: true },
+  });
+  assert.match(
+    list()?.textContent ?? "",
+    /isn't tied to an account here.*Remove it, then sign in from the Shop account/u
+  );
+  assert.throws(() => page.button("Sign in again: old at Shop website"));
+  await page.press("Remove: old at Shop website");
+  assert.match(dialogText(), /Remove/u);
+  assert.deepEqual(calledWith("connect::accounts::web-sign-in"), []);
+});
+
 test("the choice comes first, and nothing starts before the person picked", async () => {
   const { calledWith, page } = await draw();
   await page.press("Add account for Shop");

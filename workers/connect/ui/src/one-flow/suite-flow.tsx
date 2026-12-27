@@ -366,6 +366,8 @@ export const SuiteFlow = ({
       begin(way, id);
     } else if (status.fix?.does === "give" || status.fix?.does === "app") {
       setNeeds({ account: id, needs: status.fix.does, way: way.suite.id });
+    } else if (status.fix?.does === "remove") {
+      setShown({ account: id, entry: "remove", way: way.suite.id });
     }
   };
   const choose = (way: Entrance, account: string, entry: MenuEntry) => {
