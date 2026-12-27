@@ -6,6 +6,8 @@ Use one dedicated PostgreSQL 18 database per pool. This procedure prepares stora
 
 Start with an empty database on a trusted server. Run the following once as the database administrator, connected to a maintenance database. Use a fresh cluster or check these cluster-wide names are free. Stop on the first error. Never adopt an existing login with the same name.
 
+The administrator is a superuser or has `CREATEROLE` and `CREATEDB`, as many vendors give it. `SHOW is_superuser;` tells which.
+
 ```sql
 CREATE ROLE pool_owner LOGIN;
 CREATE ROLE pool_writer LOGIN;
@@ -14,10 +16,22 @@ CREATE ROLE pool_watch LOGIN;
 CREATE ROLE pool_ledger LOGIN;
 CREATE ROLE pool_tools LOGIN;
 CREATE ROLE pool_sampler LOGIN;
+```
+
+**Only without a superuser**, run this next, as the same administrator. PostgreSQL otherwise refuses the database with `must be able to SET ROLE "pool_owner"`.
+
+```sql
+GRANT pool_owner, pool_writer, pool_access, pool_watch, pool_ledger, pool_tools, pool_sampler
+  TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;
+```
+
+It stays. In this pool's database the administrator can then read and change everything, as a superuser could. It gives nothing they could not take: whoever creates a login without a superuser administers it, can reset its password and can grant it to themselves. Protect this login like the owner's. `init` takes CONNECT away from everybody else, so without the grant the administrator could not even open the database. Never include `pool_restore`.
+
+```sql
 CREATE DATABASE managed OWNER pool_owner;
 ```
 
-Require authentication even on loopback. Set independent credentials through your database's protected provisioning channel. Leave each login without role memberships, elevated privileges, custom default grants or role settings. Only the owner runs the installation. Keep its file off every runtime host. The ordinary Gateway, Events and the proxy get no database login.
+Require authentication even on loopback. Set independent credentials through your database's protected provisioning channel. Leave each login without memberships in other roles, elevated privileges, custom default grants or role settings. Only the owner runs the installation. Keep its file off every runtime host. The ordinary Gateway, Events and the proxy get no database login.
 
 Use the repository's pinned Node and installed dependencies. Run the commands from the repository root. Set `DB_FILES` to the absolute path of a private directory on the machine running each command. Supply only the file that command uses. Each file below contains one PostgreSQL URL with the corresponding login, host and database. Use `sslmode=verify-full` outside local tests on 127.0.0.1. No other URL options are accepted. Keep every file regular, single-linked, mode 0600 and owned by the user running the command. Do not use shell tracing or put a URL on the command line.
 
@@ -200,4 +214,4 @@ The 15 s unresolved-write watchdog starts with the admission, retry or settlemen
 
 ## Check with synthetic data
 
-With `MANAGED_PG_BIN` set to the absolute PostgreSQL 18 bin directory, run `node workers/pools/tests/setup-postgres.ts` as a non-root user. It creates a disposable local cluster and checks restricted logins, repeated commands, denial cases and lease replacement. It stops the cluster and removes its files. This check does not exercise the packaged services, Linux identities, mounts or cloud infrastructure.
+With `MANAGED_PG_BIN` set to the absolute PostgreSQL 18 bin directory, run `node workers/pools/tests/setup-postgres.ts` as a non-root user. It creates a disposable local cluster and checks restricted logins, repeated commands, denial cases and lease replacement. On two more clusters an administrator with only `CREATEROLE` and `CREATEDB` sets a pool up, backs it up, restores it and checks it. No vendor's database is part of it. It stops the cluster and removes its files. This check does not exercise the packaged services, Linux identities, mounts or cloud infrastructure.

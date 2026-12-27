@@ -27,6 +27,7 @@ import { openOutbox } from "../../gateway/src/team/outbox.ts";
 import { startCluster } from "../../gateway/tests/acceptance/managed/pg.ts";
 import { sweep } from "../../ledger/src/maintenance.ts";
 import { setup } from "../../watch/src/monitor.ts";
+import { checkAdministrator } from "./setup-administrator.ts";
 import { checkAuditGrants } from "./setup-audit.ts";
 import { checkUsageRetention, passwords, prepare } from "./setup-logins.ts";
 import { race } from "./setup-race.ts";
@@ -353,6 +354,7 @@ const native = async (pgBin: string) => {
   } finally {
     cluster.stop();
   }
+  await checkAdministrator(pgBin, dir);
 };
 
 try {

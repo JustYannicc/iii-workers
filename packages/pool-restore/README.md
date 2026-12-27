@@ -46,14 +46,30 @@ The current managed writer starts restart tracking at the next whole UTC quarter
 
 Stop admission and prevent restarts. Drain and stop Pools, Access, Proxy and vault work, Ledger maintenance, Watch, sampling, tool collection, publishers, delivery, grant execution and migrations. Block reconnections, queued retries and delayed writes independently. Verify shutdown and lease expiry against both synchronized clocks. Keep the source fenced and every target isolated until an independent decision. The command checks other database sessions, prepared transactions and the lease. It cannot detect a disconnected writer that can return.
 
-As cluster administrator create the role once on each trusted cluster with `CREATE ROLE pool_restore NOLOGIN;` and provision a separate password through a protected channel. Require SCRAM authentication for this role on every connection, with no other authentication method. Give it no memberships, elevated attributes, ownership or extra grants. On each isolated database revoke default PUBLIC database and schema privileges as in setup, including TEMP and CREATE. Fresh databases made from templates need their own database grants. With the role disabled, run [reader.sql](examples/reader.sql) as administrator in the database being read. It grants CONNECT, schema USAGE and SELECT on the installed tables and Access sequence. For example, with an administrator service configured privately, run `psql -X -v ON_ERROR_STOP=1 -f packages/pool-restore/examples/reader.sql`.
+As cluster administrator create the role once on each trusted cluster with `CREATE ROLE pool_restore NOLOGIN;` and provision a separate password through a protected channel. Without a superuser use the login that [created the pool's logins](../../examples/pool-runtime/managed/database.md#1-prepare-the-logins-and-files). Require SCRAM authentication for this role on every connection, with no other authentication method. Give it no memberships, elevated attributes, ownership or extra grants, and grant it to nobody. The one membership PostgreSQL adds by itself is allowed, see [Who may administer the reader](#who-may-administer-the-reader). On each isolated database revoke default PUBLIC database and schema privileges as in setup, including TEMP and CREATE. Fresh databases made from templates need their own database grants. With the role disabled, run [reader.sql](examples/reader.sql) as administrator in the database being read. It grants CONNECT, schema USAGE and SELECT on the installed tables and Access sequence. For example, with an administrator service configured privately, run `psql -X -v ON_ERROR_STOP=1 -f packages/pool-restore/examples/reader.sql`.
 
-Only during each fenced read, run `psql -X -v ON_ERROR_STOP=1 -f packages/pool-restore/examples/enable-reader.sql` as administrator, then disconnect all other sessions. This [temporary login](examples/enable-reader.sql) limits new password connections to ten minutes even if interrupted. The command refuses an unbounded login. Login applies cluster-wide. Restrict connections to the recovery host and the one database. **After each command, even on failure**, run `ALTER ROLE pool_restore NOLOGIN;` from a maintenance database, verify no sessions remain and revoke temporary network access. Neither password expiry nor NOLOGIN ends existing sessions. Terminate any remaining reader sessions before allowing other clients. Never supply these credentials to a worker.
+Only during each fenced read, run `psql -X -v ON_ERROR_STOP=1 -f packages/pool-restore/examples/enable-reader.sql` as administrator, then disconnect all other sessions. This [temporary login](examples/enable-reader.sql) limits new password connections to ten minutes even if interrupted. The command refuses an unbounded login. Login applies cluster-wide. Restrict connections to the recovery host and the one database. **After each command, even on failure**, run `ALTER ROLE pool_restore NOLOGIN;` from a maintenance database, verify no sessions remain and revoke temporary network access. Neither password expiry nor NOLOGIN ends existing sessions. Terminate any remaining reader sessions before allowing other clients. Without a superuser that takes [the reader's own rights for one transaction](#who-may-administer-the-reader). Never supply these credentials to a worker.
 
 Put the reader's single PostgreSQL URL in `reader.dsn` using the [setup file rules](../../examples/pool-runtime/managed/database.md#1-prepare-the-logins-and-files). Require `sslmode=verify-full` except for local loopback tests. Only after confirming the external fence, record the actual source fence time in Unix milliseconds, the exact database name and the operation in `fence.json`. For each check, attest isolation again using its target database and operation, keeping the original source fence time.
 
 ```text
 {"database":"managed","fencedAtMs":1767230100000,"isolated":true,"operation":"capture"}
+```
+
+#### Who may administer the reader
+
+A superuser creates a role without joining it. Anybody else becomes its member with the ADMIN option, and only a superuser can revoke that. This membership carries neither SET nor INHERIT, so its holder can't act as the reader. They could change that, or reset the reader's password. So the commands accept it only from somebody who also administers the owner of the database and of everything the reader was granted. They can already make themselves those owners, and write.
+
+Every membership of any other form is refused, including one an administrator grants themselves. In another database on the same server the commands see only that the reader was granted something, so there the owner of that database counts. Whatever comes with PostgreSQL is refused there, except for the schema `public`. Grant the reader nothing in other databases. If the server sets `createrole_self_grant`, creating the reader adds a second one. Revoke it as the same login with `REVOKE pool_restore FROM CURRENT_USER;`.
+
+ADMIN alone can't end the reader's sessions. After `ALTER ROLE pool_restore NOLOGIN;` run this as the same login. It prints `t` for each session it ended and leaves no membership behind.
+
+```sql
+BEGIN;
+GRANT pool_restore TO CURRENT_USER WITH INHERIT TRUE, SET FALSE;
+SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE usename = 'pool_restore';
+REVOKE pool_restore FROM CURRENT_USER;
+COMMIT;
 ```
 
 ### 3. Capture on the original source
@@ -87,6 +103,28 @@ Keep the coordinated backup and signed evidence separate. Protect the evidence f
 
 ### 4. Check a fresh isolated restore
 
+Prepare the empty cluster first, as in [setup](../../examples/pool-runtime/managed/database.md#1-prepare-the-logins-and-files): the pool's logins with their passwords, without a superuser the GRANT to the administrator, and `pool_restore`. Leave out `CREATE DATABASE`. A dump of one database contains none of this. A superuser restores with `pg_restore --exit-on-error --create`. **Without a superuser that leaves tables with the wrong owner and ends with 1,** because a table's new owner needs CREATE in its schema and `pg_restore` grants that last. Restore the database, the schemas and their rights first, then everything else. Set `DUMP` to the absolute path of a dump in PostgreSQL's custom format, `TARGET` to the host of the **empty** cluster and `PRIVATE` to a private directory. Connect as the new cluster's administrator.
+
+```sh
+(
+set -eu
+cd "$PRIVATE"
+pg_restore --list --create "$DUMP" > all.list
+grep ' - ' all.list > first.list
+grep -v ' - ' all.list > rest.list
+pg_restore -h "${TARGET:?}" --exit-on-error --create -d postgres -L first.list "$DUMP"
+pg_restore -h "${TARGET:?}" --exit-on-error -d managed -L rest.list "$DUMP"
+)
+```
+
+Both must end with 0. The block never changes a database that is already there. It stops with `database "managed" already exists`. Never leave out `--exit-on-error`: `pg_restore` would then go on in the existing database. If a restore was interrupted or failed, set the broken database aside and run the same block again.
+
+```sh
+psql -X -h "${TARGET:?}" -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE managed RENAME TO managed_set_aside'
+```
+
+PostgreSQL refuses this while anybody is connected to the database. Nothing is deleted, so a wrong `TARGET` can be put right by renaming it back. If `managed_set_aside` is there already, choose another name. Drop it only after the check matched.
+
 Restore with the original table owners, Access identity sequence and expired lease intact. Do not run initialization, migration or recovery first. Repeat step 2 on this database with operation `check`. Set the four references above and put the independently retrieved latest ID alone in `latest` under the verifier's private directory.
 
 ```sh
@@ -105,7 +143,7 @@ Expect `telemetry evidence_matches`. This covers only the telemetry subset. Both
 | Reason | Next action while fenced |
 | --- | --- |
 | `invalid_private_input`, `invalid_fence_or_clock`, `database_clock` | Check file references, modes, compact JSON, assignment, operation, time synchronization and age. Never refresh an old fence time. |
-| `unsafe_reader_or_database` | Check the role, permissions, database version and assignment. |
+| `unsafe_reader_or_database` | Read the [failed conditions](#failed-reader-conditions) on the second line. |
 | `database_not_isolated` | Read the [isolation counts](#isolation-counts) on the second line. Stop other sessions and independently resolve prepared transactions. |
 | `unclassified_schema`, `missing_table`, `missing_identity`, `missing_inventory`, `unexpected_table_or_permissions` | Verify the table and column inventory, owners, sequence, SELECT access and absence of row filtering. Use the verifier for that schema. Restore intact history. |
 | `database_read_failed`, `incomplete_read` | Check authentication, locks, database health and extraction size. Each projection is limited to 8 MiB and the transaction to 60 seconds. Discard partial output. |
@@ -119,6 +157,22 @@ Expect `telemetry evidence_matches`. This covers only the telemetry subset. Both
 | `pending_delivery`, `unresolved_delivery`, `expired_pending` | Reconcile the queue against independent receipts. Never automatically retry. |
 | `delivery_missing`, `delivery_extra`, `delivery_changed`, `seal_missing`, `seal_extra`, `seal_changed`, `rates_changed`, `coverage_gap` | Reconcile usage, closed quarters, rates and restart losses against authoritative history. |
 | `week_missing`, `week_extra`, `week_changed`, `expired_missing`, `retention_due` | Check releases, collection history, receipts and actual pruning records. Time alone proves no deletion or permission to republish. |
+
+#### Failed reader conditions
+
+The second line names every condition that failed, separated by commas, and no login.
+
+| Condition | What to check |
+| --- | --- |
+| `database` | The database name in `fence.json`, PostgreSQL 18 and UTF8. |
+| `login` | The connection uses `pool_restore`, and [enable-reader.sql](examples/enable-reader.sql) ran within the last ten minutes. |
+| `attributes` | The reader has no SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS. |
+| `memberships` | The reader is a member of no role. |
+| `holders` | Nobody can use the reader. Only ADMIN as PostgreSQL gives it to the creator, without SET and INHERIT, is [allowed](#who-may-administer-the-reader). |
+| `owners` | Matters only if somebody administers the reader, so never for a reader created by a superuser. Whoever administers the reader also administers the owner of the database and of every schema, table, view and sequence the reader was granted, and none of those owners is a superuser. The reader was granted nothing else, such as a function. In every other database where it was granted anything, the same goes for that database's owner. The holder administers these owners directly, not through a group. After a restore, check the owners first. |
+| `rights` | The reader owns nothing and can't write or create anywhere. PUBLIC has no TEMP or CREATE on the database and its schemas. |
+| `functions` | The reader can run no SECURITY DEFINER function outside PostgreSQL's own schemas. |
+| `settings` | The server let the command open a read-only, repeatable-read transaction with row security off. |
 
 #### Pending opening loss
 
@@ -141,7 +195,7 @@ Expect one pending and zero unpaired. Keep the fence until separately authorized
 
 #### Isolation counts
 
-Only `hold database_not_isolated` adds a second line. It reports the observation that failed, `before` or `after` extraction. A later query can miss a short-lived connection. `sessions` counts all other backends in this database. For `pool_owner`, stop setup or migration work. For `pool_writer`, `pool_access`, `pool_watch`, `pool_ledger`, `pool_tools` or `pool_sampler`, stop the corresponding worker or task and prevent reconnection. `other` includes administrator sessions, tools, other readers and backends without a visible login. Close your own `psql` session and investigate any remaining connections. `prepared` counts prepared transactions separately. Have the administrator resolve each against independent records before retrying.
+`hold database_not_isolated` adds a second line. It reports the observation that failed, `before` or `after` extraction. A later query can miss a short-lived connection. `sessions` counts all other backends in this database. For `pool_owner`, stop setup or migration work. For `pool_writer`, `pool_access`, `pool_watch`, `pool_ledger`, `pool_tools` or `pool_sampler`, stop the corresponding worker or task and prevent reconnection. `other` includes administrator sessions, tools, other readers and backends without a visible login. Close your own `psql` session and investigate any remaining connections. `prepared` counts prepared transactions separately. Have the administrator resolve each against independent records before retrying.
 
 ### 5. Record reconciliation independently
 

@@ -1,5 +1,6 @@
 -- Run as the trusted administrator in the isolated database. The role must
 -- already exist with NOLOGIN. Include only installed tables, never views.
+-- Without a superuser, that is the login with the grant from database.md.
 BEGIN;
 SET LOCAL search_path = pg_catalog;
 DO $reader$
