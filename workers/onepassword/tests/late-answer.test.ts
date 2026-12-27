@@ -119,6 +119,11 @@ const keeps = (asked: Asked, how: How = {}) =>
     return reason;
   });
 
+/** Lets an answer that nobody waits for any more be taken in. */
+const settled = Effect.promise(async () => {
+  await setImmediate();
+});
+
 test("a store that is back is not called unreachable for a request that hung", async () => {
   await exercise((asked, pass) =>
     Effect.gen(function* comeBack() {
@@ -173,7 +178,11 @@ test("the vault is remembered for ten minutes from the question that found it", 
       slow.request.resolve(secrets);
       assert.equal(yield* slow.says, "ok");
       pass(5 * minute - 1);
-      assert.equal(yield* keeps(asked), "ok");
+      // Looked up again by now, which fails here and adds nothing.
+      const renewing = yield* asks(asked);
+      assert.equal(yield* renewing.says, "ok");
+      renewing.request.reject(new Error("fetch failed"));
+      yield* settled;
       pass(1);
       const next = yield* asks(asked);
       next.request.reject(new Error("fetch failed"));
@@ -403,9 +412,7 @@ test("a vault that is found after the status stopped waiting is remembered", asy
       assert.equal(yield* slow.says, "unreachable");
       pass(STATUS_CACHE_MS);
       slow.request.resolve(secrets);
-      yield* Effect.promise(async () => {
-        await setImmediate();
-      });
+      yield* settled;
       assert.equal(yield* keeps(asked), "ok");
     })
   );
@@ -422,9 +429,7 @@ test("a token refused after the status stopped waiting takes back every ok", asy
       later.request.resolve(secrets);
       assert.equal(yield* later.says, "ok");
       slow.request.reject(new Error("invalid service account token"));
-      yield* Effect.promise(async () => {
-        await setImmediate();
-      });
+      yield* settled;
       const next = yield* asks(asked);
       next.request.reject(new Error("invalid service account token"));
       assert.equal(yield* next.says, "auth_failed");
@@ -495,11 +500,6 @@ test("a kept unreachable is not asked for again when another call hears that the
       assert.equal(yield* keeps(asked, { fresh: true }), "unreachable");
     })
   );
-});
-
-/** Lets an answer that nobody waits for any more be taken in. */
-const settled = Effect.promise(async () => {
-  await setImmediate();
 });
 
 test("a 1Password that is only slow is called unreachable once at most", async () => {
