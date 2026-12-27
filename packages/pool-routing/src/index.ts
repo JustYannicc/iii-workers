@@ -1,5 +1,5 @@
 // Provider observations and reservation arithmetic shared by dispatch and capacity replay.
-import { resetLead, validUndatedLimits } from "./claude-windows.ts";
+import { limitsFor, resetLead, validUndatedLimits } from "./claude-windows.ts";
 
 export interface Window {
   readonly bucket: string;
@@ -205,10 +205,7 @@ const lastTier = 1e-9;
 const rate = (route: Route, window: Window, input: Selection) => {
   const { estimate, now, snapshot } = input;
   const units = estimate[window.unit];
-  if (!positive(units) || !positive(window.remaining)) {
-    return 0;
-  }
-  if (!hasRoom(route, window, snapshot, input)) {
+  if (!positive(units) || !hasRoom(route, window, snapshot, input)) {
     return 0;
   }
   const available = spendable(route.provider, window, snapshot);
@@ -258,7 +255,10 @@ const candidate = (route: Route, input: Selection) => {
     !fresh(route.observedAt, input) ||
     !positive(route.maxStreams) ||
     !complete(route) ||
-    !validWindowReadings(route, input)
+    !validWindowReadings(route, input) ||
+    // One empty limit is enough, whichever model it belongs to. The gateway
+    // decides on its own whether another family's leaves a last resort.
+    route.windows.some((w) => w.remaining === 0)
   ) {
     return;
   }
@@ -269,7 +269,9 @@ const candidate = (route: Route, input: Selection) => {
   if (count >= route.maxStreams || (streams?.retryAt ?? 0) > input.now) {
     return;
   }
-  const score = Math.min(...route.windows.map((w) => rate(route, w, input)));
+  const score = Math.min(
+    ...limitsFor(route, input.now).map((w) => rate(route, w, input))
+  );
   return score > 0 ? { route, score, count } : undefined;
 };
 

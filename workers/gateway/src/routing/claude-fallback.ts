@@ -4,7 +4,9 @@ import { Redacted } from "effect";
 import { select } from "pool-routing";
 import type { Route, Selection } from "pool-routing";
 import {
+  bucketNames,
   claudeWindowApplies,
+  limitsFor,
   positiveClaudeWindows,
 } from "pool-routing/claude-windows";
 
@@ -18,64 +20,32 @@ type Limits = Pick<
   "now" | "maxAgeMs" | "snapshot" | "estimate" | "cost"
 >;
 
-/** The limits that must still have something left for a last resort. None if
- * another family's empty week is not the only zero. */
-const positiveWindows = (route: Route, now: number) => {
-  let scope: string | undefined;
-  return slug.test(route.account)
-    ? positiveClaudeWindows(route, now, (w) => {
-        const prefix = w.bucket.slice(0, w.bucket.lastIndexOf("-"));
-        scope ??= prefix;
-        return scope === prefix && slug.test(prefix)
-          ? suffix(w.bucket)
-          : undefined;
-      })
-    : undefined;
-};
-
-/** The limits that keep the account from serving this model, last resort
- * included: another family's empty week is none, also while an own one is
- * empty too. */
-export const bindingWindows = (route: Route, now: number) => {
-  const served = positiveWindows(
-    {
-      ...route,
-      windows: route.windows.map((w) =>
-        w.remaining === 0 && claudeWindowApplies(route.model, suffix(w.bucket))
-          ? { ...w, remaining: 1 }
-          : w
-      ),
-    },
-    now
-  );
-  return served
-    ? route.windows.filter((w) => served.some((s) => s.bucket === w.bucket))
-    : route.windows;
-};
-
-// Only a provider zero can unlock this path. Check the complete reading,
-// including every limit that will be omitted from the reservation.
+// Only a provider zero can unlock this path, and only if it is another
+// family's. `select` checks the complete reading, but any zero closes an
+// account there, so it sees the empty weeks as not quite empty.
 export const fallbackRoute = (
   route: Route,
   input: Limits
 ): Route | undefined => {
-  const positive = positiveWindows(route, input.now);
   if (
-    !positive ||
+    !slug.test(route.account) ||
+    !positiveClaudeWindows(route, input.now, bucketNames()) ||
     !select({
       ...input,
       pin: undefined,
-      routes: [{ ...route, windows: positive }],
+      routes: [
+        {
+          ...route,
+          windows: route.windows.map((w) =>
+            w.remaining === 0 ? { ...w, remaining: 1 } : w
+          ),
+        },
+      ],
     })
   ) {
     return;
   }
-  return {
-    ...route,
-    windows: route.windows.filter((w) =>
-      claudeWindowApplies(route.model, suffix(w.bucket))
-    ),
-  };
+  return { ...route, windows: limitsFor(route, input.now) };
 };
 
 // Never give a zero-scoring account a positive rank or a session preference.

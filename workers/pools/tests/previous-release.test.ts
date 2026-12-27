@@ -10,6 +10,7 @@ import { declarationsAcross } from "./previous-release/declarations.ts";
 import { directoryAcross } from "./previous-release/directory.ts";
 import { documents, readAlike } from "./previous-release/documents.ts";
 import { emptiedAcross } from "./previous-release/emptied.ts";
+import { runningAcross } from "./previous-release/family-week.ts";
 import { everyColumnRead } from "./previous-release/pool.ts";
 import { current, previous } from "./previous-release/release.ts";
 import { renewalAcross, stops } from "./previous-release/renewals.ts";
@@ -36,6 +37,10 @@ describe.each([
 
   test("overlapping answers count until a reading covers them, and never too little", async () => {
     await overlapAcross(writes, reads);
+  });
+
+  test("a request cut off by the takeover is charged as booked, and its account serves", async () => {
+    await runningAcross(writes, reads);
   });
 
   test("every request is counted once", async () => {

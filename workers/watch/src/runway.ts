@@ -1,3 +1,5 @@
+import { claudeWindowApplies } from "pool-routing/claude-windows";
+
 import { nextBoundary } from "./calendar.ts";
 import { claudeAlternatives } from "./claude-weeks.ts";
 import { sharedFixedProject } from "./fixed-project.ts";
@@ -735,9 +737,14 @@ const unprojectedZero = (r: RouteReading, projected?: ProjectedDemand) => {
 };
 
 // A Claude fallback may omit a different family's zero. Like admission,
-// runway still needs spendable capacity in every positive window.
+// runway still needs spendable capacity in every window of the model's own.
 const spendableFallback = (r: RouteReading) =>
-  r.windows.every((w) => w.remaining === 0 || w.remaining > w.reserved);
+  r.windows.every(
+    (w) =>
+      w.remaining > w.reserved ||
+      (w.claudeWindow !== undefined &&
+        !claudeWindowApplies(r.model, w.claudeWindow))
+  );
 
 const noQuota = (
   routes: readonly RouteReading[],

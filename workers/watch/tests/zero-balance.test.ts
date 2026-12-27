@@ -253,3 +253,22 @@ test("two independent shared groups can both have an empty week", () => {
     "learning"
   );
 });
+
+test("requests running on a third family's week leave the alternative open", () => {
+  // Opus's week is empty, and a running request holds the last 1% of Fable's.
+  const r = route(
+    start,
+    [1000, 1000, 10_000, 1000, 1000, 1000, 9900],
+    "a",
+    "claude-sonnet-4-6"
+  );
+  const holding = (name: string, remaining: number) => ({
+    ...r,
+    windows: r.windows.map((w) =>
+      w.claudeWindow === name ? { ...w, remaining, reserved: remaining } : w
+    ),
+  });
+  assert.notEqual(initialState([holding("seven_day_fable", 100)]), "exhausted");
+  assert.equal(initialState([holding("seven_day_sonnet", 100)]), "exhausted");
+  assert.equal(initialState([holding("seven_day_cowork", 100)]), "exhausted");
+});

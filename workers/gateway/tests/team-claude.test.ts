@@ -29,10 +29,10 @@ const managedConfig = (dir: string, accounts: string[]) => ({
   })),
 });
 
-const expected = (account: string, fallback = account === "one") =>
+const expected = (account: string) =>
   route(sonnet, account, [])
     .windows.map((w) => w.bucket)
-    .filter((b) => !fallback || b !== "one-seven_day_opus")
+    .filter((b) => b !== `${account}-seven_day_opus`)
     .toSorted();
 
 test("managed retry replaces caller headers with the checked observation only on last resort", async () => {
@@ -211,7 +211,7 @@ test.each(["ordinary", "fallback"] as const)(
         assert.equal(result.status, 200);
         const fallback = first === "fallback";
         assert.deepEqual(calls, [
-          { account: "one", matches: true, buckets: expected("one", fallback) },
+          { account: "one", matches: true, buckets: expected("one") },
           { account: "two", matches: true, buckets: expected("two") },
         ]);
         assert.equal(proofs.length, fallback ? 1 : 0);

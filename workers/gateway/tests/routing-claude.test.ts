@@ -107,7 +107,7 @@ test("an eligible ordinary route always wins, even with a pin to the exhausted s
       admit([route(), route(sonnet, "b", [], 100)], state, attempt)
     );
     assert.equal(result.ticket.account, "b");
-    assert.equal(result.hold.estimates.length, 6);
+    assert.equal(result.hold.estimates.length, 5);
   }
 });
 test("last resort ignores warm preference and works on re-admission", () => {
@@ -157,7 +157,8 @@ test("an observed raw family zero must be the only problem", () => {
       i === 2 ? { ...w, remaining: 100 } : w
     ),
   };
-  refuse(admit([onlyLocalZero], held));
+  // The running request is not booked on the other family's week.
+  assert.equal(ok(admit([onlyLocalZero], held)).hold.lastResort, undefined);
   refuse(admit([route(sonnet, "a", [2], 100)], held));
 });
 test("no fabricated optional counters", () => {
@@ -168,7 +169,7 @@ test("no fabricated optional counters", () => {
     "a-seven_day",
   ]);
 });
-test("every ordinary successful prefix keeps the same ticket choice and six charges", () => {
+test("every ordinary successful prefix keeps the same ticket choice and books only what applies", () => {
   const pool = [
     route(),
     route(sonnet, "b", [], 1300),
@@ -187,7 +188,10 @@ test("every ordinary successful prefix keeps the same ticket choice and six char
     assert.ok(ordinary);
     const x = ok(admit(pool, state));
     assert.equal(x.ticket.account, ordinary.account);
-    assert.deepEqual(buckets(x.hold.estimates), buckets(ordinary.windows));
+    assert.deepEqual(
+      buckets(x.hold.estimates),
+      buckets(ordinary.windows).filter((b) => !b.endsWith("_opus"))
+    );
     state = settled(x);
   }
   assert.equal(
@@ -222,8 +226,9 @@ test("Opus and other known models drop only unrelated family counters", () => {
       ].toSorted()
     );
   }
+  // A second family's week that is almost empty does not matter either.
   const low = route(other, "a", [3]);
-  refuse(
+  const { hold } = ok(
     admit([
       {
         ...low,
@@ -233,6 +238,7 @@ test("Opus and other known models drop only unrelated family counters", () => {
       },
     ])
   );
+  assert.ok(hold.lastResort);
 });
 
 const exhausted = (model: string) => {
@@ -262,7 +268,7 @@ test("an exhausted seventh window only excludes Fable on a known private slot", 
   assert.ok(reservationValid(r, hold, state, now, age));
 });
 
-test("ordinary Sonnet selection checks a positive Fable balance before any last resort", () => {
+test("Sonnet needs a last resort only once the Fable week is empty", () => {
   const r = exhausted(sonnet);
   const withBalance = (remaining: number) => ({
     ...r,
@@ -270,9 +276,12 @@ test("ordinary Sonnet selection checks a positive Fable balance before any last 
       w.bucket === "a-seven_day_fable" ? { ...w, remaining } : w
     ),
   });
-  refuse(admit([withBalance(99)]));
-  const { hold } = ok(admit([withBalance(9000)]));
-  assert.ok(buckets(hold.estimates).includes("a-seven_day_fable"));
+  for (const left of [9000, 99, 1]) {
+    const { hold } = ok(admit([withBalance(left)]));
+    assert.equal(hold.lastResort, undefined);
+    assert.ok(!buckets(hold.estimates).includes("a-seven_day_fable"));
+  }
   const fallback = ok(admit([r]));
+  assert.ok(fallback.hold.lastResort);
   assert.ok(!buckets(fallback.hold.estimates).includes("a-seven_day_fable"));
 });
