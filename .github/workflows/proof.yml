@@ -11,8 +11,8 @@ jobs:
       max-parallel: 2
       matrix:
         commit: # full hashes, pushed to the fork
-          - 861956c4acfe8a85a0fdcbc4e68e17aa4cf269b7
-          - 961ce55c8daf40ac4655176322e42898696472e3
+          - 89da95b1f5de0bdf273dfe7ded8cebce5669e6ae
+          - 2c21002c0c4185295d4ae551502efaaf060d88de
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -46,4 +46,4 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check && cargo test --locked --all-features --lib -- turn_loop limit_wait stands_alone fresh switch_tests
+          cargo fmt --check && for i in 1 2 3; do cargo test --locked --all-features --lib -- turn_loop limit_wait stands_alone fresh switch_tests || exit 1; done
