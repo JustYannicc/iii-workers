@@ -6,9 +6,61 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 9a6ea81003474f38e3a8e8982115aa61d2a4fed8
+  COMMIT: 7d95b42ed6035bb6658a946bb35311c0857417cf
   III_TELEMETRY_ENABLED: "false"
+  SKIP_UI_BUILD: "1"
 jobs:
+  harness:
+    name: harness ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install packages, and build the pages the crate embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in harness/ui harness/native-ui; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
+      - name: Install the engine, as the project's own checks do
+        if: matrix.what == 'test'
+        env:
+          III_RELEASE_TAG: iii/v0.28.0
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
+      - name: Run it
+        working-directory: harness
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+      # With the frame, or the note in a cut item, not counted the new test has to fail.
+      - name: The limit's test fails without either half of the fix
+        if: matrix.what == 'test'
+        working-directory: harness
+        run: |
+          try() {
+            sed -i "$1" src/handoff.rs; git diff --stat src | grep handoff.rs
+            if cargo test --locked --all-features --lib the_whole_text_is_never_over_the_limit > "$RUNNER_TEMP/broken.log" 2>&1; then
+              echo "It passed, so the test proves nothing"; exit 1
+            fi
+            grep -A3 "panicked at src/merge_fork/tests.rs" "$RUNNER_TEMP/broken.log"
+            git checkout -q src/handoff.rs
+          }
+          try 's/budget.saturating_sub(around.len())/{ let _ = around; budget }/'
+          try 's/room.saturating_sub(note)/{ let _ = note; room }/'
   stack:
     name: INT-067 on the real workers
     runs-on: ubuntu-24.04
@@ -25,30 +77,15 @@ jobs:
             for p in "$f/ui" "$f/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
           done
       - name: Install the engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           make -C harness install-iii-rc
           export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
           echo "III_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
       - name: Build the workers
-        env:
-          SKIP_UI_BUILD: "1"
         run: |
           (cd harness && (rustup show active-toolchain || rustup toolchain install))
           make -C harness integration-build
       - name: INT-067 passes
         run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_SCENARIO=INT-067
-      # Merging again after the fork went back must not send what the source has. With that
-      # part taken out of the harness the scenario has to fail, or it would prove nothing.
-      - name: INT-067 fails when the shared part is sent again
-        env:
-          SKIP_UI_BUILD: "1"
-        run: |
-          sed -i 's/start = start.max(shared(&path, &had));/let _ = shared(\&path, \&had);/' harness/src/merge_fork.rs
-          git diff --stat harness/src | grep merge_fork.rs
-          make -C harness integration-build
-          if make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_SCENARIO=INT-067 > "$RUNNER_TEMP/broken.log" 2>&1; then
-            echo "It passed, so the step proves nothing"; exit 1
-          fi
-          grep -vE ' INFO | ERROR .*opentelemetry' "$RUNNER_TEMP/broken.log" | tail -30
-          # For the right reason: the fourth merge brought more than its one message.
-          grep -q "expected 1 at /3/messages, got" "$RUNNER_TEMP/broken.log"
