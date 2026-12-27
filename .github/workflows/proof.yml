@@ -15,13 +15,13 @@ jobs:
       matrix:
         include:
           - { name: no-clock, commit: 2a15a7c21602521397c91ad7ce01da90581304a4 }
-          - { name: beside, commit: 1684d90a09a81af65119567876c2f1e69b457780 }
+          - { name: beside, commit: 913e9b8e968028ee7eb286960c148be1c9a054f0 }
           - { name: start-folded, commit: 6deb3ffd2ccfa8f2ea32c3538faeac25b515a3a7 }
-          - { name: hide-tests, commit: 122bcfe5b6dcb0e7846bfd32ddbc0cadae57c51d }
-          - { name: linked-words, commit: 2d39b5dc9eee7547a724654ba47e1a9ae9662e7d }
+          - { name: hide-tests, commit: 454163f3f757ff8960152fdb40260889932e4807 }
+          - { name: linked-words, commit: 83fffa7655925a44fb9f53ccd71410f7b1a3cd48 }
           - { name: keep-order, commit: 502fccbc0c8688e632bda2c7a921d3fa2afd68d2 }
           - { name: diff-settings, commit: 179787e67a7e6311f250c9bfeccec08788352ef0 }
-          - { name: artifacts, commit: 29effcff3f084851dce4c5d93050d9b06e7182ac }
+          - { name: artifacts, commit: 39d5f232129c1a12aeff7e1e509288d2a6c4c84c }
     name: ${{ matrix.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
