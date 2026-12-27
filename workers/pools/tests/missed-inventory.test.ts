@@ -68,6 +68,42 @@ test("the last missed inventory keeps its reason beside the snapshot, also after
   assert.equal(mode % 0o1000, 0o600);
 });
 
+test("accounts left out are published only with the inventory that named them, whatever was missed since", async () => {
+  const leftOut = {
+    accounts: [{ position: 1, provider: "codex", reason: "credits_available" }],
+    order: "0123456789abcdef",
+    read: [{ position: 2, provider: "codex", left: true }],
+  } as const;
+  const named = (signals: ReturnType<typeof writerSignals>) => {
+    signals.leftOut(leftOut);
+    signals.record("scheduled_inventory_available");
+  };
+  const missedAfter = (signals: ReturnType<typeof writerSignals>) => {
+    named(signals);
+    signals.missed("lease");
+    signals.record("scheduled_inventory_skipped");
+  };
+  const gap = await publish(missedAfter);
+  assert.equal(
+    companion(await readFile(`${gap}.missed`, "utf-8")).reason,
+    "lease"
+  );
+  await assert.rejects(stat(`${gap}.left-out`));
+  const file = await publish((signals) => {
+    missedAfter(signals);
+    named(signals);
+  });
+  const missed = companion(await readFile(`${file}.missed`, "utf-8"));
+  assert.equal(missed.reason, "lease");
+  const { observedAt: _observedAt, ...written } = Schema.decodeUnknownSync(
+    Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
+  )(await readFile(`${file}.left-out`, "utf-8"));
+  assert.deepEqual(written, {
+    ...primary(await readFile(file, "utf-8")),
+    ...leftOut,
+  });
+});
+
 test("a writer that missed none claims nothing", async () => {
   const file = await publish((signals) => {
     signals.record("scheduled_inventory_available");

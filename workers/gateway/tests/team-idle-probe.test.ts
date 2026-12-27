@@ -16,6 +16,7 @@ import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
+import type { LeftOut } from "../src/proxy/left-out.ts";
 import { RoutingError, routerWithStore } from "../src/routing/router.ts";
 import { shareRead } from "../src/routing/shared-read.ts";
 import {
@@ -84,6 +85,69 @@ test("a lease starts cold, probes at :35 and skips only missed minutes", async (
       assert.equal(nextProbe(35_000), 95_000);
     }).pipe(Effect.provide(TestClock.layer()))
   );
+});
+
+const out = (position: number): LeftOut => ({
+  accounts: [{ position, provider: "codex", reason: "credits_available" }],
+  order: "0123456789abcdef",
+  read: [],
+});
+
+test("a missed read says why, and the accounts left out stay with the inventory that named them", async () => {
+  const { signals, events, missed } = collectSignals();
+  const reads: Effect.Effect<number, RoutingError | typeof inventorySkipped>[] =
+    [
+      Effect.succeed(1),
+      Effect.fail(inventorySkipped),
+      Effect.fail(
+        new RoutingError({
+          reason: "unavailable",
+          inventory: "timeout",
+          retryAfterSeconds: 5,
+        })
+      ),
+      Effect.succeed(2),
+    ];
+  const told: (LeftOut | undefined)[] = [];
+  const inventory = {
+    read: Effect.suspend(() => reads.shift() ?? Effect.succeed(2)),
+    leftOut: out,
+  };
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      yield* TestClock.setTime(0);
+      const task = yield* Effect.forkChild(
+        idleProbe(
+          live,
+          inventory,
+          () => false,
+          { healthy: true },
+          new Set()
+        ).pipe(
+          Effect.provideService(WriterSignals, {
+            ...signals,
+            leftOut: (what) => {
+              told.push(what);
+            },
+          })
+        ),
+        { startImmediately: true }
+      );
+      for (const at of [35_000, 95_000, 155_000]) {
+        yield* TestClock.setTime(at);
+      }
+      yield* Fiber.interrupt(task);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.deepEqual(events, [
+    "scheduled_inventory_available",
+    "scheduled_inventory_skipped",
+    "scheduled_inventory_unavailable",
+    "scheduled_inventory_available",
+  ]);
+  assert.deepEqual(missed, ["lease", "proxy_slow"]);
+  // A read that never began takes nothing back. One that failed knows nothing.
+  assert.deepEqual(told, [out(1), undefined, out(2)]);
 });
 
 const lost = Effect.fail(new LeaseLost());
