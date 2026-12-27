@@ -1,6 +1,6 @@
 // The pieces of the line a person approves. The gate shows 256 characters of it, so its author says
-// of every value what may happen to it: `cut` or `cutSized` for words that may be shortened where it
-// can be seen (a title, a note's text), `exact` for what two of may differ only in what would be left
+// of every value what may happen to it: `cut` or `cutSized` for a text that may be shortened where it
+// can be seen (a message, a note), `cutName` for a title, `exact` for what two of may differ only in what would be left
 // out (an address, a file's name, a person, an account). `line` takes no plain text among its
 // values, so none gets in without that choice.
 import * as Predicate from "effect/Predicate";
@@ -11,17 +11,64 @@ import {
   startOfName,
   startOfText,
 } from "./line-cut.ts";
+import type { Whole } from "./line-cut.ts";
 
 /**
- * Characters nobody sees, that turn the direction of what follows them, or that end its line. The
- * two that emoji are made of stand where they make one: the variation selector directly after an
- * emoji, the joiner between two.
+ * Scripts that are written with the two joiners inside a word: those whose letters join
+ * (https://www.unicode.org/Public/UCD/latest/ucd/ArabicShaping.txt) and the Indic ones.
  */
-const UNSEEN =
-  /(?![\uFE0F\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}])\uFE0F|(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D|\u200D(?!\p{Extended_Pictographic})/gu;
+const JOINED_SCRIPTS = [
+  "Adlam",
+  "Arabic",
+  "Bengali",
+  "Devanagari",
+  "Gujarati",
+  "Gurmukhi",
+  "Hanifi_Rohingya",
+  "Kannada",
+  "Malayalam",
+  "Mandaic",
+  "Mongolian",
+  "Nko",
+  "Oriya",
+  "Sinhala",
+  "Syriac",
+  "Tamil",
+  "Telugu",
+] as const;
+/** A joiner directly between two letters or marks of one of them. */
+const IN_A_WORD = JOINED_SCRIPTS.map((script) => {
+  const letter = String.raw`(?=[\p{L}\p{M}])\p{Script_Extensions=${script}}`;
+  return `(?<=${letter})[\\u200C\\u200D](?=${letter})`;
+}).join("|");
+
+/**
+ * In a text (a message, a note, a description) what nobody sees, what turns the direction of what follows
+ * it, and what ends its line, U+2800 too, which is drawn as a blank. `stays` is what is ordinary there: the
+ * joiners inside a word of Persian or Sinhala, and what an emoji is made of, the variation selector directly
+ * after one or in a keycap, the joiner between two. Other blanks stand too: French has a no-break one before
+ * `!` and `?`, and one more or less changes nothing it says.
+ */
+const UNSEEN_IN_TEXTS = new RegExp(
+  [
+    `(?<stays>(?=[\\u200C\\u200D])(?:${IN_A_WORD})`,
+    String.raw`(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}])\uFE0F`,
+    String.raw`(?<=[#*\d])\uFE0F(?=\u20E3)`,
+    String.raw`(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic}))`,
+    String.raw`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]`,
+  ].join("|"),
+  "gu"
+);
+/**
+ * In a name (whatever two things may differ in: a name, a title, a label, an id, an account, an address, a file)
+ * every one of them, those of an emoji too, since many are drawn the same without, and every blank but
+ * the plain one.
+ */
+const UNSEEN_IN_NAMES =
+  /(?! )[\p{Cc}\p{Cf}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}\p{Z}\u2800]/gu;
 
 /** A character by its number: `\u202e`, or `\u{e0041}` for one JSON would write as two. */
-const numbered = (character: string) => {
+export const numbered = (character: string) => {
   const code = (character.codePointAt(0) ?? 0).toString(16);
   return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`;
 };
@@ -29,16 +76,42 @@ const numbered = (character: string) => {
 /** What the gate shows of a line. */
 export const SHOWN = 256;
 
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(UNSEEN, numbered);
+/**
+ * Words with all that `UNSEEN_IN_TEXTS` finds by its number: for a whole line too, whose own words have
+ * none of it, so that whatever is left in one came from a value.
+ */
+export const unseenInText = (words: string) =>
+  words.replaceAll(
+    UNSEEN_IN_TEXTS,
+    (found, stays?: string) => stays ?? numbered(found)
+  );
+
+/** A text in quotes, whole, with what could pass for the end of it escaped. */
+export const quotedText = (words: string) =>
+  unseenInText(JSON.stringify(words));
 
 /**
- * The start of a text that takes more than `most` characters as shown, cut between characters and
+ * What stands in quotes already, such as a value as JSON, with what nobody sees in a name by its number:
+ * for a value that may name something.
+ */
+export const unseenInJson = (json: string) =>
+  json.replaceAll(UNSEEN_IN_NAMES, numbered);
+
+/**
+ * A name in quotes, whole. Two that differ in what nobody sees read differently. One longer than the whole
+ * line has no room anywhere: it is not read to its end.
+ */
+export const quotedName = (words: string) =>
+  unseenInJson(
+    JSON.stringify(words.length > SHOWN ? words.slice(0, SHOWN) : words)
+  );
+
+/**
+ * The start of a name that takes more than `most` characters as shown, cut between characters and
  * never inside the host of a link; undefined for one that has room whole.
  */
 const startOf = (words: string, most: number) => {
-  const start = fittingStart(words, most, whole);
+  const start = fittingStart(words, most, quotedName, true);
   if (start === undefined) {
     return;
   }
@@ -50,8 +123,8 @@ const startOf = (words: string, most: number) => {
 
 /** A name in quotes, or its start where it takes more than `most` characters, never cut inside an address. */
 export const started = (words: string, most: number) => {
-  const start = startOfName(words, most, whole);
-  return whole(start === undefined ? words : `${start}…`);
+  const start = startOfName(words, most, quotedName);
+  return quotedName(start === undefined ? words : `${start}…`);
 };
 
 const SAYS: unique symbol = Symbol("a piece of the line a person approves");
@@ -88,13 +161,13 @@ export const verbatim = (words: string): Said => said(() => words);
 export const saysIn = (piece: Said, room: Room) => piece[SAYS](room);
 
 /** A text as it is shown in the room there is, with what is said of links in the rest of it. */
-const textIn = (words: string) => {
+const textIn = (words: string, inQuotes: Whole = quotedText) => {
   // Counted once for each start, however many rooms a line is tried in.
   const known = new Map<number, string | undefined>();
   return ({ links = true, most }: Room) => {
-    const start = startOfText(words, most, whole);
+    const start = startOfText(words, most, inQuotes, inQuotes === quotedName);
     if (start === undefined) {
-      return { isCut: false, shown: whole(words) };
+      return { isCut: false, shown: inQuotes(words) };
     }
     const from = start.length;
     if (links && !known.has(from)) {
@@ -103,34 +176,32 @@ const textIn = (words: string) => {
     return {
       follow: links ? known.get(from) : undefined,
       isCut: true,
-      shown: whole(`${start}…`),
+      shown: inQuotes(`${start}…`),
     };
   };
 };
 
-/**
- * Words that may be shortened, in quotes: a title, a text. They are never cut inside an address, and say
- * when links follow in the rest: `"The notes are at…" (a link follows)`.
- */
-export const cut = (words: string): Said => {
-  const text = textIn(words);
+const cutAs = (words: string, inQuotes: Whole): Said => {
+  const text = textIn(words, inQuotes);
   return said((room) => {
     const { follow, shown } = text(room);
     return follow === undefined ? shown : `${shown} (${follow})`;
   });
 };
 
+/**
+ * A text that may be shortened, in quotes: a message, a note. It is never cut inside an address, and says
+ * when links follow in the rest: `"The notes are at…" (a link follows)`.
+ */
+export const cut = (words: string): Said => cutAs(words, quotedText);
+
+/** The same for what tells two things apart: a title, or a name that may be shortened. */
+export const cutName = (words: string): Said => cutAs(words, quotedName);
+
 const thousands = new Intl.NumberFormat("en");
 
-/**
- * The same, with how long all of it is when it was cut: `"See you at lu…" (1,204 characters)`, and that links follow. `unit`
- * is what follows the number: `shorter(own(" characters"), nothing)` leaves it out where room is short.
- */
-export const cutSized = (
-  words: string,
-  unit: Said = verbatim(" characters")
-): Said => {
-  const text = textIn(words);
+const sizedAs = (words: string, unit: Said, inQuotes: Whole): Said => {
+  const text = textIn(words, inQuotes);
   // Counted once too.
   let length: string | undefined;
   return said((room) => {
@@ -143,14 +214,23 @@ export const cutSized = (
   });
 };
 
+const CHARACTERS = verbatim(" characters");
+
+/**
+ * `cut`, with how long all of it is when it was cut: `"See you at lu…" (1,204 characters)`, and that links follow. `unit`
+ * is what follows the number: `shorter(own(" characters"), nothing)` leaves it out where room is short.
+ */
+export const cutSized = (words: string, unit: Said = CHARACTERS): Said =>
+  sizedAs(words, unit, quotedText);
+
+/** The same for a title or a name, as `cutName`. */
+export const cutNameSized = (words: string, unit: Said = CHARACTERS): Said =>
+  sizedAs(words, unit, quotedName);
+
 /** A piece whose line names the links in it by where they lead: no text in it says that links follow. */
 export const linksNamed = (piece: Said): Said =>
   said((room) => piece[SAYS]({ ...room, links: false }));
 
-/** Every blank but the plain one (U+2800 is drawn as one): two names may differ only in that. */
-const BLANKS = /(?! )[\p{Z}\u2800]/gu;
-/** A name in quotes, or one that was cut, with those blanks by their number too. */
-const asName = (quoted: string) => quoted.replaceAll(BLANKS, numbered);
 /**
  * What is left of the start of a name when it ends inside a host: what stands before that, without the
  * `@`. A host is what follows an `@` or `://`, and anything else with a dot in it but a part of a path.
@@ -174,15 +254,11 @@ const beforeHost = (name: string, start: string) => {
 export const startedName = (name: string, most: number) => {
   const start = startOf(name, most);
   if (start === undefined) {
-    return asName(whole(name));
+    return quotedName(name);
   }
   const left = beforeHost(name, start);
-  return left === "" ? undefined : asName(whole(`${left}…`));
+  return left === "" ? undefined : quotedName(`${left}…`);
 };
-
-/** A name in quotes, whole. One longer than the whole line has no room anywhere: it is not read to its end. */
-export const quotedName = (words: string) =>
-  asName(whole(words.length > SHOWN ? words.slice(0, SHOWN) : words));
 
 /**
  * What is never shortened, in quotes: a file's name, a person, an account, a tag. An address the person
@@ -442,11 +518,14 @@ export interface ActsFor {
 /** An id as services write them; any other is in quotes, or it could pass for the line's words. */
 const PLAIN_ID = /^[\w-]+$/u;
 /**
- * An id without quotes, or its end, where the line's own words before it say that it is one:
- * `` line`(id …${plainId(end)})` ``. One with any other character is in quotes.
+ * An id without quotes, or its end, where the line's own words before it say that it is one. One with any
+ * other character is in quotes. For a worker that puts its line together itself.
  */
-export const plainId = (id: string): Said =>
-  PLAIN_ID.test(id) && id.length <= SHOWN ? verbatim(id) : exact(id);
+export const idAsShown = (id: string) =>
+  PLAIN_ID.test(id) && id.length <= SHOWN ? id : quotedName(id);
+
+/** The same as a piece: `` line`(id …${plainId(end)})` ``. */
+export const plainId = (id: string): Said => verbatim(idAsShown(id));
 
 /**
  * The line a person approves: what the call does, then, for one that acts for a connected account,
@@ -459,7 +538,9 @@ export const approvalLine = (what: Said, actsFor?: ActsFor): Said => {
   }
   const { account, id } = actsFor;
   const whose =
-    account === undefined ? "default account" : `account ${whole(account)}`;
+    account === undefined
+      ? "default account"
+      : `account ${quotedName(account)}`;
   const named = String(id ?? "");
   return said(
     (room) =>
@@ -534,6 +615,12 @@ export interface Try {
   readonly says: (most: number) => string | readonly string[];
 }
 
+/** The line `firstShown` made last, where nothing it tried has room. */
+let withoutRoom: string | undefined;
+
+/** Whether `firstShown` just made this line and found no room for it: its worker may not refuse such a call. */
+export const hasNoRoom = (words: string) => words === withoutRoom;
+
 /**
  * The first line that the gate shows whole, or the last one tried, for a worker that puts its lines together
  * itself. Every way at each of its lengths comes before an address takes less room, so that no text that
@@ -541,13 +628,16 @@ export interface Try {
  * forms said once, and again without the small note behind an address. So no call is refused for either.
  */
 export const firstShown = (tries: readonly Try[]): string => {
+  withoutRoom = undefined;
   const before = trying;
   let last = "";
   try {
     for (trying of ADDRESSES) {
       for (const { lengths, says } of tries) {
         for (const most of lengths) {
-          for (const text of [says(most)].flat()) {
+          for (const whole of [says(most)].flat()) {
+            // Before it is measured. One that is too long already only gets longer.
+            const text = whole.length <= SHOWN ? unseenInText(whole) : whole;
             if (text.length <= SHOWN) {
               return text;
             }
@@ -559,6 +649,7 @@ export const firstShown = (tries: readonly Try[]): string => {
   } finally {
     trying = before;
   }
+  withoutRoom = last;
   return last;
 };
 

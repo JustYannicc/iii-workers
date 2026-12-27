@@ -23,6 +23,7 @@ import {
   shownInFull,
 } from "../src/index.ts";
 import type { Reason } from "../src/index.ts";
+import { cutName, firstShown, inRoom } from "../src/line.ts";
 import {
   argumentsDigest,
   canonicalJson,
@@ -323,6 +324,70 @@ test("a call the gate's card could not show whole is refused before its receipt 
   gate.decide("person_allows", "s_1", order.id, fits);
   const fitted = await run(call(order, fits, fromSession));
   assert.ok(fitted._tag === "Success");
+});
+
+test("a call whose line fitted until all in it was written out needs a person who was shown it whole", async () => {
+  // Exactly as long as a line may be; one that nobody sees takes six in place of one.
+  const fits = { item: `${"x".repeat(245)}y`, quantity: 2 };
+  const grown = { item: `${"x".repeat(245)}\u3164`, quantity: 2 };
+  fresh();
+  gate.decide("person_allows", "s_1", order.id, fits);
+  const fitted = await run(call(order, fits, fromSession));
+  assert.ok(fitted._tag === "Success");
+  fresh();
+  gate.decide("person_allows", "s_1", order.id, grown);
+  const result = await run(call(order, grown, fromSession));
+  assert.equal(reasonOf(result), "not_shown_in_full");
+  assert.deepEqual(placed, []);
+});
+
+test("a call for whose line there is no room needs a person who was shown it whole, however its worker says it", async () => {
+  const board = defineFunction({
+    approvalDescribe: "shop::board::move::describe",
+    description: "Moves a board.",
+    error: NeedsPersonApproval,
+    id: "shop::board::move",
+    input: Schema.Struct({ from: Schema.String, to: Schema.String }),
+    onBehalf: "sends",
+    output: Schema.Struct({}),
+  });
+  const moveLive = implement(board, () =>
+    requirePersonApproval(board).pipe(Effect.as({}))
+  );
+  const describeLive = implementDescription(
+    describeContract(board),
+    ({ from, to }: { from: string; to: string }) =>
+      firstShown([
+        {
+          lengths: [60, 10],
+          says: (most) =>
+            `Move ${"a board ".repeat(25)}${inRoom(cutName(from), { most, words: 0 })} to ${inRoom(cutName(to), { most, words: 0 })}`,
+        },
+      ])
+  );
+  const family =
+    "\u{1F469}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466} at home";
+  const reasons = await Promise.all(
+    [
+      { from: "Home", to: "Work" },
+      { from: family, to: family },
+    ].map(async (input) => {
+      const own = new GateStandIn();
+      own.decide("person_allows", "s_1", board.id, input);
+      return reasonOf(
+        await Effect.runPromise(
+          Effect.result(call(board, input, fromSession)).pipe(
+            Effect.provide(
+              serve(moveLive, describeLive, own.consume, engineInfo(true)).pipe(
+                Layer.provideMerge(testLayer({ caller: { worker: "harness" } }))
+              )
+            )
+          )
+        )
+      );
+    })
+  );
+  assert.deepEqual(reasons, [undefined, "not_shown_in_full"]);
 });
 
 test("what the card hides or collapses is not shown in full", () => {

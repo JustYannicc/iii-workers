@@ -6,19 +6,47 @@ const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
 /** How a line writes a whole text out: in quotes, with what nobody sees by its number. */
 export type Whole = (words: string) => string;
 
+/** How much room one character of a name gets at most: any emoji takes less, the flag of England 56. */
+const MOST_OF_ONE = 64;
+
+/**
+ * The first character of a name, also where it takes more than `most`, such as an emoji made of several:
+ * without it nobody could tell what is meant. Of one letter under hundreds of accents its start.
+ */
+const firstOf = (character: string, most: number, whole: Whole) => {
+  if (whole(`${character}…`).length <= MOST_OF_ONE) {
+    return character;
+  }
+  let start = "";
+  for (const [point] of character.matchAll(/./gsu)) {
+    if (start !== "" && whole(`${start}${point}…`).length > most) {
+      break;
+    }
+    start += point;
+  }
+  return start;
+};
+
 /**
  * As much of a text as fits in `most` characters as `whole` writes it, with the `…` behind it, cut between
- * characters; undefined for one that has room whole.
+ * characters; undefined for one that has room whole. Of a name (`isName`) its first character is always there,
+ * so it can take more: a line without room for that is none.
  */
-export const fittingStart = (words: string, most: number, whole: Whole) => {
+export const fittingStart = (
+  words: string,
+  most: number,
+  whole: Whole,
+  isName = false
+) => {
   if (words.length <= most && whole(words).length <= most) {
     return;
   }
   let start = "";
   // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
+  const read = isName ? Math.max(most, MOST_OF_ONE) + 1 : most + 1;
+  for (const { segment } of characters.segment(words.slice(0, read))) {
     if (whole(`${start}${segment}…`).length > most) {
-      break;
+      return isName && start === "" ? firstOf(segment, most, whole) : start;
     }
     start += segment;
   }
@@ -131,9 +159,10 @@ const startOf = (
   words: string,
   most: number,
   whole: Whole,
-  isName: boolean
+  isName: boolean,
+  isFirstKept = isName
 ) => {
-  const start = fittingStart(words, most, whole);
+  const start = fittingStart(words, most, whole, isFirstKept);
   if (start === undefined) {
     return;
   }
@@ -150,10 +179,15 @@ const startOf = (
 /**
  * The start of a text for a line that shows no more than `most` characters of it as `whole` writes it, the
  * `…` that belongs behind it counted; undefined for one that has room whole. It never ends inside an
- * address, so it can be empty.
+ * address, so it can be empty. `isFirstKept` is for a title: its first character is there however much room it
+ * takes, as in `startOfName`.
  */
-export const startOfText = (words: string, most: number, whole: Whole) =>
-  startOf(words, most, whole, false);
+export const startOfText = (
+  words: string,
+  most: number,
+  whole: Whole,
+  isFirstKept = false
+) => startOf(words, most, whole, false, isFirstKept);
 
 /**
  * The same of a name or a title. One that begins with a word that only may be a host
