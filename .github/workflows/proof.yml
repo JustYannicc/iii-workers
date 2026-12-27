@@ -1,0 +1,117 @@
+name: Proof of public commits on today's main
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  SKIP_UI_BUILD: "1"
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  acp:
+    name: acp-client ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        of:
+          - {name: single, commit: 6430ee5a1d639fee21f32506eb009f2151949faa}
+          - {name: questions, commit: a38b9820015e375cc848d99b01958f05194ec05b}
+          - {name: antigravity, commit: 14d7760281f6398fc8971e85970d522afc955cbe}
+          - {name: kiro, commit: 6a1f4a4aa9cae674a92b5e4ac6705e4bf3da2e7d}
+          - {name: pi, commit: 6c688e234398882147e24f0d68dccb07dea52466}
+          - {name: rows, commit: 9b7e3b045d8e87d40638739b1e0c1e29aee18bc2}
+          - {name: fx, commit: b288c09906201ce6801d92eb8520c89617d23979}
+          - {name: registry, commit: e0bbeff31d74f13e611df07cdbe5d2359699b894}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in acp-client/ui acp-client/native-ui acp-client/web; do [ ! -d $p ] || pnpm --dir "$p" build; done
+      - name: Format
+        working-directory: acp-client
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: acp-client
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: acp-client
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  harness:
+    name: harness quiet
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      COMMIT: b2bacd1139fa2cb0d5518ef4d0a6e0a34dd24d5e
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          pnpm --dir harness/ui build
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Format
+        working-directory: harness
+        run: rustup show active-toolchain || rustup toolchain install; cargo fmt --all -- --check
+      - name: Tests
+        if: always()
+        working-directory: harness
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: Clippy
+        if: always()
+        working-directory: harness
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  pages:
+    name: pages ${{ matrix.of.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: quiet, commit: b2bacd1139fa2cb0d5518ef4d0a6e0a34dd24d5e, tests: "src/components/chat src/components/sidebar src/hooks src/lib src/pages/Configuration", style: "src/components/chat/ChatView.tsx src/hooks/use-conversations.ts src/lib/chat-capabilities.ts"}
+          - {name: replies, commit: 4b05166bfdb5404010d443778cd23dcfb4697f43, tests: "src/components/chat src/lib/turn-summary", style: "src/components/chat/MessageList.tsx src/components/chat/MessageList.interaction.test.tsx src/components/chat/ChatView.tsx"}
+          - {name: opencode-and-pi, commit: 6c688e234398882147e24f0d68dccb07dea52466, tests: "src/lib/backend src/components/chat", style: "src/lib/backend/acp-options.ts src/components/chat/agent-options"}
+          - {name: rows, commit: 9b7e3b045d8e87d40638739b1e0c1e29aee18bc2, tests: "src/lib/logos", style: "src/lib/logos src/components/chat/Logos.stories.tsx"}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Tests
+        working-directory: ade/web
+        run: node_modules/.bin/vitest run ${{ matrix.of.tests }}
+      - name: Types
+        if: always()
+        working-directory: ade/web
+        run: node_modules/.bin/tsc -b --noEmit && node_modules/.bin/tsc -p tsconfig.e2e.json
+      - name: Style
+        if: always()
+        working-directory: ade/web
+        run: node_modules/.bin/biome check ${{ matrix.of.style }}
