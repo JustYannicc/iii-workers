@@ -17,11 +17,10 @@ jobs:
       fail-fast: false
       matrix:
         at:
-          - { folder: ade, commit: 4be5881dc508d18ef167b3d32c606eef26a1da1d, features: --all-features }
-          - { folder: crates/calling-chat, commit: 4be5881dc508d18ef167b3d32c606eef26a1da1d, features: --all-features }
+          - { folder: ade, commit: 797d8b3a90c20f0a8460cc8775eff78b6df01e6b, features: --all-features }
+          - { folder: crates/calling-chat, commit: 797d8b3a90c20f0a8460cc8775eff78b6df01e6b, features: --all-features }
           # iii's CI tests browser with its default features, too.
-          - { folder: browser, commit: 338d8fc0349e4a6d545737126fdef6a80df8c888, features: "" }
-          - { folder: ide, commit: 501a5b17baada89800c40a33f7b30fcfbb56c872, features: --all-features }
+          - { folder: browser, commit: 797d8b3a90c20f0a8460cc8775eff78b6df01e6b, features: "" }
         run: [test, clippy]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -53,3 +52,32 @@ jobs:
         if: matrix.run == 'clippy'
         working-directory: ${{ matrix.at.folder }}
         run: cargo clippy --locked --all-targets ${{ matrix.at.features }} -- -D warnings
+  pages:
+    name: "${{ matrix.page }}: tests, types and lint"
+    strategy:
+      fail-fast: false
+      matrix:
+        page: [ade/web, browser/ui]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      III_ENGINE_URL: ws://127.0.0.1:9
+      III_CONSOLE_URL: http://127.0.0.1:9
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 797d8b3a90c20f0a8460cc8775eff78b6df01e6b 338d8fc0349e4a6d545737126fdef6a80df8c888 && git checkout -q 797d8b3a90c20f0a8460cc8775eff78b6df01e6b && git log --oneline -1
+      - name: Install
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        working-directory: ${{ matrix.page }}
+        run: pnpm exec tsc ${{ matrix.page == 'ade/web' && '-b' || '' }} --noEmit
+      - name: Tests
+        if: ${{ !cancelled() }}
+        working-directory: ${{ matrix.page }}
+        run: pnpm exec vitest run
+      - name: Lint what changed
+        if: ${{ !cancelled() && matrix.page == 'ade/web' }}
+        working-directory: ade/web
+        run: |
+          F=$(git diff --relative --name-only --diff-filter=d 338d8fc0349e4a6d545737126fdef6a80df8c888 HEAD -- '*.ts' '*.tsx')
+          pnpm exec biome check --diagnostic-level=error $F && pnpm exec eslint $F
