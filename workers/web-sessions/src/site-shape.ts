@@ -371,6 +371,15 @@ export const Site = Schema.Struct({
             "A visible login choice on a declared host during an API check. A second visit must confirm the match before the account is signed out.",
         })
       ),
+      // No contract bump: a web-sessions that ignores it renews after a refusal only, as before.
+      renew_before_end_minutes: Schema.optionalKey(
+        Schema.Int.check(
+          Schema.isBetween({ maximum: 1440, minimum: 1 })
+        ).annotate({
+          description:
+            "For an app whose login at its provider ends together with its token, so that a renewal after the refusal comes too late: how long before the token's own end a check lets the app fetch a new one. The hourly job then checks the account in that time too. Needs signed_out and a header kept in the app's storage. When no new token comes, the session stays as it was",
+        })
+      ),
       redirects: Schema.optionalKey(
         Schema.Struct({
           login: Schema.Array(Glob),

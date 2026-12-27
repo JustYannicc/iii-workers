@@ -79,6 +79,9 @@ const description = {
   signed_out_may_pass: true,
   signed_in: {
     endpoint: `${API}/MemberPerson`,
+    // The login at the provider ends in the same second as the token, twelve hours after a
+    // sign-in. While it lasts the provider gives the app a new token without asking the member.
+    renew_before_end_minutes: 120,
     // From the login page's script, still unverified in a browser. A failed session
     // check can also show this choice, so web-sessions confirms it on a second visit.
     signed_out: "app-login-provider-selector app-switch-edu-button button",

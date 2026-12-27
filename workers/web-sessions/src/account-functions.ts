@@ -20,6 +20,7 @@ import {
   turnOf,
 } from "./account-of.ts";
 import { renew } from "./accounts.ts";
+import { freshUntil } from "./auth.ts";
 import { BrowserFailed } from "./browser.ts";
 import { checkByHand, checkOnLapse } from "./check-unconfirmed.ts";
 import {
@@ -31,7 +32,7 @@ import {
   signOut,
 } from "./contracts.ts";
 import type { AccountState, RouteUnavailable, Site } from "./contracts.ts";
-import { expiryOf, noteExpiry } from "./expiry.ts";
+import { endsSoon, expiryOf, noteExpiry } from "./expiry.ts";
 import { allKept, noteKept, shownKept } from "./kept.ts";
 import { releaseLogin } from "./logins.ts";
 import { shownLooks } from "./looks-again.ts";
@@ -64,6 +65,7 @@ import {
 } from "./records.ts";
 import type { Account } from "./records.ts";
 import { noteAccount } from "./registry.ts";
+import { apiSignIn } from "./rules.ts";
 import { withSessionLock } from "./session-lock.ts";
 import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
@@ -476,7 +478,8 @@ const isCheckDue = (
   rec: Account,
   kept: Missed | undefined,
   s: Settings,
-  nowMs: number
+  nowMs: number,
+  ending: boolean
 ) => {
   if (rec.state !== "connected" || activeSignIn(rec)) {
     return false;
@@ -486,13 +489,33 @@ const isCheckDue = (
     return isDue(missed, missedPause(missed.count, s), nowMs);
   }
   return (
+    ending ||
     rec.checked_at === undefined ||
     nowMs - Date.parse(rec.checked_at) > s.keep_alive_hours * 3_600_000
   );
 };
 
+/** Whether a connected account's credential is about to run out on a site that renews it before. */
+const isEnding = (rec: Account, nowMs: number) =>
+  Effect.gen(function* ending() {
+    if (rec.state !== "connected") {
+      return false;
+    }
+    const site = yield* siteOf(rec.site);
+    if (apiSignIn(site)?.renew_before_end_minutes === undefined) {
+      return false;
+    }
+    const saved = yield* (yield* Sessions).read(rec.site, rec.account);
+    return Option.match(saved, {
+      onNone: () => false,
+      onSome: (session) => endsSoon(site, freshUntil(site, session), nowMs),
+    });
+    // Swallowed on purpose: a session that cannot be read is checked at its usual time, which says why.
+  }).pipe(Effect.orElseSucceed(() => false));
+
 /**
- * Each connected account whose last check is older than keep_alive_hours, opened and checked. One
+ * Each connected account whose last check is older than keep_alive_hours, opened and checked, and
+ * one whose credential ends soon on a site that renews it before its end. One
  * whose check could not finish is checked again after a pause that grows with each such check. An
  * account set to a route that is not available is never opened: it is skipped, as every call for it
  * would be refused, so the site never sees it from the engine's own network.
@@ -502,9 +525,13 @@ export const sweepDue = Effect.gen(function* sweep() {
   const s = yield* settings.get;
   const nowMs = yield* Clock.currentTimeMillis;
   const missed = yield* allMissed;
-  const due = (yield* allAccounts()).filter((a) =>
-    isCheckDue(a, missed.get(accountKey(a.site, a.account)), s, nowMs)
-  );
+  const due: Account[] = [];
+  for (const rec of yield* allAccounts()) {
+    const kept = missed.get(accountKey(rec.site, rec.account));
+    if (isCheckDue(rec, kept, s, nowMs, yield* isEnding(rec, nowMs))) {
+      due.push(rec);
+    }
+  }
   const expiries: { site: string; account: string; fresh_until: string }[] = [];
   let lapsed = 0;
   let unroutable = 0;
@@ -586,7 +613,7 @@ export const keepAlive = schedule(
   {
     cron: "17 * * * *",
     description:
-      "Checks every connected web account whose last check is older than keep_alive_hours, renewing its session or marking it needs_person; checks one again after a growing pause where a check could not finish; looks again at an account its site may have called signed out wrongly; and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
+      "Checks every connected web account whose last check is older than keep_alive_hours, or whose sign-in ends soon on a site that renews it before its end, renewing its session or marking it needs_person; checks one again after a growing pause where a check could not finish; looks again at an account its site may have called signed out wrongly; and ends or checks again the sign-ins kept as not confirmed; an account whose route is not available is never opened.",
     id: KEEP_ALIVE,
   },
   () => sweepDue.pipe(Effect.asVoid, Effect.orDie)
