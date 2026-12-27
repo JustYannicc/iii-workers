@@ -1,6 +1,6 @@
-// Changing a draft in a way that takes a file or a picture out of it for good, on the person's
-// approval of exactly that call (`onBehalf: "deletes_for_good"`). gmail::drafts::update makes every
-// other change.
+// Changing a draft in a way that takes a file, a picture or formatting out of it for good, on the
+// person's approval of exactly that call (`onBehalf: "deletes_for_good"`). gmail::drafts::update makes
+// every other change.
 import { Schema } from "effect";
 import { writes } from "google-suite";
 import { defineFunction } from "iii-effect/contract";
@@ -30,9 +30,20 @@ const DRAFT_GET = "gmail::drafts::get";
 const ANY = { id: "gmail::drafts::update-any" };
 const AnyChange = Schema.Struct({
   ...DraftChange.fields,
+  drop_formatting: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "With body and no html: true lets the formatting of the text there now go, its signature, quoted mail and pictures included, all of it named in formatting_gone.",
+    })
+  ),
   files_gone: Schema.Array(Schema.NonEmptyString).annotate({
     description: `Every file that goes, but the pictures in the text: its name as files of ${DRAFT_GET} gives it, once for each file. ${HELD}`,
   }),
+  formatting_gone: Schema.optionalKey(
+    Schema.Array(Schema.NonEmptyString).annotate({
+      description: `With drop_formatting: all the formatting that goes, each as goes of the FormattingGoes that gmail::drafts::update fails with has it, such as a signature or 2 links. ${HELD}`,
+    })
+  ),
   message_id: Schema.String.annotate({
     description: `The id of the draft's message, as ${DRAFT_GET} gives it, which every change of the draft renews.`,
   }),
@@ -109,7 +120,13 @@ const afterwards = (input: AnyInput) => {
 };
 
 const changeLine = (input: AnyInput) => {
-  const { account, files_gone, pictures_gone, subject_now } = input;
+  const {
+    account,
+    files_gone,
+    formatting_gone = [],
+    pictures_gone,
+    subject_now,
+  } = input;
   const goes = [
     ...(files_gone.length === 0 ? [] : [exactList(files_gone)]),
     ...(pictures_gone.length === 0
@@ -117,6 +134,9 @@ const changeLine = (input: AnyInput) => {
       : [
           line`${count(pictures_gone.length, "picture")} in its text (${exactList(pictures_gone)})`,
         ]),
+    ...(formatting_gone.length === 0
+      ? []
+      : [line`its formatting (${exactList(formatting_gone)})`]),
   ];
   const draft =
     subject_now === null ? own("without a subject") : cutSized(subject_now);
@@ -132,23 +152,37 @@ const changeLine = (input: AnyInput) => {
   );
 };
 
+const NO_ROOM =
+  "one line has no room for all that goes: take the files and pictures out in several calls";
 /** The same line, to ask whether all that goes has room in it. */
 const readable = asked(AnyChange, changeLine);
 const anyChange = asked(AnyChange, changeLine, (input) => {
-  if (input.files_gone.length + input.pictures_gone.length === 0) {
+  const { formatting_gone = [] } = input;
+  const isNamed = formatting_gone.length > 0;
+  const isTextAlone = input.body !== undefined && input.html === undefined;
+  if (
+    isNamed !== (input.drop_formatting === true) ||
+    (isNamed && !isTextAlone)
+  ) {
+    return "formatting goes only with body and no html, drop_formatting: true, and all that goes in formatting_gone";
+  }
+  if (!isNamed && input.files_gone.length + input.pictures_gone.length === 0) {
     return "it names nothing that goes: gmail::drafts::update makes such a change";
   }
   // Each may be the only one there is, so none of their names is left out.
-  return Schema.is(readable.input)(input)
-    ? undefined
-    : "one line has no room for all that goes: take the files and pictures out in several calls";
+  if (Schema.is(readable.input)(input)) {
+    return;
+  }
+  return isNamed
+    ? `${NO_ROOM}, the formatting in one of its own, or keep it with html`
+    : NO_ROOM;
 });
 
 export const updateAnyDraft = defineFunction({
   ...writes,
   ...ANY,
   approvalDescribe: describeId(ANY),
-  description: `Changes a draft of a Gmail account as gmail::drafts::update does, where that takes a file or a picture out of it for good: Gmail keeps no old version of a draft, and before gives only their names. ${ASKS} Read the draft with ${DRAFT_GET}, and name in files_gone and pictures_gone all that the change takes out, no more: goes of the AsksFirst that gmail::drafts::update fails with says which. What has no room in the line the person reads goes in several calls. NotWhatWasApproved: nothing was changed, since something else would go or the draft was another already. NotHandedBack: nor was it, since the draft was changed while this was on its way.`,
+  description: `Changes a draft of a Gmail account as gmail::drafts::update does, where that takes a file, a picture or formatting out of it for good: Gmail keeps no old version of a draft, and before gives only the names of its files. ${ASKS} Read the draft with ${DRAFT_GET}, and name in files_gone and pictures_gone all that the change takes out, no more: goes of the AsksFirst that gmail::drafts::update fails with says which. Where body alone takes formatting out, such as a signature, a quoted mail or links, give drop_formatting: true and, in formatting_gone, goes of the FormattingGoes it fails with, whose files says which files and pictures go too. What has no room in the line the person reads goes in several calls, formatting in one of its own. NotWhatWasApproved: nothing was changed, since something else would go or the draft was another already. NotHandedBack: nor was it, since the draft was changed while this was on its way.`,
   error: Schema.Union([ChangeFailure, SendFailure]),
   input: anyChange.input,
   onBehalf: "deletes_for_good",

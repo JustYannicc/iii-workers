@@ -1,6 +1,6 @@
 // Changing a draft in place. Gmail replaces its message whole, so what the call does not name is taken
-// over from the one there (redraft.ts). A change that takes a file or a picture out for good is left to
-// the function that asks the person.
+// over from the one there (redraft.ts). A change that takes a file, a picture or formatting out for
+// good is left to the function that asks the person.
 import { Effect, Equal, Schema } from "effect";
 import { implement } from "iii-effect";
 import { implementDescription, requirePersonApproval } from "person-approval";
@@ -112,6 +112,8 @@ const writtenOf = Effect.fnUntraced(function* writtenOf(
 /** What a change takes out of a draft for good, and which draft that is. */
 interface Goes {
   readonly files_gone: readonly string[];
+  /** What a new text alone takes out of the HTML, in the words of `formattingIn`. */
+  readonly formatting_gone: readonly string[];
   readonly message_id: string;
   readonly pictures_gone: readonly string[];
   /** The places of all that goes among the draft's files, from 1. */
@@ -125,7 +127,7 @@ const change = <E>(
   allows: (goes: Goes) => Effect.Effect<void, E>
 ) =>
   Effect.gen(function* changeIt() {
-    const { drop_formatting = false, id, ...asked } = given;
+    const { id, ...asked } = given;
     yield* withoutHidden(asked);
     const { before, held, message_id, payload } = yield* beforeOf(
       asked.account,
@@ -133,10 +135,8 @@ const change = <E>(
     );
     const { html } = before;
     const isTextAlone = asked.body !== undefined && asked.html === undefined;
-    const formatting = isTextAlone && html !== null ? formattingIn(html) : [];
-    if (formatting.length > 0 && !drop_formatting) {
-      return yield* new FormattingGoes({ goes: formatting, id });
-    }
+    const formatting_gone =
+      isTextAlone && html !== null ? formattingIn(html) : [];
     // A draft with HTML keeps one, made of the new text.
     const input =
       isTextAlone && html !== null
@@ -151,7 +151,7 @@ const change = <E>(
       old,
       before,
       input,
-      formatting.length > 0 ? html : null
+      formatting_gone.length > 0 ? html : null
     );
     if (open.length > 0) {
       return yield* new NotKept({ fields: open, id });
@@ -175,6 +175,7 @@ const change = <E>(
     const goes = held.filter((_, at) => places.includes(at));
     yield* allows({
       files_gone: goes.flatMap((each) => (each.in_text ? [] : [each.name])),
+      formatting_gone,
       message_id,
       pictures_gone: goes.flatMap((each) => (each.in_text ? [each.name] : [])),
       places: places.map((at) => at + 1),
@@ -209,8 +210,20 @@ const change = <E>(
 const updateDraftLive = implement(updateDraft, (input) =>
   Effect.gen(function* update() {
     yield* takesAll(updateDraft, input);
-    return yield* change(input, ({ places }) =>
-      places.length === 0
+    const left = ({
+      formatting_gone,
+      places,
+    }: Goes): Effect.Effect<void, AsksFirst | FormattingGoes> => {
+      if (formatting_gone.length > 0) {
+        return Effect.fail(
+          new FormattingGoes({
+            files: places,
+            goes: formatting_gone,
+            id: input.id,
+          })
+        );
+      }
+      return places.length === 0
         ? Effect.void
         : Effect.fail(
             new AsksFirst({
@@ -218,8 +231,9 @@ const updateDraftLive = implement(updateDraft, (input) =>
               goes: places,
               reason: "draft_files",
             })
-          )
-    );
+          );
+    };
+    return yield* change(input, left);
   })
 );
 
@@ -230,14 +244,23 @@ const isSameList = (one: readonly string[], other: readonly string[]) =>
 const updateAnyDraftLive = implement(updateAnyDraft, (input) =>
   Effect.gen(function* updateAny() {
     yield* requirePersonApproval(updateAnyDraft);
-    const { files_gone, message_id, pictures_gone, subject_now, ...asked } =
-      input;
+    const {
+      drop_formatting: _,
+      files_gone,
+      // The contract takes it with drop_formatting alone, and that not without it.
+      formatting_gone = [],
+      message_id,
+      pictures_gone,
+      subject_now,
+      ...asked
+    } = input;
     return yield* change(asked, (goes) =>
       heldTo(
         "other_draft",
         goes.message_id === message_id &&
           goes.subject_now === subject_now &&
           isSameList(goes.files_gone, files_gone) &&
+          isSameList(goes.formatting_gone, formatting_gone) &&
           isSameList(goes.pictures_gone, pictures_gone)
       )
     );
