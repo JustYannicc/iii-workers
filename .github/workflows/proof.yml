@@ -14,6 +14,7 @@ jobs:
       matrix:
         include:
           - { commit: 8f83ca70d533c53ec8f004f8b0eee53c4f8960ca, scenarios: "INT-046 INT-067 INT-071", more: "" }
+          - { commit: f6ddc22bf7556e5f950a7781d246557c8a0f8ad9, scenarios: "INT-046 INT-070", more: "acp-client" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -42,6 +43,7 @@ jobs:
       matrix:
         include:
           - { commit: 8f83ca70d533c53ec8f004f8b0eee53c4f8960ca, scenarios: "INT-046 INT-067 INT-071", more: "" }
+          - { commit: f6ddc22bf7556e5f950a7781d246557c8a0f8ad9, scenarios: "INT-046 INT-070", more: "acp-client" }
     env:
       COMMIT: ${{ matrix.commit }}
     runs-on: ubuntu-24.04
@@ -66,7 +68,7 @@ jobs:
           npm install -g pnpm@11.13.1
           rustup show active-toolchain || rustup toolchain install
           .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database ${{ matrix.more }} harness harness-integration
-      - name: Run the two side chat scenarios
+      - name: Run the scenarios
         run: |
           for scenario in ${{ matrix.scenarios }}; do
             make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=$scenario || failed=1
