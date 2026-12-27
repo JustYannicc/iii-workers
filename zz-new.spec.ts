@@ -278,7 +278,7 @@ test.describe('pulls', () => {
       number,
       title,
       updated_at: new Date(Date.now() - number * 60_000).toISOString(),
-      pr: { head_sha: `c${number}` },
+      pr: { head_sha: `c${number}`, checks: { failed: 1 } },
       waits: { reason, at: null },
     })
     pulls = [
