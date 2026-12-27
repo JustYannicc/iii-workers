@@ -84,9 +84,9 @@ def reads(project, cluster, mode="young", *, console=False):
         print("SDK WorkerRegistered debug")
     figures = {
         "young": {"gauges": "learning", "forecast": "learning"},
-        "complete": {"gauges": "ready 40", "forecast": "ready 2 3"},
-        # At most 40% spare and at least so many accounts. inside_panels.mjs has the arithmetic.
-        "damaged": {"gauges": "bound 40", "forecast": "minimum 1 3"},
+        "complete": {"gauges": "ready 44", "forecast": "ready 2 3"},
+        # At most 44% spare and at least so many accounts. inside_panels.mjs has the arithmetic.
+        "damaged": {"gauges": "bound 44", "forecast": "minimum 1 3"},
     }[mode]
     # Balances may wait only until this pool has captured a quarter-hour close.
     if not captured and ("live-limits", "waiting") in records:

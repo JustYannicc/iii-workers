@@ -11,6 +11,7 @@ import { SqlClient } from "effect/sql";
 
 import {
   bookings,
+  current,
   debits,
   observations,
   quarter,
@@ -93,21 +94,27 @@ const usage = Effect.gen(function* () {
 const scheduled = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const clock = yield* Clock.Clock;
-  for (const { at, routes } of observations(start, loads)) {
+  for (const { at, answered, routes } of observations(start, loads)) {
     const capabilities = routes.map(({ provider, account }) => ({
       provider,
       account,
       status: "connected",
-      observedAt: at,
+      observedAt: answered,
     }));
     // Only the collector sees historical time. Ledger checks the database clock.
     const readingClock = Object.create(clock, {
       currentTimeMillis: { value: Effect.succeed(at) },
       currentTimeMillisUnsafe: { value: () => at },
     });
-    yield* capture(routes, bookings(at, loads), capabilities, "regular").pipe(
-      Effect.provideService(Clock.Clock, readingClock)
-    );
+    yield* capture(
+      routes,
+      bookings(at, loads),
+      capabilities,
+      "regular",
+      undefined,
+      answered,
+      current
+    ).pipe(Effect.provideService(Clock.Clock, readingClock));
   }
   const [row] = yield* sql`SELECT count(*)::int AS readings FROM watch_readings
     WHERE at_ms >= ${start} AND at_ms < ${end}`;
