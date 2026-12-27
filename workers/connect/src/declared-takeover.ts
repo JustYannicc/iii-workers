@@ -4,22 +4,25 @@
 // connect's own, so Replace key and Remove work as for any key. Its value is read here and handed to
 // the store and the service alone.
 //
-// Only while the service has no account. Once the person removes it, the key is deleted with its
-// account, so there is nothing left to take over.
-import { Clock, Effect, Option, Redacted } from "effect";
+// Only while the service has no account, and each key once: when the person removes the account, the
+// key is deleted with it, and one the store did not let go of is not taken over again.
+import { Clock, Effect, Option, Redacted, Schema } from "effect";
 
 import { accountsOf, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { keptAccess, keptThere } from "./declared-copies.ts";
+import { keptAccess } from "./declared-copies.ts";
 import { copies } from "./declared-copy-records.ts";
 import { claimKept } from "./declared-copy-writes.ts";
 import { acceptedEntries } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { fitsValue } from "./declared-gate.ts";
 import { holdsTakenOver } from "./declared-permission.ts";
+import { takeOverAlone } from "./declared-takeover-alone.ts";
+import { nameTaken } from "./delivery-rules.ts";
 import { fingerprintOf } from "./delivery-secrets.ts";
 import { pasteNew } from "./keys.ts";
+import { collection } from "./records.ts";
 import { keyName, TokenStore } from "./token-store.ts";
 
 /** How long a key its service would not take is left alone: another one is tried at once. */
@@ -31,7 +34,24 @@ const refused = new Map<
   { readonly at: number; readonly key: string }
 >();
 
-/** The key kept under the declared name, when it is one of this service's and not connect's own. */
+/** Tells one key from another without holding it: a script often stores a line break after one. */
+const keyMark = (value: Redacted.Redacted) =>
+  fingerprintOf(Redacted.make(Redacted.value(value).trim()));
+
+/**
+ * The keys taken over once, by service: which one, by its fingerprint. A person who removes the
+ * account does not get it back from a copy the store did not let go of.
+ */
+const taken = collection(
+  "connect.taken-over",
+  Schema.Struct({ key: Schema.String, service: Schema.String })
+);
+
+/**
+ * The key kept under the declared name, when it is one of this service's: one connect did not
+ * write, or one given once on the page, before the entry kept accounts. Never one that is an
+ * account's key or an app's secret by its reference, which another service would lose with it.
+ */
 const keptKey = Effect.fnUntraced(function* keptKey(
   service: Service,
   { secret }: Handover,
@@ -39,11 +59,22 @@ const keptKey = Effect.fnUntraced(function* keptKey(
 ) {
   if (
     (yield* keptAccess(secret)) !== "open" ||
-    (yield* keptThere(service.id, secret, fits)) !== "fits"
+    (yield* nameTaken(secret)) !== undefined
   ) {
     return Option.none<Redacted.Redacted>();
   }
-  return yield* (yield* TokenStore).read(secret);
+  const copy = Option.getOrUndefined(yield* copies.get(service.id));
+  if (copy !== undefined && copy.account !== "") {
+    return Option.none<Redacted.Redacted>();
+  }
+  const kept = yield* (yield* TokenStore).read(secret);
+  if (Option.isNone(kept) || !fits(Redacted.value(kept.value).trim())) {
+    return Option.none<Redacted.Redacted>();
+  }
+  const known = yield* keyMark(kept.value);
+  return Option.exists(yield* taken.get(service.id), ({ key }) => key === known)
+    ? Option.none<Redacted.Redacted>()
+    : kept;
 });
 
 /** Connects the kept key as a pasted one is, unless this very key did not connect a while ago. */
@@ -51,9 +82,8 @@ const connectKept = Effect.fnUntraced(function* connectKept(
   service: Service,
   value: Redacted.Redacted
 ) {
-  // A script often stores a line break after a key.
   const key = Redacted.value(value).trim();
-  const known = yield* fingerprintOf(value);
+  const known = yield* keyMark(value);
   const at = yield* Clock.currentTimeMillis;
   const before = refused.get(service.id);
   if (before?.key === known && at - before.at < TRY_AGAIN_MS) {
@@ -70,6 +100,7 @@ const connectKept = Effect.fnUntraced(function* connectKept(
       })
     )
   );
+  yield* taken.set(service.id, { key: known, service: service.id });
   refused.delete(service.id);
   yield* Effect.logInfo(`a key kept before was taken over: ${service.id}`);
 });
@@ -80,9 +111,8 @@ const unclaimed = Effect.fnUntraced(function* unclaimed(
   records: readonly AccountRecord[]
 ) {
   const record = records.find(holdsTakenOver);
-  return record !== undefined && Option.isNone(yield* copies.get(service.id))
-    ? record
-    : undefined;
+  const copy = Option.getOrUndefined(yield* copies.get(service.id));
+  return copy === undefined || copy.account === "" ? record : undefined;
 });
 
 /** The copy becomes connect's own, while it still holds the very key the account has. */
@@ -129,6 +159,7 @@ export const takeOverKept = Effect.fn("connect.takeOverKept")(
           yield* claim(service, handover, record);
         }
       }).pipe(
+        takeOverAlone,
         Effect.catchCause((cause) =>
           Effect.logWarning(`could not take over ${id}'s kept key`, cause)
         )

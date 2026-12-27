@@ -50,6 +50,7 @@ import {
 import { acceptedFor, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { consented, fitsValue, mayPaste } from "./declared-gate.ts";
+import { besideTakeOver } from "./declared-takeover-alone.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
 import { endKey, markLeaving } from "./kept-keys.ts";
@@ -828,12 +829,15 @@ export const endOf = (id: string, account: string) =>
   );
 
 export const linkKeyLive = implement(linkKey, (input) =>
-  findForStart(input.service).pipe(
-    Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
-    Effect.andThen(() => link(input, { onPage: true })),
-    Effect.tap((account) => endOf(input.service, account.account)),
-    Effect.tap((account) => reconcileReviews(account.service)),
-    Effect.tap(() => deliverAll().pipe(Effect.ignore))
+  besideTakeOver(
+    input.service,
+    findForStart(input.service).pipe(
+      Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
+      Effect.andThen(() => link(input, { onPage: true })),
+      Effect.tap((account) => endOf(input.service, account.account)),
+      Effect.tap((account) => reconcileReviews(account.service)),
+      Effect.tap(() => deliverAll().pipe(Effect.ignore))
+    )
   )
 );
 
@@ -1127,66 +1131,69 @@ const copyPaste = Effect.fnUntraced(function* copyPaste(
 });
 
 export const linkNewKeyLive = implement(linkNewKey, (given) =>
-  Effect.gen(function* linkNewKeyHandler() {
-    const service = yield* findForStart(given.service);
-    // The account whose key it replaces, by its stored name from here on.
-    const input =
-      given.account === undefined
-        ? given
-        : {
-            ...given,
-            account: yield* accountFor(suiteOf(service), given.account),
-          };
-    const declared = yield* acceptedFor(service.id);
-    // A one_time key is no account's, so nothing of an account decides about it.
-    const isOff =
-      declared?.entry.kind !== "one_time" &&
-      (yield* pasteLeavesOff(service, input));
-    // A service that stays off keeps no copy of the key.
-    const handover = isOff ? undefined : declared?.handover;
-    // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
-    const consent = input.replace;
-    // A key whose shape the declaration states is refused, before anything is kept, when it has
-    // another: a wrong paste, never a caller that means it.
-    if (
-      declared !== undefined &&
-      input.key !== undefined &&
-      !fitsValue(declared.entry.value, input.key)
-    ) {
-      return yield* signInFailed(
-        "key",
-        say("declared.not-shaped", { service: nameOf(service) })
-      );
-    }
-    yield* readableCopy(handover);
-    if (declared?.entry.kind === "one_time" && handover !== undefined) {
-      return yield* givenOnce(
-        service,
-        handover,
-        input.key,
-        yield* consented(service, "", consent).pipe(Effect.mapError(notKept))
-      );
-    }
-    // A copy whose one name holds a key connect did not write: nothing is kept until the person
-    // says to replace it.
-    const may =
-      handover === undefined ||
-      (yield* mayPaste(service, input.account, consent).pipe(
-        Effect.mapError(notKept)
-      ));
-    if (!may) {
-      return yield* keptElsewhere();
-    }
-    const account = yield* pasteNew(service, input);
-    // Left out, or taken back meanwhile: then nobody was asked about its copy, which follows later.
-    if (isOff || !account.services.includes(service.id)) {
-      yield* settleOthers(service, account);
+  besideTakeOver(
+    given.service,
+    Effect.gen(function* linkNewKeyHandler() {
+      const service = yield* findForStart(given.service);
+      // The account whose key it replaces, by its stored name from here on.
+      const input =
+        given.account === undefined
+          ? given
+          : {
+              ...given,
+              account: yield* accountFor(suiteOf(service), given.account),
+            };
+      const declared = yield* acceptedFor(service.id);
+      // A one_time key is no account's, so nothing of an account decides about it.
+      const isOff =
+        declared?.entry.kind !== "one_time" &&
+        (yield* pasteLeavesOff(service, input));
+      // A service that stays off keeps no copy of the key.
+      const handover = isOff ? undefined : declared?.handover;
+      // The person's yes, as a consent connect gave for one copy's name: used once, for it alone.
+      const consent = input.replace;
+      // A key whose shape the declaration states is refused, before anything is kept, when it has
+      // another: a wrong paste, never a caller that means it.
+      if (
+        declared !== undefined &&
+        input.key !== undefined &&
+        !fitsValue(declared.entry.value, input.key)
+      ) {
+        return yield* signInFailed(
+          "key",
+          say("declared.not-shaped", { service: nameOf(service) })
+        );
+      }
+      yield* readableCopy(handover);
+      if (declared?.entry.kind === "one_time" && handover !== undefined) {
+        return yield* givenOnce(
+          service,
+          handover,
+          input.key,
+          yield* consented(service, "", consent).pipe(Effect.mapError(notKept))
+        );
+      }
+      // A copy whose one name holds a key connect did not write: nothing is kept until the person
+      // says to replace it.
+      const may =
+        handover === undefined ||
+        (yield* mayPaste(service, input.account, consent).pipe(
+          Effect.mapError(notKept)
+        ));
+      if (!may) {
+        return yield* keptElsewhere();
+      }
+      const account = yield* pasteNew(service, input);
+      // Left out, or taken back meanwhile: then nobody was asked about its copy, which follows later.
+      if (isOff || !account.services.includes(service.id)) {
+        yield* settleOthers(service, account);
+        return account;
+      }
+      yield* endOf(service.id, account.account);
+      if (handover !== undefined) {
+        yield* copyPaste(service, account.account, consent);
+      }
       return account;
-    }
-    yield* endOf(service.id, account.account);
-    if (handover !== undefined) {
-      yield* copyPaste(service, account.account, consent);
-    }
-    return account;
-  }).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
+    })
+  ).pipe(Effect.tap(() => deliverAll().pipe(Effect.ignore)))
 );

@@ -29,12 +29,15 @@ export const statusLive = implement(status, (input) =>
       ])
     );
     if (found._tag === "Failure") {
-      log.set({ report: { platform, reason: "state_unavailable" } });
+      const differs = found.failure._tag === "SeedDiffers";
+      const problem = differs ? "seed_differs" : "state_unavailable";
+      log.set({ report: { platform, reason: problem } });
       return {
         key: keyReason === undefined,
         platform,
-        reason: keyReason ?? ("state_unavailable" as const),
-        seed: false,
+        // Whatever else is wrong: with another seed every site sees a new device.
+        reason: differs ? problem : (keyReason ?? problem),
+        seed: differs,
       };
     }
     const [seed, outcome] = found.success;

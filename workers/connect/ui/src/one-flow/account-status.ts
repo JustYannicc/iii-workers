@@ -103,8 +103,13 @@ const secretFix = (
 
 /** What there is to press for what is wrong, where something other than a check helps. */
 const fixOf = (suite: SuiteRow, row: AccountRow): Fix | undefined => {
-  // Paid for at the service, and what iii may not read is for whoever runs the server.
-  if (row.proof === "unpaid" || row.trouble === "saved_unreadable") {
+  // Paid for at the service, what iii may not read is for whoever runs the server, and another key
+  // does not start a program.
+  if (
+    row.proof === "unpaid" ||
+    row.trouble === "saved_unreadable" ||
+    row.trouble === "launch_failed"
+  ) {
     return;
   }
   const helps = failsUntilFixed(row) || row.trouble === "app_secret_missing";
