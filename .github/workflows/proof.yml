@@ -1,0 +1,51 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/n37-small"]
+permissions:
+  contents: read
+jobs:
+  message:
+    name: Auto-fix's message and its eval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git acfeb8eef7aa70c986a426552a7ae8d2d9317d92 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Types
+        working-directory: ade/web
+        run: pnpm typecheck
+      - name: Tests of the message, the panel and the eval
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm exec vitest run src/lib/auto-fix.test.ts src/lib/auto-fix-eval.test.ts src/lib/pull-request-task.test.ts src/lib/pull-request-button.test.ts src/components/chat/ChatContextPanel.test.tsx src/components/chat/ChatAside.test.tsx
+      - name: Lint of what changed
+        if: success() || failure()
+        working-directory: ade/web
+        run: pnpm exec biome check src/lib/auto-fix.ts src/lib/auto-fix.test.ts
+      - name: Tests of the workflows
+        if: success() || failure()
+        run: python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pytest pyyaml && /tmp/v/bin/python -m pytest -q .github/scripts/tests/test_rust_ci_workflows.py
+      - name: The test fails without the quoting
+        if: success() || failure()
+        working-directory: ade/web
+        run: |
+          python3 - <<'S'
+          p = 'src/lib/auto-fix.ts'; t = open(p).read(); a = '${field(name)}'
+          assert t.count(a) == 1, a
+          open(p, 'w').write(t.replace(a, '${name}'))
+          S
+          if pnpm exec vitest run src/lib/auto-fix.test.ts src/lib/auto-fix-eval.test.ts; then echo "green without the quoting"; exit 1; fi
+  name:
+    name: the whole name of a server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git d75631efb70353a431d79d1c19fc12ee403b328e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - run: "cargo test --locked --manifest-path ide/Cargo.toml --lib -- servers::"
+      - if: success() || failure()
+        run: cargo clippy --locked --manifest-path ide/Cargo.toml --all-targets --all-features -- -D warnings
+      - if: success() || failure()
+        run: cd ide && cargo fmt --all -- --check
