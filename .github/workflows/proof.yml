@@ -6,7 +6,7 @@ permissions:
   contents: read
   actions: read
 env:
-  COMMIT: bb8317ccf8065c8e12e2af8baa1004a260f80e53
+  COMMIT: 9c342c1697954d40bba3cb2dac951e4a2da1d2fe
 jobs:
   check:
     runs-on: ubuntu-24.04
