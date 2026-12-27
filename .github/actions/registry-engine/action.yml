@@ -1,0 +1,28 @@
+name: registry-engine
+description: >-
+  Installs iii's registry CLI 0.10.0, checked against the SHA-256 iii's own installer pins for it, and starts this worktree's scratch engine (`pnpm engine`, the pinned iii on loopback) with the stock workers ours need to start, at pinned versions: cron, and database with the `health` connection and payloads kept out of traces. pnpm engine pins the rest (scripts/engine-files.ts). Stop it with `pnpm engine stop`.
+runs:
+  using: composite
+  steps:
+    - name: Install registry-cli 0.10.0
+      shell: bash
+      run: |
+        set -euo pipefail
+        bin="$RUNNER_TEMP/registry-cli"
+        archive="$RUNNER_TEMP/registry-cli.tar.gz"
+        mkdir -p "$bin"
+        curl -fsSL -o "$archive" \
+          https://cdn.iii.cloud/workers/registry-cli/0.10.0/registry-x86_64-unknown-linux-musl.tar.gz
+        echo "9b616ce89b4345af137da3515fe168669942d8acf2d2909fcb2fe96d674b5582  $archive" | sha256sum -c -
+        tar -xzf "$archive" -C "$bin" registry
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/registry" --version
+    # pnpm engine reads listeners with lsof. Both workers are pinned: the publish job runs them
+    # beside the registry key. health refuses a database worker that copies payloads into traces,
+    # and needs a connection named for it (workers/health/README.md).
+    - name: Start a scratch engine
+      shell: bash
+      run: |
+        set -euo pipefail
+        command -v lsof >/dev/null || sudo apt-get install -y lsof
+        pnpm engine --with '{"worker":"package://cron","version":"0.22.4"}' --with '{"worker":"package://database","version":"0.6.8","environment":{"III_DISABLE_TRACE_PAYLOADS":"1"},"config_override":{"databases":{"primary":{"url":"sqlite:./data/iii.db"},"health":{"url":"sqlite:./data/health/health.db"}}}}'

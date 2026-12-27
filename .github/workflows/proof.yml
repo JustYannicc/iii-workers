@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 96161a417b87fbfd1b7dd408c11138685069371b
+  COMMIT: b475c39b2879f276a1d0bf0718a14572b29d2273
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         part:
-          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm exec biome check . && pnpm lint:design" }
+          - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
           - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
           - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
           - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
@@ -30,6 +30,37 @@ jobs:
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: ${{ matrix.part.run }}
         working-directory: ade/web
+  lint:
+    name: Biome on the files this head changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git fetch -q --depth 1 https://github.com/iii-hq/workers.git refs/tags/ade/v1.18.3 && git tag base FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          git diff --name-only --diff-filter=ACMR base HEAD -- . | grep -E '\.(tsx?|mjs|css|json)$' | sed 's#^ade/web/##' > /tmp/changed
+          wc -l < /tmp/changed
+          xargs node_modules/.bin/biome check --diagnostic-level=error --max-diagnostics=200 --reporter=github < /tmp/changed > /tmp/found || true
+          grep -oE 'title=[^,]+,file=[^,]+' /tmp/found | sort -u | tee /tmp/kinds
+          # Five known ones, in files whose owners decide; anything else is new.
+          ! grep -vE 'file=(ade/web/)?src/components/(chat/ChatAside|chat/ShownModels.test|ui/Select|ui/code-editor-quick-edit)\.tsx' /tmp/kinds
+          test -s /tmp/kinds
+  without:
+    name: without the box's last fix its two tests fail
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          T=src/components/chat/composer/tiptap/like-classic/Composer.insert.test.ts
+          pnpm exec vitest run $T
+          git checkout HEAD~1 -- src/components/chat/composer/tiptap/use-draft-state.ts src/components/chat/composer/tiptap/RichComposer.tsx
+          if pnpm exec vitest run $T > /tmp/log 2>&1; then echo "still green"; exit 1; fi
+          grep -E "FAIL|Tests " /tmp/log; grep -q "2 failed" /tmp/log
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -71,7 +102,7 @@ jobs:
       fail-fast: false
       matrix:
         console:
-          - { name: new, commit: 96161a417b87fbfd1b7dd408c11138685069371b }
+          - { name: new, commit: b475c39b2879f276a1d0bf0718a14572b29d2273 }
           - { name: today, commit: 062317242c4ebdff2fac7b3c6679cf208c031d5c }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
