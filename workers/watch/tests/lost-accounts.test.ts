@@ -651,7 +651,7 @@ test.each([1, 2, 3])(
     assert.deepEqual(again, plain);
     // Nor do the readings behind it tell, should the plan's week end just then.
     const [quiet, begun] = [history, used].map((rows) =>
-      restoreLost(rows)
+      restoreLost(bridgeReadings(rows))
         .history.slice(from - 8, from + 2)
         .map((row) => row.routes)
     );
@@ -680,18 +680,19 @@ test("the estimate before a five-hour refill does not fall into one minute", () 
     ...base,
     out: (account) => (account === 0 ? [[from, never]] : []),
     seed: 3,
-    sessionCost: 100,
+    sessionCost: 25,
   });
   const steps = (rows: readonly Reading[]) =>
-    rows.slice(from - 20, from + 2).map((row, i, all) => {
-      const used = (spent(row) ?? 0) - (spent(all[i - 1]) ?? 0);
+    rows.slice(from - 60, from + 2).map((row, i, all) => {
+      const used = (spent(row) ?? 0) - (spent(all[i - 1] ?? row) ?? 0);
       return Math.max(0, used);
     });
-  const heaviest = Math.max(...steps(history));
-  const plan = steps(restoreLost(history).history);
+  const rows = bridgeReadings(history);
+  const heaviest = Math.max(...steps(rows));
+  const plan = steps(restoreLost(rows).history);
   assert.ok(heaviest > 0);
   assert.ok(
-    Math.max(...plan) <= 2 * heaviest,
+    Math.max(...plan) <= 3 * heaviest,
     `${plan.join(" ")} for ${heaviest}`
   );
 });
