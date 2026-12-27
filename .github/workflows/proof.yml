@@ -14,6 +14,7 @@ jobs:
           - pnpm exec vitest run --shard=1/2
           - pnpm exec vitest run --shard=2/2
           - pnpm exec playwright install --with-deps chromium && pnpm test:workspaces
+          - VITE_ADE_COMPOSER=rich pnpm exec vite build
           - pnpm --dir ../../packages/traces-ui test && pnpm exec tsc -b && pnpm lint:design
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -32,3 +33,6 @@ jobs:
       - name: Run it
         working-directory: ade/web
         run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: contains(matrix.run, 'vite build')
+        with: { name: page, path: ade/web/dist, retention-days: 3 }
