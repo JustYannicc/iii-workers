@@ -15,29 +15,29 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { pr: '2729', commit: a8d259d6a5f67348978aff12ffd684d76412fa56, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2729', commit: a8d259d6a5f67348978aff12ffd684d76412fa56, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2730', commit: b81e16043a5758ec4777cebef1f0ea36b537ff93, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2730', commit: b81e16043a5758ec4777cebef1f0ea36b537ff93, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2731', commit: ddd9a87a103f6ce38f646fa945a9b0dc7ad67420, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2731', commit: ddd9a87a103f6ce38f646fa945a9b0dc7ad67420, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2953', commit: 5db084bbbe364f03d0c36a99b6088706b1b7aaa5, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2953', commit: 5db084bbbe364f03d0c36a99b6088706b1b7aaa5, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3011', commit: 996488ed505008b71f322b3475042577e6fc6763, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '3011', commit: 996488ed505008b71f322b3475042577e6fc6763, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2731', commit: 60997ebb14b3ab176b29e36a8703f1f3393397e2, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: '2731', commit: 60997ebb14b3ab176b29e36a8703f1f3393397e2, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2953', commit: 63a7a35e624912496b2bc630905b279fdbfd5d27, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: '2953', commit: 63a7a35e624912496b2bc630905b279fdbfd5d27, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3011', commit: a8b0898681568e6445c6293cbefca63176934465, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: '3011', commit: a8b0898681568e6445c6293cbefca63176934465, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
           - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
           - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
           - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
           - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3011', commit: 996488ed505008b71f322b3475042577e6fc6763, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '3011', commit: a8b0898681568e6445c6293cbefca63176934465, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
           - { pr: '2656', commit: f9b4c44231ba1d84747db9943dca4e6c808fcf70, folder: acp-client, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: 'handover 2', commit: edad27997f8498eca89d5b235c45f7039f08a00f, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: 'handover 2', commit: edad27997f8498eca89d5b235c45f7039f08a00f, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: 'handover 3', commit: 777cd253d3bcd0c65323777882c6e91cdfebf53d, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: 'handover 3', commit: 777cd253d3bcd0c65323777882c6e91cdfebf53d, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2729', commit: a8d259d6a5f67348978aff12ffd684d76412fa56, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: 'handover 2', commit: 6827bbe8801d44ff53b4861f4585fa2257e7180c, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: 'handover 2', commit: 6827bbe8801d44ff53b4861f4585fa2257e7180c, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: 'handover 3', commit: 715bfd2143c4ca146b3b180c9ecb57973b79a057, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
+          - { pr: 'handover 3', commit: 715bfd2143c4ca146b3b180c9ecb57973b79a057, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+          - { pr: '2729', commit: 05c1f24267e73f930ea401fc83c37812f0f480f2, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
           - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: session-manager, what: test and clippy, run: 'cargo test --locked --all-features --no-fail-fast && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2730', commit: b81e16043a5758ec4777cebef1f0ea36b537ff93, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
+          - { pr: '2730', commit: a348c6a6157e0caab1373aecfcfc61f5b2b6f8aa, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
           - { pr: '2802', commit: 027087edabae79c1c4bedf757854128a3eb53b50, folder: harness, what: scenario runner, run: 'cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings' }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
