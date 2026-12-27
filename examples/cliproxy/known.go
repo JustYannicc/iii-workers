@@ -21,6 +21,9 @@ import (
 // needs the sealed record, which only slot.reading holds between reads.
 const knownHeader = "X-Pool-Known"
 
+// Beside it on a readiness read: the access in the record named has ended.
+const endedHeader = "X-Pool-Ended"
+
 // The gateway sent no record because the one named is still the slot's.
 var unchanged = errors.New("unchanged")
 
@@ -74,6 +77,22 @@ type finding struct {
 	record, key string
 	vacant      bool
 	ready       bool
+	// When the access in the record ends. Zero if nobody signed in, or if the
+	// record can't be opened.
+	ends time.Time
+}
+
+// The access in the record has ended: requests on it are refused. The gateway
+// can't know, since the time is sealed in the record.
+func (f *finding) over() bool { return !f.ends.IsZero() && accessOver(f.ends) }
+
+// accessEnds goes by the wall clock alone, as the sealed record does. A claim
+// holds no access until its renewal is done, so that one is over.
+func (c credential) accessEnds() time.Time {
+	if c.Access == "" || c.Refresh == "" {
+		return time.Unix(0, 0)
+	}
+	return c.Expires.Round(0)
 }
 
 // A record no request can use, whatever the time: vacant, without a grant, or
@@ -85,10 +104,14 @@ type useless struct{ mark, vacant, why string }
 // Every vault reader can be the first to confirm a disconnect. Order the read
 // before I/O so a late empty answer cannot retire a new grant.
 func (a *slot) readMarked(ctx context.Context, ticket, mark string, vacantMark bool) (string, error) {
+	return a.readNamed(ctx, question{account: a.Account, ticket: ticket, known: mark}, vacantMark)
+}
+
+func (a *slot) readNamed(ctx context.Context, q question, vacantMark bool) (string, error) {
 	pending := a.unconfirmedReplacement.Load()
 	order := a.quota.begin()
-	raw, err := a.vault.ask(ctx, question{account: a.Account, ticket: ticket, known: mark})
-	same := errors.Is(err, unchanged)
+	raw, err := a.vault.ask(ctx, q)
+	same, mark := errors.Is(err, unchanged), q.known
 	if err != nil && !same {
 		return raw, err
 	}

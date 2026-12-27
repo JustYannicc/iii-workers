@@ -35,7 +35,7 @@ func (a *slot) readable(ctx context.Context, ticket string) bool {
 		last = &finding{}
 	}
 	metered := a.meter != nil && !a.Inactive
-	raw, err := a.readMarked(ctx, ticket, last.record, last.vacant)
+	raw, err := a.readNamed(ctx, question{account: a.Account, ticket: ticket, known: last.record, ended: last.over()}, last.vacant)
 	same := errors.Is(err, unchanged)
 	if errors.Is(err, limited) {
 		// The gateway proved this record before and takes only this slot out.
@@ -63,6 +63,9 @@ func (a *slot) readable(ctx context.Context, ticket string) bool {
 			next.ready = a.meter.ValidKey(key) && (raw == "empty" || activation.Subject == a.activation(key))
 		default:
 			next.ready = true
+			if !next.vacant {
+				next.ends = activation.accessEnds()
+			}
 		}
 		if metered && !next.ready {
 			// Another key can still fit this record, so ask for both again.

@@ -632,6 +632,32 @@ class OutsideReader(unittest.TestCase):
             self.expect()
         self.end(clean=True)
 
+    def test_a_wait_without_an_end_after_a_late_renewal_is_said_once_and_reminded_every_day(self):
+        self.start()
+        self.ready()
+        row = {"position": 1, "provider": "codex", "reason": "secret_store", "until": self.now + 1_200_000}
+        report = {"renewals": [row]}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.pass_time(600)
+            self.expect("renewal")
+            # The access of every account has ended, and the store takes no renewal.
+            self.pass_time(600)
+            self.wait_for("secret_store")
+            self.pass_time(60)
+            self.assertEqual(self.said(), ["secret_store"])
+            self.pass_time(3_480)
+            self.expect()
+            self.pass_time(120)
+            self.assertEqual(self.said(), ["secret_store"])
+            for _ in range(7):
+                self.pass_time(86_400, step=60)
+                self.assertEqual(self.said(), ["secret_store"])
+            report["renewals"] = []
+            self.ready()
+            self.pass_time(600)
+            self.expect("cleared")
+        self.end(clean=True)
+
     def report_an_account(self, report):
         """A pool whose reader has said that an account can't renew, and which has then lost it."""
         self.start()

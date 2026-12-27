@@ -77,6 +77,10 @@ func leadOf(c credential) time.Duration {
 	return refreshLead
 }
 
+// accessOver reports whether requests are refused for the end of an access.
+// Readiness goes by the same word, so the two never differ.
+func accessOver(ends time.Time) bool { return time.Until(ends) <= expiryFloor }
+
 func refreshDue(c credential, now time.Time) bool {
 	return c.Expires.Sub(now) <= max(leadOf(c), expiryFloor)
 }
@@ -126,7 +130,7 @@ func (v *vault) request(ctx context.Context, account, expected, value string) (s
 }
 
 func (v *vault) exchange(ctx context.Context, account, expected, value string, operation mutation, ticket string) (string, error) {
-	return v.ask(ctx, question{account, expected, value, operation, ticket, ""})
+	return v.ask(ctx, question{account: account, expected: expected, value: value, operation: operation, ticket: ticket})
 }
 
 // known is the mark of the record a read already has. Only a read names one.
@@ -134,6 +138,8 @@ type question struct {
 	account, expected, value string
 	operation                mutation
 	ticket, known            string
+	// Only readiness says that the access in the record known has ended.
+	ended bool
 }
 
 func (v *vault) ask(ctx context.Context, q question) (string, error) {
@@ -156,6 +162,9 @@ func (v *vault) ask(ctx context.Context, q question) (string, error) {
 			return "", unavailable
 		}
 		req.Header.Set(knownHeader, q.known)
+		if q.ended && ticket != "" {
+			req.Header.Set(endedHeader, "1")
+		}
 	}
 	if operation != "" {
 		name, step := operation.wire()
@@ -291,7 +300,7 @@ func (a *slot) swap(ctx context.Context, expected string, c credential, operatio
 	a.useless = useless{}
 	if a.meter == nil {
 		// Sealed here, for this slot: readiness has nothing left to find.
-		a.found.Store(&finding{config: a.activation(""), record: a.vault.mark(value), ready: true})
+		a.found.Store(&finding{config: a.activation(""), record: a.vault.mark(value), ready: true, ends: c.accessEnds()})
 	}
 	// A confirmed local replacement is the new reference for any polls
 	// still to come during this gate holder's work.
@@ -333,7 +342,7 @@ func (a *slot) current(ctx context.Context, rotate bool) (string, credential, er
 	if err != nil {
 		return "", credential{}, unavailable
 	}
-	usable := func() bool { return time.Until(c.Expires) > expiryFloor }
+	usable := func() bool { return !accessOver(c.Expires) }
 	now := time.Now()
 	if !refreshDue(c, now) || a.trouble.Load().gone() && a.failed != raw {
 		// A sign-in whose reply was lost, for one, leaves the old word behind.

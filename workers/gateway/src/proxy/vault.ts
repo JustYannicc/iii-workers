@@ -32,6 +32,7 @@ import type {
   VaultOperation,
 } from "./account-audit.ts";
 import { AccountBlocked } from "./account-blocked.ts";
+import { AccountBusy } from "./account-busy.ts";
 import type { DisconnectWork } from "./account-disconnect.ts";
 import { DrainTimeout, RefreshDrain } from "./account-drain.ts";
 import type { proxyClient } from "./client.ts";
@@ -118,6 +119,9 @@ type Options = VaultOptions &
         readonly consumer: "pools";
         /** Told each time the store's state is learned, changed or not. */
         readonly onStore?: ((state: StoreState) => void) | undefined;
+        /** Whoever watches the pool leaves it up while its store is away, so it
+         * may say that it is not ready when only the accesses have ended. */
+        readonly waits?: boolean | undefined;
         readonly run: PoolRuntime["run"];
         readonly stopping: () => boolean;
         readonly commitProof?: (
@@ -248,9 +252,8 @@ const sendReplacement = (
             if (before !== undefined && now.envelope === before) {
               restoreMark?.();
               // Learn why, so nothing else is started at a limit.
-              if (yield* marks.wellSince(asked)) {
-                yield* marks.wrote(false);
-              }
+              const well = yield* marks.wellSince(asked);
+              yield* marks.wrote(false, well);
               onUntouched?.(code === unanswered ? "unanswered" : "refused");
               return "denied" as const;
             }
@@ -601,6 +604,9 @@ const changeRecord = (
     return "swapped";
   });
 
+// On a readiness read: requests on the record it names are refused by now, since
+// its access has ended. Only the proxy can tell. It says nothing of another one.
+const endedHeader = "x-pool-ended";
 // Nothing about a signed-out account is unsure, however its read ends.
 const signedOut = new WeakSet<ServerResponse>();
 
@@ -632,10 +638,29 @@ const authorizeRead = (
     // reporting a busy or quarantined slot only blocks normal operations, and
     // such a slot is none that can serve.
     // A metered slot needs its key too, so it never speaks for the pool.
-    return (yield* options.audit.isAvailable(account)) &&
-      options.serviceAccounts?.includes(account) !== true
-      ? ("probe" as const)
-      : ("closed" as const);
+    const free = yield* options.audit.isAvailable(account);
+    if (options.serviceAccounts?.includes(account) === true) {
+      return "closed" as const;
+    }
+    if (free) {
+      return "probe" as const;
+    }
+    // A renewal under way holds the slot for a moment, or for as long as the
+    // store refuses it, and may have ended since. One in doubt or signed out
+    // needs a person.
+    return yield* options.audit.available(account).pipe(
+      Effect.map((state) =>
+        state === undefined ? ("probe" as const) : ("closed" as const)
+      ),
+      // It is closed by the first answer. This one can only tell more.
+      Effect.catch((error) =>
+        Effect.succeed(
+          error instanceof AccountBusy
+            ? ("changing" as const)
+            : ("closed" as const)
+        )
+      )
+    );
   });
 
 const retryHeader = "x-pool-final-retry";
@@ -770,8 +795,9 @@ const answerRead = (
   asked: {
     readonly heldEmpty: boolean;
     readonly probe: boolean;
-    /** Told when a readiness check finds a record that requests can use. */
-    readonly serving: () => void;
+    /** Told when a readiness check finds a sign-in, and whether it is still in
+     * the record the proxy named. */
+    readonly found: (same: boolean) => void;
   }
 ) =>
   Effect.gen(function* readSlot() {
@@ -793,7 +819,7 @@ const answerRead = (
         ? options.marks?.digest("empty") === known
         : raw === "empty";
     if (kind === "record" && !vacant) {
-      asked.serving();
+      asked.found(raw === undefined);
     }
     return raw ?? unchanged;
   });
@@ -860,7 +886,7 @@ const respond = (
     yield* options.check;
     // The journal checks the open claim under its generation fence.
     // No probe ticket can authorize a write.
-    let state: "disconnected" | "probe" | "closed" | undefined;
+    let state: Effect.Success<ReturnType<typeof authorizeRead>>;
     if (step !== "commit" || request.headers["x-pool-probe"] !== undefined) {
       state = yield* authorizeRead(options, probes, request, response, {
         account,
@@ -883,9 +909,12 @@ const respond = (
         {
           heldEmpty: state === "disconnected",
           probe: request.headers["x-pool-probe"] !== undefined,
-          serving: () => {
+          found: (same) => {
+            const ended = same && request.headers[endedHeader] === "1";
             if (state === "probe") {
-              probes.note(request, "serving");
+              probes.note(request, ended ? "ended" : "serving");
+            } else if (state === "changing" && same) {
+              probes.note(request, ended ? "ended" : "held");
             }
           },
         }
@@ -1007,6 +1036,11 @@ const retire = (options: Options) =>
     }
   });
 
+// A start gives its two steps after the first proof three minutes each, and
+// stops for good if the pool is not ready then. So a new writer is ready with
+// accounts whose access has ended, and waits for the store only past all that.
+const startNanos = 10n * 60n * 1_000_000_000n;
+
 export const serveVault = (supplied: Options) =>
   Effect.gen(function* openVault() {
     if (
@@ -1031,13 +1065,32 @@ export const serveVault = (supplied: Options) =>
             ),
           }
         : supplied;
-    // Whether this writer has ever proven every record.
-    let proven = false;
+    // When this writer first proved every record.
+    let provenAt: bigint | undefined;
     const context = yield* Effect.context<IIIWorker>();
     const refreshWord = Effect.provide(
       options.marks?.refresh ?? Effect.void,
       context
     );
+    const away = options.marks?.away ?? Effect.succeed(false);
+    // A metered slot is out with a store that is away, since its key is read for
+    // every use. One that only refuses writes leaves it serving.
+    const refusesWrites =
+      (options.serviceAccounts?.length ?? 0) === 0 && options.marks
+        ? options.marks.refusesWrites
+        : Effect.succeed(false);
+    const awaitRenewals = Effect.gen(function* waitForStore() {
+      const now = yield* Clock.monotonicTimeNanos;
+      if (
+        options.consumer === "pools" &&
+        options.waits === true &&
+        provenAt !== undefined &&
+        now - provenAt >= startNanos &&
+        ((yield* away) || (yield* refusesWrites))
+      ) {
+        return yield* Effect.fail(new StoreAway());
+      }
+    });
     const probes = probeReads(options);
     const claims = refreshClaims(options);
     const rotations = refreshContinuations(options.fresh);
@@ -1106,7 +1159,7 @@ export const serveVault = (supplied: Options) =>
                 Effect.catchIf(
                   (error) =>
                     error instanceof RecordUnread &&
-                    proven &&
+                    provenAt !== undefined &&
                     req.headers["x-pool-probe"] !== undefined,
                   () => {
                     probes.note(req, "doubted");
@@ -1282,20 +1335,24 @@ export const serveVault = (supplied: Options) =>
         // A store that is slow to say how it is must not use up a check's time.
         Effect.andThen(refreshWord),
         Effect.andThen(probes.verify),
-        Effect.andThen(options.check),
-        Effect.tap(() =>
-          Effect.sync(() => {
-            proven = true;
-          })
-        ),
-        Effect.mapError((failure) =>
-          failure instanceof StoreAway ? failure : denied()
-        ),
         // Only the store's own worker can say that it is the store.
         Effect.catchTag("StoreAway", (failure) =>
-          (options.marks?.away ?? Effect.succeed(false)).pipe(
-            Effect.flatMap((away) => Effect.fail(away ? failure : denied()))
+          away.pipe(
+            Effect.flatMap((sure) => Effect.fail(sure ? failure : denied()))
           )
+        ),
+        Effect.tap(() => options.check),
+        Effect.tap(() =>
+          Effect.gen(function* noteProof() {
+            provenAt ??= yield* Clock.monotonicTimeNanos;
+          })
+        ),
+        // Every record is good, only no access is left. Unless the store is what
+        // stops the renewals, one is on its way or somebody else's to mend, and
+        // a pool that is ready can wait for that.
+        Effect.flatMap((ended) => (ended ? awaitRenewals : Effect.void)),
+        Effect.mapError((failure) =>
+          failure instanceof StoreAway ? failure : denied()
         )
       ),
     };

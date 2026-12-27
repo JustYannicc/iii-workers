@@ -43,6 +43,7 @@ export const proxySocket = (
     let declared = true;
     // Reads each record as the real proxy does, naming the one it has.
     let reads = false;
+    let over = false;
     let stalled: (() => void) | undefined;
     let silent = false;
     const taken = Promise.withResolvers<undefined>();
@@ -60,6 +61,7 @@ export const proxySocket = (
             authorization: `Bearer ${Redacted.value(config.credentials)}`,
             "x-pool-probe": ticket,
             ...(known !== undefined && { "x-pool-known": known }),
+            ...(known !== undefined && over && { "x-pool-ended": "1" }),
           },
         },
         reply.resolve
@@ -157,6 +159,10 @@ export const proxySocket = (
       attempts,
       readRecords: () => {
         reads = true;
+      },
+      /** The access in every record it has has ended, or is new again. */
+      endAccess: (ended: boolean) => {
+        over = ended;
       },
       /** It takes the next readiness questions and never answers them. */
       stall: async () => {

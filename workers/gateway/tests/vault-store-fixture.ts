@@ -416,6 +416,8 @@ const standInProxy = (
   const mark = markWith(key);
   const held = new Map<string, string>();
   const found = new Map<string, string>();
+  // Records whose access has ended, as only the proxy can tell.
+  const over = new Set<string>();
   const markOf = (record: string | undefined) =>
     record === undefined ? undefined : mark(record);
   const read = async (
@@ -428,6 +430,9 @@ const standInProxy = (
       {
         ...(known !== undefined && { "x-pool-known": known }),
         ...(ticket !== undefined && { "x-pool-probe": ticket }),
+        ...(ticket !== undefined &&
+          known !== undefined &&
+          over.has(known) && { "x-pool-ended": "1" }),
       }
     );
   const probe = async (account: string) => {
@@ -451,6 +456,10 @@ const standInProxy = (
     );
   return {
     held,
+    /** The access in the record it has of the account ends now. */
+    end(account: string) {
+      over.add(found.get(account) ?? "");
+    },
     async ready(ticket: string) {
       const slots = await Promise.all(
         accounts.map(async (account) => {
@@ -538,7 +547,8 @@ const wait = <A>(work: () => Promise<A>) =>
 export const openWriter = (
   accounts: readonly string[],
   store: Store,
-  metered: readonly string[] = []
+  metered: readonly string[] = [],
+  waits = true
 ) =>
   Effect.gen(function* open() {
     const socket = `${yield* directory}/vault`;
@@ -603,6 +613,7 @@ export const openWriter = (
     const proxy = standInProxy(accounts, metered, key, post);
     const vault = yield* serveVault({
       consumer: "pools",
+      waits,
       run: (task) => task,
       stopping: () => stopped,
       onStore: (state) => {
@@ -663,6 +674,10 @@ export const openWriter = (
         wait(async () => await proxy.claim(account, value)),
       commit: (account: string, value: string) =>
         wait(async () => await proxy.commit(account, value)),
+      /** The access in the account's record ends, as the proxy sees it. */
+      end: (account: string) => {
+        proxy.end(account);
+      },
       held: proxy.held,
       inventory,
       outcomes,
