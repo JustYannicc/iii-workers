@@ -34,7 +34,7 @@ export const inputsPhrases = {
   "inputs.not-given-for":
     "this needs something only the person can give, and it is not given for this one: ask for it first",
   "inputs.given-for-another":
-    "this needs something only the person can give, and what they gave is for somebody else, for whom it stays",
+    "this needs something only the person can give, and what they gave is for somebody else, for whom it waits an hour at most: ask once it is used, deleted or over",
   "inputs.not-as-read":
     "an input that goes with one request went with another one, was given again or was deleted just before. Try again",
   "inputs.store-silent":

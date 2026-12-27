@@ -106,9 +106,10 @@ export type ConnectFailure = typeof RequestFailure.Type;
 
 /**
  * What connect answers a request with whose input for one person is not given for them, such as once
- * its hour is over. The stand-in sends every request, so a worker's test answers with this itself.
+ * its hour is over, or while what is given waits for somebody else. The stand-in sends every request, so
+ * a worker's test answers with these itself.
  */
-export { notGivenFor } from "./inputs.ts";
+export { givenForAnother, notGivenFor } from "./inputs.ts";
 
 /**
  * One request a function asked connect to send, its path filled in from a template and params;

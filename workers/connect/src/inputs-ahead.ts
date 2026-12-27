@@ -149,16 +149,22 @@ export const keptUnder = (account: string, given: string, isForOne = false) => {
   return secretOf(given.slice(0, at), account, given.slice(at + 1), isForOne);
 };
 
+/** What connect says of an input for one person that a request cannot take along (inputs.ts). */
+const NOT_THEIRS = new Set<unknown>([
+  "inputs.given-for-another",
+  "inputs.not-given-for",
+]);
+
 /**
  * Whether connect refused a request because its input for one person is not given for them
- * (`notGivenFor` in inputs.ts), from what the refusal carries: the phrase inside the sentence that
- * names the service.
+ * (`notGivenFor` in inputs.ts), or what is given waits for somebody else (`givenForAnother`), from what
+ * the refusal carries: the phrase inside the sentence that names the service.
  */
 export const isNotGivenFor = (said: Saying | undefined): boolean => {
   const { reason } = said?.args ?? {};
   return (
     said?.id === "inputs.refused" &&
     Predicate.isObject(reason) &&
-    reason.id === "inputs.not-given-for"
+    NOT_THEIRS.has(reason.id)
   );
 };

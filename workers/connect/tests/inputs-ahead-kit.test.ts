@@ -16,6 +16,7 @@ import {
 } from "../src/contracts.ts";
 import { defineService, inputFor } from "../src/kit.ts";
 import {
+  givenForAnother,
   notGivenFor,
   refusedWith,
   wentTo,
@@ -147,10 +148,28 @@ const heardOf = async (answer: ReturnType<typeof notGivenFor>) => {
   return await runs(call(changeOrAsk, { user: BO.id }));
 };
 
-test("any other refusal of connect's is no reason to ask", async () => {
-  const forAnother = await refusedByConnect(ADA, true);
-  assert.match(forAnother.reason, /is for somebody else/u);
-  const result = await heardOf(forAnother);
+test("what waits for somebody else is said by the same failure, with why asking again does not help yet", async () => {
+  // As connect answers it, and as the stand-in does for a worker's own tests.
+  const answers = [
+    await refusedByConnect(ADA, true),
+    givenForAnother(tasks.service),
+  ];
+  const heard = await Promise.all(answers.map(heardOf));
+  for (const result of heard) {
+    assert.ok(Result.isFailure(result));
+    assert.ok(result.failure instanceof InputNotGiven, String(result.failure));
+    assert.match(result.failure.message, /^Nothing was sent: .*somebody else/u);
+    assert.doesNotMatch(result.failure.message, /ask for it first/u);
+  }
+});
+
+test("any other refusal of connect's stays a fault in the worker", async () => {
+  const at = world();
+  const refused = await at.run(
+    Effect.flip(send({ password: inputFor("password", ADA.id) }, BO.id))
+  );
+  assert.ok(refused instanceof RequestRefused);
+  const result = await heardOf(refused);
   assert.ok(Result.isFailure(result));
   assert.ok(!(result.failure instanceof InputNotGiven));
 });
