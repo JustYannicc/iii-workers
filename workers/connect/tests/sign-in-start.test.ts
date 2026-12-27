@@ -9,7 +9,10 @@ import { Effect, Exit, Logger, Schema } from "effect";
 import { onTestFinished, test } from "vitest";
 
 import { services } from "../src/accounts.ts";
+import { oauthUnavailable } from "../src/failures.ts";
+import { say } from "../src/said.ts";
 import { signInTabLive } from "../src/sign-in-tab.ts";
+import { noAnswer, startRequest } from "../src/start-requests.ts";
 import { makeWorld, open } from "./harness.ts";
 import { startProvider } from "./provider.ts";
 import type { Provider } from "./provider.ts";
@@ -30,7 +33,11 @@ const freePort = async () => {
 /** A press on Sign in at a provider whose first requests go wrong this way. */
 const press = async (
   wrong: Partial<Provider["startsWrong"]>,
-  where?: { readonly registration_endpoint: string }
+  where?: {
+    readonly registration_endpoint: string;
+    /** Runs once the review is there, right before the press is confirmed. */
+    readonly reviewed: () => void;
+  }
 ) => {
   const provider = await startProvider();
   const { origin } = new URL(provider.service.api.base_url);
@@ -41,7 +48,7 @@ const press = async (
           ...provider.service,
           auth: {
             ...provider.service.auth,
-            ...where,
+            registration_endpoint: where.registration_endpoint,
             authorization_endpoint: `${origin}/authorize`,
             token_endpoint: `${origin}/token`,
           },
@@ -60,13 +67,14 @@ const press = async (
       yield* services.set(service.id, service);
       const review = yield* signInTabLive.handler(input);
       assert.ok("confirm" in review);
+      where?.reviewed();
       return yield* signInTabLive.handler({
         ...input,
         confirm: review.confirm,
       });
     }).pipe(Effect.provide(Logger.layer([logger])))
   );
-  const log = lines.filter((line) => line.includes("sign-in's start"));
+  const log = lines.filter((line) => line.includes("sign-in server"));
   const { host } = new URL(provider.service.api.base_url);
   assert.ok(!log.join("\n").includes(host), "no address in the log");
   return {
@@ -98,7 +106,10 @@ test("a registration that may have arrived is not sent again, or the service wou
   assert.match(pressed.said, /sign-in\.not-reached/u);
   assert.equal(pressed.registrations, 0);
   assert.equal(pressed.log.length, 1);
-  assert.match(pressed.log[0] ?? "", /start failed.*"step":"registration"/u);
+  assert.match(
+    pressed.log[0] ?? "",
+    /no usable answer.*"step":"registration"/u
+  );
   assert.match(pressed.log[0] ?? "", BROKEN);
 });
 
@@ -112,15 +123,16 @@ test("a registration for which no connection came about goes once more", async (
     apps.close();
   });
   const port = await freePort();
-  const opens = setTimeout(() => {
-    apps.listen(port, "127.0.0.1");
-  }, 100);
-  onTestFinished(() => {
-    clearTimeout(opens);
-  });
   const pressed = await press(
     {},
-    { registration_endpoint: `http://127.0.0.1:${port}/register` }
+    {
+      registration_endpoint: `http://127.0.0.1:${port}/register`,
+      reviewed: () => {
+        setTimeout(() => {
+          apps.listen(port, "127.0.0.1");
+        }, 100);
+      },
+    }
   );
   assert.ok(Exit.isSuccess(pressed.exit), pressed.said);
   assert.ok("url" in pressed.exit.value);
@@ -146,5 +158,39 @@ test.each([
     assert.equal(pressed.log.length, 1);
     assert.match(pressed.log[0] ?? "", new RegExp(`"status":${status}`, "u"));
     assert.ok(!pressed.log.join(",").includes("invalid_client_metadata"));
+  }
+);
+
+/** The system's error for a call that failed, as the HTTP client wraps it. */
+const failedAt = (code: string, syscall: string) =>
+  new TypeError("fetch failed", {
+    cause: Object.assign(new Error(code), { code, syscall }),
+  });
+
+test.each([
+  ["a connection nobody took in time", failedAt("ETIMEDOUT", "connect"), 1],
+  ["no answer in time", new DOMException("late", "TimeoutError"), 1],
+  ["a connection that ended in the middle", failedAt("ECONNRESET", "read"), 1],
+  ["a connection that was refused", failedAt("ECONNREFUSED", "connect"), 2],
+  ["a name nobody could look up", failedAt("EAI_AGAIN", "getaddrinfo"), 2],
+] as const)(
+  "a registration that failed with %s is sent again only when it never left",
+  async (_what, error, times) => {
+    let sent = 0;
+    const request = Effect.suspend(() => {
+      sent += 1;
+      return Effect.fail({
+        failure: oauthUnavailable(say("check.offline")),
+        status: undefined,
+        unanswered: noAnswer(error),
+      });
+    });
+    const exit = await Effect.runPromiseExit(
+      startRequest("registration", request).pipe(
+        Effect.provide(Logger.layer([]))
+      )
+    );
+    assert.ok(Exit.isFailure(exit));
+    assert.equal(sent, times);
   }
 );
