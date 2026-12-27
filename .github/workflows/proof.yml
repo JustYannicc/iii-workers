@@ -12,7 +12,7 @@ jobs:
       max-parallel: 3
       matrix:
         run:
-          - cargo test --locked --all-features --test integration -- --nocapture 2>&1 | tee out.txt; test ${PIPESTATUS[0]} -eq 0 && ! grep -q '^skipping' out.txt
+          - cargo test --locked --all-features --test integration -- --nocapture 2>&1 | tee out.txt; test ${PIPESTATUS[0]} -eq 0 && ! grep -q 'skipping: ' out.txt
         folder: [llm-router]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
