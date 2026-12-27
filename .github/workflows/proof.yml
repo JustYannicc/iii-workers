@@ -1,0 +1,111 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "previews harness tests", commit: 9dc0adfacfcc5a3b2b7c999eec72e3ae3233039d, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "keep_working harness tests", commit: 9c5439e67a516bd353b2fc2ef69c2a002ada6dc0, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "answer files harness tests", commit: b3b2fe316b072bb26b839749e822f930e918a048, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "card harness tests", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "previews harness clippy", commit: 9dc0adfacfcc5a3b2b7c999eec72e3ae3233039d, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "keep_working harness clippy", commit: 9c5439e67a516bd353b2fc2ef69c2a002ada6dc0, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "answer files harness clippy", commit: b3b2fe316b072bb26b839749e822f930e918a048, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "card harness clippy", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "Claude Code", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ACP agents", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: acp-client, run: "cargo test --locked --all-features --no-fail-fast && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "terminal client", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: harness-tui, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "scenario crate", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+          - { name: "permissions", commit: f4149a84442c21f4493342ad1b904d557abeeb83, folder: approval-gate, run: "cargo test --locked --test repository_permissions" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web harness/ui 2>/dev/null | sort -u || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+
+  scenarios:
+    name: question scenarios on a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" f4149a84442c21f4493342ad1b904d557abeeb83 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
+      - name: Scenarios
+        run: |
+          for s in INT-037 INT-047 INT-063 INT-064 INT-065; do
+            echo "== $s"; make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1
+          done
+          [ -z "${bad:-}" ]
+
+  pages:
+    name: pages of ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "the card", commit: f4149a84442c21f4493342ad1b904d557abeeb83, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+          - { name: "questions in the composer", commit: df69b6722d492d22b196ede1bf1aa561e9daa044, run: "pnpm --dir harness/ui build && pnpm --dir harness/ui test && cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run src/lib src/components/chat" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Packages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile
+      - name: Types and tests
+        run: ${{ matrix.run }}
