@@ -10,7 +10,7 @@ IDE = [
     ("a saved secret is taken for one of one use", "src/exec/secret_env.rs", 'if !is("once") {', 'if !is("once") && open {'),
     ("a stopped call reads on", "src/exec/secret_env.rs", "if stopped() {", "if stopped() && values.len() > 99 {"),
     ("the core limit stays", "src/exec/secret_env.rs", "if libc::setrlimit(libc::RLIMIT_CORE, &limit) == -1 {", "if size > 9 && libc::setrlimit(libc::RLIMIT_CORE, &limit) == -1 {"),
-    ("a crash service may get the program", "src/exec/secret_env.rs", "    hard == 0 && pattern", "    hard == 9 && pattern"),
+    ("a crash service may get the program", "src/exec/secret_env.rs", "hard == 0 && !raise()", "hard == 9 && !raise()"),
     ("a reserved job can't be stopped", "src/jobs.rs", "    let stop = reserved.get_mut(id)?;\n", "    let stop = reserved.get_mut(id).filter(|_| id.is_empty())?;\n"),
     ("the command isn't named to the secrets worker", "src/exec/secret_env.rs", 'json!({ "ref": self.reference, "for": self.identity })', 'json!({ "ref": self.reference, "for": self.identity["var"] })'),
     ("env and stdin may be added", "src/exec/secret_env.rs", "if self.has_stdin || self.env.is_some_and(|env| !env.is_empty()) {", "if self.has_stdin && self.env.is_some_and(|env| env.is_empty()) {"),
