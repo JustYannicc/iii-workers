@@ -10,18 +10,14 @@ jobs:
       fail-fast: false
       max-parallel: 7
       matrix:
-        run:
-          - >-
-            cd harness && cargo fmt --check && cargo test --locked --all-features --no-fail-fast
-          - >-
-            cd harness && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - >-
-            cd acp-client && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+        commit:
+          - ea21885890c1b3df562394b620a72c7cf10d399a
+          - b7cc7e09d672e8b4755e2946c0e04cde60fb0f2f
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 011c4940dfd6969355ea5010f904693b3d765fac # the full hash, pushed to the fork
+      COMMIT: ${{ matrix.commit }}
       FOLDER: . # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
@@ -32,6 +28,24 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
           git log --oneline -1
+      - name: Write the count
+        run: |
+          cat > "$RUNNER_TEMP/accounts.sh" <<'END'
+          T=a_sign_in_that_lands_on_another_account_says_which
+          cd harness && cargo test --locked --all-features --test accounts_engine --no-run || exit 2
+          alone=0; within=0; ran=0
+          for i in $(seq 100); do
+            cargo test -q --locked --all-features --test accounts_engine -- --exact $T > out 2>&1 || { alone=$((alone+1)); grep -A3 panicked out | head -4; }
+            grep -q "1 passed\|1 failed" out && ran=$((ran+1))
+          done
+          for i in $(seq 20); do
+            cargo test -q --locked --all-features --test accounts_engine > out 2>&1
+            grep -q "^    $T$" out && within=$((within+1))
+            grep "^    [a-z_]*$" out | sort -u
+          done
+          echo "RESULT $COMMIT: the test ran $ran times alone, red $alone; red $within of 20 within its file"
+          [ "$ran" = 100 ] && [ "$alone$within" = 00 ]
+          END
       - name: Build the worker's pages, if it has any
         run: |
           pages=$(ls -d harness/ui acp-client/ui code-runner/ui approval-gate/ui session-manager/ui 2>/dev/null || true)
@@ -50,4 +64,4 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          bash "$RUNNER_TEMP/accounts.sh"
