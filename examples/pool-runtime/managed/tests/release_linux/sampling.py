@@ -21,10 +21,10 @@ def status(release, task):
     return reply.stdout.decode().strip()
 
 
-def observations(container, expected, *, since=0, until=0, once=False):
+def observations(container, expected, *, since=0, until=0, once=False, aged=False):
     result = subprocess.run(
         ["docker", "exec", "-i", container, "python3", "-IBS", "-", expected,
-         str(since), str(until), "once" if once else "wait"],
+         str(since), str(until), "aged" if aged else "once" if once else "wait"],
         input=Path(__file__).with_name("snapshot.py").read_bytes(),
         capture_output=True, check=True, timeout=105)
     assert result.stdout.strip() == b"Snapshot verified"

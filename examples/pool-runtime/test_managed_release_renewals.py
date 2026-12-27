@@ -117,7 +117,7 @@ class ReleaseRenewals(unittest.TestCase):
                 look, since = self.begin(10, [(11, "available"), (end, "unavailable"), (96, "available")])
                 self.assertEqual(since, 100)
                 start = 1_000 * 60_000 + 35_000
-                look.assert_called_once_with(since=start, until=start + 20_000, once=True)
+                look.assert_called_once_with(since=start, aged=True)
         with self.assertRaisesRegex(AssertionError, "no reading"):
             self.begin(10, [(11, "available"), (35, "skipped"), (96, "available")], reading=False)
         for word in ("skipped", "unavailable"):
@@ -162,7 +162,7 @@ class ReleaseRenewals(unittest.TestCase):
                     with self.subTest(minutes=minutes, reporting=reporting), patch.object(renewals, "missed", set()):
                         look, said = self.confirm(minutes, ticks, None if reporting else 0, reporting=reporting)
                         start = (1_000 + len(minutes)) * 60_000 + 35_000
-                        look.assert_called_once_with(since=start, until=start + 20_000, once=True)
+                        look.assert_called_once_with(since=start, aged=True)
                         self.assertIn(f"::warning title=Scheduled inventory missed::The scheduled inventory of "
                                       f"16:{40 + len(minutes)}:35 UTC gave nothing ({word}).", said)
         # The longer count over the same minutes says it once.
@@ -204,6 +204,33 @@ class ReleaseRenewals(unittest.TestCase):
                 with self.subTest(status=status, observed=observed - now, expected=expected):
                     response.read.return_value = reply(status, observed)
                     self.assertIs(snapshot.published(expected, now - 20_000, now), found)
+
+    def test_the_reading_after_a_missed_inventory_may_wait_until_the_last_one_is_old(self):
+        # The proxy's own reader reads 75 seconds after the last reading, wherever that was. The slot is second 35.
+        slot = (1_000 * MINUTE + 35) * 1_000
+        for last, reads, held, passes in (
+                (-60, 15, False, True),  # after an ordinary inventory
+                (-47, 28, False, True),  # after the one at the pool's start
+                (-28, 32, False, True),  # after a reading of its own, which it repeats each minute
+                (-60, 21, False, False), (-60, None, False, False), (-47, 34, False, False),
+                (-60, 15, True, True), (-60, None, True, False)):
+            clock = Clock(38)
+
+            def reply():
+                newest = slot + (reads if reads is not None and clock.time() * 1_000 >= slot + reads * 1_000 else last) * 1_000
+                return {"inventory": [{"account": "a1", "connected": True, "healthy": True, "windows": [1, 2]},
+                                      {"account": "a2", "connected": not held, "healthy": not held,
+                                       "windows": [] if held else [1, 2]}],
+                        "capabilities": [{"account": "a1", "status": "connected", "observedAt": newest},
+                                         {"account": "a2", "status": "unavailable" if held else "connected",
+                                          "observedAt": slot - 170_000 if held else newest}]}
+
+            command = ["-", "held" if held else "complete", str(slot), "0", "aged"]
+            with self.subTest(last=last, reads=reads, held=held), patch.object(snapshot, "time", clock), \
+                    patch.object(snapshot, "fetch", reply), patch.object(snapshot.sys, "argv", command), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.nullcontext() if passes else self.assertRaises(AssertionError):
+                snapshot.main()
 
     def test_a_second_missed_inventory_fails(self):
         for first, second in ((["skipped"], ["skipped", "skipped"]), (["skipped"], ["skipped", "unavailable"]),
