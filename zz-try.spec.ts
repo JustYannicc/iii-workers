@@ -149,7 +149,7 @@ test('rolling back a name with brackets', async ({ page, stack }) => {
     await row.getByRole('button', { name: 'Rollback [id].ts' }).click()
     const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'))
     await t.shot('1-dialog')
-    await dialog.getByRole('button', { name: /^Rollback/ }).last().click()
+    await dialog.getByRole('button', { name: 'Roll back file' }).click()
     await expect.poll(() => readFileSync(path.join(t.shop, '[id].ts'), 'utf8'), { timeout: 15_000 }).toBe('base\n')
     const other = readFileSync(path.join(t.shop, 'i.ts'), 'utf8')
     say('i.ts afterwards', JSON.stringify(other))
