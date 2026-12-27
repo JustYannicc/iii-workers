@@ -3,7 +3,11 @@
 /// editor's own state has it, not only the page.
 #[tokio::test]
 async fn real_editors_take_the_text_at_the_end() {
-    let h = boot().await.expect("the harness");
+    // The suite runs each test again in a child with a home of its own; the
+    // parent gets nothing. What a runner lacks fails in `boot`, not here.
+    let Some(h) = boot().await else {
+        return;
+    };
     let client = register_worker(&h.engine_ws, InitOptions::default());
     sleep(Duration::from_millis(500)).await;
     let call = |function_id: &'static str, payload: serde_json::Value| {
