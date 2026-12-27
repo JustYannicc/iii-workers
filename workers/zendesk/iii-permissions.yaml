@@ -15,6 +15,11 @@ version: 1
 rules:
   # Re-reads the worker's settings; only the configuration worker's event should run it.
   - "!zendesk::on-config-change"
+  # The look behind the ticket event asks Zendesk on the worker's own clock. The event itself needs no
+  # line: it is private, and a chat may observe it.
+  - "!zendesk::on-ticket-changed::poll"
+  # Deletes what is kept about accounts removed on Connections; it runs by itself.
+  - "!zendesk::on-account-removed"
   # How the person's own account is signed in to is theirs to change, on Zendesk's pages: no approval
   # of one call bounds it (onBehalf "administers"), so no agent reaches these. They refuse every call.
   - "!zendesk::me::password::change"

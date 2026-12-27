@@ -81,3 +81,21 @@ It needs `connect` running on the same engine and at least one connected Zendesk
 - `zendesk::apps::read` — a Marketplace sidebar app's panel; refuses with `NotOffered` (route: the browser worker).
 - `zendesk::me::password::change` — change the password to one named by `secret://`; refuses with `NotOffered` until connect can.
 - `zendesk::calls::place`, `zendesk::me::two-factor::set-up` — refuse with `NotOffered`: a call is audio and a second factor is the person's own device.
+- `zendesk::on-ticket-changed` — observe it to hear of a ticket that arrived or changed; only the worker calls it.
+
+## Observing events
+
+The event is off until a person turns on **Report ticket changes** in the worker's settings, which the owner of the Zendesk account has to agree to first. Until then observing it fails with `SWITCHED_OFF`: tell the person, and don't poll a list in its place. Once it is on, observe it again.
+
+Observe `zendesk::on-ticket-changed` rather than polling a list. It is called once per ticket that arrived or changed in a connected account, up to `pollSeconds` (60) after it, with `account`, `ticket_id`, `kind` (`created`, `solved`, `closed`, `reopened`, or `changed` for the rest), `status`, `at` and `event_id`. It holds no word of the ticket: read it with `zendesk::tickets::get`, passing `ticket_id` as `id`. For "a ticket came in" filter on `created`. One event a look stands for all that happened to a ticket since the last one, and the account's own triggers and automations count as changes. It doesn't say who changed it, so a subscriber that writes to the ticket is called again: check first whether the work is done. Deleted tickets are not reported. One can come twice: act once per `event_id`.
+
+```ts
+worker.observe(
+  {
+    function_id: "zendesk::on-ticket-changed",
+    filters: { "input.kind": { $eq: "created" } },
+    capture: ["input"],
+  },
+  "triage::on-ticket"
+);
+```

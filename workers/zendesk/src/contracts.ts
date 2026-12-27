@@ -40,6 +40,11 @@ export { ServiceRefused, UnexpectedAnswer } from "connect/service";
 export { NeedsPersonApproval } from "person-approval/contract";
 export { NotWhatWasApproved } from "./asking.ts";
 export { NotOffered } from "./not-offered.ts";
+export {
+  onAccountRemoved,
+  TicketChanged,
+  ticketChanged,
+} from "./event-contracts.ts";
 export { WhoMayUseIt } from "./who-may-use.ts";
 export {
   applyMacro,

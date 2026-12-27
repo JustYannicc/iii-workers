@@ -12,6 +12,16 @@ import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 
+/** The settings as they stand unless a person changes them. */
+export const SETTINGS = {
+  dueLimit: 1000,
+  eventAccounts: [],
+  eventAttempts: 5,
+  pageSize: 25,
+  pollSeconds: 60,
+  reportTicketChanges: false,
+};
+
 /** The worker with every request answered by one function, and who calls it. */
 export const answering = (
   answer: (sent: Sent) => Answer,
@@ -31,7 +41,7 @@ export const answering = (
   known?: StandInOptions
 ) => {
   const served = serve(...functions).pipe(
-    Layer.provide(settings.of({ pageSize }))
+    Layer.provide(settings.of({ ...SETTINGS, pageSize }))
   );
   const connected = known ?? { account: { site }, service: service.service };
   return withConnect(

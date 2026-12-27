@@ -22,11 +22,9 @@ import { functions } from "../src/functions.ts";
 import { service } from "../src/service.ts";
 import { settings } from "../src/settings.ts";
 import { changes } from "./changes.ts";
-import { rawTicket } from "./harness.ts";
+import { rawTicket, SETTINGS } from "./harness.ts";
 
-const served = serve(...functions).pipe(
-  Layer.provide(settings.of({ pageSize: 25 }))
-);
+const served = serve(...functions).pipe(Layer.provide(settings.of(SETTINGS)));
 
 // A file's address as Zendesk gives it: attachment 31's ends in a slash, 32's does not; its name,
 // in the query, holds a space, a slash, a plus and an @.

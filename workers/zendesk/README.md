@@ -30,6 +30,11 @@ Entry `default-zendesk` in the default Compose namespace (`zendesk` when started
 | Setting | Default | What it changes |
 | --- | --- | --- |
 | `pageSize` | `25` | How many tickets, comments or search results a page holds when the caller does not say (at most 100) |
+| `reportTicketChanges` | `false` | Whether the ticket event is on; read [Before you turn it on](#before-you-turn-it-on) first |
+| `pollSeconds` | `60` | How often Zendesk is checked for new and changed tickets while something listens (30 to 3600) |
+| `eventAccounts` | `[]` | The accounts whose tickets are checked; empty for every connected one |
+| `dueLimit` | `1000` | How many changes may wait for delivery before a look is held |
+| `eventAttempts` | `5` | How often a change whose delivery is uncertain is tried |
 
 ```json
 { "id": "default-zendesk", "value": { "pageSize": 50 } }
@@ -135,6 +140,99 @@ Zendesk runs an MCP server of its own, through Zendesk Bridge, at `https://<subd
 
 When the server leaves early access, what it offers that this worker repeats moves to `mcp-client`, and this worker keeps the rest.
 
+## Events
+
+The event is **off** until a person turns on **Report ticket changes** in the worker's settings in iii's console. Agents can't: [`agent-guard`](https://github.com/JustYannicc/iii-workers/tree/main/workers/agent-guard) denies them `configuration::*`.
+
+### Before you turn it on
+
+Ask whoever owns the Zendesk account. Zendesk's [Developer Terms](https://www.zendesk.com/company/agreements-and-terms/zendesk-developer-terms/) (effective 12 August 2025, read on 26 December 2026) say in 3.6: "Licensee specifically agrees that it will:"
+
+> (v) not create persistent copies, archives, indexes, or long-term data stores using API Data, engage in background data collection, or engage in scraping for data unrelated to individual user queries; and
+
+> (vi) ensure its Applications do not: (a) modify API Data in a way that adversely affects its integrity; or (b) disclose API Data to any third party, except as authorized by the Customer and disclosed in the Application privacy notice.
+
+- **A check every minute may count as background data collection.** Zendesk's own [guide to its exports](https://developer.zendesk.com/documentation/api-basics/working-with-data/using-the-incremental-export-api/) tells accounts to "periodically poll the API"; how the two go together, the terms don't say.
+- **A subscriber that hands a ticket to a model of another company** discloses it to a third party. The owner has to agree to that too.
+- **Use the event to act on tickets, not to copy them elsewhere.** The worker itself keeps ids, times and statuses, and only while the event is on.
+
+### What the switch does
+
+|  | Off | On |
+| --- | --- | --- |
+| Observing the event | Refused with `SWITCHED_OFF` and a sentence that says where to turn it on | Works |
+| Zendesk | Asked nothing for it, also when `zendesk::on-ticket-changed::poll` is called by hand | Asked every `pollSeconds` while something observes |
+| Kept in `state` | Nothing | Where the reading stands, and the events still to be sent |
+
+- **Turned off while something listens:** its observer ends with the same code and sentence, and what was kept is deleted, events still to be sent included. While a check is under way, or a lock of one that died still stands, that takes up to three minutes.
+- **Turned on (again):** the event starts from its first check after that, up to `pollSeconds` later. Observers are let in once everything from before is deleted. Whoever was refused or dropped is not taken back by itself, nor by a restart of this worker: it has to observe again, or be started again itself.
+- **A restart of the worker** changes nothing for who listens. The event is offered once the worker has read its settings; until then an observer waits, and is not refused. A switch turned off and on again while the worker is stopped goes unnoticed: it reads on from where it stood.
+
+### What it reports
+
+`zendesk::on-ticket-changed` is called once for each ticket that arrived or changed in a connected account:
+
+| Field | Holds |
+| --- | --- |
+| `account`, `ticket_id` | Whose Zendesk, and the ticket. Read it with `zendesk::tickets::get` (`id`, `account`) |
+| `kind` | `created`, `solved`, `closed`, `reopened` or `changed`, as below |
+| `status` | Its status now: `new`, `open`, `pending`, `hold`, `solved` or `closed`; for a status of the account's own, the category it is in |
+| `at` | When it last changed, by Zendesk's clock, to the second |
+| `event_id` | The account, the ticket and that time: the same for the same change in every copy of the worker |
+
+It never carries a subject, a text, a requester, an address, a tag or a field.
+
+| `kind` | Means | What it can't tell |
+| --- | --- | --- |
+| `created` | It arrived since the last look, whatever happened to it meanwhile: `status` says how it stands | An imported ticket that is dated back comes as `changed`, or not at all when its change is dated back too |
+| `solved`, `closed` | Its status became that, by the time Zendesk gives for its last change of status | Where Zendesk gives none, it comes as `changed` with the status it has, unless the worker saw it otherwise in the last two minutes |
+| `reopened` | It no longer is solved | Only of the last 1,000 tickets the worker saw solved; another comes as `changed` |
+| `changed` | Anything else: a comment, an internal note, another assignee, a tag, another open status | Which of them |
+
+```ts
+worker.registerFunction("triage::on-ticket", async ({ input }) => {
+  await triage(input.account, input.ticket_id);
+  return null;
+});
+worker.observe(
+  {
+    function_id: "zendesk::on-ticket-changed",
+    filters: { "input.kind": { $eq: "created" } },
+    capture: ["input"],
+  },
+  "triage::on-ticket"
+);
+```
+
+Zendesk's webhooks need an address Zendesk can reach, so the worker asks for the [list of tickets](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#list-tickets), the last to change first, every `pollSeconds`, only while the event is on and something observes. `zendesk::on-ticket-changed::poll` is that look; call it to look now.
+
+| When | Requests |
+| --- | --- |
+| Up to 24 tickets changed in the two minutes before the newest change, or since the last look | 1 a look, 1 a minute by default |
+| More | 1, and 1 for each further 100 tickets, about 30 a minute. With 200 changes a minute that is 6 or 7 a minute |
+| A page that fails, or is too large for connect | up to 4 more, for smaller pages and to see whether the list answers at all |
+| Every page of 100 is too large | as many as the smaller pages take: 300 tickets took 23 in a test, and one each where only single tickets fit, up to about 60 a minute |
+
+The [plan's limit](https://developer.zendesk.com/api-reference/introduction/rate-limits/) covers these requests, and everything that uses the account's API shares it: 200 a minute on Team, 400 on Growth and Professional, 700 on Enterprise, 2,500 on Enterprise Plus or with the High Volume add-on. Zendesk also names a [limit of its own](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/#list-tickets) for this list: 100 a minute on a sandbox or a trial, 300 with that add-on, and none ("N/A") for the plans themselves. When Zendesk refuses (429 or 403, or 5xx for smaller pages too), that account waits as long as `Retry-After` asks, and longer after each refusal in a row, up to 30 minutes; the others go on.
+
+It isn't Zendesk's incremental export, which is made for this: only [admins](https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/) may call that, all exports of an account share 10 requests a minute, and it is [closed to third-party integrations](https://developer.zendesk.com/documentation/marketplace/building-a-marketplace-app/incremental-third-party/), which are pointed to this list. Zendesk sends tickets whole: the worker reads their ids, times and status and keeps nothing else.
+
+What a subscriber may rely on:
+
+- **At least once.** The cursor in `state` moves only after every change behind it was sent: act once per `event_id`. A new ticket can be `created` twice, under two `event_id`s, when it changes again while an event of the same look is still to be sent.
+- **One event per ticket and look, however often it changed.** The list holds a ticket once, as it is now. A ticket solved and opened again between two looks is only `changed`.
+- **The account's own triggers and automations count.** What they change is a change like any other, and each time Zendesk notes one the ticket is reported once more at the next look. One reply can so be two or three events, and an automation that runs hourly over 500 tickets is 500 events. Zendesk solving or closing a ticket by itself is `solved` or `closed`. A trigger that runs with the change that set it off is in the same event. Work Zendesk does on a ticket that is no event of its own there, such as moving data, isn't reported.
+- **Your own changes come back.** Zendesk's list doesn't say who changed a ticket, so neither does the event: a subscriber that writes to a ticket is called again for it. Filter on `kind`, or check whether the work is already done.
+- **What the person can see.** An agent whose role is limited to some tickets gets only those. A ticket that comes into their sight later is reported at its next change, or at once if it changed since the last look.
+- **What is not reported.** A deleted ticket, spam included: it leaves the list, and no event says so. A ticket Zendesk archived, usually 120 days after it was closed. One that only Zendesk's AI agents handled, which this list leaves out. A second change in the same second as one already told: a ticket that changed within two seconds of a look waits for the next one, so this takes a clock that is off. A ticket dated ahead of Zendesk's own clock, as an import can make one: it is told once, and its later changes only once they are dated after that.
+- **A first look starts from now.** When the account's name is given to another person or subdomain, the event starts from now there (`account_changed`); renamed, it starts from now under its new name.
+- **While nothing observes, nothing is lost** that the list still holds: the first subscriber back gets each ticket that changed meanwhile, once, 100 a request. While others observe, one that is away misses what they got.
+- **Bounded.** An event the engine refused stays due until it goes out; one that may have been sent is tried `eventAttempts` times, then passed over with `gave_up`. When many other tickets change meanwhile, its ticket can move off the page that is read; its tries then start again once it is read again, so it can be tried more often than that. While `dueLimit` events wait, the look is held and says `due_full`. A ticket that can't be read is named under `unreadable`, once for each change of it, and passed over.
+- **One ticket can break a page.** A page that fails is asked for again in smaller pieces (`smaller_page`), down to one ticket. If that fails at three looks in a row while the list itself answers (`page_failed`), the reading begins again from the newest (`began_again`); if it then stops again at three looks in a row, it goes on without what lies behind that place, and says which times that covers under `unreadable` (`gave_up_reading`). Nothing need have changed in those times: they are what wasn't read. That takes some ten looks, in which new tickets wait. While the newest ticket itself can't be read, every look fails, at most half an hour apart, until another ticket changes. The same goes while Zendesk lists its newest tickets in another order than asked, since reading on could hide a change. The look's wide event names the failure for each account under `zendesk.failed` (`NotInOrder` for that one). An outage gives nothing up.
+- **Gone with the account.** The cursor holds ids, times, statuses and a hash of whose it is. It and the events still to be sent are deleted from `state` when the person removes the account on Connections, through [`removed-accounts`](https://github.com/JustYannicc/iii-workers/tree/main/packages/removed-accounts).
+
+`live/events.ts` proves it on a scratch engine against a Zendesk in memory: off, a subscriber refused and Zendesk asked nothing; on, tickets made, solved, opened again and closed in two accounts, some while the worker was stopped, each change once; off again, the subscriber dropped and nothing kept, with no word of a ticket in an event, the engine's logs or what is kept. Paging, late changes and pages that fail are covered by tests. How Zendesk's list behaves is from its documentation; no connected account was used.
+
 ## Failures
 
 | Failure | Means | What helps |
@@ -151,7 +249,7 @@ When the server leaves early access, what it offers that this worker repeats mov
 
 ## Permissions
 
-Reads, including `zendesk::api::read` and the credential lists, are open to agents in `iii-permissions.yaml`, and `zendesk::on-config-change` is denied to them. A test holds the file to the contracts' `readOnly` marks.
+Reads, including `zendesk::api::read` and the credential lists, are open to agents in `iii-permissions.yaml`, and `zendesk::on-config-change`, the event's `::poll` and `zendesk::on-account-removed` are denied to them. A test holds the file to the contracts' `readOnly` marks.
 
 Any change to a ticket runs the account's triggers, which can mail the requester, the people copied in, the assignee or a group, an internal note's change included. So the worker holds every write to the person's approval of exactly that call (`person-approval`) and refuses with `NeedsPersonApproval` otherwise. The person reads one line, for example:
 
@@ -197,6 +295,8 @@ The stand-in answers token requests with `201`, as Zendesk does. `--short-tokens
 | `src/not-offered.ts` | `NotOffered`, and the shape of a function whose route is not built |
 | `src/raw.ts` | Zendesk's answers as read, and how they become the shapes |
 | `src/paging.ts` | Zendesk's two kinds of paging: by cursor for tickets and comments, by page number for configuration |
+| `src/event-contracts.ts`, `src/events.ts`, `src/event-switch.ts` | The ticket event, its look and what goes with a removed account; the switch that has it off until a person turns it on |
+| `src/listed-tickets.ts`, `src/changed-tickets.ts`, `src/ticket-kinds.ts`, `src/zendesk-time.ts` | Zendesk's list as the event reads it, which tickets changed since the last look, what happened to each, and Zendesk's times |
 | `src/tickets.ts`, `src/conversation.ts`, `src/workspace.ts`, `src/macros.ts`, `src/api.ts`, `src/credentials.ts` | The handlers |
 | `src/planned.ts` | The refusals, each with its route |
 | `src/settings.ts` | The settings |
