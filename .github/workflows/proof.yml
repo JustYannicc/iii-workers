@@ -11,10 +11,11 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        name: [settings]
+        name: [settings, switches]
         what: [test, clippy]
         include:
           - { name: settings, commit: 5501b801efa075a018da549bcd795fd946b226fa }
+          - { name: switches, commit: 881c15f551f1793c9a6ca02cee006a2bf77ae926 }
           - { what: test, run: "cargo test --locked --all-features --no-fail-fast" }
           - { what: clippy, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
@@ -75,6 +76,7 @@ jobs:
         include:
           - { name: player, commit: a5e63704edc91771039699185c0d52fd04ba546e }
           - { name: settings, commit: 5501b801efa075a018da549bcd795fd946b226fa }
+          - { name: switches, commit: 881c15f551f1793c9a6ca02cee006a2bf77ae926 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
