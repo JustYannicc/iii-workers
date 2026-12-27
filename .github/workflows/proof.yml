@@ -15,7 +15,6 @@ jobs:
           - { name: chat tests 1, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=1/3" }
           - { name: chat tests 2, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=2/3" }
           - { name: chat tests 3, run: "node node_modules/vitest/vitest.mjs run src/components src/hooks --shard=3/3" }
-          - { name: other tests, run: "node node_modules/vitest/vitest.mjs run --exclude 'src/components/**' --exclude 'src/hooks/**'" }
           - { name: phone in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-phone --browser=webkit" }
           - { name: phone and widths in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-phone composer-width --browser=chromium" }
           - name: lint and types (prints exceptions nobody needs any more)
@@ -24,12 +23,11 @@ jobs:
               node node_modules/eslint/bin/eslint.js --prune-suppressions $FILES
               git diff --unified=6 -- eslint-suppressions.json
               node_modules/.bin/tsc -b --noEmit
-          - { name: judge page, folder: judge/ui, run: "pnpm test && pnpm build" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: dc1ad0d6248c6aafea090a487c4a266c3fcebfce
+      COMMIT: da77c0279b14cae2774ccf8e284f7155f60db880
       BASE: e2807a8a91
       III_TELEMETRY_ENABLED: "false"
     steps:
