@@ -30,6 +30,7 @@ const pool = {
   ages: [26_000, 71_000],
   booked: 0,
   busy: 0.25,
+  joined: false,
   provider: "codex",
   real: 20,
   weeks: 2,
