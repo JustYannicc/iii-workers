@@ -16,7 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "4 rows, all tests 3", commit: d2686eb02b69ac3f5fc6cf76c2eb35ee615f4114, kind: test, tests: "--shard=3/3" }
+          - { name: "6 pull requests, types and lint", commit: d67846142a531647454cdec41663f96a2d931680, kind: lint }
+          - { name: "6 pull requests, all tests 1", commit: d67846142a531647454cdec41663f96a2d931680, kind: test, tests: "--shard=1/3" }
+          - { name: "6 pull requests, all tests 2", commit: d67846142a531647454cdec41663f96a2d931680, kind: test, tests: "--shard=2/3" }
+          - { name: "6 pull requests, all tests 3", commit: d67846142a531647454cdec41663f96a2d931680, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -35,3 +38,44 @@ jobs:
         if: always() && matrix.kind == 'test'
         working-directory: ade/web
         run: pnpm exec vitest run ${{ matrix.tests }}
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { kind: rows, on: rows, commit: 4c63876209566657595d3f8f093d0d3600959f0e }
+          - { kind: rows, on: pulls, commit: 4c63876209566657595d3f8f093d0d3600959f0e }
+    name: try, ${{ matrix.kind }}, ${{ matrix.on }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && for f in zz-new.spec.ts zz-start.ts; do git show FETCH_HEAD:$f > ade/web/e2e/$f; done
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got, run-id: "51968857180", github-token: "${{ github.token }}" }
+      - run: tar --zstd -xf got/bin.tar.zst && rm -rf got ade/web/dist && chmod +x bin/* && ls bin
+      - run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+      - name: The page, and a test stack that lives longer
+        env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_TARGET_DIR: "${{ github.workspace }}/target/stack" }
+        run: |
+          sed -i 's/scenario_ms: 25_000/scenario_ms: 1_500_000/' harness/tests/integration/src/types/scenario/compiled.rs; git diff --stat | grep compiled.rs
+          pnpm --dir harness/ui build && test -s harness/ui/dist/page.js
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness -p harness-integration > "$RUNNER_TEMP/stack.log" 2>&1 & stack=$!
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -1 && test -f dist/index.html)
+          wait $stack || { tail -40 "$RUNNER_TEMP/stack.log"; exit 1; }
+          cp target/stack/debug/harness-integration bin/harness-integration && cp target/stack/debug/harness bin/harness
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_REPO=$GITHUB_WORKSPACE TRY_BIN=$B TRY_PICS=$GITHUB_WORKSPACE/pics TRY_KIND=${{ matrix.kind }}
+          pnpm exec playwright test e2e/zz-new.spec.ts -g "^.*${{ matrix.on }}" --browser=chromium --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ matrix.kind }}-${{ matrix.on }}", path: "pics/\ntarget/console-e2e/playwright-output/**/error-context.md", retention-days: 3, if-no-files-found: warn }

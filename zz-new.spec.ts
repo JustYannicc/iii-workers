@@ -15,6 +15,10 @@ const PICS = process.env.TRY_PICS as string
 const NEW = process.env.TRY_KIND === 'new'
 const say = (...words: unknown[]) => console.log('TRY', ...words.map((w) => (typeof w === 'string' ? w : JSON.stringify(w))))
 
+/** What the made-up github worker says waits. */
+let pulls: unknown[] = []
+const asked: unknown[] = []
+
 /** The stack with a folder worker, a model and one project "shop"; the page is on an empty new chat. */
 async function start(page: Page, stack: HarnessStack) {
   page.on('pageerror', (error) => say('PAGE ERROR', String(error.stack ?? error).slice(0, 900)))
@@ -27,6 +31,7 @@ async function start(page: Page, stack: HarnessStack) {
   writeFileSync(path.join(shop, 'app.txt'), 'one\n')
   git('add', '.')
   git('commit', '-q', '-m', 'Begin')
+  git('remote', 'add', 'origin', 'https://github.com/acme/shop.git')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
   spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: dir, stdio: ['ignore', log, log] })
   const { model } = stack.ready
@@ -35,6 +40,10 @@ async function start(page: Page, stack: HarnessStack) {
     providers: [{ id: model.provider, available: true, configured: true, credential_env_var: null, default_model: model.id }],
   }))
   router.registerFunction(`provider::${model.provider}::refresh_models`, async () => ({}))
+  router.registerFunction('github::pending', async (payload: unknown) => {
+    asked.push(payload)
+    return { repos: [{ repo: 'acme/shop', items: pulls }], refresh_ms: 120_000 }
+  })
   await expect
     .poll(async () => ((await stack.invoke('shell::exec', { command: 'git', args: ['--version'], cwd: shop }).catch(() => ({}))) as { exit_code?: number }).exit_code, { timeout: 60_000 })
     .toBe(0)
@@ -256,6 +265,72 @@ test.describe('rows', () => {
       await page.locator('[data-new-chat-row="question"]').click()
       await expect(page.locator(`[data-chat-session-id="${asks}"]`)).toBeVisible()
     })
+    expect(failed).toEqual([])
+  })
+})
+
+test.describe('pulls', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('pull requests stand between the chats and what was left off: pulls', async ({ page, stack }) => {
+    const pull = (number: number, title: string, reason: string) => ({
+      kind: 'pr',
+      repo: 'acme/shop',
+      number,
+      title,
+      updated_at: new Date(Date.now() - number * 60_000).toISOString(),
+      pr: { head_sha: `c${number}` },
+      waits: { reason, at: null },
+    })
+    pulls = [
+      pull(12, 'Wait for the stock before the order', 'checks'),
+      pull(31, 'Refunds in the currency of the order', 'checks'),
+      pull(48, 'Say when a parcel is late', 'review'),
+      pull(50, 'Merge me', 'ready'),
+    ]
+    const shop = await start(page, stack)
+    const { failed, picture, step } = steps(page, 'pulls')
+    await startReady(page, stack, say, () => picture('no-model'))
+    const made = (await stack.invoke('session::create', { title: 'Which currency do refunds use?' })) as { meta: { session_id: string } }
+    await stack.invoke('session::set-status', { session_id: made.meta.session_id, status: 'done', reason: 'awaiting answer' })
+    writeFileSync(path.join(shop, 'app.txt'), 'two\n')
+    const traces = page.getByRole('region', { name: 'panel 2 of 2' })
+    if (await traces.count()) await traces.getByRole('button', { name: 'close panel' }).click()
+    await page.getByRole('button', { name: /^New chat/ }).first().click()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    const rows = page.locator('[data-new-chat-row]')
+    const kinds = () => rows.evaluateAll((all) => all.map((row) => (row as HTMLElement).dataset.newChatRow))
+    await step('one for each reason, between chats and changes', async () => {
+      await expect(rows).toHaveCount(4)
+      say('rows', await rows.allInnerTexts(), 'asked', asked)
+      expect(await kinds()).toEqual(['question', 'pull-checks', 'pull-review', 'changes'])
+      expect(asked).toEqual([{ repos: ['acme/shop'] }])
+      await picture('1-light')
+    })
+    await step('dark', async () => {
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+      await page.waitForTimeout(400)
+      await picture('2-dark')
+    })
+    await step('put away, the next one of that reason comes', async () => {
+      await page.getByRole('button', { name: /^Put away: Checks failed, #12/ }).click()
+      await expect(page.locator('[data-new-chat-row="pull-checks"]')).toContainText('#31')
+      await picture('3-next')
+    })
+    await step('a click opens its page', async () => {
+      await page.context().route('https://github.com/**', (route) => route.fulfill({ body: 'made up' }))
+      const [tab] = await Promise.all([page.context().waitForEvent('page'), page.locator('[data-new-chat-row="pull-review"]').click()])
+      await tab.waitForLoadState()
+      expect(tab.url()).toBe('https://github.com/acme/shop/pull/48')
+      await tab.close()
+    })
+    await step("a phone's width", async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.waitForTimeout(800)
+      await picture('4-phone-width')
+      const box = await rows.first().boundingBox()
+      expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(390)
+    })
+    expect(asked).toHaveLength(1)
     expect(failed).toEqual([])
   })
 })
