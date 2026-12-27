@@ -40,6 +40,7 @@ import { canConnect } from "./connection-status.ts";
 import { linkKey, linkNewKey, signsIn } from "./contracts.ts";
 import type { Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
+import { DeclaredAttempts } from "./declared-attempts.ts";
 import {
   copyPasted,
   giveOnce,
@@ -1143,11 +1144,20 @@ const forAccount = Effect.fnUntraced(function* forAccount(
     const account = yield* accountFor(suiteOf(service), given.account);
     return { ...given, account };
   }
+  const attempts = yield* DeclaredAttempts;
+  const consent = takesKept ? given.replace : undefined;
   const made =
-    takesKept && given.replace !== undefined
-      ? (yield* accountsOf(suiteOf(service))).find(holdsTakenOver)
-      : undefined;
-  return made === undefined ? given : { ...given, account: made.account };
+    consent === undefined
+      ? undefined
+      : (yield* accountsOf(suiteOf(service))).find(holdsTakenOver);
+  if (consent === undefined || made === undefined) {
+    return given;
+  }
+  // Their yes ran out: the page asks again, and shows the account by then.
+  if (Option.isNone(yield* attempts.consentFor(consent, service.id))) {
+    return yield* keptElsewhere();
+  }
+  return { ...given, account: made.account };
 });
 
 export const linkNewKeyLive = implement(linkNewKey, (given) =>

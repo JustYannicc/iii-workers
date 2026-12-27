@@ -357,7 +357,7 @@ const makeLayer = (
         readersOf.delete(name);
         world.afterRemove?.(name);
       }),
-    write: (name, value, expected, readers = []) =>
+    write: (name, value, expected, readers) =>
       Effect.suspend(() => {
         if (
           world.storeDown ||
@@ -380,7 +380,7 @@ const makeLayer = (
         });
         if (same) {
           secrets.set(name, Redacted.value(value));
-          readersOf.set(name, readers);
+          readersOf.set(name, readers ?? readersOf.get(name) ?? []);
           // Connect's own key is made with the first sign-in, whatever comes of that one.
           world.writes += name === KEY_NAME ? 0 : 1;
           world.afterWrite?.(name);

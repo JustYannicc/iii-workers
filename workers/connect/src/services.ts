@@ -62,7 +62,7 @@ import { newAppUrl } from "./new-app-link.ts";
 import { Operator } from "./operator.ts";
 import { freeName } from "./own-label.ts";
 import { sendersBeside } from "./owner-only.ts";
-import { checkCosts } from "./proof.ts";
+import { checkCosts, launchCheckOf } from "./proof.ts";
 import {
   isPage,
   noteRegistration,
@@ -252,6 +252,9 @@ const whyNotKey = (
   auth: Extract<Service["auth"], { type: "api_key" }>
 ): Said | undefined => {
   if (auth.in === "basic") {
+    if (launchCheckOf({ auth }) !== undefined) {
+      return say("services.browser-key-basic");
+    }
     return auth.name === undefined ? undefined : say("services.basic-no-name");
   }
   if (auth.name === undefined) {

@@ -12,7 +12,7 @@ import { Clock, Effect, Option, Redacted, Schema } from "effect";
 import { accountsOf, services, suiteOf } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
 import type { Service } from "./contracts.ts";
-import { accountsFor, keptAccess } from "./declared-copies.ts";
+import { accountsFor, givenSince, keptAccess } from "./declared-copies.ts";
 import { copies } from "./declared-copy-records.ts";
 import { claimKept } from "./declared-copy-writes.ts";
 import { acceptedEntries } from "./declared-entries.ts";
@@ -151,33 +151,27 @@ const claim = Effect.fnUntraced(function* claim(
   }
 });
 
-/** The account takes the key given once since, when that is another one than its own. */
+/** The account takes the key given once on the page since it began, when that is another one. */
 const takeNewer = Effect.fnUntraced(function* takeNewer(
   service: Service,
   handover: Handover,
   record: AccountRecord,
   form: Parameters<typeof fitsValue>[0]
 ) {
-  const copy = Option.getOrUndefined(yield* copies.get(service.id));
+  const given = yield* givenSince(service, record);
   if (
-    copy?.account !== "" ||
+    Option.isNone(given) ||
+    !fitsValue(form, Redacted.value(given.value).trim()) ||
     (yield* nameTaken(handover.secret)) !== undefined
-  ) {
-    return;
-  }
-  const kept = yield* (yield* TokenStore).read(handover.secret);
-  if (
-    Option.isNone(kept) ||
-    !fitsValue(form, Redacted.value(kept.value).trim())
   ) {
     return;
   }
   const own = yield* readKey(record);
   const same =
     Option.isSome(own) &&
-    (yield* keyMark(own.value)) === (yield* keyMark(kept.value));
+    (yield* keyMark(own.value)) === (yield* keyMark(given.value));
   if (!same) {
-    yield* connectKept(service, kept.value, record.account);
+    yield* connectKept(service, given.value, record.account);
   }
 });
 

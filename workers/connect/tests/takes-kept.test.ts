@@ -155,6 +155,9 @@ const refusedAt = (at: number): Launch =>
 
 const named = (account: string) => ({ account, service: "stealth" });
 
+const paste = (key: string) =>
+  linkNewKeyLive.handler({ key, service: "stealth" });
+
 const round = checkAccountsLive.handler({});
 const started = registerDeclared.pipe(Effect.andThen(round));
 
@@ -504,6 +507,105 @@ test("a key given once after going back to the entry before is the account's own
   assert.equal(made.secrets.get(LICENCE), "st_newer-2");
   const name = await ownKey();
   assert.equal(made.secrets.get(name), "st_newer-2", "and it is the account's");
+});
+
+test("a key given now is written over one given once before: the account the person makes keeps it", async () => {
+  const { takes_kept: _taken, ...rest } = ENTRY;
+  const before = Effect.provideService(
+    Declared,
+    declarationsOf({ ...rest, kind: "one_time" })
+  );
+  const { engine, made, ownKey, row, run, within } = world();
+  succeeded(
+    await run(engine(registerDeclared.pipe(Effect.andThen(paste(KEY)), before)))
+  );
+  // Started again with the entry as it is now, and a newer key given before the first round.
+  succeeded(
+    await run(within(registerDeclared.pipe(Effect.andThen(paste("st_mine-2")))))
+  );
+  assert.equal(made.secrets.get(LICENCE), "st_mine-2");
+  succeeded(await run(within(round)));
+  const now = await row();
+  assert.equal(now.accounts, 1);
+  assert.equal(made.secrets.get(await ownKey()), "st_mine-2");
+  assert.equal(made.secrets.get(LICENCE), "st_mine-2");
+});
+
+test("an entry that takes no kept key writes the account's own over one given once, as before", async () => {
+  const { takes_kept: _taken, ...plain } = ENTRY;
+  const { engine, made, row, run, within } = world(plain);
+  const once = Effect.provideService(
+    Declared,
+    declarationsOf({ ...plain, kind: "one_time" })
+  );
+  succeeded(
+    await run(within(registerDeclared.pipe(Effect.andThen(paste(KEY)))))
+  );
+  succeeded(
+    await run(
+      engine(registerDeclared.pipe(Effect.andThen(paste("st_once-2")), once))
+    )
+  );
+  succeeded(await run(within(registerDeclared)));
+  const { account } = await row();
+  succeeded(
+    await run(
+      within(
+        linkNewKeyLive.handler({
+          account,
+          key: "st_third-3",
+          service: "stealth",
+        })
+      )
+    )
+  );
+  assert.equal(made.secrets.get(LICENCE), "st_third-3");
+});
+
+test("a key a script writes over one given once is not the account's", async () => {
+  const { engine, made, ownKey, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const { takes_kept: _taken, ...rest } = ENTRY;
+  const before = Effect.provideService(
+    Declared,
+    declarationsOf({ ...rest, kind: "one_time" })
+  );
+  succeeded(
+    await run(
+      engine(
+        registerDeclared.pipe(
+          Effect.andThen(
+            linkNewKeyLive.handler({ key: "st_newer-2", service: "stealth" })
+          ),
+          before
+        )
+      )
+    )
+  );
+  made.secrets.set(LICENCE, "st_a-scripts-3");
+  succeeded(await run(within(started)));
+  assert.equal(made.secrets.get(await ownKey()), KEY);
+  assert.equal(made.secrets.get(LICENCE), "st_a-scripts-3");
+});
+
+test("a yes that ran out replaces no key a round took over", async () => {
+  const { made, row, run, within } = world();
+  made.secrets.set(LICENCE, KEY);
+  succeeded(await run(within(started)));
+  const given = await run(
+    within(
+      linkNewKeyLive.handler({
+        key: "st_given-2",
+        replace: "a-yes-from-long-ago",
+        service: "stealth",
+      })
+    )
+  );
+  assert.ok(Exit.isFailure(given));
+  const one = await row();
+  assert.equal(one.accounts, 1);
+  assert.equal(made.secrets.get(LICENCE), KEY);
 });
 
 test("a yes to replace the kept key still replaces it when a round took it over meanwhile", async () => {

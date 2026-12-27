@@ -274,6 +274,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "services.words",
       "services.removal-costs",
       "services.basic-no-name",
+      "services.browser-key-basic",
       "services.center-host",
       "services.center-identity",
       "services.center-suite",
