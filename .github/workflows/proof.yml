@@ -22,6 +22,8 @@ jobs:
           - { name: "3 skills", commit: 9ffbf68a2b70ef8935d3beb13010153fa257a4c4, tests: "src/components/chat/composer src/components/chat/lexical" }
           - { name: "4 pull requests, all tests 1", commit: 7e1d996fe96ecdff72a2e5da6e678880b67bd901, tests: "--shard=1/2" }
           - { name: "4 pull requests, all tests 2", commit: 7e1d996fe96ecdff72a2e5da6e678880b67bd901, tests: "--shard=2/2" }
+          - { name: "5 names with spaces, all tests 1", commit: 66c42859a83ccfd9f0b18a0e19192558b6f190d3, tests: "--shard=1/2" }
+          - { name: "5 names with spaces, all tests 2", commit: 66c42859a83ccfd9f0b18a0e19192558b6f190d3, tests: "--shard=2/2" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -41,11 +43,17 @@ jobs:
         working-directory: ade/web
         run: pnpm exec vitest run ${{ matrix.tests }}
   browser:
-    name: browser, all four
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "browser, part 4", commit: 7e1d996fe96ecdff72a2e5da6e678880b67bd901 }
+          - { name: "browser, part 5", commit: 66c42859a83ccfd9f0b18a0e19192558b6f190d3 }
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7e1d996fe96ecdff72a2e5da6e678880b67bd901 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, path: got, run-id: "52065744806", github-token: "${{ github.token }}" }
       - run: mkdir -p bin; if [ -f got/bin.tar.zst ]; then tar --zstd -xf got/bin.tar.zst; else cp got/* bin/; fi; rm -rf got ade/web/dist; chmod +x bin/*; ls bin
@@ -60,3 +68,6 @@ jobs:
           export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
           export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
           pnpm exec playwright test e2e/rich-composer-menus.spec.ts e2e/composer-menus.spec.ts e2e/slash-menu.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pictures ${{ matrix.name }}", path: "target/console-e2e/playwright-output/**/*.png", retention-days: 4, if-no-files-found: warn }
