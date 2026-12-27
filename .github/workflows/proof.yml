@@ -39,4 +39,4 @@ jobs:
           pnpm test:e2e:tool-switches --reporter=line
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        with: { name: pictures, path: target/console-e2e/, retention-days: 3, if-no-files-found: ignore }
+        with: { name: pictures, path: "target/*-e2e/", retention-days: 3, if-no-files-found: ignore }
