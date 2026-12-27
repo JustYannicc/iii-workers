@@ -4,7 +4,7 @@ import sys
 import time
 
 from managed import host_schema
-from managed.docker_task import GenerationLost, GenerationUnavailable, NoAnswer
+from managed.docker_task import LEASE_SECONDS, GenerationLost, GenerationUnavailable, NoAnswer
 
 SERVING_GRACE = 20
 WAITING_SECONDS = 5
@@ -159,6 +159,14 @@ class Serving:
             self.found.append((f"{name} is not ready{reason}", ("readiness_lost", "detection", role)))
         return value["ready"]
 
+    def lease(self):
+        """Read the generation. Every look starts a new program with its own name lookup and connection, so a
+        single lost packet can fail it while the pool still holds its lease over the connections it has. An open
+        pool therefore closes only if two of them find nothing out. They share the time one look always had, and
+        a round that has less than that left has one look, as a closed pool does."""
+        left = self.driver.probe_deadline - time.monotonic()
+        return self.driver.generation(twice=not self.paused and left >= LEASE_SECONDS)
+
     def observe(self):
         self.starting = False
         self.only_pools = False
@@ -183,7 +191,7 @@ class Serving:
         # Only a positive connection failure on this final check can identify
         # database unavailability. No evidence carries across attempts.
         try:
-            answered, generation = self.ask(self.driver.generation, late=("the look at the lease", "database", None))
+            answered, generation = self.ask(self.lease, late=("the look at the lease", "database", None))
         except GenerationLost:
             raise Failed("lost the task generation", "generation_changed") from None
         except GenerationUnavailable as error:
