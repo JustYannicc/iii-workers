@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/says-the-day-1"]
+    branches: ["proof/says-the-day-2"]
 permissions:
   contents: read
 env:
@@ -16,10 +16,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness tests", commit: 660441badea2c12f2bd5fb346f36c2a072772ea6, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "harness clippy", commit: 660441badea2c12f2bd5fb346f36c2a072772ea6, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: "ade pages", commit: 660441badea2c12f2bd5fb346f36c2a072772ea6, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/time-zone.ts src/lib/time-zone.test.ts src/lib/backend src/lib/sessions src/pages/Configuration && pnpm test" }
-          - { name: "scripted model", commit: 660441badea2c12f2bd5fb346f36c2a072772ea6, folder: harness, run: "cargo test --locked -p harness-integration && make integration-build INTEGRATION_PROFILE=debug && make integration-run INTEGRATION_PROFILE=debug III_BIN=$III_ENGINE_BIN INTEGRATION_JOBS=4" }
+          - { name: "harness tests", commit: a3f76791de32ea8027d21755bb6f0003a05e0082, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "harness clippy", commit: a3f76791de32ea8027d21755bb6f0003a05e0082, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "ade pages", commit: a3f76791de32ea8027d21755bb6f0003a05e0082, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec biome check src/lib/time-zone.ts src/lib/time-zone.test.ts src/lib/backend src/lib/sessions src/pages/Configuration && pnpm test" }
+          - { name: "scripted model", commit: a3f76791de32ea8027d21755bb6f0003a05e0082, folder: harness, run: "cargo test --locked -p harness-integration && make integration-build INTEGRATION_PROFILE=debug && make integration-run INTEGRATION_PROFILE=debug III_BIN=$III_ENGINE_BIN INTEGRATION_JOBS=4" }
+          - { name: "approval-gate, eval and terminal client", commit: a3f76791de32ea8027d21755bb6f0003a05e0082, folder: harness-tui, run: "cargo test --locked && cd ../eval && cargo metadata --locked --format-version 1 > /dev/null && cd ../approval-gate && cargo test --locked" }
+          - { name: "compaction: context-manager", commit: 0b2dcc30a105094c0c3db0b996b1db0b7795043d, folder: context-manager, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { name: "compaction: harness", commit: 0b2dcc30a105094c0c3db0b996b1db0b7795043d, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --lib compact && cargo test --locked --all-features --test autocompact --test compact_command" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
