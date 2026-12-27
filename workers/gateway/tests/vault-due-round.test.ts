@@ -78,6 +78,30 @@ test.each([400, 1000, 2000])(
   }
 );
 
+test("a signed-out account holds up nobody either, and is read once", async () => {
+  await exercise((pool, store) =>
+    Effect.gen(function* emptied() {
+      const marker = `pool-v1.empty.${"0".repeat(64)}`;
+      store.rotate(account, marker, 1);
+      pool.signedOut.add(account);
+      assert.equal(yield* pool.ready, true);
+      yield* pass(45 * minute);
+      store.slow(1000);
+      const before = store.count.reads;
+      assert.equal(yield* atOnce(pool.ready), true);
+      const reply = yield* atOnce(pool.ask(account, pool.mark(marker)));
+      assert.equal(reply.status, 204);
+      yield* waitFor(
+        "every record to be asked for",
+        () => store.count.reads === before + accounts.length
+      );
+      yield* pass(1000);
+      assert.equal(yield* atOnce(pool.ready), true);
+      assert.equal(store.count.reads, before + accounts.length);
+    })
+  );
+});
+
 test("a store that hangs closes nothing until the last reads are an hour old", async () => {
   await exercise((pool, store) =>
     Effect.gen(function* hang() {

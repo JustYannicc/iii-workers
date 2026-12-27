@@ -189,6 +189,28 @@ test("a mark ages with the wall clock too, for a host that slept", async () => {
   );
 });
 
+test("a read that ends after a later one changes nothing", async () => {
+  await run(
+    Effect.gen(function* overtaken() {
+      const marks = recordMarks("a".repeat(64), "counted", 1);
+      const [older, newer] = [sealed(), sealed()];
+      const wall = yield* Clock.currentTimeMillis;
+      marks.confirm("one", { value: newer, kind: "record" }, "new", 2n, wall);
+      marks.confirm("one", { value: older, kind: "record" }, "new", 1n, wall);
+      marks.drop("one", 1n);
+      assert.equal(marks.names("one", marks.digest(newer)), true);
+      // One that began later still counts, for the record and against it.
+      marks.drop("one", 3n);
+      assert.equal(marks.names("one", marks.digest(newer)), false);
+      // What it found against the record outlasts a read from before it.
+      marks.confirm("one", { value: older, kind: "record" }, "new", 2n, wall);
+      assert.equal(marks.names("one", marks.digest(older)), false);
+      marks.confirm("one", { value: newer, kind: "record" }, "new", 4n, wall);
+      assert.equal(marks.names("one", marks.digest(newer)), true);
+    })
+  );
+});
+
 test("a signed-out slot is plainly refused, however old the mark of a record put back", async () => {
   await check(({ pool, store, known }) =>
     Effect.gen(function* putBack() {
