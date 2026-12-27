@@ -1,0 +1,289 @@
+diff --git a/workers/watch/src/claude-replay.ts b/workers/watch/src/claude-replay.ts
+index 5faa9a595..aeb5ed0ae 100644
+--- a/workers/watch/src/claude-replay.ts
++++ b/workers/watch/src/claude-replay.ts
+@@ -1,12 +1,14 @@
+-import { limit, noReset, session, valueAt } from "./claude-inventory.ts";
+-import type { Slot } from "./claude-inventory.ts";
++import { RESET_LEAD_MS } from "pool-routing/claude-windows";
++
++import { limit, noReset, valueAt } from "./claude-inventory.ts";
++import type { Frame, Slot } from "./claude-inventory.ts";
+ import type { Step } from "./claude-usage.ts";
+ import { reserveUnits, scaledBalance } from "./projection.ts";
+ import type { Balance, ProjectionReplayRequest } from "./projection.ts";
+ 
+ interface Credit extends Balance {
+-  readonly period: number;
+-  resetAt: number;
++  resetAt: number | null;
++  initialized: boolean;
+   available: number;
+   minutes: number;
+ }
+@@ -19,107 +21,61 @@ interface Candidate {
+   credits: Credit[];
+ }
+ 
+-// Ends of a week lie whole weeks apart, before a known one as after it.
+-const endAfter = (end: number, at: number, period: number) =>
+-  end + period * Math.ceil((at + 1 - end) / period);
+-
+-// The first end of each limit that any reading shows. A week for some models
+-// that never shows one ends with the account's common week. Every trial asks
+-// for the same four weeks of readings, so they are searched once.
+-const known = new WeakMap<readonly Step[], readonly (readonly number[])[]>();
+-const shownEnds = (steps: readonly Step[]) => {
+-  const before = known.get(steps);
+-  if (before) {
+-    return before;
+-  }
+-  const slots = steps[0]?.frame.slots ?? [];
+-  const ends = slots.map((slot) => slot.counters.map(() => noReset));
+-  for (const [i, own] of ends.entries()) {
+-    for (const { frame } of steps) {
+-      for (const [j, w] of frame.slots[i]?.counters.entries() ?? []) {
+-        if (own[j] === noReset) {
+-          own[j] = valueAt(frame.values, w.offset + 3);
+-        }
+-      }
+-      if (!own.includes(noReset)) {
+-        break;
+-      }
+-    }
+-    const counters = slots[i]?.counters ?? [];
+-    const common = own[counters.findIndex((w) => w.name === "seven_day")];
+-    for (const [j, w] of counters.entries()) {
+-      if (w.period > session && own[j] === noReset) {
+-        own[j] = common ?? noReset;
+-      }
+-    }
++const resetAfter = (next: number, at: number, period: number) => {
++  if (next === noReset) {
++    return noReset;
+   }
+-  known.set(steps, ends);
+-  return ends;
++  return next <= at ? next + period : next;
+ };
+ 
+-// The plan opens with the balances of its first reading.
+-const openingCredit = (
+-  steps: readonly Step[],
+-  { at, debit, frame }: Step,
+-  {
+-    clone,
+-    source,
+-    counter,
+-  }: { clone: boolean; source: number; counter: number },
++const restoreCycle = (
++  credit: Credit,
++  reset: number,
++  opening: number,
++  reserve: number
++) => {
++  credit.remaining = Math.max(0, opening - reserve);
++  credit.enrolled = 1;
++  credit.remainder = undefined;
++  credit.resetAt = reset;
++  credit.initialized = true;
++};
++
++const refreshCredit = (
++  credit: Credit,
++  reset: number,
++  at: number,
++  opening: number,
+   reserve: number
+-): Credit | undefined => {
+-  const slot = frame.slots[source];
+-  const w = slot?.counters[counter];
+-  if (!slot || !w) {
++) => {
++  if (!credit.initialized) {
++    restoreCycle(credit, reset, opening, reserve);
+     return;
+   }
+-  const { offset, period } = w;
+-  const opening = clone
+-    ? limit
+-    : valueAt(frame.values, offset + 1) + valueAt(debit, slot.start + counter);
+-  // A new account starts without a session, and an unused one has none. Any
+-  // other end that is missing here, a later reading tells.
+-  const unused = period === session && opening === limit;
+-  let resetAt = clone && unused ? noReset : valueAt(frame.values, offset + 3);
+-  if (resetAt === noReset && !unused) {
+-    resetAt = shownEnds(steps)[source]?.[counter] ?? noReset;
++  if (reset === noReset) {
++    if (
++      credit.resetAt !== null &&
++      credit.resetAt !== noReset &&
++      credit.resetAt - RESET_LEAD_MS <= at
++    ) {
++      restoreCycle(credit, reset, limit, reserve);
++      return;
++    }
++    credit.resetAt = noReset;
++    return;
+   }
+-  if (resetAt !== noReset && period > session) {
+-    resetAt = endAfter(resetAt, at, period);
++  if (credit.resetAt === noReset) {
++    // The first real date starts the clock without opening a new cycle.
++    credit.resetAt = reset;
++    return;
+   }
+-  return {
+-    available: 0,
+-    enrolled: 1,
+-    minutes: 1,
+-    period,
+-    remaining: Math.max(0, opening - reserve),
+-    resetAt,
+-  };
+-};
+-
+-// Five hours run from the first use, and the plan uses every account at other
+-// times than people did. So after the opening reading a session has a clock of
+-// the plan's own. A week ends at a fixed time of the account, used or not:
+-// https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work
+-const refill = (credit: Credit, at: number, reserve: number) => {
+-  const { period, resetAt } = credit;
+-  if (resetAt !== noReset && resetAt <= at) {
+-    credit.remaining = limit - reserve;
+-    credit.enrolled = 1;
+-    credit.remainder = undefined;
+-    credit.resetAt = period > session ? endAfter(resetAt, at, period) : noReset;
++  if (reset !== credit.resetAt) {
++    restoreCycle(credit, reset, limit, reserve);
+   }
+ };
+ 
+ const keyFor = (slot: Slot) => JSON.stringify(slot.models);
+-const candidates = (
+-  steps: readonly Step[],
+-  first: Step,
+-  { accountCount: count }: ProjectionReplayRequest,
+-  template: number,
+-  reserve: number
+-) => {
+-  const { frame } = first;
++const candidates = (frame: Frame, count: number, template: number) => {
+   const groups = new Map<string, Candidate[]>();
+   const choices: Candidate[][] = [];
+   const accounts: Candidate[] = [];
+@@ -137,10 +93,14 @@ const candidates = (
+       rank: clone ? i - count : 0,
+       streams: 0,
+       rate: 0,
+-      credits: slot.counters.flatMap(
+-        (_w, counter) =>
+-          openingCredit(steps, first, { clone, counter, source }, reserve) ?? []
+-      ),
++      credits: slot.counters.map(() => ({
++        resetAt: null,
++        initialized: false,
++        remaining: 0,
++        enrolled: 1,
++        available: 0,
++        minutes: 1,
++      })),
+     };
+     const available = groups.get(group) ?? [];
+     available.push(row);
+@@ -176,8 +136,14 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
+       if (!w || !credit) {
+         return false;
+       }
+-      refill(credit, at, reserve);
+-      const reset = credit.resetAt;
++      // Closing loads share the last poll. Earlier refills in that gap
++      // have already restored credit, with outstanding holds still due.
++      const next = valueAt(values, w.offset + 3);
++      const reset = resetAfter(next, at, w.period);
++      const opening = account.clone
++        ? limit
++        : valueAt(values, w.offset + 1) + valueAt(step.debit, slot.start + i);
++      refreshCredit(credit, reset, at, opening, reserve);
+       const held = account.clone ? 0 : valueAt(values, w.offset + 2);
+       credit.available = scaledBalance(credit, enrolled) - held * enrolled;
+       credit.minutes =
+@@ -236,31 +202,17 @@ const choose = (
+   return best;
+ };
+ 
+-const spend = (row: Candidate, step: Step, start: number, share: number) => {
+-  row.rate = Number.POSITIVE_INFINITY;
+-  for (const [index, credit] of row.credits.entries()) {
+-    const units = valueAt(step.debit, start + index) * share;
+-    // An estimate costs units, but nobody made that use, so it starts no clock.
+-    if (step.estimated !== true && units > 0 && credit.resetAt === noReset) {
+-      credit.resetAt = step.at + credit.period;
+-    }
+-    credit.remaining -= units;
+-    credit.available -= units;
+-    row.rate = Math.min(row.rate, credit.available / credit.minutes);
+-  }
+-};
+-
+ export const replayClaude = (
+   steps: readonly Step[],
+   trial: ProjectionReplayRequest,
+   template: number
+ ) => {
+   const [first] = steps;
+-  const reserve = reserveUnits(limit, trial.reserve);
+-  const pool = first && candidates(steps, first, trial, template, reserve);
++  const pool = first && candidates(first.frame, trial.accountCount, template);
+   if (!pool) {
+     return { at: null, blocked: "template" as const };
+   }
++  const reserve = reserveUnits(limit, trial.reserve);
+   for (const step of steps) {
+     const { frame, at, debit } = step;
+     if (!refresh(step, pool.accounts, reserve)) {
+@@ -312,7 +264,16 @@ export const replayClaude = (
+               : ("template" as const),
+           };
+         }
+-        spend(selected, step, start, share);
++        selected.rate = Number.POSITIVE_INFINITY;
++        for (const [index, credit] of selected.credits.entries()) {
++          const units = valueAt(debit, start + index) * share;
++          credit.remaining -= units;
++          credit.available -= units;
++          selected.rate = Math.min(
++            selected.rate,
++            credit.available / credit.minutes
++          );
++        }
+       }
+     }
+   }
+diff --git a/workers/watch/src/claude-usage.ts b/workers/watch/src/claude-usage.ts
+index 259db3d92..951de1031 100644
+--- a/workers/watch/src/claude-usage.ts
++++ b/workers/watch/src/claude-usage.ts
+@@ -35,8 +35,6 @@ export const closingDebit = (
+ 
+ export interface Step {
+   readonly frame: Frame;
+-  /** What a limit may still have taken at its end, unlike a measured use. */
+-  readonly estimated?: boolean;
+   readonly debit: Uint16Array;
+   readonly at: number;
+ }
+@@ -382,12 +380,7 @@ export const measureUsage = (
+       if (!Number.isSafeInteger(enrolled) || enrolled <= 0) {
+         return refusal.enrollment;
+       }
+-      steps.push({
+-        frame: { ...frame, enrolled },
+-        at,
+-        debit: tail,
+-        estimated: true,
+-      });
++      steps.push({ frame: { ...frame, enrolled }, at, debit: tail });
+     }
+     return undefined;
+   };

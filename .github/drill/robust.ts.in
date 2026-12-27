@@ -1,0 +1,98 @@
+// WATCH=<watch folder> CODE=<name> node robust.ts <first> <last>: nobody is lost. One planner's count, and once
+// (ROBUST=1) the fewest accounts that serve the same work in 95% of random positions of the clocks.
+import { makePool } from "./rand.ts";
+
+const root = process.env.WATCH!;
+const { prepareCapacity } = await import(`${root}/src/prepare-capacity.ts`);
+const { projectCapacity } = await import(`${root}/src/projection.ts`);
+const { evidenceFor } = await import(`${root}/tests/session-pools.ts`);
+const [session, week] = [5 * 3_600_000, 7 * 86_400_000];
+const starts = 100;
+type Load = { t: number; w: number; s: number };
+
+// Claude's own rules: five hours run from the first use, a week ends at a fixed time of the account. A fifth of every limit stays untouched. The work goes
+// to the account with the most room for the time it has left. An account the pool has ends its week at its own time, if any
+// reading ever showed it. New accounts and the others begin somewhere in their week.
+const serves = (loads: readonly Load[], copies: number, n: number, draw: () => number, ends: readonly (number | undefined)[]) => {
+  const first = loads[0]?.t ?? 0;
+  const accounts = Array.from({ length: n }, (_, k) => {
+    const gone = draw();
+    return [{ end: 0, left: 8000, period: session }, { end: ends[k] ?? first + (1 - gone) * week, left: 8000 * (1 - gone * draw()), period: week }];
+  });
+  // The first week still carries the balances everybody started with, so it does not count.
+  return loads.every(({ t, w, s }) => {
+    for (let left = copies; left > 1e-9; left -= 1) {
+      const costs = [s * Math.min(1, left), w * Math.min(1, left)];
+      let best: (typeof accounts)[number] | undefined;
+      let top = 0;
+      for (const own of accounts) {
+        let room = Infinity;
+        let open = true;
+        for (const [i, c] of own.entries()) {
+          if (c.end !== 0 && c.end <= t) { c.end = i === 0 ? 0 : c.end + week * Math.ceil((t + 1 - c.end) / week); c.left = 8000; }
+          open &&= c.left >= costs[i]!;
+          room = Math.min(room, c.left / Math.max(60_000, c.end === 0 ? c.period : c.end - t));
+        }
+        if (open && room > top) { best = own; top = room; }
+      }
+      if (!best) { if (t < first + week) continue; return false; }
+      for (const [i, c] of best.entries()) { if (c.end === 0) c.end = t + c.period; c.left -= costs[i]!; }
+    }
+    return true;
+  });
+};
+const robust = (loads: readonly Load[], copies: number, seed: number, paid: number, ends: readonly (number | undefined)[]) => {
+  let half: number | undefined;
+  // The planner never asks for fewer than the pool has.
+  for (let n = paid; n <= 80; n += 1) {
+    let state = seed * 7919 + n;
+    const draw = () => { state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff; return state / 0x7fffffff; };
+    for (let i = 0; i < 9; i += 1) draw();
+    let good = 0;
+    let bad = 0;
+    for (let k = 0; k < starts && (half === undefined ? bad <= starts / 2 : bad <= starts * 0.05); k += 1) {
+      if (serves(loads, copies, n, draw, ends)) good += 1;
+      else bad += 1;
+    }
+    if (half === undefined && good >= starts / 2) half = n;
+    if (good >= starts * 0.95) return [half ?? n, n];
+  }
+  return [half ?? null, null];
+};
+
+for (let seed = Number(process.argv[2]); seed <= Number(process.argv[3]); seed += 1) {
+  if (seed % Number(process.env.PARTS) !== Number(process.env.PART) || seed % 5 < 3) continue;
+  // REST=1: only pools with two or three accounts. They work day and night, and the first account rests now and then.
+  for (const rest of process.env.REST ? (["weekends", "nights", "three days", "never used"] as const) : [undefined]) {
+  const pool = makePool(seed);
+  if (rest && pool.accounts > 3) continue;
+  if (rest) {
+    pool.losses.length = 0;
+    const [hour, day] = [3_600_000, 86_400_000];
+    const first = Math.floor((pool.ends[0]! - week) / day) * day;
+    const monday = first - ((new Date(first).getUTCDay() + 6) % 7) * day;
+    const idle = (from: number, to: number) => pool.losses.push({ account: 0, edge: 0, from, kind: "idle", to });
+    if (rest === "never used") idle(0, Infinity);
+    for (let k = 0; k < 42; k += 1) {
+      const at = monday + k * day;
+      if (rest === "weekends" && k % 7 === 4) idle(at + 18 * hour, at + 3 * day + 9 * hour);
+      if (rest === "nights" && k % 7 < 5) idle(at + 18 * hour, at + (k % 7 === 4 ? 3 : 1) * day + 9 * hour);
+      if (rest === "three days" && k === 23) idle(at + 9 * hour, at + 3 * day + 9 * hour);
+    }
+  }
+  const plain = pool.run(false);
+  const more = Math.ceil(pool.people / 2);
+  const loads = plain.taken.filter((l: Load) => l.t < pool.closed);
+  const copies = (pool.people + more) / pool.people;
+  const dated = (account: number) => plain.history.some((r: any) => (r.routes[account].windows.at(-1)?.resetAt ?? null) !== null);
+  const ends = process.env.ROBUST ? pool.ends.map((end: number, k: number) => (dated(k) ? end : undefined)) : [];
+  const [today, larger] = process.env.ROBUST ? [robust(loads, 1, seed, pool.accounts, ends), robust(loads, copies, seed, pool.accounts, ends)] : [];
+  const undated = process.env.ROBUST ? ends.filter((end) => end === undefined).length : undefined;
+  const need = (history: unknown[], reference: string, sizes = [more]) => {
+    const { request, verify } = prepareCapacity(evidenceFor(history, pool.people, pool.provider, reference), sizes, false, true);
+    return projectCapacity(request, verify, "exhausted").stages.map((s: any) => s.providers[0].required);
+  };
+  const other = `account-${pool.accounts - 1}`;
+  console.log(`ROB ${JSON.stringify({ seed, rest, paid: pool.accounts, people: pool.people, shape: pool.shape, code: process.env.CODE, half: today && [today[0], larger?.[0]], robust: today && [today[1], larger?.[1]], other: need(plain.history, other), own: need(plain.history, "account-0"), undated })}`);
+  }
+}
