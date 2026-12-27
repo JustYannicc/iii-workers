@@ -1,0 +1,64 @@
+name: Try two public commits in a running console
+on:
+  push:
+    branches: ["proof/console-tries"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: onward, commit: 87678a80559ac92a8fb444e1e3a087c4177d90ec }
+          - { what: card, commit: a35a1360a6c8e7b072d22c9fcdacaf225b9cde5b }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      III_ENGINE_URL: ws://127.0.0.1:49500
+      III_CONSOLE_URL: http://127.0.0.1:49501
+    steps:
+      - name: Get the commit and the scripts
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          git init -q "$RUNNER_TEMP/scripts" && git -C "$RUNNER_TEMP/scripts" fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git -C "$RUNNER_TEMP/scripts" checkout -q FETCH_HEAD
+          mkdir -p "$RUNNER_TEMP/stack/home" "$RUNNER_TEMP/stack/agents"
+      - name: Get the IDE worker with the setup steps
+        if: matrix.what == 'card'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: ide-bin, path: "${{ runner.temp }}/stack/workers/ide", run-id: "52107652134", github-token: "${{ github.token }}" }
+      - name: Get the engine
+        run: |
+          cd "$RUNNER_TEMP"; at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256 && echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          mkdir engine && tar xzf engine.tar.gz -C engine && cp "$(find engine -name iii -type f | head -1)" iii && chmod +x iii && ./iii --version
+      - name: Install and build the console
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          cd ade/web && node scripts/generate-vendor-shims.mjs >/dev/null && node node_modules/vite/bin/vite.js build --outDir node_modules/.dist --emptyOutDir --logLevel error
+          { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium
+      - name: Start the stack
+        run: |
+          S=$RUNNER_TEMP/stack; ide='    worker: package://ide\n    version: "0.13.15"'
+          if [ -d "$S/workers/ide" ]; then chmod +x "$S/workers/ide/ide"; ide='    worker: path://./workers/ide\n    working_dir: .\n    scripts:\n      run: workers/ide/ide'; fi
+          sed "s|^#IDE#\$|$ide|" "$RUNNER_TEMP/scripts/try/stack.yaml" > "$S/worker-compose.yaml"; tail -6 "$S/worker-compose.yaml"
+          nohup node "$RUNNER_TEMP/scripts/try/model.mjs" 49502 > "$S/model.log" 2>&1 &
+          cd "$S"; HOME=$S/home nohup "$RUNNER_TEMP/iii" compose --up -f worker-compose.yaml > compose.log 2>&1 &
+          call() { "$RUNNER_TEMP/iii" call --engine "$III_ENGINE_URL" "$1" --json '{}'; }
+          for _ in $(seq 300); do call router::models::list 2>/dev/null | grep -q claude-sonnet && call harness::chat-settings::get >/dev/null 2>&1 && up=1 && break; sleep 1; done
+          [ -n "$up" ] || { tail -60 "$S/compose.log"; exit 1; }
+          cd "$GITHUB_WORKSPACE/ade/web"; nohup node node_modules/vite/bin/vite.js preview --outDir node_modules/.dist --host 127.0.0.1 --port 49503 --strictPort > "$S/web.log" 2>&1 &
+          for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:49503/ && exit 0; sleep 0.5; done; cat "$S/web.log"; exit 1
+      - name: Try
+        run: |
+          mkdir -p pics "$RUNNER_TEMP/repos" && cp "$RUNNER_TEMP/scripts/try/${{ matrix.what }}.mjs" ade/web/node_modules/.try.mjs
+          PAGE_URL=http://localhost:49503/ SHOTS=$GITHUB_WORKSPACE/pics REPOS=$RUNNER_TEMP/repos timeout 1500 node ade/web/node_modules/.try.mjs
+      - name: Keep the logs
+        if: always()
+        run: mkdir -p pics && cp "$RUNNER_TEMP"/stack/*.log pics/ || true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: "pics-${{ matrix.what }}", path: pics/, retention-days: 3 }
