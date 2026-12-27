@@ -12,14 +12,17 @@ jobs:
       matrix:
         include:
           - name: tests
-            commit: 67fc2c28ace1098e3842b4cbe874193ac72e19c6
+            commit: 83a3dbe590651ed2657702ad70d30d93cfe54b1d
             run: |
               cat /sys/kernel/security/lsm; uname -r
               cargo fmt --check
               cargo test --locked --all-features --no-fail-fast
               cargo clippy --locked --all-targets --all-features -- -D warnings
+              # Nothing about the lock may have been skipped here.
+              cargo test --locked --all-features lock -- --nocapture > lock.txt 2>&1; tail -n 40 lock.txt
+              ! grep -n 'skipped:' lock.txt
           - name: program
-            commit: 67fc2c28ace1098e3842b4cbe874193ac72e19c6
+            commit: 83a3dbe590651ed2657702ad70d30d93cfe54b1d
             run: |
               cargo build --release --locked --bin tailscale
               sha256sum target/release/tailscale
