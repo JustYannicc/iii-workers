@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { Effect, Schema } from "effect";
 import { call } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
-import { test } from "vitest";
+import { onTestFinished, test, vi } from "vitest";
 
 import { switchOf } from "../src/agents.ts";
 import * as c from "../src/contracts.ts";
@@ -552,6 +552,10 @@ test("a write the person approved does not say what a closed chat is called", as
 });
 
 test("an edit the person approved does not say why a message of a closed chat is not edited", async () => {
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(Date.parse(SENT_AT) + 60_000);
   const world = twoNetworks();
   const editing = (room: "closedroom" | "open") => {
     const input = {

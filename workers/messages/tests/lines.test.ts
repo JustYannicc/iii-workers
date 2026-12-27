@@ -6,10 +6,19 @@ import assert from "node:assert/strict";
 import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { madeIn, unshownFields } from "person-approval/testing";
-import { test } from "vitest";
+import { afterAll, beforeAll, onTestFinished, test, vi } from "vitest";
 
 import * as c from "../src/contracts.ts";
-import { HeldKind, notCarriedBy } from "../src/model.ts";
+import { isWords } from "../src/lines.ts";
+import { MessageKind, notCarriedBy } from "../src/model.ts";
+
+// A moment after the message the edits and deletions below are about, which a network then still takes.
+beforeAll(() => {
+  vi.setSystemTime("2026-12-27T14:03:00Z");
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
 
 const ada = {
   chat: "bridges:!abcdefghijABCDEFGH:example.org",
@@ -44,6 +53,7 @@ const otherwiseMine = [
   { message_text: undefined },
   { sent_at: "2026-12-27T14:02:33.000Z" },
 ];
+const BESIDE_WORDS = MessageKind.literals.filter((kind) => !isWords(kind));
 const MESSAGE_HELD =
   "the hub changes only the message of this id that is the person's own, was sent then and begins so, and the card shows the id";
 const picture = {
@@ -145,7 +155,7 @@ test("the lines of an edit, a deletion, a reaction and a read mark say the same 
     plain: mine,
     samples: [
       ...otherwiseMine,
-      ...HeldKind.literals.map((message_kind) => ({ message_kind })),
+      ...BESIDE_WORDS.map((message_kind) => ({ message_kind })),
     ],
   });
   await shows(c.react, c.askedLines.react, {
@@ -194,6 +204,12 @@ test("an edit or a deletion says which message by its words and its time, never 
 });
 
 test("a deletion says what goes with the message beside its words, however little room there is", () => {
+  for (const message_kind of ["text", "notice"] as const) {
+    assert.equal(
+      c.askedLines.remove({ ...mine, message_kind }),
+      c.askedLines.remove(mine)
+    );
+  }
   const crowd = {
     ...group,
     message_text: "See you at the station. ".repeat(8),
@@ -208,7 +224,7 @@ test("a deletion says what goes with the message beside its words, however littl
     ["video", "a video"],
     ["voice", "a voice note"],
   ]);
-  for (const message_kind of HeldKind.literals) {
+  for (const message_kind of BESIDE_WORDS) {
     const held = new RegExp(
       `^Delete the message .*, (?:with )?${words.get(message_kind)}, (?:sent )?2026-12-27`,
       "u"
@@ -224,6 +240,48 @@ test("a deletion says what goes with the message beside its words, however littl
     c.askedLines.remove({ ...unsaid, message_kind: "image" }),
     /^Delete a message, with a picture, sent 2026-12-27 14:02:33\.512 UTC \((?:its text is not given here|text not given)\), /u
   );
+});
+
+test("a change the network no longer takes is refused before anybody is asked, and its line says so", () => {
+  onTestFinished(() => {
+    vi.setSystemTime("2026-12-27T14:03:00Z");
+  });
+  const edit = { ...mine, text: "See you at 9" };
+  /** What each says of a message of `network`, `minutes` after it was sent. */
+  const after = (minutes: number, network: string, recipients?: string) => {
+    vi.setSystemTime(Date.parse(mine.sent_at) + minutes * 60_000);
+    const at = { network, ...(recipients !== undefined && { recipients }) };
+    return [
+      {
+        input: c.edit.input,
+        line: c.askedLines.edit({ ...edit, ...at }),
+        sent: { ...edit, ...at },
+      },
+      {
+        input: c.remove.input,
+        line: c.askedLines.remove({ ...mine, ...at }),
+        sent: { ...mine, ...at },
+      },
+    ].map(({ input, line, sent }) => {
+      const late = line.startsWith("This will be refused: ");
+      assert.equal(Schema.is<unknown>(input)(sent), !late);
+      assert.equal(/only within .*, and this one is older/u.test(line), late);
+      return late ? "late" : "goes";
+    });
+  };
+  const DAY = 24 * 60;
+  assert.deepEqual(after(14, "WhatsApp"), ["goes", "goes"]);
+  assert.deepEqual(after(16, "whatsapp "), ["late", "goes"]);
+  assert.deepEqual(after(2 * DAY + 1, "WhatsApp"), ["late", "late"]);
+  assert.deepEqual(after(16, "X"), ["late", "goes"]);
+  assert.deepEqual(after(DAY - 1, "Signal"), ["goes", "goes"]);
+  assert.deepEqual(after(DAY + 1, "Signal"), ["late", "late"]);
+  // Its limits differ from chat to chat, and one's own chat at Signal has none: the backend says.
+  assert.deepEqual(after(9 * DAY, "Telegram"), ["goes", "goes"]);
+  assert.deepEqual(after(9 * DAY, "Signal", "nobody but the account"), [
+    "goes",
+    "goes",
+  ]);
 });
 
 test("in a group an edit says the new text, whom it reaches and as whom, all on the card", () => {

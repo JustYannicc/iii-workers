@@ -107,8 +107,10 @@ import { postgresInMemory } from "./support/postgres.ts";
 const asked: { id: string; input: unknown }[] = [];
 const listing = listFunctions;
 
-/** When the message a backend is asked for alone was sent. */
-const MINE_AT = "2026-12-01T11:00:00Z";
+/** When the message a backend is asked for alone was sent: a moment ago, so that it can be changed. */
+const MINE_AT = new Date(
+  (Math.floor(Date.now() / 60_000) - 1) * 60_000
+).toISOString();
 const message = (id: string, sent_at: string): Message => ({
   account: "acc",
   attachments: [{ id: "mxc://file", kind: "image" }],
@@ -2119,7 +2121,7 @@ test("the describe line says what a held write would do and who receives it, fro
     [
       `Send "hello" ${toAdaLine}`,
       `Send the file "a.png" ("image/png", 3 bytes) with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
-      `Delete the message "a private message", with a picture, sent 2026-12-01 11:00 UTC, for everyone ${toAdaLine}`,
+      `Delete the message "a private message", with a picture, sent ${MINE_AT.slice(0, 16).replace("T", " ")} UTC, for everyone ${toAdaLine}`,
       'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc (+15550199) on WhatsApp, sending "welcome"',

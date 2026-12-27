@@ -13,6 +13,7 @@ import { asked, takesOnly } from "person-approval/line";
 import { contactNames } from "./contact-names.ts";
 import {
   editLine,
+  editWrong,
   markReadLine,
   reactLine,
   removeLine,
@@ -26,9 +27,9 @@ import {
   BadId,
   BackendUnavailable,
   Chat,
-  HeldKind,
   Message,
   MessageEvent,
+  MessageKind,
   NeedsAnotherRoute,
   NoOwnChat,
   NoSuchBackend,
@@ -478,7 +479,7 @@ export const send = defineFunction({
   output: op.SendOutput,
 });
 
-const editAsk = asked(ofMessage(op.EditInput.fields), editLine);
+const editAsk = asked(ofMessage(op.EditInput.fields), editLine, editWrong);
 export const edit = defineFunction({
   ...sends("messages::edit"),
   description:
@@ -491,9 +492,9 @@ const removeAsk = asked(
   ofMessage({
     ...op.DeleteInput.fields,
     message_kind: optional(
-      HeldKind.annotate({
+      MessageKind.annotate({
         description:
-          "What goes with the message beside its text: its kind as messages::get gives it, or of a text with an attachment that one's kind. Leave it out for text or a notice alone. Checked before anything is done.",
+          "What goes with the message beside its words, and is deleted with it: its kind as messages::get gives it, or of a text with an attachment that one's kind. It may be left out for text alone, and where message_text may be. Checked before anything is done.",
       })
     ),
   }),

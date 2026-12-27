@@ -9,11 +9,10 @@ import { Refused } from "messages/backend";
 import { fromHub } from "messages/hub-only";
 
 import { edit, markRead, react, remove, send } from "./contracts.ts";
-import { isEdit, relation } from "./history-map.ts";
+import { relation } from "./history-map.ts";
 import { BACKEND } from "./http.ts";
 import { Machine } from "./machine.ts";
 import {
-  event,
   messages,
   reactionsTo,
   readUpTo,
@@ -21,8 +20,7 @@ import {
   sendEvent,
   upload,
 } from "./matrix.ts";
-import type { RoomEvent } from "./matrix.ts";
-import { selfOf } from "./portals.ts";
+import { ownMessage } from "./own-message.ts";
 import { note, onePortal, refuse } from "./shared.ts";
 import type { In } from "./shared.ts";
 import { writeAs } from "./write-account.ts";
@@ -106,96 +104,13 @@ export const sendLive = implement(send, (input) =>
   })
 );
 
-/**
- * The kinds of message an edit replaces, keeping the kind. Anything else would lose what it is or
- * carries (an image, a video, audio, a file, a sticker, a location), since the replacement holds
- * text alone; and a notice is what a bridge writes for a message it could not show, whose edit the
- * bridge drops while the homeserver accepts it (mautrix-go v0.34.0 bridgev2/portal.go L1299-1301,
- * with `bridge_notices` off as shipped).
- */
-const TEXT_KINDS: ReadonlySet<unknown> = new Set(["m.text", "m.emote"]);
-
-/** Why neither an edit nor a deletion of an event changes a message on the network, if so. */
-const whyNoMessage = (original: RoomEvent) => {
-  if (original.unsigned?.redacted_because !== undefined) {
-    return { route: "not_possible", why: "the message was deleted" } as const;
-  }
-  return isEdit(original)
-    ? ({
-        route: "not_possible",
-        why: "this is an edit of another message; name the message it changed",
-      } as const)
-    : undefined;
-};
-
-/** Why an edit of `original` would not change the message on the network, if it would not. */
-const whyNotEdited = (original: RoomEvent) => {
-  const none = whyNoMessage(original);
-  if (none !== undefined) {
-    return none;
-  }
-  const plainText =
-    original.type === "m.room.message" &&
-    TEXT_KINDS.has(original.content.msgtype);
-  return plainText
-    ? undefined
-    : ({
-        route: "another_route",
-        why: "only plain text is edited here; a message with a file, a location or anything else is edited in the network's own app",
-      } as const);
-};
-
-/**
- * The message a write changes, read on the homeserver, which reaches nobody: only one the account
- * sent. A bridge hands a deletion on under the message's own sender, and where the person is a
- * group's admin WhatsApp then deletes what somebody else wrote.
- */
-const ownEvent = (input: {
-  readonly account: string;
-  readonly chat: string;
-  readonly message: string;
-}) =>
-  Effect.gen(function* reading() {
-    const { user } = yield* Machine;
-    const original = yield* event(input.chat, input.message);
-    if (!selfOf(user, input.account)(original.sender)) {
-      return yield* new Refused({
-        backend: BACKEND,
-        reason:
-          "this account did not send that message, as far as its bridge says, so it is left as it is",
-      });
-    }
-    return original;
-  });
-
-/** Refuses to change a message, for the network of its chat. */
-const leftAsItIs = (
-  operation: "delete" | "edit",
-  chat: string,
-  {
-    route,
-    why,
-  }: {
-    readonly route: "another_route" | "not_possible";
-    readonly why: string;
-  }
-) =>
-  Effect.gen(function* refusing() {
-    const portal = yield* onePortal(chat);
-    return yield* refuse(operation, route, why, portal.info.network);
-  });
-
 export const editLive = implement(edit, (input) =>
   Effect.gen(function* editing() {
     yield* fromHub("bridges");
     yield* writeAs(
       input,
       Effect.gen(function* replacing() {
-        const original = yield* ownEvent(input);
-        const refusal = whyNotEdited(original);
-        if (refusal !== undefined) {
-          return yield* leftAsItIs("edit", input.chat, refusal);
-        }
+        const original = yield* ownMessage("edit", input);
         const msgtype = String(original.content.msgtype);
         return yield* sendEvent(input.chat, "m.room.message", {
           body: `* ${input.text}`,
@@ -214,20 +129,19 @@ export const deleteLive = implement(remove, (input) =>
   Effect.gen(function* deleting() {
     yield* fromHub("bridges");
     if (input.for_everyone === false) {
-      return yield* leftAsItIs("delete", input.chat, {
-        route: "another_route",
-        why: "the network's own app deletes a message for its owner alone; here a message is unsent for everyone",
-      });
+      const portal = yield* onePortal(input.chat);
+      return yield* refuse(
+        "delete",
+        "another_route",
+        "the network's own app deletes a message for its owner alone; here a message is unsent for everyone",
+        portal.info.network
+      );
     }
     yield* writeAs(
       input,
-      Effect.gen(function* unsending() {
-        const refusal = whyNoMessage(yield* ownEvent(input));
-        if (refusal !== undefined) {
-          return yield* leftAsItIs("delete", input.chat, refusal);
-        }
-        return yield* redact(input.chat, input.message);
-      })
+      ownMessage("delete", input).pipe(
+        Effect.andThen(redact(input.chat, input.message))
+      )
     );
     return DONE;
   })

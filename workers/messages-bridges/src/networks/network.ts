@@ -94,6 +94,11 @@ export interface NetworkModule {
    */
   readonly notAnother?: (channel: string, ghost: string) => boolean;
   /**
+   * Whether the network takes several files and a text as one message, of which its bridge makes one
+   * here each: deleting or editing one is then deleting or editing all of it.
+   */
+  readonly sendsAsOne?: boolean;
+  /**
    * Refuses a field the bridge asks before it is shown, in plain words, ending the sign-in (its
    * login stopped at the bridge); none: the field is asked.
    */
@@ -185,6 +190,7 @@ export interface Network {
   readonly otherIn: NonNullable<NetworkModule["otherIn"]>;
   readonly notAnother: NonNullable<NetworkModule["notAnother"]>;
   readonly secondId: NonNullable<NetworkModule["secondId"]>;
+  readonly sendsAsOne: boolean;
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
   readonly removing: string | undefined;
@@ -202,11 +208,12 @@ const refuseNone = (_field: AskedByBridge): string | undefined => undefined;
 const readsNone = (_channel: string, _login: string): string | undefined =>
   undefined;
 
-/** Who is in a network's chats, as far as its module can read it from their ids. */
+/** Who is in a network's chats, as far as its module reads it from their ids, and what a message is. */
 const peopleFor = (module: NetworkModule | undefined) => ({
   notAnother: module?.notAnother ?? (() => false),
   otherIn: module?.otherIn ?? readsNone,
   secondId: module?.secondId ?? (() => false),
+  sendsAsOne: module?.sendsAsOne ?? false,
 });
 
 /** How a network's module speaks of its logins to the person, or the defaults. */

@@ -25,7 +25,7 @@ import { bytesOf } from "./files.ts";
 import { tag } from "./ids.ts";
 import { mayReadChat } from "./networks.ts";
 import type { SendInput } from "./operations.ts";
-import { checkedHeld, checkedMessage } from "./own-message.ts";
+import { checkedKind, checkedMessage } from "./own-message.ts";
 import { answerOf, inChat, plainInChat, withoutShown } from "./write.ts";
 
 export const sendLive = implement(send, (input) =>
@@ -79,7 +79,7 @@ export const removeLive = implement(remove, (input) =>
     return yield* inChat(
       input,
       checkedMessage(input).pipe(
-        Effect.andThen((found) => checkedHeld(input, found)),
+        Effect.andThen((found) => checkedKind(input, found)),
         Effect.as({ chat, message })
       ),
       (b) => b.delete,

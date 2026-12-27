@@ -71,6 +71,8 @@ export const twitter: NetworkModule = {
   },
   removing: X_REMOVING,
   sessionLeft: X_SESSION_LEFT,
+  // pkg/connector/msgconv.go: each file after the first is a message of its own here.
+  sendsAsOne: true,
   refuseField: (field) => {
     if (field.id === "pin" && field.name === "Create your PIN code") {
       return ENDS.setPin();
