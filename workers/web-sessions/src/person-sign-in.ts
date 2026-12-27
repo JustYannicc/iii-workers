@@ -11,7 +11,7 @@ import type { RenewalWindow } from "./app-check.ts";
 import type { Tab } from "./browser.ts";
 import { captureLogin } from "./capture.ts";
 import { savedOnceClosed } from "./closed-tab.ts";
-import type { RouteUnavailable, Site } from "./contracts.ts";
+import type { RouteUnavailable, Site, Why } from "./contracts.ts";
 import { expiryOf, noteExpiry } from "./expiry.ts";
 import { openTab } from "./gate.ts";
 import { keepSignIn, onceMore } from "./keep-sign-in.ts";
@@ -182,6 +182,15 @@ export const byPerson = (
         log.set({ web: { last_page: page } });
       }
     });
+    /** Ends it unfinished, for the reason the page they were on gives where that says more. */
+    const endUnfinished = (why: Why, fix?: string, status?: number) => {
+      const ended = notice.endedAs(why);
+      return Effect.andThen(
+        noteLastPage,
+        // Another reason has words of its own.
+        ended === why ? failed(why, fix, status) : failed(ended)
+      );
+    };
     /** iii noticed them, and the check did not say no: never lost when the tab or the time ends. */
     let seemsIn = false;
     // They may have closed it because they were done: the site decides before anything fails.
@@ -203,8 +212,7 @@ export const byPerson = (
       if (settled) {
         return;
       }
-      yield* noteLastPage;
-      yield* failed("sign_in_incomplete");
+      yield* endUnfinished("sign_in_incomplete");
     });
     for (;;) {
       const end = yield* waitOnce(rec, waits(words));
@@ -246,8 +254,7 @@ export const byPerson = (
       }
       if (toDo.next === "fail") {
         const { fix, status, why } = toDo.reason;
-        yield* noteLastPage;
-        return yield* failed(why, fix, status);
+        return yield* endUnfinished(why, fix, status);
       }
       const session = yield* wholeSession(
         tab,

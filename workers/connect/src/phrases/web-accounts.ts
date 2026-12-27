@@ -35,7 +35,7 @@ export const webAccountsPhrases = {
   "web-accounts.why.signed-out": "signed_out",
   "web-accounts.why.unknown": "unknown",
   "web-accounts.reason.captcha":
-    "The site wants to see that a person is there.",
+    "The site shows a security check. Sign in again and finish it there. If it keeps coming back, this sign-in doesn't work in iii's browser for now.",
   "web-accounts.reason.confirm-identity":
     "The site asks you to confirm who you are. Finish the security check in the Browser.",
   "web-accounts.reason.never-signed-in": "It has not been signed in yet.",
