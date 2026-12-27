@@ -2,7 +2,7 @@
 import * as Schema from "effect/Schema";
 import { defineFunction } from "iii-effect/contract";
 import { describeContract, describeId } from "person-approval/contract";
-import { approvalLine, asked, cutSized, line } from "person-approval/line";
+import { approvalLine, asked, cutNameSized, line } from "person-approval/line";
 
 import { CopyFailed } from "./copy-errors.ts";
 import { NoSuchEpisode, NotThatEpisode } from "./episode-errors.ts";
@@ -69,8 +69,8 @@ export const copying = asked(
   ({ private_now, show_now, title_now }) =>
     approvalLine(
       private_now
-        ? line`Download ${cutSized(title_now)} of the private show ${cutSized(show_now)} as you, into iii's storage; its host counts that as a download of yours`
-        : line`Download ${cutSized(title_now)} of ${cutSized(show_now)} into iii's storage`
+        ? line`Download ${cutNameSized(title_now)} of the private show ${cutNameSized(show_now)} as you, into iii's storage; its host counts that as a download of yours`
+        : line`Download ${cutNameSized(title_now)} of ${cutNameSized(show_now)} into iii's storage`
     )
 );
 

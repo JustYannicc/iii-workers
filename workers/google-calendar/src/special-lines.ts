@@ -9,7 +9,7 @@ import {
   shorter,
 } from "person-approval/line";
 
-import { sized } from "./event-parts.ts";
+import { sized, titleSaid } from "./event-parts.ts";
 import { seenByAll, thenPublic, toPublic } from "./reached.ts";
 import { spanOf } from "./span.ts";
 import type { Span } from "./span.ts";
@@ -58,7 +58,7 @@ const IN_GMAIL = shorter(
 
 export const outOfOfficeLine = (input: Declining) =>
   approvalLine(
-    line`Say ${sized(input.summary ?? "Out of office")}, ${spanOf(input)}, on ${shorter(own("the person's primary"), own("their"))} ${toPublic(input.public_calendar)}calendar, to all who see it${IN_GMAIL}${thenPublic(input.public_calendar)}${declined(input)}`,
+    line`Say ${titleSaid(input.summary ?? "Out of office")}, ${spanOf(input)}, on ${shorter(own("the person's primary"), own("their"))} ${toPublic(input.public_calendar)}calendar, to all who see it${IN_GMAIL}${thenPublic(input.public_calendar)}${declined(input)}`,
     { account: input.account }
   );
 
@@ -71,7 +71,7 @@ export const decliningFocusLine = (
   input: Declining & { readonly chat_status?: keyof typeof CHAT }
 ) =>
   approvalLine(
-    line`Block ${sized(input.summary ?? "Focus time")}, ${spanOf(input)}, on the person's primary calendar${input.chat_status === undefined ? nothing : own(CHAT[input.chat_status])}${seenByAll(input.public_calendar)}${declined(input)}`,
+    line`Block ${titleSaid(input.summary ?? "Focus time")}, ${spanOf(input)}, on the person's primary calendar${input.chat_status === undefined ? nothing : own(CHAT[input.chat_status])}${seenByAll(input.public_calendar)}${declined(input)}`,
     { account: input.account }
   );
 
@@ -94,7 +94,7 @@ export const workingLocationLine = (
       ? nothing
       : line`, building ${exact(input.building_id)}`;
   const label =
-    input.label === undefined ? nothing : line`, ${sized(input.label)}`;
+    input.label === undefined ? nothing : line`, ${titleSaid(input.label)}`;
   return approvalLine(
     line`Show that the person works from ${own(WHERE[input.where])}${label}${building}, ${spanOf(input)}, to all who see their calendar, even only its busy times${seenByAll(input.public_calendar)}`,
     { account: input.account }

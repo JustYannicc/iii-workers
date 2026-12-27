@@ -7,6 +7,7 @@ import {
   addressList,
   approvalLine,
   cut,
+  cutName,
   exact,
   line,
   nothing,
@@ -87,7 +88,7 @@ export const { contract: runExtension, describe: describeRunExtension } =
     }),
     line: (input) =>
       approvalLine(
-        line`Run ${cut(input.function)} of the Apps Script ${exact(input.script_id)} on the Google Doc ${exact(input.document_title)}${input.parameters === undefined ? nothing : line` with ${cut(JSON.stringify(input.parameters))}`}: it can do anything the script may do as this account`,
+        line`Run ${cutName(input.function)} of the Apps Script ${exact(input.script_id)} on the Google Doc ${exact(input.document_title)}${input.parameters === undefined ? nothing : line` with ${cut(JSON.stringify(input.parameters))}`}: it can do anything the script may do as this account`,
         { account: input.account }
       ),
     onBehalf: "administers",

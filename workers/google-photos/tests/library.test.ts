@@ -420,10 +420,10 @@ test("an approval line says what is shared, how much in ISO 4217's decimals, and
       "Order prints of 1 photos from Google account default, paying at most 1.500 KWD",
       "Order prints of 1 photos from Google account default, paying at most 10000.00 HUF",
       "Order prints of 1 photos from Google account default, paying at most 25.000 IQD",
-      "Share the album album-1 of Google account default with someone@example.com",
+      'Share the album album-1 of Google account default with "someone@example.com"',
       "Share 5 photos (i1, i2, i3 and 2 more) of Google account default with anyone with the link",
       "Change Google Photos settings of account default: face groups off, memories on",
-      "Join the shared album at https://photos.app.goo.gl/example as Google account default, which its owner and members see",
+      'Join the shared album at "https://photos.app.goo.gl/example" as Google account default, which its owner and members see',
     ]
   );
 });
