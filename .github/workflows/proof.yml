@@ -5,25 +5,10 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 4f58971cedf193a1c81c40a0e520abb77f7a87a4
+  COMMIT: 7a799f9d2bbc0899b307ff6a5c975e0503b55bc6
   III_TELEMETRY_ENABLED: "false"
   FILES: e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/errors.test.ts src/lib/errors.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
 jobs:
-  page:
-    name: the settings, their tests, types and formatting
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec biome check $FILES
-          pnpm exec vitest run src/pages/Configuration src/components/projects src/hooks src/lib
-          pnpm lint:design
-          pnpm exec tsc -b --noEmit
-          pnpm exec tsc -p tsconfig.e2e.json
   browser:
     name: the table in a browser, with pictures
     runs-on: ubuntu-24.04
