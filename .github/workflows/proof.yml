@@ -11,11 +11,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "harness, the user's own words", commit: ef97e6957e55dc96da293cdf88867119f6691966, dir: harness }
-          - { name: "harness, collecting", commit: d34a29b187bb1f69f4828189d43e0b6bed73896d, dir: harness }
-          - { name: "harness, asks before each call", commit: 61430355681fd0f2d908edc4130deeba50a8d97e, dir: harness }
-          - { name: "iii-directory, all three", commit: 61430355681fd0f2d908edc4130deeba50a8d97e, dir: iii-directory }
-          - { name: "ade/web, the user's own words", commit: ef97e6957e55dc96da293cdf88867119f6691966, dir: ade/web }
+          - { name: "harness, the user's own words", commit: 5c7b6bdf05c4d9832c8d8781dc6a22810fb2f2d4, dir: harness }
+          - { name: "harness, collecting", commit: b42dbdf7a2dcdcad955e18e928f8bcbcf003608c, dir: harness }
+          - { name: "harness, asks before each call", commit: 16c9de454372c92cb0b288cc73f6d256a407295f, dir: harness }
+          - { name: "iii-directory, the user's own words", commit: 5c7b6bdf05c4d9832c8d8781dc6a22810fb2f2d4, dir: iii-directory }
+          - { name: "iii-directory, collecting", commit: b42dbdf7a2dcdcad955e18e928f8bcbcf003608c, dir: iii-directory }
+          - { name: "iii-directory, asks before each call", commit: 16c9de454372c92cb0b288cc73f6d256a407295f, dir: iii-directory }
+          - { name: "ade/web, the user's own words", commit: 5c7b6bdf05c4d9832c8d8781dc6a22810fb2f2d4, dir: ade/web }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
