@@ -11,8 +11,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "drop in the rich box, tests", commit: 696bf49ffb5170a66086371fcf566676e606bf97, base: 5d344f00366ff87e3e62e16fc188ea0a658f19da, run: "pnpm exec vitest run src/components/chat/composer src/components/chat/Composer.drop-chat.test.tsx src/components/chat/Composer.insert.test.tsx src/components/chat/lexical src/components/sidebar" }
-          - { name: "drop in the rich box, types and lint", commit: 696bf49ffb5170a66086371fcf566676e606bf97, base: 5d344f00366ff87e3e62e16fc188ea0a658f19da, run: "lint" }
+          - { name: "files by name in the rich box, tests", commit: cc3186b044b2220cbf5affbb44b61cd0707f5a51, base: e612f25a11142eae34c6259341e511a0967e1605, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/components/chat/Composer.insert.test.tsx src/components/chat/lexical/AttachmentNode.test.ts" }
+          - { name: "files by name in the rich box, types and lint", commit: cc3186b044b2220cbf5affbb44b61cd0707f5a51, base: e612f25a11142eae34c6259341e511a0967e1605, run: "lint" }
+          - { name: "files by name in our build's box, tests", commit: e73e6657938a0ef98701dbeb00f70cda0ddac329, base: e2807a8a919b05b29ba562dfd3975da0a0deb80a, run: "pnpm exec vitest run src/components/chat/composer src/lib/composer-editor src/lib/attachments src/lib/backend src/components/chat/Composer.insert.test.tsx" }
+          - { name: "files by name in our build's box, types and lint", commit: e73e6657938a0ef98701dbeb00f70cda0ddac329, base: e2807a8a919b05b29ba562dfd3975da0a0deb80a, run: "lint" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9" }
