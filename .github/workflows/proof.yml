@@ -12,8 +12,8 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "the clean-up's last look, harness: clippy and format", os: ubuntu-24.04, commit: "418b1c1381cdb3c3aa5542479495a2c1219bf066", folder: harness, run: "lint && cargo fmt --all -- --check" }
-          - { name: "the clean-up's last look, harness: all tests", os: ubuntu-24.04, commit: "418b1c1381cdb3c3aa5542479495a2c1219bf066", folder: harness, run: "cargo test --locked --no-fail-fast" }
+          - { name: "the clean-up's last look, harness: clippy and format", os: ubuntu-24.04, commit: "a1d2c93eeecba66ae650c76100c3ffbb15ae3b96", folder: harness, run: "lint && cargo fmt --all -- --check" }
+          - { name: "the clean-up's last look, harness: all tests", os: ubuntu-24.04, commit: "a1d2c93eeecba66ae650c76100c3ffbb15ae3b96", folder: harness, run: "cargo test --locked --no-fail-fast" }
           - { name: "a spawn's worktree, harness: clippy, format and its tests", os: ubuntu-24.04, commit: "1cc52bb7eb99f2a87e65df4c61a7be2a14204256", folder: harness, run: "red=0; lint || red=1; cargo fmt --all -- --check || red=1; cargo test --locked worktree || red=1; cargo test --locked delegation || red=1; cargo test --locked subagent || red=1; exit $red" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
