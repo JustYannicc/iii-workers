@@ -5,9 +5,9 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 68789171f0672e7c5753925af146eb75da37a8d9
+  COMMIT: 180e4e4a295faa4caacf7f7fa01d36001e0c00f7
   III_TELEMETRY_ENABLED: "false"
-  FILES: e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
+  FILES: e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/errors.test.ts src/lib/errors.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
 jobs:
   page:
     name: the settings, their tests, types and formatting
