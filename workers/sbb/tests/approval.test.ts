@@ -81,7 +81,7 @@ test("the person reads what, from which account and for how much", async () => {
   assert.ok(bought._tag === "Success");
   assert.equal(
     bought.success.summary,
-    "Buy Point-to-point ticket, Half Fare, second class, Bern to Lausanne leaving 2026-12-11T08:32:00+01:00, from SBB account personal, for CHF 38.50"
+    'Buy "Point-to-point ticket, Half Fare", second class, "Bern" to "Lausanne" leaving "2026-12-11T08:32:00+01:00", from SBB account "personal", for CHF 38.50'
   );
 
   const refund = await run(

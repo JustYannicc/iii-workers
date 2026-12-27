@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { EvlogLogger, guard, implement, serve } from "iii-effect";
 import type { FunctionSpec } from "iii-effect/contract";
 import { implementDescription, refusing } from "person-approval";
+import { idAsShown, quotedName } from "person-approval/line";
 import { versionLive } from "watching/backend";
 
 import {
@@ -135,7 +136,7 @@ const describeChange = ({
     | undefined;
   readonly plan?: string | undefined;
 }) => {
-  const whose = `the Nebula membership of ${account === undefined ? "the default account" : `account ${account}`}`;
+  const whose = `the Nebula membership of ${account === undefined ? "the default account" : `account ${quotedName(account)}`}`;
   const cost =
     charge === undefined
       ? ""
@@ -146,7 +147,7 @@ const describeChange = ({
   if (action === "resume") {
     return `Resume ${whose}${cost}`;
   }
-  return `Change ${whose} to ${plan === undefined ? "another plan" : `the ${plan} plan`}${cost}`;
+  return `Change ${whose} to ${plan === undefined ? "another plan" : `the ${idAsShown(plan)} plan`}${cost}`;
 };
 
 /** What the person approving a membership change reads: what, which account, how much. */
@@ -172,7 +173,7 @@ export const setFollowingLive = implement(
 export const describeFollowingLive = implementDescription(
   describeFollowing,
   ({ account, channel, following }: typeof setFollowing.input.Type) =>
-    `${following ? "Follow" : "Stop following"} the Nebula channel ${channel} as ${account === undefined ? "the default account" : `account ${account}`}`
+    `${following ? "Follow" : "Stop following"} the Nebula channel ${idAsShown(channel)} as ${account === undefined ? "the default account" : `account ${quotedName(account)}`}`
 );
 
 /** What acts in the person's name where others see it: following or unfollowing a creator. */

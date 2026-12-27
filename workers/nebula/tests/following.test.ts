@@ -157,7 +157,7 @@ test("the person approving reads what, which channel and which account", async (
     ).pipe(Effect.provide(worker))
   );
   assert.deepEqual(summaries, [
-    "Follow the Nebula channel some-creator as account personal",
+    'Follow the Nebula channel some-creator as account "personal"',
     "Stop following the Nebula channel some-creator as the default account",
   ]);
 });

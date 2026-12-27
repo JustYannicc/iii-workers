@@ -76,7 +76,7 @@ test("the approval line says where the order goes, a delivery without an address
   const [delivery, noAddress] = result.success;
   assert.match(
     delivery ?? "",
-    /delivered to Example Street 1, 8000 Sampletown/u
+    /delivered to "Example Street 1, 8000 Sampletown"/u
   );
   assert.match(noAddress ?? "", /delivered to the account's default address/u);
 });

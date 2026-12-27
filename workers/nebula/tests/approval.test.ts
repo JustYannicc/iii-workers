@@ -270,9 +270,9 @@ test("the person approving reads what, which account and how much", async () => 
     ).pipe(Effect.provide(worker))
   );
   assert.deepEqual(summaries, [
-    "Change the Nebula membership of account personal to the annual plan, USD 5.99 each period",
+    'Change the Nebula membership of account "personal" to the annual plan, USD 5.99 each period',
     "Cancel the Nebula membership of the default account at the end of its period",
-    "Resume the Nebula membership of account personal, USD 5.99 each period",
+    'Resume the Nebula membership of account "personal", USD 5.99 each period',
   ]);
 });
 
