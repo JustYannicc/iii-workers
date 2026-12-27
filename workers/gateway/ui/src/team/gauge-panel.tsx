@@ -136,7 +136,7 @@ const reading = (row: Estimate): Dial => {
 const reserveNeed = (row: Estimate) => {
   if (row.largeRequests) {
     return row.additional === 0
-      ? "Nothing"
+      ? "Nothing known to be missing"
       : "More accounts. How many depends on the order of large requests.";
   }
   if (row.additional === 0) {

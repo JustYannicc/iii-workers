@@ -11,7 +11,7 @@ import { alerts, pausedRecoveries } from "../src/alarms.ts";
 import { published } from "../src/capacity-forecast.ts";
 import { recapture } from "../src/capture-format.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
-import { session, week } from "../src/claude-inventory.ts";
+import { limit, session, week } from "../src/claude-inventory.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
@@ -195,4 +195,39 @@ test("Claude keeps its exact number beside such a pool", () => {
       alone.dials.providers[0].sparePercent
   );
   assert.ok(claude && !("largeRequests" in claude));
+});
+
+test("a pool whose week is right at the edge warns all day or not at all", () => {
+  // One account whose weeks follow the calendar, and half a day after the second.
+  const all = bookedPool({
+    ...pool,
+    accounts: 1,
+    booked: 30,
+    busy: 0.62,
+    joined: true,
+    weeks: 3,
+  });
+  const opens = all.findIndex((row) => row.at >= start + 2 * week);
+  const used = all.slice(0, opens).map((row) => {
+    const left = row.routes[0]?.windows.find((w) => w.periodMs === week);
+    return limit - (left?.remaining ?? limit);
+  });
+  const most = Math.max(...used);
+  const warns = (kept: number, hours: number) => {
+    const known = all.slice(0, opens + 1 + hours * 60);
+    const evidence = evidenceFor(known, people, "codex", "slot-0");
+    const reserve = (limit - most + kept) / limit;
+    const policy = { ...evidence.policy, reserve };
+    return warningOf({ ...evidence, policy }).details !== undefined;
+  };
+  // Only closed weeks count, and those don't change while the next one runs.
+  for (const [kept, expected] of [
+    [-1, false],
+    [100, true],
+  ] as const) {
+    assert.deepEqual(
+      [0, 1, 5, 12].map((hours) => warns(kept, hours)),
+      [expected, expected, expected, expected]
+    );
+  }
 });
