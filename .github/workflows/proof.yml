@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: a5df91e4b2212c14aa24b5bf5bb782c9825b5bfc
+  COMMIT: 35ba265a1ce91725cb7d1d19b3bcab827facdc98
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -60,6 +60,9 @@ jobs:
       - name: The files that hold the wire's shape, as the code writes them
         if: failure()
         run: cd code/computer && UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas; git diff
+      - name: The committed try on this Mac
+        if: always()
+        run: cd code/computer && cargo test --locked --all-features --test snapshots_live -- --ignored
       - name: Get the engine
         run: |
           mkdir engine && cd engine
