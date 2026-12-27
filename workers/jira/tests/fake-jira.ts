@@ -94,7 +94,16 @@ const invalid = (field: string, message: string): Answer => ({
 
 // Request bodies as Jira reads them; one that does not fit is Jira's 400.
 const Fields = Schema.Record(Schema.String, Schema.Unknown);
-const FieldsBody = Schema.Struct({ fields: Schema.optionalKey(Fields) });
+const FieldsBody = Schema.Struct({
+  fields: Schema.optionalKey(Fields),
+  update: Schema.optionalKey(
+    Schema.Struct({
+      labels: Schema.optionalKey(
+        Schema.Array(Schema.Record(Schema.String, Schema.String))
+      ),
+    })
+  ),
+});
 const SearchBody = Schema.Struct({
   fields: Schema.optionalKey(Schema.Array(Schema.String)),
   jql: Schema.optionalKey(Schema.String),
@@ -333,8 +342,19 @@ export const fakeJira = (
     };
 
   const updateIssue = onIssue((issue, { body }) => {
-    const fields = Option.getOrUndefined(decode(FieldsBody, body))?.fields;
-    Object.assign(issue.fields, fields ?? {}, { updated: now() });
+    const { fields = {}, update } =
+      Option.getOrUndefined(decode(FieldsBody, body)) ?? {};
+    Object.assign(issue.fields, fields, { updated: now() });
+    for (const { add, remove } of update?.labels ?? []) {
+      const has = Option.getOrElse(
+        decode(Schema.Array(Schema.String), issue.fields.labels),
+        () => []
+      );
+      issue.fields.labels = [
+        ...has.filter((label) => label !== remove && label !== add),
+        ...(add === undefined ? [] : [add]),
+      ];
+    }
     return empty;
   });
 

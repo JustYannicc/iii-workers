@@ -109,6 +109,14 @@ export const createIssueAsked = askedByHand(
 export const createIssue = createIssueAsked.contract;
 export const describeCreateIssue = createIssueAsked.line;
 
+/** Labels that are changed one by one. Jira takes none with a space in it. */
+const labelsOf = (description: string) =>
+  Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(/^\S{1,255}$/u)))
+      .check(Schema.isMinLength(1), Schema.isMaxLength(20))
+      .annotate({ description })
+  );
+
 export const updateIssueAsked = askedByHand(
   {
     description:
@@ -123,6 +131,9 @@ export const updateIssueAsked = askedByHand(
     id: "jira::issues::update",
     input: openInput({
       account,
+      add_labels: labelsOf(
+        "Labels it gets beside those it has. Nobody else's change to its labels is lost by it."
+      ),
       assignee_id: Schema.optionalKey(
         Schema.NullOr(Schema.String).annotate({
           description:
@@ -147,10 +158,11 @@ export const updateIssueAsked = askedByHand(
       labels: Schema.optionalKey(
         Schema.Array(Schema.String).annotate({
           description:
-            "The labels it has afterwards, replacing the ones before: names.dropped says which go. jira::api::edit-issue adds or removes single ones by body.update.",
+            "The labels it has afterwards, replacing the ones before: names.dropped says which go. add_labels and remove_labels change single ones.",
         })
       ),
       priority: Schema.optionalKey(Schema.String),
+      remove_labels: labelsOf("Labels it loses; the others stay."),
       site,
       summary: Schema.optionalKey(
         Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))

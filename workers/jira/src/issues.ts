@@ -277,12 +277,25 @@ export const updateIssueLive = implement(updateIssue, (input) =>
     yield* requirePersonApproval(updateIssue);
     const log = yield* EvlogLogger;
     const at = yield* siteOf(input, { issue: input.key });
-    const { description, description_adf, unchanged_since } = input;
+    const {
+      add_labels = [],
+      description,
+      description_adf,
+      remove_labels = [],
+      unchanged_since,
+    } = input;
+    const labels = [
+      ...add_labels.map((label) => ({ add: label })),
+      ...remove_labels.map((label) => ({ remove: label })),
+    ];
     const fields = {
       ...editable(input),
       ...given({ description: description_adf }),
     };
-    const changed = Object.keys(fields);
+    const changed = [
+      ...Object.keys(fields),
+      ...(labels.length > 0 ? ["labels"] : []),
+    ];
     log.set({ jira: { changed } });
     const { updated = null, ...before } = yield* updateIssueAsked
       .heldTo(input, at)
@@ -314,7 +327,7 @@ export const updateIssueLive = implement(updateIssue, (input) =>
             textsAt(input.names, "dropped")
           );
     yield* at.send({
-      body: { fields },
+      body: { fields, ...(labels.length > 0 && { update: { labels } }) },
       method: "PUT",
       ...at.issue(input.key),
     });

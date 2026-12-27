@@ -44,7 +44,7 @@ It needs `connect` running on the same engine and an Atlassian account with Jira
 - `jira::issues::search` — issues matching JQL, with key, summary, status, type, priority, assignee and project.
 - `jira::issues::get`, `jira::linked-items::read` — one issue with its description as text, labels, dates, parent and subtasks; how many issues stand at once, by host and key, on any site the accounts reach. One in `unread` could not be read this time: ask again later. One in `refused` was never asked about, and its `message` says what to change. One in no list is gone, or no account may see it.
 - `jira::issues::create`, `jira::issues::delete` — a new issue or subtask in a project; deleting one for good.
-- `jira::issues::update` — change summary, description, assignee, priority, labels, due date or any field.
+- `jira::issues::update` — change summary, description, assignee, priority, labels (single ones by `add_labels` and `remove_labels`), due date or any field.
 - `jira::issues::start-watching`, `jira::issues::stop-watching` — the person themselves watches an issue or stops; runs.
 - `jira::filters::create`, `jira::filters::update`, `jira::filters::set-columns`, `jira::dashboards::create`, `jira::dashboards::copy`, `jira::dashboards::update`, `jira::dashboards::add-gadget`, `jira::dashboards::update-gadget` — the person's own private filters and dashboards; they run, and fail with `AsksFirst` naming the function that asks when others can see the thing.
 - `jira::transitions::list`, `jira::issues::transition` — the moves an issue can take now, and making one.
