@@ -1,0 +1,106 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+jobs:
+  console:
+    name: ${{ matrix.part.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part:
+          - { name: built-in-themes, commit: bfa48f9f8b86eed3fca9bc55d07f9ffcb6007a10 }
+          - { name: own-themes, commit: 51d380cf1bc73cd3d619d45fa9d9120fbc019629 }
+          - { name: themes-from-agents, commit: 3a24f8030db720ab48a135b2e62653533e24efe4 }
+          - { name: own-css, commit: 87895f07c2dbb4dbd302cf22a119ec3c502302ae, spec: own-css.spec.ts }
+          - { name: background-picture, commit: bb780eacf1c6bad660290be1c28b7ebe9b9826db, spec: chat-picture.spec.ts }
+          - { name: text-direction, commit: e887ad8c45f84da801ad85fe01d1a40d7047792f }
+          - { name: effort-as-bars, commit: c675a5c19a1dd7d31a40461c4f39bb21acee3832 }
+          - { name: one-panel-width, commit: 1cea1b9cf2361887b6f83ecbae72f4cb70b06f05 }
+          - { name: maths, commit: ecfe9a6bf72d186686bef9f858a1a62f22518aff }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        env:
+          COMMIT: ${{ matrix.part.commit }}
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - name: Install, as iii's job does
+        run: pnpm --filter 'chat-app...' --filter '@iii-workers/shell-ui...' --filter '@iii-workers/console-worker-ui...' install --frozen-lockfile
+      - name: Formatter and linter
+        if: always()
+        run: pnpm --filter chat-app lint
+      - name: Design rules
+        if: always()
+        run: pnpm --filter chat-app lint:design
+      - name: Build, with the types
+        if: always()
+        run: pnpm --filter chat-app build
+      - name: All tests of the console
+        if: always()
+        run: pnpm --filter chat-app test
+      - name: The browser test
+        if: always() && matrix.part.spec
+        working-directory: ade/web
+        env:
+          SPEC: ${{ matrix.part.spec }}
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec tsc -p tsconfig.e2e.json
+          pnpm exec playwright test "e2e/$SPEC" --workers=1
+  look-eval:
+    name: the weekly run's steps, without the key
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: always
+      III_RELEASE_TAG: 'iii/v0.27.0'
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" 3a24f8030db720ab48a135b2e62653533e24efe4 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # v1
+        with:
+          toolchain: 1.97.1
+
+      # ade/build.rs builds the pages the worker embeds.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+
+      - name: Install pinned iii engine
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 3 --retry-connrefused --retry-delay 5 \
+            https://install.iii.dev/iii/main/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Before the step that has the key: nothing is built with it.
+      - name: Build the test
+        run: |
+          set -euo pipefail
+          # Cargo builds the worker beside it: only the test's own path.
+          bin="$(cargo test --locked --manifest-path ade/Cargo.toml --test asks_for_a_look \
+            --no-run --message-format=json |
+            jq -er 'select(.reason == "compiler-artifact" and .target.name == "asks_for_a_look" and .profile.test) | .executable')"
+          echo "LOOK_BIN=$bin" >> "$GITHUB_ENV"
+
+      - name: The built test starts, and its own checks pass
+        run: iii --version && "$LOOK_BIN"
