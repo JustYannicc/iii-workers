@@ -14,7 +14,7 @@ jobs:
           - { what: "monday: all tests, part 2 of 2", commit: 595a68207817ff9b96de1f51c785311c5fcef124, run: "pnpm exec vitest run --shard=2/2" }
           - { what: "monday: types, lint, build", commit: 595a68207817ff9b96de1f51c785311c5fcef124, run: "pnpm exec tsc -b --noEmit && node --run lint:design && node scripts/generate-vendor-shims.mjs && pnpm exec vite build | tail -3" }
           - { what: "2740: hooks, chat, lib, types", commit: ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b, run: "pnpm exec vitest run src/hooks src/components/chat src/lib && pnpm exec tsc -b --noEmit" }
-          - { what: "2740: both tests are red without the fix", commit: ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b, run: "git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b && git checkout -q ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b~1 -- src/hooks/use-unsent-chats.ts && { pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > /tmp/o; sed 's/\\x1b\\[[0-9;]*m//g' /tmp/o | grep -E 'Tests |FAIL' | sort -u; sed 's/\\x1b\\[[0-9;]*m//g' /tmp/o | grep -q '2 failed'; }" }
+          - { what: "2740: both tests are red without the fix", commit: ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b, run: "git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b && git checkout -q ee9b7ebe83b2c5ab9e7068e828b8635cb13e1a4b~1 -- src/hooks/use-unsent-chats.ts && { pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx > /tmp/o || true; sed 's/\\x1b\\[[0-9;]*m//g' /tmp/o | grep -E 'Tests |FAIL' | sort -u; sed 's/\\x1b\\[[0-9;]*m//g' /tmp/o | grep -q '2 failed'; }" }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
