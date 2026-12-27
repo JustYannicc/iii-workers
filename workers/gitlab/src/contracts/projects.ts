@@ -2,6 +2,7 @@
 // how it merges and what goes with a deleted one are none of these.
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
+import { quotedText } from "person-approval/line";
 
 import {
   ARCHIVES,
@@ -96,7 +97,7 @@ export const { contract: createInGroup, describe: describeCreateInGroup } =
         (most, say) =>
           `Make the private ${say(GITLAB)}project ${group}/${path} (${quoted(name, most)})${after(
             description !== undefined &&
-              `description ${quoted(description, most)}`,
+              `description ${quoted(description, most, quotedText)}`,
             readme ? "with a README" : "empty"
           )}${ending(say, leads_to_now !== undefined && endsAddress(leads_to_now), GROUP_OPENS, readme && MAY_RUN)}`,
         as
@@ -252,7 +253,7 @@ export const {
           description !== undefined &&
             (description === ""
               ? "no description"
-              : `description ${quoted(description, most)}`),
+              : `description ${quoted(description, most, quotedText)}`),
           ...topicsSaid(topics, topics_now)
         )}${ending(say, new_topics !== undefined && new_topics.length > 0 && makesTopics(new_topics), SAME_ADDRESS)}`,
       as

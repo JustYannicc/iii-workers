@@ -1,6 +1,7 @@
 // Names and texts as a line shows them: nothing in one is unseen, or reads as a word of the line.
 import assert from "node:assert/strict";
 
+import { quotedText } from "person-approval/line";
 import { test } from "vitest";
 
 import {
@@ -49,17 +50,17 @@ test("a plain blank in a name stays one", () => {
   assert.equal(whole("Q3 plan.md"), '"Q3 plan.md"');
 });
 
-test("emoji in a text stay whole, and what they are made of is shown anywhere else", async () => {
+test("emoji in a text stay whole, and what they are made of is shown in a title and anywhere else", async () => {
   const family = "👩‍👩‍👧 and ❤️";
-  assert.equal(quoted(family, 60), `"${family}"`);
-  assert.equal(quoted("a\u200Db\uFE0F", 60), '"a\\u200db\\ufe0f"');
+  assert.equal(quoted(family, 60, quotedText), `"${family}"`);
+  assert.equal(quoted("a\u200Db\uFE0F", 60, quotedText), '"a\\u200db\\ufe0f"');
   assert.match(
     await lineOf(describeCreateIssueAny, {
-      description: "x",
+      description: family,
       project: "team/engine",
-      title: family,
+      title: "\u2764\uFE0F",
     }),
-    /👩‍👩‍👧 and ❤️/u
+    /"❤\\ufe0f".*👩‍👩‍👧 and ❤️/u
   );
 });
 

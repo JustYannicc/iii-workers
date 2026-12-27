@@ -9,7 +9,11 @@
 // webhooks and integrations hear of a change is true of all of them. Data, and pure.
 import { Schema } from "effect";
 import * as Predicate from "effect/Predicate";
-import { address as addressPiece, atLength } from "person-approval/line";
+import {
+  address as addressPiece,
+  atLength,
+  quotedText,
+} from "person-approval/line";
 
 import type { Json } from "./json.ts";
 import { isNamedProject, isPlainBranch, plainBranch } from "./paths.ts";
@@ -36,12 +40,17 @@ const asText = (value: Json) => (Predicate.isString(value) ? value : "");
 /** A free text, which a line may cut where that shows. */
 const text: Kind = {
   is: isText,
-  shown: (value, most) => quoted(asText(value), most),
+  shown: (value, most) => quoted(asText(value), most, quotedText),
   takes: "a text",
 };
 /** A comment: a text GitLab also reads. */
 const comment: Kind = { ...text, read: "now" };
 const draft: Kind = { ...text, read: "later" };
+/** A title, which a line may cut too: two may differ in any character of it. */
+const title: Kind = {
+  ...text,
+  shown: (value, most) => quoted(asText(value), most),
+};
 /** A name of something, never cut. */
 const name: Kind = {
   is: isText,
@@ -149,6 +158,8 @@ export interface Named {
   readonly isAddress?: true;
   /** Whether the name is a free text, which the line may cut where that shows. */
   readonly long: boolean;
+  /** Whether it is a text and names nothing: what a comment says. */
+  readonly isText?: true;
   /** Whether the write makes GitLab read it, as publishing a draft does. */
   readonly read?: true;
   /** The path that answers it, in the entry's own placeholders or the names of its fields. */
@@ -247,7 +258,7 @@ const titled = (thing: string, path: string, ...by: readonly string[]) => ({
 });
 
 const format = oneOf("markdown", "rdoc", "asciidoc", "org");
-const page = { content: text, format, title: text };
+const page = { content: text, format, title };
 const label = { color: name, description: text };
 const milestone = { description: text, due_date: day, start_date: day };
 const board = { hide_backlog_list: flag, hide_closed_list: flag, name };
@@ -335,7 +346,7 @@ const milestones = [
     "/milestones",
     "Add a milestone to {place}",
     "All there can use it",
-    { fields: { ...milestone, title: text }, required: ["title"] }
+    { fields: { ...milestone, title }, required: ["title"] }
   ),
   entry(
     "PUT",
@@ -348,7 +359,7 @@ const milestones = [
       fields: {
         ...milestone,
         state_event: oneOf("close", "activate"),
-        title: text,
+        title,
       },
     }
   ),
@@ -501,7 +512,7 @@ const snippet = {
   content: text,
   description: text,
   file_name: name,
-  title: text,
+  title,
   visibility,
 };
 const SNIPPET = "All who can see it read it";
@@ -771,7 +782,7 @@ const onItem = (kind: "issues" | "merge_requests"): readonly Entry[] => {
   const itemNamed: Named = { by: ["title"], long: true, path: at, thing };
   const note = `${at}/notes/{note_id}`;
   const noteNamed: readonly Named[] = [
-    { by: ["body"], long: true, path: note, thing: "comment" },
+    { by: ["body"], isText: true, long: true, path: note, thing: "comment" },
     {
       by: ["author.username"],
       long: false,
@@ -896,6 +907,7 @@ const theMr: Named = {
 };
 const theDraft: Named = {
   by: ["note"],
+  isText: true,
   long: true,
   path: "/merge_requests/{iid}/draft_notes/{draft_id}",
   thing: "draft",

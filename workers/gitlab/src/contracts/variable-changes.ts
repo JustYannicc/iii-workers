@@ -1,6 +1,7 @@
 // A project's CI/CD variables set and deleted. They change what everybody's next pipeline does, and
 // a value replaced or deleted is gone (it is never read here), so both ask the person first.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import {
   EXPANDED,
@@ -60,7 +61,8 @@ const flags = (
       (variable_type === "file" ? "as a file" : "as a variable"),
     raw !== undefined && say(raw ? KEPT : EXPANDED),
     masked === false && say(LOGGED),
-    description !== undefined && `described as ${quoted(description, most)}`
+    description !== undefined &&
+      `described as ${quoted(description, most, quotedText)}`
   );
 };
 

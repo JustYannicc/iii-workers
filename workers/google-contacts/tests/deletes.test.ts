@@ -384,7 +384,7 @@ test("so long may the names be with ids of Google's length, as the README says",
   );
 });
 
-test("a sign nobody sees shows by its number, and an emoji as it is", async () => {
+test("a sign nobody sees shows by its number, one that makes an emoji too", async () => {
   for (const [name, shown] of [
     ["Ada\u200D", String.raw`Ada\u200d`],
     ["Ada\u3164", String.raw`Ada\u3164`],
@@ -395,10 +395,10 @@ test("a sign nobody sees shows by its number, and an emoji as it is", async () =
     ["Ada\u2800", String.raw`Ada\u2800`],
     ["Ada\u00A0L", String.raw`Ada\u00a0L`],
     ["Ada\u202E", String.raw`Ada\u202e`],
-    ["Ada \u2764\uFE0F", "Ada \u2764\uFE0F"],
+    ["Ada \u2764\uFE0F", `Ada \u2764${String.raw`\ufe0f`}`],
     [
       "Ada \u{1F469}\u200D\u{1F4BB}\u200D",
-      `Ada \u{1F469}\u200D\u{1F4BB}${String.raw`\u200d`}`,
+      `Ada \u{1F469}${String.raw`\u200d`}\u{1F4BB}${String.raw`\u200d`}`,
     ],
     ["J\u00FCrg O'Neil", "J\u00FCrg O'Neil"],
   ] as const) {

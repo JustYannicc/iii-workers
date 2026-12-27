@@ -4,6 +4,7 @@
 import { Effect } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import { implementDescription, refusing } from "person-approval";
+import { quotedName } from "person-approval/line";
 
 import { NotPossible } from "../contracts/errors.ts";
 import {
@@ -156,7 +157,7 @@ export const describeEditAutomationLive = implementDescription(
 export const describeStartApplianceLive = implementDescription(
   describeStartAppliance,
   ({ appliance, programme }: typeof startAppliance.input.Type) =>
-    `Start ${programme ?? "a programme"} on ${appliance}`
+    `Start ${programme === undefined ? "a programme" : quotedName(programme)} on ${appliance}`
 );
 
 export const describeRestoreBackupLive = implementDescription(

@@ -6,6 +6,7 @@
 // Pure: no backend, no Effect.
 import type { Schema } from "effect";
 import { shownInFull } from "person-approval";
+import { unseenInJson } from "person-approval/line";
 
 import type { Target } from "./contracts/shapes.ts";
 import { withOutcome } from "./machine-actions.ts";
@@ -29,9 +30,6 @@ const DATA_START = 40;
 
 // Nothing of these is seen, the blank Braille pattern among them.
 const UNSEEN = /[\s\p{C}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
-// The same in a value, and what turns the text around it; the two signs an emoji is joined with stay.
-const MISLEADING =
-  /(?!\u200D|\uFE0F)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 const PLAIN_KEY = /^[\w.-]+$/u;
 
 /**
@@ -39,7 +37,14 @@ const PLAIN_KEY = /^[\w.-]+$/u;
  * reads as more of the question; null where nothing of it would be seen.
  */
 const readable = (name: string) => {
-  const clean = name
+  if (name.replaceAll(UNSEEN, "") === "") {
+    return null;
+  }
+  // By its number, so that two names which differ only there read differently, and with a backslash
+  // doubled, as JSON has it, so none in a name reads as such a number.
+  const clean = unseenInJson(
+    name.replaceAll(/[\t\n\r]/gu, " ").replaceAll("\\", "\\\\")
+  )
     .replaceAll(UNSEEN, " ")
     .replaceAll(";", ",")
     .replaceAll("(", "[")
@@ -50,14 +55,12 @@ const readable = (name: string) => {
 };
 
 /** A value as JSON, with every character a person would not see written out. */
-const jsonOf = (value: Schema.Json) =>
-  JSON.stringify(value).replaceAll(
-    MISLEADING,
-    (sign) => `\\u{${(sign.codePointAt(0) ?? 0).toString(16)}}`
-  );
+const jsonOf = (value: Schema.Json) => unseenInJson(JSON.stringify(value));
 
 // Counted in code points, as the gate counts them.
 const signsOf = (text: string) => Array.from(text, (sign) => sign);
+/** What a cut goes between: a character, or what stands for one in JSON. */
+const PIECES = /\\u\{[\da-f]+\}|\\u[\da-f]{4}|\\.|./gsu;
 const lengthOf = (text: string) => signsOf(text).length;
 
 export interface AskedCall {
@@ -103,7 +106,9 @@ const inFull = (entity: Judged) => {
   const name = nameOf(entity);
   const facts = [
     ...(name === null ? [] : [name]),
-    ...(entity.area === null ? [] : [`in ${entity.area}`]),
+    ...(entity.area === null
+      ? []
+      : [`in ${readable(entity.area) ?? "an area without a name"}`]),
   ];
   return facts.length === 0 ? entity.id : `${entity.id} (${facts.join(", ")})`;
 };
@@ -336,11 +341,17 @@ const startOf = (data: string, room: number) => {
   if (lengthOf(data) <= room) {
     return data;
   }
-  return room < DATA_START
-    ? undefined
-    : `${signsOf(data)
-        .slice(0, room - 1)
-        .join("")}…`;
+  if (room < DATA_START) {
+    return;
+  }
+  let start = "";
+  for (const piece of data.match(PIECES) ?? []) {
+    if (lengthOf(start) + lengthOf(piece) > room - 1) {
+      break;
+    }
+    start += piece;
+  }
+  return `${start}…`;
 };
 
 // Actions whose effect is in their data alone, in words no backend explains: a program, a raw message.

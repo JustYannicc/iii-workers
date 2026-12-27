@@ -542,7 +542,7 @@ test("a filter's name cannot pass for the line's own words", () => {
     `filter "${"x".repeat(23)}…" gone`,
   ]);
   assert.deepEqual(differences(by('a\u{202E}b\u{2028}c"d'), none), [
-    'filter "a b c d" gone',
+    String.raw`filter "a\u202eb\u2028c d" gone`,
   ]);
 });
 
@@ -680,7 +680,7 @@ test("the questions stay within what the gate shows, however much there is", () 
 
 test("a text with one run of millions of blanks is read, not refused", () => {
   const many = "\u{205F}".repeat(9_000_000);
-  assert.equal(cutEnd(`a${many}b`, 20), "a b");
+  assert.equal(cutEnd(`a${many}b`, 20), String.raw`a\u205f\u205f\u205f…`);
   assert.equal(
     apart([{ isWritten: false, text: `a${many}b` }]).length,
     9_000_002

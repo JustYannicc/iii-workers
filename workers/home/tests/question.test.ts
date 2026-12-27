@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { call } from "iii-effect";
 import { shownInFull } from "person-approval";
-import { GateStandIn } from "person-approval/testing";
+import { GateStandIn, sameToThePerson } from "person-approval/testing";
 import { onTestFinished, test } from "vitest";
 
 import {
@@ -292,6 +292,26 @@ test("a name cannot start a line of its own", async () => {
   assert.ok(!words.includes("\n") && !words.includes("\u202E"));
 });
 
+const doorAsked = async (name: string) => {
+  const { run } = setup(inRoom("den", [["lock.den", name]]));
+  const { words } = await ask(run, everything("den", "lock.unlock"));
+  return words;
+};
+const messageAsked = async (message: string) => {
+  const { run } = setup(inRoom("den", [["notify.den", "Den"]]));
+  const { words } = await ask(run, {
+    action: "notify.send_message",
+    data: { message },
+    target: { areas: ["fake:den"] },
+  });
+  return words;
+};
+
+test("two names, or two values, that differ in one character read differently", async () => {
+  assert.deepEqual(await sameToThePerson(doorAsked), []);
+  assert.deepEqual(await sameToThePerson(messageAsked), []);
+});
+
 test("a group that holds something else by the yes is refused, and a device's own entities still run", async () => {
   const flat = flatOf();
   flat.members.set("light.ceiling", ["light.desk"]);
@@ -445,7 +465,7 @@ test("neither a key nor a name can write more of the question", async () => {
   );
   // A name of which nothing would be seen gives way to the id.
   assert.match(line, /lock\.den/u);
-  assert.match(line, /with "\\nx" "a\\u\{202e\}b"/u);
+  assert.match(line, /with "\\nx" "a\\u202eb"/u);
   assert.ok(!words.includes("\u202E"));
 });
 

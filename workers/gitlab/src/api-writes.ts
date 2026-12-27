@@ -1,6 +1,7 @@
 // A REST write through gitlab::api: which entry of the table it is, what is wrong with it, and what
 // the person approving it reads. Pure.
 import * as Predicate from "effect/Predicate";
+import { quotedText } from "person-approval/line";
 
 import { addressSaid, ELSEWHERE, TABLE } from "./api-table.ts";
 import type { Effects, Entry, Kind } from "./api-table.ts";
@@ -265,7 +266,10 @@ const saysOf = (
       if (one?.isAddress === true) {
         return addressSaid(called, most);
       }
-      return one?.long === true ? quoted(called, most) : whole(called);
+      if (one?.long !== true) {
+        return whole(called);
+      }
+      return quoted(called, most, one.isText === true ? quotedText : whole);
     }
     if (name === "place") {
       return params.project ?? `group ${params.group ?? ""}`;
