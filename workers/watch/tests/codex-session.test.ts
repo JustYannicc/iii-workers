@@ -344,3 +344,65 @@ test("periods that join keep their dates and prove no first use", () => {
       6
   );
 });
+
+const fiveOf = (rows: readonly ReturnType<typeof minuteOf>[]) =>
+  undatedCodex(rows).rows.map((row) => row.routes[0]?.windows[0]?.resetAt);
+
+// Five hours in one answer a minute, next to a week in use.
+const fiveHours = (
+  minutes: number,
+  own: (i: number, at: number) => { left: number; resetAt: number }
+) =>
+  Array.from({ length: minutes }, (_, i) => {
+    const at = start + i * minute;
+    return minuteOf(at, at, [
+      { ...own(i, at), periodMs: session },
+      { left: 9000, periodMs: week, resetAt: start + 3 * week },
+    ]);
+  });
+
+// Dates that jump by up to a minute from one answer to the next.
+const jump = (i: number) => ((i * 37) % 61) * 1000;
+
+test.each([
+  ["to the second", () => 0],
+  ["with dates that jump", jump],
+] as const)(
+  "a limit unused for hours never becomes one period, dated %s",
+  (_name, late) => {
+    const used = 600;
+    const first = start + used * minute;
+    const dates = fiveOf(
+      fiveHours(800, (i, at) => ({
+        left: i < used ? limit : limit - 100,
+        resetAt: Math.min(at, first) + session + late(i),
+      }))
+    );
+    // An answer less than two minutes before the first use may share its date.
+    assert.ok(dates.slice(0, used - 2).every((date) => date === null));
+    const real = dates.at(-1) ?? 0;
+    assert.ok(dates.slice(used).every((date) => date === real));
+    const after = real - first - session;
+    assert.ok(after >= 0 && after <= minute);
+  }
+);
+
+test("a period that begins while the limit still shows all of it keeps one date", () => {
+  const dates = fiveOf(
+    fiveHours(200, (i) => ({
+      left: i < 150 ? limit : limit - 100,
+      resetAt: start + session + jump(i),
+    }))
+  );
+  assert.deepEqual(new Set(dates), new Set([start + session + minute]));
+});
+
+test("a booking on an unused limit begins no period", () => {
+  const dates = fiveOf(
+    fiveHours(30, (i, at) => ({
+      left: i === 10 || i === 11 ? limit - 500 : limit,
+      resetAt: at + session,
+    }))
+  );
+  assert.deepEqual(new Set(dates), new Set([null]));
+});
