@@ -88,6 +88,12 @@ export const withoutAhead = (
   return left.length === 0 ? current : { ...current, inputs_ahead: left };
 };
 
+/** What stands on the account that is for one person, asked for or given. */
+export const forOneOf = ({
+  inputs_ahead: all = [],
+}: Pick<AccountRecord, "inputs_ahead">) =>
+  all.filter(({ for: whom }) => whom !== undefined);
+
 /** The account with this in place of what stood for the input: one at a time. */
 export const withAhead = (
   current: AccountRecord,
@@ -143,10 +149,16 @@ export const secretOf = (
   isForOne: boolean
 ) => (isForOne ? aheadSecret : inputSecret)(service, account, name);
 
-/** The secret a recorded input (service:name) is kept under, from its record. */
-export const keptUnder = (account: string, given: string, isForOne = false) => {
+/** A recorded input (service:name) as its service and its name. */
+export const partsOf = (given: string) => {
   const at = given.indexOf(":");
-  return secretOf(given.slice(0, at), account, given.slice(at + 1), isForOne);
+  return { name: given.slice(at + 1), service: given.slice(0, at) };
+};
+
+/** The secret a recorded input is kept under, from its record. */
+export const keptUnder = (account: string, given: string, isForOne = false) => {
+  const { name, service } = partsOf(given);
+  return secretOf(service, account, name, isForOne);
 };
 
 /** What connect says of an input for one person that a request cannot take along (inputs.ts). */

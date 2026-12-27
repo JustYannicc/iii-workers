@@ -33,7 +33,13 @@ import {
   withNewAccountId,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { identityBinding, identityOrigin, tryProof, whoIs } from "./api.ts";
+import {
+  identityBinding,
+  identityOrigin,
+  identityRequest,
+  tryProof,
+  whoIs,
+} from "./api.ts";
 import type { CallingWorker } from "./calling-worker.ts";
 import { paidMiss } from "./check-retry.ts";
 import { canConnect } from "./connection-status.ts";
@@ -55,6 +61,9 @@ import { holdsTakenOver } from "./declared-permission.ts";
 import { besideTakeOver } from "./declared-takeover-alone.ts";
 import { deliverAll } from "./deliver.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
+import { forOneOf, partsOf, withoutAhead } from "./inputs-ahead.ts";
+import { letGo } from "./inputs-kept.ts";
+import { tellInput } from "./inputs.ts";
 import { endKey, markLeaving } from "./kept-keys.ts";
 import {
   bindKey,
@@ -552,6 +561,8 @@ interface Placing {
   readonly byIdentity: boolean;
   readonly existing: AccountRecord | undefined;
   readonly given: Service;
+  /** Whether the service said whose the key is: an account keeps its person then. */
+  readonly isKnown: boolean;
   readonly placing: LinkOptions["placing"];
   readonly secret: string;
   readonly site: string | undefined;
@@ -568,6 +579,23 @@ const stillThere = (replacing: boolean, existing: AccountRecord | undefined) =>
   replacing && existing === undefined ? Effect.fail(meanwhile()) : Effect.void;
 
 /**
+ * What was asked for or given for one person before the key was replaced goes with that key, where
+ * nobody can say whose the new one is: it can be another customer's, whose user of the same id is
+ * somebody else. It is off the account already, so what the store does not delete now is tried again.
+ */
+const letGoOfTheirs = Effect.fnUntraced(function* letGoOfTheirs(
+  record: AccountRecord
+) {
+  for (const { given, input } of forOneOf(record)) {
+    if (given === true) {
+      yield* letGo({ input, isForOne: true, record });
+    }
+    const { name, service } = partsOf(input);
+    yield* tellInput(record, service, name, "not_given");
+  }
+});
+
+/**
  * Stores a linked account without overwriting one written meanwhile: a new name is created only
  * if nobody holds it, an account linked again is replaced only while it is still the one the link
  * read, and a name taken meanwhile is named again from a fresh read, with the same rules as a
@@ -575,7 +603,16 @@ const stillThere = (replacing: boolean, existing: AccountRecord | undefined) =>
  */
 const placeAccount = Effect.fnUntraced(function* placeAccount(
   trial: AccountRecord,
-  { byIdentity, existing, given, placing, secret, site, suite }: Placing
+  {
+    byIdentity,
+    existing,
+    given,
+    isKnown,
+    placing,
+    secret,
+    site,
+    suite,
+  }: Placing
 ) {
   yield* placing ?? Effect.void;
   for (let attempt = 0; attempt < PLACE_ATTEMPTS; attempt += 1) {
@@ -604,6 +641,10 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
     };
     const stored = current.find((one) => one.account === label);
     const relinked = existing?.account === label;
+    const theirs =
+      existing === undefined || isKnown
+        ? []
+        : forOneOf(existing).map(({ input }) => input);
     // Another account under this name, or the account linked again removed meanwhile.
     if ((stored !== undefined) !== relinked) {
       return yield* meanwhile();
@@ -614,11 +655,16 @@ const placeAccount = Effect.fnUntraced(function* placeAccount(
         : Option.isSome(
             yield* modifyAccount(stored, (latest) =>
               JSON.stringify(latest) === JSON.stringify(existing)
-                ? Option.some(keepingGiven(record, latest))
+                ? Option.some(
+                    keepingGiven(record, withoutAhead(latest, theirs))
+                  )
                 : Option.none()
             )
           );
     if (written) {
+      if (existing !== undefined && theirs.length > 0) {
+        yield* letGoOfTheirs(existing);
+      }
       return { first: current.length === 0, record };
     }
     if (stored !== undefined) {
@@ -750,6 +796,7 @@ export const link = (
         byIdentity,
         existing,
         given,
+        isKnown: identityRequest(service) !== undefined,
         placing: options.placing,
         secret: input.secret,
         site,
@@ -834,8 +881,11 @@ export const linkKeyLive = implement(linkKey, (input) =>
   besideTakeOver(
     input.service,
     findForStart(input.service).pipe(
-      Effect.andThen(() => declaredLinkRefused(input.service, input.secret)),
-      Effect.andThen(() => link(input, { onPage: true })),
+      Effect.tap(() => declaredLinkRefused(input.service, input.secret)),
+      // Nothing is given for the account while its key changes.
+      Effect.flatMap((service) =>
+        changingLinks(link(input, { onPage: true }), service)
+      ),
       Effect.tap((account) => endOf(input.service, account.account)),
       Effect.tap((account) => reconcileReviews(account.service))
     )

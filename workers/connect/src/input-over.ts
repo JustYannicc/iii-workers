@@ -11,15 +11,10 @@ import {
   services,
 } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { isPast, withoutAhead } from "./inputs-ahead.ts";
+import { isPast, partsOf, withoutAhead } from "./inputs-ahead.ts";
 import type { Ahead } from "./inputs-ahead.ts";
 import { deleteUnnamed, letGo, whileHeld } from "./inputs-kept.ts";
 import { tellInput, withoutGiven } from "./inputs.ts";
-
-const partsOf = (key: string) => {
-  const at = key.indexOf(":");
-  return { name: key.slice(at + 1), service: key.slice(0, at) };
-};
 
 /** `dropPast` for one that holds the account already. */
 export const dropPastHeld = Effect.fnUntraced(function* dropPastHeld(

@@ -78,6 +78,7 @@ import {
   toStep,
   waitingPage,
 } from "./way-back.ts";
+import { changingLinks } from "./web-links.ts";
 import { startWebSignIn } from "./web-sign-in.ts";
 import type { WebStarted } from "./web-sign-in.ts";
 
@@ -1101,15 +1102,19 @@ export const linkPageLive = implement(linkPage, (request) =>
     if (yield* startsOnPageOnly(service)) {
       return pages.failedPage(403, KEY_IN_CONSOLE);
     }
-    return yield* link(
-      {
-        account,
-        secret,
-        service: service.id,
-        ...siteField(query.site),
-        ...userField(query.user),
-      },
-      { named: namedIn(query, account) }
+    // Nothing is given for the account while its key changes.
+    return yield* changingLinks(
+      link(
+        {
+          account,
+          secret,
+          service: service.id,
+          ...siteField(query.site),
+          ...userField(query.user),
+        },
+        { named: namedIn(query, account) }
+      ),
+      service
     ).pipe(
       Effect.flatMap(asCalled),
       Effect.map((linked) =>
