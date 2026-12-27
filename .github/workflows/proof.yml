@@ -16,10 +16,11 @@ jobs:
           - { name: "banner tests 3", commit: ee4a3ff7041b7d387471f1bde5da309102ef6db9, run: "pnpm --dir ade/web exec vitest run --shard=3/3" }
           - { name: "banner types and pictures", commit: ee4a3ff7041b7d387471f1bde5da309102ef6db9, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && pnpm --dir ade/web lint' 'pictures after banner'" }
           - { name: "pictures before", commit: bd877e5206bde3aaddb07e774d958d552ed5af2e, run: "pictures before banner" }
-          - { name: "limit cards", commit: c9246e22afc13335c11d577613a0d3730ad2ad3c, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && pnpm --dir ade/web lint' 'pnpm --dir ade/web exec vitest run src/components/chat src/components/ui src/lib'" }
-          - { name: "pictures limit after", commit: c9246e22afc13335c11d577613a0d3730ad2ad3c, run: "pictures after limit" }
+          - { name: "limit cards", commit: 2bc0b0ef9a0191baa306102cded1c0822bbfca19, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && pnpm --dir ade/web lint' 'pnpm --dir ade/web exec vitest run src/components/chat src/components/ui src/lib'" }
+          - { name: "pictures limit after", commit: 2bc0b0ef9a0191baa306102cded1c0822bbfca19, run: "pictures after limit" }
           - { name: "pictures limit before", commit: ffa4c481e9ca391c03095820e88993936d738996, run: "pictures before limit" }
           - { name: "add engine", commit: 4f05cacae152cfd6f549ab82aef0734fe390f12c, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design && pnpm --dir ade/web lint' 'pnpm --dir ade/web exec vitest run src/components/engine src/components/ui src/pages/Configuration src/lib'" }
+          - { name: "whatsapp with its repair", commit: a3f055bbdaeb3d0a3fccb846acbe864b9dd52128, run: "pnpm --dir whatsapp/ui build && pnpm --dir whatsapp/ui test" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

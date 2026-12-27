@@ -28,6 +28,8 @@ await Promise.all(['light', 'dark'].flatMap((theme) => [['desktop', 1280], ['pho
   })
   await page.goto('http://ade.test/'); await page.waitForSelector('[data-part]', { timeout: 20000 }); await page.waitForTimeout(600)
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  const over = await page.evaluate(() => [...document.querySelectorAll('[data-part]')].filter((part) => { const right = (part.firstElementChild ?? part).getBoundingClientRect().right; return [...part.querySelectorAll('*')].some((e) => { const range = document.createRange(); range.selectNodeContents(e); return !e.closest('.sr-only') && range.getBoundingClientRect().right > Math.max(right, part.getBoundingClientRect().right) + 1 }) }).map((part) => part.dataset.part))
+  console.log(theme, name, 'too wide:', over.join(' ') || 'none')
   console.log(theme, name, 'parts', await page.locator('[data-part]').count(), 'sideways', wide)
   await page.screenshot({ path: `${out}/${theme}-${name}.png`, fullPage: true })
 })))

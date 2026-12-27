@@ -4,6 +4,7 @@ import { TooltipProvider } from '../src/components/shadcn/tooltip'
 import { AccountsStatus } from '../src/components/chat/AccountCards'
 import { ConversationLoadNotice } from '../src/components/chat/ConversationLoadNotice'
 import { SystemNotice } from '../src/components/chat/SystemNotice'
+import { StatusPanel } from '../src/components/ui/StatusPanel'
 import { UsageFooter } from '../src/components/chat/UsageFooter'
 import { SetupNotice } from '../src/components/onboarding/SetupNotice'
 import { seedClaudeAccountsForTests } from '../src/lib/backend/claude-accounts'
@@ -48,6 +49,7 @@ const parts: Record<string, () => ReactNode> = {
   'setup-failed': () => setup('failed'),
   'account-info-narrow': () => <div className="w-60">{status('info', 'New chats use Work from now on.')}</div>,
   'account-alert-narrow': () => <div className="w-60">{status('alert', 'Could not switch to Personal: the sign-in has expired.')}</div>,
+  'long-path-narrow': () => <div className="w-60"><StatusPanel variant="warn" headline={`Not a folder: /workspace/${'long-project-name'.repeat(8)}`} detail={'/another/' + 'x'.repeat(120)} /></div>,
   suggestion: () => <div className="flex h-96 w-64 flex-col justify-end bg-sidebar"><UsageFooter /></div>,
   'notice-info': () => notice('info', 'Turn stopped'),
   'notice-warn': () => notice('warn', 'The model answered slowly. The next message uses the same model.'),
