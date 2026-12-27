@@ -13,6 +13,7 @@ jobs:
         run:
           - cargo test --locked --all-features --no-fail-fast
           - cargo fmt --all -- --check
+          - III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast --test e2e_middleware --test e2e_routing --test e2e_errors --test on_request -- --nocapture
           - cargo clippy --locked --all-targets --all-features -- -D warnings
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -57,6 +58,13 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Start an engine for the tests that skip without one
+        if: contains(matrix.run, 'III_E2E_REQUIRE')
+        run: |
+          mkdir -p "$RUNNER_TEMP/run" && cd "$RUNNER_TEMP/run" && echo 'workers: []' > config.yaml
+          nohup "$III_ENGINE_BIN" --config config.yaml --no-update-check > engine.log 2>&1 &
+          for _ in $(seq 40); do (exec 3<>/dev/tcp/127.0.0.1/49134) 2>/dev/null && exit 0; sleep 0.5; done
+          cat "$RUNNER_TEMP/run/engine.log"; exit 1
       - name: Run it
         working-directory: ${{ env.FOLDER }}
         run: |
