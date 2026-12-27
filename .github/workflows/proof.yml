@@ -1,0 +1,57 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { name: "look tests 1", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "look tests 2", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "look types, lint", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
+          - { name: "pictures after", commit: 50a8aa869b407480e4eccff816adf0fd047e3f9f, run: "pictures after look" }
+          - { name: "pictures before", commit: ea21885890c1b3df562394b620a72c7cf10d399a, run: "pictures before look" }
+          - { name: "pickers types, lint", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "both 'pnpm --dir ade/web typecheck' 'pnpm --dir ade/web lint:design && pnpm --dir ade/web lint'" }
+          - { name: "pickers tests 1", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "pickers tests 2", commit: 01c48e2dbe5cd62873558036212012292c438313, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_ENGINE_URL: ws://127.0.0.1:9
+      III_CONSOLE_URL: http://127.0.0.1:9
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with: { path: proof, persist-credentials: false }
+      - name: Get the commit
+        run: |
+          mkdir w && cd w && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with: { node-version: 22, package-manager-cache: false }
+      - name: Install
+        working-directory: w
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: w
+        shell: bash
+        run: |
+          both() { bash -c "$1" & local a=$!; eval "$2"; local r=$?; wait $a && return $r; }
+          pictures() {
+            cp ../proof/pictures/* ade/web/e2e/ && mv ade/web/e2e/shoot.mjs ade/web/ && cd ade/web || return 1
+            node scripts/generate-vendor-shims.mjs; pnpm exec playwright install --with-deps chromium >/dev/null && node --max-old-space-size=6000 shoot.mjs e2e/$2.fixture.tsx "$GITHUB_WORKSPACE/pictures-$2-$1"; local r=$?; cd ../..; return $r
+          }
+          # Builds and tests every worker page whose number leaves $1 when divided by $2, three at a time.
+          page() { local p=$1; { pnpm --dir "$p" build && { ! node -e "process.exit(require('./$p/package.json').scripts?.test ? 0 : 1)" || pnpm --dir "$p" test; }; } >"/tmp/${p%/ui}.log" 2>&1 && echo "ok $p" || { echo "BROKEN $p"; tail -60 "/tmp/${p%/ui}.log"; return 1; }; }
+          export -f page
+          pages() { ls -d */ui/package.json | xargs -n1 dirname | awk -v r="$1" -v n="$2" 'NR % n == r' | xargs -P 3 -I{} bash -c 'page {}'; }
+          ${{ matrix.run }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: always() && contains(matrix.name, 'pictures')
+        with: { name: "${{ matrix.name }}", path: "pictures-*" }
