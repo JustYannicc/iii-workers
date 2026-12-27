@@ -12,13 +12,8 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: "step 9: schema files", commit: 019ae9bcfc71a9b8df9b5da88e6ef750c1092571, dir: harness, run: "cargo test --locked --all-features --test schemas" }
-          - { name: "step 10: schema files", commit: 10abe725e75ff341a3b6ad196021d2f8ce711017, dir: harness, run: "cargo test --locked --all-features --test schemas" }
-          - { name: "step 11: schema files", commit: e253f05f3e97f0b48830594820bf2309d0213333, dir: harness, run: "cargo test --locked --all-features --test schemas" }
-          - { name: "step 12: schema files", commit: 743a8ed95bb0e66abbccaf1ef02804f52e84ce2d, dir: harness, run: "cargo test --locked --all-features --test schemas" }
-          - { name: "step 13: schema files", commit: c3b6ee1aec62c114bee6db198a31072c5e332139, dir: harness, run: "cargo test --locked --all-features --test schemas" }
-          - { name: "step 14: schema files", commit: 08ca888d126ee9ac2b2686b0bace9a9b0c3e7430, dir: harness, run: "cargo test --locked --all-features --test schemas" }
-          - { name: "step 15: schema files", commit: e459189dd9ef994fda0ed69e9710889beaaf2e4b, dir: harness, run: "cargo test --locked --all-features --test schemas" }
+          - { name: "folder opened: its tests", commit: 8aa1bece67053c516ca9a888afbed6526ca98a58, dir: harness, run: "cargo test --locked --all-features --test pre_generate_budget --test schemas; t=$?; sed -i 's/                    return Vec::new();/                    Opened::default()/' src/hooks/folder_opened.rs; git diff --quiet && exit 1; cargo test --locked --all-features --test pre_generate_budget a_folder_is_set_up_once; [ $? = 101 ] && echo RED WITHOUT THE FIX || exit 1; exit $t" }
+          - { name: "message shown on it", commit: c4a96d66315d3953161ad5b73d2374f1d193763d, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo test --locked --all-features --no-fail-fast; t=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + t + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
