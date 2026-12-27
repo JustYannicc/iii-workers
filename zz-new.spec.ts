@@ -80,6 +80,9 @@ test.describe('desktop', () => {
     const headline = page.locator('.chat-welcome-heading h1')
     const name = page.locator('.chat-welcome-heading h1 button')
     await step('header says nothing', async () => {
+      // The harness's page is there, so its meter would be.
+      const names = await page.evaluate(() => [...document.scripts].length)
+      say('scripts', names, 'meters', await page.getByRole('progressbar').count())
       await expect(page.getByRole('progressbar', { name: 'context window usage' })).toHaveCount(0)
       await expect(page.locator('[data-chat-status-dot]')).toHaveCount(0)
     })
