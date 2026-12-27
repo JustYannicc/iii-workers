@@ -16,6 +16,7 @@ import { makeWorld } from "../../connect/tests/harness.ts";
 import {
   apiGet,
   downloadArtifacts,
+  downloadExport,
   downloadFile,
   downloadRepo,
   HELD_REPORTS,
@@ -46,19 +47,25 @@ const KINDS: readonly Asked[] = [
   { group: "team/tools", kind: "upload_by_id", upload_id: 3 },
   { kind: "upload_by_id", project, upload_id: 3 },
   { kind: "lfs_file", path: "assets/intro.mp4", project, ref: "main" },
-  { kind: "export", project },
-  { group: "team/tools", kind: "export" },
   { kind: "avatar", project },
   { group: "team/tools", kind: "avatar" },
   { file_type: "sast", job_id: 5001, kind: "job_report", project },
 ];
 const latest = { job: "build", project, ref: "fix/a" };
-/** Every file that comes this way: each kind, and what a branch's latest pipeline left, whole or one file. */
+/** Every file that comes this way: each kind, an export, and what a branch's latest pipeline left. */
 const DOWNLOADS = [
   ...KINDS.map((asked) => ({
     asked: call(downloadFile, asked),
     what: `${asked.kind}${"group" in asked ? " of a group" : ""}${"path" in asked ? ` at ${asked.path}` : ""}`,
   })),
+  {
+    asked: call(downloadExport, { project }),
+    what: "a project's export",
+  },
+  {
+    asked: call(downloadExport, { group: "team/tools" }),
+    what: "a group's export",
+  },
   {
     asked: call(latestArtifacts, latest),
     what: "the latest artifacts of a branch",
@@ -369,7 +376,7 @@ test("a call that names no one place, another kind's field or a way out of its p
   assert.equal(asGiven(generic)._tag, "Some");
   const refused = [
     { kind: "avatar" },
-    { group: "team", kind: "export", project },
+    { group: "team", kind: "avatar", project },
     { branch: "main", kind: "lfs_file", path: "a", project },
     { kind: "secure_file", project },
     { kind: "terraform_state", project },

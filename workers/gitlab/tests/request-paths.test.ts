@@ -17,6 +17,7 @@ import {
   listMrCommits,
   doneTodo,
   downloadArtifacts,
+  downloadExport,
   downloadFile,
   downloadRepo,
   findLinkedItems,
@@ -428,7 +429,7 @@ const cases: readonly (readonly [
   ],
   [
     "downloading a project's export",
-    call(downloadFile, { kind: "export", project: PROJECT }),
+    call(downloadExport, { project: PROJECT }),
     [`GET ${P}/export/download`],
   ],
   [

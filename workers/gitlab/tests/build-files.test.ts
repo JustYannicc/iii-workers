@@ -1,5 +1,6 @@
 // What a build left behind can hold a secret (a .env among its artifacts), so a deployment may keep it
-// from agents: it comes only through the functions of its own, and no other hands it out.
+// from agents: it comes only through the functions of its own, and no other hands it out. An export, the
+// whole of a project, has one too.
 import assert from "node:assert/strict";
 
 import { wentTo } from "connect/testing";
@@ -9,6 +10,7 @@ import { test } from "vitest";
 
 import {
   apiGet,
+  downloadExport,
   downloadFile,
   latestArtifacts,
   NotOffered,
@@ -17,18 +19,24 @@ import { gitlab, ok } from "./fixtures.ts";
 
 const project = "team/engine";
 const OWN = /gitlab::job::latest-artifacts/u;
+const EXPORT = /gitlab::export::download/u;
 const DOTENV = "API_KEY=made-up\n";
 
-test("the download function no longer has a job's artifacts, and says where they are", async () => {
+test("the download function no longer has a job's artifacts or an export, and says where they are", async () => {
   const before = { job: "build", kind: "job_artifacts", project, ref: "main" };
-  for (const given of [
-    before,
-    { ...before, path: "dist/.env" },
-    { ...before, account: "work" },
+  const exported = { kind: "export", project };
+  for (const [given, where] of [
+    [before, OWN],
+    [{ ...before, path: "dist/.env" }, OWN],
+    [{ ...before, account: "work" }, OWN],
+    [exported, EXPORT],
+    [{ group: "team/tools", kind: "export" }, EXPORT],
     // Whatever else is wrong with it.
-    { kind: "job_artifacts" },
-    { ...before, job_id: 7, ref: "/main" },
-  ]) {
+    [{ kind: "job_artifacts" }, OWN],
+    [{ ...before, job_id: 7, ref: "/main" }, OWN],
+    [{ kind: "export" }, EXPORT],
+    [{ ...exported, group: "team" }, EXPORT],
+  ] as const) {
     const { run, sent } = gitlab(ok(DOTENV));
     // oxlint-disable-next-line no-await-in-loop -- one world at a time
     const result = await run(
@@ -38,9 +46,33 @@ test("the download function no longer has a job's artifacts, and says where they
       result._tag === "Failure" && result.failure instanceof NotOffered,
       String(result)
     );
-    assert.match(result.failure.route, OWN);
+    assert.match(result.failure.route, where);
     assert.deepEqual(sent, []);
   }
+});
+
+test("an export is of a project or of a group, one of them", async () => {
+  const takes = Schema.decodeUnknownOption(downloadExport.input);
+  assert.equal(takes({ group: "team/tools" })._tag, "Some");
+  for (const wrong of [
+    {},
+    { group: "team", project },
+    { path: "a", project },
+    { project: "../x" },
+  ]) {
+    assert.equal(takes(wrong)._tag, "None", JSON.stringify(wrong));
+  }
+  const { run, sent } = gitlab({
+    body: Buffer.from([0x1f, 0x8b, 0x08, 0xff]).toString("base64"),
+    content_type: "application/gzip",
+    status: 200,
+  });
+  const got = await run(call(downloadExport, { group: "team/tools" }));
+  assert.ok(got._tag === "Success", String(got));
+  assert.equal(got.success.encoding, "base64");
+  assert.deepEqual(sent.map(wentTo), [
+    "GET /api/v4/groups/team%2Ftools/export/download",
+  ]);
 });
 
 test("the latest artifacts of a branch come by the job's name, whole or one file", async () => {

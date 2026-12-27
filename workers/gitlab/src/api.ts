@@ -152,7 +152,7 @@ const holdsNoCredential = (sent: Parameters<typeof credentialRefusal>[0]) => {
 
 /** Where a file is read that this function does not give, and what no function reads. */
 const FILE_ROUTE =
-  "use gitlab::file::download for a package's file, an upload, an LFS file, an export, an avatar or a job's report, gitlab::job::artifacts for what a job left behind, gitlab::repo::archive for a repository and gitlab::job::log for a job's log. Anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab.";
+  "use gitlab::file::download for a package's file, an upload, an LFS file, an avatar or a job's report, gitlab::export::download for an export, gitlab::job::artifacts for what a job left behind, gitlab::repo::archive for a repository and gitlab::job::log for a job's log. Anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab.";
 
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* read() {

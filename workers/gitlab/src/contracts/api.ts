@@ -105,7 +105,7 @@ const Query = optional(
 
 export const apiGet = defineFunction({
   description:
-    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked, and so does a token inside a text or an address; secure files, Terraform state, a release's downloads, a job's artifacts (gitlab::job::artifact, gitlab::job::artifacts, gitlab::job::latest-artifacts) and the support PIN are not offered. For files (packages, uploads, LFS files, exports, avatars, a job's reports) use gitlab::file::download: one whose bytes text cannot hold is refused here, unless GitLab calls it a text, and so is one GitLab keeps at another host.",
+    "Reads anything GitLab's REST API has that no other gitlab function reads, such as wikis, snippets, environments, deployments or packages. Fields that hold a credential or a CI/CD variable's value come back blanked, and so does a token inside a text or an address; secure files, Terraform state, a release's downloads, a job's artifacts (gitlab::job::artifact, gitlab::job::artifacts, gitlab::job::latest-artifacts) and the support PIN are not offered. For files (packages, uploads, LFS files, avatars, a job's reports) use gitlab::file::download, for an export gitlab::export::download: one whose bytes text cannot hold is refused here, unless GitLab calls it a text, and so is one GitLab keeps at another host.",
   error: Refusal,
   id: "gitlab::api::get",
   input: closed(
