@@ -41,18 +41,24 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: ${{ always() && matrix.look }}
         with: { name: "${{ matrix.look }}", path: /tmp/pics/, retention-days: 3, if-no-files-found: ignore }
-  harness:
+  rust:
     strategy:
       fail-fast: false
       matrix:
-        run:
-          - cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
-          - cargo test --locked --all-features --no-fail-fast
-    name: "notices of what only the person can do: ${{ matrix.run }}"
+        include:
+          - { what: "2902 2946 2947 with main", commit: 7d9c02186d33dc65c64ce99b6cf5dfdab940b7fb, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "2902 2946 2947 with main", commit: 7d9c02186d33dc65c64ce99b6cf5dfdab940b7fb, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "notices of what only the person can do", commit: 1d61a99a8f69a11d346bf682d33354a3bd7c26f9, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "notices of what only the person can do", commit: 1d61a99a8f69a11d346bf682d33354a3bd7c26f9, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "3077", commit: 2ef8a96e16b685dc25e237725d41bb8cf01b8f8c, folder: harness, kind: clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { what: "3077", commit: 2ef8a96e16b685dc25e237725d41bb8cf01b8f8c, folder: harness, kind: tests, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { what: "2902 with main", commit: e328da5b6ef942d1b769c6b24085fa95988b480f, folder: session-manager, kind: tests and clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+          - { what: "3077", commit: 2ef8a96e16b685dc25e237725d41bb8cf01b8f8c, folder: session-manager, kind: tests and clippy, run: "cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast" }
+    name: "${{ matrix.what }}: ${{ matrix.folder }}, ${{ matrix.kind }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      COMMIT: d6ffcb1ded5f333245a883b2a12af6772c35243e
+      COMMIT: ${{ matrix.commit }}
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -61,7 +67,7 @@ jobs:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's page
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2 && pnpm --dir harness/ui build | tail -3
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2 && if [ -d ${{ matrix.folder }}/ui ]; then pnpm --dir ${{ matrix.folder }}/ui build | tail -3; fi
       - name: Get the engine some tests start
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
@@ -71,7 +77,40 @@ jobs:
           tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
           echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
       - name: Run it
-        working-directory: harness
+        working-directory: ${{ matrix.folder }}
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  scenario:
+    name: "3077: a real usage limit, through the real workers"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: 2ef8a96e16b685dc25e237725d41bb8cf01b8f8c
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: The runner's own tests
+        run: |
+          mkdir -p harness/ui/dist && touch harness/ui/dist/page.js harness/ui/dist/styles.css
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo fmt -p harness-integration --check && SKIP_UI_BUILD=1 cargo test --locked -p harness-integration && SKIP_UI_BUILD=1 cargo clippy --locked -p harness-integration --all-targets -- -D warnings
+          cd .. && rm -r harness/ui/dist harness/target target 2>/dev/null || true
+      - name: Build the stack
+        run: |
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir target/bin queue iii-directory session-manager context-manager cron state database harness harness-integration
+      - name: Run the scenario
+        run: make -C harness integration-run III_BIN="$III_BIN" INTEGRATION_BIN_DIR="$PWD/target/bin" INTEGRATION_SCENARIO=INT-048
+      - name: What went wrong
+        if: failure()
+        run: find target/integration -name '*.err' -size +0 | head -20 | while read -r f; do echo "== $f"; tail -40 "$f"; done
