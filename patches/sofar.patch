@@ -402,10 +402,15 @@ index a5aea6dc30..b76f864e66 100644
      expect(html.match(/data-message-role="function-call"/g)).toHaveLength(2)
      expect(
 diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
-index a5780a2252..7f94453e20 100644
+index a5780a2252..d264d02e81 100644
 --- a/ade/web/src/components/chat/MessageList.tsx
 +++ b/ade/web/src/components/chat/MessageList.tsx
-@@ -60,6 +60,7 @@ import { Pressable } from '@/components/ui/Pressable'
+@@ -1,3 +1,4 @@
++import { commandFailure } from '@iii-dev/console-ui/row-words'
+ import { ArrowDown, ChevronDown } from '@iii-workers/icons'
+ import { useVirtualizer } from '@tanstack/react-virtual'
+ import { AnimatePresence, motion } from 'motion/react'
+@@ -60,6 +61,7 @@ import { Pressable } from '@/components/ui/Pressable'
  import { useMediaQuery } from '@/hooks/use-media-query'
  import type { SessionObserverInfo } from '@/lib/backend/observers'
  import { useConversationsCtxOptional } from '@/lib/conversations-context'
@@ -413,7 +418,7 @@ index a5780a2252..7f94453e20 100644
  import {
    assistantCopyText,
    functionCallsByAssistant,
-@@ -80,12 +81,14 @@ import type {
+@@ -80,12 +82,14 @@ import type {
    FunctionCallMessage,
    Message as MessageType,
  } from '@/types/chat'
@@ -428,11 +433,11 @@ index a5780a2252..7f94453e20 100644
  import { functionCallGroups } from './function-call-groups'
  import { imageZoomTarget } from './image-zoom-target'
  import { Message, type SpawnTaskContext } from './Message'
-@@ -130,7 +133,17 @@ import {
+@@ -130,7 +134,17 @@ import {
    WINDOW_OVERSCAN_ROWS,
    windowedRowIndexes,
  } from './transcript-window'
-+import { commandFailed, createTurnFolds, type Fold } from './turn-folds'
++import { createTurnFolds, type Fold } from './turn-folds'
  import type { TurnVisualPhase } from './turn-visual-state'
 +import { useFolds } from './use-folds'
 +import { useOlderHold, useQuestionAbove } from './use-older-pages'
@@ -446,7 +451,7 @@ index a5780a2252..7f94453e20 100644
  import './chat-motion.css'
  import './tool-group.css'
  
-@@ -208,6 +221,11 @@ interface MessageListProps {
+@@ -208,6 +222,11 @@ interface MessageListProps {
     * surfaces whose whole point is the result renderers.
     */
    defaultOpenCalls?: boolean
@@ -458,7 +463,7 @@ index a5780a2252..7f94453e20 100644
    /** Observer rows by observer id, for observer-fired card detail. */
    observersById?: ReadonlyMap<string, SessionObserverInfo>
    /**
-@@ -259,6 +277,7 @@ interface MessageListProps {
+@@ -259,6 +278,7 @@ interface MessageListProps {
  
  const ACTIVITY_RESULT_DWELL_MS = 250
  const NO_QUESTIONS: readonly string[] = []
@@ -466,7 +471,7 @@ index a5780a2252..7f94453e20 100644
  
  /**
   * How far above the viewport the top sentinel counts as "reached". A page is
-@@ -349,9 +368,13 @@ interface LiveTimelineRowProps {
+@@ -349,9 +369,13 @@ interface LiveTimelineRowProps {
    /** A transcript-level row: how the window measures it and finds its index. */
    rowRef?: Ref<HTMLDivElement>
    rowIndex?: number
@@ -480,7 +485,7 @@ index a5780a2252..7f94453e20 100644
    afterObserverFire?: boolean
  }
  
-@@ -363,8 +386,10 @@ function LiveTimelineRow({
+@@ -363,8 +387,10 @@ function LiveTimelineRow({
    className,
    rowRef,
    rowIndex,
@@ -491,7 +496,7 @@ index a5780a2252..7f94453e20 100644
    afterObserverFire,
  }: LiveTimelineRowProps) {
    const [present, setPresent] = useState(!animate)
-@@ -382,8 +407,11 @@ function LiveTimelineRow({
+@@ -382,8 +408,11 @@ function LiveTimelineRow({
      <div
        ref={rowRef}
        data-index={rowIndex}
@@ -503,7 +508,7 @@ index a5780a2252..7f94453e20 100644
        data-after-observer-fire={afterObserverFire ? '' : undefined}
        data-message-row={messageRow}
        data-presence={present ? 'present' : 'entering'}
-@@ -445,6 +473,39 @@ function observeResultOf(output: unknown): {
+@@ -445,6 +474,39 @@ function observeResultOf(output: unknown): {
    return parseObserveResult(output)
  }
  
@@ -543,7 +548,7 @@ index a5780a2252..7f94453e20 100644
  /**
   * Registration detail per message id, for observer-fired notices AND the
   * notification deliveries their observers produce. Two-tier per
-@@ -570,6 +631,7 @@ export function MessageList({
+@@ -570,6 +632,7 @@ export function MessageList({
    defaultWorkingDir,
    worktreePicker,
    defaultOpenCalls,
@@ -551,7 +556,7 @@ index a5780a2252..7f94453e20 100644
    observersById,
    focusMessageId,
    onFocusMessageHandled,
-@@ -626,11 +688,6 @@ export function MessageList({
+@@ -626,11 +689,6 @@ export function MessageList({
      () => functionCallsByAssistant(rawMessages),
      [rawMessages],
    )
@@ -563,7 +568,7 @@ index a5780a2252..7f94453e20 100644
    const rows = useMemo(
      () =>
        mergeThoughtRuns(
-@@ -698,13 +755,98 @@ export function MessageList({
+@@ -698,13 +756,100 @@ export function MessageList({
   row renders. */
    const windowed = typeof ResizeObserver !== 'undefined'
    const knownRowKeysRef = useRef<ReadonlySet<string>>(new Set())
@@ -600,7 +605,9 @@ index a5780a2252..7f94453e20 100644
 +      const leaves =
 +        known.get(call) ??
 +        (callFailed(renderers, call) ||
-+          commandFailed(resultEnvelope(call.output)?.details ?? call.output) ||
++          commandFailure(
++            resultEnvelope(call.output)?.details ?? call.output,
++          ) !== undefined ||
 +          (isDisplay(call.functionId) && showsCard(renderers, call)))
 +      known.set(call, leaves)
 +      return leaves
@@ -665,7 +672,7 @@ index a5780a2252..7f94453e20 100644
    const rowIndexById = useMemo(() => rowIndexByEntryId(flatRows), [flatRows])
    // A thought folded into an earlier one has no row of its own: a jump to it
    // lands on the fold, which carries the first thought's id.
-@@ -728,19 +870,8 @@ export function MessageList({
+@@ -728,19 +873,8 @@ export function MessageList({
    const requestedDisplayIdsRef = useRef(new Set<string>())
    useEffect(() => {
      if (!onLoadActivityEntries) return
@@ -687,7 +694,7 @@ index a5780a2252..7f94453e20 100644
        flat.kind === 'activity-group'
          ? flat.row.items.flatMap((item) =>
              item.kind === 'function-call' &&
-@@ -757,7 +888,7 @@ export function MessageList({
+@@ -757,7 +891,7 @@ export function MessageList({
      if (ids.length === 0) return
      for (const id of ids) requestedDisplayIdsRef.current.add(id)
      void onLoadActivityEntries(ids)
@@ -696,7 +703,7 @@ index a5780a2252..7f94453e20 100644
    const [stickyRowKeys, setStickyRowKeys] = useState<ReadonlySet<string>>(
      () => new Set(),
    )
-@@ -856,6 +987,23 @@ export function MessageList({
+@@ -856,6 +990,23 @@ export function MessageList({
          pinned: pinnedRowIndexes,
        }),
    })
@@ -720,7 +727,7 @@ index a5780a2252..7f94453e20 100644
    // Keep what a paused reader sees still when a row above them changes height.
    // While following, the tail loop owns the offset. Live rects, because
    // `item.start` is stale until the next render while each correction in this
-@@ -868,6 +1016,7 @@ export function MessageList({
+@@ -868,6 +1019,7 @@ export function MessageList({
      instance,
    ) => {
      if (tailStateRef.current !== 'paused') return false
@@ -728,7 +735,7 @@ index a5780a2252..7f94453e20 100644
      const rect = instance.elementsCache.get(item.key)?.getBoundingClientRect()
      const top = instance.scrollElement?.getBoundingClientRect().top
      if (!rect || top === undefined) return false
-@@ -1030,6 +1179,9 @@ export function MessageList({
+@@ -1030,6 +1182,9 @@ export function MessageList({
      landingRowRef.current = null
      if (node && container) scrollRowToCenter(container, node, true)
    })
@@ -738,7 +745,7 @@ index a5780a2252..7f94453e20 100644
  
    /**
     * One retargetable animation follows the live tail. ResizeObserver callbacks
-@@ -1225,6 +1377,12 @@ export function MessageList({
+@@ -1225,6 +1380,12 @@ export function MessageList({
        const growth = Math.max(0, target - previousTarget)
        previousTarget = target
        noteOpeningLayout()
@@ -751,7 +758,7 @@ index a5780a2252..7f94453e20 100644
        if (tailStateRef.current === 'paused') return
        if (!didInitialScrollRef.current || openingRef.current) {
          // Hydration and the veiled settle include late layout (images, rich
-@@ -1254,6 +1412,7 @@ export function MessageList({
+@@ -1254,6 +1415,7 @@ export function MessageList({
      hasScrollableContent,
      noteOpeningLayout,
      scheduleTailFollow,
@@ -759,7 +766,7 @@ index a5780a2252..7f94453e20 100644
      transitionTailState,
      writeScrollTop,
    ])
-@@ -1279,13 +1438,34 @@ export function MessageList({
+@@ -1279,13 +1441,34 @@ export function MessageList({
    const hasOlderHistory = history?.hasMore === true
    const loadingOlder = history?.loadingOlder === true
    const olderHistoryError = history?.error
@@ -794,7 +801,7 @@ index a5780a2252..7f94453e20 100644
        !onLoadOlder ||
        !transcriptHydrated ||
        tailState !== 'paused' ||
-@@ -1311,6 +1491,8 @@ export function MessageList({
+@@ -1311,6 +1494,8 @@ export function MessageList({
      hasOlderHistory,
      loadingOlder,
      olderHistoryError,
@@ -803,7 +810,7 @@ index a5780a2252..7f94453e20 100644
      onLoadOlder,
      tailState,
      transcriptHydrated,
-@@ -1362,9 +1544,40 @@ export function MessageList({
+@@ -1362,9 +1547,40 @@ export function MessageList({
            container.scrollHeight,
          ),
        )
@@ -845,7 +852,7 @@ index a5780a2252..7f94453e20 100644
    useEffect(() => {
      if (typeof ResizeObserver === 'undefined') return
      const container = containerRef.current
-@@ -1389,10 +1602,18 @@ export function MessageList({
+@@ -1389,10 +1605,18 @@ export function MessageList({
      transitionTailState('paused')
    }, [cancelTailAnimation, transitionTailState])
  
@@ -864,7 +871,7 @@ index a5780a2252..7f94453e20 100644
        const nextState = tailStateAfterScroll(
          tailStateRef.current,
          lastScrollTopRef.current,
-@@ -1409,6 +1630,7 @@ export function MessageList({
+@@ -1409,6 +1633,7 @@ export function MessageList({
      },
      [
        cancelTailAnimation,
@@ -872,7 +879,7 @@ index a5780a2252..7f94453e20 100644
        recordScrollMetrics,
        transitionTailState,
        checkQuestions,
-@@ -1417,12 +1639,17 @@ export function MessageList({
+@@ -1417,12 +1642,17 @@ export function MessageList({
  
    const handleWheel = useCallback(
      (event: WheelEvent<HTMLElement>) => {
@@ -892,7 +899,7 @@ index a5780a2252..7f94453e20 100644
      mouseHeldRef.current = true
      window.addEventListener(
        'mouseup',
-@@ -1431,22 +1658,32 @@ export function MessageList({
+@@ -1431,22 +1661,32 @@ export function MessageList({
        },
        { once: true },
      )
@@ -932,7 +939,7 @@ index a5780a2252..7f94453e20 100644
    )
  
    const clearTouchPosition = useCallback(() => {
-@@ -1461,6 +1698,7 @@ export function MessageList({
+@@ -1461,6 +1701,7 @@ export function MessageList({
   a moment after the tail is pinned by direct writes while the rows it
   landed on mount and their real heights move the end. */
    const handleJumpToLatest = useCallback(() => {
@@ -940,7 +947,7 @@ index a5780a2252..7f94453e20 100644
      didInitialScrollRef.current = true
      cancelTailAnimation()
      transitionTailState('following')
-@@ -1498,6 +1736,7 @@ export function MessageList({
+@@ -1498,6 +1739,7 @@ export function MessageList({
      // no longer reads direction, so pause here. Landing on the tail (a card
      // at the very end) re-arms following from the scroll event itself.
      transitionTailState('paused')
@@ -948,7 +955,7 @@ index a5780a2252..7f94453e20 100644
      scrollRowToCenter(container, approval)
  
      const action = approval.querySelector<HTMLElement>(
-@@ -1545,6 +1784,7 @@ export function MessageList({
+@@ -1545,6 +1787,7 @@ export function MessageList({
        }
        cancelTailAnimation()
        transitionTailState('paused')
@@ -956,7 +963,7 @@ index a5780a2252..7f94453e20 100644
        scrollRowToCenter(container, card)
        // The answer controls first: the card's own header toggle comes before
        // them in the DOM, and landing there would not let the keyboard answer.
-@@ -1640,6 +1880,9 @@ export function MessageList({
+@@ -1640,6 +1883,9 @@ export function MessageList({
      transitionTailState('paused')
      // The request is handed back below; the row must outlive it to be landed on.
      pinRow(topLevelRowKey(node))
@@ -966,7 +973,7 @@ index a5780a2252..7f94453e20 100644
      scrollRowToCenter(container, node)
      endFlash()
      node.dataset.flash = 'true'
-@@ -1704,7 +1947,37 @@ export function MessageList({
+@@ -1704,7 +1950,37 @@ export function MessageList({
        : 'px-3 py-5 @2xl:px-6 @2xl:py-7 @5xl:px-9 @5xl:py-8'
  
    const measureRow = windowed ? virtualizer.measureElement : undefined
@@ -1004,7 +1011,7 @@ index a5780a2252..7f94453e20 100644
      const beforeGroup =
        isProseRow(flat) && flatRows[index + 1]?.kind === 'activity-group'
      if (flat.kind === 'activity-group') {
-@@ -1713,7 +1986,9 @@ export function MessageList({
+@@ -1713,7 +1989,9 @@ export function MessageList({
            key={flat.key}
            rowRef={measureRow}
            rowIndex={index}
@@ -1014,7 +1021,7 @@ index a5780a2252..7f94453e20 100644
            messageRow={flat.key}
            // Activity children own their stagger; animating the whole
            // group too would double-transform rich worker surfaces.
-@@ -1722,6 +1997,7 @@ export function MessageList({
+@@ -1722,6 +2000,7 @@ export function MessageList({
          >
            <FunctionCallGroup
              row={flat.row}
@@ -1022,7 +1029,7 @@ index a5780a2252..7f94453e20 100644
              renderers={renderers}
              registrations={registrations}
              reducedMotion={reducedMotion}
-@@ -1762,6 +2038,8 @@ export function MessageList({
+@@ -1762,6 +2041,8 @@ export function MessageList({
            key={flat.key}
            rowRef={measureRow}
            rowIndex={index}
@@ -1031,7 +1038,7 @@ index a5780a2252..7f94453e20 100644
            beforeGroup={beforeGroup}
            messageRow={flat.key}
            animate={!reducedMotion && livePresentationKeys.has(summary.id)}
-@@ -1798,6 +2076,8 @@ export function MessageList({
+@@ -1798,6 +2079,8 @@ export function MessageList({
          key={flat.key}
          rowRef={measureRow}
          rowIndex={index}
@@ -1040,7 +1047,7 @@ index a5780a2252..7f94453e20 100644
          beforeGroup={beforeGroup}
          afterObserverFire={
            isObserverFireRow(flat) && isObserverFireRow(flatRows[index - 1])
-@@ -1881,7 +2161,16 @@ export function MessageList({
+@@ -1881,7 +2164,16 @@ export function MessageList({
            listPad,
          )}
          onScroll={handleScroll}
@@ -1058,7 +1065,7 @@ index a5780a2252..7f94453e20 100644
          onFocusCapture={pinInteractedRow}
          onClick={(event) => {
            if (event.defaultPrevented) return
-@@ -1897,7 +2186,8 @@ export function MessageList({
+@@ -1897,7 +2189,8 @@ export function MessageList({
              event.key === 'Home' ||
              (event.key === ' ' && event.shiftKey)
            ) {
@@ -1068,7 +1075,7 @@ index a5780a2252..7f94453e20 100644
              return
            }
            if (event.key !== 'Enter' && event.key !== ' ') return
-@@ -2057,6 +2347,9 @@ const HistoryEdgeRow = forwardRef<
+@@ -2057,6 +2350,9 @@ const HistoryEdgeRow = forwardRef<
  
  interface FunctionCallGroupProps {
    row: TimelineActivityGroupRow
@@ -1078,7 +1085,7 @@ index a5780a2252..7f94453e20 100644
    renderers: ReturnType<typeof useFunctionCallRenderers>
    registrations: ReadonlyMap<string, ObserverRegistration>
    reducedMotion: boolean
-@@ -2157,15 +2450,17 @@ function useDwelledActivityKeys(
+@@ -2157,15 +2453,17 @@ function useDwelledActivityKeys(
  }
  
  /**
@@ -1102,7 +1109,7 @@ index a5780a2252..7f94453e20 100644
    renderers,
    registrations,
    reducedMotion,
-@@ -2213,32 +2508,18 @@ function FunctionCallGroup({
+@@ -2213,32 +2511,18 @@ function FunctionCallGroup({
        : 'functions'
    const failedCount = row.items.filter(
      (item) =>
@@ -1139,7 +1146,7 @@ index a5780a2252..7f94453e20 100644
    // A renderer that keeps its calls visible while the phase is collapsed
    // (`metadata.display`) is decided by function id alone for a placeholder:
    // there is nothing to `tryRender` yet, and the call must be fetched anyway
-@@ -2248,7 +2529,7 @@ function FunctionCallGroup({
+@@ -2248,7 +2532,7 @@ function FunctionCallGroup({
        (renderer) =>
          renderer.isMatch(functionId) && renderer.metadata?.display === true,
      )
@@ -1148,7 +1155,7 @@ index a5780a2252..7f94453e20 100644
      if (awaitingQuestionIds?.has(call.id)) return true
      // A call whose shell or monitor still runs keeps its chip or live card
      // in sight in a folded batch (acp-agents §3.4, §4).
-@@ -2268,6 +2549,9 @@ function FunctionCallGroup({
+@@ -2268,6 +2552,9 @@ function FunctionCallGroup({
      })
      return rendered?.renderer.metadata?.display === true
    })
@@ -1158,7 +1165,7 @@ index a5780a2252..7f94453e20 100644
    const collapsedKeyValues = collapsedItems.map(timelineActivityPresentationKey)
    const collapsedKeySignature = collapsedKeyValues.join('\u0000')
    // biome-ignore lint/correctness/useExhaustiveDependencies: the primitive signature is the set's semantic identity.
-@@ -2297,6 +2581,22 @@ function FunctionCallGroup({
+@@ -2297,6 +2584,22 @@ function FunctionCallGroup({
      // A landing needs the target's row on screen: the roll-up has none.
      setExpanded(true)
    }
@@ -1181,7 +1188,7 @@ index a5780a2252..7f94453e20 100644
    const hiddenCount = row.items.length - collapsedItems.length
    const canCollapse = hiddenCount > 0
    // Placeholders the collapsed view shows anyway are fetched by MessageList
-@@ -2328,13 +2628,15 @@ function FunctionCallGroup({
+@@ -2328,13 +2631,15 @@ function FunctionCallGroup({
    // shell or monitor still runs: fetched once, so the row shows its title
    // and command, not a bare function id. (The batch's last call stays the
    // lazy skeleton it always was; `display` placeholders MessageList fetches.)
@@ -1199,7 +1206,7 @@ index a5780a2252..7f94453e20 100644
            ? [item.message]
            : [],
        )
-@@ -2503,6 +2805,7 @@ function FunctionCallGroup({
+@@ -2503,6 +2808,7 @@ function FunctionCallGroup({
        data-function-call-count={row.items.length}
        data-mounted-settled={mountedSettled ? '' : undefined}
        data-expanded={expanded}
@@ -1207,7 +1214,7 @@ index a5780a2252..7f94453e20 100644
        data-can-collapse={canCollapse}
        data-live={live}
      >
-@@ -2545,8 +2848,10 @@ function FunctionCallGroup({
+@@ -2545,8 +2851,10 @@ function FunctionCallGroup({
          />
        </Pressable>
        <div
@@ -2622,10 +2629,10 @@ index 90aa613c49..937f5d8bc3 100644
  }
 diff --git a/ade/web/src/components/chat/turn-folds.test.ts b/ade/web/src/components/chat/turn-folds.test.ts
 new file mode 100644
-index 0000000000..3d03758b7b
+index 0000000000..d66855a928
 --- /dev/null
 +++ b/ade/web/src/components/chat/turn-folds.test.ts
-@@ -0,0 +1,984 @@
+@@ -0,0 +1,962 @@
 +import { describe, expect, it } from 'vitest'
 +import {
 +  groupTimelineActivities,
@@ -2645,13 +2652,7 @@ index 0000000000..3d03758b7b
 +  flattenTimelineRows,
 +  rowEntryIds,
 +} from './transcript-window'
-+import {
-+  commandFailed,
-+  createTurnFolds,
-+  type Fold,
-+  foldRows,
-+  foldView,
-+} from './turn-folds'
++import { createTurnFolds, type Fold, foldRows, foldView } from './turn-folds'
 +
 +const ask = (
 +  id: string,
@@ -3594,28 +3595,12 @@ index 0000000000..3d03758b7b
 +    expect(keys([ask('ask'), call('c1'), say('answer')])).toEqual(['turn:ask'])
 +  })
 +})
-+
-+describe('a command that failed', () => {
-+  it.each([
-+    [{ exit_code: 1 }, true],
-+    [{ exit_code: -1 }, true],
-+    [{ exit_code: null }, true],
-+    [{ exit_code: 0, timed_out: true }, true],
-+    [{ exit_code: 0, timed_out: false, stderr: 'a warning' }, false],
-+    [{ stderr: 'no command at all' }, false],
-+    [undefined, false],
-+    [null, false],
-+    ['exit_code: 1', false],
-+  ])('%j: %s', (output, failed) => {
-+    expect(commandFailed(output)).toBe(failed)
-+  })
-+})
 diff --git a/ade/web/src/components/chat/turn-folds.ts b/ade/web/src/components/chat/turn-folds.ts
 new file mode 100644
-index 0000000000..9aa10ddbde
+index 0000000000..bb799e0a92
 --- /dev/null
 +++ b/ade/web/src/components/chat/turn-folds.ts
-@@ -0,0 +1,675 @@
+@@ -0,0 +1,660 @@
 +import { parseMarkdownFileLink } from '@/lib/markdown-file-link'
 +import {
 +  formatTurnDuration,
@@ -4275,21 +4260,6 @@ index 0000000000..9aa10ddbde
 +    }
 +  }
 +  return output
-+}
-+
-+/** Whether a command ended badly, by what it returned. Without an exit code (a
-+ *  null, or a code runner's -1) a signal ended it. */
-+export function commandFailed(output: unknown): boolean {
-+  if (typeof output !== 'object' || output === null) return false
-+  const { exit_code: exit, timed_out: timedOut } = output as {
-+    exit_code?: unknown
-+    timed_out?: unknown
-+  }
-+  return (
-+    timedOut === true ||
-+    exit === null ||
-+    (typeof exit === 'number' && exit !== 0)
-+  )
 +}
 diff --git a/ade/web/src/components/chat/use-folds.ts b/ade/web/src/components/chat/use-folds.ts
 new file mode 100644
