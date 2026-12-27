@@ -124,8 +124,13 @@ const lookAs = (
         return { ...found.success, problems: [] };
       }
       problems.push(problemOf(found.failure));
+      // Only one who is not shown it says nothing of the next. Another wait would outlast the call.
+      const { code } = found.failure;
+      if (code !== "not_found" && code !== "forbidden") {
+        break;
+      }
     }
-    return { all: [], more: false, problems: problems.slice(0, 1) };
+    return { all: [], more: false, problems: problems.slice(-1) };
   });
 
 /** What the rows that were read had in them. */

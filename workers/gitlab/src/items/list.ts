@@ -12,10 +12,11 @@ import {
   problemOf,
   refreshAfter,
   stamp,
+  stillLate,
 } from "item-pages";
 import type { Place } from "item-pages";
 import { ItemsFailed } from "item-pages/format";
-import type { Late, Problem } from "item-pages/format";
+import type { Problem } from "item-pages/format";
 
 import { listItems } from "../contracts/items.ts";
 import type { ListInput } from "../contracts/items.ts";
@@ -72,10 +73,12 @@ const readPage = (
     // One limit for all of the answer, however many parts it takes.
     const ends = (yield* Clock.currentTimeMillis) + ANSWERS_WITHIN;
     const problems: Problem[] = [];
+    let isCut = false;
     let step: Step = { isFull: false, place: from };
     for (let turn = 1; ; turn += 1) {
       const heard = yield* askAll(all, chosen, input, step, ends);
       const answers = heard.flatMap((each) => each.answers);
+      isCut ||= heard.some((each) => each.isCut);
       problems.push(...heard.flatMap((each) => each.problems));
       const page = merged(
         input,
@@ -87,6 +90,7 @@ const readPage = (
       if (!isStuck || isOver || turn === EMPTY_PARTS) {
         return {
           answers,
+          isCut,
           page,
           problems: isStuck
             ? [...problems, isOver ? FULL_SECOND : UNSHOWN]
@@ -136,17 +140,18 @@ export const listItemsLive = implement(listItems, (input) =>
     if (works.length > 0 && asked.length === 0) {
       return { ...nothing, unsupported: [...new Set(others.flat())] };
     }
-    const { answers, page, problems } = yield* readPage(
+    const { answers, isCut, page, problems } = yield* readPage(
       known.success,
       asked,
       input,
       place
     );
+    const { late, problems: alsoLate } = stillLate(answers);
     const said = once([
       ...chosen.flatMap(({ failure }) => (failure ? [problemOf(failure)] : [])),
       ...problems,
+      ...alsoLate,
     ]);
-    const late: Late | undefined = answers.find((each) => each.late)?.late;
     yield* note({
       found: page.items.length,
       late: late !== undefined,
@@ -157,7 +162,7 @@ export const listItemsLive = implement(listItems, (input) =>
       ...given({
         late,
         // Nothing came of this page: it is the same place again.
-        next: answers.length === 0 ? input.cursor : nextOf(input, page),
+        next: answers.length === 0 ? input.cursor : nextOf(input, page, isCut),
       }),
       items: page.items,
       problems: said,
