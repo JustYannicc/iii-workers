@@ -86,7 +86,10 @@ rules:
   - gitlab::api::get
   - gitlab::file::download
   - gitlab::repo::archive
+  # What a build left behind can hold a secret (a .env among its artifacts). A deployment that keeps it
+  # from agents denies all three: gitlab::job::artifact above, and these two.
   - gitlab::job::artifacts
+  - gitlab::job::latest-artifacts
   - gitlab::todo::list
   - gitlab::todo::done
   - gitlab::event::list

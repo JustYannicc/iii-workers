@@ -1,6 +1,6 @@
 /* oxlint-disable no-redeclare -- a schema and its type share a name. */
-// Whole archives of a repository or a job's artifacts. What goes in (attachments, commits,
-// branches) is in repo-changes.ts.
+// Whole archives of a repository or a job's artifacts, and what a branch's latest pipeline left. What
+// goes in (attachments, commits, branches) is in repo-changes.ts.
 import { blanked } from "connect/service-contract";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
@@ -8,6 +8,7 @@ import { defineFunction } from "iii-effect/contract";
 import { Refusal } from "./planned.ts";
 import {
   account,
+  ArtifactPath,
   FilePath,
   NumericId,
   optional,
@@ -44,5 +45,35 @@ export const downloadArtifacts = defineFunction({
   id: "gitlab::job::artifacts",
   input: Schema.Struct({ account, job_id: NumericId, project: ProjectId }),
   output: Archive,
+  readOnly: true,
+});
+
+/** A file as it came: text as text, anything else as base64. */
+export const FileContent = Schema.Struct({
+  blanked,
+  content: Schema.String,
+  content_type: Schema.NullOr(Schema.String),
+  encoding: Schema.Literals(["text", "base64"]),
+});
+
+export const latestArtifacts = defineFunction({
+  description:
+    "Downloads what a job left behind in the latest pipeline of a branch or tag that passed: one file of its artifacts, or all of them as one zip. Text comes back as text; anything else as base64. By a job's number: gitlab::job::artifact and gitlab::job::artifacts.",
+  error: Refusal,
+  id: "gitlab::job::latest-artifacts",
+  input: Schema.Struct({
+    account,
+    job: Schema.NonEmptyString.annotate({ description: "The job's name." }),
+    path: optional(
+      ArtifactPath,
+      "One file inside the artifacts, such as coverage/index.html; all of them as one zip unless given."
+    ),
+    project: ProjectId,
+    ref: Ref.annotate({
+      description:
+        "The branch or tag, not a commit: its latest pipeline that passed is taken.",
+    }),
+  }),
+  output: FileContent,
   readOnly: true,
 });

@@ -29,6 +29,9 @@ import { blanked, blankedText } from "./tokens.ts";
 const REST = `${API}/`;
 const isJson = Schema.is(Schema.Json);
 
+/** How a zip begins, an empty one too: a small one can come through as text without a byte lost. */
+const ZIPS = ["PK\u0003\u0004", "PK\u0005\u0006"];
+
 /**
  * A REST path in its one canonical form (paths.ts): `{+raw}` after the API's prefix, which connect
  * puts in byte for byte and records as `<raw path>`.
@@ -101,9 +104,11 @@ const sendOnce = Effect.fnUntraced(function* sendOnce(
     ),
     status: answer.status,
   };
+  const { body: text } = answer;
   const damaged =
-    Predicate.isString(answer.body) &&
-    isDamaged(answer.body, answer.content_type);
+    Predicate.isString(text) &&
+    (isDamaged(text, answer.content_type) ||
+      ZIPS.some((begin) => text.startsWith(begin)));
   return {
     account: answer.account,
     damaged,
@@ -147,7 +152,7 @@ const holdsNoCredential = (sent: Parameters<typeof credentialRefusal>[0]) => {
 
 /** Where a file is read that this function does not give, and what no function reads. */
 const FILE_ROUTE =
-  "use gitlab::file::download for a package's file, an upload, an LFS file, an export, an avatar or a job's artifacts and reports, gitlab::repo::archive for a repository and gitlab::job::log for a job's log. Anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab.";
+  "use gitlab::file::download for a package's file, an upload, an LFS file, an export, an avatar or a job's report, gitlab::job::artifacts for what a job left behind, gitlab::repo::archive for a repository and gitlab::job::log for a job's log. Anything else, such as a package registry's index or the files of a relations export, a person opens in GitLab.";
 
 export const apiGetLive = implement(apiGet, ({ account, path, query }) =>
   Effect.gen(function* read() {
