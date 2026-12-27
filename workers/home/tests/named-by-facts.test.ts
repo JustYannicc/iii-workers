@@ -263,3 +263,91 @@ test("a command or a raw message says that its reach is unknown", async () => {
     assert.match(words, /Reaches: what your home does not say$/u);
   }
 });
+
+test("a name says it with its number, its ending and its motor", async () => {
+  const guarded = [
+    "Haustüre",
+    "Tür1",
+    "Door2",
+    "Heater2",
+    "Tormotor",
+    "Toraktor",
+    "Türsummer",
+    "Key lock",
+    "Herdplatte",
+    "Kaffeemaschine",
+  ];
+  const lines = await Promise.all(
+    guarded.map(async (name) =>
+      firstLine(
+        await wordsOf(
+          turnOffTheDen,
+          flatWith([...lights(9), ["switch.den_x", name]])
+        )
+      )
+    )
+  );
+  for (const [index, name] of guarded.entries()) {
+    assert.ok((lines[index] ?? "").includes(`"${name}" (switch)`), name);
+  }
+});
+
+test("lamps that dim are counted, whatever garage they hang in; one that only goes on and off is named", async () => {
+  const lamps = Array.from({ length: 8 }, (_, index): Entity => [
+    `light.garage_${index}`,
+    `Garage lamp ${index}`,
+  ]);
+  const flat = flatWith([...lamps, ["light.den_relay", "Garage relay"]]);
+  for (const [entity] of lamps) {
+    flat.facts.set(entity, { deviceName: "Garage lamps", dimmable: true });
+  }
+  const words = await wordsOf(turnOffTheDen, flat);
+  assert.match(firstLine(words), /: "Garage relay" \(light\); 8 lights\./u);
+});
+
+test("a radiator's own valve switch is counted beside it", async () => {
+  const rooms = ["a", "b", "c"];
+  const flat = flatWith(
+    rooms.flatMap((room): Entity[] => [
+      [`climate.den_${room}`, `Radiator ${room}`],
+      [`switch.den_${room}`, "Valve detection"],
+    ])
+  );
+  for (const room of rooms) {
+    flat.facts.set(`switch.den_${room}`, {
+      deviceName: `Radiator ${room}`,
+      siblings: [
+        { deviceClass: null, entity: `climate.den_${room}`, kind: "climate" },
+      ],
+    });
+  }
+  const words = await wordsOf(turnOffTheDen, flat);
+  assert.match(firstLine(words), /"Radiator c" \(climate\); 3 switches\./u);
+});
+
+test("a call that names one backend and would run on another is refused", async () => {
+  const here = fakeBackend("fake");
+  const there = fakeBackend("cabin");
+  const { run } = withHome([...here.live, ...there.live]);
+  const refused = await Promise.all(
+    [
+      {
+        action: "scene.apply",
+        backend: "fake",
+        data: { entities: { "lock.front_door": "unlocked" } },
+        target: { entities: ["cabin:lock.front_door"] },
+      },
+      {
+        action: "lock.unlock",
+        backend: "fake",
+        target: { entities: ["cabin:lock.front_door"] },
+      },
+    ].map(async (input) => await run(call(askAction, input)))
+  );
+  const reasons = refused.map((result) => {
+    assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
+    return result.failure.reason;
+  });
+  assert.match(reasons[0] ?? "", /takes no target/u);
+  assert.match(reasons[1] ?? "", /not on fake/u);
+});

@@ -161,3 +161,64 @@ test("a play or a start refused after its first step says that the step ran", as
   ]);
   assert.equal(fake.acted.length, 2);
 });
+
+test("a player that joins while the volume is set does not get the music", async () => {
+  const flat = flatOf();
+  const { fake, run } = setup([SPEAKER], flat);
+  fake.during.set("media_player.volume_set", () => {
+    flat.states = grouped().states;
+  });
+  const played = await run(
+    call(play, {
+      media: "spotify:track:abc",
+      players: [SPEAKER],
+      volume: 0.4,
+    })
+  );
+  assert.ok(played._tag === "Failure" && played.failure._tag === "Refused");
+  assert.match(
+    played.failure.reason,
+    /^the volume is set; the rest failed: it reaches fake:media_player\.bedroom by now/u
+  );
+  assert.deepEqual(
+    fake.acted.map(({ action }) => action),
+    ["media_player.volume_set"]
+  );
+});
+
+test("a vacuum is judged again once its fan speed is set", async () => {
+  const flat = flatOf();
+  const { fake, live } = fakeBackend("fake", flat);
+  const { run } = withHome(live, {
+    settings: { sensitive: { withoutAsking: ["vacuum"] }, withheld: [] },
+  });
+  fake.during.set("vacuum.set_fan_speed", () => {
+    flat.nobodyHome = true;
+  });
+  const started = await run(
+    call(clean, { fanSpeed: "quiet", vacuum: "fake:vacuum.robot" })
+  );
+  assert.ok(started._tag === "Failure" && started.failure._tag === "Refused");
+  assert.match(
+    started.failure.reason,
+    /^the fan speed is set; .*nobody is home/u
+  );
+  assert.equal(fake.acted.length, 1);
+});
+
+test("data names an entity only where the target names it as one", async () => {
+  const { fake, run } = setup(["media_player"]);
+  const joined = await run(
+    call(callAction, {
+      action: "media_player.join",
+      data: { group_members: ["media_player.bedroom"] },
+      target: { devices: ["fake:media_player.bedroom"], entities: [SPEAKER] },
+    })
+  );
+  assert.ok(joined._tag === "Failure" && joined.failure._tag === "Sensitive");
+  assert.match(
+    joined.failure.matched.join(" "),
+    /media_player\.bedroom in data/u
+  );
+  assert.deepEqual(fake.acted, []);
+});

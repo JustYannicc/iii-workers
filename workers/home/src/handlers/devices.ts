@@ -20,6 +20,7 @@ import {
   everyDevice,
   everyState,
   guardSensitive,
+  judgedAgain,
   runAction,
 } from "./home.ts";
 
@@ -139,10 +140,15 @@ export const cleanLive = implement(clean, ({ areas, fanSpeed, vacuum }) =>
         speedReached
       );
     }
-    const starting = runAction({ action, data, target }, reached);
-    yield* setsSpeed
-      ? starting.pipe(Effect.mapError(afterStep("the fan speed is set")))
-      : starting;
+    if (setsSpeed) {
+      const ran = "the fan speed is set";
+      const again = yield* judgedAgain(ran, action, target, data);
+      yield* runAction({ action, data, target }, again).pipe(
+        Effect.mapError(afterStep(ran))
+      );
+    } else {
+      yield* runAction({ action, data, target }, reached);
+    }
     return { vacuum: yield* afterActing(robot(vacuum)) };
   })
 );

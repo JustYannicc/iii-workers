@@ -12,18 +12,22 @@ const OPENING_WORDS = new Set([
   "schloss",
   "schranke",
   "unlock",
-  "valve",
-  "valves",
 ]);
-// Whole words that end so: Gartentür, Haustueren, Hoftor, Tiefgarage, Wasserventil, Gashahn.
+// Whole words that end so: Gartentür, Balkontüre, Haustueren, Hoftor, Tiefgarage.
 const OPENING =
-  /(?:doors?|doorlock|garagen?|openers?|oe?ffner|tue?r(?:en|schloss)?|tore?s?|ventile?|hahn)$/u;
+  /(?:doors?|doorlock|garagen?|openers?|oe?ffner|tue?r(?:en?|schloss)?|tore?s?)$/u;
 // And those that end so by chance.
 const NO_OPENING =
-  /^(?:out|in)doors?$|(?:adap|ak|ac|detek|detec|dok|doc|fak|fac|genera|humidifica|indika|indica|kondensa|condensa|moni|mo|projek|projec|refrigera|reflek|reflec|regula|sek|sec|sta|trak|trac|transforma|ventila|radia)tore?s?$|(?:arma|kul|minia|na|repara|signa|struk|tasta|tempera|tex)tur(?:en)?$|^(?:re)?stores?$/u;
+  /^(?:out|in)doors?$|(?:adap|ak|ac|detek|detec|dok|doc|fak|fac|genera|humidifica|indika|indica|kondensa|condensa|moni|mo|projek|projec|refrigera|reflek|reflec|regula|sek|sec|sta|trak|trac|transforma|ventila|radia)tore?s?$|(?:arma|kul|minia|na|repara|signa|struk|tasta|tempera|tex)tur(?:en)?$|(?:adven|agricul|aper|arma|cap|crea|cul|fea|fix|frac|fu|furni|ges|lec|litera|minia|mix|mois|na|over|pas|pic|pos|sculp|signa|struc|tempera|tex|ven)tures?$|^(?:re)?stores?$/u;
+// What drives a door or a gate, written as one word with it: Tormotor, Türsummer, Garagenantrieb.
+const DRIVE =
+  /(?:motor|aktuator|aktor|antrieb|kontakt|relais|relay|schalter|schliesser|steuerung|summer|taster)$/u;
+
+const VALVE = /(?:valves?|ventile?|hahn)$/u;
 
 const HEATING_WORDS = new Set([
   "airfryer",
+  "coffee",
   "cooker",
   "cooktop",
   "fireplace",
@@ -32,6 +36,7 @@ const HEATING_WORDS = new Set([
   "grill",
   "heating",
   "hob",
+  "hotplate",
   "iron",
   "kamin",
   "kettle",
@@ -40,26 +45,39 @@ const HEATING_WORDS = new Set([
   "microwave",
   "mikrowelle",
   "sauna",
+  "steamer",
   "stove",
   "therme",
   "toaster",
 ]);
-// Heater, Bodenheizung, Heizlüfter, Backofen, Wasserkocher, Durchlauferhitzer, Bügeleisen.
+// Heater, Bodenheizung, Heizlüfter, Kaffeemaschine, Backofen, Wasserkocher, Durchlauferhitzer,
+// Herdplatte, Dampfgarer, Bügeleisen.
 const HEATING =
-  /heiz|(?:heaters?|radiators?|boilers?|ofen|ovens?|herd|kocher|erhitzer|bue?geleisen)$/u;
+  /heiz|^(?:espresso|kaffee)|(?:heaters?|radiators?|boilers?|ofen|ovens?|herd|kocher|erhitzer|(?:herd|koch|wae?rme)platten?|garer|(?:bue?gel|waffel)eisen)$/u;
 
 // A child lock keeps a hand off the buttons: it opens nothing.
-const BUTTON_LOCK =
-  /(?:child|key|kinder|tasten)_?(?:locks?|sicherung|sperre)/gu;
+const BUTTON_LOCK = /(?:child|kinder|tasten)_?(?:locks?|sicherung|sperre)/gu;
 
+/** The words of a name; a number ends one, as in `tur1`. */
 const wordsOf = (name: string) =>
-  name.replaceAll(BUTTON_LOCK, "").split("_").filter(Boolean);
+  name
+    .replaceAll(BUTTON_LOCK, "")
+    .split(/[_0-9.]+/u)
+    .filter(Boolean);
 
-/** Whether a name says that it opens, closes or locks something. */
+const isOpening = (word: string) =>
+  OPENING_WORDS.has(word) || (OPENING.test(word) && !NO_OPENING.test(word));
+
+/** Whether a name says that it opens, closes or locks a door or a gate. */
 export const saysOpens = (name: string) =>
   wordsOf(name).some(
-    (word) =>
-      OPENING_WORDS.has(word) || (OPENING.test(word) && !NO_OPENING.test(word))
+    (word) => isOpening(word) || isOpening(word.replace(DRIVE, ""))
+  );
+
+/** Whether a name says that it is a valve. */
+export const saysValve = (name: string) =>
+  wordsOf(name).some(
+    (word) => VALVE.test(word) || VALVE.test(word.replace(DRIVE, ""))
   );
 
 /** Whether a name says that it heats or cooks. */

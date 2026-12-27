@@ -16,6 +16,7 @@ import {
   afterStep,
   everyState,
   guardSensitive,
+  judgedAgain,
   runAction,
   statesById,
 } from "./home.ts";
@@ -156,8 +157,10 @@ export const playLive = implement(play, (input) =>
             { action: volumeAction, data: volume, target },
             playersReached
           );
-          return yield* runAction({ action, data, target }, reached).pipe(
-            Effect.mapError(afterStep("the volume is set"))
+          const ran = "the volume is set";
+          const again = yield* judgedAgain(ran, action, target, data);
+          return yield* runAction({ action, data, target }, again).pipe(
+            Effect.mapError(afterStep(ran))
           );
         }
         return yield* runAction({ action, data, target }, reached);

@@ -47,6 +47,10 @@ const errorOf = (error: JsonValue) => {
   });
 };
 
+/** Why an action never left: it is safe to ask for it again. */
+export const notSent = ({ reason }: Unavailable) =>
+  new Unavailable({ reason: `${reason}; the action was not sent` });
+
 export const makeConnection = (
   wire: Wire,
   timeout: number
@@ -120,20 +124,22 @@ export const makeConnection = (
     // its first event can arrive.
     const sendAs = (id: number, message: Message) =>
       Effect.gen(function* send() {
+        const isAction = message.type === "call_service";
         if (yield* Deferred.isDone(closed)) {
-          return yield* Deferred.await(closed).pipe(
-            Effect.flatMap(Effect.fail)
-          );
+          const why = yield* Deferred.await(closed);
+          return yield* isAction ? notSent(why) : why;
         }
         const answer = Deferred.makeUnsafe<JsonValue, HaError | Unavailable>();
         pending.set(id, answer);
         const fields = new Map(Object.entries(message));
         fields.set("id", id);
-        yield* wire.send(
-          Schema.decodeUnknownSync(Schema.JsonObject)(
-            Object.fromEntries(fields)
+        yield* wire
+          .send(
+            Schema.decodeUnknownSync(Schema.JsonObject)(
+              Object.fromEntries(fields)
+            )
           )
-        );
+          .pipe(Effect.mapError((why) => (isAction ? notSent(why) : why)));
         const requestType = Schema.is(Schema.String)(message.type)
           ? message.type
           : "unknown";
@@ -149,7 +155,7 @@ export const makeConnection = (
           }),
           // An action that was sent and not answered may have run all the same.
           Effect.mapError((failure) =>
-            failure instanceof Unavailable && requestType === "call_service"
+            failure instanceof Unavailable && isAction
               ? new Unavailable({
                   reason: `${failure.reason}; ${MAY_HAVE_HAPPENED}`,
                 })

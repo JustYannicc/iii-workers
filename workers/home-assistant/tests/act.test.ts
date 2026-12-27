@@ -1,7 +1,8 @@
 // What an action reaches, with the facts the layer judges it by, and running it.
 import assert from "node:assert/strict";
 
-import { Deferred, Effect, Option } from "effect";
+import { Cause, Deferred, Effect, Option, Queue } from "effect";
+import { Unavailable } from "home/errors";
 import { call } from "iii-effect";
 import { test } from "vitest";
 
@@ -18,6 +19,8 @@ import {
   search,
   states,
 } from "../src/contracts.ts";
+import { makeConnection } from "../src/ha/connection.ts";
+import type { Message } from "../src/ha/wire.ts";
 import { newFake, run, state } from "./fake-ha.ts";
 
 const reached = async (
@@ -522,28 +525,41 @@ test("what may run its author's words is opaque: no registry entry, a template o
     { entity_id: "vacuum.template", platform: "template" },
     { entity_id: "media_player.everywhere", platform: "universal" },
     { entity_id: "switch.command", platform: "command_line" },
-    { entity_id: "sensor.template", platform: "template" }
+    { entity_id: "sensor.template", platform: "template" },
+    // A light in front of a switch, with no device to say so.
+    { entity_id: "light.behind", platform: "switch_as_x" },
+    { entity_id: "light.over_switch", platform: "switch" }
   );
   fake.home.states.push(
     state("light.yaml_template", "off"),
     state("vacuum.template", "docked"),
     state("media_player.everywhere", "idle"),
     state("switch.command", "off"),
-    state("sensor.template", "1")
+    state("sensor.template", "1"),
+    state("light.behind", "off"),
+    state("light.over_switch", "off"),
+    state("humidifier.yaml_hygrostat", "off"),
+    // An integration's scene from YAML: no registry entry, and no list of what it sets.
+    state("scene.yaml_cloud", "unknown")
   );
   const entities = [
     "light.yaml_template",
     "vacuum.template",
     "media_player.everywhere",
     "switch.command",
+    "light.behind",
+    "light.over_switch",
+    "humidifier.yaml_hygrostat",
+    "scene.yaml_cloud",
     // These do only what they are told, or nothing.
     "sensor.template",
     "light.ceiling",
+    "scene.movie",
   ];
   const answer = await reached("homeassistant.turn_off", { entities }, fake);
   assert.deepEqual(
     answer.entities.flatMap(({ entity, opaque }) => (opaque ? [entity] : [])),
-    entities.slice(0, 4)
+    entities.slice(0, 8)
   );
 });
 
@@ -567,4 +583,95 @@ test("a player reaches the others of its speaker group, judged and not sent", as
       ["media_player.kitchen_ma", false],
     ]
   );
+});
+
+test("a player is reached by a group that only another of its players lists", async () => {
+  const fake = newFake();
+  const group_members = ["media_player.living_room", "media_player.kitchen_ma"];
+  fake.home.states = fake.home.states.map((each) =>
+    each.entity_id === "media_player.kitchen_ma"
+      ? { ...each, attributes: { ...each.attributes, group_members } }
+      : each
+  );
+  const answer = await reached(
+    "media_player.volume_set",
+    { entities: ["media_player.living_room"] },
+    fake
+  );
+  assert.deepEqual(ids(answer), [
+    "media_player.kitchen_ma",
+    "media_player.living_room",
+  ]);
+});
+
+test("a light says whether it dims, which a relay behind one does not", async () => {
+  const fake = newFake();
+  fake.home.states.push(
+    state("light.relay", "off", { supported_color_modes: ["onoff"] })
+  );
+  const answer = await reached(
+    "light.turn_on",
+    { entities: ["light.ceiling", "light.relay", "light.lounge"] },
+    fake
+  );
+  assert.deepEqual(
+    answer.entities.map(({ dimmable }) => dimmable),
+    [true, false, false]
+  );
+});
+
+test("data that is refused by an action that starts others may have run for some of them", async () => {
+  const fake = newFake();
+  const error = { code: "invalid_format", message: "extra keys not allowed" };
+  const started = ["homeassistant.turn_on", "script.evening", "light.turn_off"];
+  for (const action of started) {
+    fake.errors.set(action, error);
+  }
+  const reasons = await Promise.all(
+    started.map(async (action) => {
+      const { result } = await run(call(act, { action }), { fake });
+      assert.ok(result._tag === "Failure" && result.failure._tag === "Refused");
+      return result.failure.reason;
+    })
+  );
+  assert.deepEqual(reasons, [
+    `extra keys not allowed${MAY}`,
+    `extra keys not allowed${MAY}`,
+    "extra keys not allowed",
+  ]);
+});
+
+test("an action on a connection that has just closed was not sent, and says so", async () => {
+  const outcome = await Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* closing() {
+        const incoming = yield* Queue.unbounded<Message, Unavailable>();
+        const sent: Message[] = [];
+        const connection = yield* makeConnection(
+          {
+            incoming,
+            send: (message) =>
+              Effect.sync(() => {
+                sent.push(message);
+              }),
+            version: "2026.12.2",
+          },
+          2
+        );
+        yield* Queue.failCause(
+          incoming,
+          Cause.fail(new Unavailable({ reason: "the connection closed" }))
+        );
+        yield* connection.closed;
+        const failure = yield* Effect.flip(
+          connection.request({ type: "call_service" })
+        );
+        return { reason: failure.reason, sent };
+      })
+    )
+  );
+  assert.deepEqual(outcome, {
+    reason: "the connection closed; the action was not sent",
+    sent: [],
+  });
 });

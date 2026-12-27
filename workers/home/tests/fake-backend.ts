@@ -222,6 +222,8 @@ export interface Fake {
   readonly reached: { action: string; target: unknown }[];
   /** Every address it was asked to put a picture at. */
   readonly uploads: string[];
+  /** What else happens at home while an action runs, by action. */
+  readonly during: Map<string, () => void>;
   /** Actions its devices refuse, as a busy one does. */
   readonly refuses: Set<string>;
   /** Whether it answers no state once it has acted, as a backend that went away does. */
@@ -266,6 +268,7 @@ export const fakeBackend = (
   const home = providerContracts(name);
   const fake: Fake = {
     acted: [],
+    during: new Map(),
     flat,
     goneAfterActing: false,
     imageBytes: new Uint8Array([1, 2, 3, 4]),
@@ -500,6 +503,7 @@ export const fakeBackend = (
           return yield* new NotFound({ id: action, kind: "action" });
         }
         fake.acted.push({ action, data, target });
+        fake.during.get(action)?.();
         if (action === "light.turn_on") {
           for (const entity of entitiesOf(flat, target)) {
             const index = flat.states.findIndex(

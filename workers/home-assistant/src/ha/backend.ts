@@ -25,7 +25,7 @@ import { isEntityId } from "../ids.ts";
 import { settings } from "../settings.ts";
 import type { Settings } from "../settings.ts";
 import { Connector, NEEDS_ACCOUNT } from "./connect.ts";
-import { makeConnection } from "./connection.ts";
+import { makeConnection, notSent } from "./connection.ts";
 import type { Connection, HaError } from "./connection.ts";
 import {
   decode,
@@ -498,11 +498,7 @@ export const homeAssistantLayer = ({
       const act = (message: Message) =>
         liveWithin(ACT_WAITS_SECONDS).pipe(
           Effect.mapError((failure) =>
-            failure instanceof Unavailable
-              ? new Unavailable({
-                  reason: `${failure.reason}; the action was not sent`,
-                })
-              : failure
+            failure instanceof Unavailable ? notSent(failure) : failure
           ),
           Effect.flatMap(({ connection }) => connection.request(message))
         );

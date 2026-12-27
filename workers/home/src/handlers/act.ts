@@ -33,7 +33,7 @@ import {
   appliedOf,
   askedTargetOf,
   reachApplied,
-  refuseMixedJoin,
+  refuseMixedBackends,
   refuseTargetsInData,
 } from "./asked.ts";
 import {
@@ -83,7 +83,7 @@ export const callActionLive = implement(callAction, (input) =>
     yield* logAction(input, false);
     yield* refuseRestore(input.action);
     yield* refuseTargetsInData(input);
-    yield* refuseMixedJoin(input);
+    yield* refuseMixedBackends(input);
     yield* refuseWithheld(input.target?.entities ?? []);
     const reached = yield* guardSensitive(
       input.action,

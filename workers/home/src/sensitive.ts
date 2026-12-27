@@ -8,7 +8,7 @@
 // and scenes' members included, each with its kind, device class, device and siblings.
 import { Effect } from "effect";
 
-import { saysHeats, saysOpens } from "./called.ts";
+import { saysHeats, saysOpens, saysValve } from "./called.ts";
 import { Sensitive } from "./contracts/errors.ts";
 import type { Reached } from "./contracts/provider.ts";
 import type { Everyday } from "./everyday.ts";
@@ -264,20 +264,27 @@ const HINTED = new Set([
   "remote",
 ]);
 
+/** A light that dims or changes colour is a lamp, whatever door or garage it is called after. */
+const isLamp = (entity: Judged) =>
+  entity.kind === "light" && entity.dimmable === true;
+
 /**
  * Whether what it is called says that it opens or heats. On a heater's device only what it is called
- * itself counts, and only for opening: a radiator's own switches all sound like heating.
+ * itself counts, and only for a door or a gate: a radiator's own switches sound like heating and
+ * valves.
  */
 const calledGuarded = (entity: Judged) => {
   if (!HINTED.has(entity.kind)) {
     return false;
   }
   const own = [entity.entity, entity.name];
-  const called = (onHeater(entity) ? own : [...own, entity.deviceName]).flatMap(
-    (name) => (name === null ? [] : [normalised(name)])
+  const isPart = onHeater(entity);
+  const called = (isPart ? own : [...own, entity.deviceName]).flatMap((name) =>
+    name === null ? [] : [normalised(name)]
   );
   return called.some(
-    (name) => saysOpens(name) || (!onHeater(entity) && saysHeats(name))
+    (name) =>
+      saysOpens(name) || (!isPart && (saysValve(name) || saysHeats(name)))
   );
 };
 
@@ -292,11 +299,10 @@ export const alwaysNamed = (setting: Rules, entity: Judged) => {
   return (
     !COUNTED.has(entity.kind) ||
     isOpaque(entity) ||
-    calledGuarded(entity) ||
+    (!isLamp(entity) && (calledGuarded(entity) || onOpener(entity))) ||
     (entity.kind === "number" && entity.deviceClass === "temperature") ||
     inherently(rules, entity, setting) ||
     relay(rules, entity) ||
-    onOpener(entity) ||
     misreported(entity)
   );
 };

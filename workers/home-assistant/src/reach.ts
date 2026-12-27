@@ -16,9 +16,13 @@ const SCRIPT_SERVICES = new Set(["turn_on", "turn_off", "toggle", "reload"]);
 // What does whatever its author wrote.
 const OPAQUE = new Set(["automation", "script"]);
 
-// Platforms whose entities run what their author wrote when they are used.
+// Platforms whose entities run what their author wrote, or work a switch their author chose, whatever
+// that switch is wired to.
 const AUTHORED = new Set([
   "command_line",
+  "generic_hygrostat",
+  "switch",
+  "switch_as_x",
   "template",
   "universal",
   "wake_on_lan",
@@ -31,6 +35,7 @@ const AUTHORED_KINDS = new Set([
   "button",
   "cover",
   "fan",
+  "humidifier",
   "light",
   "lock",
   "media_player",
@@ -98,6 +103,18 @@ export const withMembers = (
   states: readonly RawState[]
 ): string[] => {
   const byId = new Map(states.map((state) => [state.entity_id, state]));
+  const listed = (entity: string, attribute: "entity_id" | "group_members") => {
+    const members = byId.get(entity)?.attributes[attribute];
+    return Schema.is(Schema.Array(Schema.Json))(members)
+      ? members.filter((member) => Schema.is(Schema.String)(member))
+      : [];
+  };
+  // Players grouped to play as one follow each other, whichever of them is told, and whichever of
+  // them says so.
+  const speakers = states.flatMap(({ entity_id }) => {
+    const members = listed(entity_id, "group_members");
+    return members.length === 0 ? [] : [[entity_id, ...members]];
+  });
   const seen = new Set<string>();
   const queue = [...entities];
   while (queue.length > 0) {
@@ -106,15 +123,10 @@ export const withMembers = (
       continue;
     }
     seen.add(entity);
-    const attributes = byId.get(entity)?.attributes;
-    // Players grouped to play as one follow each other, whichever of them is told.
-    for (const members of [attributes?.entity_id, attributes?.group_members]) {
-      if (Schema.is(Schema.Array(Schema.Json))(members)) {
-        queue.push(
-          ...members.filter((member) => Schema.is(Schema.String)(member))
-        );
-      }
-    }
+    queue.push(
+      ...listed(entity, "entity_id"),
+      ...speakers.flatMap((group) => (group.includes(entity) ? group : []))
+    );
   }
   return [...seen];
 };
@@ -136,16 +148,32 @@ const deviceClassOf = (
 };
 
 /** Whether using it runs actions its author chose: a script, an automation, a template entity or one
- * that may be, a scene from an integration (whose scenes Home Assistant cannot see into). */
-const isOpaque = (registry: Registry, entity: string) => {
+ * that may be, a scene from an integration (whose scenes Home Assistant cannot see into). Home
+ * Assistant's own scenes list what they set; one that does not is an integration's. */
+const isOpaque = (
+  registry: Registry,
+  byId: ReadonlyMap<string, RawState>,
+  entity: string
+) => {
   const domain = domainOf(entity);
   const known = registry.entities.get(entity);
   const platform = known?.platform;
   return (
     OPAQUE.has(domain) ||
-    (domain === "scene" && (platform ?? "homeassistant") !== "homeassistant") ||
+    (domain === "scene" &&
+      ((platform ?? "homeassistant") !== "homeassistant" ||
+        !Array.isArray(byId.get(entity)?.attributes.entity_id))) ||
     (AUTHORED_KINDS.has(domain) && known === undefined) ||
     (!REPORTING.has(domain) && AUTHORED.has(platform ?? ""))
+  );
+};
+
+/** Whether a light's brightness or colour can be set: a relay behind a light only goes on and off. */
+const isDimmable = (state: RawState | undefined) => {
+  const modes = state?.attributes.supported_color_modes;
+  return (
+    Array.isArray(modes) &&
+    modes.some((mode) => mode !== "onoff" && mode !== "unknown")
   );
 };
 
@@ -207,11 +235,12 @@ export const factsOf = (
       area: known?.area_id ?? device?.area_id ?? null,
       deviceClass: deviceClassOf(registry, byId, entity),
       deviceName: deviceNameOf(device),
+      dimmable: domainOf(entity) === "light" && isDimmable(byId.get(entity)),
       entity,
       hidden: isHidden(known),
       kind: domainOf(entity),
       name: nameOf(byId, known, entity),
-      opaque: isOpaque(registry, entity),
+      opaque: isOpaque(registry, byId, entity),
       siblings: siblingsOf(registry, byId, entity, known?.device_id ?? null),
       targeted: targeted.has(entity),
       // A heater's or a tank's setpoint is in the unit Home Assistant keeps temperatures in.
