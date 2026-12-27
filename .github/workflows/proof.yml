@@ -12,12 +12,12 @@ jobs:
       max-parallel: 10
       matrix:
         include:
-          - { name: "page, names on the chips", commit: 142fca71368738c22a27eca9bb19cc5f8ff15dae, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
-          - { name: "page, chips in the sentence", commit: 5033d3e1763f23ed78312bbd6bba8968334d4f6f, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
-          - { name: "Claude Code tests", commit: a1a58ac7dc70eff4d5f336c3aafe0eb454e654f4, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "Claude Code clippy", commit: a1a58ac7dc70eff4d5f336c3aafe0eb454e654f4, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "ACP tests", commit: cb20f64351cfb56c62173c18737bc901432af35f, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "ACP clippy", commit: cb20f64351cfb56c62173c18737bc901432af35f, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "page, names on the chips", commit: c2de326c45f20012d567a3d8802e5c3f42801214, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
+          - { name: "page, chips in the sentence", commit: 36051946e871c18d75047dd9dcaea308c33c7005, dir: ade/web, run: "pnpm exec vitest run; a=$?; pnpm exec tsc -b --noEmit; b=$?; pnpm exec biome check $CHANGED; c=$?; pnpm exec eslint $(echo $CHANGED | tr ' ' '\\n' | grep -E '[.]tsx?$'); d=$?; echo tests $a, types $b, format $c, lint $d; exit $((a + b + c + d))" }
+          - { name: "Claude Code tests", commit: 42f0b405cc67257e5a235ff61bd1130aebde9f4b, dir: provider-claude-code, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "Claude Code clippy", commit: 42f0b405cc67257e5a235ff61bd1130aebde9f4b, dir: provider-claude-code, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "ACP tests", commit: a6c53759eb88f83b39d98ddd5bc69a48a2adfbd4, dir: acp-client, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "ACP clippy", commit: a6c53759eb88f83b39d98ddd5bc69a48a2adfbd4, dir: acp-client, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --all-targets --all-features -- -D warnings; exit $((c + $?))" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -33,9 +33,9 @@ jobs:
     steps:
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 12 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
           git log --oneline -1
-          echo "CHANGED=$(git diff --name-only --diff-filter=d HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
+          echo "CHANGED=$(git diff --name-only --diff-filter=d 804d403ef4 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
       - name: Install the packages and build the pages the worker embeds
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
