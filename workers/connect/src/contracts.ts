@@ -3754,6 +3754,7 @@ export const KeeperReason = Schema.Literals([
   "permission_denied",
   "rate_limited",
   "unreachable",
+  "not_understood",
   "connect_server_address_invalid",
   "connect_server_unreachable",
 ]);

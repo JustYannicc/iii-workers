@@ -56,6 +56,7 @@ const failing = async (
 test.each([
   { trouble: "auth_failed", state: "refused", bound: 100 },
   { trouble: "unreachable", state: "unreachable", bound: 150 },
+  { trouble: "not_understood", state: "not_understood", bound: 150 },
   { trouble: "limited", state: "limited", bound: 60 },
 ] as const)(
   "a store that is $trouble for every account is asked at most $bound times in two hours",

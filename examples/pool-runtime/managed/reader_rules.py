@@ -26,6 +26,11 @@ SENTENCES = {
     "secret_store": ("The pool waits for its secret store and refuses requests. It serves again by itself, usually "
                      "within five minutes of the store's return. Leave it running: a new start needs the store too. "
                      "Check the store's own status, then the pool's token and its access to the vault. " + WAIT),
+    "secret_store_unclear": (
+        "The pool waits for its secret store and refuses requests. The store answered in a way that this release "
+        "does not understand. That is no fault of the network. Leave the pool running: it serves again by itself once "
+        "the store lets it in. Check the pool's token and its access to the vault, then ask whoever looks after "
+        "this release. " + WAIT),
     # A serving pool that needs attention.
     "losing": ("The pool keeps losing one of its own workers. It refuses requests for seconds each time and serves "
                "again by itself. The host history names the worker."),
@@ -105,6 +110,8 @@ class View:
     service: str | None = None
     hold: int | None = None
     since: str | None = None
+    # The secret store it waits for gave an answer that its worker did not understand.
+    unclear: bool = False
     ready: int | None = None
     # False while Watch's first readings after a start cannot show a problem yet.
     judged: bool = False
@@ -239,7 +246,7 @@ class Rules:
         state, said = self.state, []
 
         def say(name):
-            text = SENTENCES[name]
+            text = SENTENCES[name + "_unclear" if name == "secret_store" and view.unclear else name]
             if view.service and name in ("blocked", "exhausted"):
                 text += f" First fault: {view.service}."
             if view.since:

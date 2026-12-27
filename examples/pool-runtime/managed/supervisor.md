@@ -251,11 +251,12 @@ Read `secretStore` in the same private report. `state` is what the writer last l
 | `ok` | The store answers. | Nothing. |
 | `limited` | Its request limit is reached. Accounts already read keep serving. No renewal or sign-in starts. | Don't restart the writer: a new one must read every record and isn't ready until the store answers. Find what else uses the limit. A 1Password hourly limit ends within 60 minutes, a daily one within 24 hours. |
 | `read_only` | It answers reads and refused the last write. Accounts keep serving until their credential expires. | A live answer is ended for a renewal at most once, if the store has not been seen to refuse a write for 15 minutes. Check its limit for writes and the token's right to create items. |
-| `unreachable` | It doesn't answer, or doesn't say why it refuses. Accounts keep serving for 60 minutes after their last read. | Restore the store or its worker. |
+| `unreachable` | It doesn't answer. Accounts keep serving for 60 minutes after their last read. | Restore the store or its worker. |
+| `not_understood` | It answered in a way that this release does not understand, most likely a refusal. Accounts keep serving for 10 to 15 minutes, and longer while reads work. | This is no fault of the network. Check the store's token and its access to the vault, then ask whoever looks after this release. |
 | `refused` | It refuses the pool's access. | Check the store's token and its access to the vault. |
 | `unknown` | The writer is older, has not asked yet, or `operator.json.secret-store` does not match this report. | Read again. |
 
-The pool is not ready while it is `refused`, and once accounts were last read more than 60 minutes ago while it is `unreachable`. Then it [waits for the store](#wait-for-something-outside-the-pool), as long as the store’s own worker says so. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
+The pool is not ready while it is `refused`, once it has been `not_understood` for that long and no read works, and once accounts were last read more than 60 minutes ago while it is `unreachable`. Then it [waits for the store](#wait-for-something-outside-the-pool), as long as the store’s own worker says so. [Requests to the secret store](../../../workers/gateway/TEAM.md#requests-to-the-secret-store) has the numbers.
 
 Read `missedInventory` in the same private report. It names why the last scheduled inventory that was skipped or unavailable gave nothing, and `at` is when. It stays until the next one or until the writer is replaced, so compare `at` with `inventoryEvidence`. `null` means that this writer has missed none, is older, or that `operator.json.missed` does not match this report. The proxy's own reader reads the accounts about 15 seconds later, so one missed minute leaves the readings current as long as the proxy and the route work.
 

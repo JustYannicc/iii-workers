@@ -471,6 +471,25 @@ class OutsideReader(unittest.TestCase):
             self.pass_time(70)
         self.expect()
 
+    def test_a_wait_for_a_store_whose_refusal_nobody_understood_has_its_own_sentence(self):
+        self.start()
+        self.ready()
+        self.pass_time(300)
+        report = {"secretStore": {"state": "not_understood", "since": START}}
+        with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+            self.wait_for("secret_store")
+            self.pass_time(60)
+            self.assertEqual(len(self.sent), 1)
+            self.assertTrue(self.sent[0].startswith(rules.SENTENCES["secret_store_unclear"]), self.sent)
+            self.sent.clear()
+            # The same outage under its usual name is not said again, only its reminder.
+            report["secretStore"]["state"] = "refused"
+            self.pass_time(600)
+            self.expect()
+            self.pass_time(3000)
+            self.assertEqual(self.said(), ["secret_store"])
+        self.assertEqual(json.loads((outside_reader.ROOT / "state.json").read_text())["down"][-1][0], "secret_store")
+
     def test_a_changing_cause_does_not_hold_back_the_message(self):
         self.start()
         self.ready()

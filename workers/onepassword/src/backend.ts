@@ -378,6 +378,7 @@ const STATUS_REASONS: ReadonlySet<string> = new Set<Reason>([
   "auth_failed",
   "connect_server_address_invalid",
   "connect_server_unreachable",
+  "not_understood",
   "permission_denied",
   "rate_limited",
   "token_file_exposed",
@@ -537,6 +538,12 @@ const vaultReason = (
     return unanswered;
   });
 
+/** What says nothing of whether a request limit is over. */
+const UNDECIDED: ReadonlySet<Reason> = new Set([
+  "not_understood",
+  "unreachable",
+]);
+
 // A cached success cannot speak for a throttled read. A local refusal must not
 // advance the time of the last provider check or delay the first recovery probe.
 const readLimit = (store: ItemStore, token: boolean, wanted: string) => {
@@ -544,10 +551,11 @@ const readLimit = (store: ItemStore, token: boolean, wanted: string) => {
   if (limit) {
     for (const cache of [recentStatus, lastFresh]) {
       const cached = cache.get(store);
-      // Keep the ordinary status polling windows if a recovery check timed out.
+      // Keep the ordinary status polling windows if a recovery check timed out, or
+      // got an answer nobody understands.
       if (
         cached &&
-        (cached.reason !== "unreachable" || cached.question.at < limit.at)
+        (!UNDECIDED.has(cached.reason) || cached.question.at < limit.at)
       ) {
         cache.forget(store);
       }
@@ -575,10 +583,16 @@ const lastWord = (
   limit: ReturnType<ItemStore["readLimit"]>
 ) => {
   const next = { next_check_at: new Date(nextLookAt(store)).toISOString() };
-  if (limit !== undefined) {
+  const last = lastHeard.get(store);
+  // An answer nobody understands does not end a limit, but it is the newer word.
+  const newer =
+    last?.key === key &&
+    last.reason === "not_understood" &&
+    limit !== undefined &&
+    last.question.at >= limit.at;
+  if (limit !== undefined && !newer) {
     return { ...next, ...checkedAt(limit.at), reason: "rate_limited" as const };
   }
-  const last = lastHeard.get(store);
   return last?.key === key
     ? { ...next, ...checkedAt(last.question.at), reason: last.reason }
     : { ...next, reason: "unreachable" as const };
