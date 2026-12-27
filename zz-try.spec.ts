@@ -1,0 +1,274 @@
+import { type ChildProcess, spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, openSession, test } from './harness-stack'
+
+test.use({ scenario: 'streamed-text', viewport: { width: 1440, height: 900 } })
+test.setTimeout(420_000)
+
+const REPO = process.env.TRY_REPO as string
+const BIN = process.env.TRY_BIN as string
+const PICS = process.env.TRY_PICS as string
+type Stack = Parameters<typeof openSession>[1]
+
+/** The chat's folder, and the ide worker built from the commit. */
+async function start(page: Page, stack: Stack, name: string) {
+  mkdirSync(PICS, { recursive: true })
+  page.setDefaultTimeout(15_000)
+  const root = path.join(mkdtempSync('/tmp/n15-'), 'repo')
+  mkdirSync(path.join(root, 'src'), { recursive: true })
+  writeFileSync(path.join(root, 'README.md'), '# shared terminal demo\n')
+  const log = openSync(path.join(PICS, `${name}-ide.log`), 'a')
+  const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], {
+    cwd: path.dirname(root),
+    stdio: ['ignore', log, log],
+  })
+  page.on('console', (m) => m.type() === 'error' && console.log('TRY page error', m.text().slice(0, 300)))
+  await stack.invoke('session::patch-meta', { session_id: stack.ready.session.id, set: { fs_scope: { root } } })
+  return { ide, root }
+}
+
+function steps(page: Page, name: string) {
+  const failed: string[] = []
+  const shot = async (title: string) => {
+    await page.mouse.move(2, 2)
+    await page.waitForTimeout(250) // hover controls fade
+    await page.screenshot({ path: `${PICS}/${name}-${title}.png` })
+  }
+  const step = async (title: string, run: () => Promise<void>) => {
+    try {
+      await run()
+      console.log('TRY OK', name, title)
+    } catch (error) {
+      failed.push(title)
+      console.log('TRY FAILED', name, title, String((error as Error).message).slice(0, 900))
+      await page.screenshot({ path: `${PICS}/${name}-failed-${title}.png` }).catch(() => undefined)
+    }
+  }
+  const done = (ide: ChildProcess) => {
+    ide.kill('SIGTERM')
+    console.log('TRY failed steps', name, JSON.stringify(failed))
+    expect(failed).toEqual([])
+  }
+  return { shot, step, done }
+}
+
+/* The engine draws on a canvas; beside it stands the same text for screen readers. */
+const terminals = (page: Page) => page.locator('[data-terminal]:visible')
+const text = (page: Page, at = 0) => terminals(page).nth(at).locator('pre.sr-only')
+const shows = (page: Page, what: string | RegExp, at = 0) =>
+  expect(text(page, at)).toContainText(what, { timeout: 20_000 })
+async function run(page: Page, command: string, at = 0) {
+  await terminals(page).nth(at).click({ position: { x: 30, y: 30 } })
+  await page.keyboard.type(command)
+  await page.keyboard.press('Enter')
+}
+const button = (page: Page) => page.locator('[data-chat-page-button="ide-terminal"]')
+
+test('engine: programs in the IDE terminal', async ({ page, stack }) => {
+  const { ide } = await start(page, stack, 'engine')
+  const { shot, step, done } = steps(page, 'engine')
+  await openSession(page, stack)
+  await expect(button(page)).toBeVisible({ timeout: 60_000 })
+  await page.evaluate(() => {
+    window.location.hash = '#/worker/ide'
+  })
+  await step('1 opens on Ghostty', async () => {
+    await page.getByText(/A shell in/i).first().click({ timeout: 60_000 })
+    await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
+    await run(page, 'echo "ready: $TERM"')
+    await shows(page, 'ready: xterm')
+    await expect(page.locator('.xterm')).toHaveCount(0)
+  })
+  await step('2 colours, wide characters, icons', async () => {
+    await run(page, `clear; printf '\\033[31mred \\033[32mgreen \\033[34mblue\\033[0m  \\uf126 main  你好世界\\n'`)
+    await shows(page, '你好世界')
+    await shot('2-colours')
+  })
+  await step('3 vim, left with Ctrl+[', async () => {
+    await run(page, 'vim README.md')
+    await shows(page, '# shared terminal demo')
+    await shows(page, '~')
+    await page.keyboard.press('i')
+    await shows(page, 'INSERT')
+    await shot('3-vim')
+    await page.keyboard.press('Control+BracketLeft')
+    await expect(text(page)).not.toContainText('INSERT')
+    await page.keyboard.type(':q!')
+    await page.keyboard.press('Enter')
+    await shows(page, /\$ *$/)
+  })
+  await step('4 htop', async () => {
+    await run(page, 'htop')
+    await shows(page, 'PID')
+    await shot('4-htop')
+    await page.keyboard.press('q')
+    await expect(text(page)).not.toContainText('PID')
+  })
+  await step('5 long output', async () => {
+    await run(page, 'seq 1 200000; echo end-of-output')
+    await expect(text(page)).toContainText(/end-of-output\s/, { timeout: 60_000 })
+    await shows(page, '200000')
+  })
+  await step('6 a long line wraps, and resizing while printing', async () => {
+    await run(page, `clear; printf 'A%.0s' $(seq 1 600); echo LINE-END`)
+    await shows(page, 'LINE-END')
+    await run(page, 'for i in $(seq 1 3000); do echo tick $i; done; echo resized-end')
+    await page.setViewportSize({ width: 1000, height: 760 })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(text(page)).toContainText(/resized-end\s/, { timeout: 60_000 })
+    await run(page, 'clear; echo cols=$(tput cols)')
+    await shows(page, /cols=\d+/)
+    const cols = Number(/cols=(\d+)/.exec((await text(page).textContent()) ?? '')?.[1])
+    console.log('TRY cols', cols)
+    expect(cols).toBeGreaterThan(30)
+  })
+  await step('7 tmux', async () => {
+    await run(page, 'tmux new -s demo')
+    await shows(page, '[demo]')
+    await run(page, 'echo inside-tmux')
+    await shows(page, 'inside-tmux')
+    await shot('7-tmux')
+    await run(page, 'exit')
+    await expect(text(page)).not.toContainText('[demo]')
+  })
+  await step('8 typing while scrolled up goes to the end', async () => {
+    await run(page, 'clear; seq 1 500')
+    await shows(page, '500')
+    await page.keyboard.press('Shift+PageUp')
+    await page.keyboard.press('Shift+PageUp')
+    await expect(text(page)).not.toContainText('500')
+    await page.keyboard.type('echo typed')
+    await shows(page, 'echo typed')
+  })
+  await step('9 Ctrl+` hides it from inside and shows it again', async () => {
+    await terminals(page).first().click({ position: { x: 30, y: 30 } })
+    await page.keyboard.press('Control+Backquote')
+    await expect(terminals(page)).toHaveCount(0)
+    await page.keyboard.press('Control+Backquote')
+    await shows(page, 'echo typed')
+  })
+  done(ide)
+})
+
+test('button: the terminal of a chat', async ({ page, stack }) => {
+  const { ide, root } = await start(page, stack, 'button')
+  const { shot, step, done } = steps(page, 'button')
+  await openSession(page, stack)
+  await expect(button(page)).toBeVisible({ timeout: 60_000 })
+  await step('1 opens the terminal alone, in the chat folder', async () => {
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'false')
+    await button(page).click()
+    await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
+    await run(page, 'echo "in $PWD"; echo MARK-ONE')
+    await shows(page, `in ${root}`)
+    await expect(page.getByRole('heading', { name: 'IDE', level: 1 })).toHaveCount(0)
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'true')
+    await shot('1-open')
+  })
+  await step('2 the split and new keys', async () => {
+    await page.keyboard.press('Alt+Shift+Equal')
+    await expect(terminals(page)).toHaveCount(2)
+    await run(page, 'echo MARK-TWO', 1)
+    await shows(page, 'MARK-TWO', 1)
+    await shot('2-split')
+    await page.keyboard.press('Control+Shift+Backquote')
+    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(terminals(page)).toHaveCount(1)
+    await expect(text(page)).toContainText(/\$/)
+    await page.keyboard.press('Control+Alt+BracketLeft')
+    await expect(terminals(page)).toHaveCount(2)
+  })
+  const allThere = async () => {
+    await expect(terminals(page)).toHaveCount(2, { timeout: 30_000 })
+    await shows(page, 'MARK-ONE', 0)
+    await shows(page, 'MARK-TWO', 1)
+    await expect(page.getByRole('tab')).toHaveCount(2)
+  }
+  await step('3 the button closes it, and it comes back as it was', async () => {
+    await run(page, 'sleep 3 && echo KEPT-RUNNING', 1)
+    await button(page).click()
+    await expect(terminals(page)).toHaveCount(0)
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'false')
+    await button(page).click()
+    await allThere()
+    await shows(page, /KEPT-RUNNING\s+\S/, 1)
+    await shot('3-back')
+  })
+  await step('4 the key works in the chat and in the terminal', async () => {
+    await terminals(page).first().click({ position: { x: 30, y: 30 } })
+    await page.keyboard.press('Control+Backquote')
+    await expect(terminals(page)).toHaveCount(0)
+    await page.locator('[data-lexical-editor]').first().click()
+    await page.keyboard.press('Control+Backquote')
+    await allThere()
+  })
+  await step('5 a reload brings them back', async () => {
+    await page.reload()
+    await allThere()
+    // What is typed next is meant for the chat.
+    const taken = await page.evaluate(() => document.activeElement?.closest('[data-terminal]') != null)
+    expect(taken, 'the terminal took the keyboard').toBe(false)
+    await shot('5-reloaded')
+  })
+  await step('6 a second tab, hidden while it replays, is not damaged', async () => {
+    await page.keyboard.press('Control+Alt+BracketRight')
+    await page.getByRole('tab').nth(1).click()
+    await expect(terminals(page)).toHaveCount(1)
+    await run(page, "printf '\\033[2;10H%s\\n' 你好PLACED; for i in 1 2 3; do echo wide-你好-$i; done")
+    await shows(page, 'wide-你好-3')
+    await page.getByRole('tab').nth(0).click()
+    await allThere()
+    await page.reload()
+    await allThere()
+    await page.getByRole('tab').nth(1).click()
+    await shows(page, 'wide-你好-3')
+    await shot('6-second-tab')
+    await page.getByRole('tab').nth(0).click()
+  })
+  await step('7 the close key asks, and the last one takes the panel along', async () => {
+    await terminals(page).nth(1).click({ position: { x: 30, y: 30 } })
+    await page.keyboard.press('Alt+Shift+KeyX')
+    await expect(terminals(page)).toHaveCount(1)
+    for (let left = 2; left > 0; left--) {
+      await terminals(page).first().click({ position: { x: 30, y: 30 } })
+      await page.keyboard.press('Alt+Shift+KeyX')
+      await page.getByRole('button', { name: 'Close terminal', exact: true }).last().click()
+    }
+    await expect(terminals(page)).toHaveCount(0)
+    await expect(button(page)).toHaveAttribute('aria-pressed', 'false')
+  })
+  await step('8 on a phone', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await button(page).click()
+    await expect(text(page)).toContainText(/\$/, { timeout: 30_000 })
+    await run(page, 'echo from-a-phone')
+    await shows(page, 'from-a-phone')
+    await shot('8-phone')
+  })
+  done(ide)
+})
+
+test('fallback: the engine cannot load', async ({ page, stack }) => {
+  await page.route('**/*.wasm', (route) => route.abort())
+  const { ide } = await start(page, stack, 'fallback')
+  const { shot, step, done } = steps(page, 'fallback')
+  await openSession(page, stack)
+  await expect(button(page)).toBeVisible({ timeout: 60_000 })
+  await step('1 xterm stands in, in view, and works', async () => {
+    await button(page).click()
+    const screen = page.locator('.xterm-screen').first()
+    await expect(screen).toBeInViewport({ timeout: 60_000, ratio: 0.5 })
+    await screen.click({ position: { x: 30, y: 30 } })
+    await page.keyboard.type('echo fallback-$((40+2))')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.xterm-rows').first()).toContainText('fallback-42')
+    await shot('1-xterm')
+  })
+  await step('2 the key hides it from inside', async () => {
+    await page.keyboard.press('Control+Backquote')
+    await expect(page.locator('.xterm:visible')).toHaveCount(0)
+  })
+  done(ide)
+})
