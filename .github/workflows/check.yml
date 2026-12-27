@@ -1,0 +1,47 @@
+name: Check local branches
+on: { push: { branches: ["proof/**"] } }
+permissions: { contents: read, actions: read }
+env: { III_ENGINE_URL: "ws://127.0.0.1:9", III_CONSOLE_URL: "http://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
+jobs:
+  console:
+    name: fold in a running console
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - name: Get the commit and its patch
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git e2807a8a919b05b29ba562dfd3975da0a0deb80a && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git ${{ github.sha }}
+          git show FETCH_HEAD:patches/fold.patch > /tmp/p.patch && git apply --index /tmp/p.patch
+          git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
+      # Engine, harness and workers of iii's main from an earlier run; the console itself is built from this commit.
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { name: bin, path: got, run-id: 52124083870, github-token: "${{ github.token }}" }
+      - run: tar --zstd -xf got/bin.tar.zst bin && chmod +x bin/* && rm -rf got && ls bin
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Pages and the console's program
+        run: |
+          (cd ade/web && rm -rf dist && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --manifest-path ade/Cargo.toml --target-dir /tmp/target && cp /tmp/target/debug/ade bin/ade
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: Try
+        run: |
+          B=$GITHUB_WORKSPACE/bin; mkdir -p pics; bad=""
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          run() { n=$1; shift; echo "=== $n"; (cd ade/web && TRY_NAME=$n pnpm exec playwright test "$@" --reporter=list --workers=1 --output=$GITHUB_WORKSPACE/pics/failed-$n) || bad="$bad $n"; }
+          run v2 e2e/zz-try.spec.ts --repeat-each=2
+          run v2-off e2e/zz-try.spec.ts
+          run v2-own e2e/exactly-once-function.spec.ts e2e/adversarial-content.spec.ts e2e/durable-hydration.spec.ts e2e/ui-send.spec.ts
+          echo "red:$bad"; [ -z "$bad" ]
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics, path: pics/, retention-days: 3, if-no-files-found: ignore }
