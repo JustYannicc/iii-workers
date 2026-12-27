@@ -10,18 +10,24 @@ env:
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   worker:
-    name: ${{ matrix.check }}
+    name: ${{ matrix.what }}, ${{ matrix.check }}
     strategy:
       fail-fast: false
       matrix:
+        what: [turns in traces, app server]
         check: [tests, clippy]
+        include:
+          - what: turns in traces
+            commit: ccbfd0a9fb63da7d55a993fe3d995dc359ae0213
+          - what: app server
+            commit: 60d93ac74db050ae33786ceb77ff51832ae32f81
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       SKIP_UI_BUILD: "1"
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ccbfd0a9fb63da7d55a993fe3d995dc359ae0213 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Build the worker's pages
         run: |
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
