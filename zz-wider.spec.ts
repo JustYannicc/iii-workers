@@ -99,6 +99,11 @@ test('more places for an icon, and a dropped one, in a running console', async (
         expect(seen.some((src) => src.endsWith(wanted(theme === 'dark' ? '#fff' : '#000')))).toBe(true)
         expect(seen.some((src) => src.endsWith(wanted(theme === 'dark' ? '#000' : '#fff')))).toBe(false)
       }
+      // The console's theme decides, whatever the computer has.
+      const own = await page.locator('img[data-project-icon="picture"]:visible').evaluateAll((all) => all.map((img) => atob((img as HTMLImageElement).src.split(',')[1])).filter((svg) => svg.includes('<style>')))
+      say('own dark', own)
+      expect(own.length).toBeGreaterThan(0)
+      for (const svg of own) expect(svg).toContain('path{fill:#000}path{fill:#fff}')
       // Only the black one, in both places it is drawn.
       const grounds = await page.locator('img[data-ground]').evaluateAll((all) => all.map((img) => [(img as HTMLImageElement).dataset.ground, getComputedStyle(img).backgroundColor]))
       say('grounds', grounds)
