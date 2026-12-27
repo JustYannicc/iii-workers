@@ -19,7 +19,7 @@ jobs:
         of:
           - {name: library, commit: 738027b9fbe1e10fab186b7e84a5ca1eeafdef2f}
           - {name: single, commit: 0c1ba1db51ecd6faf36d5918fc496723c8a49613}
-          - {name: fx, commit: c0b7ab3f136878f65825e3ab27c37ecc3450fde6}
+          - {name: fx, commit: 796f302de578203477fa13b1ea09ac8dc861d78d}
           - {name: card, commit: 0ec4c658598cdc2d7cc2f6c3c0e90044e84ed6a7}
           - {name: kiro, commit: 8da097ad2e193320e53c74b77abcb940ce25b921}
           - {name: mode, commit: 7ca73fdd1cb442944fdde956d5edc7514e6bf542}
