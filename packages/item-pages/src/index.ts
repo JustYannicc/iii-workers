@@ -2,7 +2,7 @@
 export { cursorOf, placeOf } from "./cursor.ts";
 export type { Listing, Place } from "./cursor.ts";
 export { changedOn, deskOf, holdOf, keepOnly, refreshAfter } from "./desk.ts";
-export { keeping, stamp, stillLate, willPass } from "./kept.ts";
+export { keeping, stamp, stillLate, tellingOf, willPass } from "./kept.ts";
 export type { Got } from "./kept.ts";
 export { isBefore, limitOf, merged, nextOf, timeOf } from "./pages.ts";
 export type { Row, Rows } from "./pages.ts";

@@ -23,7 +23,7 @@ import type { ListInput } from "../contracts/items.ts";
 import { note } from "../service.ts";
 import { accounts } from "./accounts.ts";
 import type { Account } from "./accounts.ts";
-import { askAll } from "./list-ask.ts";
+import { askAll, placesByHost } from "./list-ask.ts";
 import type { Step } from "./list-ask.ts";
 import { othersIn, unsupportedIn } from "./list-asked.ts";
 
@@ -105,6 +105,22 @@ const readPage = (
     }
   });
 
+/** The projects on a GitLab that is not among the sources that were chosen: no rows, and said why. */
+const outside = (
+  all: readonly Account[],
+  chosen: readonly Account[],
+  places: readonly string[]
+): Problem[] =>
+  [...placesByHost(all, places).byHost].flatMap(([host, scopes]) =>
+    chosen.some((each) => each.host === host)
+      ? []
+      : scopes.map((place) => ({
+          code: "invalid",
+          message: `${host}/${place} is on none of the sources that were chosen.`,
+          place,
+        }))
+  );
+
 /** Each line once: two parts of a page can say the same. */
 const once = (problems: readonly Problem[]) => [
   ...new Map(problems.map((one) => [JSON.stringify(one), one])).values(),
@@ -149,6 +165,7 @@ export const listItemsLive = implement(listItems, (input) =>
     const { late, problems: alsoLate } = stillLate(answers);
     const said = once([
       ...chosen.flatMap(({ failure }) => (failure ? [problemOf(failure)] : [])),
+      ...outside(known.success, chosen, input.places ?? []),
       ...problems,
       ...alsoLate,
     ]);

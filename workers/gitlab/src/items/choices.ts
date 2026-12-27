@@ -1,10 +1,10 @@
 // Names to choose from, for the filters of a list and for what can be set on an item. While somebody
 // types, most letters cost nothing: a project that has few names was read whole.
 import { given } from "connect/service";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { implement } from "iii-effect";
-import { keeping, problemOf } from "item-pages";
-import type { Item, Problem } from "item-pages/format";
+import { ANSWERS_WITHIN, keeping, problemOf, tellingOf } from "item-pages";
+import type { Item, ItemsFailed } from "item-pages/format";
 
 import { maybe } from "../contracts.ts";
 import { itemChoices } from "../contracts/items-files.ts";
@@ -20,7 +20,7 @@ import { pictureAt } from "./rows.ts";
 const MOST = 50;
 const PAGE = 100;
 const AGE = 300_000;
-/** Projects asked at once. */
+/** Projects of one GitLab asked at once. */
 const AT_ONCE = 4;
 
 type Sort = "label" | "milestone" | "person";
@@ -74,25 +74,34 @@ interface Names {
 }
 const names = keeping<Names>();
 
-const namesIn = (who: Account, scope: string, sort: Sort, search: string) => {
-  const { path, query, words } = LISTS[sort];
-  return names(
-    who,
-    JSON.stringify([scope.toLowerCase(), sort, search]),
-    { age: AGE, isList: true },
-    getPage(who.account, below(projectAt(scope), path), Named, {
-      ...query,
-      per_page: PAGE,
-      ...(search !== "" && { [words]: search }),
-    }).pipe(
-      Effect.map(({ items, next_page }) => ({
-        all: items.flatMap(choiceOf),
-        more: next_page !== null,
-      })),
-      asPage(who, { place: scope, what: scope })
-    )
-  ).pipe(Effect.map(({ value }) => value));
-};
+const namesIn = (
+  who: Account,
+  scope: string,
+  sort: Sort,
+  search: string,
+  ends: number
+) =>
+  Effect.gen(function* askNames() {
+    const { path, query, words } = LISTS[sort];
+    const within = ends - (yield* Clock.currentTimeMillis);
+    const { value } = yield* names(
+      who,
+      JSON.stringify([scope.toLowerCase(), sort, search]),
+      { age: AGE, isList: true },
+      getPage(who.account, below(projectAt(scope), path), Named, {
+        ...query,
+        per_page: PAGE,
+        ...(search !== "" && { [words]: search }),
+      }).pipe(
+        Effect.map(({ items, next_page }) => ({
+          all: items.flatMap(choiceOf),
+          more: next_page !== null,
+        })),
+        asPage(who, { place: scope, what: scope, within })
+      )
+    );
+    return value;
+  });
 
 const fits = (search: string) => {
   const word = search.toLowerCase();
@@ -101,36 +110,42 @@ const fits = (search: string) => {
 };
 
 /** The names of one project: from all of them where they were few, else by GitLab's own search. */
-const lookFor = (who: Account, scope: string, sort: Sort, search: string) =>
+const lookFor = (
+  who: Account,
+  scope: string,
+  sort: Sort,
+  search: string,
+  ends: number
+) =>
   Effect.gen(function* lookIn() {
-    const whole = yield* namesIn(who, scope, sort, "");
+    const whole = yield* namesIn(who, scope, sort, "", ends);
     return !whole.more || search === ""
       ? { all: whole.all.filter(fits(search)), more: whole.more }
-      : yield* namesIn(who, scope, sort, search);
+      : yield* namesIn(who, scope, sort, search, ends);
   });
 
-/** The first account on a GitLab that sees the project. */
+/** The first account on a GitLab that gives the names. With no time left the next one is not asked. */
 const lookAs = (
   there: readonly Account[],
   scope: string,
   sort: Sort,
-  search: string
+  search: string,
+  ends: number
 ) =>
   Effect.gen(function* inTurn() {
-    const problems: Problem[] = [];
+    const failures: ItemsFailed[] = [];
     for (const who of there) {
-      const found = yield* Effect.result(lookFor(who, scope, sort, search));
+      const found = yield* Effect.result(
+        lookFor(who, scope, sort, search, ends)
+      );
       if (found._tag === "Success") {
         return { ...found.success, problems: [] };
       }
-      problems.push(problemOf(found.failure));
-      // Only one who is not shown it says nothing of the next. Another wait would outlast the call.
-      const { code } = found.failure;
-      if (code !== "not_found" && code !== "forbidden") {
-        break;
-      }
+      failures.push(found.failure);
     }
-    return { all: [], more: false, problems: problems.slice(-1) };
+    const failure = tellingOf(failures);
+    const problems = failure === undefined ? [] : [problemOf(failure)];
+    return { all: [], more: false, problems };
   });
 
 /** What the rows that were read had in them. */
@@ -163,6 +178,8 @@ const once = (all: readonly Choice[]) =>
 export const itemChoicesLive = implement(itemChoices, (input) =>
   Effect.gen(function* choose() {
     const { id, places, search = "" } = input;
+    // One limit for all of the answer, however many projects and accounts are asked.
+    const ends = (yield* Clock.currentTimeMillis) + ANSWERS_WITHIN;
     const known = yield* Effect.result(accounts);
     if (known._tag === "Failure") {
       return { choices: [], problems: [problemOf(known.failure)] };
@@ -182,16 +199,25 @@ export const itemChoicesLive = implement(itemChoices, (input) =>
             byHost: new Map([[address.host, [address.scope]]]),
             problems: [],
           };
-    const found = yield* Effect.forEach(
-      [...byHost].flatMap(([host, scopes]) =>
-        scopes.map((scope) => ({
-          scope,
-          there: signedInOn(known.success, host),
-        }))
-      ),
-      ({ scope, there }) => lookAs(there, scope, sortOf(input), search),
-      { concurrency: AT_ONCE }
+    // Each GitLab by itself: one that hangs keeps none of the others from being asked.
+    const byGitLab = yield* Effect.forEach(
+      byHost,
+      ([host, scopes]) =>
+        Effect.forEach(
+          scopes,
+          (scope) =>
+            lookAs(
+              signedInOn(known.success, host),
+              scope,
+              sortOf(input),
+              search,
+              ends
+            ),
+          { concurrency: AT_ONCE }
+        ),
+      { concurrency: "unbounded" }
     );
+    const found = byGitLab.flat();
     const all = once(found.flatMap((one) => one.all));
     return {
       ...given({

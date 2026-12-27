@@ -182,7 +182,10 @@ const askPlaces = (
     }
     return {
       answers: heard.flatMap(({ answers }) => answers),
-      isCut: heard.some(({ isCut }) => isCut),
+      // Where another account gave all there is, nothing is owed. Of "mine" each has a list of its own.
+      isCut:
+        (input.mine !== undefined || missing.length > 0) &&
+        heard.some(({ isCut }) => isCut),
       problems: [
         ...heard.flatMap(({ problems }) => problems),
         ...(isSure ? notShown(there, missing) : []),

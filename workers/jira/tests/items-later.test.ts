@@ -88,31 +88,37 @@ const BUSY: Answer = {
   status: 429,
 };
 
-test("a site that fails on a later page can still be reached from there", async () => {
+test("what a site owes of a page on which it failed comes when that page is asked for again", async () => {
   let isDown = false;
   const there = world({
     ...BOTH,
     instead: (_, { host, rest }) =>
       isDown && host === HOME && rest === SEARCH ? DOWN : undefined,
     sites: {
-      [HOME]: new JiraSite([
-        issue("SHOP-1", { updated: minute(-1) }),
-        issue("SHOP-2", { updated: minute(-2) }),
-        issue("SHOP-3", { updated: minute(-20) }),
-      ]),
-      [WORK]: new JiraSite([issue("OPS-7", { updated: minute(-10) })]),
+      [HOME]: new JiraSite(
+        // Two that are owed are newer than the other site's only one.
+        [1, 2, 5, 6, 30].map((ago) =>
+          issue(`SHOP-${ago}`, { updated: minute(-ago) })
+        )
+      ),
+      [WORK]: new JiraSite([issue("OPS-7", { updated: minute(-20) })]),
     },
   });
   const first = await listed(there, { limit: 2 });
+  const { next = "" } = first;
   isDown = true;
-  const second = await listed(there, { cursor: first.next ?? "", limit: 2 });
+  const second = await listed(there, { cursor: next, limit: 10 });
   assert.deepEqual(
     [keys(second), second.problems.map(({ code }) => code)],
     [["OPS-7"], ["unavailable"]]
   );
+  assert.equal(second.next, next);
   isDown = false;
-  const third = await listed(there, { cursor: second.next ?? "", limit: 2 });
-  assert.deepEqual([keys(third), third.next], [["SHOP-3"], undefined]);
+  const again = await listed(there, { cursor: next, limit: 10 });
+  assert.deepEqual(
+    [keys(again), again.next],
+    [["SHOP-5", "SHOP-6", "OPS-7", "SHOP-30"], undefined]
+  );
 });
 
 test("two sites that give an older answer each say why", async () => {
