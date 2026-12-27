@@ -14,7 +14,7 @@ jobs:
       matrix: { part: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"] }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fad703d2da86f2f7bd9aece85da37f4cae6b1e4e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4693f7372ba20b1bf1d4fb1a6495f64f46b9b250 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: All the console's tests
         working-directory: ade/web
@@ -24,20 +24,20 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fad703d2da86f2f7bd9aece85da37f4cae6b1e4e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4693f7372ba20b1bf1d4fb1a6495f64f46b9b250 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, format and design rules
         working-directory: ade/web
         run: |
           node scripts/generate-vendor-shims.mjs
-          pnpm typecheck && pnpm typecheck:e2e && pnpm exec biome check e2e/workspace-tabs.spec.ts src/hooks/use-workspace-tabs*.ts* src/hooks/lib src/lib/window-layout*.ts src/lib/layout-ids.ts src/lib/layout-merge.ts src/lib/panel-events.ts src/lib/pane-widths.ts src/App.divider.test.tsx && pnpm lint:design
+          pnpm typecheck && pnpm typecheck:e2e && pnpm exec biome check e2e/workspace-tabs.spec.ts src/hooks/use-workspace-tabs*.ts* src/hooks/lib src/lib/window-layout*.ts src/lib/layout-ids.ts src/lib/layout-merge.ts src/lib/panel-events*.ts src/lib/pane-widths.ts src/App.divider.test.tsx && pnpm lint:design
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fad703d2da86f2f7bd9aece85da37f4cae6b1e4e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4693f7372ba20b1bf1d4fb1a6495f64f46b9b250 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - run: (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build) && pnpm --dir ade/ui build
       - name: The ADE worker
@@ -51,7 +51,7 @@ jobs:
     env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fad703d2da86f2f7bd9aece85da37f4cae6b1e4e && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4693f7372ba20b1bf1d4fb1a6495f64f46b9b250 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       # Engine and the other workers from an earlier public run; the ADE worker is this commit's.
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131

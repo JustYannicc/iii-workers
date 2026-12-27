@@ -31,7 +31,7 @@ jobs:
         working-directory: ade/web
         run: |
           node scripts/generate-vendor-shims.mjs
-          pnpm typecheck && pnpm typecheck:e2e && pnpm exec biome check e2e/workspace-tabs.spec.ts src/hooks/use-workspace-tabs*.ts* src/hooks/lib src/lib/window-layout*.ts src/lib/layout-ids.ts src/lib/layout-merge.ts src/lib/panel-events.ts src/lib/pane-widths.ts src/App.divider.test.tsx && pnpm lint:design
+          pnpm typecheck && pnpm typecheck:e2e && pnpm exec biome check e2e/workspace-tabs.spec.ts src/hooks/use-workspace-tabs*.ts* src/hooks/lib src/lib/window-layout*.ts src/lib/layout-ids.ts src/lib/layout-merge.ts src/lib/panel-events*.ts src/lib/pane-widths.ts src/App.divider.test.tsx && pnpm lint:design
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
