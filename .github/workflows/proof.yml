@@ -28,6 +28,14 @@ jobs:
             commit: c88a1bba9c28b0fe79d697c88dc7e24772c9d0b3
             base: 804d403ef44304a73e4edc5e3790481fbcccd362
             run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d 804d403ef44304a73e4edc5e3790481fbcccd362 HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
+          - name: at-menu rich tests
+            commit: 019c3a4ea2ace6784657048d4777e9ca62525f46
+            base: e774b4d51c9159dfe19d3d7a11ccd4e26be9ce06
+            run: cd ade/web && pnpm exec vitest run src/components/chat/composer src/components/chat/lexical src/lib/mentions src/lib/mention-search.test.ts
+          - name: at-menu rich types and lint
+            commit: 019c3a4ea2ace6784657048d4777e9ca62525f46
+            base: e774b4d51c9159dfe19d3d7a11ccd4e26be9ce06
+            run: cd ade/web; F=$(git diff --relative --name-only --diff-filter=d e774b4d51c9159dfe19d3d7a11ccd4e26be9ce06 HEAD -- '*.ts' '*.tsx' '*.css'); pnpm exec tsc -b --noEmit; a=$?; pnpm exec biome check --diagnostic-level=error $(echo "$F"); b=$?; pnpm exec biome format $F; d=$?; pnpm exec eslint $(echo "$F" | grep -v css); e=$?; pnpm exec biome check --write --diagnostic-level=error $F >/dev/null 2>&1; echo "=====PATCH"; git diff | base64 -w 160; echo "=====END"; echo "types $a biome $b format $d eslint $e"; exit $((a + b + d + e))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
