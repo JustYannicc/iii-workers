@@ -15,6 +15,8 @@ import {
   STATUS_CACHE_MS,
   STATUS_WAIT_MS,
   statusLive,
+  VAULT_REMEMBERED_MS,
+  VAULT_RENEWED_MS,
   vaultNamed,
 } from "../src/backend.ts";
 import { callersLayer } from "../src/callers.ts";
@@ -34,7 +36,8 @@ const exercise = async (
     asked: readonly PromiseWithResolvers<readonly Vault[]>[],
     pass: (ms: number) => void
   ) => Effect.Effect<void, unknown, IIIWorker | OnePassword>,
-  reached: Pick<ItemStore, "through"> = {}
+  reached: Pick<ItemStore, "through"> = {},
+  signIn: Promise<unknown> = Promise.resolve()
 ) => {
   vi.useFakeTimers({ now: 0, toFake: ["Date"] });
   onTestFinished(() => {
@@ -61,7 +64,10 @@ const exercise = async (
     ),
     Layer.provideMerge(
       Layer.sync(OnePassword, () => ({
-        ...storeOver(async () => await Promise.resolve(port)),
+        ...storeOver(async () => {
+          await signIn;
+          return port;
+        }),
         ...reached,
       }))
     ),
@@ -487,6 +493,134 @@ test("a kept unreachable is not asked for again when another call hears that the
       other.request.resolve([]);
       assert.equal(yield* other.says, "vault_not_found");
       assert.equal(yield* keeps(asked, { fresh: true }), "unreachable");
+    })
+  );
+});
+
+/** Lets an answer that nobody waits for any more be taken in. */
+const settled = Effect.promise(async () => {
+  await setImmediate();
+});
+
+test("a 1Password that is only slow is called unreachable once at most", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* pollSlowly() {
+      const slowMs = 14 * second;
+      const first = yield* asks(asked);
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      assert.equal(yield* first.says, "unreachable");
+      pass(slowMs);
+      first.request.resolve(secrets);
+      yield* settled;
+      const open: { readonly at: number; readonly nth: number }[] = [];
+      // An hour, asked every fifteen seconds as by a pool of accounts.
+      for (let look = 0; look < 240; look += 1) {
+        pass(STATUS_CACHE_MS);
+        const before = asked.length;
+        assert.equal(yield* reasonNow({}), "ok", `look ${look}`);
+        if (asked.length > before) {
+          open.push({ at: Date.now(), nth: before });
+        }
+        const [oldest] = open;
+        if (oldest !== undefined && Date.now() - oldest.at >= slowMs) {
+          asked[oldest.nth]?.resolve(secrets);
+          open.shift();
+          yield* settled;
+        }
+      }
+      assert.ok(asked.length <= 8, `${asked.length} lookups`);
+    })
+  );
+});
+
+test("a remembered vault is looked up again once, and ends in time when that hangs", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* hangOnRenewal() {
+      const found = yield* asks(asked);
+      found.request.resolve(secrets);
+      assert.equal(yield* found.says, "ok");
+      pass(VAULT_REMEMBERED_MS - VAULT_RENEWED_MS - 1);
+      assert.equal(yield* keeps(asked), "ok");
+      pass(1);
+      for (const ms of [STATUS_CACHE_MS, STATUS_CACHE_MS, 0]) {
+        assert.equal(yield* reasonNow({}), "ok");
+        assert.equal(asked.length, 2);
+        pass(ms);
+      }
+      pass(VAULT_RENEWED_MS - 2 * STATUS_CACHE_MS);
+      const after = yield* asks(asked);
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      assert.equal(yield* after.says, "unreachable");
+    })
+  );
+});
+
+test.each(refusals)(
+  "$word heard as the vault is looked up again ends it at once",
+  async ({ refuse, word }) => {
+    await exercise((asked, pass) =>
+      Effect.gen(function* loseOnRenewal() {
+        const found = yield* asks(asked);
+        found.request.resolve(secrets);
+        assert.equal(yield* found.says, "ok");
+        pass(VAULT_REMEMBERED_MS - VAULT_RENEWED_MS);
+        const renewing = yield* asks(asked);
+        assert.equal(yield* renewing.says, "ok");
+        refuse(renewing.request);
+        yield* settled;
+        const next = yield* asks(asked);
+        refuse(next.request);
+        assert.equal(yield* next.says, word);
+      })
+    );
+  }
+);
+
+test("an ok that comes too late for a fresh status is said to the next one", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* hearLater() {
+      const slow = yield* asks(asked, { fresh: true });
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      pass(STATUS_WAIT_MS);
+      assert.equal(yield* slow.says, "unreachable");
+      assert.equal(yield* keeps(asked, { fresh: true }), "unreachable");
+      slow.request.resolve(secrets);
+      yield* settled;
+      assert.equal(yield* keeps(asked, { fresh: true }), "ok");
+    })
+  );
+});
+
+test("a status answers by itself while the sign-in to 1Password hangs", async () => {
+  await exercise(
+    () =>
+      Effect.gen(function* signInHangs() {
+        const saying = yield* Effect.forkChild(reasonNow({}), {
+          startImmediately: true,
+        });
+        yield* TestClock.adjust(STATUS_WAIT_MS);
+        assert.equal(yield* Fiber.join(saying), "unreachable");
+      }),
+    {},
+    Promise.withResolvers().promise
+  );
+});
+
+test("a status answers by itself while four requests hang", async () => {
+  await exercise((asked, pass) =>
+    Effect.gen(function* allTaken() {
+      for (let place = 0; place < 4; place += 1) {
+        const hung = yield* asks(asked);
+        yield* TestClock.adjust(STATUS_WAIT_MS);
+        assert.equal(yield* hung.says, "unreachable");
+        pass(STATUS_CACHE_MS);
+      }
+      const fifth = yield* Effect.forkChild(reasonNow({}), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust(STATUS_WAIT_MS);
+      assert.equal(yield* Fiber.join(fifth), "unreachable");
+      assert.equal(asked.length, 4);
     })
   );
 });
