@@ -8,10 +8,11 @@ import {
   ServiceRefused,
   ServiceUnavailable,
   UnexpectedAnswer,
+  wasNotAsked,
 } from "connect/service";
 import type { toolFailures } from "connect/tool-contract";
-import { Effect, Semaphore } from "effect";
-import { EvlogLogger } from "iii-effect";
+import { Clock, Effect, Result, Semaphore } from "effect";
+import { EvlogLogger, withoutCallsAgain } from "iii-effect";
 
 import { DraftNotFound } from "./compose-contracts.ts";
 import { ME, Message } from "./google.ts";
@@ -141,7 +142,8 @@ const byGmail = ({ account, id }: DraftOf) =>
  * that could not be looked up, and nothing was sent then; what came of the sending is its answer.
  * `justBefore` runs between the check and the sending, and stops it by failing. A draft the person
  * edits in Gmail in the moment between the look and the send goes out changed: Gmail takes no
- * condition with a send.
+ * condition with a send. So a send that never started is not made again here: whoever does it runs
+ * the whole of this again, the look first.
  */
 export const sendApproved = <
   E = never,
@@ -188,3 +190,31 @@ export const sendApproved = <
     });
     return answer;
   }).pipe(alone);
+
+/** How often a send connect never took is tried in all, and after how long no new try begins. */
+const MOST_TRIES = 3;
+const NO_NEW_TRY_AFTER_MS = 10_000;
+
+/**
+ * Runs `send`, the look and the sending of sendApproved, again from its start while connect certainly
+ * took none of it. `call` would make a look again by itself, inside a try and past its count: that is
+ * off here. No new try begins ten seconds after the first, since each may wait eight for connect to be
+ * told who calls, and whoever called waits thirty; the time the approval took is not in it. For a send
+ * on a person's approval, which is used up by then; a scheduled one has waits of its own.
+ */
+export const untilTaken = Effect.fnUntraced(function* untilTaken<
+  E extends { readonly _tag: string },
+  R,
+>(send: Effect.Effect<SendResult, E, R>) {
+  const begun = yield* Clock.currentTimeMillis;
+  for (let tries = 1; ; tries += 1) {
+    const tried = yield* Effect.result(withoutCallsAgain(send));
+    const isUntaken = Result.isFailure(tried)
+      ? wasNotAsked(tried.failure)
+      : tried.success.result === "not_sent" && wasNotAsked(tried.success.why);
+    const passed = (yield* Clock.currentTimeMillis) - begun;
+    if (!isUntaken || tries === MOST_TRIES || passed > NO_NEW_TRY_AFTER_MS) {
+      return yield* Effect.fromResult(tried);
+    }
+  }
+});

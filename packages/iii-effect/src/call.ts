@@ -198,6 +198,14 @@ export const CallAgain = Context.Reference<CallsAgain | undefined>(
 );
 
 /**
+ * Runs `made` without that: a read in it that never started fails, for whoever repeats `made` as a
+ * whole and counts its tries (a look whether something is still as approved, and the write after it).
+ */
+export const withoutCallsAgain = <A, E, R>(
+  made: Effect.Effect<A, E, R>
+): Effect.Effect<A, E, R> => Effect.provideService(made, CallAgain, undefined);
+
+/**
  * Call a function by its contract: input encoded, result decoded, its typed failures kept. While
  * the answer is outstanding nothing of the call holds the input or the payload it sent (a client
  * may hold a call while its connection is down, and a payload can carry a secret); only the

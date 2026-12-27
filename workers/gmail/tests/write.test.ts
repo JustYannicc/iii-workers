@@ -16,13 +16,16 @@ import {
   listFilters,
   modifyMessages,
   modifyThreads,
+  NotWhatWasApproved,
   sendDraft,
   ServiceRefused,
   TooLarge,
 } from "../src/contracts.ts";
-import { DRAFT, SENDABLE } from "./drafts-there.ts";
-import { once } from "./gate.ts";
+import { DRAFT, draftOf, SENDABLE } from "./drafts-there.ts";
+import { fromSession, once } from "./gate.ts";
 import { gmail, ok, refused } from "./harness.ts";
+import { sendsMeet } from "./not-taken.ts";
+import type { Meets } from "./not-taken.ts";
 
 const SEND_AS = {
   sendAs: [
@@ -384,6 +387,106 @@ test("a send nobody can tell the end of says to look under Sent first, and a ref
     assert.equal(sent.filter(({ method }) => method !== "GET").length, 1);
   }
 });
+
+const CHANGED = ok(draftOf({ message: "m11", text: "Changed" }));
+const SENT = ok({ id: "m10", labelIds: ["SENT"], threadId: "t9" });
+
+/**
+ * Sends the draft while its sends, and its looks, meet these; `later` is the draft from the second
+ * look on.
+ */
+const sendMeeting = async (
+  sends: readonly Meets[],
+  {
+    later = DRAFT,
+    looks: meets = [],
+  }: { readonly later?: typeof DRAFT; readonly looks?: readonly Meets[] } = {}
+) => {
+  const { intercept, steps } = sendsMeet(sends, meets);
+  let looks = 0;
+  const worker = gmail(
+    ({ method }) => {
+      if (method !== "GET") {
+        return SENT;
+      }
+      looks += 1;
+      return looks === 1 ? DRAFT : later;
+    },
+    { intercept }
+  );
+  const result = await worker.run(once(sendDraft, { ...SENDABLE, id: "r1" }));
+  return {
+    message: result._tag === "Failure" ? result.failure.message : "",
+    result,
+    steps,
+    worker,
+    went: () => worker.sent.filter(({ method }) => method !== "GET").length,
+  };
+};
+
+test("a send that never started is made again only after another look at the draft", async () => {
+  const { result, steps, went } = await sendMeeting(["never", "never"]);
+  assert.ok(result._tag === "Success", String(result));
+  assert.deepEqual(steps, ["look", "send", "look", "send", "look", "send"]);
+  assert.equal(went(), 1);
+});
+
+test("a draft changed between two tries does not go out, and sending it needs a new approval", async () => {
+  const { result, steps, went, worker } = await sendMeeting(["never"], {
+    later: CHANGED,
+  });
+  assert.ok(
+    result._tag === "Failure" && result.failure instanceof NotWhatWasApproved,
+    String(result)
+  );
+  assert.deepEqual(steps, ["look", "send", "look"]);
+  // Neither the approval that was used nor one of another text sends it.
+  for (const input of [SENDABLE, { ...SENDABLE, subject: "Changed" }]) {
+    // oxlint-disable-next-line no-await-in-loop -- one call after the other.
+    const again = await worker.run(
+      call(sendDraft, { ...input, id: "r1" }, fromSession)
+    );
+    assert.ok(
+      again._tag === "Failure" && again.failure._tag === "NeedsPersonApproval",
+      String(again)
+    );
+  }
+  assert.equal(went(), 0);
+});
+
+test("a look that never starts is made once a try, three in all, and nothing is sent without it", async () => {
+  const never = Array.from({ length: 9 }, () => "never" as const);
+  const { message, steps, went } = await sendMeeting([], { looks: never });
+  assert.deepEqual(steps, ["look", "look", "look"]);
+  assert.equal(went(), 0);
+  assert.match(message, /nothing was sent/u);
+  const second = await sendMeeting([], { looks: ["never"] });
+  assert.deepEqual(second.steps, ["look", "look", "send"]);
+  assert.equal(second.went(), 1);
+});
+
+test("a send that never starts ends after three tries, and says that nothing was sent", async () => {
+  const { message, steps, went } = await sendMeeting(
+    Array.from({ length: 9 }, () => "never")
+  );
+  assert.equal(steps.filter((step) => step === "send").length, 3);
+  assert.equal(went(), 0);
+  assert.match(message, /nothing was sent/u);
+  assert.doesNotMatch(message, /under Sent/u);
+});
+
+test.each([
+  ["its answer was lost", "lost", 1],
+  ["it did not start further in than connect", "further", 0],
+] as const)(
+  "a send is not made again when %s, and says to look under Sent",
+  async (_, meets, reached) => {
+    const { message, steps, went } = await sendMeeting([meets]);
+    assert.deepEqual(steps, ["look", "send"]);
+    assert.equal(went(), reached);
+    assert.match(message, /look for it under Sent in Gmail/u);
+  }
+);
 
 test("listing drafts reads each one's headers", async () => {
   const { run, sent } = gmail((request) =>

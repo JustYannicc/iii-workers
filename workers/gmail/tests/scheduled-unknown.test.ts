@@ -11,10 +11,12 @@ import { test } from "vitest";
 
 import { createScheduled, listScheduled } from "../src/contracts.ts";
 import type { Scheduled } from "../src/contracts.ts";
-import { DRAFT, SENDABLE } from "./drafts-there.ts";
+import { DRAFT, draftOf, SENDABLE } from "./drafts-there.ts";
 import { once } from "./gate.ts";
 import { gmail, ok, refused } from "./harness.ts";
 import type { Options } from "./harness.ts";
+import { sendsMeet } from "./not-taken.ts";
+import type { Meets } from "./not-taken.ts";
 
 const SCOPE = "gmail.scheduled";
 const GONE = refused(404, "Requested entity was not found.");
@@ -121,6 +123,74 @@ test("when the draft is still there nobody knows, and the person is told so", as
   assert.equal(told[0]?.title, "A scheduled mail may have gone out");
   assert.match(told[0]?.details ?? "", /It is not sent again/u);
 });
+
+/** One scheduled mail whose sends meet these; `later` is the draft from the second look on. */
+const meeting = async (
+  meets: readonly Meets[],
+  until: (row: Scheduled) => boolean,
+  later = DRAFT
+) => {
+  const { intercept, steps } = sendsMeet(meets);
+  let looks = 0;
+  const ended = await scheduled(
+    (request) => {
+      if (isSend(request)) {
+        return ok({ id: "m10", threadId: "t9" });
+      }
+      looks += 1;
+      return looks === 1 ? DRAFT : later;
+    },
+    until,
+    { intercept }
+  );
+  return { ...ended, tries: steps.filter((step) => step === "send").length };
+};
+
+test("a scheduled mail whose send never started is looked at again and goes out once", async () => {
+  const { row, sends, told, tries } = await meeting(
+    ["never", "never"],
+    ({ status }) => status === "sent"
+  );
+  assert.equal(row.may_have_gone_out, false);
+  assert.equal(row.message_id, "m10");
+  assert.deepEqual({ sends, told, tries }, { sends: 1, told: [], tries: 3 });
+});
+
+test("a draft changed before the next try of a scheduled mail does not go out", async () => {
+  const { row, sends, told, tries } = await meeting(
+    ["never"],
+    isTold,
+    ok(draftOf({ message: "m11", text: "Changed" }))
+  );
+  assert.equal(row.status, "changed");
+  assert.deepEqual({ sends, tries }, { sends: 0, tries: 1 });
+  assert.match(told[0]?.details ?? "", /its draft changed after you approved/u);
+});
+
+test("a scheduled mail that can never be started did not go out, and the person is told so", async () => {
+  const { row, sends, told, tries } = await meeting(
+    Array.from({ length: 20 }, () => "never"),
+    isTold
+  );
+  assert.equal(row.status, "failed");
+  assert.equal(row.may_have_gone_out, false);
+  assert.deepEqual({ sends, tries }, { sends: 0, tries: 5 });
+  assert.equal(told[0]?.title, "A scheduled mail was not sent");
+});
+
+test.each([
+  ["lost its answer", "lost", 1],
+  ["did not start further in than connect", "further", 0],
+] as const)(
+  "a scheduled mail whose send %s is not sent again, and may have gone out",
+  async (_, meets, reached) => {
+    const { row, sends, told, tries } = await meeting([meets], isTold);
+    assert.equal(row.status, "failed");
+    assert.equal(row.may_have_gone_out, true);
+    assert.deepEqual({ sends, tries }, { sends: reached, tries: 1 });
+    assert.equal(told[0]?.title, "A scheduled mail may have gone out");
+  }
+);
 
 test("a run replayed after a crash mid-send only looks at the draft", async () => {
   // An earlier run asked Gmail once and died before it could record the answer.

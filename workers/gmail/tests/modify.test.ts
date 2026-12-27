@@ -12,6 +12,7 @@ import {
   unblockSender,
 } from "../src/contracts.ts";
 import { gmail, ok, refused } from "./harness.ts";
+import { sendsMeet } from "./not-taken.ts";
 
 const BUSY = refused(503, "Backend Error");
 const FORBIDDEN = refused(403, "Forbidden");
@@ -254,6 +255,27 @@ const block = (id: string, to: string) => ({
   action: { addLabelIds: [to], removeLabelIds: ["INBOX"] },
   criteria: { from: "ada@example.com" },
   id,
+});
+
+test("a change connect certainly never took is not made, and one that got no answer is unknown", async () => {
+  const { intercept } = sendsMeet(["never", "lost"]);
+  const { run } = gmail(
+    (request) =>
+      isRead(request)
+        ? ok({ filter: [block("f1", "SPAM"), block("f2", "TRASH")] })
+        : ok({}),
+    { intercept }
+  );
+  const result = await run(call(unblockSender, { address: "ada@example.com" }));
+  assert.ok(result._tag === "Success", JSON.stringify(result));
+  const { not_changed, removed, unknown } = result.success;
+  assert.deepEqual(
+    [...not_changed, ...unknown].map(({ failure }) => failure),
+    ["ServiceUnavailable", "ServiceUnavailable"]
+  );
+  assert.equal(not_changed.length, 1);
+  assert.equal(unknown.length, 1);
+  assert.deepEqual(removed, []);
 });
 
 /** Unblocks a sender two filters are of, with Gmail's answer to each delete. */
