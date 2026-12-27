@@ -1,0 +1,77 @@
+// WATCH=<watch folder> CODE=<name> node robust.ts <first> <last>: nobody is lost. One planner's count, and once
+// (ROBUST=1) the fewest accounts that serve the same work in 95% of random positions of the clocks.
+import { makePool } from "./rand.ts";
+
+const root = process.env.WATCH!;
+const { prepareCapacity } = await import(`${root}/src/prepare-capacity.ts`);
+const { projectCapacity } = await import(`${root}/src/projection.ts`);
+const { evidenceFor } = await import(`${root}/tests/session-pools.ts`);
+const [session, week] = [5 * 3_600_000, 7 * 86_400_000];
+const starts = 60;
+type Load = { t: number; w: number; s: number };
+
+// Claude's own rules: five hours run from the first use, a week ends at a fixed time of the account. A fifth of every limit stays untouched. The work goes
+// to the account with the most room for the time it has left. Each account begins somewhere in its week.
+const serves = (loads: readonly Load[], copies: number, n: number, draw: () => number) => {
+  const first = loads[0]?.t ?? 0;
+  const accounts = Array.from({ length: n }, () => {
+    const gone = draw();
+    return [{ end: 0, left: 8000, period: session }, { end: first + (1 - gone) * week, left: 8000 * (1 - gone * draw()), period: week }];
+  });
+  // The first week still carries the balances everybody started with, so it does not count.
+  return loads.every(({ t, w, s }) => {
+    for (let left = copies; left > 1e-9; left -= 1) {
+      const costs = [s * Math.min(1, left), w * Math.min(1, left)];
+      let best: (typeof accounts)[number] | undefined;
+      let top = 0;
+      for (const own of accounts) {
+        let room = Infinity;
+        let open = true;
+        for (const [i, c] of own.entries()) {
+          if (c.end !== 0 && c.end <= t) { c.end = i === 0 ? 0 : c.end + week * Math.ceil((t + 1 - c.end) / week); c.left = 8000; }
+          open &&= c.left >= costs[i]!;
+          room = Math.min(room, c.left / Math.max(60_000, c.end === 0 ? c.period : c.end - t));
+        }
+        if (open && room > top) { best = own; top = room; }
+      }
+      if (!best) { if (t < first + week) continue; return false; }
+      for (const [i, c] of best.entries()) { if (c.end === 0) c.end = t + c.period; c.left -= costs[i]!; }
+    }
+    return true;
+  });
+};
+const robust = (loads: readonly Load[], copies: number, seed: number) => {
+  let half: number | undefined;
+  for (let n = 1; n <= 80; n += 1) {
+    let state = seed * 7919 + n;
+    const draw = () => { state = (Math.imul(state, 1_103_515_245) + 12_345) & 0x7fffffff; return state / 0x7fffffff; };
+    for (let i = 0; i < 9; i += 1) draw();
+    let good = 0;
+    let bad = 0;
+    for (let k = 0; k < starts && (half === undefined ? bad <= starts / 2 : bad <= starts * 0.05); k += 1) {
+      if (serves(loads, copies, n, draw)) good += 1;
+      else bad += 1;
+    }
+    if (half === undefined && good >= starts / 2) half = n;
+    if (good >= starts * 0.95) return [half ?? n, n];
+  }
+  return [half ?? null, null];
+};
+
+for (let seed = Number(process.argv[2]); seed <= Number(process.argv[3]); seed += 1) {
+  if (seed % Number(process.env.PARTS) !== Number(process.env.PART) || seed % 5 < 3) continue;
+  const pool = makePool(seed);
+  const plain = pool.run(false);
+  const more = Math.ceil(pool.people / 2);
+  const loads = plain.taken.filter((l: Load) => l.t < pool.closed);
+  const copies = (pool.people + more) / pool.people;
+  const [today, larger] = process.env.ROBUST ? [robust(loads, 1, seed), robust(loads, copies, seed)] : [];
+  const need = (history: unknown[], reference: string, sizes = [more]) => {
+    const { request, verify } = prepareCapacity(evidenceFor(history, pool.people, pool.provider, reference), sizes, false, true);
+    return projectCapacity(request, verify, "exhausted").stages.map((s: any) => s.providers[0].required);
+  };
+  const other = `account-${pool.accounts - 1}`;
+  // A few points more in one minute, for the jumps of the count.
+  const jumps = seed % 4 === 0 ? [1, 5, 20, 60].map((bump) => need(makePool(seed, bump).run(false).history, other)) : undefined;
+  console.log(`ROB ${JSON.stringify({ seed, paid: pool.accounts, people: pool.people, shape: pool.shape, code: process.env.CODE, half: today && [today[0], larger?.[0]], robust: today && [today[1], larger?.[1]], other: need(plain.history, other), own: need(plain.history, "account-0"), jumps })}`);
+}

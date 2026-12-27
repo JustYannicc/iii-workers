@@ -1,0 +1,50 @@
+# Hosted machines and made-up pools only. Not for main.
+name: Forecast drill
+on:
+  push:
+    branches: ["proof/release-pass-robust-*"]
+permissions:
+  contents: read
+jobs:
+  drill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        half: [0, 1]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=default
+      - name: Counts against what holds wherever the clocks stand
+        env:
+          HALF: ${{ matrix.half }}
+          PARTS: "8"
+        run: |
+          mkdir "$RUNNER_TEMP/drill"
+          for f in robust rand; do cp ".github/drill/$f.ts.in" "$RUNNER_TEMP/drill/$f.ts"; done
+          now="$PWD/workers/watch"
+          mkdir "$now/.main"
+          cp -r "$now/src" "$now/tests" "$now/package.json" "$now/.main/"
+          (cd "$now/.main" && patch -p3 < "$GITHUB_WORKSPACE/.github/drill/main.patch.in")
+          pids=()
+          for i in 0 1 2 3; do
+            (
+              set -e
+              export PART=$((HALF * 4 + i))
+              CODE=now ROBUST=1 WATCH="$now" node "$RUNNER_TEMP/drill/robust.ts" 1 1850
+              CODE=main WATCH="$now/.main" node "$RUNNER_TEMP/drill/robust.ts" 1 1850
+            ) &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          exit "$failed"
