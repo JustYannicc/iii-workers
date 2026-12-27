@@ -168,6 +168,7 @@ test("the list and the account's own status come with the proxy's answer", async
   assert.deepEqual(seen, {
     accounts: [{ position: 1, provider: "codex", reason: "credits_available" }],
     read: [],
+    withoutWeek: [],
   });
   const { capabilities } = await client.snapshot(
     AbortSignal.timeout(5000),

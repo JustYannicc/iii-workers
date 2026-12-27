@@ -15,6 +15,8 @@ import (
 // week beside an ordinary account, which serves whatever the seat answers.
 func TestSeatBesideAnOrdinaryAccount(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		// The watch of an account ends at its first tick without a request.
+		defer time.Sleep(2 * watchEvery)
 		f, _ := ordinaryPool(t, false, "one", "two")
 		seat, other := f.slots["one"], f.slots["two"]
 		at := func(d time.Duration) string { return time.Now().Add(d).UTC().Format(time.RFC3339) }

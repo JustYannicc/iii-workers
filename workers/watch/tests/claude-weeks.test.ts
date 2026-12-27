@@ -134,10 +134,11 @@ test("weekly-only Claude history reports its week while a missing week stays inc
     { accounts: 1, blocked: "opus", alternative: "sonnet" },
   ]);
 
+  // With the week of a family beside it, this would be a seat without a common one.
   const sessionOnly = {
     ...full,
     windows: full.windows.filter(
-      (window) => window.claudeWindow !== "seven_day"
+      (window) => window.claudeWindow === "five_hour"
     ),
   };
   const missingWeek = weekReport(sample(start, [sessionOnly]), start);
