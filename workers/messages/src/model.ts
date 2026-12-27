@@ -250,9 +250,24 @@ export const notSupported = ({
     : new NotSupported({ ...fields, network, reason });
 };
 
-/** Why a write that no backend carries yet is refused, and who does it instead. */
-export const NOT_CARRIED =
-  "no backend of messages does this yet; the person does it in the network's own app";
+/**
+ * Why a write that no backend carries yet is refused, and who does it instead, where the network has
+ * such a thing at all: not every one has a status or a poll.
+ */
+const notCarriedIn = (app: string) =>
+  `no backend of messages does this yet; the person does it in ${app}, where that has it`;
+/** The same for every network, as a contract says it. */
+export const NOT_CARRIED = notCarriedIn("the network's own app");
+
+/** A name as short as networks have them: letters, digits and single blanks. */
+const NETWORK_NAME = /^[\p{L}\p{N}]+(?: [\p{L}\p{N}]+)*$/u;
+/** Why, naming the network of the call; one that is no plain name is not repeated. */
+export const notCarriedBy = (network: string) => {
+  const name = network.trim();
+  return name.length <= 30 && NETWORK_NAME.test(name)
+    ? notCarriedIn(`${name}'s own app`)
+    : NOT_CARRIED;
+};
 
 /** A write no backend carries yet: refused before the person is asked, and nothing was sent. */
 export class NeedsAnotherRoute extends Schema.TaggedError<NeedsAnotherRoute>()(

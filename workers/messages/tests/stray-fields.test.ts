@@ -11,6 +11,7 @@ const sender = { from: "+15550100", network: "Signal" };
 const inChat = { ...sender, chat: "bridges:c1", to: "Ada" };
 const account = "bridges:a1";
 const message = "m1";
+const sent_at = "2026-12-24T09:00:00Z";
 const ada = { id: "bridges:p1", name: "Ada" };
 
 test("a write refuses a field it does not take, and says which", () => {
@@ -43,8 +44,8 @@ test("a write refuses a field it does not take, and says which", () => {
         "messages::chats::members": { ...inChat, add: [ada] },
         "messages::chats::start": { ...sender, account, person: ada },
         "messages::chats::update": { ...inChat, title: "Trip" },
-        "messages::delete": { ...inChat, message },
-        "messages::edit": { ...inChat, message, text: "Hello" },
+        "messages::delete": { ...inChat, message, sent_at },
+        "messages::edit": { ...inChat, message, sent_at, text: "Hello" },
         "messages::forward": { ...inChat, from_chat: "bridges:c2", message },
         "messages::locations::share": {
           ...inChat,

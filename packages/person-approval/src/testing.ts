@@ -30,6 +30,7 @@ export { droppedByWrites } from "./writes-drop.ts";
 export type { Writes } from "./writes-drop.ts";
 export { argumentsDigest, canonicalJson } from "./canonical.ts";
 export { unshownFields } from "./line-fields.ts";
+export { madeIn } from "./line-made.ts";
 export type { LineFields } from "./line-fields.ts";
 export { unmarkedAddresses } from "./line-lookalikes.ts";
 export type { Addresses } from "./line-lookalikes.ts";

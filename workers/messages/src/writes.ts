@@ -25,7 +25,8 @@ import { bytesOf } from "./files.ts";
 import { tag } from "./ids.ts";
 import { mayReadChat } from "./networks.ts";
 import type { SendInput } from "./operations.ts";
-import { inChat, plainInChat, withoutShown } from "./write.ts";
+import { checkedMessage } from "./own-message.ts";
+import { answerOf, inChat, plainInChat, withoutShown } from "./write.ts";
 
 export const sendLive = implement(send, (input) =>
   Effect.gen(function* sending() {
@@ -61,15 +62,26 @@ export const sendLive = implement(send, (input) =>
 export const editLive = implement(edit, (input) =>
   Effect.gen(function* editing() {
     yield* requirePersonApproval(edit);
-    return yield* plainInChat(input, (b) => b.edit, "others").pipe(
-      hidingWhy(input.network)
-    );
+    const { chat, message, text } = input;
+    return yield* inChat(
+      input,
+      checkedMessage(input).pipe(Effect.as({ chat, message, text })),
+      (b) => b.edit,
+      "others"
+    ).pipe(Effect.map(answerOf), hidingWhy(input.network));
   })
 );
 export const removeLive = implement(remove, (input) =>
   Effect.gen(function* removing() {
     yield* requirePersonApproval(remove);
-    return yield* plainInChat(input, (b) => b.delete, "others");
+    // For everyone, always: the call for the person's copy alone was refused before it was asked.
+    const { chat, message } = input;
+    return yield* inChat(
+      input,
+      checkedMessage(input).pipe(Effect.as({ chat, message })),
+      (b) => b.delete,
+      "others"
+    ).pipe(Effect.map(answerOf), hidingWhy(input.network));
   })
 );
 export const reactLive = implement(react, (input) =>

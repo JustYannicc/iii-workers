@@ -209,12 +209,17 @@ export const getLive = implement(get, (input) =>
       });
     }
     const names = namesOf(portal.joined.state?.events ?? []);
-    return {
-      message: messageOf(
-        { account: portal.account, names, room: input.chat, self: portal.self },
-        found
-      ),
+    const seen = {
+      account: portal.account,
+      names,
+      room: input.chat,
+      self: portal.self,
     };
+    // As it reads now, as messages::list gives it: the homeserver need not put the newest edit
+    // beside the message.
+    const { chunk } = yield* editsOf(input.chat, input.message);
+    const [message] = pageOf(seen, [found, ...chunk]);
+    return { message: message ?? messageOf(seen, found) };
   })
 );
 

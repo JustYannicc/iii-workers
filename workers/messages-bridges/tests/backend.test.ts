@@ -395,6 +395,65 @@ test("an edit keeps plain text's kind, and leaves anything it would not change o
   await leftAsItIs(gone.event_id, "not_possible");
 });
 
+test("a message somebody else sent, a deleted one and an edit are neither edited nor deleted", async () => {
+  const w = await signedIn();
+  const account = `whatsapp:${LOGIN}`;
+  const text = { body: "hi", msgtype: "m.text" };
+  const theirs = w.hs.arrive(ROOM, ALICE, text);
+  const own = w.hs.arrive(ROOM, OWN_GHOST, text);
+  const anEdit = w.hs.arrive(ROOM, OWN_GHOST, {
+    body: "* ho",
+    "m.new_content": { body: "ho", msgtype: "m.text" },
+    "m.relates_to": { event_id: own.event_id, rel_type: "m.replace" },
+    msgtype: "m.text",
+  });
+  const gone = w.hs.arrive(ROOM, OWN_GHOST, text);
+  await ok(w, call(c.remove, { account, chat: ROOM, message: gone.event_id }));
+  const before = w.hs.recorded.filter((each) => each.method !== "GET").length;
+  for (const [event, why] of [
+    [theirs, /"_tag":"Refused".*did not send that message/u],
+    [anEdit, /"_tag":"NotSupported".*an edit of another message/u],
+    [gone, /"_tag":"NotSupported".*was deleted/u],
+  ] as const) {
+    const target = { account, chat: ROOM, message: event.event_id };
+    for (const asked of [
+      call(c.remove, target),
+      call(c.edit, { ...target, text: "new" }),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- they share one homeserver.
+      const refused = await w.run<unknown, unknown>(asked);
+      assert.ok(refused._tag === "Failure", JSON.stringify(refused));
+      assert.match(JSON.stringify(refused.failure), why);
+    }
+  }
+  const after = w.hs.recorded.filter((each) => each.method !== "GET").length;
+  assert.equal(after, before);
+});
+
+test("a message asked for alone reads as it does now, after its newest edit", async () => {
+  const w = await signedIn();
+  const own = w.hs.arrive(ROOM, OWN_GHOST, { body: "hi", msgtype: "m.text" });
+  for (const [sender, body] of [
+    [OWN_GHOST, "hi there"],
+    // Nobody else's edit changes it.
+    [ALICE, "not mine"],
+  ] as const) {
+    w.hs.arrive(ROOM, sender, {
+      body: `* ${body}`,
+      "m.new_content": { body, msgtype: "m.text" },
+      "m.relates_to": { event_id: own.event_id, rel_type: "m.replace" },
+      msgtype: "m.text",
+    });
+  }
+  const { message } = await ok(
+    w,
+    call(c.get, { chat: ROOM, message: own.event_id })
+  );
+  assert.equal(message.text, "hi there");
+  assert.equal(message.from_me, true);
+  assert.equal(message.id, own.event_id);
+});
+
 test("what this backend does not carry answers NotSupported for the chat's network", async () => {
   const w = await signedIn();
   const typing = await w.run(

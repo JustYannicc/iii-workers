@@ -9,6 +9,7 @@ import {
   cutSized,
   exact,
   line,
+  moment,
   nothing,
   own,
   shorter,
@@ -147,11 +148,30 @@ export const sendWrong = ({ attachment, text = "" }: Send) =>
 interface OnMessage extends InChat {
   readonly message: string;
 }
-export const editLine = (input: OnMessage & { readonly text: string }) =>
-  line`Change message ${idSaid(input.message)} to say ${cutSized(input.text, CHARACTERS)} ${inChat(input)}`;
 
-export const removeLine = (input: OnMessage) =>
-  line`Delete message ${idSaid(input.message)} for everyone ${inChat(input)}`;
+interface OwnMessage extends OnMessage {
+  readonly message_text?: string;
+  readonly sent_at: string;
+}
+/**
+ * One of the person's own messages, by how it begins and when it was sent, which the hub holds to
+ * the message of that id (own-message.ts); the id says nothing to a person, and stands on the card.
+ */
+const messageSaid = ({ message_text, sent_at }: OwnMessage) => {
+  const sent = line`sent ${moment(sent_at)}`;
+  if (message_text === undefined) {
+    return line`a message ${sent} (its text is not given here)`;
+  }
+  return message_text.trim() === ""
+    ? line`the message without text ${sent}`
+    : line`the message ${shorter(own("beginning "), nothing)}${cut(message_text)}, ${sent},`;
+};
+
+export const editLine = (input: OwnMessage & { readonly text: string }) =>
+  line`Change ${messageSaid(input)} to say ${cutSized(input.text, CHARACTERS)} ${inChat(input)}`;
+
+export const removeLine = (input: OwnMessage) =>
+  line`Delete ${messageSaid(input)} for everyone ${inChat(input)}`;
 export const removeWrong = ({
   for_everyone,
 }: {

@@ -79,9 +79,10 @@ export interface NetworkModule {
   /**
    * Whom a direct chat is with, by the id its bridge gives the chat: the user id of their ghost,
    * where they have one in the room. A bridge can leave them out of it, so the members alone do not
-   * tell. Undefined for an id this worker cannot read; none: no id tells.
+   * tell. `login` is the account's own id, which it gives for a chat with oneself. Undefined for an
+   * id this worker cannot read; none: no id tells.
    */
-  readonly otherIn?: (channel: string) => string | undefined;
+  readonly otherIn?: (channel: string, login: string) => string | undefined;
   /**
    * Whether a ghost can be the login's own under a second id, which its bridge does not name. In a
    * direct chat with somebody else in the room, such a ghost is the login's. None: there is none.
@@ -198,7 +199,8 @@ export interface Network {
 const refuseNone = (_field: AskedByBridge): string | undefined => undefined;
 
 /** Reads no chat's id. */
-const readsNone = (_channel: string): string | undefined => undefined;
+const readsNone = (_channel: string, _login: string): string | undefined =>
+  undefined;
 
 /** Who is in a network's chats, as far as its module can read it from their ids. */
 const peopleFor = (module: NetworkModule | undefined) => ({

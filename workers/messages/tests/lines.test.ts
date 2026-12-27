@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { Schema } from "effect";
 import type { FunctionSpec } from "iii-effect/contract";
-import { unshownFields } from "person-approval/testing";
+import { madeIn, unshownFields } from "person-approval/testing";
 import { test } from "vitest";
 
 import * as c from "../src/contracts.ts";
@@ -29,6 +29,22 @@ const otherwise = [
   { to: "Ada L." },
 ];
 const elsewhere = { message: "$another" };
+/** One of the person's own messages, as an edit or a deletion shows it. */
+const mine = {
+  ...ada,
+  message,
+  message_text: "See you at 8",
+  sent_at: "2026-12-27T14:02:33.512Z",
+};
+const otherwiseMine = [
+  ...otherwise,
+  { message_text: "See you at 7" },
+  { message_text: "" },
+  { message_text: undefined },
+  { sent_at: "2026-12-27T14:02:33.000Z" },
+];
+const MESSAGE_HELD =
+  "the hub changes only the message of this id that is the person's own, was sent then and begins so, and the card shows the id";
 const picture = {
   file: { bucket: "messages", etag: "e1", key: "photos/a.png" },
   file_name: "a.png",
@@ -64,6 +80,28 @@ const shows = async <I extends object, O, E>(
   );
 };
 
+test("every write that asks the person takes only a call its line can say", () => {
+  // One opened with a line that has no limit would let a cut hide what decides the call.
+  const asking = Object.values(c)
+    .filter((each) => "json" in each)
+    .filter(
+      ({ onBehalf, refuses }) => onBehalf === "sends" && refuses === undefined
+    );
+  assert.deepEqual(asking.map(({ id }) => id).toSorted(), [
+    "messages::chats::mark-read",
+    "messages::delete",
+    "messages::edit",
+    "messages::react",
+    "messages::send",
+  ]);
+  assert.deepEqual(
+    asking
+      .filter(({ json }) => madeIn(json.input.ast).length === 0)
+      .map(({ id }) => id),
+    []
+  );
+});
+
 test("the line of a message says every word and file, whom it reaches and as whom", async () => {
   await shows(c.send, c.askedLines.send, {
     crowd: { ...group, text: "See you at the station. ".repeat(10) },
@@ -88,17 +126,23 @@ test("the line of a message says every word and file, whom it reaches and as who
 
 test("the lines of an edit, a deletion, a reaction and a read mark say the same of theirs", async () => {
   await shows(c.edit, c.askedLines.edit, {
-    crowd: { ...group, text: "See you at the station. ".repeat(10) },
-    plain: { ...ada, message, text: "See you at 9" },
-    samples: [...otherwise, elsewhere, { text: "Bye" }],
+    crowd: {
+      ...group,
+      message_text: "See you at the station. ".repeat(8),
+      text: "See you at the station. ".repeat(10),
+    },
+    held: { message: MESSAGE_HELD },
+    plain: { ...mine, text: "See you at 9" },
+    samples: [...otherwiseMine, { text: "Bye" }],
   });
   await shows(c.remove, c.askedLines.remove, {
-    crowd: group,
+    crowd: { ...group, message_text: "See you at the station. ".repeat(8) },
     held: {
       for_everyone: "only true is taken, and the line says for everyone",
+      message: MESSAGE_HELD,
     },
-    plain: { ...ada, message },
-    samples: [...otherwise, elsewhere],
+    plain: mine,
+    samples: otherwiseMine,
   });
   await shows(c.react, c.askedLines.react, {
     crowd: group,
@@ -112,17 +156,36 @@ test("the lines of an edit, a deletion, a reaction and a read mark say the same 
   });
 });
 
+test("an edit or a deletion says which message by its words and its time, never by an id alone", () => {
+  assert.match(
+    c.askedLines.remove(mine),
+    /^Delete the message beginning "See you at 8", sent 2026-12-27 14:02:33\.512 UTC, for everyone in "Ada" /u
+  );
+  assert.match(
+    c.askedLines.edit({ ...mine, text: "See you at 9" }),
+    /^Change the message (?:beginning )?"See you at 8", sent 2026-12-27 14:02:33\.512 UTC, to say "See you at 9" in "Ada" /u
+  );
+  assert.match(
+    c.askedLines.remove({ ...mine, message_text: "" }),
+    /^Delete the message without text sent 2026-12-27 14:02:33\.512 UTC for everyone /u
+  );
+  const { message_text: _message_text, ...unsaid } = mine;
+  assert.match(
+    c.askedLines.remove(unsaid),
+    /^Delete a message sent 2026-12-27 14:02:33\.512 UTC \(its text is not given here\) for everyone /u
+  );
+});
+
 test("in a group an edit says the new text, whom it reaches and as whom, all on the card", () => {
   const line = c.askedLines.edit({
-    ...ada,
+    ...mine,
     ...group,
-    message,
     text: "See you at the station tomorrow at eight, not at nine as I wrote before.",
   });
   assert.ok(line.length <= 256, line);
   assert.match(
     line,
-    /^Change message #[0-9a-f]{12} to say "See you at the station .* in "Family and friends" on WhatsApp, seen by a group of at least 12 others: "Ada \(\+15550100\), .*…", chat #[0-9a-f]{12}\. As "bridges:whatsapp:15550199"$/u
+    /^Change the message "See .*", sent 2026-12-27 14:02:33\.512 UTC, to say "See you .* in "Family and .*" on WhatsApp, seen by a group of at least 12 others: "Ada \(\+15550100\), .*…", chat #[0-9a-f]{12}\. As "bridges:whatsapp:15550199"$/u
   );
 });
 
