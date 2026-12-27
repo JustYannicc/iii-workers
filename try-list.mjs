@@ -16,15 +16,19 @@ const ENGINE = process.env.III_ENGINE_BIN ?? `${os.homedir()}/.cache/iii-workers
 const pics = process.env.TRY_PICS ?? `${here}/pics`; mkdirSync(pics, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const listen = (s, port = 0) => new Promise((ok, no) => { s.once('error', no); s.listen(port, '127.0.0.1', () => ok(s.address().port)) })
-const freePort = async () => { const s = net.createServer(); const p = await listen(s); await new Promise((r) => s.close(r)); return p }
+// All at once, held until each has its own: asked for one by one, two projects could get the same.
+const held = await Promise.all(Array.from({ length: 6 }, async () => { const s = net.createServer(); return [await listen(s), s] }))
+await Promise.all(held.map(([, s]) => new Promise((r) => s.close(r))))
+const ports = held.map(([p]) => p)
 const root = mkdtempSync(path.join(os.tmpdir(), 'saved-list-')), kids = new Set()
 process.once('exit', () => { for (const k of kids) k.kill('SIGKILL'); rmSync(root, { recursive: true, force: true, maxRetries: 5 }) })
 const until = async (what, check, ms = 20_000) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { if (await check()) return } catch (e) { last = e } await sleep(50) } throw new Error(`waited for ${what}: ${last?.message ?? ''}`) }
+const tell = () => { for (const p of ['one', 'two', 'before']) for (const n of ['engine', 'ade', 'session-manager']) try { console.log(`--- ${p}/${n}\n${readFileSync(path.join(root, p, `${n}.log`), 'utf8').split('\n').slice(-12).join('\n')}`) } catch {} }
 const run = (dir, name, bin, args) => { const log = openSync(path.join(dir, `${name}.log`), 'w'); const k = spawn(bin, args, { cwd: dir, env: { PATH: process.env.PATH, HOME: dir, III_COMPOSE_DIR: dir, III_TELEMETRY_ENABLED: 'false', III_CONSOLE_ONBOARDING_AUTO_OPEN: 'false' }, stdio: ['ignore', log, log] }); kids.add(k); return k }
 // One project: an engine, the workers and an ADE, each with its own folder.
 const project = async (name, titles, ade) => {
   const dir = path.join(root, name); mkdirSync(dir)
-  const engine = await freePort(), port = await freePort(), url = `ws://127.0.0.1:${engine}`
+  const engine = ports.pop(), port = ports.pop(), url = `ws://127.0.0.1:${engine}`
   writeFileSync(`${dir}/engine.yaml`, `workers:\n  - name: iii-worker-manager\n    config: { host: 127.0.0.1, port: ${engine} }\n  - name: configuration\n    config: { adapter: { name: fs, config: { directory: ${dir}/c } } }\n`)
   writeFileSync(`${dir}/ade.yaml`, `http_port: ${port}\nhttp_host: 127.0.0.1\ndata_dir: ${dir}/ade\n`)
   run(dir, 'engine', ENGINE, ['--config', `${dir}/engine.yaml`, '--no-update-check'])
@@ -113,5 +117,6 @@ try {
   const sides = await Promise.all([['before', `http://127.0.0.1:${before.port}/`], ['after', url]].map(async ([name, to]) => { const c = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await c.addInitScript(mark); const p = await c.newPage(); await p.goto(to); await p.waitForFunction(() => window.__rows !== undefined); await sleep(1_500); return { name, p, all: [] } }))
   for (let n = 0; n < Number(roundsText); n += 1) for (const side of n % 2 ? sides : sides.toReversed()) { await side.p.reload(); await side.p.waitForFunction(() => window.__rows !== undefined, undefined, { timeout: 20_000 }); side.all.push(Math.round(await side.p.evaluate(() => window.__rows))); await sleep(300) }
   for (const { name, all } of sides) { const s = all.toSorted((a, b) => a - b); console.log(`list on screen | ${name} | fastest ${s[0]} | middle ${s[Math.floor(s.length / 2)]} | ${all.join('/')}`) }
+} catch (error) { bad += 1; console.log('BAD ', error.message); tell()
 } finally { await browser.close(); console.log('load', os.loadavg().map((n) => Math.round(n)).join(' '), 'bad', bad) }
 process.exit(bad ? 1 : 0)

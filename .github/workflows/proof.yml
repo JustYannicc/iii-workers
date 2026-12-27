@@ -1,9 +1,10 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/speed-1"]
+    branches: ["proof/speed-2"]
 permissions:
   contents: read
+  actions: read
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
 jobs:
   # The browser SDK: all its tests, then a real engine behind a line that goes silent without closing.
@@ -14,7 +15,7 @@ jobs:
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 219807cc60a05946468c910663cc9adc7eec66c5 && git checkout -q FETCH_HEAD && git log --oneline -1
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: "${{ matrix.node }}" }
+        with: { node-version: "${{ matrix.node }}", package-manager-cache: false }
       - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter './sdk/packages/node/iii-browser...' --filter . && node --version
       - name: The engine
         run: |
@@ -29,39 +30,25 @@ jobs:
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try.mjs > "$RUNNER_TEMP/try.mjs"
           node "$RUNNER_TEMP/try.mjs" "$PWD/sdk/packages/node/iii-browser/dist/index.mjs" change | tee out
           [ "$(grep -c 'works again after | [0-9.]* s, its own function answers "watered"' out)" = 2 ] && grep -q 'connections replaced | 0' out
-  ade:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: rust, run: "cd ade && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast && cargo build --locked && mkdir -p ../out && cp target/debug/ade ../out/ade" }
-          - { name: pages, run: "cd ade/web && pnpm exec tsc -b --noEmit && pnpm test" }
-    name: ade (${{ matrix.name }})
+  # Everything the last commit touched; all other page tests and the Rust part passed in run 52129921035.
+  pages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", SKIP_WEB_BUILD: "1" }
+    timeout-minutes: 15
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f2ab60dd4ae4e44a347ac29d6efc008b75d5aae2 && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
-      - run: rustup show active-toolchain || rustup toolchain install
-        working-directory: ade
-      - run: ${{ matrix.run }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: matrix.name == 'rust'
-        with: { name: ade, path: out/ade, retention-days: 3 }
-  # The saved list in a browser: the ADE built above beside the released one, both on real engines.
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 202e2968de4d8564c06b6b301280bf24d611a702 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vitest run src/lib/saved-copy src/hooks/use-saved-chat-list src/hooks/use-conversations src/components/sidebar src/components/chat/ChatPanel src/pages/Configuration
+  # The saved list in a browser: the ADE of run 52129921035 beside the released one, both on real engines.
   list:
-    needs: ade
-    if: "!cancelled()"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git f2ab60dd4ae4e44a347ac29d6efc008b75d5aae2 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 202e2968de4d8564c06b6b301280bf24d611a702 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:try-list.mjs > "$RUNNER_TEMP/try-list.mjs"
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ade/web && pnpm exec playwright install --with-deps chromium
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { name: ade, path: new }
+        with: { name: ade, path: new, run-id: "52129921035", github-token: "${{ github.token }}" }
       - name: The engine and iii's released workers
         run: |
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
