@@ -20,7 +20,7 @@ jobs:
           - what: turns in traces
             commit: 2be3d104c96f3ea7cca54b86e82e188e2f9cf2a5
           - what: app server
-            commit: 3b98fb935a0069f43546d0fe2c6744473fe3df6e
+            commit: 26f5dd6eec8c40d35da70dccc071feb73a023ce9
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -46,6 +46,33 @@ jobs:
           f=0; cargo fmt --check || f=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f clippy $c"; [ "$f$c" = 00 ]
+  real-codex:
+    name: a chat through a real Codex
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 475b312035ca3f17e46dde70170ef76e1bfbe001 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Install Codex
+        run: |
+          for version in 0.156.0 0.180.0 latest; do
+            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
+          done
+          wait
+          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
+      - name: Run it with each Codex
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          failed=0
+          for codex in "$RUNNER_TEMP"/codex/*; do
+            echo "Codex $(basename "$codex")"
+            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
+          done
+          exit "$failed"
   scenario:
     name: both chats have a trace (real engine)
     runs-on: ubuntu-24.04
