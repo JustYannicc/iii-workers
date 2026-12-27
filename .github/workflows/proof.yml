@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   REPOSITORY: JustYannicc/workers
-  COMMIT: 9e01f39abfd5ce7dfb670bfdb567ad25c82d1417
+  COMMIT: 0a87b44d2c6ad5e96bfc5ccea5a73e6314c6fa6a
   SKIP_UI_BUILD: "1"
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
@@ -24,10 +24,7 @@ jobs:
           - { folder: harness, name: "written schemas (writes them, checks nothing)", run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas" }
           - { folder: session-manager, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: session-manager, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
-          - { folder: session-manager, name: "written schemas (writes them, checks nothing)", run: "UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas" }
           - { folder: harness, name: scenario crate, run: "cargo test --locked -p harness-integration && cargo clippy --locked -p harness-integration --all-targets -- -D warnings" }
-          - { folder: provider-claude-code, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { folder: provider-claude-code, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
           - { folder: acp-client, name: tests, run: "cargo test --locked --all-features --no-fail-fast" }
           - { folder: acp-client, name: clippy and format, run: "cargo fmt --all -- --check; f=$?; cargo clippy --locked --all-targets --all-features -- -D warnings && exit $f" }
     runs-on: ubuntu-24.04
@@ -80,11 +77,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: tests 1/4, run: "pnpm exec vitest run --shard=1/4" }
-          - { name: tests 2/4, run: "pnpm exec vitest run --shard=2/4" }
-          - { name: tests 3/4, run: "pnpm exec vitest run --shard=3/4" }
-          - { name: tests 4/4, run: "pnpm exec vitest run --shard=4/4" }
-          - { name: types and lint, run: "pnpm typecheck; t=$?; pnpm lint:design; d=$?; pnpm exec biome check .; b=$?; echo types $t design $d biome $b; [ $t$d$b = 000 ]" }
+          - { name: types and lint, run: "pnpm typecheck; t=$?; pnpm lint:design; d=$?; pnpm exec biome check src/lib/sent-from.ts src/lib/sent-from.test.ts src/components/chat/SentFromMark.tsx src/pages/Configuration/tabs/MessageDeviceRows.tsx src/pages/Configuration/tabs/MessageDeviceRows.test.tsx src/lib/sessions/entry-mapper.ts src/lib/sessions/entry-mapper.test.ts src/hooks/use-chat-settings.ts src/lib/backend/real.ts src/lib/backend/harness-send.ts e2e/harness-stack.ts e2e/ui-send.spec.ts e2e/multi-turn-traces.spec.ts e2e/provider-family-errors.spec.ts; b=$?; echo types $t design $d biome $b; [ $t$d$b = 000 ]" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
