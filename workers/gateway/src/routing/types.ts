@@ -51,10 +51,20 @@ export interface Renewing {
   readonly kind: "never_dispatched";
   readonly renewing: true;
 }
+/** The proxy refused before the request left it. That says nothing against the
+ * account, which is back in a moment. */
+export interface Refused {
+  readonly kind: "never_dispatched";
+  readonly refused: true;
+}
 export type Outcome =
   | Rejection
   /** The relay positively established that this attempt never reached dispatch. */
-  | { readonly kind: "never_dispatched"; readonly renewing?: true }
+  | {
+      readonly kind: "never_dispatched";
+      readonly renewing?: true;
+      readonly refused?: true;
+    }
   | {
       readonly kind: "interrupted";
       /** An error status came back instead of an answer. */
@@ -67,9 +77,10 @@ export type Outcome =
 /** Refused before any answer, so another account may still serve the turn. */
 export const reselectable = (
   outcome: Outcome
-): outcome is Rejection | Renewing =>
+): outcome is Rejection | Renewing | Refused =>
   outcome.kind === "rejected" ||
-  (outcome.kind === "never_dispatched" && outcome.renewing === true);
+  (outcome.kind === "never_dispatched" &&
+    (outcome.renewing === true || outcome.refused === true));
 export type Hook = Effect.Effect<void, unknown, SqlClient.SqlClient>;
 export interface Slot {
   readonly provider: string;

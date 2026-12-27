@@ -19,6 +19,7 @@ import { directory, vaultFixture } from "./team-vault-fixture.ts";
 
 const quota = { "x-pool-refusal": "quota", "retry-after": "7" };
 const later = { ...quota, "retry-after": "9" };
+const unsent = { "x-pool-unsent": "1" };
 
 interface State {
   readonly active: readonly unknown[];
@@ -158,10 +159,50 @@ const cases = [
     cooling: [],
     turns: ["failed true", "ok true"],
   },
+  {
+    // It says nothing about the account, so that one doesn't rest and keeps
+    // the conversation.
+    name: "never sent, another account serves",
+    refusals: [["one", unsent]],
+    accounts: ["one", "two"],
+    status: 200,
+    calls: ["one", "two"],
+    charged: [served.charged[0], served.charged[0]],
+    pins: served.pins,
+    cooling: [],
+    turns: ["failed false", "ok true", "ok true"],
+  },
+  {
+    name: "never sent, every account refuses",
+    refusals: [
+      ["one", unsent],
+      ["two", unsent],
+    ],
+    accounts: ["one", "two"],
+    status: 503,
+    hint: "1",
+    calls: ["one", "two"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: [],
+    turns: ["failed false", "failed true", "ok true"],
+  },
+  {
+    name: "never sent, no other account",
+    refusals: [["one", unsent]],
+    accounts: ["one"],
+    status: 503,
+    hint: "1",
+    calls: ["one"],
+    charged: served.charged,
+    pins: served.pins,
+    cooling: [],
+    turns: ["failed true", "ok true"],
+  },
 ] as const;
 
 test.each(cases)(
-  "a sidecar refusal on quota evidence is settled as unsent ($name)",
+  "a sidecar refusal before the send is settled as unsent ($name)",
   async (want) => {
     const observed = vi.spyOn(dispatch, "authorization");
     onTestFinished(() => {

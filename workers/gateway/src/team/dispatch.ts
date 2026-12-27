@@ -148,10 +148,11 @@ const unused = ({ outcome }: Attempted) =>
     ? "never_dispatched"
     : undefined;
 
-// The first account only renews its sign-in and is back in a moment. What the
-// other one lacks is then no answer to the caller, and nobody ran out.
+// The first account only renews its sign-in, or the proxy refused before the
+// request left: it is back in a moment. What the other one lacks is then no
+// answer to the caller, and nobody ran out.
 const outweighs = (first: Attempted, second?: Refusal) =>
-  "renewing" in first.outcome &&
+  ("renewing" in first.outcome || "refused" in first.outcome) &&
   (second?.code === "capacity" ||
     second?.code === "unavailable" ||
     second?.code === "inventory_unavailable");
@@ -159,7 +160,9 @@ const outweighs = (first: Attempted, second?: Refusal) =>
 // The other account can run out before its own send. No provider refused
 // anything then, so the caller keeps the first answer and its wait.
 const keepRefusal = (first: Attempted, second: Attempted): Attempted => {
-  if (first.failure && outweighs(first, second.failure)) {
+  // After such a refusal, an answer to a request that was sent counts itself.
+  const answered = "refused" in first.outcome && unused(second) === undefined;
+  if (first.failure && !answered && outweighs(first, second.failure)) {
     const status = second.status === "denied" ? first.status : second.status;
     return { ...second, status, failure: first.failure };
   }

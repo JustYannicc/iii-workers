@@ -460,12 +460,12 @@ func TestPinnedExecutor(t *testing.T) {
 		}
 	}
 	f.proxy.rejected.Store(true)
-	if f.request("one", true).Code != 502 || f.hits.Load() != 6 {
-		t.Error("SOCKS rejection bypassed")
+	if w := f.request("one", true); w.Code != 503 || w.Header().Get(unsentHeader) != "1" || f.hits.Load() != 6 {
+		t.Error("SOCKS rejection bypassed or called a sent request")
 	}
 	f.proxy.Close()
-	if f.request("three", false).Code != 502 || f.hits.Load() != 6 {
-		t.Error("outage bypassed")
+	if w := f.request("three", false); w.Code != 503 || w.Header().Get(unsentHeader) != "1" || f.hits.Load() != 6 {
+		t.Error("outage bypassed or called a sent request")
 	}
 }
 

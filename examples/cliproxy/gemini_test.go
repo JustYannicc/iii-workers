@@ -331,6 +331,9 @@ func TestGeminiDispatch(t *testing.T) {
 			configured.ServeHTTP(response, request)
 		}
 		result := response.Body.String()
+		if claimed := response.Header().Get(unsentHeader) != ""; claimed && (want != 503 || attempts != 0) {
+			t.Fatalf("%s: status %d after %d attempts claims to be unsent", path, response.Code, attempts)
+		}
 		if got := hits.Load() - before; response.Code != want || got != attempts || strings.Contains(result, "private rejection") || strings.Contains(result, strings.Repeat("k", 20)) {
 			t.Fatalf("%s: status %d, attempts %d", path, response.Code, got)
 		}
@@ -355,7 +358,10 @@ func TestGeminiDispatch(t *testing.T) {
 		t.Fatal("invalid inventory after restart")
 	}
 	call(chat, strings.Replace(geminiChat, geminiModel, "alias", 1), 400, 0)
-	call(chat, `{"n":2,`+geminiChat[1:], 502, 0)
+	// Broken for every account, however often it comes: never offered to another.
+	for range 20 {
+		call(chat, `{"n":2,`+geminiChat[1:], 502, 0)
+	}
 	call(chat, `{"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}],`+geminiChat[1:], 200, 1)
 	for path, body := range map[string]string{chat: geminiChat, "/v1/responses": `{"model":"gemini-3.6-flash","input":"hello"}`, "/v1/messages": `{"max_tokens":32,` + geminiChat[1:]} {
 		for _, prefix := range []string{"", `"stream":true,`} {
@@ -408,6 +414,8 @@ func TestGeminiDispatch(t *testing.T) {
 	configured = load(false)
 	call("/inventory", "{}", 200, 0)
 	call(chat, geminiChat, 200, 1)
+	// This lab counts through a transport of its own, which reports no
+	// connection. So the refusal is no proof here that nothing left.
 	fixture.proxy.rejected.Store(true)
 	call(chat, geminiChat, 502, 0)
 	grant("")
