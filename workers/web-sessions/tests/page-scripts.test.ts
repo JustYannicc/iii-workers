@@ -20,6 +20,7 @@ import {
   storageWrite,
   tradeCode,
 } from "../src/page-scripts.ts";
+import { WALL } from "../src/sign-in-notice.ts";
 
 const page = `<!doctype html><html><head><title>Account</title><script>window.boot = {"token":"hd-1234abcd"}</script><style>.x{}</style></head><body>
 <div data-user>Ada</div><script id="__NEXT_DATA__" type="application/json">{"token":"nd-1234abcd"}</script>
@@ -897,4 +898,41 @@ test("a shop that never answers ends the trade before the browser stops waiting 
     status: 0,
   });
   assert.equal(vi.getTimerCount(), 0);
+});
+
+/** What of a page is needed to give each of its elements a size. */
+interface DrawnPage {
+  readonly querySelectorAll: (
+    css: string
+  ) => Iterable<{ readonly closest: (css: string) => object | null }>;
+}
+
+/** What a probe for Cloudflare's page finds on a page with this script in its head. */
+const wallOn = async (src: string) => {
+  const { document }: { readonly document: DrawnPage } = parseHTML(
+    `<!doctype html><html><head><script src="${src}"></script></head><body><p>Wait</p></body></html>`
+  );
+  // As a browser draws it: what is in the head has no box, and neither has a script.
+  for (const el of document.querySelectorAll("*")) {
+    const side = el.closest("head, script") === null ? 20 : 0;
+    Object.assign(el, {
+      getBoundingClientRect: () => ({ height: side, width: side }),
+    });
+  }
+  return await runOn(page, probe({ bare: ["script"], wall: [WALL] }), {
+    document,
+    getComputedStyle: () => ({}),
+    location,
+  });
+};
+
+test("a probe tells Cloudflare's page by its script, which cannot be seen, and no page by the small one it adds", async () => {
+  assert.deepEqual(
+    await wallOn("/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"),
+    snapshot("wall")
+  );
+  assert.deepEqual(
+    await wallOn("/cdn-cgi/challenge-platform/scripts/jsd/main.js"),
+    snapshot()
+  );
 });

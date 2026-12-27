@@ -21,6 +21,46 @@ const MOST = 3;
 
 type Says = "in" | "left" | "neither";
 
+/**
+ * A page of Cloudflare's that stands before the site's own, by the script that runs its check. A probe
+ * counts only what can be seen, which no script can: so it asks for the page that has it.
+ */
+export const WALL =
+  'html:has(script[src*="/challenge-platform/"][src*="/orchestrate/"])';
+
+/** What a page shows, by our own names for it, the first that holds. */
+const SHOWS: readonly (readonly [string, readonly string[]])[] = [
+  ["security_check", ["wall"]],
+  ["second_factor", ["second_factor"]],
+  ["confirm_identity", ["confirm_identity"]],
+  ["payment_confirmation", ["payment_confirmation"]],
+  // A member's page can have a form too, such as one for a new password.
+  ["signed_in", ["signed_in"]],
+  ["form", ["asks", "sign_in_form"]],
+  // Before a field for an address or a text alone, which a visitor's page can have for a newsletter
+  // or a search.
+  ["signed_out", ["signed_out"]],
+  ["form", ["asks_name", "asks_text"]],
+];
+
+/** What kind of page they were on: our own words for it, never its address or what it says. */
+const kindOf = (site: Site, { matched, origin }: Probe) => {
+  // As a look at the page takes it: only the site's own word, and none beside a visitor's sign.
+  const isMember = speaksFor(site, origin) && !matched.includes("signed_out");
+  const names = new Set(
+    matched.filter((name) => name !== "signed_in" || isMember)
+  );
+  const [shows] = SHOWS.find(([, any]) =>
+    any.some((name) => names.has(name))
+  ) ?? ["nothing_known"];
+  return {
+    at: isOwn(site, origin) ? "site" : "elsewhere",
+    // Apart from the rest: a form can have one beside it that asks for nothing.
+    captcha: matched.includes("captcha"),
+    shows,
+  };
+};
+
 /** What the site's page last held, and whether it looked like somebody was in. */
 export interface HeldPage {
   readonly seemsIn: boolean;
@@ -63,7 +103,7 @@ const ONLY_STARS = /^[/*]*\*\/?$/u;
  * otherwise, unless `again` allows it. A page that cannot be looked at says nothing.
  */
 export const noticing = (tab: Tab, site: Site) => {
-  const checks = signingInChecks(site);
+  const checks = { ...signingInChecks(site), wall: [WALL] };
   const allHere = isAllHere(site);
   let asked = false;
   let shown = false;
@@ -71,6 +111,7 @@ export const noticing = (tab: Tab, site: Site) => {
   let held: HeldPage | undefined;
   let heldAt = "";
   let since = 0;
+  let last: ReturnType<typeof kindOf> | undefined;
   /**
    * What a page of the site holds, for when the tab is closed: read on each new page and every ten
    * seconds, and forgotten as soon as a page shows that nobody is in, or is not the app's own.
@@ -141,7 +182,13 @@ export const noticing = (tab: Tab, site: Site) => {
         : "neither";
     });
   const look = Effect.gen(function* looking() {
-    const seen = yield* tab.probe(checks);
+    const all = yield* tab.probe(checks);
+    last = kindOf(site, all);
+    // Only for the word above: what is noticed and held goes by the site's own checks.
+    const seen = {
+      ...all,
+      matched: all.matched.filter((name) => name !== "wall"),
+    };
     asked ||= seen.matched.includes("asks");
     const says = yield* judged(seen);
     yield* remember(seen, says);
@@ -174,6 +221,8 @@ export const noticing = (tab: Tab, site: Site) => {
     }),
     /** What the site's page last held, where that is all of a sign-in. */
     held: () => held,
+    /** The kind of page last seen, for a sign-in that ends unfinished. */
+    lastPage: () => last,
     next,
   };
 };
