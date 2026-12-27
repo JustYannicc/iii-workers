@@ -76,7 +76,7 @@ Start it before the pool and leave it running across planned stops, replacements
 
 Each message is sent once per problem, except the reminders above. One that comes back within three minutes belongs to the same report. After three minutes without it, or once the pool has replaced itself, the next one is reported again, whatever else is still open. A clean planned stop is silent. If an account that was reported is still out in the next run, its all-clear comes there. A pool that is down gives one message about that, not one for each reading that stops with it.
 
-An account left out because of paid use is no fault. Neither that message nor the one about its provider holds back the all-clear of another problem. The reader keeps what it said in `left-out.json` in its private folder and knows an account by its place in the accounts file. After you move or remove entries there while one is left out, delete that file and restart the reader. It then says once what is out now.
+An account left out because of paid use is no fault. Neither that message nor the one about its provider holds back the all-clear of another problem. The reader keeps what it said in `left-out.json` in its private folder and knows an account by its place in the accounts file. After a change of that file it forgets those places and says once more that an account is left out, if one still is.
 
 ## What it cannot do
 
