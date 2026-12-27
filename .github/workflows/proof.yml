@@ -1,0 +1,36 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: composer tests, run: "node node_modules/vitest/vitest.mjs run src/components/chat && node_modules/.bin/tsc -b --noEmit && node node_modules/eslint/bin/eslint.js src/components/chat/Composer.tsx" }
+          - { name: taps in WebKit, browser: webkit, run: "node node_modules/@playwright/test/cli.js test composer-taps --browser=webkit" }
+          - { name: taps in Chromium, browser: chromium, run: "node node_modules/@playwright/test/cli.js test composer-taps --browser=chromium" }
+          - { name: "before the change the taps in WebKit fail, as they should", browser: webkit, before: "yes", run: "if node node_modules/@playwright/test/cli.js test composer-taps --browser=webkit; then echo 'passes without the change'; exit 1; fi; if node node_modules/vitest/vitest.mjs run src/components/chat/Composer.phone-taps.test.tsx; then exit 1; fi" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMMIT: d665ce7a7335f3c67699bf614522d1a7ca759e29
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Browser
+        if: matrix.browser
+        working-directory: ade/web
+        run: node node_modules/@playwright/test/cli.js install --with-deps ${{ matrix.browser }}
+      - name: The composer as it was
+        if: matrix.before
+        run: git checkout -q HEAD~1 -- ade/web/src/components/chat/Composer.tsx && git status --short
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
