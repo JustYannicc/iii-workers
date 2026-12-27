@@ -9,6 +9,7 @@ import { withWebSessions } from "web-sessions/testing";
 
 import { feed, service, web } from "../src/service.ts";
 import { luma, originFrom } from "../src/site.ts";
+import { MEMBER } from "./luma-site.ts";
 
 test("LUMA_SITE_ORIGIN moves the site only to a loopback stand-in", () => {
   assert.deepEqual(originFrom(undefined), {
@@ -58,6 +59,32 @@ test("a visitor's page says nobody is signed in, and a sign-in starts on the for
     );
     assert.ok(result._tag === "Success");
     assert.equal(result.success.state, "needs_person");
+  } finally {
+    await h.close();
+  }
+});
+
+// The headers of luma.com/home, from its public page and scripts on 27 December 2026.
+test.each([
+  ["connected", "a member's, the account menu closed", MEMBER],
+  [
+    "needs_person",
+    "a visitor's",
+    '<nav><a href="/signin?next=%2Fhome">Sign In</a></nav>',
+  ],
+  [
+    "needs_person",
+    "one that links to somebody's profile and shows their picture",
+    '<a href="/user/usr-1"><div class="avatar-wrapper flex"></div></a>',
+  ],
+])("the account is %s where the header is %s", async (state, _what, header) => {
+  const h = await withWebSessions(luma, { "/home": header });
+  try {
+    const result = await h.run(
+      call(check, { account: "personal", site: "luma" })
+    );
+    assert.ok(result._tag === "Success");
+    assert.equal(result.success.state, state);
   } finally {
     await h.close();
   }
