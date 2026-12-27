@@ -70,10 +70,17 @@ const reading = (
   };
 };
 
+interface Refusal {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+}
+const throttled: Refusal = { status: 429, headers: { "retry-after": "60" } };
+
 export const proxy = (
   config: TeamConfig,
   beforeInventory?: (reply: () => void) => void,
-  retryFrom?: "ordinary" | "fallback" | "fable_empty" | "weekly_only"
+  retryFrom?: "ordinary" | "fallback" | "fable_empty" | "weekly_only",
+  refusal: Refusal = throttled
 ) =>
   Effect.gen(function* listen() {
     const sql = yield* SqlClient.SqlClient;
@@ -173,7 +180,7 @@ export const proxy = (
             buckets: rows.map((row) => row.bucket),
           });
           if (!fableEmpty && account === (retryFrom ? "one" : "two")) {
-            res.writeHead(429, { "retry-after": "60" });
+            res.writeHead(refusal.status, refusal.headers);
             res.end();
             return res;
           }

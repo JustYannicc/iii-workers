@@ -380,6 +380,42 @@ test("a refusal nobody can explain drops both kept answers", async () => {
   );
 });
 
+// The record may be another one by now, which only a new check shows.
+test("a refusal before the send drops both kept answers", async () => {
+  await prove(
+    Effect.gen(function* unsent() {
+      const { seen, state, ask } = yield* pool;
+      const { checks, inventories } = seen;
+      state.refusal = { status: 503, headers: { "x-pool-unsent": "1" } };
+      assert.equal(yield* ask, 503);
+      state.refusal = undefined;
+      assert.equal(yield* ask, 200);
+      assert.deepEqual(
+        [seen.checks, seen.inventories],
+        [checks + 1, inventories + 1]
+      );
+    })
+  );
+});
+
+// The proxy answers so when the request itself is broken. One caller who
+// repeats it must not make everybody read the list again.
+test("a request refused for what it asks keeps the answers for everybody else", async () => {
+  await prove(
+    Effect.gen(function* broken() {
+      const { seen, state, ask } = yield* pool;
+      const { checks, inventories } = seen;
+      state.refusal = { status: 502 };
+      for (let i = 0; i < 5; i += 1) {
+        assert.equal(yield* ask, 502);
+      }
+      state.refusal = undefined;
+      assert.equal(yield* ask, 200);
+      assert.deepEqual([seen.checks, seen.inventories], [checks, inventories]);
+    })
+  );
+});
+
 test("a proxy that breaks off drops both kept answers", async () => {
   await prove(
     Effect.gen(function* broken() {

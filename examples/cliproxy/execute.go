@@ -31,10 +31,31 @@ var formats = map[string]translator.Format{"/v1/responses": translator.FormatOpe
 // gateway to admit another attempt.
 type attempt struct {
 	used       atomic.Bool
+	fate       atomic.Int32
+	unreached  atomic.Bool
 	account    *slot
 	credential credential
 	model      string
 	retry      atomic.Int64
+}
+
+// An attempt's request is here until the provider's transport gets it, or until
+// the answer says that it never left. Either one rules the other out, so
+// nothing leaves after such an answer.
+const (
+	fateHere int32 = iota
+	fateSent
+	fateWithdrawn
+)
+
+// Set on a refusal made while the request had not left and no longer can. The
+// Gateway then releases its hold and may choose another account. One that does
+// not know it sees a plain 503. In doubt it is never set.
+const unsentHeader = "X-Pool-Unsent"
+
+func refuseUnsent(w http.ResponseWriter) {
+	w.Header().Set(unsentHeader, "1")
+	w.WriteHeader(503)
 }
 
 func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -78,8 +99,8 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Del(fallbackHeader)
-	res, err := t.account.transport.RoundTrip(req)
-	if res != nil && req != original {
+	res, err := t.send(req)
+	if res != nil {
 		res.Request = original
 	}
 	if err == nil && res.StatusCode == 429 {
@@ -92,6 +113,26 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 		}
 		t.retry.Store(max(1, wait))
+	}
+	return res, err
+}
+
+// send is the one way out. Go's transport reports a finished connection before
+// it writes a request's first byte, so a call that failed without that report
+// sent nothing. Any other transport may not report, and then nobody knows.
+func (t *attempt) send(req *http.Request) (*http.Response, error) {
+	if req.Context().Err() != nil {
+		t.unreached.Store(true)
+		return nil, unavailable
+	}
+	if !t.fate.CompareAndSwap(fateHere, fateSent) {
+		return nil, unavailable
+	}
+	req, connected := reporting(req)
+	res, err := t.account.transport.RoundTrip(req)
+	if _, reports := t.account.transport.(*http.Transport); reports && err != nil && !connected.Load() {
+		t.unreached.Store(true)
+		t.fate.Store(fateHere)
 	}
 	return res, err
 }
@@ -144,8 +185,10 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 		if refused, ok := errors.AsType[quotaRefusal](err); ok {
 			w.Header().Set(refusalHeader, "quota")
 			w.Header().Set("Retry-After", strconv.FormatInt(refused.wait, 10))
+			w.WriteHeader(503)
+			return
 		}
-		w.WriteHeader(503)
+		refuseUnsent(w)
 		return
 	}
 	defer release()
@@ -156,7 +199,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	if a.meter != nil {
 		provider, selected = a.meter.Executor(c.Access, a.Account)
 		if provider == nil || selected == nil || selected.ID != a.Account || selected.ProxyURL != "" || selected.Attributes != nil || selected.Metadata != nil {
-			w.WriteHeader(503)
+			refuseUnsent(w)
 			return
 		}
 	} else {
@@ -173,6 +216,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 		selected = &auth.Auth{ID: a.Account, Provider: a.Provider, Metadata: metadata, Status: auth.StatusActive}
 	}
 	turn := &attempt{account: a, credential: c, model: model}
+	fail := func(err error) { turn.failure(w, errors.Join(err, context.Cause(ctx))) }
 	ctx = context.WithValue(ctx, "cliproxy.roundtripper", http.RoundTripper(turn))
 	// A conversation hint or shared subscription is never a replay scope.
 	nonce := make([]byte, 32)
@@ -184,7 +228,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	if !stream {
 		res, e := provider.Execute(ctx, selected, req, opts)
 		if e != nil || !turn.used.Load() {
-			turn.failure(w, e)
+			fail(e)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -193,7 +237,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	}
 	result, e := provider.ExecuteStream(ctx, selected, req, opts)
 	if e != nil || result == nil || !turn.used.Load() {
-		turn.failure(w, e)
+		fail(e)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -203,7 +247,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	for chunk := range result.Chunks {
 		if chunk.Err != nil {
 			if !sent {
-				turn.failure(w, chunk.Err)
+				fail(chunk.Err)
 				return
 			}
 			panic(http.ErrAbortHandler)
@@ -220,7 +264,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 			payload, ok = chatFrame(payload, &finished)
 			if !ok {
 				if !sent {
-					turn.failure(w, unavailable)
+					fail(unavailable)
 					return
 				}
 				panic(http.ErrAbortHandler)
@@ -244,7 +288,7 @@ func (a *slot) dispatch(w http.ResponseWriter, r *http.Request, body []byte) {
 	// as a broken stream, never as a clean one.
 	cut := release()
 	if !sent {
-		turn.failure(w, e)
+		fail(e)
 	} else if cut {
 		panic(http.ErrAbortHandler)
 	} else if chat && finished {
@@ -274,7 +318,16 @@ func chatFrame(payload []byte, finished *bool) ([]byte, bool) {
 	return frame.Bytes(), true
 }
 
+// failure answers for a request that got no answer. One that was cut here, or
+// found no connection, says so: another account may have it. One that the
+// executor or a check above refused for what it asks is no better off there,
+// and keeps the answer of any failure.
 func (t *attempt) failure(w http.ResponseWriter, err error) {
+	here := t.fate.CompareAndSwap(fateHere, fateWithdrawn)
+	if here && (t.unreached.Load() || errors.Is(err, context.Canceled) || errors.Is(err, ended)) {
+		refuseUnsent(w)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	var status ex.StatusError
 	if t.retry.Load() == 0 && errors.As(err, &status) && status.StatusCode() == 429 {

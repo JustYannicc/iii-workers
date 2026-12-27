@@ -224,6 +224,44 @@ test.each(["ordinary", "fallback"] as const)(
   }
 );
 
+// A last resort is no ordinary choice to repeat, not even for free.
+test.each([
+  { first: "ordinary", status: 200, accounts: ["one", "two"] },
+  { first: "fallback", status: 503, accounts: ["one"] },
+] as const)(
+  "a request that never left moves on from an ordinary choice only ($first)",
+  async ({ first, status, accounts }) => {
+    await Effect.runPromise(
+      Effect.gen(function* unsent() {
+        const dir = yield* directory;
+        const config = managedConfig(dir, ["one", "two"]);
+        const { calls } = yield* proxy(config, undefined, first, {
+          status: 503,
+          headers: { "x-pool-unsent": "1" },
+        });
+        const active = yield* owner(config, yield* vaultFixture, 1);
+        const socket = `${dir}/models`;
+        const failed = yield* socketDoor(socket, accepting).open(active.door);
+        const result = yield* Effect.raceFirst(
+          send(socket, "alias", "caller"),
+          failed
+        );
+        assert.equal(result.status, status);
+        assert.deepEqual(
+          calls.map(({ account }) => account),
+          accounts
+        );
+        const sql = yield* SqlClient.SqlClient;
+        const [state] = yield* sql<{
+          active: number;
+        }>`SELECT jsonb_array_length(body::jsonb->'active') AS active
+          FROM gateway_route_state`;
+        assert.equal(state?.active, 0);
+      }).pipe(Effect.scoped, Effect.provide(postgres), Effect.timeout(10_000))
+    );
+  }
+);
+
 test("the first request can use a last resort when every private Fable week is empty", async () => {
   await Effect.runPromise(
     Effect.gen(function* depleted() {

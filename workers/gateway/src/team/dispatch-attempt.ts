@@ -5,7 +5,11 @@ import type { Redacted } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { Turn } from "ledger/contracts";
 
-import { isBlockedBeforeSend, refusalHeader } from "../proxy/client.ts";
+import {
+  isBlockedBeforeSend,
+  refusalHeader,
+  unsentHeader,
+} from "../proxy/client.ts";
 import type { proxyClient } from "../proxy/client.ts";
 import { RoutingError } from "../routing/router.ts";
 import type { Outcome, Principal, Router, Ticket } from "../routing/router.ts";
@@ -194,6 +198,24 @@ const quotaRefusal = (response: Response): Result | undefined => {
   };
 };
 
+// The proxy answers this only while the request had not left it and no longer
+// could. Any other answer may stand for billable work. A last resort is no
+// ordinary choice to repeat, so it is released and not moved.
+const unsentRefusal = (
+  response: Response,
+  lastResort: boolean
+): Result | undefined =>
+  response.status === 503 && response.headers.get(unsentHeader) === "1"
+    ? {
+        status: "failed",
+        outcome: {
+          kind: "never_dispatched",
+          ...(!lastResort && { refused: true }),
+        },
+        failure: { code: "unavailable", status: 503, retryAfterSeconds: 1 },
+      }
+    : undefined;
+
 const resultFor = (usage: AnswerUsage): Result => {
   if (usage.failed) {
     return { ...interrupted, status: "failed", usage };
@@ -215,7 +237,8 @@ interface Sending {
 // known unsent, whatever ends this attempt afterwards.
 const firstAnswer = async (
   dispatch: () => Promise<Response>,
-  sending: Sending
+  sending: Sending,
+  lastResort: boolean
 ): Promise<Response | Result> => {
   let response: Response;
   try {
@@ -227,10 +250,14 @@ const firstAnswer = async (
     sending.started = false;
     return unsent;
   }
-  const refused = quotaRefusal(response);
+  const refused = quotaRefusal(response) ?? unsentRefusal(response, lastResort);
   if (refused) {
     sending.started = false;
-    await response.body?.cancel();
+    try {
+      await response.body?.cancel();
+    } catch {
+      // The refusal is known already, however its connection ends.
+    }
   }
   return refused ?? response;
 };
@@ -276,7 +303,8 @@ const relay = async (
         fallback,
         continuous
       ),
-    sending
+    sending,
+    fallback !== undefined
   );
   if (!(response instanceof Response)) {
     return response;
