@@ -1,4 +1,4 @@
-import { inventory, limit, refusal } from "./claude-inventory.ts";
+import { hasSession, inventory, limit, refusal } from "./claude-inventory.ts";
 import type { Frame, Refusal } from "./claude-inventory.ts";
 import { replayClaude } from "./claude-replay.ts";
 import type { StartsWithUse } from "./claude-replay.ts";
@@ -206,12 +206,17 @@ export const claudePlan = (
     ],
     weeklyLimits: [...now.slots, ...unread].map(() => limit),
   };
+  // With a five-hour limit the order of large requests decides the exact number.
+  // Claude's is judged by itself.
+  const largeRequests =
+    current.provider === "codex" && now.slots.some(hasSession);
   const periods = current.periods.map((period, i) => {
     const range = ranges[i];
     const data = usage.weeks[i];
     if (!data || !range) {
       throw new RangeError("Missing quota week");
     }
+    const { shown, ...counted } = data;
     const burn = weightedTotal();
     burn.add(data.burn, 1, 1);
     const days = weightedTotal();
@@ -219,7 +224,8 @@ export const claudePlan = (
     return withWeeklyRate(
       {
         ...period,
-        ...data,
+        ...counted,
+        ...(largeRequests && { shownBurn: shown }),
         ...supply,
         incomparable: false,
         resetsAmbiguous: false,
@@ -229,6 +235,7 @@ export const claudePlan = (
   });
   const provider = {
     ...current,
+    ...(largeRequests && { largeRequests: true as const }),
     periods,
     incomparable: false,
     resetsAmbiguous: false,

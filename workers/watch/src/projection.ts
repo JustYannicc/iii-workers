@@ -1,10 +1,15 @@
 import { BigDecimal, Rational } from "effect";
-import { quotaReasons, unsizedWithApart } from "health-contract/forecast-view";
+import {
+  largeRequests,
+  notVerified,
+  quotaReasons,
+  unsizedWithApart,
+} from "health-contract/forecast-view";
 
 import type { BoundaryUsage } from "./boundary-usage.ts";
 import type { Refusal } from "./claude-inventory.ts";
 import type { Projection } from "./report.ts";
-import { weeklyMinimum } from "./weekly-minimum.ts";
+import { weekNeeds, weeklyMinimum } from "./weekly-minimum.ts";
 import type { MinimumTemplate } from "./weekly-minimum.ts";
 import { supply } from "./window-capacity.ts";
 import type { FixedLimits } from "./window-capacity.ts";
@@ -42,6 +47,9 @@ export interface ProjectionProvider {
   readonly apart?: number;
   /** The team is larger than in any complete week beside them. */
   readonly outgrown?: true;
+  /** The order of large requests decides the exact number, so only what the
+   * week alone needs is told. */
+  readonly largeRequests?: true;
   readonly minimumTemplate?: MinimumTemplate;
   readonly verifiedEnrollment?: true;
   readonly unavailableReason?: Refusal["reason"];
@@ -84,6 +92,8 @@ export interface ProjectionWeek {
   readonly enrolled: number;
   readonly personWeeks: number;
   readonly burn: number;
+  /** The burn that the readings show, without what is estimated beside them. */
+  readonly shownBurn?: number;
   readonly peaks: readonly ProjectionPeak[];
 }
 
@@ -777,6 +787,21 @@ const usableCosts = (provider: ProjectionProvider) =>
 
 export const refusedWork = "Blocked work is not quantified";
 
+/** The heaviest week as the readings show it, without growth or estimates. */
+const leastOf = (
+  provider: ProjectionProvider,
+  headcount: number,
+  reserve: number
+) => {
+  const { projectedRate } = growthRate(
+    provider.periods.flatMap(({ shownBurn, ...period }) =>
+      shownBurn === undefined ? [] : [{ ...period, burn: shownBurn }]
+    ),
+    false
+  );
+  return weekNeeds(provider, projectedRate, headcount, reserve);
+};
+
 const learningReason = (
   provider: ProjectionProvider,
   requirePrice = true
@@ -1043,6 +1068,9 @@ const assessGrowth = (
     provider.sharedCapacity,
     forecast
   );
+  const weekShort =
+    provider.largeRequests === true &&
+    (leastOf(provider, headcount, reserve) ?? 0) > provider.paid;
   return {
     provider: provider.provider,
     ...trend,
@@ -1050,7 +1078,8 @@ const assessGrowth = (
     breach:
       learningReason(provider) === null &&
       provider.healthy === provider.paid &&
-      (missedReservePeriods === 2 ||
+      (weekShort ||
+        missedReservePeriods === 2 ||
         (trend.sustainedGrowth && !check.feasible)),
   };
 };
@@ -1176,7 +1205,7 @@ const makeProviderPlan = (
         reason:
           sharedOnly || result.blocked === "shared"
             ? "Shared quota needs a limit review"
-            : "No feasible account count was verified within the replay bound",
+            : notVerified,
         required: null,
         replay: result,
       },
@@ -1194,6 +1223,67 @@ const makeProviderPlan = (
     },
     exhausted: false,
   };
+};
+
+/** Only what the week alone needs. The accounts are not placed for it. */
+const leastPlan = (
+  provider: ProjectionProvider,
+  enrolled: number,
+  headcount: number,
+  reserve: number,
+  named: boolean
+): ProviderPlan => {
+  const { plan } = makeProviderPlan(
+    provider,
+    headcount,
+    reserve,
+    provider.paid,
+    0,
+    // Nothing is placed for a minimum.
+    () => ({ bindingAt: null, feasible: false, peakGap: 0, weeklyGap: 0 }),
+    true
+  );
+  if (plan.quality !== "review" || plan.reason !== null) {
+    return plan;
+  }
+  // The use of one or two people stays with them.
+  const minimumAccounts =
+    enrolled >= 3 ? leastOf(provider, headcount, reserve) : undefined;
+  return {
+    ...plan,
+    reason: largeRequests,
+    ...(named && {
+      minimum: {
+        exactNotComputed: true as const,
+        ...(minimumAccounts !== undefined && { minimumAccounts }),
+      },
+    }),
+  };
+};
+
+/** Whether the accounts paid for hold today's use with this share kept back.
+ * Nothing if the use can't be counted now. */
+export const currentTrial = (
+  provider: ProjectionProvider,
+  headcount: number,
+  reserve: number,
+  replay: ProjectionReplay
+) => {
+  const { reason } = leastPlan(provider, headcount, headcount, reserve, false);
+  if (reason !== largeRequests) {
+    return;
+  }
+  const forecast = forecastFor(provider, headcount, reserve);
+  return (held: number) =>
+    runProjectionReplay(
+      replay,
+      provider.provider,
+      headcount,
+      provider.paid,
+      held,
+      provider.sharedCapacity,
+      forecast
+    );
 };
 
 // Keep the same exact usage fractions, account template and routing checks
@@ -1284,6 +1374,10 @@ const provenAccounts = (
   reserve: number,
   minimumOnly: boolean
 ) => {
+  if (provider.largeRequests) {
+    return leastPlan(provider, headcount, headcount, reserve, true).minimum
+      ?.minimumAccounts;
+  }
   const { plan } = makeProviderPlan(
     provider,
     headcount,
@@ -1427,6 +1521,18 @@ export const projectCapacity = (
             headcount,
             input.reserve,
             minimumMode
+          )
+        );
+        continue;
+      }
+      if (provider.largeRequests) {
+        plans.push(
+          leastPlan(
+            provider,
+            input.enrolled,
+            headcount,
+            input.reserve,
+            minimumMode !== undefined
           )
         );
         continue;

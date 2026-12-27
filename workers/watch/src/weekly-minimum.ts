@@ -199,6 +199,29 @@ const familyMinimum = (
   return extra;
 };
 
+/** How many accounts the week alone needs, whatever the five hours do. It tells
+ * no more than the exact number of a plan that has only a weekly limit. */
+export const weekNeeds = (
+  provider: ProjectionProvider,
+  rate: Rational.Rational | null,
+  headcount: number,
+  reserve: number
+) => {
+  const limit = provider.weeklyCapacityPerAccount;
+  if (!rate || limit === null || !positive(limit) || headcount < 1) {
+    return;
+  }
+  const { numerator, denominator } = Rational.divideUnsafe(
+    Rational.multiply(rate, amount(headcount)),
+    Rational.multiply(
+      amount(limit),
+      Rational.subtract(amount(1), amount(reserve))
+    )
+  );
+  const needed = Number((numerator + denominator - 1n) / denominator);
+  return Number.isSafeInteger(needed) && needed > 0 ? needed : undefined;
+};
+
 export const weeklyMinimum = (
   provider: ProjectionProvider,
   rate: Rational.Rational | null,

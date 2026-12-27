@@ -759,6 +759,32 @@ test("the dial stays with an account missing, and says so", async () => {
   );
 });
 
+const largeDial = async (additionalAtZero: number) => {
+  const { panel } = await mount(() => ({
+    providers: [
+      {
+        ...estimate,
+        additional: 1,
+        additionalAtZero,
+        largeRequests: true,
+        relation: "below",
+        sparePercent: additionalAtZero === 0 ? 9 : 0,
+        upperBound: true,
+      },
+    ],
+  }));
+  return panel().textContent;
+};
+
+test("the dial of a pool with large requests counts no missing accounts", async () => {
+  const low = await largeDial(0);
+  assert.match(low, /At most 9%/u);
+  assert.match(low, /changes with their order/u);
+  const empty = await largeDial(1);
+  assert.match(empty, /Not enough/u);
+  assert.doesNotMatch(`${low}${empty}`, /\d+ more account/u);
+});
+
 test("the dial says that an account without a weekly limit is kept apart", async () => {
   const { panel } = await mount(() => ({
     providers: [{ ...estimate, apart: 1 }],
