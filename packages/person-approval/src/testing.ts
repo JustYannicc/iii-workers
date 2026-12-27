@@ -26,6 +26,9 @@ import type { Signed } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
 import { GATE_WAY } from "./ways.ts";
 
+export { lineSaid, sameToThePerson } from "./same-to-the-person.ts";
+export { saidRaw } from "./said-raw.ts";
+export type { SaidRaw, Tries } from "./said-raw.ts";
 export { droppedByWrites } from "./writes-drop.ts";
 export type { Writes } from "./writes-drop.ts";
 export { argumentsDigest, canonicalJson } from "./canonical.ts";

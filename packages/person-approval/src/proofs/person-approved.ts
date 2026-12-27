@@ -63,6 +63,16 @@ const deepFreeze = <A>(value: A): A => {
   return value;
 };
 
+const isRecord = Schema.is(Schema.JsonObject);
+
+/** What a caller sent, without the key the engine put beside it. */
+export const withoutCaller = (sent: Schema.Json): Schema.Json =>
+  isRecord(sent)
+    ? Object.fromEntries(
+        Object.entries(sent).filter(([key]) => key !== ENGINE_CALLER_KEY)
+      )
+    : sent;
+
 /**
  * The arguments the receipt is taken for, as the proof carries them, from the payload the gate
  * saw: decoded by the contract when `spec` has its schemas (the engine's key is no field of it),
@@ -74,16 +84,10 @@ export const approvedArguments = <S extends ApprovalSpec>(
   payload: Schema.Json
 ): Option.Option<ApprovedArguments<S>> => {
   const copy = structuredClone(payload);
-  let read: Option.Option<unknown> = Option.some(copy);
-  if (spec.json !== undefined) {
-    read = Schema.decodeUnknownOption(spec.json.input)(copy);
-  } else if (Predicate.isObject(copy)) {
-    read = Option.some(
-      Object.fromEntries(
-        Object.entries(copy).filter(([key]) => key !== ENGINE_CALLER_KEY)
-      )
-    );
-  }
+  const read: Option.Option<unknown> =
+    spec.json === undefined
+      ? Option.some(withoutCaller(copy))
+      : Schema.decodeUnknownOption(spec.json.input)(copy);
   // SAFETY: `read` is `spec.json.input`'s decoded type when `spec` has schemas, which is what
   // `ApprovedArguments<S>` names then; without them it is the JSON payload, which it names
   // otherwise. TypeScript cannot follow a runtime branch into a conditional type of `S`.

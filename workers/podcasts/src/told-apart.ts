@@ -11,6 +11,12 @@ const asSeen = (words: string) =>
     // As the line writes a quote and a line break inside a name.
     .replaceAll(String.raw`\"`, '"')
     .replaceAll(String.raw`\n`, " ")
+    // Nor how a blank is written: one that is not the plain one stands by its number.
+    .replaceAll(/\\u(?<number>[\da-f]{4})/gu, (written, number: string) =>
+      /[\s\u2800]/u.test(String.fromCodePoint(Number.parseInt(number, 16)))
+        ? " "
+        : written
+    )
     .replaceAll(/[‘’‛`´]/gu, "'")
     .replaceAll(/[“”„‟]/gu, '"')
     .replaceAll(/\p{Pd}/gu, "-")

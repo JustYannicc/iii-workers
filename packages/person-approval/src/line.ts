@@ -14,7 +14,12 @@ export {
 export { takesOnly } from "#takes-only";
 export { asked, askedWithTotals, REFUSED } from "./line-asked.ts";
 export type { LineOf } from "./line-asked.ts";
-export { linksFollow, startOfName, startOfText } from "./line-cut.ts";
+export {
+  fittingStart,
+  linksFollow,
+  startOfName,
+  startOfText,
+} from "./line-cut.ts";
 export type { Whole } from "./line-cut.ts";
 export { leavesNamesOut } from "./line-made.ts";
 export { asAddresses, elseTotals, named, oddCount } from "./line-totals.ts";
@@ -26,10 +31,13 @@ export {
   count,
   cut,
   cutList,
+  cutName,
+  cutNameSized,
   cutSized,
   exact,
   exactList,
   firstShown,
+  idAsShown,
   inRoom,
   joined,
   line,
@@ -37,10 +45,15 @@ export {
   mayGo,
   moment,
   nothing,
+  numbered,
   own,
   plainId,
+  quotedName,
+  quotedText,
   shorter,
   shortestOf,
   shown,
+  unseenInJson,
+  unseenInText,
 } from "./line-words.ts";
 export type { ActsFor, Said, Try } from "./line-words.ts";

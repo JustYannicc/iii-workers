@@ -11,10 +11,15 @@ import {
 import { defineFunction } from "iii-effect/contract";
 import type { OnBehalf } from "iii-effect/contract";
 
-import { NeedsPersonApproval } from "./contract.ts";
+import { describeId, NeedsPersonApproval } from "./contract.ts";
 import type { describeContract, Reason } from "./contract.ts";
 import { canLeaveOut, isStrange } from "./line-made.ts";
-import { approvedArguments, issue } from "./proofs/person-approved.ts";
+import { hasNoRoom, unseenInText } from "./line-words.ts";
+import {
+  approvedArguments,
+  issue,
+  withoutCaller,
+} from "./proofs/person-approved.ts";
 import type { ApprovalSpec } from "./proofs/person-approved.ts";
 import { freshNonce, receiptKey, verifies } from "./receipt-key.ts";
 import { consumeReceipt } from "./receipt.ts";
@@ -33,7 +38,7 @@ const WORDS: Record<Reason, string> = {
   arguments_unreadable:
     "Its arguments as they arrived cannot be compared with what the person approved.",
   not_shown_in_full:
-    "This call holds more than approval-gate's excerpt shows (strings up to 256 characters, 64 levels deep, values under credential names hidden), or its function's line can leave names out, and no allow says the person was shown all of it. It has to be allowed where the whole call is shown, such as Inbox's decision page, with nothing hidden, in a deployment that gives this worker the gate's receipt key. Where only the excerpt was too short, it can be asked again with shorter, plainer arguments.",
+    "This call holds more than approval-gate's excerpt shows (strings up to 256 characters, 64 levels deep, values under credential names hidden), its function's line can leave names out, or its line got longer than that excerpt once every value in it was written out, and no allow says the person was shown all of it. It has to be allowed where the whole call is shown, such as Inbox's decision page, with nothing hidden, in a deployment that gives this worker the gate's receipt key. Where only the excerpt was too short, it can be asked again with shorter, plainer arguments.",
   gate_unavailable:
     "approval-gate did not answer, so nothing is approved; try again.",
   receipt_unsigned:
@@ -97,6 +102,12 @@ const missingReceipts = call(
   ),
   Effect.orElseSucceed((): Reason => "no_gate")
 );
+
+/**
+ * Whether the line of a call, as it was sent, fitted until all in it was written out, or its worker could
+ * not make it fit, by the id of the function that says it. A line that is longer than what is shown has to be shown whole.
+ */
+const outgrown = new Map<string, (sent: Schema.Json) => boolean>();
 
 /** What approval-gate's card clips: strings past this many characters. */
 const SHOWN_CHARS = 256;
@@ -162,6 +173,7 @@ const askedWhole = (
   sent: Schema.Json
 ): { readonly shown_whole?: true } =>
   shownInFull(sent) &&
+  outgrown.get(describeId(spec))?.(sent) !== true &&
   (spec.json === undefined || !canLeaveOut(spec.json.input.ast))
     ? {}
     : { shown_whole: true };
@@ -375,10 +387,22 @@ export const implementDescription = <I extends object>(
       `${contract.id} answers with the line of an asked(…) that did not make its input. Fix: describeContract({ ...<contract>, input: <asked>.described }), of the same asked as the line and the contract's input`
     );
   }
+  const read = Schema.decodeUnknownOption(contract.input);
+  outgrown.set(contract.id, (sent) =>
+    read({ arguments: withoutCaller(sent) }).pipe(
+      Option.map(({ arguments: input }) => describe(input)),
+      Option.exists(
+        (said) =>
+          !shownInFull(unseenInText(said)) &&
+          (shownInFull(said) || hasNoRoom(said))
+      )
+    )
+  );
   return implement(contract, ({ arguments: input }) =>
     Effect.sync(() => {
       const refused = refusalSaid(contract, input);
-      const summary = describe(input);
+      // Whatever a worker puts into its line, nothing in it stays unseen.
+      const summary = unseenInText(describe(input));
       return refused === undefined ? { summary } : { refused, summary };
     })
   );
