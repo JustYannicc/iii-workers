@@ -14,6 +14,7 @@ jobs:
         include:
           - { what: conflicts, commit: f4ca46cd947a0d56faa4c814030dd0f26ca6c5e0 }
           - { what: brackets, commit: 7daef1ce5027c4ba1e1d01a3cb8aecb33c7ddf8c }
+          - { what: revert, commit: c1dfb7e99b9edb6a223a79d04d8d9538e9f9aafa }
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
