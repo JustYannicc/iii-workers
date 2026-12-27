@@ -44,6 +44,13 @@ function steps(page: Page, name: string) {
       failed.push(title)
       console.log('TRY FAILED', name, title, String((error as Error).message).slice(0, 900))
       await page.screenshot({ path: `${PICS}/${name}-failed-${title}.png` }).catch(() => undefined)
+      if (name === 'engine') {
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await page.keyboard.press('Escape')
+        await page.keyboard.type(':qa!')
+        await page.keyboard.press('Enter')
+        await page.keyboard.press('Control+KeyC')
+      }
     }
   }
   const done = (ide: ChildProcess) => {
@@ -64,10 +71,24 @@ async function run(page: Page, command: string, at = 0) {
   await page.keyboard.type(command)
   await page.keyboard.press('Enter')
 }
+/** The chat on screen again: after a reload the console may start on a new one. */
+async function pick(page: Page, stack: Stack) {
+  const { id, title } = stack.ready.session
+  const chat = page.locator(`[data-chat-session-id="${id}"]`)
+  await expect(page.locator('[data-chat-session-id]').first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(1_500)
+  const kept = (await chat.count()) > 0
+  console.log('TRY the chat stayed over the reload', kept)
+  if (kept) return
+  const row = page.getByRole('button', { name: `open ${title}`, exact: true })
+  await row.getByText(title, { exact: true }).click({ position: { x: 4, y: 4 } })
+  await expect(chat).toHaveAttribute('data-chat-session-hydrated', 'true')
+}
+const tabs = (page: Page) => page.getByRole('tablist', { name: 'Open terminals' }).getByRole('tab')
 const button = (page: Page) => page.locator('[data-chat-page-button="ide-terminal"]')
 
 test('engine: programs in the IDE terminal', async ({ page, stack }) => {
-  const { ide } = await start(page, stack, 'engine')
+  const { ide, root } = await start(page, stack, 'engine')
   const { shot, step, done } = steps(page, 'engine')
   await openSession(page, stack)
   await expect(button(page)).toBeVisible({ timeout: 60_000 })
@@ -77,7 +98,8 @@ test('engine: programs in the IDE terminal', async ({ page, stack }) => {
   await step('1 opens on Ghostty', async () => {
     await page.getByText(/A shell in/i).first().click({ timeout: 60_000 })
     await expect(text(page)).toContainText(/\$/, { timeout: 60_000 })
-    await run(page, 'echo "ready: $TERM"')
+    // The IDE on its own has a folder of its own.
+    await run(page, `cd ${root} && echo "ready: $TERM"`)
     await shows(page, 'ready: xterm')
     await expect(page.locator('.xterm')).toHaveCount(0)
   })
@@ -95,6 +117,25 @@ test('engine: programs in the IDE terminal', async ({ page, stack }) => {
     await shot('3-vim')
     await page.keyboard.press('Control+BracketLeft')
     await expect(text(page)).not.toContainText('INSERT')
+    await page.keyboard.type(':q!')
+    await page.keyboard.press('Enter')
+    await shows(page, /\$ *$/)
+  })
+  await step('3b vim keeps its screen when the panel is small for a moment', async () => {
+    await run(page, 'vim README.md')
+    await shows(page, '# shared terminal demo')
+    const before = await text(page).textContent()
+    await page.setViewportSize({ width: 1000, height: 600 })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.waitForTimeout(1_500)
+    expect(await text(page).textContent()).toBe(before)
+    // And draws anew for a size that stays.
+    await page.setViewportSize({ width: 1100, height: 700 })
+    await page.waitForTimeout(1_500)
+    await shows(page, '# shared terminal demo')
+    await shot('3b-smaller')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(() => text(page).textContent()).toBe(before)
     await page.keyboard.type(':q!')
     await page.keyboard.press('Enter')
     await shows(page, /\$ *$/)
@@ -174,7 +215,7 @@ test('button: the terminal of a chat', async ({ page, stack }) => {
     await shows(page, 'MARK-TWO', 1)
     await shot('2-split')
     await page.keyboard.press('Control+Shift+Backquote')
-    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(tabs(page)).toHaveCount(2)
     await expect(terminals(page)).toHaveCount(1)
     await expect(text(page)).toContainText(/\$/)
     await page.keyboard.press('Control+Alt+BracketLeft')
@@ -184,7 +225,7 @@ test('button: the terminal of a chat', async ({ page, stack }) => {
     await expect(terminals(page)).toHaveCount(2, { timeout: 30_000 })
     await shows(page, 'MARK-ONE', 0)
     await shows(page, 'MARK-TWO', 1)
-    await expect(page.getByRole('tab')).toHaveCount(2)
+    await expect(tabs(page)).toHaveCount(2)
   }
   await step('3 the button closes it, and it comes back as it was', async () => {
     await run(page, 'sleep 3 && echo KEPT-RUNNING', 1)
@@ -208,6 +249,7 @@ test('button: the terminal of a chat', async ({ page, stack }) => {
   })
   await step('5 a reload brings them back', async () => {
     await page.reload()
+    await pick(page, stack)
     await allThere()
     // What is typed next is meant for the chat.
     const taken = await page.evaluate(() => document.activeElement?.closest('[data-terminal]') != null)
@@ -216,18 +258,19 @@ test('button: the terminal of a chat', async ({ page, stack }) => {
   })
   await step('6 a second tab, hidden while it replays, is not damaged', async () => {
     await page.keyboard.press('Control+Alt+BracketRight')
-    await page.getByRole('tab').nth(1).click()
+    await tabs(page).nth(1).click()
     await expect(terminals(page)).toHaveCount(1)
     await run(page, "printf '\\033[2;10H%s\\n' 你好PLACED; for i in 1 2 3; do echo wide-你好-$i; done")
     await shows(page, 'wide-你好-3')
-    await page.getByRole('tab').nth(0).click()
+    await tabs(page).nth(0).click()
     await allThere()
     await page.reload()
+    await pick(page, stack)
     await allThere()
-    await page.getByRole('tab').nth(1).click()
+    await tabs(page).nth(1).click()
     await shows(page, 'wide-你好-3')
     await shot('6-second-tab')
-    await page.getByRole('tab').nth(0).click()
+    await tabs(page).nth(0).click()
   })
   await step('7 the close key asks, and the last one takes the panel along', async () => {
     await terminals(page).nth(1).click({ position: { x: 30, y: 30 } })
@@ -252,27 +295,31 @@ test('button: the terminal of a chat', async ({ page, stack }) => {
   done(ide)
 })
 
-test('fallback: the engine cannot load', async ({ page, stack }) => {
-  await page.route('**/*.wasm', (route) => route.abort())
-  const { ide } = await start(page, stack, 'fallback')
-  const { shot, step, done } = steps(page, 'fallback')
-  await openSession(page, stack)
-  await expect(button(page)).toBeVisible({ timeout: 60_000 })
-  await step('1 xterm stands in, in view, and works', async () => {
-    await button(page).click()
-    const screen = page.locator('.xterm-screen').first()
-    await expect(screen).toBeInViewport({ timeout: 60_000, ratio: 0.5 })
-    await screen.click({ position: { x: 30, y: 30 } })
-    await page.keyboard.type('echo fallback-$((40+2))')
-    await page.keyboard.press('Enter')
-    await expect(page.locator('.xterm-rows').first()).toContainText('fallback-42')
-    await shot('1-xterm')
+test.describe('without the service worker', () => {
+  // It fetches the engine where `page.route` does not see it.
+  test.use({ serviceWorkers: 'block' })
+  test('fallback: the engine cannot load', async ({ page, stack }) => {
+    await page.route('**/*.wasm', (route) => route.abort())
+    const { ide } = await start(page, stack, 'fallback')
+    const { shot, step, done } = steps(page, 'fallback')
+    await openSession(page, stack)
+    await expect(button(page)).toBeVisible({ timeout: 60_000 })
+    await step('1 xterm stands in, in view, and works', async () => {
+      await button(page).click()
+      const screen = page.locator('.xterm-screen').first()
+      await expect(screen).toBeInViewport({ timeout: 60_000, ratio: 0.5 })
+      await screen.click({ position: { x: 30, y: 30 } })
+      await page.keyboard.type('echo fallback-$((40+2))')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.xterm-rows').first()).toContainText('fallback-42')
+      await shot('1-xterm')
+    })
+    await step('2 the key hides it from inside', async () => {
+      await page.keyboard.press('Control+Backquote')
+      await expect(page.locator('.xterm:visible')).toHaveCount(0)
+    })
+    done(ide)
   })
-  await step('2 the key hides it from inside', async () => {
-    await page.keyboard.press('Control+Backquote')
-    await expect(page.locator('.xterm:visible')).toHaveCount(0)
-  })
-  done(ide)
 })
 
 test('windows: one chat in two windows', async ({ page, stack }) => {
@@ -302,6 +349,7 @@ test('windows: one chat in two windows', async ({ page, stack }) => {
     await second.bringToFront()
     // The page may have come before the shell was there: a reload asks again.
     await second.reload()
+    await pick(second, stack)
     await second.getByRole('button', { name: 'Show it here' }).click({ timeout: 30_000 })
     await shows(second, 'STILL-MINE')
     await run(second, 'echo SECOND-WINDOW')
