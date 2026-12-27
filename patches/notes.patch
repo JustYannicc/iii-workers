@@ -1,0 +1,263 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..8614458eaa 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -20,6 +20,9 @@
+ 
+ ### Added
+ 
++- GitHub's notes (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and
++  `[!CAUTION]`) are drawn as notes with their name and a colour, where a reply or
++  a Markdown file showed a quote that starts with the marker.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/NOTICE b/ade/NOTICE
+index 1cda3c374b..24f6cdeb0c 100644
+--- a/ade/NOTICE
++++ b/ade/NOTICE
+@@ -34,6 +34,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+ 
++web/src/lib/markdown-notes.ts is adapted from T3 Code too (commit
++12069eefd707f78eafc27812027c994eea0613cf,
++packages/shared/src/markdownGithubAlerts.ts), Copyright (c) 2026 T3 Tools Inc.,
++under the same MIT License.
++
+ web/src/assets/logos/acp-registry/*.svg come from the Agent Client Protocol
+ registry (https://github.com/agentclientprotocol/registry, as published at
+ https://cdn.agentclientprotocol.com/registry/v1/latest on 23 December 2026),
+diff --git a/ade/web/src/lib/markdown-notes.test.tsx b/ade/web/src/lib/markdown-notes.test.tsx
+new file mode 100644
+index 0000000000..385a120807
+--- /dev/null
++++ b/ade/web/src/lib/markdown-notes.test.tsx
+@@ -0,0 +1,44 @@
++import { renderToStaticMarkup } from 'react-dom/server'
++import { expect, it } from 'vitest'
++import { Markdown } from './markdown'
++
++const render = (text: string) =>
++  renderToStaticMarkup(<Markdown>{text}</Markdown>)
++
++it.each([
++  ['NOTE', 'Note'],
++  ['TIP', 'Tip'],
++  ['important', 'Important'],
++  ['WARNING', 'Warning'],
++  ['Caution', 'Caution'],
++])('draws [!%s] as a note with its name', (marker, label) => {
++  const html = render(`> [!${marker}]\n> What it says.`)
++  expect(html).toContain('role="note"')
++  expect(html).toContain(`${label}</p>`)
++  expect(html).toContain('What it says.')
++  expect(html).not.toContain('[!')
++  expect(html).not.toContain('<blockquote')
++})
++
++it.each([
++  ['a block after the marker', '> [!TIP]\n>\n> ### Title\n>\n> - one', '<h3'],
++  ['bold words first', '> [!NOTE]\n> **Medium risk** here.', '<strong'],
++  ['spaces after the marker', '> [!NOTE]  \n> Words.', 'Words.'],
++])('keeps %s', (_, text, kept) => {
++  const html = render(text)
++  expect(html).toContain('role="note"')
++  expect(html).toContain(kept)
++  expect(html).not.toContain('[!')
++})
++
++it.each([
++  '> [!NOTE] an aside',
++  '> [!NOTE]*aside*',
++  '> [!DANGER]\n> Not one of them.',
++  '> Words\n> [!NOTE]',
++])('leaves %j the quote it is', (text) => {
++  const html = render(text)
++  expect(html).toContain('<blockquote')
++  expect(html).not.toContain('role="note"')
++  expect(html).toContain('[!')
++})
+diff --git a/ade/web/src/lib/markdown-notes.ts b/ade/web/src/lib/markdown-notes.ts
+new file mode 100644
+index 0000000000..15af2c7f10
+--- /dev/null
++++ b/ade/web/src/lib/markdown-notes.ts
+@@ -0,0 +1,73 @@
++/*
++ * Adapted from T3 Code (https://github.com/pingdotgg/t3code), commit
++ * 12069eefd707f78eafc27812027c994eea0613cf,
++ * packages/shared/src/markdownGithubAlerts.ts.
++ * Copyright (c) 2026 T3 Tools Inc. MIT License, see ade/NOTICE.
++ *
++ * Changed here: spaces after the marker are allowed.
++ */
++
++export const NOTE_KINDS = [
++  'note',
++  'tip',
++  'important',
++  'warning',
++  'caution',
++] as const
++export type NoteKind = (typeof NOTE_KINDS)[number]
++
++interface Node {
++  type?: string
++  value?: unknown
++  data?: { hProperties?: Record<string, unknown> }
++  children?: Node[]
++}
++
++const MARKER = new RegExp(
++  `^\\[!(${NOTE_KINDS.join('|')})\\][ \\t]*(?:\\r?\\n|$)`,
++  'i',
++)
++
++/** Takes the marker off a quote that starts with one, and keeps its kind. */
++function readNote(quote: Node) {
++  const paragraph = quote.children?.[0]
++  const text = paragraph?.children?.[0]
++  if (paragraph?.type !== 'paragraph' || text?.type !== 'text') return
++  const marker = MARKER.exec(String(text.value ?? ''))
++  if (!marker) return
++  const rest = String(text.value).slice(marker[0].length)
++  if (rest) {
++    text.value = rest
++  } else if (paragraph.children?.[1]?.type === 'break') {
++    // Two spaces after the marker make its line end a line break.
++    paragraph.children.splice(0, 2)
++  } else if (marker[0].endsWith('\n') || paragraph.children?.length === 1) {
++    paragraph.children?.shift()
++    if (!paragraph.children?.length) quote.children?.shift()
++  } else {
++    // `[!NOTE]*aside*`: something else is on the marker's line.
++    return
++  }
++  quote.data = {
++    ...quote.data,
++    hProperties: {
++      ...quote.data?.hProperties,
++      dataNote: marker[1].toLowerCase(),
++    },
++  }
++}
++
++/**
++ * GitHub's notes: a quote whose first line is `[!NOTE]`, TIP, IMPORTANT,
++ * WARNING or CAUTION and nothing else. They aren't part of GFM, so remark-gfm
++ * leaves the marker in the text.
++ */
++export function remarkNotes() {
++  return (tree: Node) => {
++    const visit = (node: Node) => {
++      node.children?.forEach(visit)
++      if (node.type === 'blockquote') readNote(node)
++    }
++    visit(tree)
++  }
++}
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index 06ad680fcc..ee9b4675f5 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -1,5 +1,14 @@
+ import { PreviewCard } from '@base-ui/react/preview-card'
+-import { ArrowUpRight, ImageIcon, ImageOff } from '@iii-workers/icons'
++import {
++  ArrowUpRight,
++  CircleAlert,
++  Flag,
++  ImageIcon,
++  ImageOff,
++  Info,
++  Sparkles,
++  TriangleAlert,
++} from '@iii-workers/icons'
+ import type { Element, Root, RootContent, Text } from 'hast'
+ import {
+   type ComponentPropsWithoutRef,
+@@ -53,6 +62,7 @@ import {
+   markdownFileLinkError,
+   parseMarkdownFileLink,
+ } from '@/lib/markdown-file-link'
++import { type NoteKind, remarkNotes } from '@/lib/markdown-notes'
+ import { findMentions } from '@/lib/mentions/token'
+ import { NEUTRAL_SURFACE } from '@/lib/neutral-surface'
+ import { remotePictureHost } from '@/lib/remote-picture'
+@@ -436,6 +446,37 @@ function LinkTarget({
+   )
+ }
+ 
++const NOTES = {
++  note: { label: 'Note', Icon: Info, color: 'text-accent-ink' },
++  tip: { label: 'Tip', Icon: Sparkles, color: 'text-ok-strong' },
++  important: { label: 'Important', Icon: Flag, color: 'text-skill' },
++  warning: { label: 'Warning', Icon: TriangleAlert, color: 'text-warn-strong' },
++  caution: { label: 'Caution', Icon: CircleAlert, color: 'text-alert-strong' },
++}
++
++/** One of GitHub's notes: its name in colour, then its text as any other. */
++function Note({ kind, children }: { kind: NoteKind; children: ReactNode }) {
++  const { label, Icon, color } = NOTES[kind]
++  return (
++    <div role="note" className="relative my-3 pl-4">
++      <span
++        aria-hidden
++        className={cn('absolute inset-y-0 left-0 w-0.5 bg-current', color)}
++      />
++      <p
++        className={cn(
++          'mb-1 flex items-center gap-1.5 font-mono text-sm font-medium',
++          color,
++        )}
++      >
++        <Icon aria-hidden className="size-4 shrink-0" />
++        {label}
++      </p>
++      {children}
++    </div>
++  )
++}
++
+ const INLINE_CODE_CLASS =
+   'font-code text-xs rounded-md border border-border bg-paper-2 text-ink px-1 py-0.5'
+ 
+@@ -817,15 +858,19 @@ const components: Components = {
+   li: ({ className, ...rest }) => (
+     <li className={cn('my-1', className)} {...rest} />
+   ),
+-  blockquote: ({ className, ...rest }) => (
+-    <blockquote
+-      className={cn(
+-        'chat-prose-quote border-l-2 border-edge pl-4 my-3 text-ink-faint',
+-        className,
+-      )}
+-      {...rest}
+-    />
+-  ),
++  blockquote: ({ className, node: _, ...rest }) => {
++    const kind = (rest as { 'data-note'?: NoteKind })['data-note']
++    if (kind) return <Note kind={kind}>{rest.children}</Note>
++    return (
++      <blockquote
++        className={cn(
++          'chat-prose-quote border-l-2 border-edge pl-4 my-3 text-ink-faint',
++          className,
++        )}
++        {...rest}
++      />
++    )
++  },
+   hr: ({ className, ...rest }) => (
+     <hr
+       className={cn('my-6 border-0 border-t border-edge', className)}
+@@ -1041,7 +1086,7 @@ function remarkListValues() {
+   }
+ }
+ 
+-const remarkPlugins = [remarkGfm, remarkListValues]
++const remarkPlugins = [remarkGfm, remarkListValues, remarkNotes]
+ const rehypePlugins = [rehypeFnMention]
+ 
+ /** Parsed replies kept between renders and mounts; the oldest leave first. */

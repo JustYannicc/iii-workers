@@ -1,0 +1,155 @@
+diff --git a/ade/web/src/components/chat/FoldedText.tsx b/ade/web/src/components/chat/FoldedText.tsx
+index d7483e1787..95ca38ac3b 100644
+--- a/ade/web/src/components/chat/FoldedText.tsx
++++ b/ade/web/src/components/chat/FoldedText.tsx
+@@ -4,14 +4,14 @@
+  * `CollapsibleUserMessageBody`). Copyright (c) 2026 T3 Tools Inc. MIT License,
+  * see `ade/NOTICE`.
+  *
+- * Changed here: the first measurement is taken before the first frame, a search
+- * opens the fold (the chat's own and the browser's), and opening it lets go of
+- * the chat's end.
++ * Changed here: the first measurement is taken before the first frame, the
++ * browser's own search opens the fold, and opening it lets go of the chat's end.
+  */
+ import {
+   createContext,
+   type ReactNode,
+   useContext,
++  useEffect,
+   useLayoutEffect,
+   useRef,
+   useState,
+@@ -24,26 +24,19 @@ import { Button } from '@/components/ui/Button'
+ export const LetGoOfEndContext = createContext<() => void>(() => {})
+ 
+ const OPEN = 'chat-fold-open'
+-/** What a folded message shows, and the part of it that fades out, in rem:
+- *  `.chat-user-fold` has the same. */
+-const FOLDED_REM = 11
+-const FADE_REM = 1.75
+-
+-const remPx = () =>
+-  Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+ 
+-/** Opens the fold that hides `range`. False when none does. */
+-export function openFoldOver(range: Range): boolean {
++/** Opens the fold that hides `range`, if one does. */
++export function openFoldOver(range: Range): void {
+   const fold = range.startContainer.parentElement?.closest('[data-folded]')
+-  if (!fold) return false
+-  const clear = fold.getBoundingClientRect().bottom - FADE_REM * remPx()
+-  if (range.getBoundingClientRect().bottom <= clear) return false
+-  // At once, not with the next draw: the list scrolls by the open message.
+-  fold.removeAttribute('data-folded')
+-  fold.dispatchEvent(new Event(OPEN))
+-  return true
++  if (!fold) return
++  const isHidden =
++    range.getBoundingClientRect().bottom > fold.getBoundingClientRect().bottom
++  if (isHidden) fold.dispatchEvent(new Event(OPEN))
+ }
+ 
++/** What a folded message shows, in rem: `.chat-user-fold` has the same. */
++const FOLDED_REM = 11
++
+ /**
+  * A long text, folded to its first lines until the person opens it. Only when
+  * there is at least as much hidden as shown, so opening it is worth a click.
+@@ -62,7 +55,9 @@ export function FoldedText({ children }: { children: ReactNode }) {
+       const height = content.offsetHeight
+       // A pane that isn't shown says nothing about the text.
+       if (height === 0) return
+-      const isLong = height >= FOLDED_REM * 2 * remPx()
++      const root = getComputedStyle(document.documentElement)
++      const rem = Number.parseFloat(root.fontSize) || 16
++      const isLong = height >= FOLDED_REM * 2 * rem
+       setLong(isLong)
+       return isLong
+     }
+@@ -77,7 +72,7 @@ export function FoldedText({ children }: { children: ReactNode }) {
+     return () => observer.disconnect()
+   }, [])
+   // The chat's own search has a hit in here, and scrolls to it by itself.
+-  useLayoutEffect(() => {
++  useEffect(() => {
+     const fold = foldRef.current
+     const onOpen = () => setOpen(true)
+     fold?.addEventListener(OPEN, onOpen)
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 477b14a89c..4fe198ac2d 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -96,9 +96,9 @@ import { withChecklistMarkers } from './checklist/checklist'
+ import { hasComposerHandoff } from './composer-handoff'
+ import type { WorktreePickerOptions } from './DirectoryPicker'
+ import { EmptyState, type EmptyStateProps } from './EmptyState'
+-import { LetGoOfEndContext } from './FoldedText'
+ import type { FindMarks } from './find/use-chat-find'
+ import { type ReturnFromFind, useFindMarks } from './find/use-find-marks'
++import { LetGoOfEndContext } from './FoldedText'
+ import { functionCallGroups } from './function-call-groups'
+ import { imageZoomTarget } from './image-zoom-target'
+ import { KeptRow, later, useKept } from './kept-row'
+@@ -1268,7 +1268,7 @@ export function MessageList({
+     start: openAtPlace,
+     startAt: openAt,
+     release: releasePlace,
+-    jumps: leavePlace,
++    moved: leavePlace,
+     giveUp: giveUpPlace,
+   } = readingPlace
+   const openQuietTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+@@ -1740,10 +1740,9 @@ export function MessageList({
+       return index === undefined ? undefined : flatRows[index]?.key
+     },
+     mountRow: setSteppedRow,
+-    onVisit: (opened) => {
++    onVisit: () => {
+       leavePlace()
+       pauseTailFollow()
+-      if (opened) takeHeights()
+     },
+     scrollTo: writeScrollTop,
+     followEnd: handleJumpToLatest,
+diff --git a/ade/web/src/components/chat/find/use-find-marks.ts b/ade/web/src/components/chat/find/use-find-marks.ts
+index 99c295303c..6c9ad34b28 100644
+--- a/ade/web/src/components/chat/find/use-find-marks.ts
++++ b/ade/web/src/components/chat/find/use-find-marks.ts
+@@ -110,10 +110,8 @@ export function useFindMarks({
+   /** The top-level row that holds a message. */
+   rowKeyOf: (messageId: string) => string | undefined
+   mountRow: (key: string) => void
+-  /** Lets go of the end, and of a place still being gone to. `opened`: the
+-   *  message has just unfolded for the hit, so it's higher than the list knows,
+-   *  and a chat that fitted its pane has an end to leave only now. */
+-  onVisit: (opened: boolean) => void
++  /** Lets go of the end, and of a place still being gone to. */
++  onVisit: () => void
+   scrollTo: (container: HTMLElement, top: number) => void
+   followEnd: () => void
+   isFollowing: () => boolean
+@@ -225,15 +223,16 @@ export function useFindMarks({
+       if (!now.active || !now.visit || visitedRef.current === now.visit) {
+         return
+       }
+-      // One that is drawn too: it has to stay when it opens and the list goes
+-      // far down in it.
++      if (current && current.getClientRects().length > 0) {
++        visitedRef.current = now.visit
++        latest.current.onVisit()
++        openFoldOver(current)
++        settle((container) => outOfView(container, activeRange()))
++        showSideways(containerRef.current, current)
++        return
++      }
+       const key = latest.current.rowKeyOf(now.active.messageId)
+       if (key) latest.current.mountRow(key)
+-      if (!current || current.getClientRects().length === 0) return
+-      visitedRef.current = now.visit
+-      latest.current.onVisit(openFoldOver(current))
+-      settle((container) => outOfView(container, activeRange()))
+-      showSideways(containerRef.current, current)
+     }
+     paintRef.current = paint
+     paint()

@@ -1,0 +1,82 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..73e7a47a30 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -4,6 +4,7 @@
+ 
+ ### Changed
+ 
++- A double click on inline code in a reply marks all of it, a command or a branch, not one word of it.
+ - **One set of logos.** A harness, the service behind it and its models show the same logo in the
+   same colours in the composer, the chat, the sidebar, the pickers, Settings and setup. Codex was a
+   blue cloud in one place and OpenAI's mark in another. The logos are T3 Code's, and the ACP
+diff --git a/ade/web/src/lib/markdown-mark-code.test.tsx b/ade/web/src/lib/markdown-mark-code.test.tsx
+new file mode 100644
+index 0000000000..f72be04e95
+--- /dev/null
++++ b/ade/web/src/lib/markdown-mark-code.test.tsx
+@@ -0,0 +1,25 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot } from 'react-dom/client'
++import { expect, it, vi } from 'vitest'
++import { Markdown } from './markdown'
++
++it('marks a whole piece of inline code with a double click', async () => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  const host = document.body.appendChild(document.createElement('div'))
++  const root = createRoot(host)
++  await act(() =>
++    root.render(<Markdown>{'Run `git switch -c a/b-c.d` now.'}</Markdown>),
++  )
++  const doubleClick = (selector: string) =>
++    host
++      .querySelector(selector)
++      ?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
++  doubleClick('p')
++  expect(document.getSelection()?.toString()).toBe('')
++  doubleClick('code')
++  expect(document.getSelection()?.toString()).toBe('git switch -c a/b-c.d')
++  await act(() => root.unmount())
++  host.remove()
++  vi.unstubAllGlobals()
++})
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index 06ad680fcc..b96e2511ec 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -4,6 +4,7 @@ import type { Element, Root, RootContent, Text } from 'hast'
+ import {
+   type ComponentPropsWithoutRef,
+   createContext,
++  type MouseEvent,
+   memo,
+   type ReactElement,
+   type ReactNode,
+@@ -546,6 +547,13 @@ function InlineCode({
+   )
+ }
+ 
++/** A browser marks one word, and ends at a dot, a space or a hyphen: a command
++    or a branch is wanted whole. In a link or a button a click does its own. */
++function markAll(event: MouseEvent<HTMLElement>) {
++  if (event.currentTarget.closest('a, button')) return
++  document.getSelection()?.selectAllChildren(event.currentTarget)
++}
++
+ /** Make transcript file mentions actionable without turning folder pills into file opens. */
+ function MarkdownFileMention({ path, range }: FileMentionRef) {
+   const openFile = useOpenMessageFile()
+@@ -866,7 +874,11 @@ const components: Components = {
+           ? children.join('')
+           : null
+     return (
+-      <InlineCode text={text} className={className} rest={rest}>
++      <InlineCode
++        text={text}
++        className={className}
++        rest={{ ...rest, onDoubleClick: markAll }}
++      >
+         {children}
+       </InlineCode>
+     )

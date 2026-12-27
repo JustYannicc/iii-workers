@@ -1,0 +1,62 @@
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 477b14a89c..4ffd56bbbd 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -1268,7 +1268,7 @@ export function MessageList({
+     start: openAtPlace,
+     startAt: openAt,
+     release: releasePlace,
+-    jumps: leavePlace,
++    moved: leavePlace,
+     giveUp: giveUpPlace,
+   } = readingPlace
+   const openQuietTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+diff --git a/ade/web/src/components/chat/keep-reading-line.ts b/ade/web/src/components/chat/keep-reading-line.ts
+index ae4665a52d..4d4051a2af 100644
+--- a/ade/web/src/components/chat/keep-reading-line.ts
++++ b/ade/web/src/components/chat/keep-reading-line.ts
+@@ -61,9 +61,6 @@ export interface ReadingLineKeeper {
+   /** Takes over a correction the list is about to make: true while a line is
+    *  held. It is made with the line's own, or as it is if the line goes. */
+   takes: (delta: number) => boolean
+-  /** Before a jump: where it lands is measured with the list's corrections in
+-   *  it, and those taken over for a line would be made once more after it. */
+-  letGo: () => void
+   stop: () => void
+ }
+ 
+@@ -168,7 +165,6 @@ export function keepReadingLine({
+       taken += delta
+       return true
+     },
+-    letGo,
+     stop: () => {
+       observer.disconnect()
+       if (timer !== null) clearTimeout(timer)
+diff --git a/ade/web/src/components/chat/use-reading-place.ts b/ade/web/src/components/chat/use-reading-place.ts
+index c918b211df..05f173fd04 100644
+--- a/ade/web/src/components/chat/use-reading-place.ts
++++ b/ade/web/src/components/chat/use-reading-place.ts
+@@ -80,8 +80,8 @@ export interface ReadingPlaceRestore {
+   /** The chat shows. A place not reached yet, because a picture above it has
+    *  no size, is still gone to for a moment, until the person moves. */
+   release: () => void
+-  /** A jump is about to go somewhere else. */
+-  jumps: () => void
++  /** The person, or a jump of theirs, went somewhere else. */
++  moved: () => void
+   /** Not there any more, also while the chat is still opening. */
+   giveUp: () => void
+ }
+@@ -290,10 +290,5 @@ export function useReadingPlace({
+     endLanding()
+   }, [endLanding])
+ 
+-  const jumps = useCallback(() => {
+-    keeperRef.current?.letGo()
+-    moved()
+-  }, [moved])
+-
+-  return { start, startAt, takes, release, jumps, giveUp }
++  return { start, startAt, takes, release, moved, giveUp }
+ }

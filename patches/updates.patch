@@ -1,0 +1,1502 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index af49f4c70a..3586a46c54 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -26,6 +26,11 @@
+ 
+ ### Added
+ 
++- **Earlier updates fold in a chat that waits.** In a chat that watches something in the background,
++  a short reply to a background event ("Still waiting for CI") folds behind one line, "4 earlier
++  updates", once a newer reply replaces it. Answers to you, replies of 120 characters or more,
++  pictures, changed files, questions and failed turns stay. Off by default: Settings › General ›
++  Chat › Fold earlier updates, per browser.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/NOTICE b/ade/NOTICE
+index 1cda3c374b..be2a5d6399 100644
+--- a/ade/NOTICE
++++ b/ade/NOTICE
+@@ -1,4 +1,4 @@
+-ADE third-party notices: the logos in the console
++ADE third-party notices: logos and code in the console
+ 
+ The logos of harnesses and model services belong to their companies and are
+ used to name them. iii's own is iii's.
+@@ -34,6 +34,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+ 
++web/src/components/chat/update-folds.ts adapts T3 Code's rule for which short
++updates a newer reply has replaced (packages/shared/src/turnFoldReplies.ts,
++commit 80e9d12fb79da1dd5dabd1a97feb81691b08996b), and update-folds.test.ts
++beside it that rule's test cases. They are under the MIT License above.
++
+ web/src/assets/logos/acp-registry/*.svg come from the Agent Client Protocol
+ registry (https://github.com/agentclientprotocol/registry, as published at
+ https://cdn.agentclientprotocol.com/registry/v1/latest on 23 December 2026),
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 5b0fdb2516..921efd7eb5 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -138,6 +138,8 @@ import {
+   windowedRowIndexes,
+ } from './transcript-window'
+ import type { TurnVisualPhase } from './turn-visual-state'
++import { UpdatesLine } from './UpdatesLine'
++import { useUpdateFolds } from './use-update-folds'
+ import './chat-motion.css'
+ import './tool-group.css'
+ 
+@@ -557,6 +559,34 @@ export function resolveRegistrations(
+   return out
+ }
+ 
++type CallRenderers = ReturnType<typeof useFunctionCallRenderers>
++
++/**
++ * Whether a renderer keeps this call visible while its batch is collapsed
++ * (`metadata.display`). Decided by function id alone for a placeholder: there
++ * is nothing to `tryRender` yet, and the call must be fetched anyway so the
++ * display can draw it.
++ */
++function staysOnDisplay(
++  renderers: CallRenderers,
++  call: FunctionCallMessage,
++): boolean {
++  if (call.unloaded) {
++    return renderers.some(
++      (renderer) =>
++        renderer.isMatch(call.functionId) &&
++        renderer.metadata?.display === true,
++    )
++  }
++  const rendered = firstRendered(renderers, (renderer) => {
++    if (!renderer.isMatch(call.functionId) || call.pendingApproval) return null
++    return call.running
++      ? (renderer.tryRenderRunning ?? renderer.tryRender)(call)
++      : renderer.tryRender(call)
++  })
++  return rendered?.renderer.metadata?.display === true
++}
++
+ /** A message or a reply; not a slash command's row, which no turn follows. */
+ function isTurnText(m: MessageType): boolean {
+   return m.role === 'assistant' || (m.role === 'user' && !m.command)
+@@ -667,10 +697,6 @@ export function MessageList({
+         replyHarness,
+       )
+     )
+-  const headerIds = useMemo(
+-    () => assistantHeaderIds(messages, agentName, nameFirst),
+-    [messages, agentName, nameFirst],
+-  )
+   const idle = turnVisualPhase === 'idle'
+   const endedTurnsRef = useRef(new Set<string>())
+   const times = useMemo(
+@@ -752,13 +778,51 @@ export function MessageList({
+  row renders. */
+   const windowed = typeof ResizeObserver !== 'undefined'
+   const knownRowKeysRef = useRef<ReadonlySet<string>>(new Set())
+-  const flatRows = useMemo(
++  const unfoldedRows = useMemo(
+     () => flattenTimelineRows(rows, knownRowKeysRef.current),
+     [rows],
+   )
+   useLayoutEffect(() => {
+-    knownRowKeysRef.current = new Set(flatRows.map((flat) => flat.key))
+-  }, [flatRows])
++    knownRowKeysRef.current = new Set(unfoldedRows.map((flat) => flat.key))
++  }, [unfoldedRows])
++  const [stickyRowKeys, setStickyRowKeys] = useState<ReadonlySet<string>>(
++    () => new Set(),
++  )
++  const selectedRows = useSelectedRowKeys(contentRef)
++  const liveBackgroundCalls = useLiveBackgroundCalls()
++  // Asking a renderer draws the card, and a streaming reply asks every frame.
++  const staysInSight = useMemo(() => {
++    const known = new WeakMap<FunctionCallMessage, boolean>()
++    return (call: FunctionCallMessage) => {
++      if (call.functionCallId && liveBackgroundCalls.has(call.functionCallId))
++        return true
++      const stays = known.get(call) ?? staysOnDisplay(renderers, call)
++      known.set(call, stays)
++      return stays
++    }
++  }, [renderers, liveBackgroundCalls])
++  const {
++    rows: flatRows,
++    hidden: hiddenUpdates,
++    toggle: toggleUpdates,
++  } = useUpdateFolds(unfoldedRows, {
++    messages,
++    idle,
++    staysInSight,
++    reading: tailState === 'paused' || selectedRows !== null,
++    touched: stickyRowKeys,
++    focusMessageId,
++  })
++  // A folded reply can't be the one that named the agent for those after it.
++  const headerIds = useMemo(
++    () =>
++      assistantHeaderIds(
++        messages.filter((m) => !hiddenUpdates.has(m.id)),
++        agentName,
++        nameFirst,
++      ),
++    [messages, hiddenUpdates, agentName, nameFirst],
++  )
+   const rowIndexById = useMemo(() => rowIndexByEntryId(flatRows), [flatRows])
+   // A thought folded into an earlier one has no row of its own: a jump to it
+   // lands on the fold, which carries the first thought's id.
+@@ -812,9 +876,6 @@ export function MessageList({
+     for (const id of ids) requestedDisplayIdsRef.current.add(id)
+     void onLoadActivityEntries(ids)
+   }, [flatRows, renderers, onLoadActivityEntries])
+-  const [stickyRowKeys, setStickyRowKeys] = useState<ReadonlySet<string>>(
+-    () => new Set(),
+-  )
+   const pinRow = useCallback((key: string | undefined) => {
+     if (!key) return
+     setStickyRowKeys((current) =>
+@@ -827,7 +888,6 @@ export function MessageList({
+     },
+     [pinRow],
+   )
+-  const selectedRows = useSelectedRowKeys(contentRef)
+   const pinnedRowIndexes = useMemo(() => {
+     const pinned = new Set<number>()
+     flatRows.forEach((flat, index) => {
+@@ -1759,6 +1819,27 @@ export function MessageList({
+ 
+   const measureRow = windowed ? virtualizer.measureElement : undefined
+   const renderFlatRow = (flat: FlatTimelineRow, index: number) => {
++    if (flat.kind === 'updates') {
++      return (
++        <LiveTimelineRow
++          key={flat.key}
++          rowRef={measureRow}
++          rowIndex={index}
++          messageRow={flat.key}
++          animate={false}
++        >
++          <UpdatesLine
++            count={flat.count}
++            open={flat.open}
++            onToggle={() => {
++              // Opened to be read: a live chat must not scroll it away.
++              if (!flat.open) pauseTailFollow()
++              toggleUpdates(flat)
++            }}
++          />
++        </LiveTimelineRow>
++      )
++    }
+     const beforeGroup =
+       isProseRow(flat) && flatRows[index + 1]?.kind === 'activity-group'
+     if (flat.kind === 'activity-group') {
+@@ -2100,7 +2181,7 @@ const HistoryEdgeRow = forwardRef<
+ 
+ interface FunctionCallGroupProps {
+   row: TimelineActivityGroupRow
+-  renderers: ReturnType<typeof useFunctionCallRenderers>
++  renderers: CallRenderers
+   registrations: ReadonlyMap<string, ObserverRegistration>
+   reducedMotion: boolean
+   livePhaseChildKeys: ReadonlySet<string>
+@@ -2294,15 +2375,6 @@ function FunctionCallGroup({
+     if (!readerIsIn(sectionRef.current)) setExpanded(false)
+   }, [over])
+   const contentId = useId()
+-  // A renderer that keeps its calls visible while the phase is collapsed
+-  // (`metadata.display`) is decided by function id alone for a placeholder:
+-  // there is nothing to `tryRender` yet, and the call must be fetched anyway
+-  // so the display can draw it.
+-  const hasDisplayRenderer = (functionId: string) =>
+-    renderers.some(
+-      (renderer) =>
+-        renderer.isMatch(functionId) && renderer.metadata?.display === true,
+-    )
+   const collapsedItems = collapsedTimelineActivities(row.items, (call) => {
+     if (awaitingQuestionIds?.has(call.id)) return true
+     // A call whose shell or monitor still runs keeps its chip or live card
+@@ -2312,16 +2384,7 @@ function FunctionCallGroup({
+     // Observe receipts stay visible as durable activity receipts without
+     // opting the engine renderer into the richer `display` presentation.
+     if (call.functionId === 'harness::observe') return true
+-    if (call.unloaded) return hasDisplayRenderer(call.functionId)
+-
+-    const rendered = firstRendered(renderers, (renderer) => {
+-      if (!renderer.isMatch(call.functionId) || call.pendingApproval)
+-        return null
+-      return call.running
+-        ? (renderer.tryRenderRunning ?? renderer.tryRender)(call)
+-        : renderer.tryRender(call)
+-    })
+-    return rendered?.renderer.metadata?.display === true
++    return staysOnDisplay(renderers, call)
+   })
+   const collapsedKeyValues = collapsedItems.map(timelineActivityPresentationKey)
+   const collapsedKeySignature = collapsedKeyValues.join('\u0000')
+diff --git a/ade/web/src/components/chat/MessageList.update-folds.test.tsx b/ade/web/src/components/chat/MessageList.update-folds.test.tsx
+new file mode 100644
+index 0000000000..114bace51a
+--- /dev/null
++++ b/ade/web/src/components/chat/MessageList.update-folds.test.tsx
+@@ -0,0 +1,172 @@
++// @vitest-environment jsdom
++
++import { act, type ComponentProps } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { saveFoldUpdates } from '@/lib/fold-updates'
++import type { Message } from '@/types/chat'
++import { MessageList } from './MessageList'
++
++const reply = (
++  id: string,
++  content = id,
++  extra: Record<string, unknown> = {},
++): Message => ({
++  id,
++  role: 'assistant',
++  content,
++  stopReason: 'end',
++  agent: 'iii',
++  createdAt: 1,
++  ...extra,
++})
++const wake = (n: number): Message => ({
++  id: `e_fire_sub_${n}`,
++  role: 'user',
++  content: '[notification] CI: {}',
++  notification: true,
++  createdAt: 1,
++})
++const chat: Message[] = [
++  { id: 'person', role: 'user', content: 'Watch the CI', createdAt: 1 },
++  reply('answer'),
++  wake(1),
++  reply('u1'),
++  wake(2),
++  reply('u2'),
++  wake(3),
++  reply('final'),
++]
++
++let container: HTMLDivElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  // jsdom has no scrolling; a landing scrolls to its row.
++  Element.prototype.scrollTo ??= () => {}
++  localStorage.clear()
++  container = document.createElement('div')
++  document.body.append(container)
++  root = createRoot(container)
++})
++
++afterEach(async () => {
++  await act(() => root.unmount())
++  container.remove()
++  localStorage.clear()
++  vi.unstubAllGlobals()
++})
++
++const render = (
++  messages: Message[],
++  props: Partial<ComponentProps<typeof MessageList>> = {},
++) => act(() => root.render(<MessageList messages={messages} {...props} />))
++const row = (id: string) =>
++  container.querySelector<HTMLElement>(`[data-message-row~="${id}"]`)
++const line = () =>
++  container.querySelector<HTMLButtonElement>('[data-updates-line] button')
++
++describe('earlier updates in the list', () => {
++  it('leaves the chat as it is until the setting is on', async () => {
++    await render(chat)
++    expect(line()).toBeNull()
++    expect(row('u1')).not.toBeNull()
++    await act(() => saveFoldUpdates(true))
++    expect(line()?.getAttribute('aria-label')).toBe('2 earlier updates')
++    expect(row('u1')).toBeNull()
++    expect(row('e_fire_sub_1')).toBeNull()
++    expect(row('answer')).not.toBeNull()
++    expect(row('final')).not.toBeNull()
++  })
++
++  it('opens and closes on its button, and stays open for the next one', async () => {
++    saveFoldUpdates(true)
++    await render(chat)
++    expect(line()?.getAttribute('aria-expanded')).toBe('false')
++    await act(() => line()?.click())
++    expect(line()?.getAttribute('aria-expanded')).toBe('true')
++    const mounted = row('u1')
++    expect(mounted).not.toBeNull()
++
++    await render([...chat, wake(4), reply('newer')])
++    expect(line()?.getAttribute('aria-label')).toBe('3 earlier updates')
++    expect(row('u1')).toBe(mounted)
++    expect(row('final')).not.toBeNull()
++
++    await act(() => line()?.click())
++    expect(row('u1')).toBeNull()
++    expect(row('final')).toBeNull()
++  })
++
++  it('opens for a landing on a folded reply, and on its wake', async () => {
++    saveFoldUpdates(true)
++    for (const id of ['u1', 'e_fire_sub_2']) {
++      const handled = vi.fn()
++      await render(chat, {
++        focusMessageId: id,
++        onFocusMessageHandled: handled,
++      })
++      expect(handled).toHaveBeenCalledOnce()
++      expect(row(id)?.dataset.flash).toBe('true')
++      // The request is handed back: the line stays open all the same.
++      await render(chat)
++      expect(row(id)).not.toBeNull()
++      await act(() => line()?.click())
++    }
++  })
++
++  it('folds an update when the reply after it is there, without remounting the rest', async () => {
++    saveFoldUpdates(true)
++    const before = chat.slice(0, 4)
++    await render(before)
++    const answer = row('answer')
++    expect(row('u1')).not.toBeNull()
++    await render([...before, wake(2)], { turnVisualPhase: 'waiting' })
++    expect(row('u1')).not.toBeNull()
++    await render([...before, wake(2), reply('u2')])
++    expect(row('u1')).toBeNull()
++    expect(line()?.getAttribute('aria-label')).toBe('1 earlier update')
++    expect(row('answer')).toBe(answer)
++  })
++
++  it('never folds a row the reader is in', async () => {
++    saveFoldUpdates(true)
++    const before = chat.slice(0, 4)
++    await render(before)
++    await act(() => row('u1')?.click())
++    await render(chat)
++    expect(row('u1')).not.toBeNull()
++    expect(row('u2')).toBeNull()
++  })
++
++  it('keeps its line and the rows below when an older page loads', async () => {
++    saveFoldUpdates(true)
++    await render([chat[1], ...chat.slice(4)])
++    const [button, final] = [line(), row('final')]
++    expect(button?.getAttribute('aria-label')).toBe('1 earlier update')
++    await render(chat)
++    expect(line()).toBe(button)
++    expect(button?.getAttribute('aria-label')).toBe('2 earlier updates')
++    expect(row('final')).toBe(final)
++  })
++
++  it('names the model again when the reply that named it is folded', async () => {
++    saveFoldUpdates(true)
++    const model = (id: string, name: string) => reply(id, id, { model: name })
++    await render([
++      chat[0],
++      model('answer', 'gpt-a'),
++      wake(1),
++      model('u1', 'gpt-b'),
++      wake(2),
++      model('final', 'gpt-b'),
++    ])
++    const named = (id: string) => /gpt.?b/i.test(row(id)?.textContent ?? '')
++    expect(row('u1')).toBeNull()
++    expect(named('final')).toBe(true)
++    await act(() => line()?.click())
++    expect(named('u1')).toBe(true)
++    expect(named('final')).toBe(false)
++  })
++})
+diff --git a/ade/web/src/components/chat/UpdatesLine.tsx b/ade/web/src/components/chat/UpdatesLine.tsx
+new file mode 100644
+index 0000000000..d113569ffb
+--- /dev/null
++++ b/ade/web/src/components/chat/UpdatesLine.tsx
+@@ -0,0 +1,42 @@
++import { ChevronDown } from '@iii-workers/icons'
++import { IconButton } from '@/components/ui/IconButton'
++import { cn } from '@/lib/utils'
++
++/** Stands for earlier updates a newer reply replaced (`update-folds.ts`). */
++export function UpdatesLine({
++  count,
++  open,
++  onToggle,
++}: {
++  count: number
++  open: boolean
++  onToggle: () => void
++}) {
++  const label = `${count} earlier ${count === 1 ? 'update' : 'updates'}`
++  return (
++    <div
++      data-updates-line=""
++      className="flex items-center gap-1 text-body text-ink-faint"
++    >
++      {/* The button says it: read out twice, it would sound like two things. */}
++      <span aria-hidden="true" className="tabular-nums">
++        {label}
++      </span>
++      <IconButton
++        label={label}
++        tooltip={open ? 'Hide' : 'Show'}
++        size="sm"
++        aria-expanded={open}
++        onClick={onToggle}
++      >
++        <ChevronDown
++          aria-hidden="true"
++          className={cn(
++            'transition-transform duration-(--motion-duration-control)',
++            open && 'rotate-180',
++          )}
++        />
++      </IconButton>
++    </div>
++  )
++}
+diff --git a/ade/web/src/components/chat/transcript-window.ts b/ade/web/src/components/chat/transcript-window.ts
+index 90aa613c49..877d46ba1d 100644
+--- a/ade/web/src/components/chat/transcript-window.ts
++++ b/ade/web/src/components/chat/transcript-window.ts
+@@ -47,6 +47,16 @@ export type FlatTimelineRow =
+       /** Thought ids folded into this row after its own (`mergeThoughtRuns`). */
+       absorbedIds?: readonly string[]
+     }
++  | {
++      /** Earlier updates a newer reply replaced (`foldUpdateRows`). */
++      kind: 'updates'
++      key: string
++      /** What is behind the line; open, they are also the rows after it. */
++      rows: readonly FlatTimelineRow[]
++      count: number
++      open: boolean
++      staggerIndex: number
++    }
+ 
+ /**
+  * `knownKeys` are the keys already in use. A group is keyed by its first item,
+@@ -128,6 +138,7 @@ export function isLiveRow(flat: FlatTimelineRow): boolean {
+           item.message.functionId === 'harness::ask'),
+     )
+   }
++  if (flat.kind === 'updates') return false
+   const { message } = flat
+   return (
+     message.role === 'thought' ||
+@@ -136,25 +147,30 @@ export function isLiveRow(flat: FlatTimelineRow): boolean {
+ }
+ 
+ /**
+- * Every transcript entry id to the row showing it. A batch shows its calls, and
+- * a call that absorbed its observer notification shows that entry too.
++ * The transcript entry ids a row shows. A batch shows its calls, and a call
++ * that absorbed its observer notification shows that entry too.
+  */
++export function rowEntryIds(flat: FlatTimelineRow): string[] {
++  if (flat.kind === 'updates') return []
++  if (flat.kind !== 'activity-group') {
++    const absorbed = flat.kind === 'message' ? flat.absorbedIds : undefined
++    return [flat.message.id, ...(absorbed ?? [])]
++  }
++  return flat.row.items.flatMap((item) =>
++    item.kind === 'observer-activity' && item.notification
++      ? [item.message.id, item.notification.id]
++      : [item.message.id],
++  )
++}
++
++/** Every transcript entry id, and every row key, to the row showing it. */
+ export function rowIndexByEntryId(
+   flatRows: readonly FlatTimelineRow[],
+ ): Map<string, number> {
+   const indexes = new Map<string, number>()
+   flatRows.forEach((flat, index) => {
+     indexes.set(flat.key, index)
+-    if (flat.kind === 'message') {
+-      for (const id of flat.absorbedIds ?? []) indexes.set(id, index)
+-    }
+-    if (flat.kind !== 'activity-group') return
+-    for (const item of flat.row.items) {
+-      indexes.set(item.message.id, index)
+-      if (item.kind === 'observer-activity' && item.notification) {
+-        indexes.set(item.notification.id, index)
+-      }
+-    }
++    for (const id of rowEntryIds(flat)) indexes.set(id, index)
+   })
+   return indexes
+ }
+diff --git a/ade/web/src/components/chat/update-folds.test.ts b/ade/web/src/components/chat/update-folds.test.ts
+new file mode 100644
+index 0000000000..56a6b9e307
+--- /dev/null
++++ b/ade/web/src/components/chat/update-folds.test.ts
+@@ -0,0 +1,423 @@
++import { describe, expect, it } from 'vitest'
++import {
++  groupTimelineActivities,
++  observerActivityRows,
++} from '@/components/observer-activity/grouping'
++import type {
++  AssistantMessage,
++  FunctionCallMessage,
++  Message,
++  SystemMessage,
++  UserMessage,
++} from '@/types/chat'
++import { functionCallGroups } from './function-call-groups'
++import { flattenTimelineRows } from './transcript-window'
++import {
++  foldUpdateRows,
++  supersededUpdates,
++  UPDATE_MAX_CHARS,
++} from './update-folds'
++
++const reply = (
++  id: string,
++  content = 'Waiting on one more review.',
++  extra: Partial<AssistantMessage> = {},
++): AssistantMessage => ({
++  id,
++  role: 'assistant',
++  content,
++  stopReason: 'end',
++  createdAt: 0,
++  ...extra,
++})
++const note = (id: string, content = 'Checking the logs now.') =>
++  reply(id, content, { stopReason: 'function_call' })
++const person = (id = 'person'): UserMessage => ({
++  id,
++  role: 'user',
++  content: 'Go on',
++  createdAt: 0,
++})
++/** An observer's delivery: the message that wakes the agent. */
++const wake = (n: number): UserMessage => ({
++  id: `e_fire_sub_${n}`,
++  role: 'user',
++  content: '[notification] CI: {}',
++  notification: true,
++  createdAt: 0,
++})
++/** The record of the same delivery, which can land on either side of it. */
++const record = (n: number): SystemMessage => ({
++  id: `e_obsfired_sub_${n}`,
++  role: 'system',
++  kind: 'observer-fired',
++  content: 'CI',
++  observer: {
++    observer_id: 'sub',
++    target: 'harness::send',
++    once: false,
++    retired: false,
++    fired_at: 0,
++  },
++  createdAt: 0,
++})
++const call = (
++  id: string,
++  extra: Partial<FunctionCallMessage> = {},
++): FunctionCallMessage => ({
++  id,
++  role: 'function-call',
++  functionId: 'github::checks',
++  input: {},
++  output: {},
++  createdAt: 0,
++  ...extra,
++})
++
++const answer = reply('answer', 'Do not deploy.')
++const update = reply('update')
++const final = reply('final', 'Both reviews approved.')
++
++/** The replies that fold. */
++const updatesIn = (messages: Message[], idle = true) => [
++  ...supersededUpdates(messages, { idle }).updates,
++]
++
++describe("T3 Code's cases", () => {
++  it('folds a brief update only once a newer reply replaces it', () => {
++    expect(updatesIn([answer, wake(1), update, wake(2), final])).toEqual([
++      'update',
++    ])
++    expect(updatesIn([answer, wake(1), update])).toEqual([])
++  })
++
++  it('keeps findings and pictures, even when a call ends their run', () => {
++    const report = reply('report', 'x'.repeat(400))
++    const shot = reply('shot', '![After](/tmp/after.png)')
++    expect(
++      updatesIn([
++        answer,
++        wake(1),
++        report,
++        call('c'),
++        wake(2),
++        shot,
++        wake(3),
++        final,
++      ]),
++    ).toEqual([])
++  })
++
++  it('keeps an update when the next wake never replied', () => {
++    expect(updatesIn([answer, wake(1), update, wake(2)])).toEqual([])
++    expect(updatesIn([answer, wake(1), update, wake(2), call('c')])).toEqual([])
++  })
++
++  it('keeps the update a message was written after, while a run went on', () => {
++    expect(
++      updatesIn([
++        answer,
++        wake(1),
++        update,
++        wake(2),
++        note('progress'),
++        call('c'),
++        person(),
++        final,
++      ]),
++    ).toEqual([])
++  })
++
++  it('takes a wake run for an answer once the person wrote into it', () => {
++    expect(
++      updatesIn([
++        answer,
++        wake(1),
++        person(),
++        wake(2),
++        reply('steered'),
++        wake(3),
++        final,
++      ]),
++    ).toEqual([])
++  })
++
++  it('keeps what stands around a question to the person', () => {
++    expect(
++      updatesIn([
++        answer,
++        wake(1),
++        update,
++        wake(2),
++        call('ask', { functionId: 'harness::ask' }),
++        reply('decided'),
++        wake(3),
++        final,
++      ]),
++    ).toEqual([])
++  })
++
++  it('takes no progress note for the answer', () => {
++    expect(
++      updatesIn([person(), note('note'), wake(1), update, wake(2), final]),
++    ).toEqual([])
++  })
++
++  it('takes the first update for the answer when the run before said nothing', () => {
++    expect(
++      updatesIn([
++        person(),
++        call('c'),
++        wake(1),
++        update,
++        wake(2),
++        reply('second'),
++        wake(3),
++        final,
++      ]),
++    ).toEqual(['second'])
++  })
++
++  it.each([
++    ['before', [call('child'), reply('summary', 'x'.repeat(200))]],
++    ['after', [reply('summary', 'x'.repeat(200)), call('child')]],
++  ])('keeps the answer above a wake, a call landing %s it', (_, run) => {
++    const { folded } = supersededUpdates(
++      [person(), ...run, wake(1), call('c'), update, wake(2), final],
++      { idle: true },
++    )
++    expect(folded.has('summary')).toBe(false)
++    expect(folded.has('update')).toBe(true)
++  })
++})
++
++describe('supersededUpdates', () => {
++  it('folds the wake and the calls with the update they led to', () => {
++    const { folded } = supersededUpdates(
++      [
++        person(),
++        answer,
++        // The record can come first: it still belongs to the wake after it.
++        record(1),
++        wake(1),
++        note('note'),
++        call('c'),
++        update,
++        wake(2),
++        record(2),
++        final,
++      ],
++      { idle: true },
++    )
++    expect([...folded].sort()).toEqual(
++      ['c', 'e_fire_sub_1', 'e_obsfired_sub_1', 'note', 'update'].sort(),
++    )
++  })
++
++  it('folds the checks that said "not yet" with the wake they led up to', () => {
++    const skip = { ...record(9), id: 'e_obsskip_sub_condition_9' }
++    const { folded } = supersededUpdates(
++      [answer, skip, wake(1), update, wake(2), final],
++      { idle: true },
++    )
++    expect(folded.has(skip.id)).toBe(true)
++    // Nothing replaced it yet: it says what the chat waits for now.
++    const last = [answer, wake(1), update, skip]
++    expect(supersededUpdates(last, { idle: true }).folded.size).toBe(0)
++  })
++
++  it('stops at 120 characters', () => {
++    const run = (length: number) =>
++      updatesIn([
++        answer,
++        wake(1),
++        reply('u', ` ${'x'.repeat(length)}\n`),
++        wake(2),
++        final,
++      ])
++    expect(run(UPDATE_MAX_CHARS - 1)).toEqual(['u'])
++    expect(run(UPDATE_MAX_CHARS)).toEqual([])
++  })
++
++  it('never folds above the next message of the person what was newest there', () => {
++    const chat = [
++      answer,
++      wake(1),
++      reply('first'),
++      wake(2),
++      reply('second'),
++      person(),
++      reply('reaction'),
++      wake(3),
++      update,
++      wake(4),
++      final,
++    ]
++    expect(updatesIn(chat)).toEqual(['first', 'update'])
++  })
++
++  it.each<[string, Message]>([
++    ['a waiting approval', call('x', { pendingApproval: true })],
++    ['a running call', call('x', { running: true })],
++    ['a change to a file', call('x', { functionId: 'coder::update-file' })],
++    ["an agent's own edit", call('x', { functionId: 'claude-code::Edit' })],
++    [
++      'a failure',
++      {
++        id: 'x',
++        role: 'system',
++        kind: 'turn-failure',
++        content: 'failed',
++        createdAt: 0,
++      },
++    ],
++    [
++      'a stop',
++      {
++        id: 'x',
++        role: 'system',
++        kind: 'notice',
++        content: 'stopped by user.',
++        createdAt: 0,
++      },
++    ],
++    ['a reply that was cut off', reply('x', 'Half a', { stopReason: 'error' })],
++    [
++      'a picture',
++      reply('x', '', {
++        pictures: [{ id: 'p', name: 'a.png' } as never],
++      }),
++    ],
++  ])('keeps a run in sight with %s in it', (_, kept) => {
++    expect(updatesIn([answer, wake(1), kept, update, wake(2), final])).toEqual(
++      [],
++    )
++  })
++
++  it("keeps a run whose call's card stays in sight", () => {
++    const messages = [answer, wake(1), call('card'), update, wake(2), final]
++    const { updates } = supersededUpdates(messages, {
++      idle: true,
++      staysInSight: (c) => c.id === 'card',
++    })
++    expect(updates.size).toBe(0)
++  })
++
++  it('lets a failed or silent run replace nothing', () => {
++    const failed = reply('failed', 'Half', { stopReason: 'aborted' })
++    expect(updatesIn([answer, wake(1), update, wake(2), failed])).toEqual([])
++    const silent = reply('silent', '  ')
++    expect(updatesIn([answer, wake(1), update, wake(2), silent])).toEqual([])
++  })
++
++  it('waits for the running turn to end on its reply', () => {
++    const chat = (last: AssistantMessage) => [
++      answer,
++      wake(1),
++      update,
++      wake(2),
++      last,
++    ]
++    expect(
++      updatesIn(chat(reply('n', 'Both', { streaming: true })), false),
++    ).toEqual([])
++    expect(updatesIn(chat(note('n')), false)).toEqual([])
++    // Over, though the chat already works on what comes next.
++    expect(updatesIn(chat(final), false)).toEqual(['update'])
++  })
++
++  it('reads an older transcript, which has no stop reason', () => {
++    const old = (id: string) => reply(id, id, { stopReason: undefined })
++    expect(
++      updatesIn([old('a'), wake(1), old('b'), call('c'), wake(2), old('d')]),
++    ).toEqual([])
++    expect(updatesIn([old('a'), wake(1), old('b'), wake(2), old('d')])).toEqual(
++      ['b'],
++    )
++  })
++
++  it('asks no answer of `/compact`', () => {
++    const compact = { ...person('compact'), command: true }
++    expect(
++      updatesIn([answer, wake(1), update, compact, wake(2), final]),
++    ).toEqual(['update'])
++  })
++})
++
++describe('foldUpdateRows', () => {
++  const none = new Set<string>()
++  const fold = (
++    messages: Message[],
++    options: Partial<Parameters<typeof foldUpdateRows>[2]> = {},
++  ) =>
++    foldUpdateRows(
++      flattenTimelineRows(
++        groupTimelineActivities(
++          observerActivityRows(functionCallGroups(messages)),
++        ),
++      ),
++      supersededUpdates(messages, { idle: true }),
++      { opened: none, ...options },
++    )
++  const waiting = [
++    answer,
++    wake(1),
++    reply('u1'),
++    wake(2),
++    call('c2'),
++    reply('u2'),
++    wake(3),
++    call('silent'),
++    wake(4),
++    reply('u4'),
++    wake(5),
++    final,
++  ]
++
++  it('puts one line where the updates were, and counts the replies', () => {
++    const rows = fold(waiting)
++    expect(rows.map((row) => row.key)).toEqual([
++      'answer',
++      'updates:e_fire_sub_1',
++      'e_fire_sub_5',
++      'final',
++    ])
++    expect(rows[1]).toMatchObject({ kind: 'updates', count: 3, open: false })
++  })
++
++  it('shows the same rows under the same keys once opened', () => {
++    const plain = fold(waiting, { keep: () => true }).map((row) => row.key)
++    const open = fold(waiting, { opened: new Set(['u1']) })
++    expect(open[1]).toMatchObject({ kind: 'updates', count: 3, open: true })
++    expect(
++      open.filter((row) => row.kind !== 'updates').map((row) => row.key),
++    ).toEqual(plain)
++  })
++
++  it('keeps its key and stays open when older updates load above it', () => {
++    const page = waiting.slice(3)
++    const [line] = fold([answer, ...page]).filter((r) => r.kind === 'updates')
++    const [longer] = fold(waiting, {
++      opened: new Set(['u2']),
++      knownKeys: new Set([line.key]),
++    }).filter((row) => row.kind === 'updates')
++    expect(longer).toMatchObject({ key: line.key, count: 3, open: true })
++  })
++
++  it('leaves a row it is told to keep, and folds around it', () => {
++    const rows = fold(waiting, { keep: (key) => key === 'u2' })
++    expect(rows.map((row) => row.key)).toEqual([
++      'answer',
++      'updates:e_fire_sub_1',
++      'u2',
++      'updates:e_fire_sub_3',
++      'e_fire_sub_5',
++      'final',
++    ])
++  })
++
++  it('makes no line of wakes that said nothing', () => {
++    const rows = fold([answer, wake(1), call('c'), wake(2), final])
++    expect(rows.some((row) => row.kind === 'updates')).toBe(false)
++  })
++})
+diff --git a/ade/web/src/components/chat/update-folds.ts b/ade/web/src/components/chat/update-folds.ts
+new file mode 100644
+index 0000000000..1a8e36c73c
+--- /dev/null
++++ b/ade/web/src/components/chat/update-folds.ts
+@@ -0,0 +1,247 @@
++import { observerActivityPairKey } from '@/components/observer-activity/grouping'
++import type {
++  AssistantMessage,
++  FunctionCallMessage,
++  Message,
++} from '@/types/chat'
++import { type FlatTimelineRow, rowEntryIds } from './transcript-window'
++
++/**
++ * Which short updates of a chat a newer reply has replaced. The rule is
++ * T3 Code's (`selectSupersededTurnFoldUpdateIds`, see ade/NOTICE), read from
++ * iii's messages.
++ */
++
++/** From this length on a reply is a finding, not an update: it never folds. */
++export const UPDATE_MAX_CHARS = 120
++
++const IMAGE_RE = /!\[[^\]]*\]/
++
++/** The calls that change files, by what iii and the agents' harnesses name them. */
++const FILE_CHANGE_RE =
++  /^(?:coder::(?:create|update|delete)-file|claude-code::(?:Edit|MultiEdit|Write|NotebookEdit)|codex::apply_patch|agent::(?:edit|delete|move))$/
++
++export interface SupersededUpdates {
++  /** Every message that folds: the updates, and what led to each of them. */
++  folded: ReadonlySet<string>
++  /** The replies among them, which are what the line counts. */
++  updates: ReadonlySet<string>
++}
++
++/** What one wake, or one message of the person, set off. */
++interface Run {
++  ids: string[]
++  updates: string[]
++  /** A wake started it after the person had their answer. */
++  wake: boolean
++  /** Something in it must stay in sight, so all of it does. */
++  stays: boolean
++  replied: boolean
++  /** Its last row is a reply the agent ended on. */
++  ended: boolean
++}
++
++function isBrief(reply: AssistantMessage): boolean {
++  return (
++    reply.content.trim().length < UPDATE_MAX_CHARS &&
++    !reply.pictures?.length &&
++    !IMAGE_RE.test(reply.content)
++  )
++}
++
++/** Said on the way to more calls. An older transcript has no `stopReason`. */
++function isNote(reply: AssistantMessage, next: Message | undefined): boolean {
++  return (
++    reply.streaming === true ||
++    (reply.stopReason === undefined
++      ? next?.role === 'function-call'
++      : reply.stopReason === 'function_call') ||
++    (reply.content.trim() === '' && !reply.pictures?.length)
++  )
++}
++
++/**
++ * The brief replies to a wake that a later run's reply replaced, each with
++ * the wake and the calls before it. The first reply after a message of the
++ * person, or after a question to them, never counts, even when a wake had to
++ * deliver it. A progress note replaces nothing, and neither does a reply that
++ * was cut off: the update above it is still the newest.
++ *
++ * `idle` says whether the chat's last run is over. `staysInSight` is the
++ * list's word on a call whose card stays when its batch folds.
++ */
++export function supersededUpdates(
++  messages: readonly Message[],
++  {
++    idle,
++    staysInSight = () => false,
++  }: {
++    idle: boolean
++    staysInSight?: (call: FunctionCallMessage) => boolean
++  },
++): SupersededUpdates {
++  const folded = new Set<string>()
++  const updates = new Set<string>()
++  // A wake's record can land before the message that wakes the agent.
++  const wakeKeys = new Set<string>()
++  for (const m of messages) {
++    if (m.role !== 'user') continue
++    const key = observerActivityPairKey(m)
++    if (key) wakeKeys.add(key)
++  }
++  const runs = new Map<string, Run>()
++  // Events since the last reply: the list shows them with the next wake.
++  let waiting: string[] = []
++
++  let answered = false
++  let earlier: Run[] = []
++  const startRun = (wake: boolean): Run => ({
++    ids: [],
++    updates: [],
++    wake,
++    stays: false,
++    replied: false,
++    ended: false,
++  })
++  let run = startRun(false)
++  const endRun = () => {
++    if (run.replied) {
++      for (const past of earlier) {
++        if (!past.wake || past.stays) continue
++        for (const id of past.ids) folded.add(id)
++        for (const id of past.updates) updates.add(id)
++      }
++      earlier = []
++    }
++    earlier.push(run)
++  }
++
++  messages.forEach((m, index) => {
++    if (m.role === 'user') {
++      // `/compact` asks the agent nothing.
++      if (m.command) return
++      if (m.validation) {
++        run.ids.push(m.id)
++        run.ended = false
++        return
++      }
++      endRun()
++      if (!m.notification && !m.reaction) {
++        answered = false
++        earlier = []
++        waiting = []
++        run = startRun(false)
++        return
++      }
++      run = startRun(answered)
++      run.ids.push(...waiting, m.id)
++      waiting = []
++      const key = observerActivityPairKey(m)
++      if (key) runs.set(key, run)
++      return
++    }
++    if (m.role === 'system' && m.kind === 'observer-fired') {
++      const key = observerActivityPairKey(m)
++      const own = key ? runs.get(key) : undefined
++      if (own) own.ids.push(m.id)
++      else if (run.ended || (key && wakeKeys.has(key))) waiting.push(m.id)
++      else run.ids.push(m.id)
++      return
++    }
++    run.ids.push(m.id)
++    run.ended = false
++    if (m.role === 'system') {
++      // What only the model was told goes with the run. A failure, a stop or
++      // a compaction is the person's to see.
++      const quiet =
++        m.kind === 'skills' ||
++        m.kind === 'model-note' ||
++        m.id.endsWith(':checklist')
++      if (!quiet) run.stays = true
++    } else if (m.role === 'thought') {
++      if (m.streaming) run.stays = true
++    } else if (m.role === 'function-call') {
++      if (m.functionId === 'harness::ask') {
++        // What follows answers the person, not the wake.
++        run.stays = true
++        run.wake = false
++        answered = false
++        earlier = []
++      } else if (
++        m.running ||
++        m.pendingApproval ||
++        FILE_CHANGE_RE.test(m.functionId) ||
++        // Asked last, and of wakes only: a card's answer takes work.
++        (run.wake && !run.stays && staysInSight(m))
++      ) {
++        run.stays = true
++      }
++    } else if (m.stopReason === 'error' || m.stopReason === 'aborted') {
++      run.stays = true
++    } else {
++      if (m.streaming || !isBrief(m)) run.stays = true
++      if (isNote(m, messages[index + 1])) return
++      answered = true
++      run.replied = true
++      run.ended = m.stopReason === 'end'
++      run.updates.push(m.id)
++    }
++  })
++  // A working chat's last run replaces nothing before it is over. One that
++  // ended on its reply is: the chat works on the next wake.
++  if (idle || run.ended) endRun()
++  return { folded, updates }
++}
++
++/**
++ * The rows with each stretch of folded ones behind one line. A row folds only
++ * when all of it does, and `keep` can hold one back by its key. The line
++ * takes its key from a row behind it, one already in use (`knownKeys`) where
++ * there is one: an older page or a newer update only makes the stretch longer.
++ * It is open when any of its rows was opened, so it stays open then too.
++ */
++export function foldUpdateRows(
++  rows: readonly FlatTimelineRow[],
++  { folded, updates }: SupersededUpdates,
++  {
++    opened,
++    keep = () => false,
++    knownKeys = new Set(),
++  }: {
++    opened: ReadonlySet<string>
++    keep?: (key: string) => boolean
++    knownKeys?: ReadonlySet<string>
++  },
++): FlatTimelineRow[] {
++  const output: FlatTimelineRow[] = []
++  let stretch: FlatTimelineRow[] = []
++  const flush = () => {
++    const count = stretch.filter((row) => updates.has(row.key)).length
++    // A wake that said nothing is no update to count.
++    if (count === 0) output.push(...stretch)
++    else {
++      const keys = stretch.map((row) => `updates:${row.key}`)
++      const open = stretch.some((row) => opened.has(row.key))
++      output.push({
++        kind: 'updates',
++        key: keys.find((key) => knownKeys.has(key)) ?? keys[0],
++        rows: stretch,
++        count,
++        open,
++        staggerIndex: stretch[0].staggerIndex,
++      })
++      if (open) output.push(...stretch)
++    }
++    stretch = []
++  }
++  for (const row of rows) {
++    if (!keep(row.key) && rowEntryIds(row).every((id) => folded.has(id))) {
++      stretch.push(row)
++      continue
++    }
++    flush()
++    output.push(row)
++  }
++  flush()
++  return output
++}
+diff --git a/ade/web/src/components/chat/use-update-folds.ts b/ade/web/src/components/chat/use-update-folds.ts
+new file mode 100644
+index 0000000000..f0bacf8e5a
+--- /dev/null
++++ b/ade/web/src/components/chat/use-update-folds.ts
+@@ -0,0 +1,117 @@
++import { useLayoutEffect, useMemo, useRef, useState } from 'react'
++import { useFoldUpdates } from '@/lib/fold-updates'
++import type { FunctionCallMessage, Message } from '@/types/chat'
++import { type FlatTimelineRow, rowEntryIds } from './transcript-window'
++import { foldUpdateRows, supersededUpdates } from './update-folds'
++
++type UpdatesRow = Extract<FlatTimelineRow, { kind: 'updates' }>
++
++const NONE: ReadonlySet<string> = new Set()
++
++const linesOf = (rows: readonly FlatTimelineRow[]): UpdatesRow[] =>
++  rows.filter((row): row is UpdatesRow => row.kind === 'updates')
++
++/** `opened` with this line's rows in it, or without them. */
++function withLine(
++  opened: ReadonlySet<string>,
++  line: UpdatesRow,
++  open: boolean,
++): ReadonlySet<string> {
++  const next = new Set(opened)
++  for (const { key } of line.rows) {
++    if (open) next.add(key)
++    else next.delete(key)
++  }
++  return next
++}
++
++/**
++ * The list's rows, with the earlier updates of a waiting chat behind one line
++ * where the setting says so, and which of those lines the reader opened.
++ */
++export function useUpdateFolds(
++  rows: FlatTimelineRow[],
++  {
++    messages,
++    idle,
++    staysInSight,
++    reading,
++    touched,
++    focusMessageId,
++  }: {
++    messages: readonly Message[]
++    idle: boolean
++    staysInSight: (call: FunctionCallMessage) => boolean
++    /** Someone scrolled up to read or is selecting text: nothing folds now. */
++    reading: boolean
++    /** Rows someone clicked or typed in: these don't fold at all. */
++    touched: ReadonlySet<string>
++    /** A landing on a folded message opens its line. */
++    focusMessageId?: string | null
++  },
++): {
++  rows: FlatTimelineRow[]
++  /** Keys of the rows behind a closed line. */
++  hidden: ReadonlySet<string>
++  toggle: (line: UpdatesRow) => void
++} {
++  const enabled = useFoldUpdates()
++  const [opened, setOpened] = useState(NONE)
++  // Both are of the last commit: the lines' keys, and the rows that stood in
++  // the open. While the setting is off none did, so turning it on folds.
++  const lineKeysRef = useRef(NONE)
++  const shownKeysRef = useRef(NONE)
++
++  const superseded = useMemo(
++    () =>
++      enabled ? supersededUpdates(messages, { idle, staysInSight }) : null,
++    [enabled, messages, idle, staysInSight],
++  )
++  const folded = useMemo(
++    () =>
++      superseded
++        ? foldUpdateRows(rows, superseded, {
++            opened,
++            keep: (key) =>
++              (reading || touched.has(key)) && shownKeysRef.current.has(key),
++            knownKeys: lineKeysRef.current,
++          })
++        : rows,
++    [rows, superseded, opened, reading, touched],
++  )
++  useLayoutEffect(() => {
++    const lines = linesOf(folded)
++    const behind = new Set(lines.flatMap((line) => line.rows.map((r) => r.key)))
++    lineKeysRef.current = new Set(lines.map((line) => line.key))
++    shownKeysRef.current = enabled
++      ? new Set(folded.map((r) => r.key).filter((key) => !behind.has(key)))
++      : NONE
++  }, [enabled, folded])
++
++  // Opened in the render the request arrives, and for good: the request is
++  // handed back as soon as the row is on screen.
++  const landing = focusMessageId
++    ? linesOf(folded).find(
++        (line) =>
++          !line.open &&
++          line.rows.some((row) => rowEntryIds(row).includes(focusMessageId)),
++      )
++    : undefined
++  if (landing) setOpened(withLine(opened, landing, true))
++
++  const hidden = useMemo(
++    () =>
++      new Set(
++        linesOf(folded)
++          .filter((line) => !line.open)
++          .flatMap((line) => line.rows.map((row) => row.key)),
++      ),
++    [folded],
++  )
++  return {
++    rows: folded,
++    hidden,
++    toggle: (line) =>
++      setOpened((current) => withLine(current, line, !line.open)),
++  }
++}
+diff --git a/ade/web/src/lib/engine-storage.ts b/ade/web/src/lib/engine-storage.ts
+index 6c2caff560..9951e83b69 100644
+--- a/ade/web/src/lib/engine-storage.ts
++++ b/ade/web/src/lib/engine-storage.ts
+@@ -31,6 +31,7 @@ export const SHARED_STORAGE_KEYS: ReadonlySet<string> = new Set([
+   ...ENGINE_LIST_KEYS,
+   'iii-theme',
+   'iii-send-key',
++  'iii-fold-updates',
+   'iii-ui-sounds-enabled',
+   'iii-completion-bell-enabled',
+   'iii-new-chat-mode',
+diff --git a/ade/web/src/lib/fold-updates.ts b/ade/web/src/lib/fold-updates.ts
+new file mode 100644
+index 0000000000..c514fb4007
+--- /dev/null
++++ b/ade/web/src/lib/fold-updates.ts
+@@ -0,0 +1,43 @@
++import { useSyncExternalStore } from 'react'
++
++/**
++ * Whether a short reply to a background event folds once a newer one
++ * replaced it (`components/chat/update-folds.ts`). Off until someone turns it
++ * on. Per browser, like the send key.
++ */
++const KEY = 'iii-fold-updates'
++const CHANGE_EVENT = 'iii:fold-updates'
++
++export function loadFoldUpdates(): boolean {
++  try {
++    return localStorage.getItem(KEY) === 'true'
++  } catch {
++    return false
++  }
++}
++
++export function saveFoldUpdates(enabled: boolean): void {
++  try {
++    localStorage.setItem(KEY, String(enabled))
++  } catch {
++    // best-effort browser preference
++  }
++  window.dispatchEvent(new Event(CHANGE_EVENT))
++}
++
++function subscribe(onChange: () => void): () => void {
++  // Another tab's change arrives as a storage event; this tab's as ours.
++  const onStorage = (event: StorageEvent) => {
++    if (event.key === KEY) onChange()
++  }
++  window.addEventListener(CHANGE_EVENT, onChange)
++  window.addEventListener('storage', onStorage)
++  return () => {
++    window.removeEventListener(CHANGE_EVENT, onChange)
++    window.removeEventListener('storage', onStorage)
++  }
++}
++
++export function useFoldUpdates(): boolean {
++  return useSyncExternalStore(subscribe, loadFoldUpdates, () => false)
++}
+diff --git a/ade/web/src/pages/Configuration/lib/general-settings-index.ts b/ade/web/src/pages/Configuration/lib/general-settings-index.ts
+index 45a3178a36..e89dffea45 100644
+--- a/ade/web/src/pages/Configuration/lib/general-settings-index.ts
++++ b/ade/web/src/pages/Configuration/lib/general-settings-index.ts
+@@ -17,6 +17,7 @@ export const GENERAL_ANCHOR = {
+   soundCheck: 'settings-general-sound-check',
+   chat: 'settings-general-chat',
+   sendKey: 'settings-general-send-key',
++  foldUpdates: 'settings-general-fold-updates',
+   projects: 'settings-general-projects',
+   sessionDescriptions: 'settings-general-session-descriptions',
+   claudeAccounts: 'settings-general-claude-accounts',
+@@ -126,6 +127,22 @@ const BASE_FIELDS: SettingsSearchField[] = [
+     ],
+     anchor: A.sendKey,
+   },
++  {
++    key: 'fold-updates',
++    label: 'Fold earlier updates',
++    trail: ['Chat'],
++    description:
++      'Short replies to background events fold once a newer reply replaces them.',
++    keywords: [
++      'collapse',
++      'hide',
++      'background',
++      'observer',
++      'waiting',
++      'status',
++    ],
++    anchor: A.foldUpdates,
++  },
+ ]
+ 
+ /** Chat › Projects, on an engine with chat projects (chat-projects §1.3.7). */
+diff --git a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx
+index 2f962b2558..ce4d7fe8c2 100644
+--- a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx
++++ b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.test.tsx
+@@ -167,3 +167,17 @@ describe('Settings › Chat › Skip permission prompts', () => {
+     expect(document.getElementById(GENERAL_ANCHOR.skipPermissions)).toBeNull()
+   })
+ })
++
++describe('Settings › Chat › Fold earlier updates', () => {
++  it('is off until it is turned on, for this browser', () => {
++    localStorage.removeItem('iii-fold-updates')
++    const toggle = document
++      .getElementById(GENERAL_ANCHOR.foldUpdates)
++      ?.querySelector<HTMLElement>('[role="switch"]')
++    expect(toggle?.getAttribute('aria-checked')).toBe('false')
++    act(() => toggle?.click())
++    expect(toggle?.getAttribute('aria-checked')).toBe('true')
++    expect(localStorage.getItem('iii-fold-updates')).toBe('true')
++    localStorage.removeItem('iii-fold-updates')
++  })
++})
+diff --git a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+index 16fde79746..9dd44c894b 100644
+--- a/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
++++ b/ade/web/src/pages/Configuration/tabs/ConsoleSettingsTab.tsx
+@@ -51,6 +51,7 @@ import {
+   subscribeCompletionBellPreference,
+ } from '@/lib/completion-bell'
+ import { useConversationsCtxOptional } from '@/lib/conversations-context'
++import { saveFoldUpdates, useFoldUpdates } from '@/lib/fold-updates'
+ import { shortcutPlatform } from '@/lib/keybindings/bindings'
+ import {
+   type NewChatMode,
+@@ -171,6 +172,7 @@ export function ConsoleSettingsTab({
+   const newChatMode = useNewChatMode()
+   const sendKey = useSendKey()
+   const sendKeyOptions = useMemo(buildSendKeyOptions, [])
++  const foldUpdates = useFoldUpdates()
+ 
+   // Deployment defaults from the approval-gate configuration entry (single source).
+   const [defaultMode, setDefaultMode] = useState<PermissionMode>('manual')
+@@ -554,6 +556,19 @@ export function ConsoleSettingsTab({
+               </Select>
+             }
+           />
++          <SettingsRow
++            id={GENERAL_ANCHOR.foldUpdates}
++            label="Fold earlier updates"
++            description="Short replies to background events fold once a newer reply replaces them."
++            layout="inline"
++            control={
++              <Switch
++                aria-label="Fold earlier updates"
++                checked={foldUpdates}
++                onCheckedChange={saveFoldUpdates}
++              />
++            }
++          />
+         </SettingsList>
+       </SettingsSection>
+ 

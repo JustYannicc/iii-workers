@@ -1,0 +1,230 @@
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 878bd897e4..940a2c7547 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -30,6 +30,7 @@
+ 
+ ### Added
+ 
++- Alt+Page Up and Alt+Page Down go to the previous and the next turn of a chat, also while you type.
+ - **A chat in Claude Code, Codex or another agent takes the name its agent gives it.** The first
+   words stay as its title only until then (`title_by: "client"`).
+ - **A chat that only reads says so.** An investigation of Sentinel's is held to the functions it
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index 40c42d1a3f..7991691f61 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -324,6 +324,7 @@ import {
+   skillSelectionForSend,
+   turnEstablishedFrom,
+ } from './system-prompt-selection'
++import type { StepToTurn } from './TranscriptMinimap'
+ import { deriveTurnVisualState } from './turn-visual-state'
+ import {
+   type AwaitingQuestion,
+@@ -581,6 +582,7 @@ export function ChatView({
+   const composerId = useId()
+   const viewRef = useRef<HTMLElement>(null)
+   const stepRef = useRef<StepToMessage>(null)
++  const turnStepRef = useRef<StepToTurn>(null)
+   const followEndRef = useRef<() => void>(null)
+   // What the person sends here is where they want to be from then on.
+   const [sentHere, setSentHere] = useState(0)
+@@ -4448,6 +4450,29 @@ export function ChatView({
+         keywords: ['up', 'read', 'inspect'],
+         run: () => stepRef.current?.(-1),
+       },
++      // A long chat is read turn by turn. While typing too: the message box
++      // has the keyboard most of the time.
++      {
++        id: 'previous-turn',
++        title: 'Previous turn',
++        detail: 'Go to the turn before the one in view',
++        keywords: ['up', 'read', 'question', 'jump'],
++        shortcut: 'Alt+PageUp',
++        firesWhileTyping: true,
++        // A side chat has no line map to go by.
++        enabled: () => turnStepRef.current !== null,
++        run: () => turnStepRef.current?.(-1),
++      },
++      {
++        id: 'next-turn',
++        title: 'Next turn',
++        detail: 'Go to the turn after the one in view',
++        keywords: ['down', 'read', 'question', 'jump'],
++        shortcut: 'Alt+PageDown',
++        firesWhileTyping: true,
++        enabled: () => turnStepRef.current !== null,
++        run: () => turnStepRef.current?.(1),
++      },
+       {
+         id: 'latest',
+         title: 'Scroll to latest message',
+@@ -5082,6 +5107,7 @@ export function ChatView({
+                       <BackgroundStoreContext.Provider value={backgroundStore}>
+                         <MessageList
+                           stepRef={stepRef}
++                          turnStepRef={turnStepRef}
+                           followEndRef={followEndRef}
+                           messages={shownMessages}
+                           header={
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index 67d14877ac..b5abf8af1e 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -107,7 +107,7 @@ import {
+   useTailReturn,
+ } from './reader-scroll'
+ import { createRowHeights } from './row-heights'
+-import { TranscriptMinimap } from './TranscriptMinimap'
++import { type StepToTurn, TranscriptMinimap } from './TranscriptMinimap'
+ import {
+   isAtTail,
+   nextTailScrollTop,
+@@ -274,6 +274,7 @@ interface MessageListProps {
+   onShowObservers?: () => void
+   /** Moves the focus to the next or previous message, mounted or not. */
+   stepRef?: Ref<StepToMessage>
++  turnStepRef?: Ref<StepToTurn>
+   /** To the end, and follow it: what a person sends has to be seen. Called
+    *  right before the message is added, which then lands as in any chat. */
+   followEndRef?: Ref<() => void>
+@@ -594,6 +595,7 @@ export function MessageList({
+   turnKey,
+   density = 'route',
+   sideChat = false,
++  turnStepRef,
+   header,
+   onResolveApproval,
+   onAlwaysAllow,
+@@ -2187,6 +2189,8 @@ export function MessageList({
+         onKeyDown={(event) => {
+           if (event.defaultPrevented) return
+           if (actsInField(event.target, event.key)) return
++          // With Alt, Page Up and Page Down go from turn to turn.
++          if (event.altKey && event.key.startsWith('Page')) return
+           // The keys the browser scrolls a focused list up with.
+           if (
+             event.key === 'ArrowUp' ||
+@@ -2223,6 +2227,7 @@ export function MessageList({
+       >
+         {windowed && !opening && !sideChat ? (
+           <TranscriptMinimap
++            stepRef={turnStepRef}
+             containerRef={containerRef}
+             contentRef={contentRef}
+             virtualizer={virtualizer}
+diff --git a/ade/web/src/components/chat/TimelineMinimap.tsx b/ade/web/src/components/chat/TimelineMinimap.tsx
+index 039f874750..9cd8d1f8b3 100644
+--- a/ade/web/src/components/chat/TimelineMinimap.tsx
++++ b/ade/web/src/components/chat/TimelineMinimap.tsx
+@@ -39,6 +39,8 @@ import {
+ export interface TimelineMinimapHandle {
+   setCurrentIndex(index: number | null): void
+   setAtEnd(atEnd: boolean): void
++  /** As the arrows do: to the next (1) or previous (-1) turn, if there is one. */
++  step(delta: 1 | -1): void
+ }
+ 
+ /** Where the map stands, measured on the pane. */
+@@ -171,7 +173,14 @@ export function TimelineMinimap({
+   ) {
+     setFocus(null)
+   }
+-  useImperativeHandle(ref, () => ({ setCurrentIndex, setAtEnd }), [])
++  useImperativeHandle(ref, () => ({
++    setCurrentIndex,
++    setAtEnd,
++    step: (delta) => {
++      const item = delta === 1 ? nextItem : previousItem
++      if (item) onSelect(item)
++    },
++  }))
+ 
+   // A rail too short for every item groups neighbours onto one strip; the pointer and
+   // keyboard still resolve single items.
+diff --git a/ade/web/src/components/chat/TranscriptMinimap.test.tsx b/ade/web/src/components/chat/TranscriptMinimap.test.tsx
+index 4737b1adc2..0bd2e131c2 100644
+--- a/ade/web/src/components/chat/TranscriptMinimap.test.tsx
++++ b/ade/web/src/components/chat/TranscriptMinimap.test.tsx
+@@ -33,6 +33,7 @@ vi.mock('./TimelineMinimap', async (original) => {
+ })
+ 
+ import { MessageList } from './MessageList'
++import type { StepToTurn } from './TranscriptMinimap'
+ 
+ /* A layout as small as the list needs: a pane of 800px, 400px beside the
+    messages, and rows of 100px (a user's) or 700px (a reply) in one column. */
+@@ -247,6 +248,25 @@ it('jumps land the message 24px under the top and stop following', () => {
+   expect(topOf('u58')).toBe(24)
+ })
+ 
++it('goes from turn to turn by key, as with the arrows, and stays at the ends', () => {
++  const step: { current: StepToTurn | null } = { current: null }
++  const go = (delta: 1 | -1) => {
++    act(() => step.current?.(delta))
++    settle()
++  }
++  open(turns(0, 60), { turnStepRef: step })
++  go(-1)
++  expect(topOf('u58')).toBe(24)
++  go(-1)
++  go(-1)
++  expect(topOf('u56')).toBe(24)
++  go(1)
++  expect(topOf('u57')).toBe(24)
++  scrollTo(0)
++  go(-1)
++  expect(list().scrollTop).toBe(0)
++})
++
+ it('from the keyboard to a message that is not mounted', () => {
+   open(turns(0, 60))
+   expect(topOf('u0')).toBeUndefined()
+diff --git a/ade/web/src/components/chat/TranscriptMinimap.tsx b/ade/web/src/components/chat/TranscriptMinimap.tsx
+index 46882e093c..1e3e090e8e 100644
+--- a/ade/web/src/components/chat/TranscriptMinimap.tsx
++++ b/ade/web/src/components/chat/TranscriptMinimap.tsx
+@@ -1,7 +1,9 @@
+ import {
++  type Ref,
+   type RefObject,
+   useCallback,
+   useEffect,
++  useImperativeHandle,
+   useLayoutEffect,
+   useRef,
+   useState,
+@@ -26,18 +28,24 @@ import { createTimelineMinimapItems } from './timeline-minimap-items'
+ import { type FlatTimelineRow, WINDOW_OVERSCAN_ROWS } from './transcript-window'
+ import { type TranscriptVirtualizer, viewportStart } from './use-jump-to-row'
+ 
++/** To the next (1) or previous (-1) turn. */
++export type StepToTurn = (delta: 1 | -1) => void
++
+ /**
+  * Ties the line map to the list: which turns are in view comes from the
+  * virtualizer's row places, since most rows are not in the DOM. It listens to
+  * the scroller itself, so scrolling draws the map and never the list.
+  */
+ export function TranscriptMinimap({
++  stepRef,
+   containerRef,
+   contentRef,
+   virtualizer,
+   rows,
+   onJump,
+ }: {
++  /** The keys for the previous and the next turn. */
++  stepRef?: Ref<StepToTurn>
+   containerRef: RefObject<HTMLElement | null>
+   contentRef: RefObject<HTMLElement | null>
+   virtualizer: TranscriptVirtualizer
+@@ -48,6 +56,7 @@ export function TranscriptMinimap({
+   const [itemsOf] = useState(createTimelineMinimapItems)
+   const items = itemsOf(rows)
+   const mapRef = useRef<TimelineMinimapHandle>(null)
++  useImperativeHandle(stepRef, () => (delta) => mapRef.current?.step(delta), [])
+   const [stripMap] = useState(() => new Map<string, HTMLSpanElement>())
+   const litStripsRef = useRef(new Set<HTMLSpanElement>())
+   const [pane, setPane] = useState<HTMLElement | null>(null)
