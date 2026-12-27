@@ -8,7 +8,7 @@ import type { Reading } from "./readings.ts";
 // What bookings took off comes back to a level seen shortly before. A limit
 // that rises well above it was refilled, or read from another subscription.
 const recentReadings = 5;
-const mostAbove = 0.1;
+export const mostAbove = 0.1;
 
 /** So many of the newest minutes only confirm the ones before them, where a rate
  * is measured. Most bookings are gone by then, even if some request ends every
@@ -28,6 +28,11 @@ const startOf = ({ periodMs }: QuotaLimit, resetAt: number | null) =>
 const near = (at: number, next: number) =>
   next - at < 2 * DEFAULT_MAX_SAMPLE_GAP_MS;
 
+/** Whether two answers give the same end of a period. A date that goes away or
+ * moves by more than a provider's rounding belongs to another period. */
+export const sameDate = (resetAt: number, next: number | null) =>
+  next !== null && Math.abs(next - resetAt) <= RESET_LEAD_MS;
+
 // A first date that comes late covers the readings since its period began.
 const continues = (
   quota: QuotaLimit,
@@ -38,7 +43,7 @@ const continues = (
 ) =>
   resetAt === null
     ? near(at, nextAt) && (startOf(quota, nextReset) ?? 0) <= at
-    : nextReset !== null && Math.abs(nextReset - resetAt) <= RESET_LEAD_MS;
+    : sameDate(resetAt, nextReset);
 
 const nearlyWhole = (limit: number | null, remaining: number) =>
   limit !== null && limit - remaining <= limit * mostAbove;

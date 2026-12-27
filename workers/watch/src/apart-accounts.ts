@@ -9,7 +9,7 @@ import { noReset, session } from "./claude-inventory.ts";
 import { lacksClaudeWeek } from "./claude-weeks.ts";
 import { minute } from "./page-quarters.ts";
 import type { Reading, RouteReading } from "./readings.ts";
-import { renewed } from "./subscription-cycle.ts";
+import { confirmingMinutes, mostAbove, sameDate } from "./settled-balances.ts";
 
 type Slot = Parameters<typeof lacksClaudeWeek>[0] &
   Pick<RouteReading, "account">;
@@ -111,32 +111,93 @@ const sessionsIn = (row: Reading) => {
 };
 type Session = ReturnType<typeof sessionsIn>[number];
 
-/** The most and the least that was left in these five hours so far. */
 interface Counted extends Session {
-  readonly low: number;
-  readonly most: number;
+  /** What was left in the same reading as it was stored. */
+  readonly stored: number;
+  /** Down to where the use of another account is counted. */
+  readonly confirmed: number;
+  /** What the readings of the last minutes left, oldest first. */
+  readonly recent: readonly Session[];
+  /** The five hours before these. */
+  readonly earlier?: Counted | undefined;
 }
 
-// Whether another five hours began between two readings. An unused limit has no
-// date, so its first one tells whether they began since. It can lie up to a
-// minute late.
-const begunSince = (last: Session, next: Session) =>
-  last.resetAt === null
-    ? next.resetAt !== null &&
+// Whether another five hours began between two readings. A balance that
+// bookings cannot explain rises only then, and so does a date that goes away or
+// moves. An unused limit has no date, so its first one tells whether they began
+// since. It can lie up to a minute late.
+const begunSince = (last: Session, next: Session) => {
+  if (next.left > last.left) {
+    return true;
+  }
+  if (last.resetAt === null) {
+    return (
+      next.resetAt !== null &&
       next.resetAt - next.periodMs > last.observedAt + RESET_LEAD_MS
-    : renewed(last.resetAt, next);
+    );
+  }
+  return !sameDate(last.resetAt, next.resetAt);
+};
 
 interface Week {
   readonly from: number;
   readonly to: number;
 }
 
+// The seats get all their use, bookings included. A limit that is whole again,
+// or has much more left than before, was refilled, also before its date.
+const usedBySeat = (last: Counted | undefined, next: Session, left: number) => {
+  if (!last) {
+    return 0;
+  }
+  const refilled =
+    last.stored < left &&
+    (left === next.limit || left - last.stored > next.limit * mostAbove);
+  return (begunSince(last, next) || refilled ? next.limit : last.stored) - left;
+};
+
+const minutesApart = (last: Session, next: Session) =>
+  (next.observedAt - last.observedAt) / minute;
+
+// One odd answer can look like other five hours. Those before go on when their
+// date and balance are back within minutes.
+const goingOn = (last: Counted | undefined, next: Session) => {
+  const earlier = last?.earlier;
+  if (
+    earlier &&
+    minutesApart(earlier, next) <= confirmingMinutes &&
+    !begunSince(earlier, next)
+  ) {
+    return earlier;
+  }
+  return last && !begunSince(last, next) ? last : undefined;
+};
+
+// Bookings still lower the last readings of a session. So the others get only
+// the use that five more minutes confirm. What a new session had used in its
+// first reading is left out: if it was none after all, it would count twice.
+const confirmedOf = (last: Counted | undefined, next: Session) => {
+  const same = goingOn(last, next);
+  const before = same?.confirmed ?? next.left;
+  const recent = [...(same?.recent ?? []), next];
+  const place = recent.findLastIndex(
+    (r) => minutesApart(r, next) >= confirmingMinutes
+  );
+  const confirmed = recent[place]?.left ?? before;
+  return {
+    confirmed,
+    earlier: same ? same.earlier : last && { ...last, earlier: undefined },
+    recent: recent.slice(Math.max(0, place)),
+    used: before - confirmed,
+  };
+};
+
 /** How much the seats kept apart did for each unit of the others' work, in the
  * week in which that was most. Only the five-hour limit counts the work of
  * both, as if a session were worth the same on each. Infinite where nothing
- * tells. */
+ * tells. `settled` has the same readings as `captured`. */
 export const seatShare = (
-  readings: readonly Reading[],
+  { captured, settled }: Record<"captured" | "settled", readonly Reading[]>,
   seats: ReadonlySet<string>,
   weeks: readonly Week[]
 ) => {
@@ -144,23 +205,24 @@ export const seatShare = (
     let [own, others] = [0, 0];
     let read = false;
     const open = new Map<string, Counted>();
-    for (const row of readings) {
-      const sessions = row.at >= from && row.at < to ? sessionsIn(row) : [];
-      for (const next of sessions) {
-        const { account, bucket, left, limit } = next;
-        const last = open.get(bucket);
-        const same = last && !begunSince(last, next) ? last : undefined;
-        const most = Math.max(left, same?.most ?? (last ? limit : left));
-        // A booking that has finished lowers a balance until the next answer
-        // knows the real use, and a rise takes that back. The others get only
-        // the use that the next reading confirms, the seats all of it.
-        const seat = seats.has(account);
-        const low = seat ? left : Math.max(left, same?.left ?? most);
-        const used = most - low - (same ? same.most - same.low : 0);
-        open.set(bucket, { ...next, low, most });
-        own += seat ? used : 0;
-        others += seat ? 0 : used;
-        read ||= seat;
+    for (const [index, row] of settled.entries()) {
+      const source = captured[index];
+      if (!source || row.at < from || row.at >= to) {
+        continue;
+      }
+      const stored = sessionsIn(source);
+      for (const [i, next] of sessionsIn(row).entries()) {
+        const last = open.get(next.bucket);
+        // The first reading has none before it that could take a booking back.
+        const left = (last && stored[i]?.left) ?? next.left;
+        const { used, ...counted } = confirmedOf(last, next);
+        if (seats.has(next.account)) {
+          own += usedBySeat(last, next, left);
+          read = true;
+        } else {
+          others += used;
+        }
+        open.set(next.bucket, { ...next, ...counted, stored: left });
       }
     }
     // A week without any use tells nothing.

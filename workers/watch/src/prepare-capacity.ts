@@ -113,7 +113,10 @@ export const prepareCapacity = (
   const captured = bridgeReadings(recorded);
   const { others, rows: readings, seats } = keepApart(captured);
   const apart = seats.size;
-  const history = punctualCodex(settleBalances(readings).rows);
+  // Both the plan and the share of the seats rest on settled balances. The
+  // speed settles its own few minutes.
+  const { rows: settled } = settleBalances(captured);
+  const history = punctualCodex(keepApart(settled).rows);
   const deferClaude = history.some(
     (row) => patternOf(row)?.providers.has("claude") === true
   );
@@ -487,7 +490,8 @@ export const prepareCapacity = (
   // a complete week they have done their share, for a larger one nobody knows.
   // What a little growth adds to that share lands on the others. It may take
   // half of their reserve.
-  const share = apart > 0 ? seatShare(captured, seats, training.periods) : 0;
+  const share =
+    apart > 0 ? seatShare({ captured, settled }, seats, training.periods) : 0;
   const growth = share === 0 ? 0.1 : Math.min(0.1, policy.reserve / 2 / share);
   const outgrown = ({ periods, runs }: ProjectionProvider) => {
     const weeks = runs?.flatMap((run) => run.provider.periods) ?? periods;
