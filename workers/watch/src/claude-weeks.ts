@@ -85,7 +85,11 @@ export const hasClaudeWeek = (route: RouteReading) => {
 
 /** A subscription without a weekly limit for all models. The Gateway lets such
  * a reading through only with the proxy's proof, so its limits identify it. */
-export const lacksClaudeWeek = (route: RouteReading) => {
+export const lacksClaudeWeek = (
+  route: Pick<RouteReading, "billing" | "connected" | "provider"> & {
+    readonly windows: readonly Pick<WindowReading, "claudeWindow">[];
+  }
+) => {
   const names = new Set(route.windows.map((w) => w.claudeWindow));
   return (
     route.provider === "claude" &&
