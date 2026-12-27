@@ -1,0 +1,29 @@
+name: Proof of a public commit of acp-client
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  SKIP_UI_BUILD: "1"
+jobs:
+  worker:
+    name: acp-client, tests and Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git 48d16d3941c1a286853e35e0d4c79b210ac8268b && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Build the worker's pages
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir acp-client/ui build
+      - name: Tests, format and Clippy
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          f=0; cargo fmt --check || f=1
+          t=0; cargo test --locked --all-features --no-fail-fast || t=1
+          c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
+          echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
