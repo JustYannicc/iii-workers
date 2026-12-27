@@ -178,6 +178,7 @@ export const worksWithoutSecret = (
 export const KEY_REPLACING = "credentials.key-renewal-unknown";
 
 const TROUBLES = new Map<string, AccountTrouble>([
+  ["check.launch-downloading", "launch_downloading"],
   ["check.launch-failed", "launch_failed"],
   ["check.launch-refused", "key_refused"],
   ["check.not-launched", "awaits_launch"],
@@ -209,6 +210,7 @@ export const troubleOf = (
 /** What stands against an account until something works, by its phrase. */
 const STANDS = new Set<string>([
   APP_SECRET_GONE,
+  "check.launch-downloading",
   "check.launch-failed",
   "check.refused",
   "check.unpaid",

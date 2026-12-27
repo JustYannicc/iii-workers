@@ -250,10 +250,27 @@ test("a launch the program ended because of the key asks for another; one that f
     return status?.state;
   };
   assert.equal(await says(launched(at)), "connected");
+  // The next ones are of launches that ended: one under way says nothing yet.
+  assert.equal(
+    await says(launched(at + 200, { state: "installing" })),
+    "connected"
+  );
   assert.equal(
     await says({ ...refusedAt(at + 500), code: "install_pending" }),
-    "connected",
-    "its build is still on its way"
+    "error",
+    "its new version was still on its way, so it did not run"
+  );
+  const downloading = await row();
+  assert.match(
+    downloading.status?.said ?? "",
+    /new version of Stealth was still downloading .* so it didn't run/u
+  );
+  assert.deepEqual(downloading.status?.fix, { does: "check" });
+  assert.equal(await says(launched(at + 700)), "connected");
+  assert.equal(
+    await says({ ...refusedAt(at + 800), code: "settings_changed" }),
+    "error",
+    "the browser launched something else, whatever the reason"
   );
   assert.equal(
     await says({ ...refusedAt(at + 1000), exit_code: 78 }),

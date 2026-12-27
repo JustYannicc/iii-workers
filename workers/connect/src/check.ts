@@ -415,15 +415,20 @@ const checkLaunch = Effect.fnUntraced(function* checkLaunch(
     );
     return "needs_sign_in";
   }
-  // The browser runs without it now, which its person should know: another program is another device
-  // to every site. The key itself may be fine, so nothing is asked of them.
-  if (launch?.said === "failed") {
+  // The browser runs without it now, or not at all, which its person should know: another program is
+  // another device to every site. The key itself may be fine, so nothing is asked of them.
+  if (launch?.said === "failed" || launch?.said === "downloading") {
     yield* saveCheck(record, (current) => ({
       ...withoutMisses(current),
       ...proofKept(current, service),
       checked_at: at,
       last_error: sayingOf(
-        say("check.launch-failed", { service: nameOf(service) })
+        say(
+          launch.said === "failed"
+            ? "check.launch-failed"
+            : "check.launch-downloading",
+          { service: nameOf(service) }
+        )
       ),
     }));
     return "unreachable";

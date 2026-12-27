@@ -125,6 +125,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "check.identity-moved",
       "check.first-no",
       "check.key",
+      "check.launch-downloading",
       "check.launch-failed",
       "check.launch-refused",
       "check.no-longer-allowed",
