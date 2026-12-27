@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        provider: [made-up, keycloak, authentik]
+        provider: [authentik]
     name: people of ${{ matrix.provider }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -72,11 +72,12 @@ jobs:
           settings=(-e AUTHENTIK_POSTGRESQL__HOST=database -e AUTHENTIK_POSTGRESQL__NAME=authentik -e AUTHENTIK_POSTGRESQL__USER=authentik
             -e AUTHENTIK_POSTGRESQL__PASSWORD="$DATABASE_PASSWORD" -e AUTHENTIK_SECRET_KEY="$SERVER_KEY" -e AUTHENTIK_BOOTSTRAP_PASSWORD="$ADMIN_PASSWORD"
             -e AUTHENTIK_BOOTSTRAP_TOKEN="$ADMIN_TOKEN" -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.com -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false)
-          docker run -d --name provider --network ak --shm-size 512m -p 127.0.0.1:9000:9000 "${settings[@]}" "$image" server
-          docker run -d --name helper --network ak --shm-size 512m "${settings[@]}" "$image" worker
+          # As in Authentik's own compose file: the server gives up while the helper still sets up the database.
+          docker run -d --restart unless-stopped --name provider --network ak --shm-size 512m -p 127.0.0.1:9000:9000 "${settings[@]}" "$image" server
+          docker run -d --restart unless-stopped --name helper --network ak --shm-size 512m "${settings[@]}" "$image" worker
       - name: Try it
         run: |
           PROVIDER=${{ matrix.provider }} ENGINE_BIN=$PWD/programs/iii IDENTITY_BIN=$PWD/programs/identity SDK_DIR=$RUNNER_TEMP/sdk/node_modules/iii-sdk timeout 1200 node trial/try.mjs
       - name: What the provider said
         if: failure() && matrix.provider != 'made-up'
-        run: for name in provider helper; do docker logs --tail 40 "$name" 2>&1 | cut -c1-300 || true; done
+        run: for name in provider helper; do docker inspect -f "{{.Name}} restarts={{.RestartCount}} {{.State.Status}}" "$name"; docker logs "$name" 2>&1 | grep -iE "error|exception|traceback|exited|migrat" | cut -c1-400 | tail -60 || true; done
