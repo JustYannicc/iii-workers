@@ -7,47 +7,48 @@ import {
   atLength,
   firstShown,
   linksFollow,
+  quotedName,
   startOfText,
 } from "person-approval/line";
-import type { Try } from "person-approval/line";
+import type { Try, Whole } from "person-approval/line";
 
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
-
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
+/** A name in quotes, whole, with all that nobody sees in it by its number (`quotedName`). */
+export const whole = quotedName;
 
 /** Whether a text that is cut says that links follow: until a line has no room for it at all. */
 let areLinksSaid = true;
 
-/** A text in quotes, or its start, at most `room` characters as shown, and what is said of the rest. */
-const cutTo = (words: string, room: number) => {
-  const start = startOfText(words, Math.max(room, LEAST), whole);
+/** A name or a text in quotes, or its start, at most `room` characters as shown, and what is said of the rest. */
+const cutTo = (words: string, room: number, inQuotes: Whole = whole) => {
+  const start = startOfText(
+    words,
+    Math.max(room, LEAST),
+    inQuotes,
+    inQuotes === whole
+  );
   return start === undefined
-    ? { isCut: false, links: undefined, shown: whole(words) }
+    ? { isCut: false, links: undefined, shown: inQuotes(words) }
     : {
         isCut: true,
         links: areLinksSaid
           ? linksFollow(words.slice(start.length))
           : undefined,
-        shown: whole(`${start}…`),
+        shown: inQuotes(`${start}…`),
       };
 };
 
-/** A text in quotes, or its start, never cut inside an address, and whether links follow in the rest. */
-export const cut = (words: string, room: number) => {
-  const { links, shown } = cutTo(words, room);
+/**
+ * A name or a title in quotes, or its start, never cut inside an address, and whether links follow in the
+ * rest. For a text, such as a comment, `inQuotes` is `quotedText`.
+ */
+export const cut = (words: string, room: number, inQuotes?: Whole) => {
+  const { links, shown } = cutTo(words, room, inQuotes);
   return links === undefined ? shown : `${shown} (${links})`;
 };
 
 /** The same, and how long the whole of it is when it is cut. */
-export const quoted = (words: string, room: number) => {
-  const { isCut, links, shown } = cutTo(words, room);
+export const quoted = (words: string, room: number, inQuotes?: Whole) => {
+  const { isCut, links, shown } = cutTo(words, room, inQuotes);
   return isCut
     ? `${shown} (${words.length} characters${links === undefined ? "" : `, ${links}`})`
     : shown;

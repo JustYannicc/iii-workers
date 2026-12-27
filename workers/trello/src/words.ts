@@ -7,39 +7,33 @@ import {
   atLength,
   cutAddress,
   firstShown,
+  fittingStart,
+  quotedName,
 } from "person-approval/line";
+import type { Whole } from "person-approval/line";
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** A name in quotes, whole, with all that nobody sees in it by its number (`quotedName`). */
+export const whole = quotedName;
 
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
-
-/** A whole text in quotes, with what could pass for the end of it escaped. */
-export const whole = (words: string) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
-
-/** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
-export const quoted = (words: string, most: number) => {
-  if (words.length <= most && whole(words).length <= most) {
-    return whole(words);
-  }
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
+/**
+ * A name or a title in quotes, or its start, at most `most` characters as shown, cut between characters.
+ * For a text, such as a comment, `inQuotes` is `quotedText`.
+ */
+export const quoted = (
+  words: string,
+  most: number,
+  inQuotes: Whole = whole
+) => {
+  // Of a name the first character is always there.
+  let start = fittingStart(words, most, inQuotes, inQuotes === whole);
+  if (start === undefined) {
+    return inQuotes(words);
   }
   // A link is cut after its host or before it.
   if (/^[^\s/?#]/u.test(words.slice(start.length))) {
     start = start.replace(/https?:\/\/[^\s/?#]*$/iu, "");
   }
-  return whole(`${start}…`);
+  return inQuotes(`${start}…`);
 };
 
 /** Which account a call acts for, its name whole: another of the person's may begin the same. */

@@ -5,6 +5,7 @@ import { SecretReference } from "connect/contracts";
 import { Schema } from "effect";
 import { defineFunction } from "iii-effect/contract";
 import { NeedsPersonApproval } from "person-approval/contract";
+import { quotedText } from "person-approval/line";
 
 import { WrittenOut } from "./addresses.ts";
 import { refused } from "./asking.ts";
@@ -107,7 +108,7 @@ export const {
   line: ({ account: as, id, text: said }) =>
     fitted(
       (most) =>
-        `Answer ${quoted(said, most)} in the Zendesk conversation ${whole(id)}: the customer reads it`,
+        `Answer ${quoted(said, most, quotedText)} in the Zendesk conversation ${whole(id)}: the customer reads it`,
       as
     ),
   onBehalf: "sends",

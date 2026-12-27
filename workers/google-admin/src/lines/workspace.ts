@@ -141,7 +141,7 @@ const fieldSaid = ({ indexed = true, ...field }: Field, most: number) =>
     {
       fieldName: whole,
       fieldType: (type: string) => type,
-      displayName: text("shown as"),
+      displayName: text("shown as", whole),
       readAccessType: (readers: Field["readAccessType"]) => READERS[readers],
       multiValued: either("several values", "one value"),
       indexed: either("searchable", "not searchable"),
@@ -169,7 +169,7 @@ export const createSchemaLine = lineOf(
     },
     most
   ) =>
-    `Give every user new fields, empty at first, as ${whole(name)}${display_name === undefined ? "" : ` (${quoted(display_name, most)})`}: ${fields.map((field) => fieldSaid(field, most)).join("; ")}`
+    `Give every user new fields, empty at first, as ${whole(name)}${display_name === undefined ? "" : ` (${quoted(display_name, most, whole)})`}: ${fields.map((field) => fieldSaid(field, most)).join("; ")}`
 );
 
 interface Address {

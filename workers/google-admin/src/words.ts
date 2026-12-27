@@ -3,53 +3,54 @@
 // is left out: what does not fit is refused. Names of people, addresses and accounts are never
 // shortened: two may differ only in what would be left out.
 import type { Schema } from "effect";
-import { address, atLength, firstShown } from "person-approval/line";
-
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-
-/** Characters nobody sees, that turn the direction of what follows them, or that end its line. */
-const TURNING =
-  /[\u0085\u00AD\u061C\u200B\u200C\u200E\u200F\u2028-\u202E\u2060\u2066-\u2069\uFEFF]/gu;
+import {
+  address,
+  atLength,
+  firstShown,
+  fittingStart,
+  quotedText,
+  unseenInJson,
+} from "person-approval/line";
+import type { Whole } from "person-approval/line";
 
 /** Below this a title says too little: the wording is cut before the texts are. */
 const READABLE = 30;
 
-/** A whole text in quotes, or another value as JSON, with what could pass for its end escaped. */
+/**
+ * A name in quotes, whole, or another value as JSON, with all that nobody sees in it by its number
+ * (`quotedName`).
+ */
 export const whole = (words: typeof Schema.Json.Type) =>
-  JSON.stringify(words).replaceAll(
-    TURNING,
-    (turning) => `\\u${turning.codePointAt(0)?.toString(16).padStart(4, "0")}`
-  );
+  unseenInJson(JSON.stringify(words));
 
 /** Whether all of a text shows in `most` characters. */
-const fits = (words: string, most: number) =>
-  words.length <= most && whole(words).length <= most;
+const fits = (words: string, most: number, inQuotes: Whole) =>
+  words.length <= most && inQuotes(words).length <= most;
 
 /** The start of a text in quotes, at most `most` characters as shown, cut between characters. */
-const startOf = (words: string, most: number) => {
-  let start = "";
-  // One more than fits, so a long text is not taken apart to its end.
-  for (const { segment } of characters.segment(words.slice(0, most + 1))) {
-    if (whole(`${start}${segment}…`).length > most) {
-      break;
-    }
-    start += segment;
-  }
-  return whole(`${start}…`);
+const startOf = (words: string, most: number, inQuotes: Whole) => {
+  // Of a name the first character is always there.
+  const start = fittingStart(words, most, inQuotes, inQuotes !== quotedText);
+  return inQuotes(`${start ?? words}…`);
 };
 
 /**
  * A text in quotes by how it begins, at most `most` characters as shown, and how long all of it is
- * when that is more; `more` is what the call itself leaves out.
+ * when that is more; `more` is what the call itself leaves out. For a name `inQuotes` is `whole`.
  */
-export const beginning = (starts: string, more: number, most: number) =>
-  more === 0 && fits(starts, most)
-    ? whole(starts)
-    : `${startOf(starts, most)} (${starts.length + more}${most < READABLE ? "" : " characters"})`;
+export const beginning = (
+  starts: string,
+  more: number,
+  most: number,
+  inQuotes: Whole = quotedText
+) =>
+  more === 0 && fits(starts, most, inQuotes)
+    ? inQuotes(starts)
+    : `${startOf(starts, most, inQuotes)} (${starts.length + more}${most < READABLE ? "" : " characters"})`;
 
 /** A text in quotes, or its start and how long the whole of it is. */
-export const quoted = (words: string, most: number) =>
-  beginning(words, 0, most);
+export const quoted = (words: string, most: number, inQuotes?: Whole) =>
+  beginning(words, 0, most, inQuotes);
 
 /** What the gate shows of a line. */
 const SHOWN = 256;

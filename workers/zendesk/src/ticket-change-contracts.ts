@@ -2,6 +2,7 @@
 // people copied in, the assignee or a group, so each asks the person first and says in one line
 // what is sent, on which ticket, and whom it can reach.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { AskFailure, asking, changesNothing, closed } from "./asking.ts";
 import { inPlaceOf } from "./changed.ts";
@@ -99,7 +100,7 @@ const isId = Schema.is(ZendeskId);
 
 const valueOf = (value: typeof FieldValue.Type, most: number) => {
   if (isText(value)) {
-    return quoted(value, most);
+    return quoted(value, most, quotedText);
   }
   return isList(value) ? named(value) : String(value ?? "nothing");
 };

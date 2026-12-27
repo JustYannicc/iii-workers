@@ -2,6 +2,7 @@
 // to them, to the name of a board that others lose and to where a link leads: one the gate would cut
 // off is refused. The person may be asked about it before that, so its line says that it will be.
 import { Schema } from "effect";
+import { quotedText } from "person-approval/line";
 
 import { mentionsIn } from "./mentions.ts";
 import { seenAs, SEERS, seenBy } from "./visibility.ts";
@@ -307,7 +308,7 @@ export const commentOf = (
     more_characters === 0
       ? ""
       : ` (${ENOUGH + more_characters} characters long)`;
-  return `the comment ${whose}, ${quoted(starts_with, most)}${long},`;
+  return `the comment ${whose}, ${quoted(starts_with, most, quotedText)}${long},`;
 };
 
 export const rewordCommentLine = ({
@@ -319,7 +320,7 @@ export const rewordCommentLine = ({
   fitted(
     (most) => {
       const told = mentioned(text);
-      return `Change ${commentOf(comment, most)} to say ${quoted(text, most)}, for everyone who sees ${cardOf(comment, most)}${told.length === 0 ? "" : `. ${andLast(told)} may be told`}`;
+      return `Change ${commentOf(comment, most)} to say ${quoted(text, most, quotedText)}, for everyone who sees ${cardOf(comment, most)}${told.length === 0 ? "" : `. ${andLast(told)} may be told`}`;
     },
     account,
     id
@@ -348,7 +349,7 @@ export const commentLine = ({
     (watchers) =>
       fitted(
         (most) =>
-          `Comment ${quoted(text, most)} on ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can read it. ${toldOfComment(text, watchers)}`,
+          `Comment ${quoted(text, most, quotedText)} on ${cardOf(card, most)}: ${SEERS[seenBy(card)]} can read it. ${toldOfComment(text, watchers)}`,
         account,
         card.card_id
       )

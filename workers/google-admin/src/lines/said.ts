@@ -1,6 +1,7 @@
 // How a call's fields are said in the line a person approves: each by its own words, so that a new
 // field does not compile until it has some.
 import { Struct } from "effect";
+import type { Whole } from "person-approval/line";
 
 import { quoted, whole } from "../words.ts";
 import type { Line } from "../words.ts";
@@ -32,9 +33,10 @@ export const said = <Given extends object>(
     })
   );
 
-/** A free text, cut where it can be seen when it is long. */
-export const text = (name: string) => (value: string, most: number) =>
-  `${name} ${quoted(value, most)}`;
+/** A free text, cut where it can be seen when it is long. For a name `inQuotes` is `whole`. */
+export const text =
+  (name: string, inQuotes?: Whole) => (value: string, most: number) =>
+    `${name} ${quoted(value, most, inQuotes)}`;
 
 /** A name, an address or a path, never cut. */
 export const exact = (name: string) => (value: string) =>
