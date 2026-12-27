@@ -6,6 +6,27 @@ import { PgClient } from "@effect/sql-pg";
 import { PGlite } from "@electric-sql/pglite";
 import { Effect, Layer } from "effect";
 
+let blank: Promise<Blob> | undefined;
+
+/**
+ * A database nobody has used. Setting PostgreSQL up takes seconds, so a test file does it once:
+ * its first case gets that database, and every later one a copy of how it was before anybody used
+ * it.
+ */
+const freshDatabase = async (): Promise<PGlite> => {
+  if (blank !== undefined) {
+    return await PGlite.create({ loadDataDir: await blank });
+  }
+  const created = PGlite.create();
+  const dump = async () => {
+    const db = await created;
+    return await db.dumpDataDir("none");
+  };
+  blank = dump();
+  await blank;
+  return await created;
+};
+
 type LoseReply = (response: Buffer) => boolean;
 
 const stream = (db: PGlite, loseReply: LoseReply) => {
@@ -44,12 +65,10 @@ const stream = (db: PGlite, loseReply: LoseReply) => {
 
 export const postgresWithLoss = (loseReply: LoseReply) =>
   Layer.unwrap(
-    Effect.acquireRelease(
-      Effect.promise(async () => await PGlite.create()),
-      (db) =>
-        Effect.promise(async () => {
-          await db.close();
-        })
+    Effect.acquireRelease(Effect.promise(freshDatabase), (db) =>
+      Effect.promise(async () => {
+        await db.close();
+      })
     ).pipe(
       Effect.map((db) =>
         PgClient.layer({

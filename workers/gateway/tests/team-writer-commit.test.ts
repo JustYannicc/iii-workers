@@ -3,17 +3,16 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 
 import { PgClient } from "@effect/sql-pg";
-import { PGlite } from "@electric-sql/pglite";
 import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { postgresTransport } from "iii-effect-adapters/postgres-transport";
 import { test } from "vitest";
 
 import { transaction } from "../src/routing/transaction.ts";
-import { postgresWire } from "./team-postgres.ts";
+import { freshDatabase, postgresWire } from "./team-postgres.ts";
 
 test("a silent writer COMMIT stays uncertain even if the server committed", async () => {
-  const db = await PGlite.create();
+  const db = await freshDatabase();
   let commits = 0;
   let connections = 0;
   const server = createServer((socket) => {

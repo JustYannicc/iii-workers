@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
 
 import { PgClient } from "@effect/sql-pg";
-import { PGlite } from "@electric-sql/pglite";
 import { Effect, Exit } from "effect";
 import { SqlClient } from "effect/sql";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { test } from "vitest";
 
-import { postgresWire } from "./team-postgres.ts";
+import { freshDatabase, postgresWire } from "./team-postgres.ts";
 
 test.each(["COMMIT", "ROLLBACK"])(
   "a missing %s reply closes the checked session without repeating the write",
   async (command) => {
-    const db = await PGlite.create();
+    const db = await freshDatabase();
     try {
       await db.exec("CREATE TABLE receipts (n int)");
       let held = 0;
