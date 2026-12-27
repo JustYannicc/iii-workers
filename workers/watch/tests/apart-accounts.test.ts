@@ -18,6 +18,7 @@ import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
 import type { Reading, RouteReading } from "../src/readings.ts";
+import { settleBalances } from "../src/settled-balances.ts";
 import { evidenceFor, readPool } from "./session-pools.ts";
 
 const people = 5;
@@ -360,13 +361,15 @@ test.each([
 );
 
 const idle = (_week: number, i: number) => (i === 3 ? 0 : 1);
+// The seat does three times the work of the only other account in use.
+const seatHeavy = (_week: number, i: number) => [1, 0, 0, 3][i] ?? 0;
 
-// A booking of one percent that has finished lowers a balance for one minute,
-// until the next answer knows the real use.
-const booked = (rows: readonly Reading[]) => {
+// A booking of one percent that has finished lowers a balance until the next
+// answer knows the real use. Where requests keep ending, some booking stays.
+const booked = (rows: readonly Reading[], minutes: number) => {
   const cache: LayoutCache = new Map();
   return rows.map((row, i) =>
-    i % 7 === 0
+    i % 7 < minutes
       ? recapture(
           row,
           row.routes.map((r) => ({
@@ -383,12 +386,31 @@ const booked = (rows: readonly Reading[]) => {
   );
 };
 
-test("bookings that are gone a minute later do not make the share of a seat smaller", () => {
-  const seats = new Set([seat]);
-  const weeks = [{ from: 0, to: Infinity }];
-  const plain = seatShare(withSeat, seats, weeks);
-  const share = seatShare(booked(withSeat), seats, weeks);
-  assert.ok(Math.abs(share / plain - 1) < 0.02, `${share} for ${plain}`);
+const both = (rows: readonly Reading[]) => ({
+  captured: rows,
+  settled: settleBalances(rows).rows,
+});
+const shareIn = (rows: readonly Reading[], names: ReadonlySet<string>) =>
+  seatShare(both(rows), names, [{ from: 0, to: Infinity }]);
+
+test.each([1, 2, 3])(
+  "bookings that stay for %i minutes do not make the share of a seat smaller",
+  (minutes) => {
+    const seats = new Set([seat]);
+    const plain = shareIn(withSeat, seats);
+    const share = shareIn(booked(withSeat, minutes), seats);
+    assert.ok(Math.abs(share / plain - 1) < 0.02, `${share} for ${plain}`);
+  }
+);
+
+test("bookings do not let the team grow further beside a busy seat", () => {
+  const { history: worked } = readPool({ ...pool, rate: seatHeavy });
+  const rows = changed(seat, weekless, worked);
+  for (const minutes of [0, 3]) {
+    const own = booked(rows, minutes);
+    assert.equal(beside(from20(20), own).now?.quality, "ready");
+    assert.equal(beside(from20(21), own).now?.quality, "review");
+  }
 });
 
 // What a seat shows of its five hours, in minutes after the first reading, and
@@ -399,7 +421,10 @@ const thousandths = (steps: readonly Shown[]) => {
   const readable = withSeat.slice(2);
   const start = readable[0]?.at ?? 0;
   const cache: LayoutCache = new Map();
-  const rows = steps.map(([after, left, ends], i) => {
+  // The other account's use counts once further readings confirm it.
+  const [closing, final, until] = steps.at(-1) ?? [0, 0, null];
+  const more = [1, 2, 3, 4, 5].map((i): Shown => [closing + i, final, until]);
+  const rows = [...steps, ...more].map(([after, left, ends], i) => {
     const row = readable[after];
     assert.ok(row);
     const { at } = row;
@@ -419,8 +444,7 @@ const thousandths = (steps: readonly Shown[]) => {
     }));
     return recapture(row, routes, cache);
   });
-  const weeks = [{ from: 0, to: Infinity }];
-  return seatShare(rows, new Set([seat]), weeks) * 1000;
+  return shareIn(rows, new Set([seat])) * 1000;
 };
 
 test.each<{ name: string; steps: readonly Shown[]; used: number }>([
@@ -444,6 +468,56 @@ test.each<{ name: string; steps: readonly Shown[]; used: number }>([
     used: 4000,
   },
   {
+    name: "the limit was refilled before its date and lost it",
+    steps: [
+      [0, 10_000, null],
+      [1, 3000, 299],
+      [60, 10_000, null],
+      [61, 9000, 360],
+    ],
+    used: 8000,
+  },
+  {
+    name: "it was refilled right after fast use and kept its date",
+    steps: [
+      [0, 10_000, null],
+      [1, 3000, 299],
+      [2, 3000, 299],
+      [3, 10_000, 299],
+      [4, 9000, 299],
+    ],
+    used: 8000,
+  },
+  {
+    name: "a request was booked right after such a refill",
+    steps: [
+      [0, 10_000, null],
+      ...[1, 2, 3, 4].map((after) => [after, 3000, 299] as const),
+      [5, 9900, 299],
+      [6, 9900, 299],
+    ],
+    used: 7100,
+  },
+  {
+    name: "a booking was open in the first reading",
+    steps: [
+      [0, 6900, 299],
+      [1, 7000, 299],
+      [2, 6000, 299],
+    ],
+    used: 1000,
+  },
+  {
+    name: "the limit was refilled before its date and kept it",
+    steps: [
+      [0, 10_000, null],
+      ...[1, 2, 3, 4, 5, 6].map((after) => [after, 3000, 299] as const),
+      [60, 10_000, 299],
+      [61, 9000, 299],
+    ],
+    used: 8000,
+  },
+  {
     name: "they ended and others began",
     steps: [
       [0, 10_000, null],
@@ -455,6 +529,46 @@ test.each<{ name: string; steps: readonly Shown[]; used: number }>([
   },
 ])("five hours of a seat count once: $name", ({ steps, used }) => {
   assert.equal(Math.round(thousandths(steps)), used);
+});
+
+// The seat and one other account each use 3000 of the same five hours. What the
+// other one shows for a reading or two must not count its use again.
+test.each<{ name: string; odd: readonly (readonly [number, number | null])[] }>(
+  [
+    { name: "loses its date", odd: [[7000, null]] },
+    { name: "looks unused", odd: [[10_000, null]] },
+    { name: "looks whole", odd: [[10_000, 299]] },
+    {
+      name: "moves its date",
+      odd: Array.from({ length: 20 }, () => [7000, 296] as const),
+    },
+  ]
+)("the use of another account counts once when it $name", ({ odd }) => {
+  const steady = Array.from({ length: 12 }, () => [7000, 299] as const);
+  const shown = [[10_000, null] as const, ...steady, ...odd, ...steady];
+  const readable = withSeat.slice(2);
+  const origin = readable[0]?.at ?? 0;
+  const cache: LayoutCache = new Map();
+  const rows = shown.map(([left, ends], i) => {
+    const row = readable[i];
+    assert.ok(row);
+    const { at } = row;
+    const routes = row.routes.map((r) => {
+      const own = r.account === "account-0" ? ([left, ends] as const) : null;
+      const [remaining, until] =
+        own ?? (r.account === seat && i > 0 ? [7000, 299] : [10_000, null]);
+      const resetAt = until === null ? null : origin + until * 60_000;
+      const windows = r.windows.map((w) => ({
+        ...w,
+        observedAt: at,
+        remaining,
+        resetAt,
+      }));
+      return { ...r, observedAt: at, windows };
+    });
+    return recapture(row, routes, cache);
+  });
+  assert.equal(shareIn(rows, new Set([seat])), 1);
 });
 
 test("without a reserve, an idle seat still allows a tenth and no more", () => {
@@ -469,13 +583,13 @@ test("the share of a seat is what its five-hour limit counts for each unit of th
   const [first, last] = [withSeat[0], withSeat.at(-1)];
   assert.ok(first && last);
   const weeks = [{ from: first.at, to: last.at }];
-  const share = seatShare(withSeat, seats, weeks);
+  const share = seatShare(both(withSeat), seats, weeks);
   assert.ok(share > 0.25 && share < 0.42, `${share}`);
   // A week in which it was not read, or in which nobody else worked.
-  assert.equal(seatShare(others, seats, weeks), Infinity);
-  assert.equal(seatShare(withSeat, seats, []), Infinity);
+  assert.equal(seatShare(both(others), seats, weeks), Infinity);
+  assert.equal(seatShare(both(withSeat), seats, []), Infinity);
   const alone = new Set(["account-0", "account-1", "account-2", seat]);
-  assert.equal(seatShare(withSeat, alone, weeks), Infinity);
+  assert.equal(seatShare(both(withSeat), alone, weeks), Infinity);
 });
 
 test("a warning about the reserve goes out while the team has outgrown the count", () => {
