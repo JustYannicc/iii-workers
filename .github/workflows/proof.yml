@@ -18,6 +18,10 @@ jobs:
       matrix:
         include:
           - { what: "2692 with main", worker: approval-gate, commit: 348d5974504b465f282ec521a44cfe8376e4b923 }
+          - { what: "2989 with main", worker: acp-client, commit: 6808c47d3fe5c400aff4753c9c0a372209228700 }
+          - { what: "questions", worker: acp-client, commit: afcda56bc1212cccfc72b1642bd927b80b4b3380 }
+          - { what: "sub-agents", worker: acp-client, commit: a92e6ccaa6381c9d79a1715e68f00947b974dc47 }
+          - { what: "commands", worker: acp-client, commit: b19e07fdf98dd58eb3979ba9f14136d29bf9931b }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -47,3 +51,34 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
+  real-codex:
+    name: ${{ matrix.what }} through a real Codex
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "2989 with main", commit: 6808c47d3fe5c400aff4753c9c0a372209228700 }
+          - { what: "commands", commit: b19e07fdf98dd58eb3979ba9f14136d29bf9931b }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Install Codex
+        run: |
+          for version in 0.156.0 0.180.0 latest; do
+            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
+          done
+          wait
+          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
+      - name: Run it with each Codex
+        working-directory: acp-client
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          failed=0
+          for codex in "$RUNNER_TEMP"/codex/*; do
+            echo "Codex $(basename "$codex")"
+            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
+          done
+          exit "$failed"
