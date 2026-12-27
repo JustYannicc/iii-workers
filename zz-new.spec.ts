@@ -195,3 +195,62 @@ test.describe('phone', () => {
     expect(failed).toEqual([])
   })
 })
+
+test.describe('rows', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  test('what waits stands under the box: rows', async ({ page, stack }) => {
+    const shop = await start(page, stack)
+    const { failed, picture, step } = steps(page, 'rows')
+    await startReady(page, stack, say, () => picture('no-model'))
+    const made = async (title: string, status: string, reason?: string, kind?: string) => {
+      const answer = (await stack.invoke('session::create', { title, ...(kind ? { kind } : {}) })) as { session_id?: string; meta?: { session_id: string } }
+      const session_id = answer.session_id ?? answer.meta?.session_id
+      say('made', title, answer)
+      await stack.invoke('session::set-status', { session_id, status, ...(reason ? { reason } : {}) })
+      await page.waitForTimeout(300)
+      return session_id as string
+    }
+    await made('Nightly backup check', 'error', 'disk full', 'automation')
+    await made('Move the shop to the new checkout', 'error', 'the model did not answer')
+    const asks = await made('Which currency do refunds use?', 'done', 'awaiting answer')
+    writeFileSync(path.join(shop, 'app.txt'), 'two\n')
+    writeFileSync(path.join(shop, 'new.txt'), 'new\n')
+    const traces = page.getByRole('region', { name: 'panel 2 of 2' })
+    if (await traces.count()) await traces.getByRole('button', { name: 'close panel' }).click()
+    await page.getByRole('button', { name: /^New chat/ }).first().click()
+    const rows = page.locator('[data-new-chat-row]')
+    await step('four rows in their order', async () => {
+      await expect(rows).toHaveCount(4)
+      say('rows', await rows.allInnerTexts())
+      expect(await rows.evaluateAll((all) => all.map((row) => (row as HTMLElement).dataset.newChatRow))).toEqual(['question', 'run-failed', 'failed', 'changes'])
+      await rows.first().hover()
+      await picture('1-rows')
+    })
+    await step('put away, and the box stays', async () => {
+      const before = await top(page)
+      await page.getByRole('button', { name: /^Put away: Run failed/ }).click()
+      await expect(rows).toHaveCount(3)
+      expect(Math.abs((await top(page)) - before)).toBeLessThan(2)
+      say('kept', await stack.invoke('state::get', { scope: 'ade_new_chat', key: 'put_away' }))
+      await page.reload()
+      await expect(rows).toHaveCount(3, { timeout: 30_000 })
+      await picture('2-put-away')
+    })
+    await step('changes only fill the box', async () => {
+      await page.locator('[data-new-chat-row="changes"]').click()
+      await expect(page.getByLabel('message composer')).toContainText('Review my current changes')
+      await picture('3-filled')
+    })
+    await step('a small screen and light', async () => {
+      await page.getByLabel('message composer').fill('')
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'))
+      await page.waitForTimeout(400)
+      await picture('4-light')
+    })
+    await step('a click opens the chat', async () => {
+      await page.locator('[data-new-chat-row="question"]').click()
+      await expect(page.locator(`[data-chat-session-id="${asks}"]`)).toBeVisible()
+    })
+    expect(failed).toEqual([])
+  })
+})

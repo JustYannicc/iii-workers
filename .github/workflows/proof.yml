@@ -20,14 +20,18 @@ jobs:
           - { name: "1 header, all tests 1", commit: 7456b57050cc17c9828321ee38cecfd083891ffb, kind: test, tests: "--shard=1/3" }
           - { name: "1 header, all tests 2", commit: 7456b57050cc17c9828321ee38cecfd083891ffb, kind: test, tests: "--shard=2/3" }
           - { name: "1 header, all tests 3", commit: 7456b57050cc17c9828321ee38cecfd083891ffb, kind: test, tests: "--shard=3/3" }
-          - { name: "2 headline, types and lint", commit: 7139aaf36d8d3c814c8af4a98624a6c7c9b46dd5, kind: lint }
-          - { name: "2 headline, all tests 1", commit: 7139aaf36d8d3c814c8af4a98624a6c7c9b46dd5, kind: test, tests: "--shard=1/3" }
-          - { name: "2 headline, all tests 2", commit: 7139aaf36d8d3c814c8af4a98624a6c7c9b46dd5, kind: test, tests: "--shard=2/3" }
-          - { name: "2 headline, all tests 3", commit: 7139aaf36d8d3c814c8af4a98624a6c7c9b46dd5, kind: test, tests: "--shard=3/3" }
+          - { name: "2 headline, types and lint", commit: 9f29b0ee871db0dbb53a2312cc41faa228be221d, kind: lint }
+          - { name: "2 headline, all tests 1", commit: 9f29b0ee871db0dbb53a2312cc41faa228be221d, kind: test, tests: "--shard=1/3" }
+          - { name: "2 headline, all tests 2", commit: 9f29b0ee871db0dbb53a2312cc41faa228be221d, kind: test, tests: "--shard=2/3" }
+          - { name: "2 headline, all tests 3", commit: 9f29b0ee871db0dbb53a2312cc41faa228be221d, kind: test, tests: "--shard=3/3" }
           - { name: "3 picker keys, types and lint", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: lint }
           - { name: "3 picker keys, all tests 1", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: test, tests: "--shard=1/3" }
           - { name: "3 picker keys, all tests 2", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: test, tests: "--shard=2/3" }
           - { name: "3 picker keys, all tests 3", commit: 9236fdc2c38a151d139d12ad46e97ae1ba10b055, kind: test, tests: "--shard=3/3" }
+          - { name: "4 rows, types and lint", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: lint }
+          - { name: "4 rows, all tests 1", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: test, tests: "--shard=1/3" }
+          - { name: "4 rows, all tests 2", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: test, tests: "--shard=2/3" }
+          - { name: "4 rows, all tests 3", commit: adc3cfdc49bcefff62cf750148c23e490c8c6b0f, kind: test, tests: "--shard=3/3" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -53,8 +57,9 @@ jobs:
         include:
           - { kind: old, on: desktop, commit: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6 }
           - { kind: old, on: phone, commit: ea1e001554ea91dd8258b67a1099f5f6fe1d04a6 }
-          - { kind: new, on: desktop, commit: fa6624da6e020b66be79690438a776646afdd057 }
-          - { kind: new, on: phone, commit: fa6624da6e020b66be79690438a776646afdd057 }
+          - { kind: new, on: desktop, commit: f92b523fff933021ec860130839dd5330a731696 }
+          - { kind: new, on: phone, commit: f92b523fff933021ec860130839dd5330a731696 }
+          - { kind: rows, on: rows, commit: 2be7a32b7675a744d31472844ac2c1a08788aecd }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
