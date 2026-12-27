@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: b3808abb14ad44c1df54f4afe8fc849d1176bca5
+      COMMIT: 316ca15907d2557a357d533f31ef377ca09ad6a9
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -76,6 +76,34 @@ jobs:
       - name: Run it
         shell: bash {0}
         working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  elsewhere: # not Linux: it has to build, and refuse
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            run: cargo test --locked --lib html_render && cargo test --locked --lib html_render 2>&1 | grep 'cant_be_asked ... ok'
+          - os: windows-latest
+            run: cargo check --locked --all-features
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 316ca15907d2557a357d533f31ef377ca09ad6a9 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the page builder
+        run: npm install -g pnpm@11.13.1
+      - name: Run it
+        working-directory: browser
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
