@@ -82,7 +82,7 @@ jobs:
       matrix:
         include:
           - { name: background page types, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "node node_modules/typescript/bin/tsc -b --noEmit" }
-          - { name: background page tests, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/hooks src/pages/Configuration" }
+          - { name: background page tests, commit: cd937d57dc03fa3dbd1dcb3345ef6f661a3f586b, run: "node node_modules/vitest/vitest.mjs run src/components/chat/AutocompactDialog.test.tsx src/lib/idle-compaction.test.ts src/hooks src/pages/Configuration" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
