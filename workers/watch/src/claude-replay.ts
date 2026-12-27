@@ -23,6 +23,11 @@ interface Candidate {
 const endAfter = (end: number, at: number, period: number) =>
   end + period * Math.ceil((at + 1 - end) / period);
 
+/** Whether a limit of this length starts with its first use. The others end
+ * at fixed times, used or not. */
+export type StartsWithUse = (period: number) => boolean;
+const onlySessions: StartsWithUse = (period) => period === session;
+
 // The first end of each limit that any reading shows. A week for some models
 // that never shows one ends with the account's common week. Every trial asks
 // for the same four weeks of readings, so they are searched once.
@@ -66,7 +71,8 @@ const openingCredit = (
     source,
     counter,
   }: { clone: boolean; source: number; counter: number },
-  reserve: number
+  reserve: number,
+  startsWithUse: StartsWithUse
 ): Credit | undefined => {
   const slot = frame.slots[source];
   const w = slot?.counters[counter];
@@ -79,12 +85,12 @@ const openingCredit = (
     : valueAt(frame.values, offset + 1) + valueAt(debit, slot.start + counter);
   // A new account starts without a session, and an unused one has none. Any
   // other end that is missing here, a later reading tells.
-  const unused = period === session && opening === limit;
+  const unused = startsWithUse(period) && opening === limit;
   let resetAt = clone && unused ? noReset : valueAt(frame.values, offset + 3);
   if (resetAt === noReset && !unused) {
     resetAt = shownEnds(steps)[source]?.[counter] ?? noReset;
   }
-  if (resetAt !== noReset && period > session) {
+  if (resetAt !== noReset && !startsWithUse(period)) {
     resetAt = endAfter(resetAt, at, period);
   }
   return {
@@ -99,15 +105,23 @@ const openingCredit = (
 
 // Five hours run from the first use, and the plan uses every account at other
 // times than people did. So after the opening reading a session has a clock of
-// the plan's own. A week ends at a fixed time of the account, used or not:
+// the plan's own. Claude's week ends at a fixed time of the account, used or
+// not:
 // https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work
-const refill = (credit: Credit, at: number, reserve: number) => {
+const refill = (
+  credit: Credit,
+  at: number,
+  reserve: number,
+  startsWithUse: StartsWithUse
+) => {
   const { period, resetAt } = credit;
   if (resetAt !== noReset && resetAt <= at) {
     credit.remaining = limit - reserve;
     credit.enrolled = 1;
     credit.remainder = undefined;
-    credit.resetAt = period > session ? endAfter(resetAt, at, period) : noReset;
+    credit.resetAt = startsWithUse(period)
+      ? noReset
+      : endAfter(resetAt, at, period);
   }
 };
 
@@ -117,7 +131,8 @@ const candidates = (
   first: Step,
   { accountCount: count }: ProjectionReplayRequest,
   template: number,
-  reserve: number
+  reserve: number,
+  startsWithUse: StartsWithUse
 ) => {
   const { frame } = first;
   const groups = new Map<string, Candidate[]>();
@@ -139,7 +154,13 @@ const candidates = (
       rate: 0,
       credits: slot.counters.flatMap(
         (_w, counter) =>
-          openingCredit(steps, first, { clone, counter, source }, reserve) ?? []
+          openingCredit(
+            steps,
+            first,
+            { clone, counter, source },
+            reserve,
+            startsWithUse
+          ) ?? []
       ),
     };
     const available = groups.get(group) ?? [];
@@ -153,7 +174,12 @@ const candidates = (
   return { accounts, choices };
 };
 
-const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
+const refresh = (
+  step: Step,
+  accounts: Candidate[],
+  reserve: number,
+  startsWithUse: StartsWithUse
+) => {
   const { frame, at } = step;
   const { enrolled, values } = frame;
   for (const account of accounts) {
@@ -176,7 +202,7 @@ const refresh = (step: Step, accounts: Candidate[], reserve: number) => {
       if (!w || !credit) {
         return false;
       }
-      refill(credit, at, reserve);
+      refill(credit, at, reserve, startsWithUse);
       const reset = credit.resetAt;
       const held = account.clone ? 0 : valueAt(values, w.offset + 2);
       credit.available = scaledBalance(credit, enrolled) - held * enrolled;
@@ -254,17 +280,19 @@ const spend = (row: Candidate, step: Step, start: number, share: number) => {
 export const replayClaude = (
   steps: readonly Step[],
   trial: ProjectionReplayRequest,
-  template: number
+  template: number,
+  startsWithUse = onlySessions
 ) => {
   const [first] = steps;
   const reserve = reserveUnits(limit, trial.reserve);
-  const pool = first && candidates(steps, first, trial, template, reserve);
+  const pool =
+    first && candidates(steps, first, trial, template, reserve, startsWithUse);
   if (!pool) {
     return { at: null, blocked: "template" as const };
   }
   for (const step of steps) {
     const { frame, at, debit } = step;
-    if (!refresh(step, pool.accounts, reserve)) {
+    if (!refresh(step, pool.accounts, reserve, startsWithUse)) {
       return { at };
     }
     for (let i = 0; i < frame.slots.length; i += 1) {
