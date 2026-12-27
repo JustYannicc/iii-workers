@@ -470,6 +470,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
       `The ${name} sign-in is no longer available here. Start again from the Connections page.`,
   ],
   [
+    "sign-in.refused-at-start",
+    (name) =>
+      `${name} answered, but refused to start the sign-in. Trying again right away won't change that.`,
+  ],
+  [
     "sign-in.not-reached",
     (name) =>
       `${name} could not be reached to start the sign-in. Try again in a moment.`,

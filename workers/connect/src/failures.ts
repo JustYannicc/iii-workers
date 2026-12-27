@@ -18,7 +18,7 @@ import { OAuthUnavailable } from "./oauth-unavailable.ts";
 import type { RenewalRefusal } from "./renewal-answer.ts";
 import type { Saying } from "./said-spec.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
-import type { Code, Said } from "./said.ts";
+import type { Code, Said, suiteNameOf } from "./said.ts";
 import {
   AnswerTooLarge,
   ServiceRefused,
@@ -235,6 +235,25 @@ export const oauthRejected = (code: Code, reason: Said) =>
 /** An authorization server that could not be asked, and why. */
 export const oauthUnavailable = (reason: Said) =>
   kept(new OAuthUnavailable(carried(reason)));
+
+/** Why a sign-in did not begin at its service, for the person: refused, or not reached at all. */
+export const notBegun = (
+  suite: ReturnType<typeof suiteNameOf>,
+  failure: OAuthRejected | OAuthUnavailable
+) =>
+  signInFailed(
+    "service",
+    say(
+      failure._tag === "OAuthRejected" || failure.at_start === true
+        ? "sign-in.refused-at-start"
+        : "sign-in.not-reached",
+      { suite }
+    )
+  );
+
+/** A sign-in's start the service answered and refused, which says nothing of a grant. */
+export const refusedAtStart = (failure: OAuthRejected | OAuthUnavailable) =>
+  kept(new OAuthUnavailable({ at_start: true, ...carried(fromSaid(failure)) }));
 
 /** What a token endpoint's refusal of a renewal is, as a failure: by what it says (renewal-answer.ts). */
 export const renewalRefused = (

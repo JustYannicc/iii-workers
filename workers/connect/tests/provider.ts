@@ -43,6 +43,14 @@ export interface Provider {
   /** Runs when a renewal is refused, before the answer goes out. */
   onRefusal: (() => void) | undefined;
   registrations: number;
+  /**
+   * How the next requests for its addresses and for an app of connect's own go wrong, one each, before
+   * the provider answers as ever: the connection is dropped, or it answers with that status.
+   */
+  readonly startsWrong: Record<
+    "addresses" | "registration",
+    ("dropped" | number)[]
+  >;
   readonly registeredNames: unknown[];
   /** The scopes it gives an app that registers itself, said in its answer; it says nothing of them while empty. */
   gives: string[];
@@ -146,6 +154,17 @@ export const FILE = Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 ]);
 
+/** What goes wrong next for a request at `path`, when it is one of a sign-in's start. */
+const startsWrongAt = (
+  { startsWrong }: Pick<Provider, "startsWrong">,
+  path: string
+): ("dropped" | number)[] => {
+  if (path === "/.well-known/oauth-authorization-server") {
+    return startsWrong.addresses;
+  }
+  return path === "/register" ? startsWrong.registration : [];
+};
+
 export const startProvider = async (): Promise<Provider> => {
   let issued = 0;
   const codes = new Map<
@@ -201,6 +220,7 @@ export const startProvider = async (): Promise<Provider> => {
     refreshes: 0,
     gives: Array.of<string>(),
     registrations: 0,
+    startsWrong: { addresses: [], registration: [] },
     registeredNames: Array.of<unknown>(),
     registeredRedirects: Array.of<unknown>(),
     replays: 0,
@@ -739,7 +759,12 @@ export const startProvider = async (): Promise<Provider> => {
       // Each host it is reached at is a site of its own, with its own issuer.
       const origin = `http://${request.headers.host ?? `127.0.0.1:${portOf(server)}`}`;
       const url = new URL(request.url ?? "/", origin);
-      if (url.pathname === "/.well-known/oauth-authorization-server") {
+      const wrong = startsWrongAt(state, url.pathname).shift();
+      if (wrong === "dropped") {
+        request.socket.destroy();
+      } else if (wrong !== undefined) {
+        json(response, wrong, { error: "invalid_client_metadata" });
+      } else if (url.pathname === "/.well-known/oauth-authorization-server") {
         json(response, 200, {
           authorization_endpoint: `${origin}/authorize`,
           code_challenge_methods_supported: ["S256"],
