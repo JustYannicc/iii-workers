@@ -1,4 +1,4 @@
-import { Clock, Context, Deferred, Effect, Exit, Fiber } from "effect";
+import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber } from "effect";
 import { constUndefined } from "effect/Function";
 import { SqlClient } from "effect/sql";
 
@@ -26,6 +26,17 @@ export const WriterLifetime = Context.Reference<
     }
   | undefined
 >("iii-effect-adapters/pool-runtime/WriterLifetime", {
+  defaultValue: constUndefined,
+});
+
+/**
+ * Told which check refused a `run`, for a caller that provides it: `closed`,
+ * `busy`, `lease`, `readiness` or `slow_check`. The runtime's `probe` can name
+ * its own check before that, so the first word is the closest one.
+ */
+export const RefusedBy = Context.Reference<
+  ((check: string) => void) | undefined
+>("iii-effect-adapters/pool-runtime/RefusedBy", {
   defaultValue: constUndefined,
 });
 
@@ -136,16 +147,19 @@ const admission = (limit: number) =>
     const cancelled = Effect.andThen(Deferred.await(interrupted), reject);
     const track = <A, E, R>(body: Effect.Effect<A, E, R>, settles: boolean) =>
       Effect.acquireUseRelease(
-        Effect.suspend(() => {
-          if (closed || active >= limit) {
-            return reject;
-          }
-          active += 1;
-          if (!settles) {
-            external += 1;
-          }
-          return Effect.void;
-        }),
+        RefusedBy.pipe(
+          Effect.flatMap((refused) => {
+            if (closed || active >= limit) {
+              refused?.(closed ? "closed" : "busy");
+              return reject;
+            }
+            active += 1;
+            if (!settles) {
+              external += 1;
+            }
+            return Effect.void;
+          })
+        ),
         () => Effect.raceFirst(body, cancelled),
         () =>
           Effect.sync(() => {
@@ -354,18 +368,33 @@ export const startRuntime = <E, R>(options: RuntimeOptions<E, R>) =>
       Effect.andThen(gate.end, reject)
     ).pipe(Effect.onError(() => drain));
     recovered = true;
+    const held = () => (gate.isClosed() ? "closed" : "lease");
     const ready = Effect.gen(function* isReady() {
+      const refused = yield* RefusedBy;
       if (blocked()) {
+        refused?.(held());
         return false;
       }
       const healthy = yield* options.probe(token).pipe(
         Effect.timeout(renewMs),
+        Effect.tapError((failure) =>
+          Effect.sync(() => {
+            if (Cause.isTimeoutError(failure)) {
+              refused?.("slow_check");
+            }
+          })
+        ),
         Effect.orElseSucceed(() => false)
       );
       if (!healthy || blocked()) {
+        refused?.(healthy ? held() : "readiness");
         return false;
       }
-      return (yield* proof.ready) && !blocked();
+      const confirmed = (yield* proof.ready) && !blocked();
+      if (!confirmed) {
+        refused?.(held());
+      }
+      return confirmed;
     }).pipe(Effect.provide(services));
     const runtime: StartedPoolRuntime = {
       drain,

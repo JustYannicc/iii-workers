@@ -153,6 +153,31 @@ class ManagedSignals(unittest.TestCase):
             self.assertEqual(report(**change)[0]["secretStore"], unknown)
         self.assertEqual(report(now_ms=NOW + 30_001)[0]["secretStore"], unknown)
 
+    def test_the_reason_of_a_missed_inventory_is_closed_and_bound_to_its_snapshot(self):
+        value = sample()
+        self.write(value)
+        self.assertIsNone(self.check()[0]["missedInventory"])
+        companion = self.health / "operator.json.missed"
+        binding = {key: value[key] for key in (
+            "version", "runSequence", "launchOrdinal", "generation", "startedAt", "sequence", "checkedAt")}
+
+        def report(now_ms=NOW, **changes):
+            companion.write_text(json.dumps({**binding, "reason": "route", "at": NOW - 5_000, **changes}))
+            companion.chmod(0o600)
+            return self.check(now_ms=now_ms)
+
+        result, code = report()
+        self.assertEqual((result["missedInventory"], code), ({"reason": "route", "at": NOW - 5_000}, 0))
+        source = (Path(signals.__file__).parents[3] / "workers/gateway/src/team/writer-signals.ts").read_text()
+        words = re.findall(r'"(\w+)"', source.split("export const missedReasons = [")[1].split("]")[0])
+        self.assertEqual(set(words), signals.MISSED_REASONS)
+        for reason in words:
+            self.assertEqual(report(reason=reason)[0]["missedInventory"]["reason"], reason)
+        for change in ({"sequence": 18}, {"generation": 8}, {"reason": "other"}, {"reason": None},
+                       {"at": NOW + 1}, {"at": True}, {"at": 1}, {"account": "one"}):
+            self.assertIsNone(report(**change)[0]["missedInventory"], change)
+        self.assertIsNone(report(now_ms=NOW + 30_001)[0]["missedInventory"])
+
     def test_what_is_away_is_closed_and_belongs_to_one_launch(self):
         value = sample()
         self.write(value)

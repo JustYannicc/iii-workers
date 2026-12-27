@@ -1,5 +1,6 @@
 import { writerConditions, writerFaults } from "gateway/managed";
 import type {
+  MissedReason,
   OutsideWord,
   RenewalTrouble,
   StoreState,
@@ -184,6 +185,9 @@ export const writerSignals = (
   };
 
   let store: { readonly state: StoreState; readonly since: number } | undefined;
+  let missed:
+    | { readonly reason: MissedReason; readonly at: number }
+    | undefined;
   let outside:
     | {
         readonly state: OutsideWord | "clear";
@@ -255,6 +259,9 @@ export const writerSignals = (
       writer,
       ...(store && {
         secretStore: JSON.stringify({ ...publicationId, ...store }),
+      }),
+      ...(missed && {
+        missed: JSON.stringify({ ...publicationId, ...missed }),
       }),
       ...named,
       ...(row?.current === true && observed(binding)),
@@ -375,6 +382,11 @@ export const writerSignals = (
       changed();
     },
     // Told right before the inventory is recorded, which publishes it.
+    missed(reason: MissedReason) {
+      if (!closePromise) {
+        missed = { reason, at: time() };
+      }
+    },
     renewals(accounts: readonly RenewalTrouble[] | null | undefined) {
       renewals = accounts;
     },

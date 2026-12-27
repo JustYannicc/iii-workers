@@ -1,14 +1,28 @@
 import assert from "node:assert/strict";
 
-import { Clock, Deferred, Effect, Fiber, Layer, Redacted } from "effect";
+import {
+  Clock,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Redacted,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { testLayer } from "iii-effect";
+import { LeaseLost } from "iii-effect-adapters/generation";
+import { RefusedBy } from "iii-effect-adapters/pool-runtime";
 import { layer as sqlLayer } from "iii-effect-adapters/sql-client";
 import { test } from "vitest";
 
-import { routerWithStore } from "../src/routing/router.ts";
+import { RoutingError, routerWithStore } from "../src/routing/router.ts";
 import { shareRead } from "../src/routing/shared-read.ts";
-import { idleProbe, nextProbe } from "../src/team/idle-probe.ts";
+import {
+  idleProbe,
+  inventorySkipped,
+  nextProbe,
+} from "../src/team/idle-probe.ts";
 import { managedInventory } from "../src/team/managed-recovery.ts";
 import { WriterSignals } from "../src/team/writer-signals.ts";
 import { replayStore } from "./routing-shadow.ts";
@@ -25,7 +39,7 @@ const live = {
 test("a lease starts cold, probes at :35 and skips only missed minutes", async () => {
   await Effect.runPromise(
     Effect.gen(function* exercise() {
-      const { signals, events } = collectSignals();
+      const { signals, events, missed } = collectSignals();
       const observed: number[] = [];
       const ledger = { healthy: false };
       const inventory = {
@@ -66,9 +80,112 @@ test("a lease starts cold, probes at :35 and skips only missed minutes", async (
         "scheduled_inventory_available",
         "scheduled_inventory_available",
       ]);
+      assert.deepEqual(missed, ["proxy_failed", "still_reading"]);
       assert.equal(nextProbe(35_000), 95_000);
     }).pipe(Effect.provide(TestClock.layer()))
   );
+});
+
+const lost = Effect.fail(new LeaseLost());
+const failing = (error: RoutingError | string | symbol) => ({
+  ...live,
+  read: Effect.fail(error),
+});
+// The gate as the pool's runtime: told by the checks, the closest one first.
+const gated = (...checks: string[]) => ({
+  ...live,
+  read: Effect.void,
+  run: () =>
+    RefusedBy.pipe(
+      Effect.flatMap((refused) => {
+        for (const check of checks) {
+          refused?.(check);
+        }
+        return lost;
+      })
+    ),
+});
+
+test.each([
+  { why: "route", from: gated("route", "readiness") },
+  { why: "ledger", from: gated("ledger", "readiness") },
+  { why: "lease", from: gated("lease") },
+  { why: "busy", from: gated("busy") },
+  { why: "slow_check", from: gated("slow_check", "readiness") },
+  // A check this list doesn't know, and a refusal nobody explained.
+  { why: "unknown", from: gated("readiness") },
+  { why: "unknown", from: gated() },
+  { why: "lease", from: { ...failing("unused"), fresh: () => false } },
+  { why: "lease", from: failing(inventorySkipped) },
+  {
+    why: "proxy_slow",
+    from: failing(
+      new RoutingError({
+        reason: "unavailable",
+        inventory: "timeout",
+        retryAfterSeconds: 5,
+      })
+    ),
+  },
+  { why: "proxy_failed", from: failing("refused") },
+])("an inventory that gives nothing says $why", async ({ why, from }) => {
+  const { signals, events, missed } = collectSignals();
+  await Effect.runPromise(
+    Effect.gen(function* exercise() {
+      const task = yield* Effect.forkChild(
+        idleProbe(from, from, () => false, { healthy: true }, new Set()).pipe(
+          Effect.provideService(WriterSignals, signals)
+        ),
+        { startImmediately: true }
+      );
+      yield* TestClock.setTime(1);
+      yield* Fiber.interrupt(task);
+    }).pipe(Effect.provide(TestClock.layer()))
+  );
+  assert.deepEqual(missed, [why]);
+  assert.deepEqual(events, [
+    why.startsWith("proxy_")
+      ? "scheduled_inventory_unavailable"
+      : "scheduled_inventory_skipped",
+  ]);
+});
+
+test("a writer that wakes too late says so, and a good inventory says nothing", async () => {
+  const { signals, events, missed } = collectSignals();
+  let now = 0;
+  let wakes = 0;
+  const nanos = () => BigInt(now) * 1_000_000n;
+  const clock: Clock.Clock = {
+    currentTimeMillisUnsafe: () => now,
+    currentTimeMillis: Effect.sync(() => now),
+    currentTimeNanosUnsafe: nanos,
+    currentTimeNanos: Effect.sync(nanos),
+    monotonicTimeNanosUnsafe: nanos,
+    monotonicTimeNanos: Effect.sync(nanos),
+    sleep: (duration) =>
+      Effect.sync(() => {
+        wakes += 1;
+        now += Duration.toMillis(duration) + (wakes === 1 ? 5000 : 0);
+      }),
+  };
+  await Effect.runPromise(
+    idleProbe(
+      live,
+      { read: Effect.void },
+      () => wakes === 3,
+      { healthy: true },
+      new Set()
+    ).pipe(
+      Effect.provideService(WriterSignals, signals),
+      Effect.provideService(Clock.Clock, clock)
+    )
+  );
+  assert.deepEqual(missed, ["late"]);
+  assert.deepEqual(events, [
+    "scheduled_inventory_available",
+    "scheduled_inventory_skipped",
+    "scheduled_inventory_available",
+  ]);
 });
 
 test.each(["expired", "draining", "lost"])(

@@ -253,7 +253,7 @@ class Inventories(NamedTuple):
     missed: int | None
     # Rises only when a good one is followed by one that gave nothing, not with each of these.
     misses: int
-    # The writer's own word for the last one missed: skipped or unavailable.
+    # The writer's own words for the last one missed: skipped or unavailable, and why if it says so.
     word: str | None
 
     @property
@@ -262,12 +262,15 @@ class Inventories(NamedTuple):
 
 
 def inventories(task, release, token):
+    snapshot = writer_snapshot(task, release, token)
     rows = {row["code"].removeprefix("scheduled_inventory_"): row
-            for row in writer_snapshot(task, release, token)["rows"] if row["code"].startswith("scheduled_inventory_")}
+            for row in snapshot["rows"] if row["code"].startswith("scheduled_inventory_")}
     slots = {word: (row["observedAt"] - 35_000) // 60_000 for word, row in rows.items()}
     good = slots.pop("available", None)
     word = max(slots, key=slots.get, default=None)
-    return Inventories(good, slots.get(word), sum(rows[name]["count"] for name in slots), word)
+    reason = snapshot.get("missedInventory")
+    return Inventories(good, slots.get(word), sum(rows[name]["count"] for name in slots),
+                       f"{word}, {reason['reason']}" if word and reason else word)
 
 
 def check_capture(snapshot, earliest, healthy):
