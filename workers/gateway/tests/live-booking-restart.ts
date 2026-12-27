@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { Deferred, Effect } from "effect";
 import type { Scope } from "effect";
 import { SqlClient } from "effect/sql";
+import { waitFor } from "iii-effect";
 import { acquire, createLeaseTable } from "iii-effect-adapters/generation";
 
 import {
@@ -140,14 +141,26 @@ const manyAnswers = (server: Server, { open }: Site) =>
   Effect.gen(function* endWhileRestarting() {
     const now = yield* open;
     const times: number[] = [];
+    const refused: (number | undefined)[] = [];
+    let whole = 0;
     const over = yield* Deferred.make<true>();
     const caller = Effect.gen(function* askAgain() {
       const name = randomUUID();
       while (!Deferred.isDoneUnsafe(over)) {
-        const { ms } = yield* now.ask(name);
+        const { reply, ms } = yield* now.ask(name);
         times.push(ms);
+        if (reply) {
+          refused.push(reply.status);
+        } else {
+          whole += 1;
+        }
         yield* Effect.sleep("20 millis");
       }
+    });
+    // Callers are being answered again, so the next restart meets answers.
+    const answering = Effect.suspend(() => {
+      const before = whole;
+      return waitFor("answers arrive", () => whole >= before + 5);
     });
     const restarts = Effect.gen(function* restartOften() {
       for (const stop of [
@@ -156,18 +169,20 @@ const manyAnswers = (server: Server, { open }: Site) =>
         server.stop,
         server.crash,
       ]) {
-        yield* Effect.sleep("700 millis");
+        yield* answering;
         yield* Effect.promise(stop);
         yield* Effect.promise(server.start);
       }
-      yield* Effect.sleep("1500 millis");
+      yield* answering;
       yield* Deferred.succeed(over, true);
     });
     const callers = Array.from({ length: 40 }, () => caller);
     yield* Effect.all([restarts, ...callers], { concurrency: "unbounded" });
     assert.deepEqual(now.faults, []);
     const answers = now.sent.length;
-    assert.ok(answers >= 20, `only ${answers} answers`);
+    assert.equal(whole, answers, "every answer sent reached its caller");
+    // An outage may say "not now", never "sign in again".
+    assert.ok(refused.every((status) => status === 503 || status === 429));
     const expected = { open: 0, tokens: answers * tokens };
     assert.deepEqual(yield* now.booked, expected);
     while ((yield* now.outbox.flush) > 0) {
@@ -179,7 +194,7 @@ const manyAnswers = (server: Server, { open }: Site) =>
       [{ n: answers }]
     );
     console.log(
-      `PASS ${answers} answers over 4 restarts, each booked once, the slowest ${Math.max(...times)} ms`
+      `PASS ${answers} answers over 4 restarts, each booked once, the slowest ${Math.max(...times)} ms, refused ${refused.length}`
     );
   });
 
