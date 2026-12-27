@@ -288,13 +288,13 @@ export const reactionsTo = (roomId: string, eventId: string) =>
     Relations
   );
 
-/** The edits of one event, newest first. */
-export const editsOf = (roomId: string, eventId: string) =>
+/** The edits of one event, newest first, `most` of them. */
+export const editsOf = (roomId: string, eventId: string, most = 10) =>
   ask(
     {
       method: "GET",
       path: `/_matrix/client/v1/rooms/${part(roomId)}/relations/${part(eventId)}/m.replace`,
-      query: { limit: 10 },
+      query: { limit: most },
       seconds: SECONDS,
     },
     Relations
