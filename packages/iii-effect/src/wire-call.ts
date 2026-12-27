@@ -21,7 +21,8 @@ import {
 import { CallFailed } from "./failures.ts";
 import { isRecord } from "./is-record.ts";
 
-// `{"iii-effect": FORMAT, "origin": <function id>, "failure": <typed failure>}` or
+// `{"iii-effect": FORMAT, "origin": <function id>, "failure": <typed failure>, "message": <its
+// sentence, for a caller that does not know its class; left out when it has none>}` or
 // `{"iii-effect": FORMAT, "origin": <function id>, "error": {code, message}}`.
 // Either also carries `"trace"`, the id of the trace the failed call ran in, for a person to look up.
 export const FORMAT = 1;
