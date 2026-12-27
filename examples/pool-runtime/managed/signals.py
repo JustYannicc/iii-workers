@@ -317,6 +317,7 @@ USAGE_CODES = frozenset((
     "invalid_header", "claude_invalid_usage", "claude_extra_usage_enabled",
     "claude_unknown_field", "claude_unknown_exhausted", "claude_conflicting_windows",
     "codex_invalid_usage", "codex_additional_limit", "codex_additional_blocked",
+    "codex_credits_available", "codex_credits_unclear",
 ))
 
 

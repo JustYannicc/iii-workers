@@ -10,7 +10,13 @@ const warnings = {
     "unknown_exhausted",
     "conflicting_windows",
   ],
-  codex: ["invalid_usage", "additional_limit", "additional_blocked"],
+  codex: [
+    "invalid_usage",
+    "additional_limit",
+    "additional_blocked",
+    "credits_available",
+    "credits_unclear",
+  ],
 } as const;
 
 type Provider = (typeof providers)[number];

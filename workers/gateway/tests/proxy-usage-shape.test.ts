@@ -53,7 +53,14 @@ test("private inventory preserves usable routes and drops a broken usage header 
       checked: ["claude"],
       codes: ["claude_unknown_field", "codex_additional_limit"],
     });
+    header =
+      "v1;claude=checked;codex=unchecked,credits_available,credits_unclear";
+    assert.deepEqual(usageCheck(await read()), {
+      checked: ["claude"],
+      codes: ["codex_credits_available", "codex_credits_unclear"],
+    });
     broken.push(
+      "v1;claude=checked,credits_available;codex=checked",
       "",
       "private".repeat(100),
       [header, header],

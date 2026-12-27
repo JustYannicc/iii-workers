@@ -54,6 +54,8 @@ func TestUsageCodes(t *testing.T) {
 		{"claude", base + fmt.Sprintf(`,"limits":[{"kind":"weekly_all","percent":70,"resets_at":%q}]}`, time.Now().Add(time.Hour).Format(time.RFC3339)), "checked", "conflicting_windows"},
 		{"codex", `{}`, "unchecked", "invalid_usage"},
 		{"codex", strings.TrimSuffix(quotaBody("codex", 10), "}") + `,"additional_rate_limits":[{}]}`, "checked", "additional_limit,additional_blocked"},
+		{"codex", strings.TrimSuffix(quotaBody("codex", 10), "}") + `,"credits":{"has_credits":true,"unlimited":false,"balance":"9.99"}}`, "unchecked", "credits_available"},
+		{"codex", strings.TrimSuffix(quotaBody("codex", 10), "}") + `,"credits":7}`, "unchecked", "credits_unclear"},
 	} {
 		a := slot{account: account{Provider: tc.provider}}
 		_, blocks := a.windows([]byte(tc.body), time.Now().UnixMilli())

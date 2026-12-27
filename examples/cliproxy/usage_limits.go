@@ -74,7 +74,7 @@ func (a *slot) windows(data []byte, now int64) ([]window, usageBlocks) {
 	// we saw, but only a complete pass can clear previous ones.
 	if ok {
 		u.blocked.flags |= usageChecked
-	} else if u.blocked.flags&extraEnabled == 0 {
+	} else if u.blocked.flags&(extraEnabled|creditsAvailable|creditsUnclear) == 0 {
 		u.blocked.flags |= invalidUsage
 	}
 	if !ok || u.blocked.all {
