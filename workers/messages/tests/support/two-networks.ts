@@ -40,9 +40,10 @@ export const CLOSED = /closedroom|zebra|quagga|15550177|okapi|tapir/iu;
 export const CLOSED_WORDS = /zebra|quagga|15550177|okapi|tapir/iu;
 
 /**
- * Messages of the person's own that every chat holds but no page lists: plain text, one without text
- * and one deleted.
+ * Messages of the person's own that every chat holds but no page lists: plain text, a picture with
+ * the same text, one without text and one deleted.
  */
+export const CAPTIONED = "captioned-1";
 export const MINE = "mine-1";
 export const PICTURE = "picture-1";
 export const DELETED = "deleted-1";
@@ -143,6 +144,9 @@ const mineOf = (account: Account, chat: string, id: string): Message => {
   };
   if (id === DELETED) {
     return { ...mine, deleted: true };
+  }
+  if (id === CAPTIONED) {
+    return { ...mine, kind: "image", text: textOfMine(account) };
   }
   return id === MINE ? { ...mine, text: textOfMine(account) } : mine;
 };
@@ -312,7 +316,7 @@ export const twoNetworks = (options: Options = {}) => {
             const { chat, messages } = roomAt(input.chat);
             const message = [
               ...messages,
-              ...[MINE, PICTURE, DELETED].map((id) =>
+              ...[MINE, CAPTIONED, PICTURE, DELETED].map((id) =>
                 mineOf(chat.account === "tg" ? "tg" : "wa", chat.id, id)
               ),
             ].find(({ id }) => id === input.message);

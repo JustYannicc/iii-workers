@@ -26,6 +26,7 @@ import {
   BadId,
   BackendUnavailable,
   Chat,
+  HeldKind,
   Message,
   MessageEvent,
   NeedsAnotherRoute,
@@ -487,7 +488,15 @@ export const edit = defineFunction({
 });
 
 const removeAsk = asked(
-  ofMessage(op.DeleteInput.fields),
+  ofMessage({
+    ...op.DeleteInput.fields,
+    message_kind: optional(
+      HeldKind.annotate({
+        description:
+          "What goes with the message beside its text: its kind as messages::get gives it, or of a text with an attachment that one's kind. Leave it out for text or a notice alone. Checked before anything is done.",
+      })
+    ),
+  }),
   removeLine,
   removeWrong
 );

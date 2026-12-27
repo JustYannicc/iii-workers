@@ -1909,6 +1909,8 @@ const mine = {
   message_text: "a private message",
   sent_at: MINE_AT,
 };
+/** The same for a deletion, which takes its picture too. */
+const mineWhole = { ...mine, message_kind: "image" as const };
 
 test("approvals use the same short reference for every mention of a message id", async () => {
   const target = { ...ada, message: contactId };
@@ -2038,7 +2040,7 @@ test("the hub as it ships refuses a write no backend carries before anybody is a
 test("deleting only the person's own copy, and a message without anything in it, are refused before anybody is asked", async () => {
   for (const [sent, why] of [
     [
-      call(remove, { ...mine, for_everyone: false }, fromSession),
+      call(remove, { ...mineWhole, for_everyone: false }, fromSession),
       /own app deletes it for the person alone/u,
     ],
     [call(send, ada, fromSession), /needs a text or a file/u],
@@ -2071,7 +2073,7 @@ test("the describe line says what a held write would do and who receives it, fro
           text: "look\nhere",
         },
       }),
-      call(describeRemove, { arguments: mine }),
+      call(describeRemove, { arguments: mineWhole }),
       call(describeUpdate, {
         arguments: { ...ada, disappearing_seconds: null, title: "Dinner" },
       }),
@@ -2117,7 +2119,7 @@ test("the describe line says what a held write would do and who receives it, fro
     [
       `Send "hello" ${toAdaLine}`,
       `Send the file "a.png" ("image/png", 3 bytes) with the caption "look\\nhere" as an answer to message "m1" ${toAdaLine}`,
-      `Delete the message "a private message", sent 2026-12-01 11:00 UTC, for everyone ${toAdaLine}`,
+      `Delete the message "a private message", with a picture, sent 2026-12-01 11:00 UTC, for everyone ${toAdaLine}`,
       'Change the chat alpha:room (Ada, WhatsApp, from +15550199 (alpha:acc), seen by Ada (+15550100)): name "Dinner", messages no longer disappear',
       `Add Grace (grace), remove nobody ${inAda}`,
       'Create the group "Dinner" with Ada (ada) as account alpha:acc (+15550199) on WhatsApp, sending "welcome"',
@@ -2541,7 +2543,10 @@ const sending: readonly WriteCase[] = [
     { ...mine, text: "hi" },
     { ...mine, text: "hi there" }
   ),
-  writeCase("an unsend", remove, mine, { ...mine, message: "m2" }),
+  writeCase("an unsend", remove, mineWhole, {
+    ...mineWhole,
+    message: "m2",
+  }),
   writeCase(
     "a reaction",
     react,

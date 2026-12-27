@@ -9,6 +9,7 @@ import { test } from "vitest";
 import * as c from "../src/contracts.ts";
 import {
   AGENT,
+  CAPTIONED,
   CLOSED_WORDS,
   CONSOLE,
   DELETED,
@@ -157,6 +158,56 @@ test("a message without text is shown as one", async () => {
     { ...unsaid, message: PICTURE, message_text: "a picture" },
     "message_text"
   );
+});
+
+/** A deletion of what `shown` says, approved: how it ended, and whether the backend was asked. */
+const deleting = async (shown: Shown) => {
+  const { answers, events, written } = await changing(shown);
+  const [, removed] = answers;
+  return {
+    events,
+    failure: Result.isFailure(removed) ? removed.failure : undefined,
+    reached: written.some(({ id }) => id.endsWith("::delete")),
+  };
+};
+
+test("a deletion that does not say what goes with the message is refused, and told what does", async () => {
+  const captioned = {
+    ...OPEN,
+    message: CAPTIONED,
+    message_kind: "image",
+  } as const;
+  const { message_kind: _kind, ...silent } = captioned;
+  const { message_text: _caption, ...bare } = silent;
+  const whole = await deleting(captioned);
+  assert.equal(whole.reached, true);
+  for (const [shown, field, actual] of [
+    [silent, "message_kind", "image"],
+    [{ ...captioned, message_kind: "file" }, "message_kind", "image"],
+    // An agent may read this network, so the person is told both.
+    [bare, "message_text", undefined],
+    // Text alone.
+    [{ ...OPEN, message_kind: "image" }, "message_kind", "text alone"],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- one hub at a time.
+    const { failure, reached } = await deleting(shown);
+    assert.ok(failure instanceof c.NotWhatWasShown, JSON.stringify(failure));
+    assert.equal(failure.field, field);
+    assert.equal(failure.actual, actual ?? failure.actual);
+    assert.equal(reached, false);
+  }
+});
+
+test("on a closed network what goes with a message may go unsaid with its text, and a wrong guess is not corrected", async () => {
+  const captioned = { ...CLOSED_CHAT, message: CAPTIONED };
+  const silent = await deleting(captioned);
+  const said = await deleting({ ...captioned, message_kind: "image" });
+  assert.deepEqual([silent.reached, said.reached], [true, true]);
+  const wrong = await deleting({ ...captioned, message_kind: "voice" });
+  assert.equal(wrong.reached, false);
+  assert.ok(wrong.failure instanceof c.NotWhatWasShown);
+  assert.match(wrong.failure.actual, /^not said: /u);
+  saysNothingClosed(JSON.stringify(wrong.failure), wrong.events, CLOSED_WORDS);
 });
 
 test("on a network closed to agents the text may go unsaid, and a wrong word is not corrected", async () => {
