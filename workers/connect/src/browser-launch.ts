@@ -95,8 +95,13 @@ export const latestLaunch = Effect.fn("connect.latestLaunch")(
     if (Option.isNone(answer)) {
       return;
     }
-    const launch = answer.value.provider ?? undefined;
-    if (launch === undefined || launch.worker !== check.provider) {
+    const { engine = "chromium", provider } = answer.value;
+    const launch = provider ?? undefined;
+    if (
+      launch === undefined ||
+      launch.worker !== check.provider ||
+      engine !== "chromium"
+    ) {
       return { said: "not_asked" as const };
     }
     const since = yield* givenSince(service, record);
