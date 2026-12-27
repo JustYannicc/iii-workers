@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 import time
@@ -399,8 +400,10 @@ LEFT_OUT_REASONS = {"claude": "extra_usage_enabled", "codex": "credits_available
 
 def _left_out(directory, uid, snapshot, report, now):
     """Accounts left out because use beyond their plan would be paid, or None while nobody can say."""
-    item, _ = _observation(directory, uid, snapshot, report, now, "left-out", {"accounts", "read"})
+    item, _ = _observation(directory, uid, snapshot, report, now, "left-out", {"accounts", "read", "order"})
     if item is None or any(type(item[key]) is not list or len(item[key]) > 512 for key in ("accounts", "read")):
+        return None
+    if type(item["order"]) is not str or not re.fullmatch("[a-f0-9]{16}", item["order"]):
         return None
     for row in item["accounts"]:
         if (type(row) is not dict or row.keys() != {"position", "provider", "reason"}
@@ -415,7 +418,8 @@ def _left_out(directory, uid, snapshot, report, now):
             return None
     unserved = {row["provider"] for row in item["accounts"]} - {row["provider"] for row in item["read"]}
     return {"accounts": sorted(item["accounts"], key=lambda row: row["position"]),
-            "read": sorted(item["read"], key=lambda row: row["position"]), "unserved": sorted(unserved)}
+            "read": sorted(item["read"], key=lambda row: row["position"]), "unserved": sorted(unserved),
+            "order": item["order"]}
 
 
 OUTSIDE_STATES = frozenset("office_route address_check secret_store checking".split())

@@ -276,9 +276,12 @@ class Reader:
         """What the writer says is left out because of paid use. An account that merely can't be read is not back."""
         if report is None:
             return {}
-        read = {f"account {row['position']}" for row in report["read"]}
+        order = report["order"]
+        # After a change of the accounts file a place can be another account's. Forget those, and say what is out now.
+        self.rules.out = [name for name in self.rules.out if not name.startswith("account ") or name.endswith(" " + order)]
+        read = {f"account {row['position']} {order}" for row in report["read"]}
         serving = {f"unserved_{row['provider']}" for row in report["read"] if row["left"]}
-        return {"left": frozenset([*(f"account {row['position']}" for row in report["accounts"]),
+        return {"left": frozenset([*(f"account {row['position']} {order}" for row in report["accounts"]),
                                    *(f"unserved_{name}" for name in report["unserved"])]),
                 "back": frozenset(read | serving)}
 
