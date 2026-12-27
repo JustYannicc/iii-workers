@@ -1,0 +1,59 @@
+name: chromiumoxide reports how a browser exited during launch
+on:
+  push:
+    branches: ["proof/launch-exit-*"]
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      # The public fork, at the commit of the pull request.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: JustYannicc/chromiumoxide
+          ref: bae6454604fdbb7225b69a0ebf4cce4958fa97be
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # 1.97.1
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - name: With the fix, the launch's tests thirty times
+        run: |
+          set -euo pipefail
+          cargo test --lib
+          for i in $(seq 30); do cargo test --quiet --lib browser:: > /tmp/run.txt 2>&1 || { cat /tmp/run.txt; exit 1; }; done
+          echo "thirty times green"
+      - name: The library's own checks
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
+          cargo clippy --all --all-targets -- -D warnings || echo "::warning::clippy with all targets"
+          cargo clippy --all -- -D warnings
+      - name: The lowest Rust it promises
+        run: |
+          rustup toolchain install 1.85.0 --profile minimal
+          cargo +1.85.0 check --lib
+      - name: Its integration tests, one at a time
+        # They start a real Chrome, whose sandbox a runner may not allow: read, not required.
+        continue-on-error: true
+        run: RUST_TEST_THREADS=1 cargo test --test '*'
+      - name: Without the fix, the first test is red
+        run: |
+          set -euo pipefail
+          python3 - <<'P'
+          import re
+          p = "src/browser/mod.rs"
+          s = open(p).read()
+          s, n = re.subn(r" +// Stderr usually ends.*?\n {28}\}\n", "", s, flags=re.S)
+          assert n == 1
+          open(p, "w").write(s)
+          P
+          git diff --stat
+          if cargo test --lib browser:: > /tmp/run.txt 2>&1; then cat /tmp/run.txt; echo "green without the fix"; exit 1; fi
+          grep -E "^test |expected the exit status" /tmp/run.txt
+          grep -q "exit_status_outlives_the_end_of_stderr ... FAILED" /tmp/run.txt
+          grep -q "process_that_only_closes_stderr_is_an_io_error ... ok" /tmp/run.txt
