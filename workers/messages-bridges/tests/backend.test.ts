@@ -601,3 +601,20 @@ test("a refusal says the status and the errcode, never the server's own words", 
   );
   assert.match(odd.failure.reason, /it answered 500$/u);
 });
+
+test("a room is direct only when the bridge says so: a channel, a status and a group without a name are groups", async () => {
+  const w = await signedIn();
+  const info = w.hs.stateOf(ROOM).find((each) => each.type === "m.bridge");
+  assert.ok(info !== undefined);
+  const kindOf = async () => {
+    const { chat } = await ok(w, call(c.chat, { chat: ROOM }));
+    return chat.kind;
+  };
+  assert.equal(await kindOf(), "direct");
+  // Three members, the bot among them, whatever the room is.
+  info.content["com.beeper.room_type.v2"] = "group_dm";
+  assert.equal(await kindOf(), "group");
+  delete info.content["com.beeper.room_type"];
+  delete info.content["com.beeper.room_type.v2"];
+  assert.equal(await kindOf(), "group");
+});

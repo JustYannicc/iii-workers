@@ -1398,7 +1398,7 @@ const lookalike = (
 lookalike(
   "alpha:unsynced-group",
   "Family",
-  "a group of 0 besides the account",
+  "others who are not known",
   "a group whose new member the backend has not seen yet"
 );
 lookalike(
@@ -1410,7 +1410,7 @@ lookalike(
 lookalike(
   "alpha:channel",
   "Announcements",
-  "a group of 0 besides the account",
+  "others who are not known",
   "a channel that counts only its owner"
 );
 
@@ -1740,7 +1740,10 @@ test("long identical Signal names keep distinct handles through read-back and ap
 
 test("the line of a group with long names says how many it reaches; the call holds both references", async () => {
   const { input, summary } = await signalApproval("alpha:signal-long-group");
-  assert.ok(summary.includes(`seen by a group of 3 others: "🦊`), summary);
+  assert.ok(
+    summary.includes(`seen by a group of at least 3 others: "🦊`),
+    summary
+  );
   const { recipients } = input;
   assert.ok(recipients.includes(`… (${firstLabel}), 🦊`), recipients);
   assert.ok(recipients.endsWith(`… (${secondLabel}), and 1 more`), recipients);

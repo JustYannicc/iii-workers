@@ -3,7 +3,7 @@
 // how many are in it besides the account and the first of them by name and handle. Built from the
 // chat as its backend reports it, so chats::get gives it out and every write is checked against it
 // again before anything is sent.
-import { recipientLabel } from "./approval-labels.ts";
+import { NOBODY_ELSE, recipientLabel, NOT_KNOWN } from "./approval-labels.ts";
 import { generatedName } from "./contact-names.ts";
 import { clipped, displayName, shortReference } from "./display.ts";
 import type { Chat, Person } from "./model.ts";
@@ -88,7 +88,7 @@ const named = (person: Person, network: string, group: boolean) => {
 
 /** What a direct chat's label must not begin with: its line would then read as another chat's. */
 const READS_AS_ANOTHER =
-  /^\s*(?:a group of \d+ besides the account|nobody but the account)/iu;
+  /^\s*(?:a (?:chat|group) of \d+ besides the account|nobody but the account|others who are not known)/iu;
 
 /** The other person of a direct chat, whose name is their own to choose. */
 const directWith = (person: Person, network: string) => {
@@ -103,16 +103,34 @@ const directWith = (person: Person, network: string) => {
     : unnamed(raw, handle, network, LONGEST_ONE);
 };
 
+/**
+ * How many others a chat has, as far as its backend knows. Somebody can be in it twice as
+ * themselves: the account, and what stands for them on the network.
+ */
+const othersIn = ({ participant_count, participants }: Chat) => {
+  const own = participants.filter((each) => each.is_self === true).length;
+  return Math.max(
+    participant_count - Math.max(own, 1),
+    participants.length - own
+  );
+};
+
 /** Who a write in the chat reaches, as one line. */
 export const recipientsOf = (chat: Chat) => {
   const others = chat.participants.filter((each) => each.is_self !== true);
-  if (chat.kind === "direct") {
+  const total = othersIn(chat);
+  // A direct one can list several: a bridge may put the person in it under a second id.
+  if (chat.kind === "direct" && total <= 1 && others.length === total) {
     const [other] = others;
-    return other === undefined
-      ? "nobody but the account"
-      : directWith(other, chat.network);
+    if (other !== undefined) {
+      return directWith(other, chat.network);
+    }
+    // Only one that lists the person themselves is surely theirs alone.
+    return chat.participants.length > 0 ? NOBODY_ELSE : NOT_KNOWN;
   }
-  const total = Math.max(chat.participant_count - 1, others.length);
+  if (total === 0) {
+    return NOT_KNOWN;
+  }
   const names: string[] = [];
   // Preserve the old group boundary for pending calls unless a UUID label
   // needs shortening. Count the adjusted list in the gate's code points.
@@ -126,7 +144,7 @@ export const recipientsOf = (chat: Chat) => {
     }
     names.push(member.label);
   }
-  const group = `a group of ${total} besides the account`;
+  const group = `a ${chat.kind === "direct" ? "chat" : "group"} of ${total} besides the account`;
   if (names.length === 0) {
     return group;
   }

@@ -182,7 +182,10 @@ export const networkName = (network: string) => networkOf(network).label;
 
 const Info = Schema.Struct({
   channel: Schema.optionalKey(
-    Schema.Struct({ "fi.mau.receiver": Schema.optionalKey(Schema.String) })
+    Schema.Struct({
+      "fi.mau.receiver": Schema.optionalKey(Schema.String),
+      id: Schema.optionalKey(Schema.String),
+    })
   ),
   "com.beeper.room_type": Schema.optionalKey(Schema.String),
   "com.beeper.room_type.v2": Schema.optionalKey(Schema.String),
@@ -196,7 +199,12 @@ const Info = Schema.Struct({
  */
 const SPACES = new Set(["personal_filtering_space", "space"]);
 
-/** What a portal room's bridge info says: its network, the login holding it, and whether it is direct. */
+/**
+ * What a portal room's bridge info says: its network, the login holding it, the network's id for the
+ * chat, and whether it is with one person. The first type is "dm" for a group without a name too,
+ * which only the second tells (mautrix-go v0.34.0 bridgev2/portal.go L4953-4957). How many members a
+ * room has says nothing, since a bridge does not put everybody who sees a chat into it (`peopleIn`).
+ */
 export const portalInfo = (state: readonly RoomEvent[]) => {
   const info = state
     .flatMap((each) =>
@@ -209,7 +217,10 @@ export const portalInfo = (state: readonly RoomEvent[]) => {
     SPACES.has(info.value["com.beeper.room_type.v2"] ?? "")
     ? undefined
     : {
-        direct: info.value["com.beeper.room_type"] === "dm",
+        channel: info.value.channel?.id,
+        direct:
+          info.value["com.beeper.room_type"] === "dm" &&
+          info.value["com.beeper.room_type.v2"] !== "group_dm",
         network: info.value.protocol.id,
         receiver: info.value.channel?.["fi.mau.receiver"],
       };
@@ -304,6 +315,45 @@ export const personOf = (
   return person;
 };
 
+/**
+ * Who is in a chat besides the bridge's bot: the account's owner once, and the others; `unseen` how
+ * many more there surely are. A direct chat's id says whom it is with. Where they are in the room, a
+ * second id the network gives the owner is the owner's; where they are not, they see it all the same.
+ */
+const peopleIn = (
+  { channel, direct, network }: PortalInfo,
+  account: string,
+  all: readonly string[],
+  self: (id: string) => boolean
+) => {
+  const { ghost, notAnother, otherIn, secondId } = networkOf(network);
+  const prefix = `@${ghost("")}`;
+  const userOf = (id: string) =>
+    id.startsWith(prefix) ? id.slice(prefix.length).split(":")[0] : undefined;
+  const named = direct && channel !== undefined ? otherIn(channel) : undefined;
+  const other = named === accountParts(account)?.login ? undefined : named;
+  const isThere = other !== undefined && all.some((id) => userOf(id) === other);
+  const isOwner = (id: string) => {
+    const user = userOf(id);
+    return (
+      self(id) ||
+      (isThere && user !== undefined && user !== other && secondId(user))
+    );
+  };
+  // By the id the worker itself has, where that is in the room.
+  const owner = all.find(self) ?? all.find(isOwner);
+  const others = all.filter(
+    (id) =>
+      !isOwner(id) &&
+      !(channel !== undefined && notAnother(channel, userOf(id) ?? ""))
+  );
+  return {
+    isOwner,
+    people: owner === undefined ? others : [owner, ...others],
+    unseen: other !== undefined && !isThere ? 1 : 0,
+  };
+};
+
 /** A portal room as a chat of the model. */
 export const chatOf = (room: {
   readonly id: string;
@@ -326,11 +376,19 @@ export const chatOf = (room: {
     )
     .flatMap((each) => (each.state_key === undefined ? [] : [each.state_key]));
   const heroes = room.joined.summary?.["m.heroes"] ?? [];
-  const listed = [...new Set([...members, ...heroes])]
-    .filter((each) => !room.bot(each))
-    .slice(0, MOST_LISTED);
+  const all = [...new Set([...members, ...heroes])].filter(
+    (each) => !room.bot(each)
+  );
+  const { isOwner, people, unseen } = peopleIn(
+    room.info,
+    room.account,
+    all,
+    room.self
+  );
+  // The bridge bot is a member of every portal; nobody in the chat sees it.
   const joined =
-    room.joined.summary?.["m.joined_member_count"] ?? listed.length;
+    (room.joined.summary?.["m.joined_member_count"] ?? all.length + 1) - 1;
+  const twice = all.length - people.length;
   const named = state.find((each) => each.type === "m.room.name");
   const roomName =
     named === undefined
@@ -339,15 +397,16 @@ export const chatOf = (room: {
           Schema.decodeUnknownOption(RoomName)(named.content)
         )?.name;
   const network = networkName(room.info.network);
-  const participants = listed.map((each) => personOf(each, names, room.self));
-  const kind = room.info.direct || joined <= 3 ? "direct" : "group";
+  const participants = people
+    .slice(0, MOST_LISTED)
+    .map((each) => personOf(each, names, isOwner));
+  const kind = room.info.direct ? "direct" : "group";
   const chat: Building<Chat> = {
     account: room.account,
     id: room.id,
     kind,
     network,
-    // The bridge bot is a member of every portal; nobody in the chat sees it.
-    participant_count: Math.max(listed.length, joined - 1),
+    participant_count: Math.max(people.length, joined - twice) + unseen,
     participants,
     title: titleOf({
       id: room.id,

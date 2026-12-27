@@ -84,6 +84,10 @@ export const namesOf = (
   empty = "nobody"
 ) => people.map((person) => named(network, person)).join(", ") || empty;
 
+/** The recipients of a chat with nobody else in it, and of one whose others are not known. */
+export const NOBODY_ELSE = "nobody but the account";
+export const NOT_KNOWN = "others who are not known";
+
 /** What a call's `from` says: the account's id, and the name shown beside it, if any. */
 export const fromParts = (from: string) => {
   const said = from.trim();

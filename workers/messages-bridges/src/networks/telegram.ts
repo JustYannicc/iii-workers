@@ -68,6 +68,10 @@ export const telegram: NetworkModule = {
   // Telegram's codes last about 30 seconds; the bridge fetches the next one 3 seconds before.
   lasts: { first: 30, next: 30 },
   network: "telegram",
+  // pkg/connector/ids/ids.go L37-42 and L186-198: a channel, or a group of its kind, has a ghost too.
+  notAnother: (channel, ghost) =>
+    ghost === `channel-${/^channel:(?<id>\d+)/u.exec(channel)?.groups?.id}`,
+  otherIn: (channel) => /^user:(?<id>\d+)$/u.exec(channel)?.groups?.id,
   // client.go:545-564: the username without its @, else the phone number, else the full name.
   nameOf: ({ name, profile }) => {
     if (name === undefined || name === "") {

@@ -147,6 +147,8 @@ test("somebody who names themselves like a group, or like nobody, is still one p
     "a group of 5 besides the account: Mum",
     " A group of 5 besides the account: Mum, Dad, Grandma, Uncle Bob, Aunt Eve, Cousin Al",
     "nobody but the account",
+    "a chat of 2 besides the account: Mum",
+    "others who are not known",
   ]) {
     assert.equal(
       direct(name, "+15550666", "WhatsApp"),
@@ -185,4 +187,43 @@ test("somebody without a name keeps the label's beginning, however long their id
 
 test("the space around a name is not part of it", () => {
   assert.equal(direct("  Ada ", "+15550100", "WhatsApp"), "Ada (+15550100)");
+});
+
+const me = { id: "@iii:example.org", is_self: true, name: "Me" };
+const other = { id: "+15550100", name: "Ada" };
+const within = (
+  kind: "direct" | "group",
+  participants: Parameters<typeof recipientsOf>[0]["participants"],
+  participant_count = participants.length
+) =>
+  recipientsOf({
+    account: "acc",
+    id: "room",
+    kind,
+    network: "WhatsApp",
+    participant_count,
+    participants,
+    title: "Room",
+    unread_count: 0,
+  });
+
+test("only a direct chat without anybody else is seen by nobody: a channel or a status is a group", () => {
+  const twice = [me, { ...me, id: "@whatsapp_15550199:example.org" }];
+  assert.equal(within("direct", twice), "nobody but the account");
+  assert.equal(within("group", twice), "others who are not known");
+  assert.equal(within("direct", []), "others who are not known");
+  assert.equal(within("direct", [me], 5), "a chat of 4 besides the account");
+});
+
+test("somebody who is in a chat twice as themselves is not counted as another", () => {
+  const twice = [me, { ...me, id: "@whatsapp_15550199:example.org" }, other];
+  assert.equal(within("direct", twice), "Ada (+15550100)");
+  assert.equal(
+    within("group", twice),
+    "a group of 1 besides the account: Ada (+15550100)"
+  );
+  assert.equal(
+    within("direct", [me, other, { id: "+15550101", name: "Bob" }]),
+    "a chat of 2 besides the account: Ada (+15550100), Bob (+15550101)"
+  );
 });

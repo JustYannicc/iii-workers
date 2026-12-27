@@ -22,6 +22,19 @@ export const whatsapp: NetworkModule = {
     return flows.includes(wanted) ? wanted : undefined;
   },
   ghost: (login) => `whatsapp_${login}`,
+  // A status goes to every contact and a channel to whoever follows it; the bridge puts only the
+  // login into such a room (chatinfo.go L219-238 and L581-588, v0.2612.0).
+  notAnother: (channel) => /@(?:broadcast|newsletter)$/u.test(channel),
+  // In a chat by hidden numbers the bridge puts the login in under its own hidden one (wrapDMInfo,
+  // chatinfo.go L173-177, v0.2612.0).
+  secondId: (ghost) => /^lid-\d+$/u.test(ghost),
+  // pkg/waid/id.go L27-54: a number, a hidden one (LID) or a business's bot.
+  otherIn: (channel) => {
+    const chat = /^(?<user>\d+)@(?:s\.whatsapp\.net|(?<kind>lid|bot))$/u.exec(
+      channel
+    )?.groups;
+    return chat?.kind === undefined ? chat?.user : `${chat.kind}-${chat.user}`;
+  },
   has: new Set([
     "admins",
     "arrange",

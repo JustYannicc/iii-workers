@@ -122,7 +122,7 @@ test("in a group an edit says the new text, whom it reaches and as whom, all on 
   assert.ok(line.length <= 256, line);
   assert.match(
     line,
-    /^Change message #[0-9a-f]{12} to say "See you at the station .* in "Family and friends" on WhatsApp, seen by a group of 12 others: "Ada \(\+15550100\), .*…", chat #[0-9a-f]{12}\. As "bridges:whatsapp:15550199"$/u
+    /^Change message #[0-9a-f]{12} to say "See you at the station .* in "Family and friends" on WhatsApp, seen by a group of at least 12 others: "Ada \(\+15550100\), .*…", chat #[0-9a-f]{12}\. As "bridges:whatsapp:15550199"$/u
   );
 });
 
@@ -176,4 +176,22 @@ test("space around a title, a network or an account fills no line", () => {
     to: `${space}Ada`,
   });
   assert.equal(line, c.askedLines.send({ ...ada, text: "hi" }));
+});
+
+const seen = (recipients: string) =>
+  c.askedLines.send({ ...ada, recipients, text: "hi" });
+
+test("a chat whose members the network does not tell never reads as seen by nobody", () => {
+  assert.match(
+    seen("others who are not known"),
+    /, seen by others who are not known here, /u
+  );
+  assert.match(
+    seen("a group of 1 besides the account: Ada (+15550100)"),
+    /, seen by a group of at least 1 other: "Ada \(\+15550100\)", /u
+  );
+  assert.match(
+    seen("a chat of 2 besides the account: Ada (+15550100), Me (#1)"),
+    /, seen by at least 2 others: "Ada \(\+15550100\), Me \(#1\)", /u
+  );
 });

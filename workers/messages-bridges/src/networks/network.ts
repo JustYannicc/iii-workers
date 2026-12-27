@@ -77,6 +77,22 @@ export interface NetworkModule {
   /** The Matrix localpart of a login's own ghost; `<network>_<login>` unless said. */
   readonly ghost?: (login: string) => string;
   /**
+   * Whom a direct chat is with, by the id its bridge gives the chat: the user id of their ghost,
+   * where they have one in the room. A bridge can leave them out of it, so the members alone do not
+   * tell. Undefined for an id this worker cannot read; none: no id tells.
+   */
+  readonly otherIn?: (channel: string) => string | undefined;
+  /**
+   * Whether a ghost can be the login's own under a second id, which its bridge does not name. In a
+   * direct chat with somebody else in the room, such a ghost is the login's. None: there is none.
+   */
+  readonly secondId?: (ghost: string) => boolean;
+  /**
+   * Whether a ghost in a chat is none of the people who see it: everybody in a channel or a status,
+   * whose bridge does not say who follows it, or what stands for the channel itself.
+   */
+  readonly notAnother?: (channel: string, ghost: string) => boolean;
+  /**
    * Refuses a field the bridge asks before it is shown, in plain words, ending the sign-in (its
    * login stopped at the bridge); none: the field is asked.
    */
@@ -165,6 +181,9 @@ export interface Network {
   readonly lasts: NonNullable<NetworkModule["lasts"]>;
   readonly has: ReadonlySet<Operation>;
   readonly ghost: (login: string) => string;
+  readonly otherIn: NonNullable<NetworkModule["otherIn"]>;
+  readonly notAnother: NonNullable<NetworkModule["notAnother"]>;
+  readonly secondId: NonNullable<NetworkModule["secondId"]>;
   readonly refuseField: (field: AskedByBridge) => string | undefined;
   readonly browserSignIn: BrowserSignIn | undefined;
   readonly removing: string | undefined;
@@ -177,6 +196,16 @@ export interface Network {
 
 /** Refuses no field. */
 const refuseNone = (_field: AskedByBridge): string | undefined => undefined;
+
+/** Reads no chat's id. */
+const readsNone = (_channel: string): string | undefined => undefined;
+
+/** Who is in a network's chats, as far as its module can read it from their ids. */
+const peopleFor = (module: NetworkModule | undefined) => ({
+  notAnother: module?.notAnother ?? (() => false),
+  otherIn: module?.otherIn ?? readsNone,
+  secondId: module?.secondId ?? (() => false),
+});
 
 /** How a network's module speaks of its logins to the person, or the defaults. */
 const wordsFor = (module: NetworkModule | undefined) => ({
@@ -211,6 +240,7 @@ export const resolved = (
   label: module?.label ?? network,
   network,
   browserSignIn: module?.browserSignIn,
+  ...peopleFor(module),
   ...timesFor(module),
   ...wordsFor(module),
   refuseField: module?.refuseField ?? refuseNone,
