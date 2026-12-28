@@ -1,0 +1,24 @@
+name: Worktrees, the folder is looked at again
+on:
+  push:
+    branches: ["proof/n37-only-its-own"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 330ebbede178597bebd9f80090dac1901424697d && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - run: cd ide && for n in 1 2 3; do cargo test --locked --bin ide -- worktree:: || exit 1; done
+      - if: runner.os == 'Linux'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
