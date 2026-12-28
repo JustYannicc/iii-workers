@@ -1,0 +1,62 @@
+name: Proof of a public commit of the workers fork
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  prove:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include:
+          - { name: "harness with main merged: library tests", commit: 3a22454f9d8b551a26594a34cdd127d9ce9700c9, dir: harness, run: "cargo test --locked --all-features --lib --no-fail-fast" }
+          - { name: "harness with main merged: clippy, scenario list", commit: 3a22454f9d8b551a26594a34cdd127d9ce9700c9, dir: harness, run: "cargo clippy --locked --all-targets --all-features -- -D warnings; a=$?; cd tests/integration && cargo test --locked --lib --bins; b=$?; echo clippy $a, scenarios $b; exit $((a + b))" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      # Writes the schema files this commit should have and prints what differs, packed, to commit afterwards.
+      GOLDENS: |
+        UPDATE_GOLDENS=1 cargo test --locked --all-features --test schemas
+        git add -A tests/golden && git diff --cached --stat | tail -n 8
+        echo "GOLDEN-BEGIN"; git diff --cached --binary | gzip -9 | base64 -w 160; echo "GOLDEN-END"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
+          git log --oneline -1
+          echo "CHANGED=$(git diff --name-only HEAD~1 -- ade/web | sed 's|^ade/web/||' | tr '\n' ' ')" >> "$GITHUB_ENV"
+      - name: Install the packages and build the pages the worker embeds
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in ${{ matrix.dir }} ${{ matrix.dir == 'approval-gate' && 'state' || '' }} ${{ matrix.also }}; do
+            for page in ui native-ui; do
+              if [ "$w" != ade/web ] && [ -f "$w/$page/package.json" ]; then pnpm --dir "$w/$page" build; fi
+            done
+          done
+      - name: Get the engine the tests start
+        if: matrix.dir != 'ade/web'
+        run: |
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"; echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Rust
+        if: matrix.dir != 'ade/web'
+        run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
+      - name: Build the State worker the gate's tests start beside the engine
+        if: matrix.dir == 'approval-gate'
+        run: |
+          cargo build --locked --manifest-path state/Cargo.toml --bin state
+          test -x state/target/debug/state && echo "III_STATE_BIN=$PWD/state/target/debug/state" >> "$GITHUB_ENV"
+      - name: Run it
+        working-directory: ${{ matrix.dir }}
+        shell: bash {0}
+        run: ${{ matrix.run }}
