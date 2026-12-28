@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 90
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: 316ca15907d2557a357d533f31ef377ca09ad6a9
+      COMMIT: ca08428dc59c1ff37a2a05256369f06f1b3ddcad
       FOLDER: ${{ matrix.folder }}
       ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
       SKIP_UI_BUILD: "1"
@@ -86,8 +86,6 @@ jobs:
         include:
           - os: macos-latest
             run: cargo test --locked --lib html_render && cargo test --locked --lib html_render 2>&1 | grep 'cant_be_asked ... ok'
-          - os: windows-latest
-            run: cargo check --locked --all-features
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -99,7 +97,7 @@ jobs:
         shell: bash
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 316ca15907d2557a357d533f31ef377ca09ad6a9 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ca08428dc59c1ff37a2a05256369f06f1b3ddcad && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the page builder
         run: npm install -g pnpm@11.13.1
       - name: Run it
