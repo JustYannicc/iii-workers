@@ -6,7 +6,7 @@ import { freshUntil } from "./auth.ts";
 import type { Site } from "./contracts.ts";
 import { cookiePages } from "./login-pages.ts";
 import { apiSignIn } from "./rules.ts";
-import { visibleOn } from "./saved.ts";
+import { cookieKey, visibleOn } from "./saved.ts";
 import type { Saved } from "./store.ts";
 
 // Only a representable time goes on the event. No other part of a credential leaves the session.
@@ -45,12 +45,8 @@ export const endsSoon = (
   );
 };
 
-/**
- * When a sign-in ends for good on a site that renews before the end: with the token held now, once
- * every login cookie runs out before that token's own renewal is due. Undefined while a login can
- * outlast it, or when a cookie does not say when it ends.
- */
-export const lastEnd = (site: Site, saved: Saved) => {
+/** The login cookies a site's login pages answer for, and when the token's next renewal is due. */
+const renewalOf = (site: Site, saved: Saved) => {
   const minutes = apiSignIn(site)?.renew_before_end_minutes;
   const until = freshUntil(site, saved);
   if (minutes === undefined || until === undefined) {
@@ -59,16 +55,48 @@ export const lastEnd = (site: Site, saved: Saved) => {
   const hosts = cookiePages(site)
     .filter(({ loginField }) => loginField !== undefined)
     .map(({ url }) => visibleOn(url.hostname));
-  const logins = saved.cookies.filter((cookie) =>
-    hosts.some((visible) => visible(cookie))
-  );
-  const renewal = until - minutes * 60_000;
-  // A cookie of the browser's session says no end, as null, none at all or -1.
-  const over = ({ expires }: Saved["cookies"][number]) =>
-    (expires ?? 0) > 0 && (expires ?? 0) * 1000 <= renewal;
-  return logins.length > 0 && logins.every(over)
+  return {
+    due: until - minutes * 60_000,
+    logins: saved.cookies.filter((cookie) =>
+      hosts.some((visible) => visible(cookie))
+    ),
+  };
+};
+
+/** A cookie's end in milliseconds; 0 for one of the browser's session, which says none. */
+const endMs = ({ expires }: Saved["cookies"][number]) =>
+  Math.max(0, (expires ?? 0) * 1000);
+
+/**
+ * When a sign-in ends for good on a site that renews before the end: with the token held now, once
+ * every login cookie runs out before that token's own renewal is due. Undefined while a login can
+ * outlast it, or when a cookie does not say when it ends.
+ */
+export const lastEnd = (site: Site, saved: Saved) => {
+  const { due, logins = [] } = renewalOf(site, saved) ?? {};
+  return due !== undefined &&
+    logins.length > 0 &&
+    logins.every((cookie) => endMs(cookie) > 0 && endMs(cookie) <= due)
     ? expiryOf(site, saved)
     : undefined;
+};
+
+/** Whether the site put a login cookie's end further away since, past the token's next renewal. */
+export const loginExtended = (site: Site, before: Saved, after: Saved) => {
+  const { due, logins = [] } = renewalOf(site, after) ?? {};
+  const had = new Map(before.cookies.map((c) => [cookieKey(c), c]));
+  return (
+    due !== undefined &&
+    logins.some((cookie) => {
+      const old = had.get(cookieKey(cookie));
+      return (
+        old !== undefined &&
+        endMs(cookie) > due &&
+        endMs(old) > 0 &&
+        endMs(cookie) > endMs(old)
+      );
+    })
+  );
 };
 
 /** Whether the app gave a new credential before the old one ran out. */
