@@ -10,12 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 3277, at: aff7f247d05c1fab2623c633efaa33a9621c1144, crate: harness, what: clippy }
-          - { pr: 3277, at: aff7f247d05c1fab2623c633efaa33a9621c1144, crate: harness, what: tests }
-          - { pr: 3277, at: aff7f247d05c1fab2623c633efaa33a9621c1144, crate: harness/tests/integration, what: tests }
-          - { pr: 3277, at: aff7f247d05c1fab2623c633efaa33a9621c1144, crate: provider-claude-code, what: tests }
-          - { pr: 3277, at: aff7f247d05c1fab2623c633efaa33a9621c1144, crate: ide, what: tests }
-          - { pr: 3277, at: aff7f247d05c1fab2623c633efaa33a9621c1144, crate: tmux, what: tests }
+          - { pr: 3277, at: 496bf451e837d269e617151b24351173ac797b12, crate: home, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
