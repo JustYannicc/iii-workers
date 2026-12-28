@@ -425,8 +425,8 @@ export const defineService = (service: Service) => {
         // Only the worker that registered the service sends for it, or one whoever runs the engine
         // lists beside it (CONNECT_SENDERS): any other is a fault in it.
         NotOwner: Effect.die,
-        // An input for one person whose hour is over, or that waits for another one, is no fault: whoever
-        // calls asks for it, now or once that one is through.
+        // An input for one person whose hour is over, that another request took, or that waits for another
+        // one, is no fault: whoever calls asks for it, now or once that one is through.
         // Any other request connect refuses, or the service not being registered, is one in the worker.
         RequestRefused: (refused) =>
           isNotGivenFor(refused.said)

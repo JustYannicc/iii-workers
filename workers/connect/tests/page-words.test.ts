@@ -260,6 +260,7 @@ const OFF_THE_PAGE: readonly (readonly [string, readonly string[]])[] = [
       "inputs.not-given-for",
       "inputs.refused",
       "inputs.store-silent",
+      "inputs.taken-for-one",
     ],
   ],
   [

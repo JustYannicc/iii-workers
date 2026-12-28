@@ -37,6 +37,8 @@ export const inputsPhrases = {
     "this needs something only the person can give, and what they gave is for somebody else, for whom it waits an hour at most: ask once it is used, deleted or over",
   "inputs.not-as-read":
     "an input that goes with one request went with another one, was given again or was deleted just before. Try again",
+  "inputs.taken-for-one":
+    "this needs something only the person can give, and what they gave for this one is not there any more: another request took it, or it was deleted or given again just before. Ask for it again",
   "inputs.store-silent":
     "the secret store that keeps an input did not answer; try again shortly",
   "inputs.json-only":
