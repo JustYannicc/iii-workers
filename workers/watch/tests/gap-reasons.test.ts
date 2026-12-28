@@ -6,6 +6,8 @@ import { forGaugeReader } from "health-contract/gauges";
 import { test } from "vitest";
 
 import { published } from "../src/capacity-forecast.ts";
+import { recapture } from "../src/capture-format.ts";
+import type { LayoutCache } from "../src/capture-layout.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
 import type { Evidence } from "../src/planning.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
@@ -36,27 +38,39 @@ const whole = evidenceFor(
 );
 const inThirdWeek = start + 16 * day + 10 * 60 * minute;
 
+// The minutes stay packed, as a capture stores them. The planner reads no others.
+const changed = (
+  input: Evidence,
+  from: number,
+  to: number,
+  change: (route: RouteReading) => RouteReading
+): Evidence => {
+  const cache: LayoutCache = new Map();
+  return {
+    ...input,
+    history: input.history.map((row) =>
+      row.at >= from && row.at < to
+        ? recapture(
+            row,
+            row.routes.map((r) => (r.account === "slot-0" ? change(r) : r)),
+            cache
+          )
+        : row
+    ),
+  };
+};
 const edited = (
   input: Evidence,
   from: number,
   to: number,
   change: Partial<RouteReading>
-): Evidence => ({
-  ...input,
-  history: input.history.map((row) =>
-    row.at >= from && row.at < to
-      ? {
-          at: row.at,
-          regular: true,
-          routes: row.routes.map((r) =>
-            r.account === "slot-0"
-              ? { ...r, healthy: false, windows: [], ...change }
-              : r
-          ),
-        }
-      : row
-  ),
-});
+) =>
+  changed(input, from, to, (r) => ({
+    ...r,
+    healthy: false,
+    windows: [],
+    ...change,
+  }));
 const signedOut = { connected: false };
 const notRead = { unavailable: true };
 
@@ -253,29 +267,18 @@ test("a restart at the very end of a week is told as missing minutes", () => {
 
 test("a date that is missing when a week closes is no missing minute", () => {
   const close = start + 21 * day;
-  const { row } = read({
-    ...whole,
-    history: whole.history.map((r) =>
-      r.at >= close - 30 * minute && r.at < close
-        ? {
-            at: r.at,
-            regular: true,
-            routes: r.routes.map((route) =>
-              route.account === "slot-0"
-                ? {
-                    ...route,
-                    windows: route.windows.map((w) => ({
-                      ...w,
-                      remaining: Math.min(w.remaining, 9000),
-                      resetAt: null,
-                    })),
-                  }
-                : route
-            ),
-          }
-        : r
-    ),
-  });
+  const { planned, row } = read(
+    changed(whole, close - 30 * minute, close, (route) => ({
+      ...route,
+      windows: route.windows.map((w) => ({
+        ...w,
+        remaining: Math.min(w.remaining, 9000),
+        resetAt: null,
+      })),
+    }))
+  );
+  // It leaves a bound all the same.
+  assert.equal(planned?.reason, refusedWork);
   assert.notEqual(row?.quality, "ready");
   assert.notEqual(row?.reason, missingMinutes);
 });
