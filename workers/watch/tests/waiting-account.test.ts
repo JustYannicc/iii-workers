@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { recapture } from "../src/capture-format.ts";
+import { patternOf, recapture } from "../src/capture-format.ts";
 import type { LayoutCache } from "../src/capture-layout.ts";
 import { inventory, session, week } from "../src/claude-inventory.ts";
 import { replayClaude } from "../src/claude-replay.ts";
@@ -446,7 +446,7 @@ test("a wait leaves a refused model out", () => {
   ]);
 });
 
-const readWaiting = (used: readonly [number, number]) =>
+const readWaiting = (used: readonly number[]) =>
   markWaiting(
     ["claude"],
     [sample(start, [{ ...route(start, used, "a"), healthy: false }])]
@@ -456,6 +456,35 @@ test("a limit with less than a percent left lifts the block, not the health", ()
   assert.deepEqual(readWaiting([9900, 0]), [[true, true]]);
   assert.deepEqual(readWaiting([9901, 0]), [[true, false]]);
   assert.deepEqual(readWaiting([0, 9901]), [[true, false]]);
+  // Opus, Sonnet, OAuth apps, Cowork and Fable have weeks of their own.
+  assert.deepEqual(readWaiting([0, 0, 0, 0, 0, 0, 10_000]), [[true, true]]);
+});
+
+// The second account took 5000 and 4950 of its five hours. The plan gives the
+// first of these to the other one, so it has room left where the limit ran empty.
+test.each([
+  ["an empty limit leaves the account to the plan", 9950, true],
+  ["a limit with room keeps it out", 9890, false],
+])("a wait in a closed week: %s", (_what, used, fits) => {
+  const plan = waitsLast([
+    [0, 0],
+    [0, 5000],
+    [0, used],
+    [3040, used],
+  ]);
+  assert.equal(plan(2, true), null);
+  assert.equal(plan(2) === null, fits);
+});
+
+test("waits at many different times leave the minutes few layouts", () => {
+  const rows = bookedPool({
+    ...pools.Claude,
+    waits: (at, account) =>
+      (Math.floor((at - start) / minute) * 7 + account * 5) % 9 < 3,
+  });
+  const { rows: read } = planReadings(rows);
+  assert.ok(read.filter((row) => row.routes.some((r) => r.waits)).length > 999);
+  assert.ok(new Set(read.map((row) => patternOf(row))).size < 20);
 });
 
 // The five hours, or else the week, of one account are used up. It is refused

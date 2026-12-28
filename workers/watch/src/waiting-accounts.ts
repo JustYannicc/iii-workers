@@ -69,13 +69,19 @@ interface Timeline {
 const accountAt = ({ at, layouts }: Timeline, i: number) =>
   layouts[at[i] ?? layouts.length];
 
-/** A limit with less than one percent left explains the wait. More accounts, or
- * the same work on others, could have kept it from running empty, and the balance
- * already says that nothing goes. So the plan decides by the balance alone. */
+// One model family's week can be empty for days, and says nothing about a refusal
+// of the other models. Codex limits have no name and hold for all of them.
+const everyModel = (name: string | undefined) =>
+  name === undefined || name === "five_hour" || name === "seven_day";
+
+/** A limit with less than one percent left explains the wait. With more accounts,
+ * or the same work on others, it might not have run empty, so the plan must not
+ * take the wait for given. */
 const ranEmpty = (row: Reading | undefined, key: string) =>
   row !== undefined &&
   leftIn(row, key).some(
-    ({ free, limit }) => limit !== null && free < limit / 100
+    ({ claudeWindow, limit, remaining }) =>
+      everyModel(claudeWindow) && limit !== null && remaining < limit / 100
   );
 
 /** The minutes in which one account waits, with the ready ones between two waits

@@ -505,8 +505,8 @@ const owners = new WeakMap<
   object,
   ReadonlyMap<string, Compact["pattern"]["entries"][number]>
 >();
-/** What is left of each limit of one account, and what of that is not reserved. It
- * builds no route, since a month asks for it very often. */
+/** What is left of each limit of one account. It builds no route, since a month
+ * asks for it very often. */
 export const leftIn = (row: Reading, key: string) => {
   const source = patterns.get(row);
   if (!source) {
@@ -514,9 +514,9 @@ export const leftIn = (row: Reading, key: string) => {
       (r) => r.windows.length > 0 && accountKey(r) === key
     );
     return (own?.windows ?? []).map(
-      ({ bucket, limit, remaining, reserved }) => ({
+      ({ bucket, claudeWindow, limit, remaining }) => ({
         bucket,
-        free: remaining - reserved,
+        claudeWindow,
         limit,
         remaining,
       })
@@ -532,16 +532,12 @@ export const leftIn = (row: Reading, key: string) => {
     );
   owners.set(pattern, entries);
   const entry = entries.get(key);
-  return (entry?.s.windows ?? []).map(({ bucket, limit }, i) => {
-    const at = (entry?.offset ?? 0) + 3 + i * 4;
-    const remaining = numberAt(values, at);
-    return {
-      bucket,
-      free: remaining - numberAt(values, at + 1),
-      limit,
-      remaining,
-    };
-  });
+  return (entry?.s.windows ?? []).map(({ bucket, claudeWindow, limit }, i) => ({
+    bucket,
+    claudeWindow,
+    limit,
+    remaining: numberAt(values, (entry?.offset ?? 0) + 3 + i * 4),
+  }));
 };
 
 /** The same minutes with the accounts healthy that waited, each by its key with
