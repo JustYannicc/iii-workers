@@ -61,7 +61,7 @@ jobs:
       matrix:
         include:
           - { what: "text", commit: 5afb2e0cb8cde5317cebbc9bba16bcfd6181846a }
-          - { what: "checks behind links", commit: 1b76b66e2f8a6439eee1263ab1b2701ef16a7e21 }
+          - { what: "checks behind links", commit: 9715579d1852ebf8ce3f18fb65ba3537b3e2bcbf }
           - { what: "limits", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
