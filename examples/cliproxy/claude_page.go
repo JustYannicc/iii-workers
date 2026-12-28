@@ -109,7 +109,7 @@ func (m *quotaMember) outrun(r reading) bool {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.turns != r.turn
+	return e.turns != r.turn && !e.page.pace.always
 }
 
 // turn says whether to ask the page now. If so, no one else does until settled.
@@ -179,6 +179,10 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 	default:
 		e.page.answered(now)
 		e.absorb(r, askedAt.UnixMilli(), at)
+		if e.paid && !e.disputed {
+			// An answer said so while the page was being asked. Ask it again.
+			e.page.sooner(now)
+		}
 	}
 	if until := retryTime(said.retryAfter, now); until.After(e.page.next) {
 		e.page.next = until

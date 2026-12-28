@@ -318,7 +318,8 @@ func left(r reading, name string) int {
 // observer and its snapshot, and a request every so often if the row allows it.
 // It returns how many requests were wanted, served, and refused by Claude, and
 // for how many captures the account had no fresh balance.
-type lived struct{ wanted, served, refused, blind, captures int }
+// One that meets a renewal never leaves, and another account may have it.
+type lived struct{ wanted, served, refused, renewing, blind, captures int }
 
 func (f *lab) live(t *testing.T, a *slot, name string, long, every time.Duration) (n lived) {
 	t.Helper()
@@ -333,11 +334,14 @@ func (f *lab) live(t *testing.T, a *slot, name string, long, every time.Duration
 		if every > 0 && second%every == 0 {
 			n.wanted++
 			if serves(f.row(t, name), time.Now()) {
-				switch f.send(t, a, name).Code {
-				case 200:
+				w := f.send(t, a, name)
+				switch {
+				case w.Code == 200:
 					n.served++
-				case 429:
+				case w.Code == 429:
 					n.refused++
+				case w.Header().Get(unsentHeader) == "1":
+					n.renewing++
 				}
 			}
 		}
@@ -384,8 +388,8 @@ func TestClaudeServesAllDayWhileItsPageRefuses(t *testing.T) {
 				}
 				got := f.live(t, a, sonnetModel, 12*time.Hour, tc.every)
 				t.Logf("%+v, %d questions, %d renewals", got, c.questions(begin), c.tokens)
-				if got.served != got.wanted || first.served != first.wanted || got.refused != 0 {
-					t.Errorf("served %d of %d requests", got.served, got.wanted)
+				if got.served+got.renewing != got.wanted || got.renewing > c.tokens || first.served != first.wanted || got.refused != 0 {
+					t.Errorf("served %d of %d requests, %d met a renewal", got.served, got.wanted, got.renewing)
 				}
 				if got.blind != 0 || got.captures < 700 {
 					t.Errorf("%d of %d captures had no balance", got.blind, got.captures)
