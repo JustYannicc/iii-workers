@@ -716,3 +716,12 @@ test.describe('first message', () => {
     })
   })
 })
+
+test('worktrees, all scenes', async ({ page, stack }) => {
+  test.setTimeout(1_200_000)
+  const repo = await start(page, stack)
+  await page.close()
+  const child = spawn('node', ['zz-worktree.mjs'], { cwd: process.cwd(), env: { ...process.env, PAGE_URL: `${stack.consoleUrl.replace(/\/$/, '')}/`, SHOTS: PICS, REPO: repo }, stdio: ['ignore', 'pipe', 'pipe'] })
+  for (const out of [child.stdout, child.stderr]) out.on('data', (text) => say(String(text).trimEnd()))
+  expect(await new Promise((resolve) => child.on('exit', resolve))).toBe(0)
+})
