@@ -15,6 +15,8 @@ export const webSignInPhrases = {
     "The website did not open a sign-in for you to finish. Try again.",
   "web-sign-in.not-web":
     "{{suite}} is not signed in through a site's own pages",
+  "web-sign-in.name-account":
+    "Say which account this sign-in is for: there is one already.",
   "web-sign-in.no-keeper":
     "{{suite}}'s sign-in could not be started: signing in to websites is not running on this machine. Nothing for you to do; try again once it runs.",
   "web-sign-in.not-kept": "{{suite}} was not connected: {{why}}",

@@ -100,7 +100,10 @@ const listedOf = (
 };
 
 /** What a running worker says of its row: why no sign-in can start, what a removal also does, and more. */
-type Said = Pick<ListedRow, "note" | "removing" | "unavailable">;
+type Said = Pick<
+  ListedRow,
+  "note" | "own_hosts" | "removing" | "unavailable" | "unconfirmed"
+>;
 
 /**
  * Why a sign-in of a running worker's service cannot start now, when its worker says so: its own
@@ -118,7 +121,19 @@ const saidByWorker = Effect.fnUntraced(function* saidByWorker(
   if (Option.isNone(answer)) {
     return said;
   }
-  const { note, removing } = answer.value;
+  const { brings, note, removing, unconfirmed } = answer.value;
+  if (brings !== undefined) {
+    said.own_hosts = brings;
+  }
+  if (unconfirmed !== undefined) {
+    said.unconfirmed = unconfirmed.map(
+      ({ account, name, sign_in: signIn }) => ({
+        account,
+        name: plain(name, service) ? name : "",
+        sign_in: signIn,
+      })
+    );
+  }
   if (!answer.value.available) {
     const { why } = answer.value;
     said.unavailable = plain(why, service)

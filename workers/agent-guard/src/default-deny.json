@@ -260,6 +260,18 @@
     "why": "A person's consent to replace a key kept where a declared copy goes: only connect's own page asks for one, after the person said yes."
   },
   {
+    "glob": "connect::accounts::own-sign-in",
+    "why": "A sign-in from the person's own browser: its cookies work as the account, and only they can say that it is theirs, on connect's own page."
+  },
+  {
+    "glob": "connect::accounts::own-sign-in-yes",
+    "why": "A sign-in from the person's own browser: its cookies work as the account, and only they can say that it is theirs, on connect's own page."
+  },
+  {
+    "glob": "connect::accounts::own-sign-in-no",
+    "why": "A sign-in from the person's own browser: its cookies work as the account, and only they can say that it is theirs, on connect's own page."
+  },
+  {
     "glob": "connect::site-icons::*",
     "why": "Only the Connections page reads site icons and only Connect refreshes them."
   },
