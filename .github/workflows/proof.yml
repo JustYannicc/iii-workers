@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { crate: harness, part: tests, commit: 8ea36015776c80a74c29a4974f13d8f4ad0ace5f }
-          - { crate: harness, part: lint, commit: 8ea36015776c80a74c29a4974f13d8f4ad0ace5f }
-          - { crate: harness, part: again, commit: 8ea36015776c80a74c29a4974f13d8f4ad0ace5f }
+          - { crate: harness, part: tests, commit: d65dc3646b92d45d89ca076f6e73a5191cdb2e33 }
+          - { crate: harness, part: lint, commit: d65dc3646b92d45d89ca076f6e73a5191cdb2e33 }
+          - { crate: harness, part: again, commit: d65dc3646b92d45d89ca076f6e73a5191cdb2e33 }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -89,6 +89,18 @@ jobs:
         run: |
           set +e; bad=0; for n in $(seq 10); do timeout 400 cargo test --locked --all-features --test archive_engine > /tmp/again.out 2>&1; r=$?; [ $n = 1 ] && grep -E '^test ' /tmp/again.out; [ $r = 0 ] || { bad=$((bad+1)); grep -E -A8 'panicked at|FAILED' /tmp/again.out | head -40; }; done
           echo "failed: $bad of 10"; [ $bad = 0 ]
+      - name: Each repair taken out makes its test fail
+        if: ${{ !cancelled() && matrix.part == 'again' }}
+        run: |
+          set +e; bad=0
+          mut() { python3 -c "
+          import sys;p,a,b=sys.argv[1:];s=open(p).read();assert s.count(a)==1,a;open(p,'w').write(s.replace(a,b))" "$2" "$3" "$4" || { bad=1; return; }
+            timeout 1200 cargo test --locked --all-features --lib bindings::archive::tests::back > /tmp/mut.out 2>&1
+            echo "$1: $(grep -E '^test .*FAILED' /tmp/mut.out | sed 's/.*:://' | tr '\n' ' ') $(grep -cE '^error(\[|: could)' /tmp/mut.out) build errors"
+            grep -qE "^test .*$5 .*FAILED" /tmp/mut.out || bad=1; git checkout -q -- .; }
+          mut still-there src/bindings/archive.rs 'super::gc::catch_up(&deps, &resumed).await }' 'let _ = (&deps, &resumed); }' an_observer_that_was_still_there
+          mut found-at-boot src/bindings/gc.rs 'Some("archived") if !super' 'Some("archived") if false && !super' a_value_found_at_boot
+          exit $bad
       - name: Say what failed
         if: ${{ failure() }}
         run: |
