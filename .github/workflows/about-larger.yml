@@ -1,0 +1,35 @@
+name: The forecast for more people on Claude
+on:
+  push:
+    branches: ["proof/release-pass-about-larger-tests-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  page:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: new page
+            before: "true"
+          - part: old page, has to fail
+            before: git checkout ebba73e20a9a6a35786d75c98f23cda092cf78a5 -- workers/gateway/ui/src/team
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: ${{ matrix.before }}
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts tests/ui-team tests/team- tests/page-dom
