@@ -1,0 +1,493 @@
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index d2008c5fe7..2ffa3b9364 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -2269,6 +2269,9 @@ export function ChatView({
+             functionCallId: event.functionCallId,
+             sessionId: event.sessionId,
+             namespace: event.namespace,
++            ...(event.calledNamespace
++              ? { calledNamespace: event.calledNamespace }
++              : {}),
+             filesystemAccess: event.filesystemAccess,
+           })
+           return
+@@ -3367,6 +3370,9 @@ export function ChatView({
+                     functionCallId: event.functionCallId,
+                     sessionId: event.sessionId,
+                     namespace: event.namespace,
++                    ...(event.calledNamespace
++                      ? { calledNamespace: event.calledNamespace }
++                      : {}),
+                     filesystemAccess: event.filesystemAccess,
+                   })
+                   fcallId = existing
+diff --git a/ade/web/src/components/function-call/FunctionCallCard.tsx b/ade/web/src/components/function-call/FunctionCallCard.tsx
+index a7a7cf62a8..081e806ecb 100644
+--- a/ade/web/src/components/function-call/FunctionCallCard.tsx
++++ b/ade/web/src/components/function-call/FunctionCallCard.tsx
+@@ -876,8 +876,20 @@ export function FunctionCallCard({
+       : undefined
+   // What follows the title lives here, not in the row's text: the toggle that
+   // covers a linked row shows the whole of it on hover.
+-  const [linkFailure, setLinkFailure] = useState<string | null>(null)
+-  const linkError = link ? linkFailure : null
++  // A failure is about the thing that was clicked; the row may name another by
++  // the time it comes, or the same one as plain text. No click clears it there,
++  // so it gives way to what the call itself has to say.
++  const target = summary?.link && JSON.stringify(summary.link.to)
++  const [linkFailure, setLinkFailure] = useState<{
++    target: string | undefined
++    message: string
++  } | null>(null)
++  const linkError =
++    target !== undefined &&
++    linkFailure?.target === target &&
++    (link || subtitle === null)
++      ? linkFailure.message
++      : null
+   // A worker's words are followed by the agent's description.
+   const intent =
+     message.functionId !== OBSERVE_FUNCTION_ID &&
+@@ -915,7 +927,15 @@ export function FunctionCallCard({
+       link={link}
+       onOpenLink={openLink}
+       linkFailed={linkError !== null}
+-      onLinkError={setLinkFailure}
++      onLinkError={(message) =>
++        setLinkFailure((shown) =>
++          message !== null
++            ? { target, message }
++            : shown?.target === target
++              ? null
++              : shown,
++        )
++      }
+       textId={link ? textId : undefined}
+       unresolvedTarget={!!message.unresolvedTarget}
+     />
+diff --git a/ade/web/src/components/function-call/RowTitle.tsx b/ade/web/src/components/function-call/RowTitle.tsx
+index 7533c6f35c..9c708a92aa 100644
+--- a/ade/web/src/components/function-call/RowTitle.tsx
++++ b/ade/web/src/components/function-call/RowTitle.tsx
+@@ -1,6 +1,9 @@
+-import type { ReactNode } from 'react'
++import { type ReactNode, useContext } from 'react'
+ import { Pressable } from '@/components/ui/Pressable'
+-import { useOpenMessageFile } from '@/lib/file-navigation'
++import {
++  FileNavigationEnabledContext,
++  useOpenMessageFile,
++} from '@/lib/file-navigation'
+ import {
+   canOpenMentionSession,
+   openMentionSession,
+@@ -14,13 +17,14 @@ import type {
+ 
+ /**
+  * What a click on the row's named thing does, or null when nothing here can
+- * open it (no chat surface, the worker's page is gone): the name then stays
++ * open it (no chat surface, the worker's page or the IDE is gone): the name then stays
+  * plain text. Web addresses are links of their own, not actions.
+  */
+ export function useRowTargetOpener(
+   target: FunctionCallRowTarget | undefined,
+ ): (() => void | Promise<void>) | null {
+   const openFile = useOpenMessageFile()
++  const filesOpen = useContext(FileNavigationEnabledContext)
+   if (!target || 'url' in target) return null
+   if ('session' in target) {
+     return canOpenMentionSession()
+@@ -29,7 +33,7 @@ export function useRowTargetOpener(
+   }
+   if ('file' in target) {
+     const { file: path, line } = target
+-    return openFile
++    return openFile && filesOpen && getExtPage('ide')
+       ? () =>
+           openFile({
+             path,
+diff --git a/ade/web/src/components/function-call/row-link.test.tsx b/ade/web/src/components/function-call/row-link.test.tsx
+index 98e481f17a..2a9995ac7c 100644
+--- a/ade/web/src/components/function-call/row-link.test.tsx
++++ b/ade/web/src/components/function-call/row-link.test.tsx
+@@ -3,6 +3,7 @@
+ import { act } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { FileNavigationEnabledContext } from '@/lib/file-navigation'
+ import { setMentionSessionOpener } from '@/lib/mentions/open-session'
+ import { subscribePanelOpen } from '@/lib/panel-context'
+ import type { RegisteredRenderer } from '@/lib/ui-slots'
+@@ -33,18 +34,21 @@ let host: HTMLElement
+ function show(
+   summary: FunctionCallRowSummary,
+   extra: Partial<FunctionCallMessage> = {},
++  filesOpen = true,
+ ) {
+-  slots.injected.length = 0
+-  slots.injected.push({
+-    scope: 'demo',
+-    path: 'demo/page.js',
+-    renderer: {
+-      id: 'demo/page.js#test',
+-      isMatch: () => true,
+-      tryRender: () => null,
+-      rowSummary: () => summary,
++  // A new list, as from the registry: the row remembers its words by it.
++  slots.injected = [
++    {
++      scope: 'demo',
++      path: 'demo/page.js',
++      renderer: {
++        id: 'demo/page.js#test',
++        isMatch: () => true,
++        tryRender: () => null,
++        rowSummary: () => summary,
++      },
+     },
+-  })
++  ]
+   const message: FunctionCallMessage = {
+     id: 'm1',
+     role: 'function-call',
+@@ -54,7 +58,13 @@ function show(
+     output: { content: [], details: null },
+     ...extra,
+   }
+-  act(() => root.render(<FunctionCallCard message={message} />))
++  act(() =>
++    root.render(
++      <FileNavigationEnabledContext.Provider value={filesOpen}>
++        <FunctionCallCard message={message} />
++      </FileNavigationEnabledContext.Provider>,
++    ),
++  )
+ }
+ const link = () => host.querySelector<HTMLElement>('.chat-tool-row__link')
+ const toggle = () =>
+@@ -133,7 +143,69 @@ describe('the link on a row', () => {
+     stop()
+   })
+ 
++  it('keeps a failure to the thing that was clicked', async () => {
++    slots.pages.add('ide')
++    const failing: ((cause: Error) => void)[] = []
++    slots.openFile = vi.fn(
++      () => new Promise<void>((_, reject) => failing.push(reject)),
++    )
++    const read = (file: string) =>
++      show({ title: `Read ${file}`, link: { text: file, to: { file } } })
++    const alert = () => host.querySelector('[role="alert"]')?.textContent
++    read('/a')
++    await act(async () => link()?.click())
++    await act(async () => failing[0](new Error('No /a.')))
++    expect(alert()).toBe('No /a.')
++    read('/b')
++    expect(alert()).toBeUndefined()
++    // It comes only after the row went on to another file.
++    read('/a')
++    await act(async () => link()?.click())
++    read('/b')
++    await act(async () => failing[1](new Error('No /a again.')))
++    expect(alert()).toBeUndefined()
++    // The IDE left meanwhile: the name is plain text, and the reason stays.
++    slots.pages.delete('ide')
++    read('/a')
++    expect(link()).toBeNull()
++    expect(alert()).toBe('No /a again.')
++    show(
++      { title: 'Read /a', link: { text: '/a', to: { file: '/a' } } },
++      { output: undefined, pendingApproval: true },
++    )
++    expect(alert()).toBeUndefined()
++    expect(host.textContent).toContain('Waiting for your approval')
++  })
++
++  it("opens a file named by way of the IDE's page as a file", () => {
++    slots.pages.add('ide')
++    slots.openFile = vi.fn(async () => {})
++    const opened = vi.fn()
++    const stop = subscribePanelOpen(opened)
++    const summary = {
++      title: 'Read a.ts',
++      link: {
++        text: 'a.ts',
++        to: {
++          page: 'ide',
++          context: { type: 'file', path: '/repo/a.ts', line: 4 },
++        },
++      },
++    }
++    show(summary)
++    act(() => link()?.click())
++    expect(slots.openFile).toHaveBeenCalledWith({
++      path: '/repo/a.ts',
++      range: { from: 4, to: 4 },
++    })
++    expect(opened).not.toHaveBeenCalled()
++    show(summary, { calledNamespace: 'laptop' })
++    expect(link()).toBeNull()
++    stop()
++  })
++
+   it('opens a file at its line, and says why when it cannot', async () => {
++    slots.pages.add('ide')
+     slots.openFile = vi.fn(async () => {
+       throw new Error('The IDE is not available.')
+     })
+@@ -154,6 +226,7 @@ describe('the link on a row', () => {
+   })
+ 
+   it("has the agent's description in the tooltip of the toggle", () => {
++    slots.pages.add('ide')
+     slots.openFile = vi.fn(async () => {})
+     const summary = {
+       title: 'Read a.ts',
+@@ -171,7 +244,23 @@ describe('the link on a row', () => {
+     )
+   })
+ 
++  it('names a file as plain text where the chat opens none', () => {
++    slots.openFile = vi.fn(async () => {})
++    const summary = {
++      title: 'Read a.ts',
++      link: { text: 'a.ts', to: { file: '/repo/a.ts' } },
++    }
++    show(summary)
++    expect(link()).toBeNull()
++    slots.pages.add('ide')
++    show(summary, {}, false)
++    expect(link()).toBeNull()
++    show(summary)
++    expect(link()?.textContent).toBe('a.ts')
++  })
++
+   it("does not open another machine's file here", () => {
++    slots.pages.add('ide')
+     slots.openFile = vi.fn(async () => {})
+     const to = { file: '/etc/hosts' }
+     show(
+diff --git a/ade/web/src/components/function-call/row-link.ts b/ade/web/src/components/function-call/row-link.ts
+index 0ac3da8e8b..5998239ac6 100644
+--- a/ade/web/src/components/function-call/row-link.ts
++++ b/ade/web/src/components/function-call/row-link.ts
+@@ -24,6 +24,11 @@ function rowTarget(value: unknown): FunctionCallRowTarget | null {
+   }
+   const page = text(raw.page)
+   if (page) {
++    // A file named by way of the IDE's page is a file like any other: it
++    // opens the way the chat opens files, or not at all.
++    const { type, path, line } = (raw.context ?? {}) as Record<string, unknown>
++    if (page.trim() === 'ide' && type === 'file')
++      return rowTarget({ file: path, line })
+     return raw.context === undefined
+       ? { page }
+       : {
+diff --git a/ade/web/src/hooks/use-conversations.test.ts b/ade/web/src/hooks/use-conversations.test.ts
+index e10a3a6972..950cb6216a 100644
+--- a/ade/web/src/hooks/use-conversations.test.ts
++++ b/ade/web/src/hooks/use-conversations.test.ts
+@@ -1419,6 +1419,31 @@ describe('mergeHydratedTranscript', () => {
+       }
+     })
+ 
++    it('stays a call of another machine when its entry comes', () => {
++      const away: Message = { ...held, calledNamespace: 'laptop' }
++      const live = applyEntryUpsert([away], call(false), working)
++      for (const window of [[away], live]) {
++        const merged = mergeHydratedTranscript(
++          page([call(false)]),
++          window,
++          [],
++          working,
++        )
++        expect(merged).toHaveLength(1)
++        expect(merged[0]).toMatchObject({ calledNamespace: 'laptop' })
++        // Also once it is over.
++        const over = mergeHydratedTranscript(
++          page([call(false), result(false)]),
++          window,
++          [],
++          working,
++        )
++        expect(over).toHaveLength(1)
++        expect(over[0]).toMatchObject({ calledNamespace: 'laptop' })
++        expect(over[0]).not.toMatchObject({ pendingApproval: true })
++      }
++    })
++
+     it('leaves an older call alone that had the same id', () => {
+       const older = page([call(false), result(false)])
+       const newer = page([{ ...call(false), entry_id: 'e9' }]).map((m) => ({
+@@ -1500,14 +1525,14 @@ describe('mergeHydratedTranscript', () => {
+   // placeholder `e_a:1`. Matching by segment id re-appended the live card
+   // after the final answer (and left the placeholder in place).
+   it('replaces an elided page entry with the whole live rows in place', () => {
+-    const callItem = (elided: boolean): TranscriptItem => ({
++    const callItem = (elided: boolean, text = 'phase 1'): TranscriptItem => ({
+       entry_id: 'e_a',
+       ...(elided ? { elided: true } : {}),
+       message: {
+         role: 'assistant',
+         content: [
+           ...(elided ? [] : [{ type: 'thinking' as const, text: 'hmm' }]),
+-          { type: 'text', text: 'phase 1' },
++          { type: 'text', text },
+           {
+             type: 'function_call',
+             id: 'c1',
+@@ -1551,6 +1576,23 @@ describe('mergeHydratedTranscript', () => {
+       false,
+     )
+ 
++    // The same when an update brought the call whole during the read: its text
++    // is the newer one, and the result is still this window's.
++    const updated = mergeHydratedTranscript(
++      fetched,
++      live,
++      [{ item: callItem(false, 'phase 1, corrected'), updated: true }],
++      opts,
++    )
++    expect(updated.map((m) => m.id)).toEqual(merged.map((m) => m.id))
++    expect(updated[1]).toMatchObject({ content: 'phase 1, corrected' })
++    expect(updated[2]).toMatchObject({
++      input: { cmd: 'ls' },
++      output: call.role === 'function-call' ? call.output : null,
++      running: false,
++      unloaded: false,
++    })
++
+     // The call ended while nobody looked: the page knows, the window does not.
+     const running = toMessages([callItem(false)]).map((m) =>
+       m.role === 'function-call' ? { ...m, running: true } : m,
+diff --git a/ade/web/src/hooks/use-conversations.ts b/ade/web/src/hooks/use-conversations.ts
+index c286b7a099..fd2fe1b09d 100644
+--- a/ade/web/src/hooks/use-conversations.ts
++++ b/ade/web/src/hooks/use-conversations.ts
+@@ -2130,8 +2130,9 @@ export function mergeHydratedTranscript(
+   // open request stays open on every read after that.
+   const paged = new Set(messages.map((m) => entryIdOfMessage(m.id)))
+   const takenOver = new Set<string>()
+-  messages = messages.map((m) => {
+-    if (m.role !== 'function-call' || !m.functionCallId) return m
++  messages = messages.map((row) => {
++    if (row.role !== 'function-call' || !row.functionCallId) return row
++    let m = row
+     const entryId = entryIdOfMessage(m.id)
+     const same = live.filter(
+       (l): l is FunctionCallMessage =>
+@@ -2142,12 +2143,33 @@ export function mergeHydratedTranscript(
+       (l) => entryIdOfMessage(l.id) === l.id && !paged.has(l.id),
+     )
+     if (own) takenOver.add(own.id)
+-    if (isCallSettled(m) && own?.output === undefined) return m
+-    if (own) return carryLiveCall(m, own)
++    // Only the approval may have said that the call is for another machine.
++    const away = same.find(
++      (l) => (l === own || belongsToEntry(l.id, entryId)) && l.calledNamespace,
++    )
++    if (away && !m.calledNamespace)
++      m = { ...m, calledNamespace: away.calledNamespace }
++    if (own && (own.output !== undefined || !isCallSettled(m)))
++      return carryLiveCall(m, own)
++    // An update brought the call whole while the read left its result out:
++    // the window may have that result already.
++    const whole = same.find(
++      (l) =>
++        belongsToEntry(l.id, entryId) && !l.unloaded && l.output !== undefined,
++    )
++    if (whole && m.unloaded && m.input !== undefined) {
++      return {
++        ...m,
++        output: whole.output,
++        durationMs: whole.durationMs,
++        running: false,
++        unloaded: false,
++      }
++    }
+     const held = same.find(
+       (l) => belongsToEntry(l.id, entryId) && l.pendingApproval,
+     )
+-    if (!held || m.unloaded || isCallSettled(held)) return m
++    if (!held || m.unloaded || isCallSettled(m) || isCallSettled(held)) return m
+     return {
+       ...m,
+       pendingApproval: true,
+diff --git a/ade/web/src/lib/file-navigation.tsx b/ade/web/src/lib/file-navigation.tsx
+index 831da45b93..79f53c55f3 100644
+--- a/ade/web/src/lib/file-navigation.tsx
++++ b/ade/web/src/lib/file-navigation.tsx
+@@ -20,6 +20,8 @@ export const FileNavigationContext = createContext<
+   | ((ref: FileMentionRef, messageId?: string) => void | Promise<void>)
+   | undefined
+ >(undefined)
++/** Whether files can be opened from this conversation at all. */
++export const FileNavigationEnabledContext = createContext(true)
+ export const FileMessageContext = createContext<string | undefined>(undefined)
+ 
+ export interface FileDirectory {
+@@ -183,7 +185,9 @@ export function ChatFileNavigation({
+   )
+   return (
+     <FileNavigationContext.Provider value={open}>
+-      {children}
++      <FileNavigationEnabledContext.Provider value={enabled}>
++        {children}
++      </FileNavigationEnabledContext.Provider>
+       {dialog}
+     </FileNavigationContext.Provider>
+   )
+diff --git a/ade/web/src/lib/markdown-file-navigation.test.tsx b/ade/web/src/lib/markdown-file-navigation.test.tsx
+index fd3153e0b7..f11e9b361c 100644
+--- a/ade/web/src/lib/markdown-file-navigation.test.tsx
++++ b/ade/web/src/lib/markdown-file-navigation.test.tsx
+@@ -1,11 +1,15 @@
+ // @vitest-environment jsdom
+ 
+-import { act, type ReactNode } from 'react'
++import { act, type ReactNode, useContext } from 'react'
+ import { createRoot, type Root } from 'react-dom/client'
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { MessageList } from '@/components/chat/MessageList'
+ import type { Message } from '@/types/chat'
+-import { ChatFileNavigation, openChatFile } from './file-navigation'
++import {
++  ChatFileNavigation,
++  FileNavigationEnabledContext,
++  openChatFile,
++} from './file-navigation'
+ import { Markdown } from './markdown'
+ import { resetPanelContextForTests, subscribePanelOpen } from './panel-context'
+ import { registerExtPage } from './ui-slots'
+@@ -65,6 +69,18 @@ function expectFile(path: string, line?: number, endLine?: number) {
+ }
+ 
+ describe('chat file navigation', () => {
++  it('tells its rows whether files open from here', async () => {
++    const Says = () => <p>{String(useContext(FileNavigationEnabledContext))}</p>
++    for (const enabled of [true, false]) {
++      await render(
++        <ChatFileNavigation workingDir="/repo" enabled={enabled}>
++          <Says />
++        </ChatFileNavigation>,
++      )
++      expect(container.querySelector('p')?.textContent).toBe(String(enabled))
++    }
++  })
++
+   it('opens the original config_override citation through the real transcript', async () => {
+     await render(
+       <ChatFileNavigation workingDir="/repo/config-override" enabled>
+diff --git a/ade/web/src/lib/sessions/entry-mapper.ts b/ade/web/src/lib/sessions/entry-mapper.ts
+index 9ef6e3833a..eb2e8d7bab 100644
+--- a/ade/web/src/lib/sessions/entry-mapper.ts
++++ b/ade/web/src/lib/sessions/entry-mapper.ts
+@@ -1396,6 +1396,7 @@ export function carryLiveCall(
+     pendingApproval: existing.pendingApproval,
+     sessionId: existing.sessionId ?? segment.sessionId,
+     namespace: existing.namespace ?? segment.namespace,
++    calledNamespace: existing.calledNamespace ?? segment.calledNamespace,
+     filesystemAccess: existing.filesystemAccess ?? segment.filesystemAccess,
+     resultEntryId: existing.resultEntryId ?? segment.resultEntryId,
+     ...(stillUnloaded ? { unloaded: true } : {}),
