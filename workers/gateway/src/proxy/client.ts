@@ -12,6 +12,7 @@ import { accountsOutHeader, rememberAccountsOut } from "./accounts-out.ts";
 import { leftOutHeader, rememberLeftOut } from "./left-out.ts";
 import { rememberTroubles, renewalsHeader } from "./renewal-trouble.ts";
 import { readRoutes, strictRoutes } from "./route-list.ts";
+import { rememberUsagePages, usagePagesHeader } from "./usage-pages.ts";
 import { rememberUsageCheck, usageHeader } from "./usage-shape.ts";
 
 export type { Route, Window } from "pool-routing";
@@ -253,7 +254,13 @@ export const proxyClient = (
           refusalHeader,
           unsentHeader,
           ...(path === "/inventory"
-            ? [usageHeader, renewalsHeader, leftOutHeader, accountsOutHeader]
+            ? [
+                usageHeader,
+                renewalsHeader,
+                leftOutHeader,
+                accountsOutHeader,
+                usagePagesHeader,
+              ]
             : []),
         ]) {
           const value = res.headers[name];
@@ -464,6 +471,11 @@ export const proxyClient = (
       rememberAccountsOut(
         list.routes,
         response.headers.get(accountsOutHeader),
+        expected ?? []
+      );
+      rememberUsagePages(
+        list.routes,
+        response.headers.get(usagePagesHeader),
         expected ?? []
       );
       return list.routes;

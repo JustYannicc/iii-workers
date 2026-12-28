@@ -8,6 +8,7 @@ import { withRenewals } from "../proxy/accounts-out.ts";
 import type { AccountOut } from "../proxy/accounts-out.ts";
 import type { LeftOut } from "../proxy/left-out.ts";
 import type { RenewalTrouble } from "../proxy/renewal-trouble.ts";
+import type { SilentPage } from "../proxy/usage-pages.ts";
 import type { UsageCheck } from "../proxy/usage-shape.ts";
 import { RoutingError } from "../routing/router.ts";
 import type {
@@ -38,6 +39,7 @@ interface Inventory<A> {
   readonly read: Effect.Effect<A, unknown>;
   readonly usageCheck?: (routes: A) => UsageCheck | undefined;
   readonly leftOut?: (routes: A) => LeftOut | undefined;
+  readonly usagePages?: (routes: A) => readonly SilentPage[] | undefined;
   readonly accountsOut?: (routes: A) => readonly AccountOut[] | undefined;
   readonly renewals?: (
     routes: A
@@ -59,6 +61,7 @@ const observationsOf = <A>(
     return {
       accountsOut: withRenewals(inventory.accountsOut?.(routes), renewals),
       leftOut: inventory.leftOut?.(routes),
+      usagePages: inventory.usagePages?.(routes),
       renewals,
       usage: inventory.usageCheck?.(routes),
     };
@@ -118,7 +121,10 @@ const readOnce = <A>(
 
 const publishScheduled = (
   signals:
-    | Pick<WriterRecorder, "accountsOut" | "leftOut" | "record" | "renewals">
+    | Pick<
+        WriterRecorder,
+        "accountsOut" | "leftOut" | "record" | "renewals" | "usagePages"
+      >
     | undefined,
   observed: Effect.Success<ReturnType<typeof observationsOf>>,
   ok: boolean
@@ -126,6 +132,7 @@ const publishScheduled = (
   signals?.renewals?.(observed?.renewals);
   signals?.leftOut?.(observed?.leftOut);
   signals?.accountsOut?.(observed?.accountsOut);
+  signals?.usagePages?.(observed?.usagePages);
   signals?.record(
     ok ? "scheduled_inventory_available" : "scheduled_inventory_unavailable",
     observed?.usage
