@@ -174,8 +174,8 @@ class ManagedSignals(unittest.TestCase):
         companion = self.health / "operator.json.usage-pages"
         fields = "version runSequence launchOrdinal generation startedAt sequence checkedAt".split()
         binding = {**{key: writer[key] for key in fields}, "observedAt": NOW - 1000}
-        long = {"position": 2, "provider": "claude", "since": NOW - 9_000_000, "answered": True, "counted": True}
-        short = {"position": 1, "provider": "claude", "since": NOW - 5_000, "answered": False, "counted": False}
+        long = {"position": 2, "provider": "claude", "since": NOW - 900, "answered": True, "counted": True}
+        short = {"position": 1, "provider": "claude", "since": NOW - 5, "answered": False, "counted": False}
 
         def read(rows, **changes):
             companion.write_text(json.dumps({**binding, "accounts": rows, **changes}))
