@@ -175,13 +175,18 @@ func (e *claudeEvidence) standingLocked(version string, notRotated bool, now int
 		r.Connected, r.why = false, refusedSignIn
 		return r, true
 	case e.paid:
-		r.blocked.flags, r.paidAt = usageChecked|extraEnabled, now
+		// Closes a reading that another key of the subscription still holds.
+		r.blocked.all, r.ObservedAt = true, now
+		r.blocked.flags, r.paidAt = extraEnabled, now
 		if e.disputed {
 			r.blocked.flags |= extraDisputed
 		}
 		return r, true
 	case e.odd != nil:
 		r.blocked, r.closedAt = e.odd.blocked, now
+		if r.blocked.all {
+			r.ObservedAt = now
+		}
 		return r, true
 	case !e.known:
 		return r, false
@@ -243,9 +248,14 @@ func (e *claudeEvidence) absorb(r reading, askedAt, now int64) {
 			delete(e.held, name)
 		}
 	}
-	// Nothing stands behind an empty limit that vanishes from the page.
+	// On a plan without a session or a common week nothing stands behind an
+	// empty limit that vanishes from the page.
 	for _, o := range before {
-		if o.left() == 0 && o.ResetAt > now {
+		alone := r.NoWeek
+		if o.name == "five_hour" {
+			alone = r.NoSession
+		}
+		if alone && o.left() == 0 && o.ResetAt > now {
 			e.hold(o.name, o.ResetAt)
 		}
 	}
