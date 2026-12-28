@@ -19,6 +19,7 @@ import type {
   ProjectionReplayRequest,
 } from "./projection.ts";
 import type { Reading } from "./readings.ts";
+import { idleAccounts } from "./waiting-accounts.ts";
 import { weekAlone } from "./week-alone.ts";
 
 interface Plan {
@@ -143,20 +144,12 @@ const hasFiveHours = ({ routes }: Reading) =>
 
 // Accounts that can't serve now. No limit is unknown then, and the planner has its
 // own reason for them. A Claude account also counts as not healthy while one of
-// its models is refused, so only one that took nothing for a day is meant.
+// its models is refused, which is no such account.
 const absentAccounts = (
   { healthy, paid, provider }: ProjectionProvider,
   latest: Reading
 ) =>
-  provider === "claude"
-    ? new Set(
-        latest.routes.flatMap((r) =>
-          r.provider === provider && r.waits === true && !r.healthy
-            ? [r.account]
-            : []
-        )
-      ).size
-    : paid - healthy;
+  provider === "claude" ? idleAccounts(latest, provider).size : paid - healthy;
 
 export const claudePlan = (
   current: ProjectionProvider,

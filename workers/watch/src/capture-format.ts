@@ -451,6 +451,42 @@ export const statesIn = (row: Reading): readonly RouteState[] => {
   });
 };
 
+// Where the limits of each account are, once per layout.
+const owners = new WeakMap<
+  object,
+  ReadonlyMap<string, Compact["pattern"]["entries"][number]>
+>();
+/** What is left of each limit of one account, and what of that is not reserved.
+ * It builds no route, since a month asks for it very often. */
+export const leftIn = (row: Reading, key: string) => {
+  const source = patterns.get(row);
+  if (!source) {
+    const own = row.routes.find(
+      (r) => r.windows.length > 0 && accountKey(r) === key
+    );
+    return (own?.windows ?? []).map(({ limit, remaining, reserved }) => ({
+      free: remaining - reserved,
+      limit,
+      remaining,
+    }));
+  }
+  const { pattern, values } = source;
+  const entries =
+    owners.get(pattern) ??
+    new Map(
+      pattern.entries
+        .filter(({ s }) => s.windows.length > 0)
+        .map((entry) => [accountKey(entry.s), entry])
+    );
+  owners.set(pattern, entries);
+  const entry = entries.get(key);
+  return (entry?.s.windows ?? []).map(({ limit }, i) => {
+    const at = (entry?.offset ?? 0) + 3 + i * 4;
+    const remaining = numberAt(values, at);
+    return { free: remaining - numberAt(values, at + 1), limit, remaining };
+  });
+};
+
 /** The same minutes with accounts marked as waiting, each by its key. Their
  * limits stay as they are. */
 export const withWaiting = () => {

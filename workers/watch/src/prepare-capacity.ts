@@ -27,6 +27,7 @@ import { settleBalances } from "./settled-balances.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
 import { undatedAccounts, unreadAccounts } from "./unread-accounts.ts";
+import { idleAccounts } from "./waiting-accounts.ts";
 import { enoughEnrolled, minimumTemplate } from "./weekly-minimum.ts";
 
 const referenceFor = (
@@ -395,7 +396,8 @@ export const prepareCapacity = (
     missing: ReadonlySet<string>,
     left: ReadonlySet<string>
   ) => {
-    if (!inventoryNow) {
+    // An older reading would count an account that is no supply any more.
+    if (!inventoryNow || idleAccounts(inventoryNow, name).size > 0) {
       return [];
     }
     const known = missing.size

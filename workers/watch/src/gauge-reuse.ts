@@ -62,22 +62,25 @@ const terms = ({ roster, policy, now }: Context) =>
 // ends.
 const clockless = countsEachLimit;
 
-const inventory = (row: Reading) =>
-  digest([
+const inventory = (row: Reading) => {
+  // What an account can take right now doesn't enter the plan, and a few minutes
+  // don't tell for how long it has waited, nor which of its models are refused.
+  const waiting = new Set(
+    row.routes.flatMap((r) => (r.waits === true ? [r.account] : []))
+  );
+  return digest([
     row.unavailable,
     row.unmeasured,
     row.routes.map((entry) => {
       const {
         observedAt: _time,
         streams: _busy,
-        waits,
+        waits: _waits,
         windows,
         ...route
       } = entry;
       return [
-        // What an account can take right now doesn't enter the plan, and a few
-        // minutes don't tell for how long it has waited.
-        { ...route, healthy: route.healthy || waits === true },
+        { ...route, healthy: route.healthy || waiting.has(route.account) },
         replayPosition(entry),
         windows.map(
           ({
@@ -92,6 +95,7 @@ const inventory = (row: Reading) =>
       ];
     }),
   ]);
+};
 
 export const gaugePlan = (
   view: Gauges,
@@ -181,7 +185,7 @@ export const reuseGauges = (
 ): Gauges | undefined => {
   const { stamp, view } = plan;
   const { now, roster, policy } = context;
-  const { rows: live } = planReadings(recorded);
+  const { counted, rows: live } = planReadings(recorded);
   // The stamp holds every account, the figures only those not kept apart.
   const latest = keepApart(live).rows.at(-1);
   if (
@@ -199,8 +203,7 @@ export const reuseGauges = (
     comparisons === null
       ? undefined
       : gaugeSpeed(
-          keepApart([...markWaiting(["claude", "codex"], comparisons), ...live])
-            .rows,
+          keepApart([...markWaiting(counted, comparisons), ...live]).rows,
           roster,
           policy.zone
         );
