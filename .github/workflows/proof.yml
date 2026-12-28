@@ -16,7 +16,7 @@ jobs:
           - >-
             cd ide && cargo clippy --locked --all-targets --all-features -- -D warnings
           - >-
-            cd ide/ui && pnpm exec tsc --noEmit && pnpm test && cd ../.. && pnpm --dir ade/web exec biome check "$PWD/ide/ui/src/page/turn-revert.ts" "$PWD/ide/ui/src/page/__tests__/turn-revert.test.ts"
+            cd ide/ui && pnpm exec tsc --noEmit && pnpm test && cd ../.. && npx --yes @biomejs/biome@2.4.10 ci ide/ui
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
