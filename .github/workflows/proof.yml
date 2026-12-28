@@ -8,27 +8,33 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 8
       matrix:
         include:
-          - commit: 85bc7a85a2783734e7bfe4ac19176044d671042e
+          - commit: 3303f1ff2917e8fdbcddd322da9b12ac5bcab8cf
             run: >-
-              cd harness && cargo fmt --all --check && cargo test --locked --all-features --no-fail-fast
-          - commit: 85bc7a85a2783734e7bfe4ac19176044d671042e
-            run: >-
-              cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 7db46e2e34c8434954a42667aa67ea8a09bdae2e
+              cd harness && cargo test --locked --all-features --no-fail-fast && cd ../home && cargo test --locked every_function_of_the_repository
+          - commit: 3303f1ff2917e8fdbcddd322da9b12ac5bcab8cf
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: e3ea1dcc874c9c3af7608134b129bd1ee3f8a9f3
+          - commit: 037df8c7b456cb60e51550f3f7fddc3c87bc5a71
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 92e537ec7b2e04db13ae5f60f18220c91a4b668f
+          - commit: 932831247d65d484a37522ed19429b64134f141b
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
-          - commit: 4c2dd08dc7504ed9ffe4467fe8eaa2a4983c9e15
+          - commit: ea16c07534b5c8be35719d3aeb4e1e77f797bfa8
+            run: >-
+              cd harness && cargo test --locked --all-features --no-fail-fast && cd ../home && cargo test --locked every_function_of_the_repository
+          - commit: ea16c07534b5c8be35719d3aeb4e1e77f797bfa8
             run: >-
               cd harness && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --locked -p harness-integration
+          - commit: ea16c07534b5c8be35719d3aeb4e1e77f797bfa8
+            run: >-
+              cd provider-claude-code && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          - commit: 33beb04b198526f1954e92e09325d44ca4bb6b69
+            run: >-
+              cd home && cargo test --locked every_function_of_the_repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
