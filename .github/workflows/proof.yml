@@ -1,0 +1,37 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n37-undo-small-2"]
+permissions:
+  contents: read
+jobs:
+  ide:
+    name: "${{ matrix.os }}: ${{ matrix.which }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, which: "A", commit: 4316b1114c851e81d5f407ae5a32867839e1e809 }
+          - { os: ubuntu-24.04, which: "B", commit: 695aac650144c4d82709f0c72df4058659619028 }
+          - { os: macos-15, which: "B", commit: 695aac650144c4d82709f0c72df4058659619028 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", RUST_TEST_NOCAPTURE: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
+      - name: All tests of the program
+        run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - name: Clippy and format
+        if: always() && runner.os == 'Linux'
+        run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: The page's note
+        if: always() && runner.os == 'Linux'
+        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && cd ide/ui && npx vitest run src/page/__tests__/turn-revert.test.ts
+      - name: Without the change the files are gone
+        if: always()
+        run: |
+          cp ide/src/turns/undo_tests.rs /tmp/; git fetch -q --depth 1 https://github.com/iii-hq/workers.git refs/tags/ide/v0.13.20 && git checkout -q -f FETCH_HEAD; cp /tmp/undo_tests.rs ide/src/turns/; perl -0pi -e 's/^mod maintenance;$/mod maintenance;\n#[cfg(test)]\nmod undo_tests;/m' ide/src/turns.rs
+          cd ide; cargo test --locked --bin ide --no-run; cargo test --locked --bin ide --no-fail-fast -- undo_tests 2>&1 | tee /tmp/old.log || true
+          grep 'undo_tests.*\.\.\. ok' /tmp/old.log | grep -v 'what_a_file_function_made_goes\|a_file_that_a_tool_moved_after_an_edit' && exit 1; grep -q 'what_a_file_function_made_goes ... ok' /tmp/old.log
