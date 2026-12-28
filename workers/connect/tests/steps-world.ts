@@ -16,6 +16,11 @@ import {
   stepsListLive,
   stepsRenameLive,
 } from "../src/steps-manage.ts";
+import {
+  stepsBringLive,
+  stepsConfirmLive,
+  stepsDropBroughtLive,
+} from "../src/steps-own.ts";
 import { stepServices } from "../src/steps-records.ts";
 import { stepsStepLive } from "../src/steps.ts";
 import { makeWorld, SCOPES } from "./harness.ts";
@@ -101,6 +106,9 @@ export const stepsWorld = (
       getAccountLive,
       listAccountsLive,
       stepsStepLive,
+      stepsBringLive,
+      stepsConfirmLive,
+      stepsDropBroughtLive,
       stepsCancelLive,
       stepsCheckLive,
       stepsForgetLive,

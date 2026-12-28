@@ -147,6 +147,11 @@ import { listClientsLive } from "./oauth-client-list.ts";
 import { oauthLive } from "./oauth.ts";
 import { operatorLayer, ownChatsChecked, sendersChecked } from "./operator.ts";
 import { keepOwnChatKeys, mcpClientsMakeOwnLive } from "./own-chat-keys.ts";
+import {
+  ownSignInLive,
+  ownSignInNoLive,
+  ownSignInYesLive,
+} from "./own-sign-in.ts";
 import { PAGE_ROUTES } from "./page-routes.ts";
 import { pinSignInsLive } from "./pin-sign-in.ts";
 import { refusalsLive } from "./refused-registrations.ts";
@@ -187,6 +192,11 @@ import {
   stepsRenameLive,
   stepsWorkersChangedLive,
 } from "./steps-manage.ts";
+import {
+  stepsBringLive,
+  stepsConfirmLive,
+  stepsDropBroughtLive,
+} from "./steps-own.ts";
 import { stepSignInsLayer } from "./steps-sign-ins.ts";
 import { stepsStepLive } from "./steps.ts";
 import { stockConnectionsLayer } from "./stock-connections.ts";
@@ -370,6 +380,9 @@ const functions = serve(
   canSignInHereLive,
   signInReadinessLive,
   signInHereLive,
+  ownSignInLive,
+  ownSignInYesLive,
+  ownSignInNoLive,
   webContinueLive,
   webCheckLive,
   webDiscardLive,
@@ -385,6 +398,9 @@ const functions = serve(
   accountRemovalCostsLive,
   stepsListLive,
   stepsStepLive,
+  stepsBringLive,
+  stepsConfirmLive,
+  stepsDropBroughtLive,
   stepsCancelLive,
   stepsForgetLive,
   stepsCheckLive,

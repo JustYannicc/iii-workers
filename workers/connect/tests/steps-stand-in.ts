@@ -28,7 +28,8 @@ export const PASSWORD = "pw-planted-91b0c3";
 export const OWN_WORDS = "bridge-words-planted-2d8e";
 export const IDENTITY = { id: "chat:+41790000001", name: "+41 79 000 00 01" };
 
-const { available, cancel, check, forget, step } = workerSteps(WORKER);
+const { available, bring, cancel, check, confirm, dropBrought, forget, step } =
+  workerSteps(WORKER);
 
 type Mode = "qr" | "browser";
 
@@ -81,6 +82,22 @@ export interface StandIn {
   removing?: string;
   /** What the worker says the person should know of the row now, when it says so. */
   note?: string;
+  /** The hosts whose cookies it takes, when it takes the sign-in of the person's own browser. */
+  brings?: readonly string[];
+  /** The cookies it was brought, each time. */
+  readonly brought: (readonly {
+    readonly name: string;
+    readonly value: string;
+  }[])[];
+  /** The marks of those it was told to forget unused. */
+  readonly dropped: string[];
+  /** The accounts it signed in with them that wait for the person's answer, by account. */
+  readonly unconfirmed: Map<
+    string,
+    { readonly name: string; readonly sign_in: string }
+  >;
+  /** Every answer it was given to whose account one is. */
+  readonly answers: string[];
   /** Who a finished sign-in is. */
   identity: { readonly id: string; readonly name: string };
   /** The words the worker labels its phone field and its other way with. */
@@ -109,7 +126,11 @@ export interface StandIn {
 export const standIn = (mode: Mode = "qr"): StandIn => {
   const signIns = new Map<string, SignIn>();
   return {
+    answers: [],
     asked: [],
+    brought: [],
+    dropped: [],
+    unconfirmed: new Map(),
     availability: "unserved",
     cancelled: [],
     confirmed: false,
@@ -251,6 +272,13 @@ export const standInLayer = (
         if (world.refuseWith !== undefined) {
           return { refused: { why: world.refuseWith } };
         }
+        if (input.sign_in_id === undefined && world.brought.length > 0) {
+          world.unconfirmed.set(input.account, {
+            name: world.identity.name,
+            sign_in: `brought-${world.brought.length}`,
+          });
+          return { whose: { name: world.identity.name } };
+        }
         if (input.sign_in_id === undefined) {
           if (world.firstStepWaits !== undefined) {
             yield* Deferred.await(world.firstStepWaits);
@@ -268,6 +296,47 @@ export const standInLayer = (
           return shown(world, id, sign);
         }
         return goOn(world, { ...input, sign_in_id: input.sign_in_id });
+      })
+    ),
+    implement(bring, ({ secret_cookies: cookies }) =>
+      Effect.gen(function* bringing() {
+        yield* fromConnect;
+        if (world.down) {
+          return yield* unavailable();
+        }
+        if (cookies.length === 0) {
+          return { refused: { why: "That sign-in arrived incomplete." } };
+        }
+        world.brought.push(cookies);
+        return {
+          brought: true as const,
+          mark: `mark-${world.brought.length}`,
+        };
+      })
+    ),
+    implement(dropBrought, ({ mark }) =>
+      Effect.gen(function* dropping() {
+        yield* fromConnect;
+        if (world.down) {
+          return yield* unavailable();
+        }
+        world.dropped.push(mark);
+        return { dropped: true };
+      })
+    ),
+    implement(confirm, ({ account, sign_in: signIn, yes }) =>
+      Effect.gen(function* confirming() {
+        yield* fromConnect;
+        if (world.down) {
+          return yield* unavailable();
+        }
+        world.answers.push(`${account}: ${yes ? "yes" : "no"}`);
+        if (world.unconfirmed.get(account)?.sign_in !== signIn) {
+          return { over: true as const };
+        }
+        return world.unconfirmed.delete(account) && yes
+          ? { done: world.identity }
+          : { over: true as const };
       })
     ),
     implement(cancel, (input) =>
@@ -313,7 +382,15 @@ export const standInLayer = (
           // As a worker that serves no answer: the call fails, as one to an unknown function does.
           return yield* Effect.die(new Error(`no function ${input.service}`));
         }
+        const waits = [...world.unconfirmed].map(([account, waiting]) => ({
+          account,
+          ...waiting,
+        }));
         const beside = {
+          ...(world.brings === undefined
+            ? undefined
+            : { brings: world.brings }),
+          ...(waits.length === 0 ? undefined : { unconfirmed: waits }),
           ...(world.note === undefined ? undefined : { note: world.note }),
           ...(world.removing === undefined
             ? undefined

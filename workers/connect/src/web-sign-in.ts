@@ -148,12 +148,30 @@ const waitForWebsite = Effect.fnUntraced(function* waitForWebsite(
   }
 });
 
-const openWebsite = (
+/** Whether the person can finish it in a tab, as an account linked to an app's has to be. */
+const waitsInTab = ({ state, tab }: typeof webSignIn.output.Type) =>
+  state === "signing_in" && tab !== undefined;
+
+/** Another way a sign-in starts at web-sessions than its tab, with no tab of its own. */
+export interface OtherStart<R> {
+  /** The function web-sessions serves it by. */
+  readonly id: string;
+  /** What web-sessions started; none when it did not. */
+  readonly start: (request: {
+    readonly account: string;
+    readonly opening_id?: string;
+    readonly origin?: string;
+    readonly site: string;
+  }) => Effect.Effect<Option.Option<typeof webSignIn.output.Type>, never, R>;
+}
+
+const openWebsite = <R = never>(
   site: string,
   account: string,
   again: boolean,
   openingId: string | undefined,
-  origin: string | undefined
+  origin: string | undefined,
+  other: OtherStart<R> | undefined
 ) => {
   const request: Types.Mutable<typeof webSignIn.input.Type> = {
     account,
@@ -162,11 +180,14 @@ const openWebsite = (
   if (openingId !== undefined) {
     request.opening_id = openingId;
   }
-  if (again) {
-    request.again = true;
-  }
   if (origin !== undefined) {
     request.origin = origin;
+  }
+  if (other !== undefined) {
+    return other.start(request);
+  }
+  if (again) {
+    request.again = true;
   }
   return call(webSignIn, request).pipe(Effect.option);
 };
@@ -177,18 +198,23 @@ const openWebsite = (
  * Refuses in connect's words: `store` when the account could not be kept, `service` otherwise.
  */
 export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
-  function* startWebSignIn(
+  function* startWebSignIn<R = never>(
     service: Service,
     site: string,
     requested: string,
     /** Whether the person gave the name (`named` on a new account), rather than connect. */
     named: boolean,
     again: boolean,
-    choice: { readonly origin?: string; readonly app_account?: string } = {}
+    choice: { readonly origin?: string; readonly app_account?: string } = {},
+    other?: OtherStart<R>
   ) {
     yield* mayStart(service);
     const suite = suiteNameOf(service);
-    if (!(yield* servedByKeeper(webSignIn.id))) {
+    const serves =
+      other === undefined
+        ? servedByKeeper(webSignIn.id)
+        : servedByKeeper(other.id, true);
+    if (!(yield* serves)) {
       return yield* signInFailed(
         "service",
         say("web-sign-in.no-keeper", { suite })
@@ -241,14 +267,14 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
       account,
       again,
       made.created ? attempt : undefined,
-      origin
+      origin,
+      other
     );
-    if (
-      Option.isNone(started) ||
-      (app !== undefined &&
-        (started.value.state !== "signing_in" ||
-          started.value.tab === undefined))
-    ) {
+    // An account linked to an app's is finished in a tab, or brought.
+    const canGoOn = (answer: typeof webSignIn.output.Type) =>
+      app === undefined || other !== undefined || waitsInTab(answer);
+    const opened = started.pipe(Option.filter(canGoOn));
+    if (Option.isNone(opened)) {
       if (made.created) {
         yield* takeBackWaitingWebAccount(made.kept.value, attempt);
       }
@@ -259,14 +285,14 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
           : say("web-sign-in.no-tab")
       );
     }
-    const { expires_at: expiresAt, state } = started.value;
-    yield* waitForWebsite(kept, opening, started.value, attempt);
+    const { expires_at: expiresAt, state } = opened.value;
+    yield* waitForWebsite(kept, opening, opened.value, attempt);
     const log = yield* EvlogLogger;
     log.set({ connect: { web: { state } } });
     const progress = yield* attempts.web(
       service.id,
       opening,
-      started.value.sign_in_id,
+      opened.value.sign_in_id,
       expiresAt,
       attempt
     );
@@ -276,7 +302,7 @@ export const startWebSignIn = Effect.fn("connect.startWebSignIn")(
     return {
       account,
       attempt: progress.id,
-      ...answerOf(started.value, attempt),
+      ...answerOf(opened.value, attempt),
     };
   },
   Effect.scoped,
@@ -426,7 +452,11 @@ export const webAnswer = <E, R>(service: Service, asks: WebAsks<E, R>) =>
         return notReady("other");
       }
       const options = yield* homesOf(site, asks.lists, asks.listing);
-      const ready = { ready: true, ...choices.value };
+      const { brings } = answer.value;
+      const ready =
+        brings === undefined
+          ? { ready: true, ...choices.value }
+          : { own_hosts: brings, ready: true, ...choices.value };
       return options.homes.length === 0 ? ready : { ...ready, ...options };
     }
     const row = notReady(answer.value.why, answer.value);
