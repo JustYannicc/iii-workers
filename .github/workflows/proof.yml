@@ -10,9 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: new chat each run page, commit: 281e1f4cd840d4437e8740c831b98a4cf8d5dcdc, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: the wait shown page, commit: c6d8c622f7d65cfbc65662462b9d855b3cfe0cb2, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: the wait shown cron tests, commit: c6d8c622f7d65cfbc65662462b9d855b3cfe0cb2, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: new chat each run page, commit: 93963a3baf4ca27e736168a37d4a3a05ec9f99b9, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: the wait shown page, commit: 88f79bb533b5ea7c0a69666a04bf6cccd0bff692, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
+          - { name: the wait shown cron tests, commit: 88f79bb533b5ea7c0a69666a04bf6cccd0bff692, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
