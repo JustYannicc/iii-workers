@@ -1,0 +1,71 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+env:
+  REPOSITORY: JustYannicc/workers
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  rust:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "stack: harness tests", commit: 4e5f4ea17b4e89a16315c21c51d967a3b3876c19, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "stack: harness clippy", commit: 4e5f4ea17b4e89a16315c21c51d967a3b3876c19, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "stack: scenario crate", commit: 4e5f4ea17b4e89a16315c21c51d967a3b3876c19, folder: harness, run: "cargo test --locked -p harness-integration && make integration-validate" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "${{ matrix.commit }}" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages, if it has any
+        run: |
+          pages=$(ls -d "${{ matrix.folder }}"/ui "${{ matrix.folder }}"/native-ui "${{ matrix.folder }}"/web harness/ui 2>/dev/null | sort -u || true)
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Run it
+        working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
+  pages:
+    name: pages of ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: the stack, commit: 4e5f4ea17b4e89a16315c21c51d967a3b3876c19, tests: "src/lib src/components/chat" }
+          - { name: "#2835", commit: de01853cd2b7352ca4c97d856b7978319ea2f4eb, tests: "src/lib src/components/chat" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Types, tests
+        run: |
+          git init -q code && cd code && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd harness/ui && pnpm exec tsc --noEmit && pnpm exec vitest run)
+          cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm typecheck && pnpm exec vitest run ${{ matrix.tests }}
