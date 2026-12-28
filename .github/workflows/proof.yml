@@ -14,10 +14,8 @@ jobs:
       max-parallel: 7
       matrix:
         include:
-          - { name: cached context-manager tests, folder: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: cached context-manager clippy, folder: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: cached harness tests, folder: harness, commit: 9666850ef703e2870754dbef4c346c89865bbe6b, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: cached harness clippy, folder: harness, commit: 9666850ef703e2870754dbef4c346c89865bbe6b, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: cached harness tests, folder: harness, commit: 23aab3118cfd2240b4db9319aa4b31cd8defa52c, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: cached harness clippy, folder: harness, commit: 23aab3118cfd2240b4db9319aa4b31cd8defa52c, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -73,51 +71,14 @@ jobs:
         run: |
           cargo fmt --all || true
           git --no-pager diff
-  programs:
-    name: build ${{ matrix.worker }}
-    strategy:
-      matrix:
-        include:
-          - { worker: harness, commit: 9666850ef703e2870754dbef4c346c89865bbe6b }
-          - { worker: context-manager, commit: 178ce3044ca16214c44bd2523aa367baaa80349a }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1" }
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD
-      - name: Build its pages
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ${{ matrix.worker }}/ui build
-      - name: Build it
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo build --release --locked --manifest-path ${{ matrix.worker }}/Cargo.toml --bin ${{ matrix.worker }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: { name: "program-${{ matrix.worker }}", path: "${{ matrix.worker }}/target/release/${{ matrix.worker }}", retention-days: 3, if-no-files-found: error }
-  measure:
-    name: measure the cached summary
-    needs: programs
+  page:
+    name: Keep test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Get the script
-        run: git init -q . && git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git checkout -q FETCH_HEAD
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        with: { pattern: "program-*", path: built, merge-multiple: true }
-      - name: Get the engine and its SDK
-        env: { GITHUB_TOKEN: "${{ github.token }}" }
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.1/iii-x86_64-unknown-linux-gnu
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
-          bin=$(find "$PWD" -name iii -type f | head -1); chmod +x "$bin"; dirname "$bin" >> "$GITHUB_PATH"
-          cd "$GITHUB_WORKSPACE" && npm init -y >/dev/null && npm install --no-fund --no-audit iii-sdk@0.27.0 >/dev/null
-      - name: Measure
-        run: ls -la built && ./try.sh cached built
-      - name: The summary was written inside the chat every time it was asked for
-        run: |
-          jq -e '[.[] | select(.what | startswith("on"))] | length == 4 and all(.summaries_asked == 1 and .summaries_inside == 1 and .summary_tokens_cached > 0.9 * .summary_tokens_in)' logs/*/results.json
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: always()
-        with: { name: measured, path: logs, retention-days: 7 }
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 23aab3118cfd2240b4db9319aa4b31cd8defa52c && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run it
+        working-directory: ade/web
+        run: node node_modules/vitest/vitest.mjs run src/components/chat/ChatView.compact-before-send.test.tsx src/hooks/use-chat-settings.skip.test.tsx
