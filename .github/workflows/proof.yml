@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/n57-main-1228"]
+    branches: ["proof/n57-models-2"]
 permissions:
   contents: read
 env:
@@ -10,39 +10,6 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  chat:
-    name: session-manager, a chat out whole and back in, on a real engine
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    defaults: { run: { working-directory: session-manager } }
-    steps:
-      - name: Get the commit
-        working-directory: .
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4894b849dfbb4c6f3fcd47c28a2cec493605709a && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Does it compile
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo test --locked --all-features --no-run
-      - name: All tests, on an engine of their own
-        run: |
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          E=$RUNNER_TEMP/engine; mkdir -p "$E"; curl -fsSL --retry 3 -o "$E/a.tar.gz" $at.tar.gz; curl -fsSL --retry 3 -o "$E/sum" $at.sha256
-          echo "$(cut -d' ' -f1 "$E/sum")  $E/a.tar.gz" | sha256sum -c -
-          tar xzf "$E/a.tar.gz" -C "$E"; I=$(find "$E" -name iii -type f | head -1); chmod +x "$I"
-          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > "$E/engine.yaml"
-          "$I" --config "$E/engine.yaml" --no-update-check > "$E/log" 2>&1 &
-          for _ in $(seq 60); do "$I" call --engine ws://127.0.0.1:49555 engine::workers::list --json '{}' >/dev/null 2>&1 && break; sleep 1; done
-          III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_E2E_REQUIRE=1 cargo test --locked --all-features --no-fail-fast || { tail -n 60 "$E/log"; exit 1; }
-      - name: Home knows every function
-        if: success() || failure()
-        working-directory: home
-        run: cargo test --locked --lib lines
-      - name: Clippy
-        if: success() || failure()
-        run: cargo clippy --locked --all-targets --all-features -- -D warnings
-      - name: Format
-        if: success() || failure()
-        run: cargo fmt --check
   models:
     name: one question to several models, on a real engine
     runs-on: ubuntu-24.04
@@ -52,7 +19,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/integration-build
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 98c94ae13623d0ea12cf402084db8ec63b135d04 && git checkout -q FETCH_HEAD && git log --oneline -1
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 59a0acda7d7a3919549d5289f8dcf36f6303fb5b && git checkout -q FETCH_HEAD && git log --oneline -1
       - name: Get the engine
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
