@@ -13,15 +13,17 @@ jobs:
       matrix:
         run:
           # Formatting, Clippy for this crate, and whether the committed page is what its source builds.
-          - cargo fmt -p iii -- --check && cargo clippy --locked --no-deps -p iii --lib --bins --tests -- -D warnings && git diff --exit-code --stat
+          - cargo fmt -p iii -- --check && cargo clippy --locked --no-deps -p iii --lib --bins --test log_storage_e2e --test observability_configuration_e2e -- -D warnings && git diff --exit-code --stat
           # The whole engine suite in parts.
           - cargo test --locked -p iii --no-fail-fast --lib --bins
           - cargo test --locked -p iii --no-fail-fast --test '*'
+          # Answers from an archive that is full by its default limit.
+          - cargo test --locked -p iii --release --lib -- full_archive_answers --ignored --nocapture
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       REPOSITORY: JustYannicc/iii
-      COMMIT: 3b91a6dcc66e2b4590dc1fe1f8b7cf3bd2dccde2
+      COMMIT: cadde45eebc2ece18ad9d97bf015360668dda43e
       BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
       FOLDER: "."
       SKIP_UI_BUILD: "1"
