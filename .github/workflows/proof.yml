@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      COMMIT: 58f134eb0770fc15287fc469d83e60fb6c2f92ce
+      COMMIT: fde7d1fbbb73e9c1335df4db6911629d5764f4ab
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -30,14 +30,19 @@ jobs:
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
           echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
           bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Unit tests, Clippy and format of the suite
+      - name: Format, Clippy and tests of the harness
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cd harness && cargo fmt -p harness-integration -- --check && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
+          cd harness && cargo fmt --all -- --check; f=$?
+          cargo clippy --locked --workspace --all-targets -- -D warnings; c=$?
+          cargo test --locked -p harness --lib --no-fail-fast -- turn_answer status switch delegation stack_tests; t=$?
+          cargo test --locked -p harness --test schemas; s=$?
+          cargo test --locked -p harness-integration; i=$?
+          echo "fmt $f clippy $c tests $t schemas $s suite $i"; [ $((f + c + t + s + i)) = 0 ]
       - name: Build the stack
         run: make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
-      - name: The schedules of agents
-        run: for s in INT-088 INT-082 INT-060; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s || exit 1; done
+      - name: The scenario that asks for the answer
+        run: for s in INT-045; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s || exit 1; done
       - name: Every direct scenario
         run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
       - name: What a failed run saw
