@@ -10,15 +10,16 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        commit: # full hashes, pushed to the fork
-          - ba885ce41cf995693880ed6c5a81e3a710ccdf9a
-          - 8b2638fbb3ef30e2a85f33923c6792c02f749bc2
+        commit: [9c390b5e153ce1dce800e5635a372b526d714e70] # full hashes, pushed to the fork
+        run:
+          - cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - cargo test --locked --all-features --no-fail-fast
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       REPOSITORY: JustYannicc/workers
       COMMIT: ${{ matrix.commit }}
-      FOLDER: acp-client # the worker; "." for iii-hq/iii
+      FOLDER: tmux # the worker; "." for iii-hq/iii
       SKIP_UI_BUILD: "1"
       III_TELEMETRY_ENABLED: "false"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -46,4 +47,4 @@ jobs:
         working-directory: ${{ env.FOLDER }}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked --all-features --no-fail-fast
+          ${{ matrix.run }}
