@@ -683,3 +683,35 @@ func TestFourteenAccountsWithoutAWordOnTheirLimits(t *testing.T) {
 		}
 	})
 }
+
+// An empty limit always ends by itself, however long the page is silent: at its
+// date, or without any date after a full period.
+func TestAnEmptyLimitEndsWhileThePageIsSilent(t *testing.T) {
+	for _, dated := range []bool{true, false} {
+		t.Run(fmt.Sprintf("dated=%t", dated), func(t *testing.T) {
+			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+				end := c.sessionEnd
+				if !dated {
+					c.session, c.sessionEnd, end = 0, time.Time{}, time.Now().Add(5*time.Hour+time.Second)
+				}
+				f.row(t, sonnetModel)
+				c.refuseFor(24 * time.Hour)
+				time.Sleep(time.Second)
+				told(a, sonnetModel, 429, unified("5h-status", "rejected"))
+				for _, tc := range []struct {
+					at   time.Time
+					want bool
+				}{{end.Add(-time.Minute), false}, {end.Add(30 * time.Second), false}, {end.Add(2 * time.Minute), true}} {
+					time.Sleep(time.Until(tc.at))
+					row := f.row(t, sonnetModel)
+					if serves(row, time.Now()) != tc.want {
+						t.Errorf("%s from the end: serves=%t", time.Since(end), !tc.want)
+					}
+					if !dated && slices.ContainsFunc(row.Windows, func(w window) bool { return w.PeriodMs == sessionMs && w.ResetAt != 0 }) {
+						t.Error("a date nobody gave")
+					}
+				}
+			})
+		})
+	}
+}
