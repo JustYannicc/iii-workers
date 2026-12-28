@@ -1,7 +1,7 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/saved-chat-pages"]
+    branches: ["proof/the-day-main-1228"]
 permissions:
   contents: read
 env:
@@ -16,7 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "the saved chat: pages", at: 6793069d85053fa4591965d688808fe30c972901, folder: ade/web, run: "pnpm --dir ../ui build && pnpm exec tsc -b --noEmit && pnpm exec tsc -p tsconfig.e2e.json && pnpm exec biome check e2e/stress/cold-start-stack.ts e2e/stress/saved-chat-list.spec.ts src/components/chat/ChatPanel.panes.test.tsx src/components/chat/ChatPanel.tsx src/components/chat/ChatView.tsx src/components/chat/MessageList.tsx src/components/chat/SavedChat.test.tsx src/components/chat/SavedChat.tsx src/hooks/use-saved-chat-list.test.tsx src/hooks/use-saved-chat-list.ts src/hooks/use-saved-chats.test.tsx src/hooks/use-saved-chats.ts src/lib/conversation-import.ts src/lib/conversations-context.tsx src/lib/saved-copy/chat.test.ts src/lib/saved-copy/chat.ts src/lib/saved-copy/current.ts src/lib/saved-copy/memory-idb.ts src/lib/saved-copy/store.test.ts src/lib/saved-copy/store.ts src/lib/sessions/entry-mapper.ts src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/types/chat.ts && pnpm exec eslint src && pnpm test" }
+          - { name: "day note: harness tests", at: cf501a6d6ca712859d5faecd3c11125a2eae1901, folder: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "day note: harness format and clippy", at: cf501a6d6ca712859d5faecd3c11125a2eae1901, folder: harness, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
