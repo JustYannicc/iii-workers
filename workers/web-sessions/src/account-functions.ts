@@ -72,6 +72,7 @@ import { needsPerson } from "./session.ts";
 import { settings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { beginSignIn, putBack } from "./sign-in-attempt.ts";
+import { countSignIn } from "./sign-in-count.ts";
 import { retireWait, openTabOf } from "./sign-in-ready.ts";
 import { SignInResults } from "./sign-in-results.ts";
 import { sweepSignedOut } from "./signed-out-tries.ts";
@@ -461,6 +462,7 @@ export const forgetLive = implement(signOut, ({ account, site }) =>
     if (Option.isSome(before) && before.value.login !== undefined) {
       yield* releaseLogin(site, account, before.value.login);
     }
+    countSignIn(site, account);
     const had = yield* sessions
       .remove(site, account)
       .pipe(Effect.orElseSucceed(() => false));
