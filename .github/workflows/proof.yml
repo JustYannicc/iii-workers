@@ -4,6 +4,7 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
+  actions: read
 env:
   REPOSITORY: JustYannicc/workers
   COMMIT: fa879d1d2084e25dcea53084409fab0fb00fe02a
@@ -37,3 +38,38 @@ jobs:
           set +e
           node scripts/generate-vendor-shims.mjs
           ${{ matrix.run }}
+  settings:
+    name: the setting in a running console (programs of 51f81b72de)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit and the script
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-settings.spec.ts > ade/web/e2e/zz-settings.spec.ts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with: { path: got, run-id: 52191423747, github-token: "${{ github.token }}" }
+      - run: for t in got/bin-*/bin.tar.zst; do tar --zstd -xf $t; done; tar --zstd -xf got/pages/pages.tar.zst; chmod +x bin/*; ls bin ade/web/dist/index.html
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh --rc
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; cp "$(readlink -f "$(command -v iii)")" bin/iii && bin/iii --version
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - name: The browser
+        timeout-minutes: 20
+        working-directory: ade/web
+        run: |
+          starts() { node -e "require('@playwright/test').chromium.launch().then((b) => b.close()).catch((e) => { console.error(String(e.message).slice(0, 1500)); process.exit(1) })"; }
+          for n in 1 2 3; do timeout 240 pnpm exec playwright install chromium && break; echo "again"; done
+          starts || { timeout 600 pnpm exec playwright install-deps chromium; starts; }
+      - name: Try
+        working-directory: ade/web
+        run: |
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e TRY_PICS=$GITHUB_WORKSPACE/pics III_TELEMETRY_ENABLED=false
+          pnpm exec playwright test e2e/zz-settings.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pics-settings, path: "pics/\ntarget/console-e2e/", retention-days: 3, if-no-files-found: ignore }
