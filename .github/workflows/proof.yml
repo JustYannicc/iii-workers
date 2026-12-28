@@ -1,28 +1,37 @@
 name: A file link in a window over the chat
 on:
   push:
-    branches: ["proof/file-window-1"]
+    branches: ["proof/file-window-2"]
 permissions:
   contents: read
 env:
-  COMMIT: f3d68a45e9eff8d474c3279a05837ee97ee94fe8
+  COMMIT: 3192c48a51156de634f549ed7a34354d41067078
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: console types, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: console design lint, folder: ade/web, run: "pnpm lint:design" }
-          - { name: console tests 1 of 3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
-          - { name: console tests 2 of 3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
-          - { name: console tests 3 of 3, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
-          - { name: IDE types and tests, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "window, types", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "window, design lint", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "window, console tests 1 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "window, console tests 2 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "window, console tests 3 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "window, IDE types and tests", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "home, types", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "home, design lint", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "home, console tests 1 of 3", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "home, console tests 2 of 3", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "home, console tests 3 of 3", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "home, IDE types and tests", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "home, IDE worker tests", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo test --locked --lib --test code_golden_schemas" }
+          - { name: "home, IDE worker lint", commit: 9b7d95a2fbf01b6823ee829f6e83f5df4c7d514d, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", III_URL: "ws://127.0.0.1:9", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ${{ matrix.folder }}
         run: ${{ matrix.run }}

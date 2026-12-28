@@ -20,8 +20,12 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
   }
   put('work/greet.txt', Array.from({ length: 40 }, (_, i) => `line ${i + 1} of the greeting`).join('\n'))
   put('work/other.txt', 'the other file\n')
+  // The home folder of the user the IDE runs as.
+  const home = path.join(path.dirname(shop), 'ada')
+  mkdirSync(path.join(home, 'notes'), { recursive: true })
+  writeFileSync(path.join(home, 'notes/plan.md'), 'water the pear tree\n')
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
-  const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, stdio: ['ignore', log, log] })
+  const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, env: { ...process.env, HOME: home }, stdio: ['ignore', log, log] })
   const failed: string[] = []
   const step = async (name: string, run: () => Promise<void>) => {
     try {
@@ -45,7 +49,7 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await page.waitForTimeout(1_000)
     }
     say('folder', await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } }))
-    const text = 'Look at [the greeting](work/greet.txt:12) and [the other](work/other.txt).'
+    const text = 'Look at [the greeting](work/greet.txt:12) and [the other](work/other.txt). My notes: `~/notes/plan.md`.'
     say('reply', await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } }))
     await openSession(page, stack)
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
@@ -86,6 +90,46 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await page.waitForTimeout(1_500)
       await page.screenshot({ path: `${PICS}/5-dark-window.png` })
       await page.keyboard.press('Escape')
+    })
+    await step('6 a double click keeps the window', async () => {
+      await page.emulateMedia({ colorScheme: 'light' })
+      await expect(over).toHaveCount(0)
+      await link('the greeting').dblclick()
+      await page.waitForTimeout(1_500)
+      await expect(over).toBeVisible()
+    })
+    await step('7 no terminal in the window', async () => {
+      const more = over.getByRole('button', { name: 'More actions' }).first()
+      await more.click()
+      await expect(page.getByRole('menu').first()).toBeVisible()
+      const items = await page.getByRole('menuitem').allTextContents()
+      say('menu', items)
+      expect(items.length).toBeGreaterThan(0)
+      expect(items.filter((item) => /terminal/i.test(item))).toEqual([])
+      await page.screenshot({ path: `${PICS}/7-menu.png` })
+      await page.keyboard.press('Escape')
+      await expect(over).toBeVisible()
+    })
+    await step('8 Add to Chat goes to the chat', async () => {
+      await over.getByText('line 14 of the greeting').first().click()
+      await page.keyboard.press('Control+l')
+      await expect(over).toHaveCount(0)
+      await page.keyboard.type('what about this')
+      const box = await page.evaluate(() => document.activeElement?.textContent)
+      say('box', box)
+      expect(box).toContain('greet.txt')
+      expect(box).toContain('what about this')
+    })
+    await step('9 a file in the home folder', async () => {
+      await setting('panel')
+      await link('~/notes/plan.md').click()
+      await expect(page.getByText('water the pear tree').first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByRole('alertdialog')).toHaveCount(0)
+    })
+    await step('10 and in the window', async () => {
+      await setting('window')
+      await link('~/notes/plan.md').click()
+      await expect(over.getByText('water the pear tree').first()).toBeVisible({ timeout: 30_000 })
     })
     expect(failed).toEqual([])
   } finally {
