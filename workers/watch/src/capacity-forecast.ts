@@ -15,6 +15,7 @@ import {
   ForecastReason,
   maxStageSize,
   largeRequests,
+  missingMinutes,
   notVerified,
   quotaReasons,
 } from "health-contract/forecast-view";
@@ -23,6 +24,7 @@ import { callerIs, EvlogLogger, implement } from "iii-effect";
 
 import type { WatchUnavailable } from "./failure.ts";
 import type { ForecastTier } from "./forecast-size.ts";
+import { refusedWork } from "./projection.ts";
 import { readSlot } from "./read-slot.ts";
 import type { Projection } from "./report.ts";
 
@@ -69,11 +71,30 @@ const minimumOf = ({ exactNotComputed, minimumAccounts }: Plan) =>
     exactNotComputed: true as const,
     ...(minimumAccounts !== undefined && { minimumAccounts }),
   };
+const fewWeeks = "Fewer than two complete comparable periods are available";
+
+// The planner's reason, or what is really behind it.
+const causeOf = ({ cause, reason }: Plan, gaps: boolean) => {
+  if (cause === "signed_out" && reason === quotaReasons.stale) {
+    return {
+      quality: "review" as const,
+      reason:
+        "Restore disconnected accounts before sizing more capacity" as const,
+    };
+  }
+  return gaps &&
+    cause === "gap" &&
+    (reason === refusedWork || reason === fewWeeks)
+    ? { reason: missingMinutes }
+    : {};
+};
+
 const figuresOf = (
   plan: Plan,
   minima: boolean,
   apart: boolean,
-  large: boolean
+  large: boolean,
+  gaps: boolean
 ) => {
   // An older page doesn't know the reason and would refuse the answer.
   if (plan.reason === largeRequests && !large) {
@@ -105,6 +126,7 @@ const figuresOf = (
     monthlyUsd: plan.monthlyUsd,
     quality: plan.quality,
     required: plan.required,
+    ...causeOf(plan, gaps),
   };
 };
 
@@ -112,7 +134,8 @@ export const published = (
   projection: Projection,
   minima = false,
   apart = false,
-  large = false
+  large = false,
+  gaps = false
 ) =>
   Effect.gen(function* publish() {
     const stages: Forecast["stages"][number][] = [];
@@ -124,7 +147,7 @@ export const published = (
         }
         providers.push({
           reason: plan.reason,
-          ...figuresOf(plan, minima, apart, large),
+          ...figuresOf(plan, minima, apart, large, gaps),
           provider: plan.provider,
           paid: plan.paid,
           healthy: plan.healthy,
@@ -183,7 +206,8 @@ export const forecastLive = <R = never, Size = never>(
     singleAddition = false,
     minima = false,
     apart = false,
-    large = false
+    large = false,
+    gaps = false
   ) =>
     Effect.gen(function* readOnce() {
       if (read === undefined) {
@@ -217,7 +241,7 @@ export const forecastLive = <R = never, Size = never>(
             ...(size && { admittedThrough: tier?.windows ?? null }),
           })
         ).pipe(
-          Effect.flatMap((row) => published(row, minima, apart, large)),
+          Effect.flatMap((row) => published(row, minima, apart, large, gaps)),
           Effect.mapError(unavailable)
         ),
         new ForecastBusy({
@@ -236,6 +260,7 @@ export const forecastLive = <R = never, Size = never>(
     forecast,
     ({
       apart,
+      gaps,
       largeRequests: large,
       teamSizes,
       singleAddition,
@@ -253,7 +278,8 @@ export const forecastLive = <R = never, Size = never>(
           singleAddition,
           minimumAccounts,
           apart,
-          large
+          large,
+          gaps
         ).pipe(
           Effect.timeoutOrElse({
             duration: deadline,

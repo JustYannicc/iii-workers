@@ -12,6 +12,7 @@ const options = Schema.Struct({
   apart: Schema.optionalKey(Schema.Literal(true)),
   accounts: Schema.optionalKey(Schema.Literal(true)),
   bounds: Schema.optionalKey(Schema.Literal(true)),
+  gaps: Schema.optionalKey(Schema.Literal(true)),
   largeRequests: Schema.optionalKey(Schema.Literal(true)),
   live: Schema.optionalKey(Schema.Literal(true)),
   speed: Schema.optionalKey(Schema.Literal(true)),
@@ -48,6 +49,8 @@ const estimate = Schema.Struct({
     Schema.Struct({ measured: count, unknown: count })
   ),
   upperBound: Schema.optionalKey(Schema.Literal(true)),
+  /** Nothing was refused. Minutes are missing from the record. */
+  gap: Schema.optionalKey(Schema.Literal(true)),
   /** The order of large requests decides how many accounts are enough. So
    * `additional` and `additionalAtZero` only say whether some are missing, with
    * 0 or 1, and never how many. */
@@ -79,6 +82,7 @@ export const GaugeRow = Schema.Union([
     accounts: Schema.optionalKey(
       Schema.Struct({
         measured: count,
+        signedOut: Schema.optionalKey(count),
         unsupported: Schema.optionalKey(count),
         unknown: count,
       })
@@ -110,6 +114,23 @@ export const GaugeView = gaugeViewSchema(GaugeRow);
 export type Gauges = typeof GaugeView.Type;
 export type Gauge = typeof GaugeRow.Type;
 
+const withoutSignedOut = (row: Exclude<Gauge, { sparePercent: number }>) =>
+  row.state === "unavailable" && row.accounts?.signedOut !== undefined
+    ? { observedAt: null, provider: row.provider, state: row.state }
+    : row;
+
+const onlyAsked = (
+  { gap, speed, subscriptions, ...ordinary }: typeof estimate.Type,
+  input: typeof GaugeInput.Type,
+  speedKnown: boolean
+) => ({
+  ...ordinary,
+  ...(input.gaps === true && gap === true && { gap }),
+  ...(input.speed === true && speedKnown && speed !== undefined && { speed }),
+  ...(input.subscriptions === true &&
+    subscriptions !== undefined && { subscriptions }),
+});
+
 // Older readers reject every extra key, including optional fields.
 export const forGaugeReader = (
   view: Gauges,
@@ -136,7 +157,7 @@ export const forGaugeReader = (
       };
     }
     if (!("sparePercent" in row)) {
-      return row;
+      return input.gaps === true ? row : withoutSignedOut(row);
     }
     // An older page would not say that an account is missing.
     if (row.accounts && !(input.accounts && input.bounds)) {
@@ -163,14 +184,6 @@ export const forGaugeReader = (
         observedAt: row.observedAt,
       };
     }
-    const { speed, subscriptions, ...ordinary } = row;
-    return {
-      ...ordinary,
-      ...(input.speed === true &&
-        view.speedUnavailable !== true &&
-        speed !== undefined && { speed }),
-      ...(input.subscriptions === true &&
-        subscriptions !== undefined && { subscriptions }),
-    };
+    return onlyAsked(row, input, view.speedUnavailable !== true);
   }),
 });

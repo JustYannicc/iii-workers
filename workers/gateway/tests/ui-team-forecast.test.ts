@@ -6,6 +6,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   ForecastAdditionLimit,
   largeRequests,
+  missingMinutes,
 } from "health-contract/forecast-view";
 import { fakeConsole, typedFailure } from "iii-effect-ui/testing";
 import { onTestFinished, test } from "vitest";
@@ -134,6 +135,49 @@ const months = (rows: readonly ForecastProviderView[]) => {
   });
   return [monthNow, monthAdded];
 };
+
+const gapRow = (minimumAccounts?: number): ForecastProviderView => ({
+  ...provider(
+    "claude",
+    minimumAccounts === undefined ? "learning" : "review",
+    null,
+    null
+  ),
+  reason: missingMinutes,
+  ...(minimumAccounts !== undefined && {
+    exactNotComputed: true,
+    minimumAccounts,
+  }),
+});
+const saidOf = (now: ForecastProviderView, added: ForecastProviderView) => {
+  const [first, second] = view.stages;
+  assert.ok(first && second);
+  const [row] = forecastModel({
+    ...view,
+    stages: [
+      { ...first, providers: [now] },
+      { ...second, providers: [added] },
+    ],
+  }).rows;
+  return [row?.now, row?.review?.reason];
+};
+
+test("missing minutes say that they end by themselves, and speak of no refusal", () => {
+  const ends =
+    "It ends by itself, at the latest four weeks after the last week with such a gap.";
+  assert.deepEqual(saidOf(gapRow(3), gapRow(5)), [
+    { minimum: "3" },
+    `${missingMinutes}, so this is a minimum. ${ends}`,
+  ]);
+  assert.deepEqual(saidOf(gapRow(), gapRow(5)), [
+    null,
+    `${missingMinutes}. Only the larger team has a proven minimum. ${ends}`,
+  ]);
+  assert.deepEqual(saidOf(gapRow(), gapRow()), [
+    null,
+    `${missingMinutes}. The measured use does not establish a minimum. ${ends}`,
+  ]);
+});
 
 test("a missing monthly cost is named only when every account count is known", () => {
   const sized = provider("codex", "ready", 3, 0);
@@ -454,6 +498,7 @@ test("the panel asks for current enrolment alone, or with the people added", asy
     [
       {
         apart: true,
+        gaps: true,
         largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,
@@ -461,6 +506,7 @@ test("the panel asks for current enrolment alone, or with the people added", asy
       },
       {
         apart: true,
+        gaps: true,
         largeRequests: true,
         minimumAccounts: true,
         singleAddition: true,

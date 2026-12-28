@@ -9,7 +9,11 @@ import { claudePlan } from "./claude-plan.ts";
 import type { UnreadPlan } from "./claude-usage.ts";
 import { punctualCodex } from "./codex-dates.ts";
 import { gaugeSpeed } from "./gauge-speed.ts";
-import { aggregateHistory, currentHistory } from "./history.ts";
+import {
+  aggregateHistory,
+  currentHistory,
+  operationHasBlocked,
+} from "./history.ts";
 import type { HistoryAggregate } from "./history.ts";
 import { planReadings } from "./plan-readings.ts";
 import { compatibleInventory, freshAtClose } from "./planning-cutoff.ts";
@@ -21,12 +25,17 @@ import type {
   ProjectionReplay,
   ProjectionProvider,
 } from "./projection.ts";
+import { DEFAULT_MAX_SAMPLE_GAP_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 import { makeReplay } from "./replay.ts";
 import { settleBalances } from "./settled-balances.ts";
 import { totalsOnly, unbrokenRuns } from "./unbroken-runs.ts";
 import type { UnbrokenRun } from "./unbroken-runs.ts";
-import { undatedAccounts, unreadAccounts } from "./unread-accounts.ts";
+import {
+  isSignedOut,
+  undatedAccounts,
+  unreadAccounts,
+} from "./unread-accounts.ts";
 import { enoughEnrolled, minimumTemplate } from "./weekly-minimum.ts";
 
 const referenceFor = (
@@ -526,11 +535,45 @@ export const prepareCapacity = (
       (aggregate.currentEnrolled ?? 0) > (1 + growth) * Math.max(...teams)
     );
   };
-  const providers = planned.map((row) =>
-    row.provider === "claude" && apart > 0
-      ? { ...row, apart, ...(outgrown(row) && { outgrown: true as const }) }
-      : row
-  );
+  // The planner has one reason for every missing week. Tell what is behind it.
+  const causeOf = ({ provider: name, runs }: ProjectionProvider) => {
+    const accounts = Map.groupBy(
+      inventoryNow?.routes.filter((r) => r.provider === name) ?? [],
+      (r) => r.account
+    );
+    if (
+      inventoryNow &&
+      inventoryNow.unavailable !== true &&
+      now - inventoryNow.at < DEFAULT_MAX_SAMPLE_GAP_MS &&
+      [...accounts.values()].some(isSignedOut)
+    ) {
+      return { cause: "signed_out" as const };
+    }
+    // Weeks before the pool or its enrolment was recorded are no gap.
+    const since = closed.find((row) => includesProvider(row, name))?.at;
+    const weeks = training.periods.flatMap((week) => {
+      const own = week.providers[name];
+      return own &&
+        week.personDays !== null &&
+        since !== undefined &&
+        week.from >= since
+        ? [own]
+        : [];
+    });
+    const refused = weeks.some((w) => operationHasBlocked(w.operations, name));
+    return !refused && (runs || weeks.some((w) => !w.complete))
+      ? { cause: "gap" as const }
+      : {};
+  };
+  const providers = planned.map((row) => ({
+    ...row,
+    ...causeOf(row),
+    ...(row.provider === "claude" &&
+      apart > 0 && {
+        apart,
+        ...(outgrown(row) && { outgrown: true as const }),
+      }),
+  }));
   const request: ProjectionInput = {
     asOf: inventoryNow?.at ?? null,
     enrolled: aggregate.currentEnrolled,

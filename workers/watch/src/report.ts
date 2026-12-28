@@ -85,6 +85,9 @@ const Plan = Schema.Struct({
   limitingWeek: Schema.optionalKey(Schema.Literal("fable")),
   /** Accounts without a weekly limit, in none of the figures. */
   apart: Schema.optionalKey(Schema.Int),
+  /** Why there is no exact number. The reason keeps the planner's own words,
+   * since the warnings go by them. */
+  cause: Schema.optionalKey(Schema.Literals(["gap", "signed_out"])),
   /** What a warning beside an incomplete week is about. Never published. */
   shortLimit: Schema.optionalKey(Schema.Literals(["week", "period", "past"])),
   ...inventory,
