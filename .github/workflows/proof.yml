@@ -1,35 +1,45 @@
-name: Proof of a public commit of the workers fork
+name: Proof of a public commit
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 jobs:
-  cron:
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: "the quiet cases go by the clock, all of cron", commit: 2c8bfa6e1f2045d2821c235b5af60828c59d21b9, tests: de3d5f2eb11079358200877472ee0ba414fb927a, clippy: "--all-targets", test: "--lib --test quiet_prompt --test app_requests" }
+  scenario:
+    name: integration suite with a real engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env: { SKIP_UI_BUILD: "1", III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 90
+    env:
+      COMMIT: 1f21e10ec775f678b845b27826c329bb199aa70b
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} ${{ matrix.tests }} && git checkout -q ${{ matrix.tests }} && git diff --stat ${{ matrix.commit }} HEAD
-      - name: Build the pages the worker embeds
-        run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && for p in ui native-ui web; do if [ -f "cron/$p/package.json" ]; then pnpm --dir "cron/$p" build || exit 1; fi; done
-      - run: rustup toolchain install 1.97.1 --profile minimal --component clippy --component rustfmt --no-self-update && rustup default 1.97.1
-      - name: Run it
-        working-directory: cron
-        run: cargo fmt --all -- --check && cargo clippy --locked --all-features ${{ matrix.clippy }} -- -D warnings && cargo test --locked --all-features ${{ matrix.test }}
-      - name: Keep the program
-        working-directory: cron
+      - name: Get the commit
         run: |
-          # The program is from the commit without the change to a test of the worker.
-          git checkout -q ${{ matrix.commit }} && git status --short && git log --oneline -1
-          bin=$(cargo test --locked --all-features --test quiet_prompt --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "quiet_prompt") | .executable' | tail -1)
-          mkdir -p "$RUNNER_TEMP/out" && cp "$bin" "$RUNNER_TEMP/out/quiet_prompt" && cd "$RUNNER_TEMP/out" && strip --strip-debug quiet_prompt
-          ./quiet_prompt && echo "${{ matrix.commit }}" > built-from && sha256sum quiet_prompt > sum && cat built-from sum && ls -la
-      - uses: actions/upload-artifact@v4
-        with: { name: quiet-prompt, path: "${{ runner.temp }}/out", retention-days: 5, if-no-files-found: error }
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for w in queue iii-directory session-manager context-manager cron state database harness; do for p in "$w/ui" "$w/native-ui"; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done; done
+      - name: Engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c - && tar xzf engine.tar.gz
+          bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && echo "III_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Unit tests, Clippy and format of the suite
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd harness && cargo fmt -p harness-integration -- --check && cargo clippy --locked -p harness-integration --all-targets -- -D warnings && cargo test --locked -p harness-integration
+      - name: Build the stack
+        run: make -C harness integration-build INTEGRATION_PROFILE=debug INTEGRATION_FLAG=
+      - name: The schedules of agents
+        run: for s in INT-088 INT-082 INT-060; do make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_SCENARIO=$s || exit 1; done
+      - name: Every direct scenario
+        run: make -C harness integration-run INTEGRATION_PROFILE=debug INTEGRATION_JOBS=2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with: { name: evidence, path: target/integration, retention-days: 3 }
