@@ -20,6 +20,19 @@ const mapping = Schema.Struct({
     description:
       "Name the installed worker that owns the declared service with the same ID.",
   }),
+  // A guard may list a write as open too, and a worker without marks does not say which it is.
+  reads: Schema.Array(
+    Schema.String.check(
+      Schema.isMaxLength(100),
+      Schema.isPattern(/^[a-z][a-z0-9-]*(?:::[a-z0-9_-]+)+$/u)
+    )
+  )
+    .check(Schema.isMinLength(1), Schema.isMaxLength(8))
+    .annotate({
+      title: "Reads to suggest",
+      description:
+        "Name the worker's functions that only read, since this mapping suggests nothing else.",
+    }),
 });
 
 export type Mapping = typeof mapping.Type;

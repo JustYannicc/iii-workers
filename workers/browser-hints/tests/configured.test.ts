@@ -11,7 +11,11 @@ import { lookup } from "../src/catalog.ts";
 import { installed, refresh, services } from "../src/refresh.ts";
 import { settings } from "../src/settings.ts";
 
-const site = { host: "shop.example.org", worker: "stock" };
+const site = {
+  host: "shop.example.org",
+  worker: "stock",
+  reads: ["stock::orders::list"],
+};
 const page = "https://shop.example.org/orders";
 const read = {
   function_id: "stock::orders::list",
@@ -40,6 +44,9 @@ test("extra sites start empty and accept only distinct public hosts", () => {
   assert.throws(() =>
     decode({ extra_sites: [site, { ...site, worker: "other" }] })
   );
+  for (const reads of [[], ["orders"], ["stock::*"]]) {
+    assert.throws(() => decode({ extra_sites: [{ ...site, reads }] }));
+  }
 });
 
 const service = {
@@ -97,6 +104,12 @@ const catalog = async (variant: string) => {
                 function_id: "stock::orders::cancel",
                 standing: "asks",
               },
+              // A write the guard leaves open, listed beside the reads and no read itself.
+              {
+                ...read,
+                function_id: "stock::orders::create",
+                description: "Create orders",
+              },
             ],
           });
         }
@@ -105,9 +118,14 @@ const catalog = async (variant: string) => {
             functions:
               variant === "missing"
                 ? []
-                : [read.function_id, "stock::orders::cancel"].map(
-                    (function_id) => ({ function_id, worker_name: "stock" })
-                  ),
+                : [
+                    read.function_id,
+                    "stock::orders::cancel",
+                    "stock::orders::create",
+                  ].map((function_id) => ({
+                    function_id,
+                    worker_name: "stock",
+                  })),
           });
         }
         case siteHosts.id: {
@@ -158,7 +176,7 @@ test("only a sign-in handed to its worker and an explicitly allowed stock read y
   const hit = lookup(index, page);
   assert.ok(hit);
   assert.match(hit.hint, /stock::orders::list/u);
-  assert.doesNotMatch(hit.hint, /cancel|example/u);
+  assert.doesNotMatch(hit.hint, /cancel|create|example/u);
   assert.equal(lookup(index, "https://other.shop.example.org"), undefined);
 });
 test.each([
