@@ -1,0 +1,37 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/n57-bridge-error"]
+permissions:
+  contents: read
+env:
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  bridge:
+    name: the bridge worker, with a real engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 16c6c24c75871cb204d7c58d7775b75b81787545 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/i.sh && sh /tmp/i.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"; echo "III_BIN=$(readlink -f "$(command -v iii)")" >> "$GITHUB_ENV"; iii --version
+      - name: Format and Clippy
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cd bridge && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings
+      - name: Unit tests, and the tests with an engine
+        if: success() || failure()
+        env: { III_ENGINE_WS_URL: "ws://127.0.0.1:29350", III_E2E_REQUIRE: "1" }
+        run: |
+          set -e
+          cd bridge && cargo test --locked --no-run
+          mkdir -p /tmp/engine && printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 29350\n  - name: configuration\n    config:\n      adapter:\n        name: fs\n        config:\n          directory: /tmp/engine/configuration\n' > /tmp/engine/config.yaml
+          (cd /tmp/engine && nohup "$III_BIN" --config config.yaml --no-update-check > engine.log 2>&1 &)
+          for _ in $(seq 40); do "$III_BIN" call --engine "$III_ENGINE_WS_URL" engine::workers::list --json '{}' > /dev/null 2>&1 && break; sleep 1; done
+          cargo test --locked || { tail -40 /tmp/engine/engine.log; exit 1; }
