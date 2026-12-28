@@ -8,6 +8,7 @@ import type { Turn } from "ledger/contracts";
 import {
   isBlockedBeforeSend,
   refusalHeader,
+  restsHeader,
   unsentHeader,
 } from "../proxy/client.ts";
 import type { proxyClient } from "../proxy/client.ts";
@@ -164,9 +165,15 @@ const upstreamFailure = async (response: Response): Promise<Result> => {
       1,
       retryDelay(response.headers.get("retry-after"), Date.now())
     );
+    // The caller hears how long the family is out. The account rests only until
+    // a new reading shows that, and serves the other families again.
+    const family = response.headers.get(restsHeader) === "family";
     return {
       status: "throttled",
-      outcome: { kind: "rejected", retryAfterSeconds },
+      outcome: {
+        kind: "rejected",
+        retryAfterSeconds: family ? 1 : retryAfterSeconds,
+      },
       failure: { code: "capacity", status: 429, retryAfterSeconds },
     };
   }

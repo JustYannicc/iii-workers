@@ -43,6 +43,8 @@ type attempt struct {
 	spent atomic.Pointer[[]string]
 	left  atomic.Bool
 	retry atomic.Int64
+	// The refusal is about the week of the model's own family alone.
+	family atomic.Bool
 }
 
 // An attempt's request is here until the provider's transport gets it, or until
@@ -58,6 +60,12 @@ const (
 // Gateway then releases its hold and may choose another account. One that does
 // not know it sees a plain 503. In doubt it is never set.
 const unsentHeader = "X-Pool-Unsent"
+
+// Beside a 429, with the word "family": only the family of the request's model is
+// out for the time in Retry-After, and this proxy keeps it out by itself. The
+// Gateway can go on with the others at once. One that does not know it rests
+// the whole account for that time.
+const restsHeader = "X-Pool-Rests"
 
 func refuseUnsent(w http.ResponseWriter) {
 	w.Header().Set(unsentHeader, "1")
@@ -123,6 +131,13 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 			wait = 60
 			if date, e := http.ParseTime(value); e == nil {
 				wait = int64(time.Until(date)/time.Second) + 1
+			}
+		}
+		if until, alone := t.account.quota.evidence().familyAlone(t.generation, t.model, res.Header); alone {
+			t.family.Store(true)
+			if until != 0 {
+				// As the next one is told, who is refused by what is known here.
+				wait = (until-time.Now().UnixMilli())/1000 + 1
 			}
 		}
 		t.retry.Store(max(1, wait))
@@ -358,6 +373,9 @@ func (t *attempt) failure(w http.ResponseWriter, err error) {
 	}
 	if wait := t.retry.Load(); wait > 0 {
 		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
+		if t.family.Load() {
+			w.Header().Set(restsHeader, "family")
+		}
 		w.WriteHeader(429)
 		io.WriteString(w, `{"error":"rate_limited"}`)
 		return

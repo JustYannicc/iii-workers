@@ -87,6 +87,9 @@ const unavailable = () => new Error("The private proxy is unavailable.");
 export const refusalHeader = "x-pool-refusal";
 // Its word that the request had not left when it refused, and no longer can.
 export const unsentHeader = "x-pool-unsent";
+// Its word beside a 429 that only the model's own family is out for that long.
+// It keeps that family away by itself.
+export const restsHeader = "x-pool-rests";
 // Only the freshness guard can prove that no headers or body were queued.
 const ProxySendBlockedError = Data.TaggedError("ProxySendBlockedError");
 const blockedBeforeSend = () =>
@@ -253,6 +256,7 @@ export const proxyClient = (
           "x-pool-empty",
           refusalHeader,
           unsentHeader,
+          restsHeader,
           ...(path === "/inventory"
             ? [
                 usageHeader,

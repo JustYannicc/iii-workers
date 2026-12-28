@@ -81,7 +81,7 @@ A cost can be too low when requests suddenly grow, or while a provider posts usa
 - A limit the provider reports as used up waits for its reset, which can be days away for a week.
 - A limit that only the pool's own bookings fill waits for the next reading. The proxy hands out one reading for 45 seconds, and the first request after that reads the provider again. If answers still running fill an account, it can be free sooner, or a caller can be told so more than once.
 - A limit without a reset time waits for the next reading too.
-- An account that rests after a refusal waits at least until its rest ends.
+- An account that rests after a refusal waits at least until its rest ends. After a refusal for one Claude family's week alone that is one second.
 
 Another Claude family's week doesn't count, [under the same conditions](#claude-subscriptions) as everywhere else. A full stream count or an account that can't serve for another reason gives one second. A metered account keeps the end of its first period as the hint. When two accounts refused one request, the caller gets the shorter wait, as far as the second one is known to come back.
 
