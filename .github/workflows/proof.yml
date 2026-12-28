@@ -1,36 +1,27 @@
-name: Proof of public commits, main merged in
+name: The rest of the public commits
 on:
   push:
-    branches: ["proof/n37-reviews-1"]
+    branches: ["proof/n37-reviews-2"]
 permissions:
   contents: read
-env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false", III_ENGINE_WS_URL: "ws://127.0.0.1:9", III_URL: "ws://127.0.0.1:9" }
+env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
 jobs:
-  ide:
-    name: "${{ matrix.os }}: ${{ matrix.what }}"
+  crash:
+    name: "${{ matrix.os }}: crash"
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
-        what: [undo, servers, crash]
-        include:
-          - { what: undo, commit: 77a3f2044def0fd19e0f5bbf50c6fb15a0481af1 }
-          - { what: servers, commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9 }
-          - { what: crash, commit: 87d34d7340190271de5a280973b7e75e438b6518 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env: { RUST_TEST_NOCAPTURE: "1" }
+    env: { RUST_TEST_NOCAPTURE: "1", III_ENGINE_WS_URL: "ws://127.0.0.1:9" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git c7380438c7cb77d7ff59c908ea388d22aac3a822 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: |
           rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p ide/ui/dist; touch ide/ui/dist/page.js ide/ui/dist/styles.css ide/ui/dist/xterm.js
-      - name: All tests of the program
-        run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
-      - name: The crash, three times, and the jobs from outside
-        if: matrix.what == 'crash'
-        run: cd ide && for n in 1 2 3; do cargo test --locked --test jobs_after_a_crash || exit 1; done; cargo test --locked --no-fail-fast --test function_handlers --test jobs_lifecycle --test nofile_limit
-      - name: Clippy and format
-        if: runner.os == 'Linux'
+      - run: cd ide && cargo test --locked --bin ide --no-fail-fast -- --skip ui::tests
+      - run: cd ide && for n in 1 2 3; do cargo test --locked --test jobs_after_a_crash || exit 1; done; cargo test --locked --no-fail-fast --test function_handlers --test jobs_lifecycle --test nofile_limit
+      - if: runner.os == 'Linux'
         run: cd ide && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
   rust:
     name: "${{ matrix.what }}"
@@ -38,39 +29,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "servers: harness lib", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: harness, args: "--lib" }
-          - { what: "servers: approval-gate", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: approval-gate, args: "" }
-          - { what: "servers: code-runner", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: code-runner, args: "" }
-          - { what: "servers: tmux", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: tmux, args: "" }
-          - { what: "servers: fp", commit: fa5c0dcfdacdbd4d3d45d72f956813b193001dd9, dir: fp, args: "" }
-          - { what: "limits: accounts", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05, dir: harness, args: "--lib accounts" }
-          - { what: "limits: integration scenarios", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05, dir: harness/tests/integration, args: "--lib -- fixtures scenarios" }
+          - { what: "servers: tmux", commit: 6ce6ca13d734ed765432d966905b0c8a4989541b, dir: tmux, args: "" }
+          - { what: "servers: code-runner", commit: 6ce6ca13d734ed765432d966905b0c8a4989541b, dir: code-runner, args: "" }
+          - { what: "servers: ide", commit: 6ce6ca13d734ed765432d966905b0c8a4989541b, dir: ide, args: "--bin ide" }
+          - { what: "limits: scenarios", commit: c32898ae42780b868600303f245011091f68d8bc, dir: harness/tests/integration, args: "--lib" }
+          - { what: "limits: accounts", commit: c32898ae42780b868600303f245011091f68d8bc, dir: harness, args: "--lib accounts" }
           - { what: "github", commit: 932535014459704143597c3d9ef869141ea7fa9d, dir: github, args: "" }
-          - { what: "home: every function has its line", commit: 932535014459704143597c3d9ef869141ea7fa9d, dir: home, args: "every_function_of_the_repository" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
+      # Empty pages; the tests that look into the built ones are left out.
       - run: |
-          rustup show active-toolchain || rustup toolchain install; for w in harness ide tmux github home approval-gate code-runner fp; do mkdir -p $w/ui/dist; touch $w/ui/dist/page.js $w/ui/dist/styles.css; done
-      - run: cd ${{ matrix.dir }} && cargo test --locked --no-fail-fast ${{ matrix.args }}
-  console:
-    name: "console: ${{ matrix.what }}"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "text", commit: 5afb2e0cb8cde5317cebbc9bba16bcfd6181846a }
-          - { what: "checks behind links", commit: 9715579d1852ebf8ce3f18fb65ba3537b3e2bcbf }
-          - { what: "limits", commit: ea8d4fe1400cdc339e4079e29b09f307e4d29a05 }
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: corepack enable && pnpm install --frozen-lockfile
-      - run: cd ade/web && pnpm exec tsc -p tsconfig.app.json --noEmit
-      - run: cd ade/web && pnpm run lint:design
-      - if: always()
-        run: cd ade/web && pnpm exec vitest run src/components/chat src/lib src/hooks
+          rustup show active-toolchain || rustup toolchain install; for w in harness ide tmux github code-runner; do mkdir -p $w/ui/dist $w/native-ui/dist; touch $w/ui/dist/{page.js,styles.css,xterm.js} $w/native-ui/dist/native.js; done
+      - run: cd ${{ matrix.dir }} && cargo test --locked --no-fail-fast ${{ matrix.args }} -- --skip ui::tests
+        shell: bash
