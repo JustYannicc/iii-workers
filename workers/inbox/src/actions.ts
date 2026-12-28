@@ -39,26 +39,31 @@ const needOf = ({ id, ref, since_ms: since }: NeedYouItem): Need => ({
 /** What notify knows the message about it by. */
 const messageOf = (key: string, { id, since }: Need) => `${key}/${id}/${since}`;
 
+const isWithin = (entries: readonly string[], others: readonly string[]) =>
+  entries.every((entry) => others.includes(entry));
+
 /**
- * Whether `now` is what `before` was. The same words keep their time. In other words it still hangs on all
- * it hung on (an observer, a timer): once one of those is through, the agent waits for something else.
+ * Whether `now` is what `before` was. The same words keep their time. In other words it is the next thing
+ * once something it hung on (an observer, a timer) is through and something else has come: the agent then
+ * waits for that.
  */
 const isSame = (before: Need, now: Need) =>
   before.id === now.id &&
   (before.since === now.since ||
     (before.gone === undefined &&
-      before.entries.every((entry) => now.entries.includes(entry))));
+      (isWithin(before.entries, now.entries) ||
+        isWithin(now.entries, before.entries))));
 
 const isAmong = (needs: readonly Need[], need: Need) =>
   needs.some((each) => isSame(each, need));
 
-/** What was told of, as it stands now. `isWhole`: what is not among `current` is gone. */
+/** What a message was about, as it stands now. `isWhole`: what is not among `current` is gone. */
 const carried = (
-  told: readonly Need[],
+  needs: readonly Need[],
   current: readonly Need[],
   { isWhole, now }: { readonly isWhole: boolean; readonly now: number }
 ) =>
-  told.flatMap((need): readonly Need[] => {
+  needs.flatMap((need): readonly Need[] => {
     const next = current.find(({ id }) => id === need.id);
     if (next !== undefined) {
       return isSame(need, next) ? [next] : [];
@@ -125,45 +130,52 @@ const ring = (
 const isUnderWay = ({ at, status }: Receipt, now: number) =>
   status === "unknown" && at !== undefined && now - at < HANDED_OVER_MS;
 
-/** One conversation, with the actions that wait there now. */
+/** A conversation nobody was told of yet. */
+const tellFirst = (key: string, current: readonly Need[], isTold: boolean) => {
+  const [first] = current;
+  return isTold && first !== undefined
+    ? ring(messageOf(key, first), { told: [], untold: current }, { key })
+    : Effect.void;
+};
+
+/** One conversation with a receipt, and the actions that wait there now. */
 const tellOfChat = (
   key: string,
   current: readonly Need[],
-  previous: Receipt | undefined,
+  previous: Receipt,
   { isTold, isWhole }: Sweep
 ) =>
   Effect.gen(function* tellOnceAnHour() {
     const now = yield* Clock.currentTimeMillis;
-    if (previous === undefined) {
-      const [first] = current;
-      if (isTold && first !== undefined) {
-        const needs = { told: [], untold: current };
-        yield* ring(messageOf(key, first), needs, { key });
-      }
-      return;
-    }
     if (isUnderWay(previous, now)) {
       return;
     }
-    const { refused, told: before } = previous.needs ?? { told: [] };
+    const before = previous.needs?.told ?? [];
     const untold = current.filter((need) => !isAmong(before, need));
     const told = carried(before, current, { isWhole, now });
-    // The same message again, under the id it had, whatever the words are by now.
-    const again = untold.some((need) => isAmong(refused?.needs ?? [], need))
-      ? refused
-      : undefined;
+    // A refused message is tried again under the id it had, whatever the words are by now, and for what it
+    // was about alone: notify may have sent it, and would not send it for anything else.
+    const refused = carried(previous.needs?.refused?.needs ?? [], current, {
+      isWhole,
+      now,
+    });
+    const again = untold.filter((need) => isAmong(refused, need));
+    const message = previous.needs?.refused?.message;
     const [first] = untold;
-    const isDue =
-      again !== undefined || now - (previous.at ?? -HOUR_MS) >= HOUR_MS;
-    if (isTold && first !== undefined && isDue) {
-      yield* ring(
-        again?.message ?? messageOf(key, first),
-        { told, untold },
-        { key, previous }
-      );
+    if (isTold && message !== undefined && again.length > 0) {
+      yield* ring(message, { told, untold: again }, { key, previous });
       return;
     }
-    const needs = again === undefined ? { told } : { refused: again, told };
+    const isDue = now - (previous.at ?? -HOUR_MS) >= HOUR_MS;
+    if (isTold && first !== undefined && isDue) {
+      yield* ring(messageOf(key, first), { told, untold }, { key, previous });
+      return;
+    }
+    const needs = {
+      told,
+      ...(message !== undefined &&
+        refused.length > 0 && { refused: { message, needs: refused } }),
+    };
     if (!Equal.equals(needs, previous.needs)) {
       yield* mark({ ...previous, needs }, previous);
     }
@@ -187,6 +199,11 @@ export const deliverActions = (
       chats.set(key, [...(chats.get(key) ?? []), needOf(action)]);
     }
     for (const [key, current] of chats) {
-      yield* tellOfChat(key, current, seen.get(key), sweep).pipe(orLater);
+      const previous = seen.get(key);
+      yield* (
+        previous === undefined
+          ? tellFirst(key, current, sweep.isTold)
+          : tellOfChat(key, current, previous, sweep)
+      ).pipe(orLater);
     }
   });

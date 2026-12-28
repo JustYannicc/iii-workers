@@ -8,7 +8,8 @@ import { test } from "vitest";
 
 import { list } from "../src/contracts.ts";
 import type { NeedYouItem } from "../src/stock-contracts.ts";
-import { browser, reconcile, world } from "./world.ts";
+import { scan } from "../src/store.ts";
+import { barrier, browser, reconcile, world } from "./world.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -67,10 +68,11 @@ test("ten wordings of what only the person can do are one message", async () => 
         const now = (3 + wording) * HOUR;
         yield* at(now, action(now, { on: ["timer", "mac-is-awake"] }));
       }
+      yield* at(12 * HOUR + MINUTE, action(12 * HOUR + MINUTE));
       const { items } = yield* call(list, { scope: "all" });
       assert.deepEqual(
         items.map(({ body }) => body),
-        [`Wake the Mac (${12 * HOUR})`]
+        [`Wake the Mac (${12 * HOUR + MINUTE})`]
       );
     })
   );
@@ -195,13 +197,15 @@ test("a harness that starts again and brings its cards back one by one rings for
 });
 
 test("two sweeps at once send one message", async () => {
-  const { at, deliveries, run } = chats();
+  const { at, deliveries, mode, run } = chats();
   await run(
     Effect.gen(function* overlapping() {
-      yield* at(HOUR);
+      // Both have read the receipts before either writes one.
+      mode.after = barrier(scan.id, "inbox.delivery");
       yield* Effect.all([at(HOUR, action(HOUR)), at(HOUR, action(HOUR))], {
         concurrency: 2,
       });
+      mode.after = barrier(scan.id, "inbox.delivery");
       const next = action(3 * HOUR, { on: ["phone"] });
       yield* Effect.all([at(3 * HOUR, next), at(3 * HOUR, next)], {
         concurrency: 2,
@@ -290,4 +294,85 @@ test("while the chats tell of their own cards, Inbox says nothing, and notices w
   mode.chatNotice = false;
   await run(at(5 * HOUR, action(4 * HOUR)));
   assert.equal(notices.length, 2);
+});
+
+test("a timer that is set anew for the same thing, in new words, is told of once an hour at most", async () => {
+  const { at, notices, run } = chats();
+  await run(
+    Effect.gen(function* rearmed() {
+      for (let round = 0; round < 7; round += 1) {
+        const now = HOUR + round * 10 * MINUTE;
+        yield* at(now, action(now, { on: ["mac-is-awake", `timer-${round}`] }));
+      }
+      // In the same words it is the same thing, whatever it hangs on.
+      yield* at(
+        9 * HOUR,
+        action(2 * HOUR, { on: ["mac-is-awake", "another"] })
+      );
+    })
+  );
+  assert.equal(notices.length, 2);
+});
+
+test("a refused message is not forgotten while the list is away or empty for a moment", async () => {
+  const { at, messages, mode, notices, run } = chats();
+  mode.outboxDown = true;
+  await run(
+    Effect.gen(function* away() {
+      yield* at(HOUR, action(HOUR));
+      mode.listDown = true;
+      yield* at(HOUR + MINUTE);
+      mode.listDown = false;
+      yield* at(HOUR + 2 * MINUTE);
+      mode.outboxDown = false;
+      yield* at(HOUR + 3 * MINUTE, action(HOUR));
+    })
+  );
+  assert.equal(notices.length, 1);
+  assert.equal(messages(), 1);
+});
+
+test("what a sub-agent adds to a refused message has a message of its own", async () => {
+  const { at, messages, mode, notices, run } = chats();
+  mode.outboxDown = true;
+  await run(
+    Effect.gen(function* joined() {
+      const main = action(HOUR);
+      const helper = action(HOUR, { on: ["key"], session: "helper" });
+      yield* at(HOUR, main);
+      mode.outboxDown = false;
+      yield* at(HOUR + MINUTE, main, helper);
+      yield* at(HOUR + 2 * MINUTE, main, helper);
+      assert.equal(notices.length, 1);
+      yield* at(2 * HOUR + MINUTE, main, helper);
+    })
+  );
+  assert.equal(notices.length, 2);
+  assert.equal(messages(), 2);
+});
+
+test("a sweep leaves a message alone that another still has in hand", async () => {
+  const { at, mode, notices, run } = chats();
+  const asked = Promise.withResolvers<boolean>();
+  const answered = Promise.withResolvers<boolean>();
+  mode.nowhere = true;
+  mode.whileNotifying = () =>
+    Effect.promise(async () => {
+      asked.resolve(true);
+      await answered.promise;
+    });
+  await run(
+    Effect.gen(function* inHand() {
+      const other = Effect.gen(function* meanwhile() {
+        yield* Effect.promise(async () => await asked.promise);
+        yield* at(HOUR + 1);
+        answered.resolve(true);
+      });
+      yield* Effect.all([at(HOUR, action(HOUR)), other], { concurrency: 2 });
+      mode.nowhere = false;
+      // It was refused, so nothing of the hour is used up.
+      yield* at(HOUR + 3 * MINUTE, action(HOUR));
+    })
+  );
+  assert.equal(notices.length, 1);
 });
