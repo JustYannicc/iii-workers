@@ -169,7 +169,7 @@ Those two edits, a review, a rebase, a stopped merge and a changed or deleted co
 | --- | --- |
 | `changed` | The text says something else by now than `was`. Nothing was changed |
 | `head_moved` | Somebody pushed since `sha` was read. Nothing was done |
-| `offline` | GitLab did not answer the look before the change. Nothing was sent |
+| `offline` | GitLab did not answer the look before the change, or connect did not take the change. Nothing was sent |
 | `half_done` | One part is done, or may be, and another is not, as the message says. Do not send all of it again |
 | `timeout`, `unavailable` | GitLab was asked and did not answer in time, or failed. It may have happened: look first |
 

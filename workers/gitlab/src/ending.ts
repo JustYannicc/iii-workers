@@ -5,6 +5,7 @@ import {
   ServiceRefused,
   ServiceUnavailable,
   UnexpectedAnswer,
+  wasNotSent,
 } from "connect/service";
 import { Effect } from "effect";
 
@@ -18,8 +19,8 @@ const sentence = (words: string) => `${words.replace(/\.$/u, "")}.`;
 const isAway = (
   failure: unknown
 ): failure is ServiceRefused | ServiceUnavailable =>
-  isUnclear(failure) &&
-  !(failure instanceof ServiceRefused && failure.status < 400);
+  failure instanceof ServiceUnavailable ||
+  (failure instanceof ServiceRefused && failure.status >= 500);
 
 /** What is read before a change, and the wait for its turn: when GitLab is away then, nothing was sent. */
 export const beforehand = <A, E, R>(look: Effect.Effect<A, E, R>) =>
@@ -47,11 +48,20 @@ const LOOK = "It may have happened: look before sending it again.";
 const openEnd = (code: "timeout" | "unavailable", reason: string) =>
   new NotDone({ code, reason: `${sentence(reason)} ${LOOK}` });
 
-/** A request that changes something: a refusal stays one, and any other failure leaves open what became of it. */
+/**
+ * One request that changes something: a refusal stays one, one that certainly was not sent says that, and
+ * any other failure leaves open what became of it.
+ */
 export const sent = <A, E, R>(act: Effect.Effect<A, E, R>) =>
   act.pipe(
     Effect.mapError((failure) => {
       if (failure instanceof ServiceUnavailable) {
+        if (wasNotSent(failure)) {
+          return new NotDone({
+            code: "offline",
+            reason: sentence(failure.reason),
+          });
+        }
         return openEnd(
           isTimeout(failure) ? "timeout" : "unavailable",
           failure.reason

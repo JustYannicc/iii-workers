@@ -488,6 +488,33 @@ test.each([
   }
 );
 
+test("a failed send says that nothing was sent, or that it may have gone out, never both, and no send goes without its own look", async () => {
+  for (const [meets, tries, reached] of [
+    ["never", 3, 0],
+    ["unfit", 1, 0],
+    ["lost", 1, 1],
+    ["further", 1, 0],
+  ] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- each spends an approval of the one gate.
+    const { message, steps, went } = await sendMeeting(
+      Array.from({ length: 9 }, () => meets)
+    );
+    const isUnsent = meets === "never" || meets === "unfit";
+    assert.equal(/nothing was sent/u.test(message), isUnsent, message);
+    assert.equal(
+      /may have gone out|Nobody can tell/u.test(message),
+      !isUnsent,
+      message
+    );
+    assert.deepEqual(
+      steps,
+      Array.from({ length: tries }, () => ["look", "send"]).flat(),
+      meets
+    );
+    assert.equal(went(), reached, meets);
+  }
+});
+
 test("listing drafts reads each one's headers", async () => {
   const { run, sent } = gmail((request) =>
     request.path.endsWith("/drafts")

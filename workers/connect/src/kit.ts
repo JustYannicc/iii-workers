@@ -154,7 +154,7 @@ export {
   slug,
   UnexpectedAnswer,
 } from "./service-contract.ts";
-export { wasNotAsked } from "./failures.ts";
+export { wasNotAsked, wasNotSent } from "./failures.ts";
 
 type Query = Readonly<Record<string, string | number | boolean | undefined>>;
 type Params = Readonly<Record<string, string | number | undefined>>;

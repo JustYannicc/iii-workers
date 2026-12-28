@@ -102,6 +102,17 @@ export const wasNotAsked = (failure: { readonly _tag: string }): boolean =>
   failure.may_have_run !== true &&
   failure.said?.id === "kit.connect-not-asked";
 
+/**
+ * Whether this one request certainly was not sent, by the kit's own word: connect never took it, or it is
+ * not one connect takes, and then making it again is of no use. So nobody says of it that the change may
+ * have been made. For what may be made again, ask `wasNotAsked`; false leaves as much open as there.
+ */
+export const wasNotSent = (failure: { readonly _tag: string }): boolean =>
+  wasNotAsked(failure) ||
+  (failure instanceof ServiceUnavailable &&
+    failure.may_have_run !== true &&
+    failure.said?.id === "kit.request-unfit");
+
 /** What a refusal says beside its reason: the service, the status, and what the service declared. */
 interface RefusedFields {
   code?: string;

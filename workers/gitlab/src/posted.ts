@@ -1,6 +1,10 @@
 // What became of a comment on a merge request: where GitLab has it, and, when no good answer came,
 // whether a comment like it is there.
-import { ServiceRefused, ServiceUnavailable } from "connect/service";
+import {
+  ServiceRefused,
+  ServiceUnavailable,
+  wasNotSent,
+} from "connect/service";
 import { Clock, Effect, Schema } from "effect";
 
 import { Discussion, maybe, Note } from "./contracts.ts";
@@ -112,11 +116,14 @@ const lookFor = (
     return alike.find((each) => pathOf(each) === path) ?? alike[0];
   });
 
-/** A failure that leaves open whether GitLab did what it was asked: any refusal but a 4xx. */
+/**
+ * A failure that leaves open whether GitLab did what it was asked: any refusal but a 4xx, and no answer,
+ * unless the request certainly was not sent.
+ */
 export const isUnclear = (
   failure: unknown
 ): failure is ServiceRefused | ServiceUnavailable =>
-  failure instanceof ServiceUnavailable ||
+  (failure instanceof ServiceUnavailable && !wasNotSent(failure)) ||
   (failure instanceof ServiceRefused &&
     (failure.status < 400 || failure.status >= 500));
 

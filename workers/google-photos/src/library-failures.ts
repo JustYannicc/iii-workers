@@ -1,5 +1,6 @@
 // Connect's and Google's failures as the photos backend contract says them, for the functions
 // google-photos serves behind the layer (library-backend.ts).
+import { wasNotSent } from "connect/service";
 import { Effect, Option, Schema } from "effect";
 import {
   BackendFailed,
@@ -32,9 +33,9 @@ const decodeSignIn = Schema.decodeUnknownOption(
  * Connect's and Google's failures as the backend contract says them. For a change (`write`), a
  * failure that may have come after Google got the request (connect not answering, Google failing
  * with 5xx, an answer that could not be read) is OutcomeUnknown: look before sending it again; a
- * 429 changed nothing, so it is LibraryUnavailable. `id` is what a 404 or 400 on one photo or
- * album means was not found; a 403 stays a refusal, as it can mean the account has to grant a
- * scope again.
+ * 429 or a request that certainly was not sent changed nothing, so it is LibraryUnavailable. `id`
+ * is what a 404 or 400 on one photo or album means was not found; a 403 stays a refusal, as it can
+ * mean the account has to grant a scope again.
  */
 const libraryFailureOf =
   (
@@ -73,7 +74,7 @@ const libraryFailureOf =
             });
       }
       case "ServiceUnavailable": {
-        return unsure(away);
+        return wasNotSent(failure) ? away() : unsure(away);
       }
       case "ServiceRefused": {
         if (id !== "" && status !== undefined && missing.includes(status)) {

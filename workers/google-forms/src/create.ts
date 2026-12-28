@@ -7,6 +7,7 @@
 // https://knowledge.workspace.google.com/admin/drive/set-general-access-sharing-options-for-your-organization
 // https://developers.google.com/workspace/forms/api/reference/rest/v1/forms/create
 // https://support.google.com/drive/answer/2375102
+import { wasNotSent } from "connect/service";
 import { Cause, Data, Effect } from "effect";
 import { copyFile, getFile, updateFile } from "google-drive/contracts";
 import { EvlogLogger, implement } from "iii-effect";
@@ -201,7 +202,13 @@ export const createFormLive = implement(createForm, (input) =>
           path: "/v1/forms",
           query: { unpublished: true },
         })
-        .pipe(service.as(GoogleForm), Effect.tapError(noted));
+        .pipe(
+          service.as(GoogleForm),
+          // One that certainly was not sent made nothing.
+          Effect.tapError((error) =>
+            wasNotSent(error) ? Effect.void : noted(error)
+          )
+        );
       const first = known(formId);
       const form = yield* filled(first, input);
       log.set({ "google-forms": { made_through_copy: form === null } });
