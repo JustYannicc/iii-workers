@@ -17,9 +17,17 @@ jobs:
       max-parallel: 8
       matrix:
         of:
-          - {name: fields, commit: fca3aa1230a7ca50dbf6580d79962e59e43690d6}
-          - {name: fx-follows, commit: a92f9a5101689f9beca8f9f7248b157b312926a0}
-          - {name: offered, commit: c3ae0785e7966bf61dd206cfb72236b73254f67c}
+          - {name: questions, commit: 20694076162910a41b22dfbc508bc22a23e69806}
+          - {name: card, commit: 455afa631475667914558b770756d7aa4447efc1}
+          - {name: kiro, commit: 03e73478dddf27eae362115df17b10907780a84b}
+          - {name: mode, commit: 78e434d591dc1780e76d5c553e0f2c46e606718d}
+          - {name: pi, commit: 8e17d6fcb3fb4f5e9dadf0816d3fd5df1f27c5f6}
+          - {name: real, commit: c4d11c3b7f3ec695549b66ef3258c02bdfdc76ba}
+          - {name: fxf, commit: 2ffa505cb825c7f196fc73ac6e1ce5763106e6bb}
+          - {name: grok, commit: 97dab2c7cdf1a5068aa9a31f1d1f057174ae6f37}
+          - {name: models, commit: 2014a4a4acf8e4e1a371ed77e2f31c481c0f28b2}
+          - {name: fields, commit: a9df201aa6072f2830cbc7f0ade91f4da73b57a1}
+          - {name: offered, commit: b368acccdf33e79d31221ab9d3baad79240f6824}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -54,6 +62,75 @@ jobs:
         if: always()
         working-directory: acp-client
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  harness:
+    name: harness ${{ matrix.of.name }}, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        of:
+          - {name: card, commit: 455afa631475667914558b770756d7aa4447efc1}
+          - {name: fields, commit: a9df201aa6072f2830cbc7f0ade91f4da73b57a1}
+          - {name: no-description, commit: b5ef5f699589585305ea9af5f2c2d6d9b9da0fc5}
+        part: [unit, integration, style]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      COMMIT: ${{ matrix.of.commit }}
+      SKIP_UI_BUILD: "1"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui web; do [ ! -d harness/$p ] || pnpm --dir "harness/$p" build; done
+          cd harness && rustup show active-toolchain || rustup toolchain install
+      - name: Engine for its tests
+        if: matrix.part != 'style'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          III_RELEASE_TAG: iii/v0.28.0
+        run: |
+          set -euo pipefail
+          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh
+          sh /tmp/install-iii.sh
+          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
+          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"
+          iii --version
+      - name: Unit tests
+        if: matrix.part == 'unit'
+        working-directory: harness
+        run: cargo test --locked --all-features --no-fail-fast --lib --bins && cargo test --locked --all-features --doc
+      - name: Integration tests
+        if: matrix.part == 'integration'
+        working-directory: harness
+        run: cargo test --locked --all-features --no-fail-fast --test '*'
+      - name: Format and Clippy
+        if: matrix.part == 'style'
+        working-directory: harness
+        run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Scenario lists
+        if: matrix.part == 'style' && !cancelled()
+        working-directory: harness/tests/integration
+        run: cargo test --locked --lib --bins -- fixtures scenarios
+  claude:
+    name: provider-claude-code card
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 455afa631475667914558b770756d7aa4447efc1 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui web; do [ ! -d provider-claude-code/$p ] || pnpm --dir "provider-claude-code/$p" build; done
+      - name: Tests
+        working-directory: provider-claude-code
+        run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --no-fail-fast
   real:
     name: real OpenCode, pi and fx, ${{ matrix.versions }}
     strategy:
@@ -67,7 +144,7 @@ jobs:
         with: {node-version: '22.23.4'}
       - name: Get the commit
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a92f9a5101689f9beca8f9f7248b157b312926a0 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2ffa505cb825c7f196fc73ac6e1ce5763106e6bb && git checkout -q FETCH_HEAD
           git log --oneline -1
       - name: Stub the embedded page
         run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
@@ -78,7 +155,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      COMMIT: befa824fbb89067ddf4317c9bfdfb8bd99600c26
+      COMMIT: ebc836e413c1dec453586833aa8e09da340cdfb0
       SKIP_UI_BUILD: "1"
       STORYBOOK_DISABLE_TELEMETRY: "1"
     steps:
@@ -96,93 +173,3 @@ jobs:
       - name: Tests
         if: always()
         run: pnpm --filter chat-app test
-  notice-pictures:
-    name: notice pictures
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      COMMIT: befa824fbb89067ddf4317c9bfdfb8bd99600c26
-      SKIP_UI_BUILD: "1"
-      STORYBOOK_DISABLE_TELEMETRY: "1"
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Install
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --dir ade/web exec playwright install --with-deps chromium
-      - name: Take them
-        env:
-          III_ENGINE_URL: ws://127.0.0.1:9
-          III_CONSOLE_URL: http://127.0.0.1:9
-        run: |
-          export NOTICE_REPO="$PWD" NOTICE_OUT="$RUNNER_TEMP/pictures"; mkdir -p "$NOTICE_OUT"
-          cat > "$RUNNER_TEMP/pictures.mjs" <<'PICTURES'
-          // Pictures of the HarnessNotice stories. Nothing but the story server is reached.
-          import { createRequire } from 'node:module'
-          // NOTICE_REPO: the checkout. NOTICE_OUT: where the pictures go.
-          const REPO = process.env.NOTICE_REPO ?? '/home/yannic/.t3/scratch/n26/wt/notice'
-          const require = createRequire(`${REPO}/ade/web/package.json`)
-          const { chromium } = require('@playwright/test')
-          const PORT = 6117
-          const OUT = process.env.NOTICE_OUT ?? '/home/yannic/.t3/scratch/n26/cursor/pictures'
-          const origin = `http://127.0.0.1:${PORT}`
-          for (let i = 0; ; i++) {
-            if (await fetch(`${origin}/index.json`).then((r) => r.ok, () => false)) break
-            if (i > 240) throw new Error('storybook did not start')
-            await new Promise((r) => setTimeout(r, 500))
-          }
-          const browser = await chromium.launch()
-          const SIZES = { desktop: { width: 1100, height: 760 }, phone: { width: 390, height: 844 } }
-          const SHOTS = [
-            ['composer', 'new-chat-on-manual'],
-            ['notice-only', 'new-chat-on-full'],
-            ['full-only-started', 'started-chat-on-auto'],
-            ['longest', 'longest-notice'],
-            ['picker', 'new-chat-on-full', true],
-          ]
-          let bad = 0
-          async function shoot(size, theme) {
-            const context = await browser.newContext({ viewport: SIZES[size], hasTouch: size === 'phone', isMobile: size === 'phone', deviceScaleFactor: 2, reducedMotion: 'reduce' })
-            await context.route('**/*', (route) => (route.request().url().startsWith(origin) || /^(data|blob):/.test(route.request().url()) ? route.continue() : route.abort()))
-            await context.routeWebSocket(/.*/, (ws) => ws.close())
-            for (const [name, story, picker] of SHOTS) {
-              const page = await context.newPage()
-              page.on('pageerror', (e) => { if (e.message === 'WebSocket closed without opened.') return; bad++; console.log(`${name} ${size} ${theme}: page error ${e.message}`) })
-              await page.goto(`${origin}/iframe.html?viewMode=story&id=chat-harnessnotice--${story}&globals=theme:${theme}`, { timeout: 90000 })
-              await page.locator('[data-harness-notice]').first().waitFor({ timeout: 60000 })
-              if (picker) {
-                await page.locator('[data-model-picker-trigger]:visible').first().click()
-                await page.locator('[data-model-picker-content] [data-harness-notice]').waitFor({ timeout: 15000 })
-                await page.waitForTimeout(400)
-              }
-              await page.waitForTimeout(300)
-              const wide = await page.evaluate(() => {
-                const box = document.querySelector('[data-harness-notice]')
-                const over = [box, ...box.querySelectorAll('*')].filter((e) => !e.closest('.sr-only') && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0 && getComputedStyle(e).display !== 'inline')
-                return { page: document.documentElement.scrollWidth - innerWidth, inside: over.length }
-              })
-              const button = await page.locator('[data-full-only] button').boundingBox({ timeout: 500 }).catch(() => null)
-              if (wide.page > 0 || wide.inside) bad++
-              console.log(name, size, theme, JSON.stringify({ ...wide, button }))
-              await page.screenshot({ path: `${OUT}/${name}-${size}-${theme}.png` })
-              await page.close()
-            }
-            await context.close()
-          }
-          // The first load compiles the stories; the rest then run side by side.
-          await shoot('desktop', 'light')
-          await Promise.all([shoot('desktop', 'dark'), shoot('phone', 'light'), shoot('phone', 'dark')])
-          await browser.close()
-          console.log(bad ? `BAD ${bad}` : 'all fine')
-          process.exit(bad ? 1 : 0)
-          PICTURES
-          (cd ade/web && exec node_modules/.bin/storybook dev --host 127.0.0.1 -p 6117 --ci --no-open --exact-port) > "$RUNNER_TEMP/storybook.txt" 2>&1 &
-          node "$RUNNER_TEMP/pictures.mjs" || { tail -n 40 "$RUNNER_TEMP/storybook.txt"; exit 1; }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: harness-notice-pictures
-          path: ${{ runner.temp }}/pictures
