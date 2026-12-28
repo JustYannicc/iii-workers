@@ -10,7 +10,7 @@ env:
   III_ENGINE_URL: ws://127.0.0.1:9
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 412cb2bbc76dc4006838d112b0af8c1222960bf4
+  COMMIT: 42efb368f6651ba9bef3ac8c1f31a3209b14b219
 jobs:
   check:
     strategy:
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 3 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 4 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Types, browser specs included
         if: always() && matrix.kind == 'lint'
@@ -35,7 +35,7 @@ jobs:
       - name: Lint of what changed
         if: always() && matrix.kind == 'lint'
         working-directory: ade/web
-        run: git diff --name-only --relative --diff-filter=AM HEAD~2 HEAD -- src e2e | grep -E '\.(tsx?|css)$' | grep -v ChatAside.tsx | xargs pnpm exec biome check && pnpm lint:design
+        run: git diff --name-only --relative --diff-filter=AM HEAD~3 HEAD -- src e2e | grep -E '\.(tsx?|css)$' | grep -v ChatAside.tsx | xargs pnpm exec biome check && pnpm lint:design
       - name: Tests
         if: always() && matrix.kind == 'test'
         working-directory: ade/web
