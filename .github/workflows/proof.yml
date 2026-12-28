@@ -10,10 +10,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: icons, commit: 935f6b314c667968e7a9392bdce7746b71fc138d }
-          - { name: found, commit: 988e963b83cceaeadb6b84eb14e0685893bc4c94 }
-          - { name: wider, commit: f5268f9e07c22cf749cd39c31a53d4e2891cc6f4 }
-          - { name: file, commit: 4d8dd31c6e047d6f48f904b304f492564ad41440 }
+          - { name: icons, commit: ac142b1c4d3ec04e8149dee55687c1c50e80a444 }
+          - { name: found, commit: 4a1eeeb3f97d27331b856cd8ccb6a40e0e14a6f8 }
+          - { name: wider, commit: 3889c1f8fff173dde2acdec936b0e537d31e8b4e }
+          - { name: file, commit: be1e9d2d793010a706c0fc21b8a2703f9b9fc4c6 }
     name: "${{ matrix.name }}: console"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
