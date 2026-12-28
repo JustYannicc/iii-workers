@@ -61,6 +61,11 @@ jobs:
             folder: acp-client
             run: |
               cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+          - name: text, the test that was red, 25 times
+            commit: f165c1977b0025015e32a72b2931421c5cb9f3fc
+            folder: harness
+            run: |
+              failed=0; for i in $(seq 25); do cargo test --locked --lib -- synthetic_memory_no_emission_guards > one.log 2>&1 || { failed=$((failed+1)); grep -A4 "panicked at" one.log; }; done; echo "RED $failed of 25"; [ "$failed" = 0 ]
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
