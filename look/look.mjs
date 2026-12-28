@@ -383,7 +383,11 @@ if (which === 'back-to-end') {
     const touch = (type, x, y) => webkit
       ? p.evaluate(({ type, x, y }) => {
           const name = { touchStart: 'pointerdown', touchMove: 'pointermove', touchEnd: 'pointerup' }[type]
-          if (type === 'touchStart') window.under = document.elementFromPoint(x, y)
+          if (type === 'touchStart') {
+            window.under = document.elementFromPoint(x, y)
+            // Off the screen, or something lies over the row: say what.
+            if (!window.under?.closest('.row-swipe')) throw new Error(`no row under the finger at ${Math.round(x)},${Math.round(y)} of ${innerWidth}x${innerHeight}, but ${window.under?.outerHTML.slice(0, 200) ?? 'nothing'}`)
+          }
           window.under.dispatchEvent(new PointerEvent(name, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y }))
         }, { type, x, y })
       : cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
