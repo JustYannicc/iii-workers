@@ -5,14 +5,17 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { recapture } from "../src/capture-format.ts";
-import { session, week } from "../src/claude-inventory.ts";
+import { inventory, session, week } from "../src/claude-inventory.ts";
+import { replayClaude } from "../src/claude-replay.ts";
+import { measureUsage } from "../src/claude-usage.ts";
 import { gaugeView } from "../src/gauge-projection.ts";
 import { prepareCapacity } from "../src/prepare-capacity.ts";
 import { growthBreach, projectCapacity } from "../src/projection.ts";
 import type { Reading } from "../src/readings.ts";
+import { markWaiting } from "../src/waiting-accounts.ts";
 import { bookedPool, capturedPool } from "./booked-pools.ts";
 import type { BookedPool } from "./booked-pools.ts";
-import { minute, start } from "./claude-data.ts";
+import { minute, route, sample, start } from "./claude-data.ts";
 import { evidenceFor } from "./session-pools.ts";
 
 const hour = 60 * minute;
@@ -182,6 +185,69 @@ test.each(names)(
     assert.equal(waiting.length, 5);
   }
 );
+
+// Two accounts whose five hours are used like this, minute by minute. The second
+// one waits in the last minute.
+const waitsLast = (used: readonly (readonly [number, number])[]) => {
+  const rows = markWaiting(
+    used.map(([a, b], i) => {
+      const at = start + i * minute;
+      const healthy = i < used.length - 1;
+      return sample(at, [
+        route(at, [a, 0], "a"),
+        { ...route(at, [b, 0], "b"), healthy },
+      ]);
+    })
+  );
+  const [first] = rows;
+  assert.ok(first);
+  const inspect = inventory(first);
+  assert.ok(!("reason" in inspect));
+  const frames = rows.map((row) => {
+    const frame = inspect(row, 1);
+    assert.ok(!("reason" in frame), JSON.stringify(frame));
+    return frame;
+  });
+  const to = start + (used.length - 1) * minute + 1;
+  const usage = measureUsage(frames, [{ from: start, to }], () => 1);
+  assert.ok(!("reason" in usage));
+  return (accountCount: number, ignoresWaits = false) =>
+    replayClaude(
+      usage.steps,
+      {
+        accountCount,
+        headcount: 1,
+        peaks: [],
+        provider: "claude",
+        reserve: 0.2,
+        sharedCapacity: false,
+        weeklyDemand: 0,
+      },
+      0,
+      undefined,
+      ignoresWaits
+    );
+};
+
+test("a waiting account takes no work of the others, and an added one does", () => {
+  const fits = waitsLast([
+    [0, 0],
+    [5000, 0],
+    [9000, 0],
+  ]);
+  assert.equal(fits(2)?.at, start + 2 * minute);
+  assert.equal(fits(2, true), null);
+  assert.equal(fits(3), null);
+});
+
+test("a waiting account keeps the work that still ran on it", () => {
+  const fits = waitsLast([
+    [0, 0],
+    [7000, 0],
+    [7000, 4000],
+  ]);
+  assert.equal(fits(2), null);
+});
 
 // Contradicting balances also leave every account of the provider unhealthy.
 test("accounts that claim the same limit are not taken for waiting", () => {
