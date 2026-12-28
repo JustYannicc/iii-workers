@@ -7,13 +7,14 @@ permissions:
 env: { SKIP_UI_BUILD: "1", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0", III_TELEMETRY_ENABLED: "false" }
 jobs:
   feed:
-    name: "live_feed 40 times: ${{ matrix.what }}"
+    name: "live_feed 60 times under load: ${{ matrix.what }}"
     strategy:
       fail-fast: false
       matrix:
         include:
           - { what: "servers", commit: 1e29ca3f0c0cfb949daf388f6252f4e4a57d1cd0 }
           - { what: "iii main", commit: ed674246d073097154ff5a5fcf7e1048e347f259 }
+          - { what: "one configuration", commit: 7cd8960adb76e2fff47d554272697a4e5c763879 }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -22,7 +23,24 @@ jobs:
           rustup show active-toolchain || rustup toolchain install; mkdir -p tmux/ui/dist; touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
       - run: |
           cd tmux && cargo test --locked --test live_feed --no-run
-          red=0; for n in $(seq 40); do cargo test --locked --test live_feed > out 2>&1 || { red=$((red+1)); grep -a 'unexpected frame\|panicked' out | cut -c1-3000; }; done; echo "RED $red of 40"; test $red = 0
+          B=$(ls -t target/debug/deps/live_feed-* | grep -v '\.d$' | head -1)
+          for n in $(seq 12); do (while :; do :; done) & done
+          red=0; for n in $(seq 60); do $B > out 2>&1 || { red=$((red+1)); grep -a 'unexpected frame' out | grep -ao '"installable":[a-z]*' | head -1; }; done; echo "RED $red of 60"
+  tmux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 7cd8960adb76e2fff47d554272697a4e5c763879 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: |
+          rustup show active-toolchain || rustup toolchain install; rustup component add clippy rustfmt; mkdir -p tmux/ui/dist; touch tmux/ui/dist/page.js tmux/ui/dist/styles.css tmux/ui/dist/xterm.js
+      - run: |
+          cd tmux && cargo test --locked --no-fail-fast -- --skip ui::tests
+      - run: |
+          cd tmux && cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Without the change the new test has to fail
+        run: |
+          cd tmux && sed -i 's/match self.tmux_with(&config).await {/match self.tmux().await {/' src/collector.rs && test "$(git diff --numstat | cut -f1)" = 1
+          if cargo test --locked --lib -- an_overview_is_of_one_configuration; then echo "green without it"; exit 1; fi
   github:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
