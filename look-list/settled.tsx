@@ -5,7 +5,7 @@ import { useSettleActions } from '@/components/chat/use-settle-actions'
 import { ConversationSidebar } from '@/components/sidebar/ConversationSidebar'
 import { SettledLine } from '@/components/sidebar/RowSettle'
 import { NO_SNOOZING } from '@/hooks/use-chat-placement'
-import { settledChats } from '@/lib/chat-settled'
+import { settleViews } from '@/lib/chat-settled'
 import { conversationBadges } from '@/components/sidebar/conversation-badges'
 import { PageSidebar } from '@/components/ui/PageChrome'
 import type { ChatProject } from '@/lib/backend/projects'
@@ -67,13 +67,14 @@ function List() {
     openId,
     onLeave: (next) => setOpenId(next ?? null),
   })
-  const open = openId !== null && settledChats(conversations).has(openId)
+  const openChat = conversations.find((c) => c.id === openId)
+  const view = openChat ? settleViews(conversations, new Set())(openChat) : { state: 'open' as const }
   return (
     <div style={{ display: 'flex', height: '100vh' }}>
       <PageSidebar style={{ width }} narrow={width > 360}>
         <ConversationSidebar conversations={conversations} settle={settle} activeId={openId} narrow={width > 360} chatProjects={projects} onSelect={setOpenId} onRename={none} onRemove={none} onMoveToProject={async () => {}} badgesOf={conversationBadges} modelOptions={[{ id: 'anthropic::claude-opus-5-6', label: 'Opus 5.6' }] as never} />
       </PageSidebar>
-      {width > 360 ? null : <div data-open-chat={openId} style={{ padding: 24, width: 320 }}>{open && openId ? <SettledLine onReopen={() => settle.reopen([openId])} /> : null}</div>}
+      {width > 360 ? null : <div data-open-chat={openId} style={{ padding: 24, width: 320 }}>{view.state !== 'open' && openId ? <SettledLine state={view.state} onReopen={() => settle.reopen([openId])} /> : null}</div>}
     </div>
   )
 }
