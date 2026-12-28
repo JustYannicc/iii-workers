@@ -150,10 +150,14 @@ export const forNextVisit = (lists: Snapshot): Snapshot => {
 
 /**
  * This machine's services without what their workers say of the moment, such as a sign-in that did
- * not finish and may have left a session.
+ * not finish and may have left a session, or one that waits for the person to say whose it is.
  */
 export const stepsForNextVisit = ({
   services,
 }: {
   readonly services: readonly StepRow[];
-}) => ({ services: services.map(({ note: _note, ...service }) => service) });
+}) => ({
+  services: services.map(
+    ({ note: _note, unconfirmed: _waits, ...service }) => service
+  ),
+});

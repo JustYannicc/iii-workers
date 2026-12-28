@@ -17,9 +17,11 @@ import { Footer } from "./dialog-footer.tsx";
 import type { Retry } from "./dialog-footer.tsx";
 import { appNow, isOwnApp } from "./flow.ts";
 import type { Flow, Happened, Step } from "./flow.ts";
+import { OwnSteps } from "./own-browser.tsx";
 import { signsInWithApp } from "./service.ts";
 import type { App, AppGiven, Given, Service } from "./service.ts";
 import type { PageFix } from "./status.ts";
+import type { Brought } from "./use-own-browser.ts";
 import { Busy, Checking, WaitingStep } from "./waiting-step.tsx";
 import { WayChoice } from "./way-choice.tsx";
 
@@ -118,6 +120,12 @@ const titleOf = (
     case "waiting": {
       return account ?? `Add ${service.name} account`;
     }
+    case "bring": {
+      return "Use the sign-in from your own browser";
+    }
+    case "whose": {
+      return "Is this your account?";
+    }
     case "checking": {
       return `Connecting ${service.name}`;
     }
@@ -182,8 +190,10 @@ export const AccountDialog = ({
   attempt,
   before,
   blockedAction,
+  brought,
   flow,
   logo,
+  onBring,
   onClose,
   onConnect,
   onHappen,
@@ -212,8 +222,12 @@ export const AccountDialog = ({
   readonly before?: Given["asked"] | undefined;
   /** What to press when nobody can sign in right now. */
   readonly blockedAction?: ReactNode;
+  /** The calls of a sign-in from the person's own browser; none where it cannot be brought. */
+  readonly brought?: Brought | undefined;
   readonly flow: Flow;
   readonly logo: ReactNode;
+  /** Hands over the sign-in of the person's own browser once one failed here; none where the row offers it. */
+  readonly onBring?: (() => void) | undefined;
   readonly onClose: () => void;
   readonly onConnect: (given: Given) => void;
   readonly onHappen: (happened: Happened) => void;
@@ -267,6 +281,7 @@ export const AccountDialog = ({
           flow={flow}
           formId={formId}
           none={none}
+          onBring={onBring}
           onClose={onClose}
           onHappen={onHappen}
           onOpenAgain={onOpenAgain}
@@ -335,6 +350,12 @@ export const AccountDialog = ({
           {about}
         </>
       )}
+      <OwnSteps
+        brought={brought}
+        formId={formId}
+        service={service}
+        step={step}
+      />
       {step.at === "checking" && <Checking />}
       {step.at === "failed" && <Said said={step.said} />}
       {step.at === "done" && <Done service={service} step={step} />}

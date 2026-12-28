@@ -404,6 +404,11 @@ const NAMED = new Map<string, (name: string, said: Saying) => string>([
     (name) => `Choose a website listed for ${name}.`,
   ],
   [
+    "web-sign-in.name-account",
+    (name) =>
+      `${name} has an account here already. Say which account this sign-in is for.`,
+  ],
+  [
     "web-sign-in.choose-app",
     () => "Choose the app account for this website on the Connections page.",
   ],
