@@ -9,8 +9,6 @@ const row = Schema.Struct(
     "account",
     "apis_off",
     "default",
-    "delivers",
-    "delivery_pending",
     "proof",
     "proved_at",
     "removing",

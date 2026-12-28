@@ -2560,7 +2560,14 @@ export const listServices = defineFunction({
   description:
     "Lists services with their sign-in links and accounts. Stored descriptions no running worker offers appear separately in unserved.",
   id: "connect::services::list",
-  input: Schema.Struct({}),
+  input: Schema.Struct({
+    delivery: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "Set it to false to leave out what the secret store says: saved keys, and of a declared service's copies all but whose they are. Connect then asks the secret store nothing for the list, which suits a caller that asks often.",
+      })
+    ),
+  }),
   output: Schema.Struct({
     refused_registrations: Schema.optionalKey(
       Schema.Array(
@@ -2876,7 +2883,7 @@ export const listServices = defineFunction({
             kept_for: Schema.optionalKey(
               AccountLabel.annotate({
                 description:
-                  "With one_copy: the account the kept copy belongs to now, by the name it has now. Missing while no copy is kept.",
+                  "With one_copy: the account connect last recorded a copy for, by the name it has now. The copy itself may be unfinished, written over or waiting for the person's allow again. Missing while none is recorded.",
               })
             ),
             copy_account: Schema.optionalKey(

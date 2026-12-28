@@ -1,13 +1,13 @@
-import { Effect, Schema } from "effect";
-import { call } from "iii-effect";
+import { Schema } from "effect";
 
-import { accounts as listed, ordinaryOf, works } from "./accounts.ts";
+import type { Account } from "./accounts.ts";
 import type { Mapping } from "./settings.ts";
 
 // Connect reports whether a declared worker runs, never its name. The
 // operator supplies the association, and only for a same-named service.
 export const declared = Schema.Struct({
   held: Schema.optionalKey(Schema.Boolean),
+  kept_for: Schema.optionalKey(Schema.String),
   kind: Schema.String,
   one_copy: Schema.optionalKey(Schema.Boolean),
   owner: Schema.String,
@@ -21,52 +21,34 @@ interface Row {
   readonly owner?: string;
 }
 
-const active = (service: string, accounts: readonly string[]) =>
-  call(listed, { service }).pipe(
-    Effect.map((result) =>
-      ordinaryOf(result).some(
-        (row) =>
-          row.service === service &&
-          row.default &&
-          row.delivers === true &&
-          row.delivery_pending !== true &&
-          row.site === undefined &&
-          works(row, service) &&
-          accounts.includes(row.account)
-      )
-    ),
-    Effect.timeout("2 seconds"),
-    // Swallowed on purpose: a missing confirmation disables only this mapping.
-    Effect.orElseSucceed(() => false)
-  );
-
+/**
+ * The sites whose worker runs and was given the sign-in of a default account that works. That comes
+ * from Connect's records, so no secret is read to find out; the copy itself may be gone since.
+ */
 export const confirmedSites = (
   sites: readonly Mapping[],
-  services: readonly Row[]
+  services: readonly Row[],
+  known: readonly Account[]
 ) => {
-  const workers = new Set(sites.map(({ worker }) => worker));
-  const eligible = services.filter(
-    ({ id, owner, accounts, declared: entry }) =>
-      workers.has(id) &&
+  const ready = new Set(
+    services.flatMap(({ id, owner, accounts, declared: entry }) =>
       owner === undefined &&
-      accounts.length > 0 &&
       entry?.owner === "running" &&
       entry.kind === "key" &&
       entry.readers === "owner" &&
       entry.one_copy === true &&
-      entry.held !== true
+      entry.held !== true &&
+      known.some(
+        (row) =>
+          row.service === id &&
+          row.default &&
+          row.site === undefined &&
+          row.account === entry.kept_for &&
+          accounts.includes(row.account)
+      )
+        ? [id]
+        : []
+    )
   );
-  return Effect.forEach(
-    eligible,
-    (service) =>
-      active(service.id, service.accounts).pipe(
-        Effect.map((ok) => (ok ? service.id : undefined))
-      ),
-    { concurrency: 4 }
-  ).pipe(
-    Effect.map((ready) => sites.filter(({ worker }) => ready.includes(worker))),
-    Effect.timeout("3 seconds"),
-    // Swallowed on purpose: never let a slow optional source clear registered sites.
-    Effect.orElseSucceed(() => [])
-  );
+  return sites.filter(({ worker }) => ready.has(worker));
 };

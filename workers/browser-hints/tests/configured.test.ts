@@ -45,7 +45,12 @@ test("extra sites start empty and accept only distinct public hosts", () => {
 const service = {
   id: "stock",
   accounts: ["example"],
-  declared: { owner: "running", kind: "key", readers: "owner", one_copy: true },
+  declared: {
+    owner: "running",
+    kind: "key",
+    readers: "owner",
+    one_copy: true,
+  },
 };
 const account = {
   account: "example",
@@ -55,25 +60,24 @@ const account = {
   proof: "proved",
   default: true,
 };
-const rowFor = (variant: string, asked: boolean) => {
-  const row = {
-    ...account,
-    account: variant === "other" ? "unrelated" : "example",
-    default: variant !== "secondary",
-    proof: variant === "refused" ? "refused" : "proved",
-    status: variant === "stale" ? "needs_sign_in" : "connected",
-  };
-  // Connect says how a delivery stands only in a list asked with it.
-  if (!asked || variant === "unconfirmed") {
-    return row;
+const rowFor = (variant: string) => ({
+  ...account,
+  account: variant === "other" ? "unrelated" : "example",
+  default: variant !== "secondary",
+  proof: variant === "refused" ? "refused" : "proved",
+  status: variant === "stale" ? "needs_sign_in" : "connected",
+});
+/** Whose sign-in the worker has, as Connect's records say. */
+const copyOf = (variant: string) => {
+  if (variant === "not handed over") {
+    return {};
   }
-  return variant === "pending"
-    ? { ...row, delivery_pending: true }
-    : { ...row, delivers: true };
+  return {
+    kept_for: variant === "handed over for another" ? "home" : "example",
+  };
 };
 
 const catalog = async (variant: string) => {
-  const checks: string[] = [];
   const worker = testLayer({
     name: "browser-hints",
     intercept: ({ functionId, payload }, proceed) => {
@@ -110,12 +114,14 @@ const catalog = async (variant: string) => {
           return Effect.succeed({ sites: [] });
         }
         case services.id: {
+          assert.deepEqual(payload, { delivery: false });
           return Effect.succeed({
             services: [
               {
                 ...service,
                 declared: {
                   ...service.declared,
+                  ...copyOf(variant),
                   held: variant === "held",
                   owner: variant === "stopped" ? "not_running" : "running",
                 },
@@ -124,18 +130,10 @@ const catalog = async (variant: string) => {
           });
         }
         case accounts.id: {
-          const asked = Schema.is(Schema.Struct({ service: Schema.String }))(
-            payload
-          );
-          if (asked) {
-            assert.equal(payload.service, "stock");
-            checks.push("stock");
-          } else {
-            assert.deepEqual(payload, { delivery: false });
-          }
+          assert.deepEqual(payload, { delivery: false });
           return variant === "outage"
             ? proceed
-            : Effect.succeed({ accounts: [rowFor(variant, asked)] });
+            : Effect.succeed({ accounts: [rowFor(variant)] });
         }
         default: {
           return proceed;
@@ -143,7 +141,7 @@ const catalog = async (variant: string) => {
       }
     },
   });
-  const index = await Effect.runPromise(
+  return await Effect.runPromise(
     refresh.pipe(
       Effect.provide(
         Layer.merge(
@@ -153,12 +151,10 @@ const catalog = async (variant: string) => {
       )
     )
   );
-  return { index, checks };
 };
 
-test("only a confirmed declared delivery and an explicitly allowed stock read yield a hint", async () => {
-  const { index, checks } = await catalog("ready");
-  assert.deepEqual(checks, ["stock"]);
+test("only a sign-in handed to its worker and an explicitly allowed stock read yield a hint", async () => {
+  const index = await catalog("ready");
   const hit = lookup(index, page);
   assert.ok(hit);
   assert.match(hit.hint, /stock::orders::list/u);
@@ -172,21 +168,14 @@ test.each([
   "stale",
   "refused",
   "unmarked",
-  "pending",
-  "unconfirmed",
+  "not handed over",
+  "handed over for another",
   "other",
   "secondary",
   "missing",
   "denied",
   "outage",
 ])("configured site stays silent when %s", async (variant) => {
-  const { index, checks } = await catalog(variant);
+  const index = await catalog(variant);
   assert.equal(lookup(index, page), undefined);
-  // Only a mapped service whose worker runs and whose account works is asked about its delivery.
-  if (["disabled", "held", "stopped", "stale", "refused"].includes(variant)) {
-    assert.deepEqual(checks, []);
-  }
-  if (["pending", "unconfirmed", "secondary"].includes(variant)) {
-    assert.deepEqual(checks, ["stock"]);
-  }
 });

@@ -103,17 +103,20 @@ test("a key saved on the page before and never connected is offered, and connect
     Effect.gen(function* savedKey() {
       yield* registerServiceLive.handler(notes).pipe(asWorker("notes"));
       const before = yield* listServicesLive.handler({});
+      // Only the secret store knows of a saved key, so a list that does not ask it says nothing.
+      const unasked = yield* listServicesLive.handler({ delivery: false });
       const linked = yield* linkNewKeyLive
         .handler({ service: "notes" })
         .pipe(Effect.flatMap(asAccount));
       const after = yield* listServicesLive.handler({});
-      return { after, before, linked };
+      return { after, before, linked, unasked };
     })
   );
   assert.ok(Exit.isSuccess(exit), String(exit));
   const offered = (list: typeof exit.value.before) =>
     list.services.find((each) => each.id === "notes")?.saved_key;
   assert.equal(offered(exit.value.before), true);
+  assert.equal(offered(exit.value.unasked), undefined);
   assert.equal(exit.value.linked.account, "grace-example-com");
   assert.equal(offered(exit.value.after), undefined);
 });

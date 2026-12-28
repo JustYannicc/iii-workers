@@ -25,6 +25,7 @@ import {
 import { bindKey } from "../src/key-bindings-store.ts";
 import { destinationsOf } from "../src/key-bindings.ts";
 import { linkKeyLive, linkNewKeyLive } from "../src/keys.ts";
+import { listServicesLive } from "../src/services.ts";
 import { keyName } from "../src/token-store.ts";
 import {
   accessOf,
@@ -336,6 +337,30 @@ test("a list asked without delivery says nothing of the copies and reads no secr
         const { active, pending } = yield* status;
         assert.deepEqual([...active, ...pending], ["work"]);
         assert.ok(made.reads > before);
+      }).pipe(under(team))
+    )
+  );
+});
+
+test("services asked without delivery say whose a copy is and ask the secret store nothing", async () => {
+  const { made, run } = world();
+  await passes(
+    run(
+      Effect.gen(function* withoutDelivery() {
+        yield* setup;
+        yield* syncDeclared();
+        const asked = yield* rowOf;
+        const before = made.reads;
+        assert.ok(before > 0);
+        // Whatever the store were asked now would fail, and show on the row.
+        made.readsDown = true;
+        const row = (yield* listServicesLive.handler({
+          delivery: false,
+        })).services.find(({ id }) => id === slack.id)?.declared;
+        assert.equal(made.reads, before);
+        assert.equal(row?.kept_for, "work");
+        assert.equal(row.kept_unknown, undefined);
+        assert.deepEqual(row, asked);
       }).pipe(under(team))
     )
   );
