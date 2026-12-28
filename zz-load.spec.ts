@@ -10,11 +10,11 @@ test.setTimeout(120_000)
 test('the machine in a chat’s side panel', async ({ page, stack }) => {
   mkdirSync(PICS, { recursive: true })
   const log = openSync(`${PICS}/system-load.log`, 'a')
-  const worker = spawn(process.env.TRY_SYSTEM as string, ['--url', stack.ready.engine_url], { stdio: ['ignore', log, log] })
+  const worker = spawn(process.env.SYSTEM_BIN as string, ['--url', stack.ready.engine_url], { stdio: ['ignore', log, log] })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   try {
-    await page.addInitScript(() => localStorage.setItem('iii-context-shown', '["machine"]'))
+    await page.addInitScript(() => localStorage.setItem('iii-context-shown', '["system-machine"]'))
     await openSession(page, stack)
     const completed = stack.waitForTurnCompleted()
     await stack.send()
