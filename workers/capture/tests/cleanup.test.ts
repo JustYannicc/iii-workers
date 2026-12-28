@@ -8,6 +8,7 @@ import { onTestFinished, test } from "vitest";
 
 import { fillCleanups } from "../src/cleanup-worker.ts";
 import { cleanUp, dictionary } from "../src/cleanup.ts";
+import { transcriptionMoved } from "../src/contracts.ts";
 import { rememberTranscript, titleOne } from "../src/enrichment.ts";
 import { keepMarks } from "../src/marks.ts";
 import { savePolicy, settings } from "../src/settings.ts";
@@ -100,6 +101,10 @@ const setup = async (
   await run(rememberTranscript(id, HEARD, undefined, words));
   const asked = () =>
     world.sent.filter((entry) => entry.functionId === "router::complete");
+  /** How often a change of the transcript was announced. */
+  const announced = () =>
+    world.sent.filter((entry) => entry.functionId === transcriptionMoved.id)
+      .length;
   const record = () => {
     const found = world.records.get(id);
     assert.ok(found);
@@ -113,6 +118,7 @@ const setup = async (
       .flatMap(keysOf)
       .filter((key) => !storage.objects.has(key));
   return {
+    announced,
     asked,
     clean,
     failures,
@@ -128,13 +134,17 @@ const setup = async (
 
 test("a transcript is cleaned with the person's instructions and words, and what was heard stays", async () => {
   let sent = "";
-  const { asked, clean, record, run, storage, stored } = await setup((turn) => {
-    sent = turn;
-    return CLEAN;
-  });
+  const { announced, asked, clean, record, run, storage, stored } = await setup(
+    (turn) => {
+      sent = turn;
+      return CLEAN;
+    }
+  );
   assert.equal(stored(record().transcript?.key), HEARD);
+  assert.equal(announced(), 1);
   await clean();
   await clean();
+  assert.equal(announced(), 2);
   assert.equal(asked().length, 1);
   assert.match(sent, /Never use the letter ß/u);
   assert.match(sent, /Signalbox \(heard as: single box\)/u);
@@ -149,9 +159,12 @@ test("a transcript is cleaned with the person's instructions and words, and what
 });
 
 test("an answer instead of a rewrite is not used, and is not asked for again", async () => {
-  const { asked, clean, record, run } = await setup(() => "Sure! Which one?");
+  const { announced, asked, clean, record, run } = await setup(
+    () => "Sure! Which one?"
+  );
   await clean();
   await clean();
+  assert.equal(announced(), 1);
   assert.equal(asked().length, 1);
   const shown = await run(detail(id));
   assert.equal(shown.transcript, HEARD);

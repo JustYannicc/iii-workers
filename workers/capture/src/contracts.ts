@@ -175,6 +175,15 @@ export const saved = defineFunction({
   private: true,
 });
 
+export const transcriptionMoved = defineFunction({
+  description:
+    "Announce that the transcription or the transcript of a saved capture changed, by its id without its contents.",
+  id: "capture::on-transcription",
+  input: Reference,
+  output: Reference,
+  private: true,
+});
+
 export const status = defineFunction({
   description:
     "Read capture protocol capabilities without reading any captures.",

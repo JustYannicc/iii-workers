@@ -8,6 +8,8 @@ import { isDeepStrictEqual } from "node:util";
 import { Effect, Layer, Schema } from "effect";
 import { CallFailed, implement, serve, testLayer } from "iii-effect";
 
+import { transcriptionMoved } from "../src/contracts.ts";
+import { transcriptionMovedLive } from "../src/handlers.ts";
 import { deleteObject, presignUrl } from "../src/store-objects.ts";
 import type { CaptureRecord } from "../src/store-record.ts";
 import {
@@ -130,6 +132,7 @@ export const storeWorld = (
   const records = new Map<string, CaptureRecord>();
   const sent: Sent[] = [];
   const standIns = serve(
+    transcriptionMovedLive,
     implement(claimNamespace, ({ scopes }) =>
       Effect.sync(() => {
         const fresh = scopes.filter((scope) => !claims.has(scope));
@@ -262,6 +265,7 @@ export const storeWorld = (
             : proceed;
         },
         name: "capture",
+        observed: (functionId) => functionId === transcriptionMoved.id,
       })
     )
   );

@@ -36,15 +36,6 @@ export const Transcription = ({
   const active = isPending(status);
   const requestLabel = status ? "Retry transcription" : "Transcribe with Voice";
   useEffect(() => {
-    if (!active) {
-      return;
-    }
-    const timer = setInterval(refresh, 10_000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, [active, refresh]);
-  useEffect(() => {
     if (sent && AsyncResult.isSuccess(result) && !result.waiting) {
       refresh();
     }

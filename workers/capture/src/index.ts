@@ -11,6 +11,7 @@ import {
   savedLive,
   searchLive,
   statusLive,
+  transcriptionMovedLive,
 } from "./handlers.ts";
 import { deviceListener } from "./listener.ts";
 import { responseStore } from "./response-store.ts";
@@ -34,7 +35,8 @@ runMain(
       savedLive,
       searchLive,
       statusLive,
-      transcribeLive
+      transcribeLive,
+      transcriptionMovedLive
     ),
     consolePage(new URL("../ui/dist/", import.meta.url), {
       modules: ["page-body.js"],

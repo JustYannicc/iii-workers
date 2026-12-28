@@ -6,10 +6,11 @@ import { call, implement, serve, waitFor } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
-import { transcribe } from "../src/contracts.ts";
+import { transcribe, transcriptionMoved } from "../src/contracts.ts";
 import { titleOne } from "../src/enrichment.ts";
 import { admission, settings } from "../src/settings.ts";
 import { keysOf } from "../src/store-record.ts";
+import { privateSwap } from "../src/store-state.ts";
 import { detail, save } from "../src/store.ts";
 import { InvalidCaptureTitle } from "../src/titles.ts";
 import {
@@ -117,6 +118,64 @@ test("a missing model spends no attempts, reads no WAV and a later pass needs no
   assert.equal(transcript.transcript, "Train");
   assert.equal(world.records.get(second)?.transcript, undefined);
   assert.equal(world.records.get(id)?.transcription, undefined);
+});
+
+/** Where the recording was written to each time its transcription was announced, in order. */
+const announced = (world: ReturnType<typeof storeWorld>) => {
+  const steps: string[] = [];
+  let written = "nothing";
+  for (const { functionId, payload } of world.sent) {
+    if (functionId === privateSwap.id) {
+      const { value } = Schema.decodeUnknownSync(privateSwap.input)(payload);
+      written = value.transcript
+        ? "transcript"
+        : (value.transcription?.status ?? "none");
+    }
+    if (functionId === transcriptionMoved.id) {
+      assert.deepEqual(payload, { id });
+      steps.push(written);
+    }
+  }
+  return steps;
+};
+
+test("each step of a transcription is announced by the capture's id, and a title is not", async () => {
+  const { run, state, world } = await setup();
+  await run(recording(id));
+  assert.deepEqual(announced(world), []);
+  await run(request);
+  await run(fillTranscripts);
+  await run(cancel);
+  await run(request);
+  state.installed = true;
+  await run(fillTranscripts);
+  const steps = [
+    "queued",
+    "waiting",
+    "none",
+    "queued",
+    "running",
+    "transcript",
+  ];
+  assert.deepEqual(announced(world), steps);
+  const record = world.records.get(id);
+  assert.ok(record);
+  await run(titleOne(record, () => Effect.succeed("Train")));
+  assert.ok(world.records.get(id)?.title);
+  assert.deepEqual(announced(world), steps);
+});
+
+test("an announcement that fails costs no step of the transcription", async () => {
+  const { run, state, world } = await setup();
+  state.installed = true;
+  world.failures.set(transcriptionMoved.id, "TIMEOUT");
+  await run(recording(id));
+  await run(request);
+  await run(fillTranscripts);
+  assert.deepEqual(announced(world), ["queued", "running", "transcript"]);
+  const { transcript } = await run(detail(id));
+  assert.equal(transcript, "Train");
+  assert.equal(state.calls, 1);
 });
 
 test("cancelling stops retries and a late answer cannot finish a newer request", async () => {
@@ -357,10 +416,14 @@ test.each(["before", "after"])(
     // The recording, and after a lost answer the transcript and its word times.
     assert.equal(storage.objects.size, when === "before" ? 1 : 3);
     const result = await run(detail(id));
+    // Nobody knows whether the write landed, so it is announced either way.
+    const steps = ["queued", "running", "transcript"];
     if (when === "before") {
       assert.equal(result.transcription, "retrying");
+      assert.deepEqual(announced(world), [...steps, "retrying"]);
     } else {
       assert.equal(result.transcript, "Train");
+      assert.deepEqual(announced(world), steps);
     }
   }
 );
@@ -479,4 +542,5 @@ test("a long recording renews its lease, so nobody else starts it meanwhile", as
   await run(fillTranscripts);
   assert.equal(leases.length, 2);
   assert.equal((leases[1] ?? 0) - (leases[0] ?? 0), 4 * 60_000);
+  assert.deepEqual(announced(world), ["queued", "running", "transcript"]);
 });

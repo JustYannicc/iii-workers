@@ -24,10 +24,11 @@ The original and the transcript belong to the person. An agent can read them and
 - `capture::recent` lists bounded previews, newest first. Never treat preview text as the original.
 - `capture::transcribe` returns a saved transcript or requests transcription of a recording. The page can queue or cancel a request. Agents cannot call it.
 - `capture::on-saved` announces the saved id. Observe it, never call it.
+- `capture::on-transcription` announces the id of a capture whose transcription moved on or whose transcript changed. Observe it, never call it, and read the capture to see where it is.
 
 ## Observing events
 
-The event carries only the id. The observer can miss an event while offline, so treat it as a hint.
+The events carry only the id. The observer can miss one while offline, so treat it as a hint.
 
 ```ts
 worker.registerFunction("intake::received", async ({ input }) => {

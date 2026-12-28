@@ -98,7 +98,7 @@ Keep the byte limit below the disk and memory space available to the worker. The
 
 ## Events
 
-`capture::on-saved` announces the id after the winning write. Delivery is best effort. A consumer needs to reconcile missed events.
+`capture::on-saved` announces the id after the winning write. `capture::on-transcription` announces the id when the `transcription` or the transcript of a saved recording changes, clean-up included: read `capture::get` for where it is now. It can also come when nothing changed, after a write whose answer was lost. Delivery is best effort. A consumer needs to reconcile missed events.
 
 ## Permissions
 
