@@ -60,7 +60,7 @@ They fail with web-sessions' own failures (`NeedsPerson` when the person has to 
 
 | Through an open API | Read on the website | Through another route | Not possible |
 | --- | --- | --- | --- |
-| 6, in `swiss-open-data` | 6 functions | 14 functions, 3 events | 1 |
+| 6, in `swiss-open-data` | 6 functions | 14 functions | 1 |
 
 **Through an open API (6):** these are public, so they are `swiss-open-data`'s.
 
@@ -84,7 +84,7 @@ They fail with web-sessions' own failures (`NeedsPerson` when the person has to 
 | Travel companions | `sbb::travellers::list` |
 | Payment methods | `sbb::payment-methods::list` |
 
-**Through another route (14 functions, 3 events), each failing with `NeedsAnotherRoute`:**
+**Through another route (14), each failing with `NeedsAnotherRoute`:**
 
 | Capability | Function | Route |
 | --- | --- | --- |
@@ -99,14 +99,11 @@ They fail with web-sessions' own failures (`NeedsPerson` when the person has to 
 | Whether EasyRide is checked in now | `sbb::easyride::status` | Phone |
 | EasyRide check-in | `sbb::easyride::check-in` | Phone |
 | EasyRide check-out | `sbb::easyride::check-out` | Phone |
-| Told when a ticket is bought (event) | `sbb::on-ticket-bought` | Web |
-| Told when a travelcard is about to run out (event) | `sbb::on-travelcard-expiring` | Web |
-| Told when a journey with a ticket is disrupted, as the app's journey alerts do (event) | `sbb::on-journey-disrupted`, joining the tickets with `swiss-open-data::on-disruption` | Web |
 
 - **Web:** nothing in this worker does it yet. Web sessions keeps the session of sbb.ch. When it ends, the person may need to sign in with SwissPass again. Only the home page and its English address may be opened, and only the address of the person's token and SBB's API called. Web sessions fetches the token and adds it to each query from inside the site's page, so this worker never holds it.
 - **Saved journeys:** the website keeps single trips on a date, mixed with the orders of a period. Those are not the journeys saved in the app, which this function promises.
 - **Phone:** EasyRide records a trip from the phone's location and motion sensors, so a check-in is valid only from the phone the traveller carries. The route is the SBB app on that phone, driven where the person is; a server cannot check anyone in or out. Checking in starts a trip that costs money, so it needs approval like buying.
-- **Events** carry the ticket, the travelcard with `days_left`, or the ticket's journey with the disruption. The worker does not raise these events yet.
+- **Told by itself:** the app says when a ticket was bought, a travelcard is about to run out or a journey with a ticket is disrupted. The worker has no events for these, since nothing here notices them. `swiss-open-data::on-disruption` tells of disruptions on any line.
 
 **Not possible (1):**
 
@@ -128,7 +125,7 @@ Each of these operations, buying included, currently stops at `NeedsAnotherRoute
 
 ## Permissions
 
-Open to agents: `sbb::tickets::present` (it always refuses) and the describe lines (`…::describe`, which only say what a call would do). Every other function reads the person's account (tickets, travelcards, profile, companions, payment methods, saved journeys, travels, and offers priced with their travelcards) or acts in their name (buy, refund, parking, compensation, lost property, EasyRide check-in and check-out), and needs approval. Denied: `sbb::on-config-change` (the configuration worker runs it). The three events are private: only the worker raises them, and a chat may observe them.
+Open to agents: `sbb::tickets::present` (it always refuses) and the describe lines (`…::describe`, which only say what a call would do). Every other function reads the person's account (tickets, travelcards, profile, companions, payment methods, saved journeys, travels, and offers priced with their travelcards) or acts in their name (buy, refund, parking, compensation, lost property, EasyRide check-in and check-out), and needs approval. Denied: `sbb::on-config-change` (the configuration worker runs it).
 
 ## Observability
 

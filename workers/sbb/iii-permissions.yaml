@@ -7,7 +7,7 @@
 # refund, a compensation claim, a lost-property report, an EasyRide check-in) also runs only on
 # the person's approval of exactly that call (package person-approval): the deployment puts each
 # in approval-gate's always_ask, so no mode or grant lifts it. sbb::on-config-change is the
-# settings reload hook, and the events are raised by the worker alone.
+# settings reload hook.
 #
 # No process loads this file at runtime: the live policy is the approval-gate configuration
 # entry of the deployment. This file records the posture the worker is written for.

@@ -14,7 +14,6 @@ import {
   QuoteRefused,
   claimCompensation,
   listFavourites,
-  onTravelcardExpiring,
   reportLostProperty,
   easyRideCheckIn,
   easyRideTrips,
@@ -164,28 +163,4 @@ test("claims and lost property wait for the web route", async () => {
     assert.ok(failed instanceof NeedsAnotherRoute);
     assert.equal(failed.route, WEB);
   }
-});
-
-test("the events hand back what they are raised with", async () => {
-  const event = {
-    days_left: 7,
-    travelcard: {
-      class: "second" as const,
-      from: null,
-      kind: "renewal" as const,
-      product: "Half Fare",
-      state: null,
-      to: null,
-      valid_from: "2026-01-01",
-      valid_until: "2026-12-18",
-      zones: [],
-    },
-    until: "2026-12-18",
-  };
-  const ran = await run(call(onTravelcardExpiring, event));
-  assert.equal(ran.result._tag, "Success");
-  assert.deepEqual(
-    ran.result._tag === "Success" ? ran.result.success : undefined,
-    event
-  );
 });
