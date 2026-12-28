@@ -8,46 +8,32 @@ env:
   REPOSITORY: JustYannicc/workers
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  rust:
-    name: "${{ matrix.pr }} ${{ matrix.folder }} ${{ matrix.what }}"
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        include:
-          - { pr: '2802', commit: bece8c180b5a69d4c8fa49317713cd5740d6c31b, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2802', commit: bece8c180b5a69d4c8fa49317713cd5740d6c31b, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '2985 with 2802', commit: 413daac90a1911f1e47090e3d3e6b73162856a44, folder: harness, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '2985 with 2802', commit: 413daac90a1911f1e47090e3d3e6b73162856a44, folder: harness, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
-          - { pr: '3288', commit: f64b66c119025ad2c0c7f0e9d98b8a2c69d62a2d, folder: provider-claude-code, what: test, run: 'cargo test --locked --all-features --no-fail-fast' }
-          - { pr: '3288', commit: f64b66c119025ad2c0c7f0e9d98b8a2c69d62a2d, folder: provider-claude-code, what: clippy, run: 'cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings' }
+  capture:
+    name: "the request after a stopped sub-agent"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      COMMIT: ${{ matrix.commit }}
-      SKIP_UI_BUILD: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+      COMMIT: 232db245855de32c84b9b2c726e99aed70db3630
     steps:
-      - name: Get the commit
+      - name: Get the commit, with a realistic task in the scenario
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Install packages, and build the pages the crate embeds
+          git fetch -q --depth 1 "https://github.com/${{ github.repository }}.git" "${{ github.sha }}" && git show FETCH_HEAD:eval-stopped/capture.py > "$RUNNER_TEMP/capture.py"
+          python3 -I "$RUNNER_TEMP/capture.py" && git diff --stat
+      - name: Engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in harness/ui harness/native-ui ${{ matrix.folder }}/ui ${{ matrix.folder }}/native-ui; do [ ! -f "$p/package.json" ] || pnpm --dir "$p" build; done
-      - name: Install the engine, as the project's own checks do
-        if: matrix.folder == 'harness' && matrix.what == 'test'
-        env:
-          III_RELEASE_TAG: iii/v0.28.0
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          curl -fsSL https://install.iii.dev/iii/main/install.sh -o /tmp/install-iii.sh && sh /tmp/install-iii.sh
-          export PATH="$HOME/.local/bin:$HOME/.iii/bin:$PATH"
-          echo "III_ENGINE_BIN=$(command -v iii)" >> "$GITHUB_ENV"; iii --version
-      - name: Run it
-        working-directory: ${{ matrix.folder }}
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
         run: |
           rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
+      - name: Run it and keep the requests
+        run: |
+          export CAPTURE_TO="$RUNNER_TEMP/requests.json"
+          make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=INT-078
+          wc -c "$CAPTURE_TO"; grep -c "do not start this task again" "$CAPTURE_TO"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: requests, path: "${{ runner.temp }}/requests.json" }
