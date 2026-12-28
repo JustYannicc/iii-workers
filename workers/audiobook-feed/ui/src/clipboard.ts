@@ -1,7 +1,7 @@
 // Puts an address on the clipboard that is still being made when the button is pressed. Browsers
 // take a copy only from a click: Safari lets go of it while the engine is asked, so the clipboard is
 // handed the address to come at once, inside the click, where the browser can take one.
-import { copyText } from "console-blocks/copy-button";
+import { copyText } from "@iii-dev/console-ui/format";
 
 /** Whether the browser took what `made` resolves to; undefined there means nothing was made. */
 const writeWhenMade = async (made: Promise<string | undefined>) => {
@@ -28,10 +28,9 @@ const writeWhenMade = async (made: Promise<string | undefined>) => {
   }
 };
 
-/** Called in a click on `beside`: the address, once made, and whether it is on the clipboard. */
+/** Called in a click: the address, once made, and whether it is on the clipboard. */
 export const copyWhenMade = async (
-  made: Promise<string | undefined>,
-  beside: HTMLElement
+  made: Promise<string | undefined>
 ): Promise<
   { readonly address: string; readonly copied: boolean } | undefined
 > => {
@@ -39,5 +38,5 @@ export const copyWhenMade = async (
   const address = await made;
   return address === undefined
     ? undefined
-    : { address, copied: written || (await copyText(address, beside)) };
+    : { address, copied: written || (await copyText(address)) };
 };
