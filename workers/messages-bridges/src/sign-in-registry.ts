@@ -42,7 +42,7 @@ import {
 import { forgetOldLeft, sessionReached } from "./sign-in-left.ts";
 import type { SignIn } from "./sign-in-show.ts";
 import { keepAccount, logOutUnkept, stopProcess } from "./sign-in-state.ts";
-import { dropStale } from "./sign-in-waiting.ts";
+import { dropStale, dropWaiting } from "./sign-in-waiting.ts";
 import { sweepOnce } from "./sweep.ts";
 import type { InMemory } from "./sweep.ts";
 
@@ -164,10 +164,26 @@ export const lookAtTabs = Effect.gen(function* looking() {
   }
 }).pipe(saidOnce("messages-bridges looking at sign-in tabs", { say: "kind" }));
 
-/** Looks at the tabs when the worker starts and then every few minutes. */
+/** Deletes the sign-ins from the person's own browser that nobody used. */
+const dropUnused = Effect.gen(function* dropping() {
+  const { bridges } = yield* Machine;
+  yield* Effect.forEach(
+    bridges.filter(
+      ({ network }) => networkOf(network).browserSignIn !== undefined
+    ),
+    ({ network }) => dropStale(network, Date.now()),
+    { discard: true }
+  );
+});
+
+/** Looks at the tabs, and at what waits unused, when the worker starts and then every few minutes. */
 export const watchingTabs = Layer.effectDiscard(
   Effect.forkScoped(
-    Effect.forever(Effect.andThen(lookAtTabs, Effect.sleep(TAB_LOOK)))
+    Effect.forever(
+      Effect.all([lookAtTabs, dropUnused, Effect.sleep(TAB_LOOK)], {
+        discard: true,
+      })
+    )
   )
 );
 
@@ -278,6 +294,14 @@ export const abandoning = <A, E, R>(
     const settled = yield* Deferred.make<undefined>();
     sign.settled = settled;
     return yield* flow.pipe(
+      // However it ended, what it took over from the person's own browser is of no more use.
+      Effect.ensuring(
+        Effect.suspend(() =>
+          sign.own === undefined || sign.bridge === undefined
+            ? Effect.void
+            : dropWaiting(sign.bridge.network, sign.own.mark)
+        )
+      ),
       Effect.ensuring(
         Effect.suspend(() => {
           const { bridge } = sign;
@@ -547,15 +571,7 @@ export const sweeping = Layer.effectDiscard(
           )
         );
         yield* forgetOldLeft;
-        const { ownSignInHours, sweepMinutes } = yield* settings.get;
-        const { bridges } = yield* Machine;
-        yield* Effect.forEach(
-          bridges.filter(
-            ({ network }) => networkOf(network).browserSignIn !== undefined
-          ),
-          ({ network }) => dropStale(network, ownSignInHours, Date.now()),
-          { discard: true }
-        );
+        const { sweepMinutes } = yield* settings.get;
         yield* Effect.sleep(
           Duration.minutes(Math.min(sweepMinutes, MOST_SWEEP_MINUTES))
         );

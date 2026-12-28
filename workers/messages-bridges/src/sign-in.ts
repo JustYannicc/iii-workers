@@ -38,7 +38,6 @@ import type { Bridge } from "./environment.ts";
 import { shownConnected, shownNothing } from "./health.ts";
 import { Machine, provisioning } from "./machine.ts";
 import { networkOf, serviceIdOf } from "./networks/index.ts";
-import type { Network } from "./networks/network.ts";
 import { settings } from "./settings.ts";
 import { note } from "./shared.ts";
 import {
@@ -68,19 +67,20 @@ import { answersFor, refused, shownFor } from "./sign-in-show.ts";
 import type { Answer, Failed, SignIn } from "./sign-in-show.ts";
 import {
   forgetAccount,
+  keptLogins,
   keptSignInOf,
   recordAtStart,
   sharesRooms,
 } from "./sign-in-state.ts";
-import { answersFrom, dropWaiting, waitingFor } from "./sign-in-waiting.ts";
+import { noteUnconfirmed, unconfirmedAt } from "./sign-in-unconfirmed.ts";
+import { answersFrom, dropUnasked, waitingFor } from "./sign-in-waiting.ts";
 import type { Waiting } from "./sign-in-waiting.ts";
 import {
   ENDS,
   ownRefusal,
   refusedWith,
-  sameLogin,
-  otherLogin,
-  secondAccount,
+  NOT_KEPT,
+  notKept,
 } from "./sign-in-words.ts";
 
 /** How long a background wait at the bridge may hold its request. */
@@ -92,19 +92,6 @@ const ENDED = ENDS.ended();
 const GONE = 410;
 /** What it answers for an account that is locked or has to be checked at the network first. */
 const REFUSED = 403;
-/** Why a sign-in does not start, or a finished one is not kept, in the network's name. */
-const NOT_KEPT: Record<
-  "changed" | "live" | "held" | "not_split" | "history" | "ended",
-  (network: Network) => string
-> = {
-  history: ({ label }) => ENDS.history(label),
-  ended: ({ label }) => ENDS.loginEnded(label),
-  changed: ({ label }) => ENDS.changed(label),
-  held: ({ label }) => ENDS.heldBack(label),
-  live: ({ label }) => ENDS.live(label),
-  not_split: secondAccount,
-};
-
 /**
  * Ends a sign-in without done: its login stops at the bridge first, then it is forgotten, so no
  * later step reaches the bridge again. A bridge that cannot be told is said, and the sign-in ends
@@ -127,30 +114,70 @@ const end = (id: string, sign: SignIn, why: string) =>
     return refused(why);
   });
 
+/** Who a login is, as the network names it; its id while the bridge does not say. */
+const nameAt = (bridge: Bridge, login: string) =>
+  loginsOf(bridge).pipe(
+    // Swallowed on purpose: the login is there all the same, known by its id.
+    Effect.orElseSucceed(() => []),
+    Effect.map((logins) => {
+      const identity = logins.find((each) => each.id === login) ?? {
+        id: login,
+      };
+      const name = networkOf(bridge.network).nameOf(identity);
+      return name === undefined || name === "" ? login : name;
+    })
+  );
+
+/**
+ * What becomes of a login that a sign-in from the person's own browser made: another account under
+ * a name that has one is refused; one no name here keeps waits for the person to say that it is
+ * theirs (sign-in-unconfirmed.ts). None for one kept already, which goes on as any other.
+ */
+const ofOwnBrowser = (sign: SignIn, bridge: Bridge, login: string) =>
+  Effect.gen(function* whose() {
+    const { network } = bridge;
+    const { account, service } = sign;
+    if (Option.isSome(sign.atStart)) {
+      if (sign.atStart.value.login === login) {
+        return;
+      }
+      yield* note({ not_kept: "another_account" });
+      sign.made.add(login);
+      yield* settleOwn(sign, bridge);
+      return refused(ENDS.history(networkOf(network).label));
+    }
+    if ((yield* keptLogins).has(`${network}/${login}`)) {
+      return;
+    }
+    const name = yield* nameAt(bridge, login);
+    yield* noteUnconfirmed({ account, login, name, network, service });
+    yield* note({ unconfirmed: true });
+    return { whose: { name: name.slice(0, 200) } } satisfies Answer;
+  });
+
 /** Keeps a finished login for its name, or ends it by its id when it is not kept. */
 const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
   abandoning(
     id,
     sign,
     Effect.gen(function* keepingIt() {
-      const kept = yield* keepFinished(sign, bridge, login);
       if (sign.own !== undefined) {
-        yield* dropWaiting(bridge.network, sign.own.mark);
+        const brought = yield* ofOwnBrowser(sign, bridge, login);
+        if (brought !== undefined) {
+          return brought;
+        }
       }
+      const kept = yield* keepFinished(sign, bridge, login);
       if (!kept.kept) {
         yield* note({ not_kept: kept.why });
         const network = networkOf(bridge.network);
         if (kept.why === "same_login") {
           // The other name's login goes on with this very session.
           yield* inUse(sign);
-          return refused(sameLogin(network, kept.holder));
+          return refused(notKept(network, kept));
         }
         // A login is finished only where the one kept may be signed in again: another came of it.
-        return refused(
-          kept.why === "live"
-            ? otherLogin(network)
-            : NOT_KEPT[kept.why](network)
-        );
+        return refused(notKept(network, kept));
       }
       yield* note({ replaced: kept.replaced });
       yield* inUse(sign);
@@ -158,14 +185,7 @@ const finished = (id: string, sign: SignIn, bridge: Bridge, login: string) =>
       yield* shownConnected(bridge, sign.service, sign.account);
       sign.made.delete(login);
       yield* settleOwn(sign, bridge);
-      const logins = yield* loginsOf(bridge).pipe(
-        Effect.orElseSucceed(() => [])
-      );
-      const identity = logins.find((each) => each.id === login) ?? {
-        id: login,
-      };
-      const name = networkOf(bridge.network).nameOf(identity);
-      const shown = name === undefined || name === "" ? login : name;
+      const shown = yield* nameAt(bridge, login);
       return {
         done: { id: login.slice(0, 200), name: shown.slice(0, 200) },
       } satisfies Answer;
@@ -211,11 +231,11 @@ const withOwn = (
 ) =>
   Effect.gen(function* takingOver() {
     const { label } = networkOf(bridge.network);
-    const drop = dropWaiting(bridge.network, mark);
+    // From here on it goes with the sign-in, however that ends (abandoning).
+    sign.own = { mark };
     const answers = answersFrom(asked, value);
     if (answers === undefined) {
       yield* note({ waiting_sign_in: "incomplete" });
-      yield* drop;
       return { ended: yield* end(id, sign, ENDS.ownIncomplete(label)) };
     }
     const { user } = yield* Machine;
@@ -230,18 +250,15 @@ const withOwn = (
     if (Result.isFailure(sent)) {
       const { failure } = sent;
       const status = "status" in failure ? failure.status : undefined;
-      const { usedUp, why } = ownRefusal(
+      const { why } = ownRefusal(
         label,
         status,
         "errcode" in failure ? failure.errcode : undefined
       );
       yield* note({
         refused_status: status ?? "none",
-        waiting_sign_in: usedUp ? "refused" : "kept",
+        waiting_sign_in: "refused",
       });
-      if (usedUp) {
-        yield* drop;
-      }
       return { ended: yield* end(id, sign, why) };
     }
     if (sent.success.type === "cookies") {
@@ -249,14 +266,10 @@ const withOwn = (
       // check X wants the person to do there first (v0.2612.0's account_access, login.go L786).
       const again = sent.success.step_id === asked.step_id;
       yield* note({ waiting_sign_in: again ? "asked_again" : "check_first" });
-      if (again) {
-        yield* drop;
-      }
       const why = again ? ENDS.ownRefused(label) : refusedWith(label, REFUSED);
       return { ended: yield* end(id, sign, why) };
     }
     yield* note({ waiting_sign_in: "taken" });
-    sign.own = { mark };
     return { next: sent.success };
   });
 
@@ -667,6 +680,16 @@ const started = (
       return yield* new StepUnavailable({
         reason: "the sign-in before this one is still being stopped; try again",
       });
+    }
+    // One that waits for the person's yes is asked about again: no other starts beside it.
+    const waits = yield* unconfirmedAt(row);
+    if (waits !== undefined) {
+      yield* note({ unconfirmed: true });
+      // One brought meanwhile would otherwise be used, unasked, by whatever sign-in comes next.
+      if (networkOf(bridge.network).browserSignIn !== undefined) {
+        yield* dropUnasked(bridge.network);
+      }
+      return { whose: { name: waits.name.slice(0, 200) } };
     }
     // A live login is never replaced: refused before any login starts at the bridge or anything
     // is written.
