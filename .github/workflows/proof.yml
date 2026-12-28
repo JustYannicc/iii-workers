@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 0195c8af852b992857b92a85cb193216b44006e7
+  COMMIT: 66dac0a3d4f3586a0e7a1da77d733aad4e47f1ef
 jobs:
   check:
     strategy:
@@ -18,6 +18,8 @@ jobs:
           - { name: "window, console tests 2 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
           - { name: "window, console tests 3 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
           - { name: "window, IDE types and tests", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "download, IDE types and tests", commit: 67d56d704b17956b02569a6cbd372dd966b16902, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
+          - { name: "open picture, IDE types and tests", commit: d24b4887c9b70219ed2be4a17ad4ae06b024a460, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
           - { name: "home, types", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
           - { name: "home, design lint", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "pnpm lint:design" }
           - { name: "home, console tests 1 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }

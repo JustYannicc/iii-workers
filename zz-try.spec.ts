@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, openSession, test } from './harness-stack'
 
@@ -20,6 +20,10 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
   }
   put('work/greet.txt', Array.from({ length: 40 }, (_, i) => `line ${i + 1} of the greeting`).join('\n'))
   put('work/other.txt', 'the other file\n')
+  // One colour per picture: 1x1 pixels, red first, then green twice as wide.
+  const RED = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+  const picture = path.join(shop, 'work/chart.png')
+  writeFileSync(picture, Buffer.from(RED, 'base64'))
   // The home folder of the user the IDE runs as.
   const home = path.join(path.dirname(shop), 'ada')
   mkdirSync(path.join(home, 'notes'), { recursive: true })
@@ -49,7 +53,7 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await page.waitForTimeout(1_000)
     }
     say('folder', await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } }))
-    const text = 'Look at [the greeting](work/greet.txt:12) and [the other](work/other.txt). My notes: `~/notes/plan.md`.'
+    const text = 'Look at [the greeting](work/greet.txt:12) and [the other](work/other.txt). My notes: `~/notes/plan.md`. The chart: `work/chart.png`.'
     say('reply', await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } }))
     await openSession(page, stack)
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
@@ -130,6 +134,24 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await setting('window')
       await link('~/notes/plan.md').click()
       await expect(over.getByText('water the pear tree').first()).toBeVisible({ timeout: 30_000 })
+    })
+    await step('11 an open picture shows its new version', async () => {
+      await page.keyboard.press('Escape')
+      await expect(over).toHaveCount(0)
+      await setting('panel')
+      await link('work/chart.png').click()
+      const image = page.locator('.shui-image-wrap img').first()
+      await expect(image).toBeVisible({ timeout: 30_000 })
+      expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+      writeFileSync(picture, await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 160 } }))
+      await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth), { timeout: 20_000 }).toBe(320)
+    })
+    await step('12 a file is downloaded from its tab', async () => {
+      await page.getByRole('tab', { name: /chart\.png/ }).first().click({ button: 'right' })
+      await page.screenshot({ path: `${PICS}/12-menu.png` })
+      const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Download' }).click()])
+      expect(download.suggestedFilename()).toBe('chart.png')
+      expect(readFileSync(await download.path())).toEqual(readFileSync(picture))
     })
     expect(failed).toEqual([])
   } finally {
