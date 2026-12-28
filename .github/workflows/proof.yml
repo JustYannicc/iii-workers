@@ -12,23 +12,23 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: "the top: tests", commit: 8571a449d60b6a8da59cd42811c791295181ba66, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
-          - { name: "the top: Clippy and formatting", commit: 8571a449d60b6a8da59cd42811c791295181ba66, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
-          - { name: "the top: eval, harness-tui", commit: 8571a449d60b6a8da59cd42811c791295181ba66, dir: eval, also: "harness harness-tui", run: "cargo check --locked --all-targets --all-features; c=$?; cd ../harness-tui && cargo check --locked --all-targets --all-features; exit $((c + $?))" }
-          - { name: "3026: the scenarios", commit: 84a3a27e41b9f0f0bf5cac7d62246528706f6e89, dir: harness/tests/integration, also: "harness", run: "cargo test --locked --lib; t=$?; cargo check --locked --all-targets; exit $((t + $?))" }
+          - { name: "the top: tests", commit: e0496989e0dd5baaad3af1a28f6f29c61c721b2a, dir: harness, run: "cargo test --locked --all-features --no-fail-fast" }
+          - { name: "the top: Clippy and formatting", commit: e0496989e0dd5baaad3af1a28f6f29c61c721b2a, dir: harness, run: "cargo fmt --all -- --check; c=$?; cargo clippy --locked --workspace --all-targets --all-features -- -D warnings; exit $((c + $?))" }
+          - { name: "the top: eval, harness-tui", commit: e0496989e0dd5baaad3af1a28f6f29c61c721b2a, dir: eval, also: "harness harness-tui", run: "cargo check --locked --all-targets --all-features; c=$?; cd ../harness-tui && cargo check --locked --all-targets --all-features; exit $((c + $?))" }
+          - { name: "3026: the scenarios", commit: 56b70e857014d7710ee5624f95616394f82a2d23, dir: harness/tests/integration, also: "harness", run: "cargo test --locked --lib; t=$?; cargo check --locked --all-targets; exit $((t + $?))" }
           - { name: "2698 alone", commit: a0ab6c02b1cc48cbba1090b789493d734e13df3b, dir: harness, run: "cargo check --locked --all-targets --all-features" }
           - { name: "2744 alone", commit: 3694c7b9ea360ee8f8c217cd5112e3b97ea5a057, dir: harness, run: "cargo check --locked --all-targets --all-features" }
           - { name: "2745 alone", commit: 10eaef0dbd7578229ac3d329a5b0509b50b1fda7, dir: harness, run: "cargo check --locked --all-targets --all-features" }
           - { name: "2762 alone", commit: 789b9f40eb156e7e04974d0b91872ca653ee3cac, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "2969 alone", commit: ac9724819282219dc5a03485b56e22c3b86dbe41, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "2970 alone", commit: 8a2f93f8c2f2a2185209040a0d66a0813e4d4771, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "2973 alone", commit: 0dae3d3e019e5fbb18867dcf09da261188321bb9, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3222 alone", commit: 81a6ce40f63b304cc7692d4ceb4f3867ee050301, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3260 alone", commit: 0b0af56219b873bec89d11d8ca629842b8bd592c, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3261 alone", commit: c0a9e7098757e7f3919da3ca174c7c473eef6b25, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3263 alone", commit: 0d50f74f750a711f5228a03803e08c7777bec3a0, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3264 alone", commit: 61f849148ac8e3735c14651666e65b1ba1cf7843, dir: harness, run: "cargo check --locked --all-targets --all-features" }
-          - { name: "3265 alone", commit: 7ba3d82f3c042c688b46c0a928a69be1f2ea0f77, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2969 alone", commit: 4409a6f1e75f466a409ce24675dace74e057770a, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2970 alone", commit: d9c68414617e7f8dd5039154f29196d863c731b9, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "2973 alone", commit: 9ea0f74f3bb1036d35ef3fbd6109a76c2853a8ee, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3222 alone", commit: 140f466e0fa5999a73d9c170e641ebd7b44504ee, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3260 alone", commit: d71bf8d1de17fab11f1e6ef892bc147aedfab400, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3261 alone", commit: ad02bacfa28179230dbf5cac2059c5908d926035, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3263 alone", commit: ab36861c1bd1171c691c6ba20b384e92dabef727, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3264 alone", commit: 6fa52e2ebe8146cbd76b2df6c2d73dde5a9eddf3, dir: harness, run: "cargo check --locked --all-targets --all-features" }
+          - { name: "3265 alone", commit: 70f2ee214c07c38cf0a3ed8324cbbd7c504d9eba, dir: harness, run: "cargo check --locked --all-targets --all-features" }
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
