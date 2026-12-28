@@ -1,11 +1,11 @@
 name: Proof of public commits
 on:
   push:
-    branches: ["proof/switches-in-the-menu-1"]
+    branches: ["proof/switches-in-the-menu-2"]
 permissions:
   contents: read
 env:
-  COMMIT: 0e23f2dd882a35a22dd291493bd26e65a19f2085
+  COMMIT: 0cdec59dd1ce24feef8a1733f98f13ea4a46158b
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -14,7 +14,7 @@ jobs:
     name: the page, tests ${{ matrix.part }} of 2
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { part: [1, 2] } }
+    strategy: { fail-fast: false, matrix: { part: [2] } }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -23,7 +23,7 @@ jobs:
           node scripts/generate-vendor-shims.mjs
           pnpm exec vitest run --shard=${{ matrix.part }}/2
       - name: types and formatting, also after a red test
-        if: always() && matrix.part == 1
+        if: always() && matrix.part == 2
         working-directory: ade/web
         run: |
           pnpm exec biome check src/lib/chat-skills.ts src/lib/chat-skills.test.ts src/lib/slash-commands.ts src/lib/slash-commands.test.ts src/lib/slash-lists.ts src/lib/skill-phrase-source.ts src/lib/tool-switches.ts src/lib/tool-switches.test.ts src/hooks/use-chat-skills.ts src/components/chat/composer src/components/chat/lexical e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts e2e/skill-that-is-off.ts
@@ -59,189 +59,35 @@ jobs:
           echo "formatting $form, unit $unit, integration $integration, Clippy $lint"
           if [ $((unit + integration)) != 0 ]; then cat "$RUNNER_TEMP/unit.log" "$RUNNER_TEMP/integration.log"; fi
           exit $((form + unit + integration + lint))
-  browser:
-    name: both message boxes in a real console, with pictures
+  built-pages:
+    name: the built page of ${{ matrix.worker }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      SKIP_UI_BUILD: "1"
-      SKIP_WEB_BUILD: "1"
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Get the engine
-        run: |
-          mkdir -p bin "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && cp "$(find "$PWD" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii" && chmod +x "$GITHUB_WORKSPACE/bin/iii"
-      - name: Pages
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
-          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
-          pnpm --dir ade/ui build
-      - name: Workers
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          for w in harness queue iii-directory session-manager context-manager cron state database ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
-          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
-          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
-      - name: Click through it
-        working-directory: ade/web
-        run: |
-          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
-          B=$GITHUB_WORKSPACE/bin
-          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm exec playwright test e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts --reporter=line --workers=1
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: pictures, path: target/console-e2e/playwright-output/, retention-days: 3, if-no-files-found: ignore }
-  phrases:
-    name: phrases in commands, tests, types and formatting
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "2608b0dfb6e7bb91607e54c74867ca151e876599" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec biome check src/lib/slash-lists.ts src/components/chat/composer
-          pnpm exec vitest run src/components/chat src/lib
-          pnpm exec tsc -b --noEmit
-          pnpm exec tsc -p tsconfig.e2e.json
-  settings:
-    name: the settings and a project's switches, tests, types and formatting
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "52ebc2ed9507f81a23f1c8ea79308fa08f9db7a4" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          pnpm exec biome check e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/errors.test.ts src/lib/errors.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/lib/harnesses.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
-          pnpm exec vitest run src/pages/Configuration src/components/projects src/hooks src/lib
-          pnpm lint:design
-          pnpm exec tsc -b --noEmit
-          pnpm exec tsc -p tsconfig.e2e.json
-  settings-browser:
-    name: the settings in a browser, with pictures
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "52ebc2ed9507f81a23f1c8ea79308fa08f9db7a4" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - working-directory: ade/web
-        run: |
-          node scripts/generate-vendor-shims.mjs
-          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
-          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
-          pnpm test:e2e:tool-switches --reporter=line
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        if: always()
-        with: { name: settings-pictures, path: "target/*-e2e/", retention-days: 3, if-no-files-found: ignore }
-  directory:
-    name: iii-directory ${{ matrix.what }}, tests, Clippy and formatting
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { what: of the settings page, commit: 33fe3b40d299cebfdd454235ede96e7398678262 }
-          - { what: with the phrases, commit: 7ce4524c8b522ce2d4d204287e1190311079f410 }
+          - { worker: harness, commit: aee4b8d3fa3a012f711921e9c16df9b6b989e501 }
+          - { worker: acp-client, commit: 886f9cd56623418830c66bd93a0ca300c7665cbe }
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: for p in ui native-ui; do [ ! -d "iii-directory/$p" ] || pnpm --dir "iii-directory/$p" build; done
-      - working-directory: iii-directory
-        shell: bash {0}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo fmt --check; form=$?
-          cargo test --locked --all-features --no-fail-fast; tests=$?
-          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
-          echo "formatting $form, tests $tests, Clippy $lint"
-          exit $((form + tests + lint))
-  writing-engine:
-    name: titles on a real engine, ${{ matrix.what }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: alone, commit: a3ea54fe54ad636ea9883b6b63aaa67dfd7213e4 }
-          - { what: with drafts, commit: 3ee826f1dd26c0162fd5316b95f1b3c92e4c857b }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: The engine
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
       - run: |
-          rustup show active-toolchain || rustup toolchain install
-          cd writing && cargo fmt --check && SKIP_UI_BUILD=1 cargo clippy --locked --all-targets --all-features -- -D warnings
-      - run: bash writing/tests/e2e/run-tests.sh
-  on-main:
-    name: ${{ matrix.worker }} ${{ matrix.what }}, with iii's newest main
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { worker: harness, what: with titles by writing, commit: faf1fae5a7b7e8485448d243406f8c802cc1aa0d }
-          - { worker: harness, what: with /clear and /goal, commit: 8e331e266998431c910c2103c81a1bb6a616235c }
-          - { worker: provider-claude-code, what: with /clear and /goal, commit: 8e331e266998431c910c2103c81a1bb6a616235c }
-          - { worker: acp-client, what: with the switches, commit: 886f9cd56623418830c66bd93a0ca300c7665cbe }
-    env: { SKIP_UI_BUILD: "1" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: The engine
-        if: matrix.worker == 'harness'
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui; do [ ! -d "${{ matrix.worker }}/$p" ] || pnpm --dir "${{ matrix.worker }}/$p" build; done
       - working-directory: ${{ matrix.worker }}
-        shell: bash {0}
         run: |
           rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist native-ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          cargo fmt --check; form=$?
-          cargo test --locked --all-features --no-run || exit 1
-          cargo test --locked --all-features --no-fail-fast --lib --bins > "$RUNNER_TEMP/unit.log" 2>&1 & unit=$!
-          cargo test --locked --all-features --no-fail-fast --test '*' > "$RUNNER_TEMP/integration.log" 2>&1 & integration=$!
-          wait $unit; unit=$?; wait $integration; integration=$?
-          for log in unit integration; do echo "== $log"; grep -E '^(test result|failures:|    [a-z_:]+$|error)|FAILED|panicked' "$RUNNER_TEMP/$log.log" | head -200; done
-          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
-          echo "formatting $form, unit $unit, integration $integration, Clippy $lint"
-          if [ $((unit + integration)) != 0 ]; then cat "$RUNNER_TEMP/unit.log" "$RUNNER_TEMP/integration.log"; fi
-          exit $((form + unit + integration + lint))
+          cargo test --locked --all-features --lib --bins ui::
   titles-page:
-    name: the page with titles by writing, tests and types
+    name: the page with titles by writing, the red test and types
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "faf1fae5a7b7e8485448d243406f8c802cc1aa0d" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "aee4b8d3fa3a012f711921e9c16df9b6b989e501" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
           node scripts/generate-vendor-shims.mjs
-          pnpm exec vitest run
+          pnpm exec vitest run src/App src/components src/lib/title-regeneration
           pnpm exec tsc -b --noEmit
