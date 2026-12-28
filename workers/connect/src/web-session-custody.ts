@@ -34,6 +34,7 @@ import type { Service } from "./contracts.ts";
 import { notAKeeper, unavailable as serviceUnavailable } from "./failures.ts";
 import { Operator } from "./operator.ts";
 import { say, sayingOf } from "./said.ts";
+import { belongs, knownAmong } from "./suite-workers.ts";
 import { secretRef, TokenStore, WORKER } from "./token-store.ts";
 import {
   reasonOf,
@@ -112,6 +113,7 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
       };
     }
     const members = webMembers(yield* services.list, site);
+    const known = yield* knownAmong(members);
     const at = yield* now;
     // Its id is made now, so the record kept here is the one stored, which a take-back compares.
     const waiting = withNewAccountId({
@@ -120,7 +122,8 @@ export const keepWaitingWebAccount = Effect.fn("connect.keepWaitingWebAccount")(
         undefined,
         members.length === 0 ? [service] : members,
         suite,
-        at
+        at,
+        (member) => member.id === service.id || belongs(member, known)
       ),
       last_error: sayingOf(whyOf("never_signed_in")),
       ...namedBy(undefined, named),

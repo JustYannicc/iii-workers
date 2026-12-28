@@ -31,7 +31,7 @@ import { identityBinding, whoIs } from "./api.ts";
 import { oneInApp } from "./app-lock.ts";
 import { canConnect } from "./connection-status.ts";
 import { importAccount, isGitHubCli, isOAuth } from "./contracts.ts";
-import type { OAuthService, SignInFailed } from "./contracts.ts";
+import type { OAuthService, Service, SignInFailed } from "./contracts.ts";
 import { Credentials } from "./credentials.ts";
 import { reconcileReviews } from "./declared-copies.ts";
 import { fromSaid, signInFailed } from "./failures.ts";
@@ -49,6 +49,7 @@ import { IMPORT_PREFIX } from "./secret-names.ts";
 import { keptChoice } from "./service-choice.ts";
 import { atSite, siteOf } from "./sites.ts";
 import { mayStart } from "./start-service.ts";
+import { belongs, knownAmong } from "./suite-workers.ts";
 import {
   keyName,
   secretRef,
@@ -172,6 +173,31 @@ const renewExport = (
   }).pipe(Effect.uninterruptible);
 
 /**
+ * The service that stands for the suite an import names, and which services it may turn on by
+ * itself: the one the call names, and those of the suite's own workers. A suite's name names no
+ * service of it, whatever id one took, unless it is the suite's only one.
+ */
+export const importedAs = Effect.fnUntraced(function* importedAs(
+  id: string,
+  found: { readonly service: Service; readonly suite: string }
+) {
+  const members = yield* membersOf(found.suite);
+  const known = yield* knownAmong(members);
+  const isOwn = (member: Service) => belongs(member, known);
+  const isNamed =
+    found.service.id === id &&
+    (id !== found.suite || members.length === 1 || isOwn(found.service));
+  const own = members.find((member) => canConnect(member) && isOwn(member));
+  return {
+    isOwn,
+    mayTurnOn: (member: Service) =>
+      (isNamed && member.id === id) || isOwn(member),
+    members,
+    service: isNamed ? found.service : (own ?? found.service),
+  };
+});
+
+/**
  * The services of the suite the import turns on: each whose scopes were granted, a product few
  * accounts need (opt_in) only when named or on already. Without granted scopes, the one named and
  * those on already.
@@ -241,11 +267,15 @@ const conflictOf = Effect.fnUntraced(function* conflictOf(
 export const importLive = implement(importAccount, (input) =>
   Effect.gen(function* importHandler() {
     const log = yield* EvlogLogger;
-    const { service: given, suite } = yield* findSuite(
-      input.service,
-      canConnect
-    );
-    yield* mayStart(given);
+    const found = yield* findSuite(input.service, canConnect);
+    yield* mayStart(found.service);
+    const { suite } = found;
+    const {
+      isOwn,
+      mayTurnOn,
+      members: described,
+      service: given,
+    } = yield* importedAs(input.service, found);
     if (!isOAuth(given)) {
       return yield* refused(
         "not_set_up",
@@ -310,7 +340,7 @@ export const importLive = implement(importAccount, (input) =>
         : { ...tokens, refreshToken: Option.some(token) };
       // What the sign-in turns on: every service of the suite whose scopes it was granted, or the
       // one named when the service does not say what it granted.
-      const members = (yield* membersOf(suite))
+      const members = described
         .map((member) => atSite(member, site))
         .filter(
           (member): member is OAuthService =>
@@ -323,8 +353,19 @@ export const importLive = implement(importAccount, (input) =>
         Option.map((said) => askedOnly(said, asked))
       );
       const granted = Option.getOrUndefined(scopes);
-      const on = turnedOn(members, service, granted, already);
-      const first = on.find(canConnect) ?? on[0];
+      // Another worker's service is left for the person to turn on, and is not asked who they are.
+      const on = turnedOn(
+        members.filter(
+          (member) => mayTurnOn(member) || Object.hasOwn(already, member.id)
+        ),
+        service,
+        granted,
+        already
+      );
+      const first =
+        on.find((member) => canConnect(member) && isOwn(member)) ??
+        on.find(canConnect) ??
+        on[0];
       if (first === undefined) {
         return yield* refused(
           "service",

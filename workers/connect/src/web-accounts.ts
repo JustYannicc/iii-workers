@@ -34,6 +34,7 @@ import type { AccountEvent, Service } from "./contracts.ts";
 import { rereadPages } from "./pages-reread.ts";
 import { fromSaying, say, sayingOf } from "./said.ts";
 import type { Said } from "./said.ts";
+import { belongs, knownAmong } from "./suite-workers.ts";
 import { besideCancel, keepsReason } from "./web-cancelling.ts";
 import { keepKept } from "./web-kept.ts";
 import { keepOpen } from "./web-open.ts";
@@ -229,7 +230,9 @@ export const webRecord = (
   existing: AccountRecord | undefined,
   members: readonly Service[],
   suite: string,
-  at: string
+  at: string,
+  /** What it may turn on by itself; what is on stays on. */
+  mayTurnOn: (member: Service) => boolean
 ): AccountRecord => {
   const on = existing === undefined ? {} : onOf(existing);
   const described: AccountRecord = {
@@ -241,7 +244,10 @@ export const webRecord = (
       ...on,
       ...Object.fromEntries(
         members.flatMap((member) =>
-          canConnect(member) ? [[member.id, boundOf(member)]] : []
+          canConnect(member) &&
+          (mayTurnOn(member) || Object.hasOwn(on, member.id))
+            ? [[member.id, boundOf(member)]]
+            : []
         )
       ),
     },
@@ -468,11 +474,17 @@ export const applyWebState = Effect.fn("connect.applyWebState")(
       // Connected only once a keeper was told where its session is kept (web_session_at): a
       // state read before an account was removed cannot connect one made under its name since.
       const attempts = yield* Attempts;
+      const known = yield* knownAmong(members);
       const written = yield* modifyAccount(stored, (current) =>
         older(state, current) || current.web_session_at === undefined
           ? Option.none()
           : Option.some(
-              checkedBy(webRecord(state, current, members, suite, at), state)
+              checkedBy(
+                webRecord(state, current, members, suite, at, (member) =>
+                  belongs(member, known)
+                ),
+                state
+              )
             )
       ).pipe(
         Effect.tap((change) =>

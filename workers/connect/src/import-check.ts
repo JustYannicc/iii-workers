@@ -8,7 +8,7 @@ import { EvlogLogger, implement } from "iii-effect";
 import { accountFor, accountsOf, findSuite, signedInAt } from "./accounts.ts";
 import { canConnect } from "./connection-status.ts";
 import { checkImport, isOAuth } from "./contracts.ts";
-import { exported, importNeedsSignIn } from "./importer.ts";
+import { exported, importedAs, importNeedsSignIn } from "./importer.ts";
 import { byClientId, clientsOf } from "./oauth-clients.ts";
 import { ownPlace } from "./place.ts";
 import { atSite, siteOf } from "./sites.ts";
@@ -30,16 +30,16 @@ const failed = (check: Check["check"], detail: string): Check => ({
 export const checkImportLive = implement(checkImport, (input) =>
   Effect.gen(function* importCheck() {
     const log = yield* EvlogLogger;
-    const { service: given, suite } = yield* findSuite(
-      input.service,
-      canConnect
-    );
+    const asked = yield* findSuite(input.service, canConnect);
+    const { suite } = asked;
     const about = {
       replaces: false,
-      rotating: isOAuth(given) && given.auth.rotating_refresh_tokens === true,
+      rotating:
+        isOAuth(asked.service) &&
+        asked.service.auth.rotating_refresh_tokens === true,
       service: suite,
     };
-    const waiting = notYet(given);
+    const waiting = notYet(asked.service);
     if (waiting !== undefined) {
       return {
         ...about,
@@ -48,6 +48,7 @@ export const checkImportLive = implement(checkImport, (input) =>
         ready: false,
       };
     }
+    const { service: given } = yield* importedAs(input.service, asked);
     const named = yield* accountFor(suite, input.account).pipe(Effect.result);
     if (Result.isFailure(named)) {
       return {
