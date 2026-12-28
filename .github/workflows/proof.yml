@@ -1,64 +1,29 @@
-# The template for proof-runs.md. Change COMMIT, FOLDER and the lines under "run".
-name: Proof of a public commit
+name: The top of the chat list on our next console, and settings below actions
 on:
   push:
-    branches: ["proof/**"]
+    branches: ["proof/top-of-list-next-*"]
 permissions:
   contents: read
+env:
+  NEXT: 8f2a922303549d30cea5ce2f362f26607616c1ef
+  SETTINGS: d080c2552f01ec501421d7a0088228f0ef1b3ecf
 jobs:
-  test:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
-        run:
-          - cargo test --locked -p iii --no-fail-fast
-          # Clippy, held against the commit this one builds on: newer lints already report a few lines there.
-          - |
-            set -o pipefail
-            lint() { cargo clippy --locked -p iii --lib --tests --no-deps --message-format json | jq -r 'select(.reason == "compiler-message" and .message.code != null) | .message | "\(.level) \(.code.code) \(.spans[0].file_name) \(.message)"' | sort > "$1"; }
-            lint "$RUNNER_TEMP/this"
-            git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$BASE" && git checkout -q FETCH_HEAD && git log --oneline -1
-            lint "$RUNNER_TEMP/base"
-            echo "findings here: $(wc -l < "$RUNNER_TEMP/this"), at the base: $(wc -l < "$RUNNER_TEMP/base")"; cat "$RUNNER_TEMP/base"
-            comm -23 "$RUNNER_TEMP/this" "$RUNNER_TEMP/base" > "$RUNNER_TEMP/new"; echo "only here:"; cat "$RUNNER_TEMP/new"
-            [ ! -s "$RUNNER_TEMP/new" ]
-          - cargo fmt --all -- --check && cargo test --locked -p iii-helpers --all-features --no-fail-fast && cargo clippy --locked -p iii-helpers --all-targets --all-features -- -D warnings
-          - pnpm --filter @iii-dev/observability build && pnpm --filter @iii-dev/helpers build && pnpm --filter @iii-dev/helpers type-check && pnpm --filter @iii-dev/helpers test && pnpm --filter iii-browser-sdk exec tsc --noEmit
-          - pipx install uv && cd sdk/packages/python/helpers && uv sync --frozen --all-extras && uv run --no-sync pytest -q
-          - cd sdk/packages/go/iii && go vet ./helpers/... && go test ./helpers/...
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      REPOSITORY: JustYannicc/iii
-      COMMIT: a46f26e0cb4d1c8009e48ce1f79d8e6899626c23
-      BASE: e7af295a79941e9e7938a5373665dcfab08b79e4
-      FOLDER: "."
-      SKIP_UI_BUILD: "1"
-      III_TELEMETRY_ENABLED: "false"
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
+        include:
+          - { name: "types and design lint", at: NEXT, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design" }
+          - { name: "every test 1/3", at: NEXT, run: "pnpm exec vitest run --shard=1/3" }
+          - { name: "every test 2/3", at: NEXT, run: "pnpm exec vitest run --shard=2/3" }
+          - { name: "every test 3/3", at: NEXT, run: "pnpm exec vitest run --shard=3/3" }
+          - { name: "settings alone", at: SETTINGS, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm lint:design && pnpm exec vitest run src/lib/palette src/lib/onboarding src/components/PaletteHost src/components/CommandPalette src/pages/Configuration" }
+    name: ${{ matrix.name }}
     steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - name: Build the worker's pages, if it has any
-        run: |
-          pages=engine/src/workers/observability/ui
-          [ -n "$pages" ] || exit 0
-          npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
-          for p in $pages; do pnpm --dir "$p" build; done
-      - name: Get the engine some tests start
-        run: |
-          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
-          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
-          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
-          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
-          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
-          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
-      - name: Run it
-        working-directory: ${{ env.FOLDER }}
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ env[matrix.at] }} && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@$(node -p "(require('./package.json').packageManager||'pnpm@11.13.1').split('@')[1].split('+')[0]") && pnpm install --frozen-lockfile --ignore-scripts
+      - run: ${{ matrix.run }}
+        working-directory: ade/web
