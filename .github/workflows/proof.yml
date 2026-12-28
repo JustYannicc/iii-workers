@@ -17,9 +17,8 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "3031", worker: acp-client, commit: 90507731ef2d8d48dd6d5b7b9fae5bb2a326af28 }
-          - { what: "2989", worker: acp-client, commit: 3aefdf0135525120681604e8be7e5148d83d6049 }
-          - { what: "the parts on top", worker: acp-client, commit: 8f945707fb3876469c10dd20800e79d01abcf05f }
+          - { what: "2989", worker: acp-client, commit: f928b81e176ae488b7a129fc999537cece12a896 }
+          - { what: "the parts on top", worker: acp-client, commit: 68e69e24a418c55faa59eaebfb74e16fa31cf6cc }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -55,8 +54,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: "2989", commit: 3aefdf0135525120681604e8be7e5148d83d6049 }
-          - { what: "the parts on top", commit: 8f945707fb3876469c10dd20800e79d01abcf05f }
+          - { what: "2989", commit: f928b81e176ae488b7a129fc999537cece12a896 }
+          - { what: "the parts on top", commit: 68e69e24a418c55faa59eaebfb74e16fa31cf6cc }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
