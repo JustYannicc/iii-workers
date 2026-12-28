@@ -133,11 +133,12 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 				wait = int64(time.Until(date)/time.Second) + 1
 			}
 		}
-		if until, alone := t.account.quota.evidence().familyAlone(t.generation, t.model, res.Header); alone {
+		now := time.Now()
+		if until, alone := t.account.quota.evidence().familyAlone(t.generation, t.model, res.Header, now); alone {
 			t.family.Store(true)
 			if until != 0 {
 				// As the next one is told, who is refused by what is known here.
-				wait = (until-time.Now().UnixMilli())/1000 + 1
+				wait = (until-now.UnixMilli())/1000 + 1
 			}
 		}
 		t.retry.Store(max(1, wait))
