@@ -18,7 +18,7 @@ export const isUnread = (models: readonly Slot[]) =>
   );
 
 /** An account that somebody has to sign in, or give back to the pool. */
-export const isSignedOut = (
+export const isDisconnected = (
   models: readonly (Slot & Pick<RouteReading, "billing" | "connected">)[]
 ) =>
   models.every(

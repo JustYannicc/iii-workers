@@ -75,7 +75,10 @@ const fewWeeks = "Fewer than two complete comparable periods are available";
 
 // The planner's reason, or what is really behind it.
 const causeOf = ({ cause, reason }: Plan, gaps: boolean) => {
-  if (cause === "signed_out" && reason === quotaReasons.stale) {
+  if (
+    cause === "disconnected" &&
+    (reason === quotaReasons.stale || reason === refusedWork)
+  ) {
     return {
       quality: "review" as const,
       reason:
@@ -84,7 +87,9 @@ const causeOf = ({ cause, reason }: Plan, gaps: boolean) => {
   }
   return gaps &&
     cause === "gap" &&
-    (reason === refusedWork || reason === fewWeeks)
+    (reason === refusedWork ||
+      reason === fewWeeks ||
+      reason === quotaReasons.stale)
     ? { reason: missingMinutes }
     : {};
 };

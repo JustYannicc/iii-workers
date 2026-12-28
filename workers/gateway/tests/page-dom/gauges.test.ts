@@ -545,11 +545,11 @@ for (const reason of ["busy", "timeout"] as const) {
   });
 }
 
-test("a signed-out account is named beside a dial without figures", () => {
+test("a disconnected account is named beside a dial without figures", () => {
   const markup = renderToStaticMarkup(
     createElement(ProviderGauge, {
       row: {
-        accounts: { measured: 3, signedOut: 1, unknown: 0 },
+        accounts: { measured: 3, disconnected: 1, unknown: 0 },
         observedAt: at,
         provider: "claude",
         state: "unavailable",
@@ -557,8 +557,8 @@ test("a signed-out account is named beside a dial without figures", () => {
       now: at,
     })
   );
-  assert.match(markup, /1 of 4 accounts signed out/u);
-  assert.match(markup, /back once all of them are signed in/u);
+  assert.match(markup, /1 of 4 accounts disconnected/u);
+  assert.match(markup, /back once all of them are connected/u);
   assert.doesNotMatch(markup, /not measured|<meter|pool-gauge-needle|%/u);
 });
 

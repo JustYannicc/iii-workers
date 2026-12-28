@@ -50,7 +50,7 @@ The thicker part of the dial shows the current state. Green means above the rese
 
 If some requests hit account limits, or one of the last four weeks is incomplete as after a restart, **At most** shows an upper bound on spare quota. The red **At least** count shows how many more accounts the measured work alone needs even without a reserve. Growth is excluded until the affected weeks leave the history, so the dial can jump when the regular projection resumes. Apps opt in with `bounds: true`. Older readers see an unavailable dial. If nothing was refused and only minutes are missing, **Details** and the forecast say so, and that it ends by itself. Apps opt in with `gaps: true`.
 
-While an account is signed out, the dial has no figure and its status line says so, such as **1 of 4 accounts signed out**. The forecast asks to restore it. Both need every account.
+While an account is signed out or an administrator has taken it out, the dial has no figure and its status line says so, such as **1 of 4 accounts disconnected**. The forecast asks to restore it and names a minimum at most. Both need every account.
 
 If an account could not be read, the dial stays and its status line says how many, such as **1 of 5 accounts not measured**. It counts that account as unused, so there may be less spare quota. The forecast shows a minimum (**≥**). Apps opt in with `accounts: true` beside `bounds: true`. With fewer than three people enrolled, the dial is withheld and only the number of accounts not measured appears.
 

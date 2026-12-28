@@ -170,7 +170,7 @@ test("while an account is signed out both say so", () => {
   assert.equal(now.row.required, null);
   assert.deepEqual([now.row.healthy, now.row.paid], [2, 3]);
   assert.deepEqual(now.dial, {
-    accounts: { measured: 2, signedOut: 1, unknown: 0 },
+    accounts: { measured: 2, disconnected: 1, unknown: 0 },
     observedAt: whole.now,
     provider: "claude",
     state: "unavailable",
@@ -188,7 +188,7 @@ const besideApart = (page: Parameters<typeof forGaugeReader>[1]) =>
     {
       providers: [
         {
-          accounts: { measured: 2, signedOut: 1, unknown: 0 },
+          accounts: { measured: 2, disconnected: 1, unknown: 0 },
           apart: 1,
           observedAt: 1000,
           provider: "claude",
@@ -218,7 +218,7 @@ test("an account left out for paid use is not signed out", () => {
   );
   assert.notEqual(row?.reason, restore);
   assert.ok(
-    dial?.state !== "unavailable" || dial.accounts?.signedOut === undefined
+    dial?.state !== "unavailable" || dial.accounts?.disconnected === undefined
   );
 });
 
@@ -226,4 +226,92 @@ test("a pool whose newest reading is too old is stale, whoever is signed out", (
   const out = edited(whole, whole.now - 10 * minute, Infinity, signedOut);
   const { row } = read({ ...out, now: out.now + 5 * minute });
   assert.equal(row?.reason, "Quota readings are stale");
+});
+
+test("an account that was unread before and is signed out now still has to be restored", () => {
+  const before = edited(whole, inThirdWeek, inThirdWeek + 5 * minute, notRead);
+  const now = edited(before, whole.now - 10 * minute, Infinity, signedOut);
+  for (const asked of [true, false]) {
+    const { planned, row } = read(now, asked);
+    assert.equal(planned?.reason, refusedWork);
+    assert.equal(row?.reason, restore);
+    assert.equal(row.quality, "review");
+  }
+});
+
+test("a restart at the very end of a week is told as missing minutes", () => {
+  const end = start + 21 * day;
+  // Two minutes between two readings, and both weeks look complete.
+  const restarted = without(whole, end, end + minute);
+  assert.equal(read(restarted).row?.reason, missingMinutes);
+  const two = {
+    ...restarted,
+    history: restarted.history.filter((r) => r.at >= start + 13 * day),
+  };
+  assert.equal(read(two).row?.reason, missingMinutes);
+});
+
+test("a date that is missing when a week closes is no missing minute", () => {
+  const close = start + 21 * day;
+  const { row } = read({
+    ...whole,
+    history: whole.history.map((r) =>
+      r.at >= close - 30 * minute && r.at < close
+        ? {
+            at: r.at,
+            regular: true,
+            routes: r.routes.map((route) =>
+              route.account === "slot-0"
+                ? {
+                    ...route,
+                    windows: route.windows.map((w) => ({
+                      ...w,
+                      remaining: Math.min(w.remaining, 9000),
+                      resetAt: null,
+                    })),
+                  }
+                : route
+            ),
+          }
+        : r
+    ),
+  });
+  assert.notEqual(row?.quality, "ready");
+  assert.notEqual(row?.reason, missingMinutes);
+});
+
+// A second team that is known only from the second week on.
+const joined = {
+  ...whole,
+  roster: {
+    ...whole.roster,
+    intervals: [
+      ...whole.roster.intervals,
+      { enrolled: 2, from: start + 9 * day, team: "second", to: null },
+    ],
+  },
+};
+
+test("a team that joined is no missing minute", () => {
+  assert.notEqual(read(joined).row?.reason, missingMinutes);
+});
+
+test("refused work counts in a week without full enrolment too", () => {
+  const gap = without(joined, start + 23 * day, start + 23 * day + 5 * minute);
+  const { row } = read(refused(gap, start + 2 * day));
+  assert.notEqual(row?.reason, missingMinutes);
+});
+
+test("a pool with one closed week needs the second, whatever is missing", () => {
+  const young = {
+    ...whole,
+    history: whole.history.filter((r) => r.at >= start + 20 * day),
+  };
+  const { row } = read(
+    without(young, start + 23 * day, start + 23 * day + 5 * minute)
+  );
+  assert.equal(
+    row?.reason,
+    "Fewer than two complete comparable periods are available"
+  );
 });

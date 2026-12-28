@@ -44,7 +44,7 @@ export interface ProjectionProvider {
   /** Accounts the latest reading leaves out. Only a bound can carry them. */
   readonly unread?: ReadonlySet<string> | undefined;
   /** What keeps an exact number away, if no request was refused. */
-  readonly cause?: "gap" | "signed_out";
+  readonly cause?: "gap" | "disconnected";
   /** Accounts without a weekly limit. The plan leaves out their use too. */
   readonly apart?: number;
   /** The team is larger than in any complete week beside them. */
