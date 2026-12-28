@@ -4,25 +4,27 @@ on:
     branches: ["proof/**"]
 permissions:
   contents: read
-# iii's main (L0) is merged in from L5 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
+# iii's main (L0) is merged in from L6 up. L14 (older models) goes on L5, L15 (what really runs) on L9.
 # A stack of commits, each on top of the one before; L0 is main. L13 goes on L9.
 env:
-  L0: 804d403ef44304a73e4edc5e3790481fbcccd362
+  L0: 8c6820f2a2a094aacfdd923767edc54f9d2344c2
   L1: 4dd701ffc39159398957d296f17b17bdb2341c1e
   L2: 7d047d4f702434f05c17a4c1f2b5b87886b13bc5
   L3: 6f9618638ced17a7b19d6dfc68938e0fa043592e
   L4: 23b4c2e2487218df3c88d2b7cdb522618f09d928
   L5: 1c9b80257f45b02f28ef67390265c4f16086f401
-  L6: ab3f9e4a1e1b8798b895c9434c79cdecedab22e6
-  L7: 75bc29750b91cd3e0297e59c8fe4a098e5eb1555
-  L8: 18f02ce5fd025fd86818ba3c1b53200d713250d7
-  L9: 9f2667309960b30ef072a70fce89814e5f2f47ed
-  L10: f0ee6f48874c736b7a40486b2db092290f451f85
-  L11: 4f9b8a70c1ba4dca5eb716d9bdbb51132209229d
-  L12: fd137e9f96ed8de6a5e2d6528d14d187cef9b0f0
-  L13: 2406378579b5be0e072911ec341797c8532b3021
+  L6: d992eb75c3c6833fed55f05d5280e9cd6c693ffa
+  L7: 9dfb14c3ea51c86167a9077e63cd90a19909c163
+  L8: 190f00c33ab57639efd9b9fb7b842747ec8b2f43
+  L9: 09bca8d5bdc8c4f115a52bd55ef2e6ad4a190dbe
+  L10: dcdc58fb14ae58e70ed4acbf7c628bf8489111e8
+  L11: 8c56ae6404eb0a5e8267c7a6f9005fd36952e4e0
+  L12: 73c0c081357a0a5c99e72869fafc126b0d94dcbb
+  L13: ad0188361de90d5ff2dded4faf2ec59ad7a9fbe1
   L14: 2bc67080795f64c101f8cad8ca0129c2cbf7b928
-  L15: 657aac59ddd6f0203d8a1174ee809e775850b3ce
+  L15: 9b3fcddb984f08e3ee45f9d04e83b2c628d9d4c4
+  # Stands alone on main.
+  L16: 26ddafcddc6845eef4a9efc9088048ec4493448d
 
 jobs:
   test:
@@ -32,8 +34,10 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - { name: claude-code, layers: "7 9", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
-          - { name: claude-code-top, layers: "11 15", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: claude-code, layers: "6 9", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: claude-code-top, layers: "12 15", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: dead-connections, layers: "16", kind: merged, crates: provider-claude-code, pages: "llm-router provider-claude-code acp-client", engine: true }
+          - { name: acp-client, layers: "12", kind: merged, crates: acp-client, pages: "llm-router provider-claude-code acp-client", engine: true }
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -49,7 +53,7 @@ jobs:
       - name: Get the commits
         run: |
           sudo sysctl -qw net.ipv4.ip_local_reserved_ports=49134,49200,49234,49271,49771
-          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13" "$L14" "$L15"
+          git init -q . && git fetch -q --depth 90 https://github.com/JustYannicc/workers.git "$L12" "$L13" "$L14" "$L15" "$L16"
           first="L${LAYERS%% *}"; git checkout -q --detach "${!first}"
           git cat-file -e "$L0^{commit}"; git log --oneline "$L0..$L12" | wc -l
       - name: Build the pages the crates carry
@@ -218,7 +222,7 @@ jobs:
             curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz -C /tmp actionlint
           fi
           for n in $LAYERS; do
-            this="L$n"; prev="L$((n - 1))"; case $n in 5) prev=L0 ;; 13|15) prev=L9 ;; 14) prev=L5 ;; esac; before="${!prev}"
+            this="L$n"; prev="L$((n - 1))"; case $n in 5|6|16) prev=L0 ;; 13|15) prev=L9 ;; 14) prev=L5 ;; esac; before="${!prev}"
             git checkout -q -f --detach "${!this}"
             "$KIND"
           done
