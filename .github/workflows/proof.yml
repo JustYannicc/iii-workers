@@ -10,7 +10,7 @@ env:
   III_ENGINE_URL: ws://127.0.0.1:9
   III_CONSOLE_URL: http://127.0.0.1:9
   III_TELEMETRY_ENABLED: "false"
-  COMMIT: 30d54695c9ab08db965d36581bc5c6568b65dad6
+  COMMIT: 412cb2bbc76dc4006838d112b0af8c1222960bf4
 jobs:
   check:
     strategy:
