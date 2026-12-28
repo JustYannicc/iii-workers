@@ -110,6 +110,8 @@ class ServingDriver(Driver):
 
 STARTING = {"pools": {"protocol": 1, "ready": False, "reason": "starting"}}
 AWAY = {**STARTING, "outside": "office_route"}
+REFUSED = {"pools": {"protocol": 1, "ready": False, "reason": "ledger_unavailable"}}
+RECORDS = {**REFUSED, "outside": "usage_record"}
 # What the lease check answers when the database's name is not found: the same as for a wrong address.
 NAME_NOT_FOUND = {"generation": 1}
 
@@ -590,6 +592,98 @@ class ServingGrace(unittest.TestCase):
         self.assertEqual(self.stages(driver)[1:], [("checking", "pools"), ("checking", "proxy"), ("checking", "pools"),
                                                   ("task_ready", None)])
         self.assertIn("Waiting for something outside the pool: secret_store.", errors)
+
+    def test_usage_records_that_need_a_repair_are_waited_for_instead_of_ending_the_pool(self):
+        for name, stage in (("usage_record", "serving"), ("usage_quarter", "detection"), ("usage_database", "database")):
+            with self.subTest(name=name):
+                driver, errors = self.exercise([{**REFUSED, "outside": name}] * 5000 + [{}], 0)
+                self.assertGreater(driver.now, 6 * 3600)
+                # Closed all the time, then the same writer serves.
+                self.assertEqual(driver.markers, [True] + [False] * 5000)
+                self.assertEqual(driver.trace.count("ready"), 2)
+                self.assertEqual(errors.count(f"Waiting for the usage records: {name}. Admission stays closed."), 1)
+                rows = [(row["stage"], row["service"]) for row in driver.observer.events
+                        if (row["state"], row["cause"], row["service"]) == ("stage", "checking", "ledger")]
+                self.assertEqual(rows, [(stage, "ledger")])
+
+    def test_the_store_that_is_away_after_the_repair_is_the_same_wait(self):
+        # The writer looks at its records first. Only once they are in order does it find that the store takes
+        # no renewals and that every access has ended.
+        store = {**AWAY, "outside": "secret_store"}
+        refused = {**REFUSED, "outside": "usage_database"}
+        driver, errors = self.exercise([refused] * 60 + [STARTING] + [store] * 300 + [{}], 0)
+        self.assertGreater(driver.now, 1700)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        self.assertEqual(errors.count("Waiting for the usage records: usage_database."), 1)
+        self.assertEqual(errors.count("Waiting for something outside the pool: secret_store."), 1)
+        rows = [(row["cause"], row["stage"], row["service"]) for row in driver.observer.events if row["state"] == "stage"]
+        first = rows.index(("task_ready", "serving", None))
+        self.assertEqual(rows[first + 1:first + 4], [("checking", "database", "ledger"), ("checking", "serving", "pools"),
+                                                     ("task_ready", "serving", None)])
+
+    def test_a_table_that_is_locked_for_a_while_ends_no_pool(self):
+        # Refused for 34 s, as measured with a table locked for 45 s. The first looks come before the writer has a word.
+        locked = {**REFUSED, "outside": "usage_database"}
+        driver, errors = self.exercise([REFUSED] * 2 + [locked] * 24 + [{}], 0)
+        self.assertGreater(driver.now, 30)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        self.assertIn("Every serving check answers again.", errors)
+
+    def test_only_the_word_that_fits_the_refusal_makes_the_pool_wait(self):
+        for look in (REFUSED, {**REFUSED, "outside": "office_route"}, {**REFUSED, "outside": "checking"},
+                     {**STARTING, "outside": "usage_record"}, {**STARTING, "outside": "usage_database"}):
+            with self.subTest(look=look):
+                driver, errors = self.exercise([look] * 40, 1)
+                self.assertIn("readiness grace expired", errors)
+                self.assertEqual(driver.now, 22)
+
+    def test_a_ledger_that_met_the_same_refusal_neither_ends_the_wait_nor_the_repaired_pool(self):
+        down = {"ledger": {"state": "unavailable"}}
+        # It tries again at the latest at its next quarter hour, also after the writer serves again.
+        for name in ("usage_quarter", "usage_database"):
+            refused = {**REFUSED, "outside": name}
+            driver, errors = self.exercise([refused] * 20 + [{**refused, **down}] * 400 + [down] * 170 + [{}], 0)
+            self.assertGreater(driver.now, 2800)
+            self.assertEqual(driver.trace.count("ready"), 2)
+            self.assertEqual(errors.count("Waiting for the usage records"), 1)
+        # After that it has a fault of its own, as it does without such a wait before.
+        driver, errors = self.exercise([{**refused, **down}] * 20 + [down] * 400, 1)
+        self.assertIn("readiness grace expired", errors)
+        self.assertLess(driver.now, 2 + 20 * 5 + 960 + 30)
+        driver, errors = self.exercise([{**refused, **down}] * 2 + [{}] + [down] * 40, 0)
+        self.assertEqual(driver.trace.count("ready"), 2)
+        # Ledger was well beside the word, or has been since. What it says later is its own.
+        driver, _ = self.exercise([refused] * 3 + [down] * 40, 1)
+        self.assertLess(driver.now, 30)
+        driver, _ = self.exercise([{**refused, **down}] * 3 + [AWAY] * 100 + [down] * 40, 1)
+        self.assertLess(driver.now, 2 + 3 + 100 * 5 + 30)
+        for look in (down, {**RECORDS, **down}, {**AWAY, **down}, {**refused, "ledger": "timeout"}):
+            with self.subTest(look=look):
+                driver, _ = self.exercise([look] * 40, 1)
+                self.assertLessEqual(driver.now, 23)
+
+    def test_the_first_seconds_of_a_wait_for_the_usage_records_do_not_delay_the_return(self):
+        # The word can stand for a moment right after an outage, until the next good pass.
+        driver, _ = self.exercise([REFUSED] * 3 + [{**REFUSED, "outside": "usage_database"}] + [{}], 0)
+        self.assertEqual(driver.now, 2 + 4)
+
+    def test_a_wait_for_the_usage_records_hides_no_other_fault(self):
+        for change in [{"access": {"ready": False}}, {"ledger": {"state": "unavailable"}}, {"generation": "timeout"},
+                       {"registration_timeout": True}, {"pools": {"protocol": 1, "ready": False, "reason": "access_unavailable"}}]:
+            with self.subTest(change=change):
+                driver, errors = self.exercise([RECORDS] * 30 + [{**RECORDS, **change}] * 40, 1)
+                self.assertIn("readiness grace expired", errors)
+                self.assertGreater(driver.now, 2 + 20 + 10 * 5)
+                self.assertLessEqual(driver.now, 2 + 30 * 5 + 20 + 7)
+        for change in [{"live": False}, {"registered": False}, {"generation": b"8"},
+                       {"pools": {"protocol": 1, "ready": False, "reason": "stopped"}},
+                       {"pools": {"protocol": 1, "ready": False, "reason": "draining"}}]:
+            with self.subTest(change=change):
+                driver, _ = self.exercise([RECORDS] * 30 + [{**RECORDS, **change}], 1)
+                # Every second until the wait is recorded, then every five.
+                self.assertEqual(driver.now, 2 + 20 + 10 * 5)
+        driver, _ = self.exercise([RECORDS] * 30 + [{**RECORDS, "generation": 75}] * 40, 1)
+        self.assertEqual(driver.serving_failure, "database_grace_expired")
 
     def test_a_clock_that_is_set_back_loses_neither_end_of_the_wait(self):
         for step in (500, 5_000, 60_000, 3_600_000):

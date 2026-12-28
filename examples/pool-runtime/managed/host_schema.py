@@ -100,6 +100,13 @@ OUTSIDE = {
     "address_check": ("stage", "checking", "serving", "engine"),
     "secret_store": ("stage", "checking", "serving", "pools"),
 }
+# The same wait, for usage records that a person has to repair. No start records these combinations.
+RECORDS = {
+    "usage_record": ("stage", "checking", "serving", "ledger"),
+    "usage_quarter": ("stage", "checking", "detection", "ledger"),
+    "usage_database": ("stage", "checking", "database", "ledger"),
+}
+WAITS = {**OUTSIDE, **RECORDS}
 # Which worker was not registered. The engine's own ones are no services, which an earlier
 # reader would refuse, so a stage stands for each.
 ENGINE_WORKERS = {"state": "database", "cron": "wait", "secrets": "grants", "tailscale": "proxy",

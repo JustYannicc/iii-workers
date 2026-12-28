@@ -66,7 +66,7 @@ During serving, a check without an answer, an inconclusive generation read or a 
 | What a check brings while serving | What the launcher does |
 | --- | --- |
 | No answer: a command takes too long, exits with an error, cannot be started or prints something that is not JSON. This covers `docker inspect`, every call to the engine and the generation check. For `docker inspect` and the generation check, odd output without an error is an answer. | Closes at once, repeats, ends the task after the 20 seconds |
-| Pools, Access or Ledger says that it is not ready, or the generation check says that the database is away or cannot tell | The same. An open pool tries the generation check twice before it counts as away, unclear or too late, see below. While something [outside the pool](#wait-for-something-outside-the-pool) is away it waits longer |
+| Pools, Access or Ledger says that it is not ready, or the generation check says that the database is away or cannot tell | The same. An open pool tries the generation check twice before it counts as away, unclear or too late, see below. While something [outside the pool](#wait-for-something-outside-the-pool) is away, or its [usage records](#wait-for-the-usage-records) need a repair, it waits longer |
 | A worker is not registered with the engine: one of the engine’s own (`state`, `cron`, `secrets`, `tailscale`, `events`, the secret store’s), or Pools, Access, Ledger or Watch while its container runs | The same. Nothing outside the pool makes it wait longer |
 | An exited, restarted or paused service, a function that the wrong worker serves (without `--console` only `watch::status` is checked for that), a changed or lost generation, a draining or stopped writer, or an answer with the wrong content | Ends the task at once |
 
@@ -114,6 +114,40 @@ The pool waits only while everything else is in order. Every look, about five se
 - **During every wait** sign-outs, members’ sign-ins and changes to their keys are refused too, until the pool is ready again.
 - **A route node that is signed out of Tailscale, or a route daemon that hangs without ending,** looks like a route that is down. If the office line works and the message stays, check the node’s sign-in first. Otherwise stop the pool and start it again.
 - **The host’s clock is set** during the wait: the wait goes on and its end is recorded. As at any other time, the writer’s report ends if the clock goes back, the host record can pause until the clock has caught up, and the pool is not replaced automatically. Let the time service slew the clock.
+
+### Wait for the usage records
+
+The pool checks its usage records every second and takes no request that it could not record. If the check keeps failing although the database answers, only a repair ends that. The pool then refuses requests, stays up and serves again by itself, usually within ten seconds of the repair. After 20 seconds the launcher prints `Waiting for the usage records` and the host history records `checking` with service `ledger`, with an explanation in the checker’s output. After a minute the [outside reader](outside-reader.md#what-it-says) says what is wrong. A lock that ends sooner causes no message.
+
+**What to do, also at night:**
+
+1. Leave the pool running. Do not restart it, unless the table says so. **After a repair in the database it can stay closed for up to 16 minutes** and still come back by itself. Do not restart it in that time.
+2. Delete and change nothing in the pool’s database. What the pool recorded is kept there. Records that wait for more than 30 days expire.
+3. Read `outside` in the [private report](#monitor-the-task-and-stop-it) and find its `state` here. If it names nothing any more, the writer is well again and Ledger has not tried again yet: wait.
+
+| `state` | What is wrong | Who can repair it, and how |
+| --- | --- | --- |
+| `usage_database` | PostgreSQL refuses what the pool has to write: a table is locked, a right or a table is missing, or its disk is full. | Whoever runs the database. Look for a lock with the query below, then at the database’s own log. A new writer meets the same refusal, so a restart does not help and may leave the pool down. If neither shows anything and the pool is still closed after 16 minutes, its own writer may be at fault: then [stop the pool](#4-observe-and-stop) once and start it again with a fresh `TASK` path. |
+| `usage_record` | One record is damaged, or contradicts what the database already holds for the same answer. It holds back all later ones. | Whoever looks after this release. There is no safe repair by hand, because the record can stand for a real answer. A new writer meets the same record. |
+| `usage_quarter` | The database and the pool’s writer disagree about a quarter hour that has to be closed. The database holds another result for it, has moved to another quarter hour, or lacks a table that says which quarters are open. | Whoever looks after this release. There is no safe repair by hand. Do not restart: a new writer may refuse to start, and then the pool is down. |
+
+The last two do not happen by themselves as far as we know. Say whether anybody changed the database by hand or restored a part of it.
+
+This lists the sessions that others wait for. The pool’s writer waits up to 12 seconds, then pauses for five, so run it a few times. Ask the owner of such a session to end it. Never end a session of the pool’s own logins. If the list stays empty, look into `pg_prepared_xacts` too: a prepared transaction can hold a lock without a session.
+
+```sql
+SELECT DISTINCT holder.pid, holder.usename, holder.application_name, holder.state, holder.xact_start
+FROM pg_stat_activity waiting
+CROSS JOIN LATERAL unnest(pg_blocking_pids(waiting.pid)) AS blocker(pid)
+JOIN pg_stat_activity holder ON holder.pid = blocker.pid;
+```
+
+- **The price of waiting:** nothing gets in, administrators included. Until the pool serves again nobody can take an account or a person out through it.
+- **A busy pool’s writer can end instead of waiting.** A request that starts or an answer that ends needs the same tables. If PostgreSQL refuses that too, because a table is locked for 12 seconds or a right is missing, the writer stops with a fault. An answer that could not be recorded then counts as interrupted, without its tokens. The pool is [replaced](#automatic-replacement-after-a-serving-fault) as usual. If the new writer meets the refusal as well, the pool stays down for a person.
+- **Still checked at every look:** the containers, the registrations, the lease and its generation, and Access. A failure there acts as usual, and an unreachable database keeps its own 20 seconds and its own outcome. The office route, the secret store and the accounts are looked at again only once the records are in order.
+- **Ledger can meet the same refusal of PostgreSQL.** If Ledger is unavailable while the state is `usage_database` or `usage_quarter`, the wait goes on, also for up to 16 minutes after the repair, because Ledger may try again only at its next quarter hour. In every other case an unavailable Ledger ends the pool after the ordinary 20 seconds.
+- **A failure during a planned stop or a start** begins no wait, and an outage of the database none either. Neither does one with `POOL_DB_PAUSE_MS=0`.
+- **An earlier release** does not know this wait and stops after the ordinary 20 seconds. Its outside reader, reading the history of this one, only says that the pool has not been serving. If it takes over in the middle of such a wait, it starts its own record anew, and a message that was not sent yet is lost.
 
 ### Optional sampler inputs
 
@@ -277,7 +311,7 @@ Read `missedInventory` in the same private report. It names why the last schedul
 
 With `busy`, `ledger`, `route`, `lease` or `slow_check` the pool refused requests at that moment too.
 
-Read `outside` in the same private report. It names what the last readiness check found away outside the pool, and since when. `unknown` also means that nothing is.
+Read `outside` in the same private report. It names what the last readiness check found away outside the pool, or what is wrong with its [usage records](#wait-for-the-usage-records), and since when. `unknown` also means that nothing is.
 
 | State | Meaning | What to do |
 | --- | --- | --- |

@@ -73,7 +73,7 @@ test("a writer with a fault or a stop request names nothing", async () => {
   await Promise.all(
     (["fault", "stop"] as const).map(async (end) => {
       const { signals, written } = await open();
-      signals.outside("office_route");
+      signals.outside(end === "fault" ? "office_route" : "usage_record");
       if (end === "fault") {
         signals.fault("lease_lost");
       } else {

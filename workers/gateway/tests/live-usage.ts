@@ -22,6 +22,7 @@ import { proveBookingRestarts } from "./live-booking-restart.ts";
 import { proveDatabaseRestarts } from "./live-database-restart.ts";
 import { proveLeaseLook } from "./live-lease-look.ts";
 import { proveLedgerPause } from "./live-ledger-pause.ts";
+import { proveLedgerRepairs } from "./live-ledger-stuck.ts";
 import { proveQuarterCloses } from "./live-quarter-close.ts";
 import { proveTakeover } from "./live-takeover.ts";
 
@@ -288,4 +289,5 @@ await Promise.all([
   proveBookingRestarts(),
   proveQuarterCloses(),
   proveLedgerPause(),
+  proveLedgerRepairs(),
 ]);

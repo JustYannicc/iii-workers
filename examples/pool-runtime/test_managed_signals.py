@@ -8,7 +8,7 @@ from typing import Any
 import unittest
 from unittest.mock import patch
 
-from managed import signals
+from managed import host_schema, signals
 from managed import release
 from managed import task_files
 
@@ -266,7 +266,8 @@ class ManagedSignals(unittest.TestCase):
 
         self.assertEqual(report(), {"state": "office_route", "since": NOW - 5_000})
         self.assertEqual(report(age=12_000)["state"], "office_route")
-        for state in ("address_check", "secret_store", "checking"):
+        self.assertEqual(signals.OUTSIDE_STATES, {*host_schema.WAITS, "checking"})
+        for state in signals.OUTSIDE_STATES:
             self.assertEqual(report(state=state)["state"], state)
         for change in ({"generation": 8}, {"runSequence": 1}, {"launchOrdinal": 9}, {"version": 2}, {"state": "ok"},
                        {"state": "clear"}, {"state": None}, {"since": 0}, {"since": True}, {"at": True},

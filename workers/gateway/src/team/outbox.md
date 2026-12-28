@@ -22,6 +22,8 @@ Run `certify` after flushing. A true return means the cursor advanced one quarte
 
 The managed writer refuses new requests from a failed pass until one goes well. After a failure that can be an outage it asks the database, four times a second at first and once a second after 60 times. Once the database answers, the next pass starts at once. If four questions in a row time out, a pass is tried anyway, since a slow database can still serve one. If it was there all along, one extra pass follows in case the outage was already over. Any other failure waits five seconds, and so does everything after three early passes without a good one.
 
+After each failed pass the writer says what may have to be repaired, once the database answers: `usage_record`, `usage_quarter` or `usage_database`. The step that failed decides, because the storage boundaries hide the row and the right. An outage, a refused login and a database that never answers name nothing, and take back nothing that was named before. The next good pass does, and so does a lost lease, which ends this writer anyway. The [managed supervisor](../../../../examples/pool-runtime/managed/supervisor.md#wait-for-the-usage-records) then waits for the repair, and the same writer serves again after the next good pass.
+
 ## Weekly releases
 
 With `openOutbox(generation, true)` the managed writer also opens a tool collector. Its flush queues only a newly released week, in the same fenced transaction as the local insert. An existing delivery or Ledger receipt vetoes a new version. The writer never reconstructs a delivery from local reports.
@@ -35,6 +37,8 @@ Run `node tests/live-booking-restart.ts` with `LEASE_PG_BIN` set to a folder of 
 Run `node tests/live-quarter-close.ts` the same way. It stops a server before, inside and right after the COMMIT that closes a quarter, and once more during the look that follows. Then it breaks only the line, so the old session saves its COMMIT late. Each quarter has to be sealed once and the writer has to go on. CI runs it as part of `live-usage.ts` too.
 
 Run `node tests/live-ledger-pause.ts` the same way. It restarts and crashes a server under the regular passes, and ends the writer's session inside Ledger's insert. The pool has to be able to serve within three seconds after the database answers again, so without the five-second pause. A pass that PostgreSQL refuses keeps its five seconds. CI runs it as part of `live-usage.ts` too.
+
+Run `node tests/live-ledger-stuck.ts` the same way. It damages the usage records of a running writer in six ways and repairs them. The writer has to say what is wrong each time, serve again by itself, book each answer once and seal the quarter once. CI runs it as part of `live-usage.ts` too.
 
 For the PostgreSQL check, run `node tests/live-usage.ts` from the Gateway folder with `OUTBOX_TEST_PORT` and `OUTBOX_TEST_PASSWORD` set for an empty disposable database on a random loopback port. The check uses the postgres database and role and leaves its tables there. Discard the database afterwards.
 

@@ -7,6 +7,7 @@ from managed import host_schema
 
 GUIDE = "Follow \"Restart by hand after a crash\" in the supervisor guide."
 WAIT = "If all of that is in order, see \"Wait for something outside the pool\" in the supervisor guide."
+REPAIR = "The steps are in \"Wait for the usage records\" in the supervisor guide."
 SENTENCES = {
     # The pool as a whole. Only one of these can be open.
     "blocked": "The pool is down and waits for a person. " + GUIDE,
@@ -39,6 +40,22 @@ SENTENCES = {
         "tell whether the pool still has access, so it can take that long: with 1Password up to an hour, or up to 24 "
         "hours for the daily limit. Leave the pool running: it asks again by itself then. If you can, check the pool's "
         "token and its access to the vault at the store meanwhile. " + WAIT),
+    "usage_database": (
+        "The pool refuses requests, because its database does not let it keep usage records. What it recorded is kept. "
+        "Leave it running: it serves again by itself once the database lets it, mostly within seconds, sometimes only "
+        "after up to 16 minutes. Delete nothing. Whoever runs the database can repair this: something may lock the "
+        "pool's tables, its login may lack a right, or the disk may be full. Until then a restart does not help. If the "
+        "database shows none of that and the pool is still closed after 16 minutes, one restart by hand can. " + REPAIR),
+    "usage_record": (
+        "The pool refuses requests, because one of its usage records cannot be delivered. What it recorded is kept. "
+        "Leave it running: a restart does not help, since a new writer meets the same record. Delete nothing: there is "
+        "no safe repair by hand. Ask whoever looks after this release, and say whether anybody changed or restored the "
+        "database. " + REPAIR),
+    "usage_quarter": (
+        "The pool refuses requests, because its database and its writer disagree about a quarter hour of usage records "
+        "that has to be closed. What it recorded is kept. Leave it running and do not restart it: a new writer may not start at all. "
+        "Delete nothing: there is no safe repair by hand. Ask whoever looks after this release, and say whether anybody "
+        "changed or restored the database. " + REPAIR),
     # A serving pool that needs attention.
     "losing": ("The pool keeps losing one of its own workers. It refuses requests for seconds each time and serves "
                "again by itself. The host history names the worker."),
@@ -84,7 +101,7 @@ SETTLE_MS = 180_000
 # would be reported by its side effects first and then again as a block.
 HOLD_MS = 15_000
 # The supervisor records the wait after 20 seconds. Say it after a minute, then remind.
-AWAY = host_schema.OUTSIDE.keys()
+AWAY = host_schema.WAITS.keys()
 REMIND_FIRST_MS = 3_600_000
 REMIND_MS = 86_400_000
 # One crash is over in seconds. The same worker missing this often within an hour needs a person.
@@ -174,7 +191,7 @@ def host(control, snapshot, now):
     known["beat"] = snapshot["checkedAt"]
     ready = ready_at(snapshot)
     if ready is None:
-        names = {key: name for name, key in host_schema.OUTSIDE.items()}
+        names = {key: name for name, key in host_schema.WAITS.items()}
         name = since = None
         # The cause can change during one wait. It is as old as its first row.
         for row in reversed([row for row in snapshot["history"] if row["state"] == "stage"]):
@@ -299,11 +316,15 @@ class Rules:
         if down is not None:
             self.absent.clear()
             outage = [down, state["boot"] if down == "rebooted" else view.run]
-            # A wait is one outage whatever its cause. If it goes on after another
-            # outage was said, it is said again.
+            # A wait for the outside is one outage whatever its cause. Usage records are another
+            # person's work, so each of theirs is said too. All share one hold, or a pool whose causes
+            # take turns would stay silent. If a wait goes on after another outage was said, it is said again.
+            alike = host_schema.OUTSIDE if down in host_schema.OUTSIDE else {down}
             held = self.held({"office_route" if down in AWAY else down}, now, view.hold)
-            known = (any(name in AWAY and run == view.run for name, run in state["down"][-1:])
-                     if down in AWAY else outage in state["down"])
+            before = state["down"]
+            if down in AWAY and not all(name in AWAY and run == view.run for name, run in before[-1:]):
+                before = []
+            known = any(name in alike for name, _ in before) if down in AWAY else outage in before
             if held and known and down in AWAY and now >= (state["remind"] or now):
                 say(down)
                 state["remind"] = now + REMIND_MS
@@ -311,11 +332,11 @@ class Rules:
                 # The same outage, but now nobody can do anything until the limit ends.
                 say(down)
             elif held and not known:
-                self.limited = False
+                self.limited = self.limited and down in host_schema.RECORDS
                 say(down)
                 state["remind"] = now + REMIND_FIRST_MS if down in AWAY else None
                 # "waiting" says that the supervisor is back, so it can be lost again.
-                state["down"] = [outage] if down == "waiting" or down in AWAY else [*state["down"], outage]
+                state["down"] = [outage] if down == "waiting" else [*before, outage]
                 state["reported"] = "outage"
                 if down in ("blocked", "exhausted", "rebooted"):
                     self.carry()
