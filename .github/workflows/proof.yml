@@ -85,3 +85,16 @@ jobs:
         run: |
           pnpm exec tsc --noEmit
           pnpm exec vitest run
+  kinds:
+    name: the kinds of text and their models, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "16ee3edf0b20193fc823ae58e988cb4421ffa3c6" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir writing/ui build && pnpm --dir writing/ui test
+      - working-directory: writing
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings
+          cargo test --locked --all-features --no-fail-fast
