@@ -273,8 +273,11 @@ class Reader:
         told = self.left(report.get("leftOut"))
         pages = report.get("usagePages")
         if told and pages is not None:
-            silent = any(now - row["since"] >= rules.PAGE_MS for row in pages if row["answered"])
-            told["left" if silent else "back"] |= {"page"}
+            if any(now - row["since"] >= rules.PAGE_MS for row in pages if row["answered"]):
+                told["left"] |= {"page"}
+            elif all(row["answered"] for row in pages):
+                # After a restart a page can still wait for its first answer. That ends no silence.
+                told["back"] |= {"page"}
         return {"problems": found, "judged": judged, **told}
 
     def left(self, report):

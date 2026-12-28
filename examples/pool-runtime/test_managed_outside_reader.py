@@ -920,6 +920,40 @@ class OutsideReader(unittest.TestCase):
             self.expect("page_back")
             self.end(clean=True)
 
+    def test_a_silent_usage_page_answers_again_only_once_every_page_has_answered(self):
+        """A new proxy starts from nothing, and a new sign-in too. The account then waits for the page's first answer."""
+        def waiting(position):
+            return {"position": position, "provider": "claude", "since": self.now, "answered": False, "counted": False}
+
+        for how in ("a new sign-in", "stopped", "replaced"):
+            with self.subTest(how=how):
+                none = self.left_out(read=[(1, True)])
+                report = {"renewals": [], "leftOut": none, "usagePages": [
+                    {**waiting(1), "since": self.now - 7 * 3_600_000, "answered": True}]}
+                with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
+                    self.start()
+                    self.ready()
+                    self.pass_time(120)
+                    self.expect("page")
+                    if how != "a new sign-in":
+                        report["leftOut"] = report["usagePages"] = None
+                        self.restart(how, report)
+                        report["leftOut"] = none
+                    # It serves nobody now. No page has answered, whatever another account's does.
+                    for pages in ([waiting(1)], [waiting(1), waiting(2)], [waiting(2)]):
+                        report["usagePages"] = pages
+                        self.pass_time(1800)
+                        self.expect()
+                    report["usagePages"] = []
+                    self.pass_time(170)
+                    self.expect()
+                    self.pass_time(30)
+                    self.expect("page_back")
+                    self.pass_time(1200)
+                    self.expect()
+                    self.end(clean=True)
+                self.reader = self.fresh()
+
     def test_a_provider_nobody_can_use_is_said_once_and_its_return_only_when_an_account_has_something_left(self):
         report = {"renewals": [], "leftOut": self.left_out(1)}
         with patch.object(outside_reader.signals, "check_writer", lambda *_, **__: (report, 0)):
