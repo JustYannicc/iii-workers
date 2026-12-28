@@ -48,3 +48,25 @@ jobs:
       - if: "!cancelled()"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: "look-swipe-${{ matrix.browser }}", path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
+  share-names:
+    name: Share into iii, joined with files called by their name
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" a5e805d7ca7354002e49523897b68f6d38929779 && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: { node-version: 22, package-manager-cache: false }
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ade/web typecheck
+      - run: pnpm --dir ade/web exec vitest run src/components/chat/SharedInStrip.test.tsx src/lib/shared-in.test.ts src/lib/attachments
+      - run: pnpm --dir ade/web exec playwright install --with-deps chromium
+      - name: Get the script
+        run: |
+          mkdir "$RUNNER_TEMP/proof" && cd "$RUNNER_TEMP/proof" && git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
+      - run: cd "$RUNNER_TEMP/proof/look" && node look.mjs strip
+        env: { WEB: "${{ github.workspace }}/ade/web", FILE: timetable.png }
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: look-share-names, path: "${{ runner.temp }}/proof/look/out", retention-days: 5 }
