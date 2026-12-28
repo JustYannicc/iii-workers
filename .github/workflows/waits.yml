@@ -1,0 +1,27 @@
+name: A limited chat says so once the page has loaded
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  web:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "all tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { what: "all tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { what: "types, design lint, broken on purpose", run: "pnpm exec tsc -b --noEmit && node --run lint:design && bash /tmp/breaks.sh" }
+    name: "2984: ${{ matrix.what }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the commit
+        run: |
+          cp breaks.sh /tmp/ && rm -rf .git && git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 6c210d98be9ca4877a34b8046bc951893cb7a06a && git checkout -qf FETCH_HEAD && git log --oneline -1
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
+      - name: Run it
+        working-directory: ade/web
+        run: ${{ matrix.run }}
