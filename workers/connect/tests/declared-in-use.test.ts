@@ -3,7 +3,7 @@
 // connect's own page alone is told so. Whatever keeps connect from telling leaves the row as it was.
 import assert from "node:assert/strict";
 
-import { Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import {
   CurrentInvocation,
@@ -16,7 +16,7 @@ import type { IIIWorker } from "iii-effect";
 import { onTestFinished, test } from "vitest";
 
 import { peopleAt } from "../src/acts-as.ts";
-import { workersList } from "../src/callees.ts";
+import { notifyPerson, withdrawNotice, workersList } from "../src/callees.ts";
 import { checksFinished, isServiceAccount } from "../src/contracts.ts";
 import type { DeclaredEntry, Service } from "../src/contracts.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
@@ -29,6 +29,7 @@ import {
   setDefaultAccountLive,
 } from "../src/functions.ts";
 import { linkNewKeyLive } from "../src/keys.ts";
+import { tellPerson } from "../src/notices.ts";
 import { makeWorld, open } from "./harness.ts";
 import type { WorldOptions } from "./harness.ts";
 import { recordingTracer } from "./listed-world.ts";
@@ -92,9 +93,8 @@ interface SlackState {
   /** What it answers in place of its status. */
   answers?: Json;
   fails?: boolean;
-  silent?: boolean;
-  /** How long each of its answers takes (ms). */
-  takes: number;
+  /** It says nothing until this is there. */
+  silent?: Deferred.Deferred<undefined> | undefined;
   /** Its workspaces, by the name its settings give them, each with the secret it reads. */
   workspaces: Readonly<Record<string, string>>;
 }
@@ -105,7 +105,7 @@ const slackWorld = (
   options: WorldOptions = {}
 ) => {
   const called: string[] = [];
-  const state: SlackState = { takes: 0, workspaces: { main: ADA } };
+  const state: SlackState = { workspaces: { main: ADA } };
   const made = makeWorld(options, ({ functionId }, proceed) => {
     called.push(functionId);
     return proceed;
@@ -133,11 +133,8 @@ const slackWorld = (
   const engine = serve(
     implement(configStatus, () =>
       Effect.gen(function* answering() {
-        if (state.silent === true) {
-          return yield* Effect.never;
-        }
-        if (state.takes > 0) {
-          yield* Effect.sleep(state.takes);
+        if (state.silent !== undefined) {
+          yield* Deferred.await(state.silent);
         }
         return state.fails === true
           ? yield* Effect.die(new Error(WORDS))
@@ -299,13 +296,16 @@ test("a worker that fails says nothing of the account, and one that never answer
       state.fails = true;
       assert.deepEqual(yield* told, NOTHING);
       state.fails = false;
-      state.silent = true;
+      const speaks = yield* Deferred.make<undefined>();
+      state.silent = speaks;
       yield* TestClock.adjust("3 seconds");
       asked();
       const page = yield* Effect.forkChild(told);
       yield* waitFor("the question", () => called.includes(STATUS));
       yield* TestClock.adjust("4 seconds");
       assert.deepEqual(yield* Fiber.join(page), NOTHING);
+      // What it was asked ends with the worker, which waits for it.
+      yield* Deferred.succeed(speaks, undefined);
     })
   );
 });
@@ -438,23 +438,26 @@ test("pages that ask together share one question and one hand-over", async () =>
 test("a list does not wait for a slow second answer: the pages read again once it is there", async () => {
   const { called, exercise, state } = slackWorld();
   state.workspaces = {};
-  state.takes = 3000;
   const questions = () => called.filter((id) => id === STATUS).length;
   await exercise(
     Effect.gen(function* late() {
       yield* connects("ada");
+      const first = yield* Deferred.make<undefined>();
+      const second = yield* Deferred.make<undefined>();
+      state.silent = first;
       const page = yield* Effect.forkChild(told);
       yield* waitFor("the first question", () => questions() === 1);
       yield* TestClock.adjust("3 seconds");
+      state.silent = second;
+      yield* Deferred.succeed(first, undefined);
       yield* waitFor("the second question", () => questions() === 2);
       yield* TestClock.adjust("1 second");
       assert.deepEqual(yield* Fiber.join(page), NOTHING);
       assert.ok(!called.includes(checksFinished.id));
-      yield* TestClock.adjust("2 seconds");
+      yield* Deferred.succeed(second, undefined);
       yield* waitFor("the pages to be told", () =>
         called.includes(checksFinished.id)
       );
-      state.takes = 0;
       assert.deepEqual(yield* told, UNUSED);
     })
   );
@@ -464,7 +467,10 @@ test("no other worker's function is called, and nothing the worker says goes int
   const kept: string[] = [];
   const { called, exercise, state } = slackWorld(ENTRY, {
     onEvent: (event) => {
-      kept.push(JSON.stringify(event));
+      // The worker's own event of its own failure is the worker's to keep.
+      if (event.action !== STATUS) {
+        kept.push(JSON.stringify(event));
+      }
     },
     onLog: (_level, message, event) => {
       kept.push(message, JSON.stringify(event?.getContext()));
@@ -485,9 +491,11 @@ test("no other worker's function is called, and nothing the worker says goes int
         [STATUS]
       );
       assert.ok(traced.some((line) => line.includes(STATUS)));
-      assert.doesNotMatch(
-        [...kept, ...traced].join("\n"),
-        /words-of-the-worker|U0BO|configured_tokens|SLACK_MINE/u
+      assert.deepEqual(
+        [...kept, ...traced].filter((line) =>
+          /words-of-the-worker|U0BO|configured_tokens|SLACK_MINE/u.test(line)
+        ),
+        []
       );
     }).pipe(Effect.withTracer(tracer))
   );
@@ -583,5 +591,61 @@ test("the ids are found through lists in lists, and a place that is not there sa
   assert.equal(
     ids({ teams: [{ people: 1 }] }, "teams.*.people.*.id"),
     undefined
+  );
+});
+
+test("the person is told once of an account its worker does not use, and that goes once it is used", async () => {
+  const { exercise, state } = slackWorld();
+  const said: (typeof notifyPerson.input.Type)[] = [];
+  const takenBack: string[] = [];
+  const notify = serve(
+    implement(notifyPerson, (notice) =>
+      Effect.sync(() => {
+        said.push(notice);
+        return {};
+      })
+    ),
+    implement(withdrawNotice, ({ deliveryId }) =>
+      Effect.sync(() => {
+        takenBack.push(deliveryId);
+        return {};
+      })
+    )
+  );
+  const look = tellPerson(() => "Slack").pipe(Effect.provide(notify));
+  await exercise(
+    Effect.gen(function* telling() {
+      yield* connects("ada");
+      assert.equal(yield* look, 0);
+      state.workspaces = {};
+      yield* TestClock.adjust("10 minutes");
+      // It may be a moment's: only the next look tells.
+      assert.equal(yield* look, 0);
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      const [notice] = said;
+      assert.equal(notice?.title, "Slack isn't used");
+      assert.equal(
+        notice.body,
+        "The key works, but iii doesn't use it. Open Connections in iii to see why."
+      );
+      assert.match(
+        notice.details,
+        /^Slack \(ada@example\.com\) isn't used\. Slack accepts this key/u
+      );
+      yield* TestClock.adjust("1 day");
+      assert.equal(yield* look, 0);
+      // Nobody can tell now: what was told stands.
+      state.fails = true;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 0);
+      assert.deepEqual(takenBack, []);
+      state.fails = false;
+      state.workspaces = { main: ADA };
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 0);
+      assert.deepEqual(takenBack, [notice.deliveryId]);
+      assert.equal(said.length, 1);
+    })
   );
 });

@@ -1,5 +1,6 @@
 // Tells the person, through iii's notify worker, what only they can do about their sign-ins: one
-// that ends soon, one that stopped working, and a website's that could not be checked for long. Each
+// that ends soon, one that stopped working, a website's that could not be checked for long, and one its
+// service takes while iii's own worker for it doesn't use it (declared-in-use.ts). Each
 // account and reason has a notice of its own, told once: again only when the account worked in
 // between, or on the last day of one told about earlier, and taken back once it is over. An attempt
 // is written down before it is made: one that surely reached nobody is made again at the next look,
@@ -17,6 +18,7 @@ import {
   Semaphore,
   Struct,
 } from "effect";
+import type { Types } from "effect";
 import { call, sayOnChange } from "iii-effect";
 
 import { accountsOf, keyOf } from "./accounts.ts";
@@ -24,6 +26,8 @@ import type { AccountRecord } from "./accounts.ts";
 import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
+import { usesOf } from "./declared-in-use.ts";
+import type { Use } from "./declared-in-use.ts";
 import { dayNamed } from "./ends.ts";
 import { noticesOver } from "./notices-over.ts";
 import {
@@ -83,7 +87,10 @@ const SignedOutNote = Schema.Struct({
 });
 /** What was told of checks that could not finish, `since` when. */
 const UncheckedNote = Schema.Struct({ ...attempt, since: Schema.String });
+/** What was told of an account its worker does not use. */
+const UnusedNote = Schema.Struct(attempt);
 type EndTold = typeof EndNote.Type;
+type UnusedTold = typeof UnusedNote.Type;
 type UncheckedTold = typeof UncheckedNote.Type;
 type SignedOutTold = typeof SignedOutNote.Type;
 /** Kept apart, so an account that drops for a moment is not told of its end again. */
@@ -92,6 +99,8 @@ const Notes = Schema.Struct({
   signed_out: Schema.optionalKey(SignedOutNote),
   // An older connect ignores it, and drops it when it writes the note back.
   unchecked: Schema.optionalKey(UncheckedNote),
+  // The same.
+  unused: Schema.optionalKey(UnusedNote),
 });
 type Note = typeof Notes.Type;
 const told = collection("connect.told", Notes);
@@ -135,6 +144,8 @@ export interface Watched {
   readonly checked_at?: string | undefined;
   /** The same: since when its checks could not finish. */
   readonly unchecked_since?: string | undefined;
+  /** Whether the worker its copy is for uses it; none for an account no worker is asked about. */
+  readonly use?: Use | undefined;
 }
 
 /** Whether a sign-in that stopped is news to its person, and one they can mend by signing in. */
@@ -215,6 +226,23 @@ export const uncheckedNow = (
   return now - Date.parse(since) >= after ? { seen_at: now, since } : undefined;
 };
 
+/**
+ * The same of an account its worker does not use. It is over once the worker does, or is not asked any
+ * more; while nobody can tell, a signed-out account's included, what was told stands.
+ */
+export const unusedNow = (
+  { status, use }: Watched,
+  before: UnusedTold | undefined,
+  now: number
+): UnusedTold | undefined => {
+  if (use === undefined || use === "used") {
+    return undefined;
+  }
+  return use === "unused" && status === "connected"
+    ? (before ?? { seen_at: now })
+    : before;
+};
+
 const noteNow = (
   row: Watched,
   before: Note,
@@ -224,10 +252,12 @@ const noteNow = (
   const ends = endNow(row, before.ends, now);
   const signedOut = signedOutNow(row, before.signed_out, now);
   const unchecked = uncheckedNow(row, before.unchecked, now, after);
+  const unused = unusedNow(row, before.unused, now);
   if (
     ends === before.ends &&
     signedOut === before.signed_out &&
-    unchecked === before.unchecked
+    unchecked === before.unchecked &&
+    unused === before.unused
   ) {
     return before;
   }
@@ -241,10 +271,13 @@ const noteNow = (
   if (unchecked !== undefined) {
     note.unchecked = unchecked;
   }
+  if (unused !== undefined) {
+    note.unused = unused;
+  }
   return note;
 };
 
-type Topic = "ends" | "signed_out" | "unchecked";
+type Topic = "ends" | "signed_out" | "unchecked" | "unused";
 
 const withAbout = (
   note: Note,
@@ -255,7 +288,7 @@ const withAbout = (
     ? note
     : { ...note, [topic]: { ...note[topic], ...change } };
 
-const TOPICS = ["ends", "signed_out", "unchecked"] as const;
+const TOPICS = ["ends", "signed_out", "unchecked", "unused"] as const;
 
 /** The notices that told of what is no longer so. */
 const overNow = (before: Note, after: Note): readonly string[] =>
@@ -283,32 +316,37 @@ const untold = <A extends Partial<SignedOutTold>>(about: A) => {
   return kept;
 };
 
+/** The note with what was told untold wherever `goes` says that its notice goes. */
+const untoldWhere = (
+  note: Note,
+  goes: (about: Partial<SignedOutTold>) => boolean
+): Note => {
+  const { ends, signed_out, unchecked, unused } = note;
+  const next: Types.Mutable<Note> = { ...note };
+  if (ends !== undefined && goes(ends)) {
+    next.ends = untold(ends);
+  }
+  if (signed_out !== undefined && goes(signed_out)) {
+    next.signed_out = untold(signed_out);
+  }
+  if (unchecked !== undefined && goes(unchecked)) {
+    next.unchecked = untold(unchecked);
+  }
+  if (unused !== undefined && goes(unused)) {
+    next.unused = untold(unused);
+  }
+  return next;
+};
+
 /** The note of a person who wants no notices: one that is wanted again is told of what is broken. */
-const withoutNotices = ({ ends, signed_out, unchecked }: Note): Note => ({
-  ...(ends !== undefined && { ends: untold(ends) }),
-  ...(signed_out !== undefined && { signed_out: untold(signed_out) }),
-  ...(unchecked !== undefined && { unchecked: untold(unchecked) }),
-});
+const withoutNotices = (note: Note): Note => untoldWhere(note, () => true);
 
 /** A stop before the note was saved left it saying that a notice stands which is to be taken back. */
 const withoutTaken = (note: Note, taken: ReadonlySet<string>): Note => {
   const isTaken = ({ notice }: { readonly notice?: string }) =>
     notice !== undefined && taken.has(notice);
-  const { ends, signed_out, unchecked } = note;
-  return [ends, signed_out, unchecked].some(
-    (about) => about !== undefined && isTaken(about)
-  )
-    ? {
-        ...(ends !== undefined && {
-          ends: isTaken(ends) ? untold(ends) : ends,
-        }),
-        ...(signed_out !== undefined && {
-          signed_out: isTaken(signed_out) ? untold(signed_out) : signed_out,
-        }),
-        ...(unchecked !== undefined && {
-          unchecked: isTaken(unchecked) ? untold(unchecked) : unchecked,
-        }),
-      }
+  return TOPICS.some((topic) => isTaken(note[topic] ?? {}))
+    ? untoldWhere(note, isTaken)
     : note;
 };
 
@@ -353,6 +391,13 @@ export const uncheckedLine = (
       : `hasn't been checked since ${dayNamed(at)}`;
   return `${whoIs(service, name)} ${said}. It may still work. If it doesn't, sign in again.`;
 };
+
+/** The line of one its worker does not use: no sign-in of the person's mends that. */
+export const unusedLine = (
+  { by_key: byKey, display_name: name }: Watched,
+  service: string
+): string =>
+  `${whoIs(service, name)} isn't used. ${service} accepts this ${byKey === true ? "key" : "sign-in"}, but iii's own ${service} doesn't use it. ${byKey === true ? "Another key" : "Signing in again"} won't change that: whoever runs this server needs to correct its setup.`;
 
 /**
  * Whether a website sign-in lasts a day at most. Its end is for the page alone: a message about the
@@ -399,7 +444,9 @@ const watched = Effect.gen(function* watching() {
 /** What of an account a message may tell now, the first that is due going out. */
 const topicsOf = (row: Watched): readonly Topic[] => {
   if (row.status === "connected") {
-    return ["ends", "unchecked"];
+    return row.use === "unused"
+      ? ["unused", "ends", "unchecked"]
+      : ["ends", "unchecked"];
   }
   return isNews(row) ? ["signed_out"] : [];
 };
@@ -416,6 +463,10 @@ const dueNow = (row: Watched, note: Note, now: number): Topic | undefined =>
     }
     if (about.told_at !== undefined) {
       return about.unsure === true && now - about.told_at >= DAY;
+    }
+    if (topic === "unused") {
+      // A worker that starts, or whose service is away a moment, acts as nobody.
+      return now - about.seen_at >= SETTLES;
     }
     const waits = row.looks_again === true ? LOOKS_AGAIN : SETTLES;
     return topic !== "signed_out" || now - about.seen_at >= waits;
@@ -434,6 +485,9 @@ const toDo = ({ row, topic }: Due, service: string): string => {
   if (topic === "unchecked") {
     return "It may still work. If it doesn't, sign in again in iii, under Connections.";
   }
+  if (topic === "unused") {
+    return `The ${byKey === true ? "key" : "sign-in"} works, but iii doesn't use it. Open Connections in iii to see why.`;
+  }
   const again = byKey === true ? "Paste a new key" : "Sign in again";
   if (topic === "signed_out" || ends === undefined) {
     return `It stopped working. ${again} in iii, under Connections.`;
@@ -451,13 +505,25 @@ const toDo = ({ row, topic }: Due, service: string): string => {
 /** The notice about one account and one reason. Which account it is stays in iii. */
 const noticeOf = (due: Due, service: string) => {
   const { row, topic } = due;
-  const unchecked = topic === "unchecked";
+  const body = toDo(due, service);
+  if (topic === "unchecked") {
+    return {
+      body,
+      details: uncheckedLine(row, service),
+      title: `${service} couldn't be checked`,
+    };
+  }
+  if (topic === "unused") {
+    return {
+      body,
+      details: unusedLine(row, service),
+      title: `${service} isn't used`,
+    };
+  }
   return {
-    body: toDo(due, service),
-    details: unchecked ? uncheckedLine(row, service) : lineFor(row, service),
-    title: unchecked
-      ? `${service} couldn't be checked`
-      : `${service} needs you`,
+    body,
+    details: lineFor(row, service),
+    title: `${service} needs you`,
   };
 };
 
@@ -563,7 +629,10 @@ export const tellPerson = Effect.fnUntraced(
     const now = yield* Clock.currentTimeMillis;
     const due: Due[] = [];
     const taken = yield* over.ids;
-    for (const { key, row } of yield* watched) {
+    const rows = yield* watched;
+    const uses = yield* usesOf(yield* accountsIncludingSteps());
+    for (const { key, row: listed } of rows) {
+      const row = { ...listed, use: uses.get(key)?.use };
       const stored = Option.getOrElse(yield* told.get(key), () => NOTHING);
       const before = withoutTaken(stored, taken);
       const note = noteNow(row, before, now, hours * 3_600_000);

@@ -49,7 +49,7 @@ const Fields = Schema.Struct({
   tell_person: withDefault(
     Schema.Boolean.annotate({
       description:
-        "Send you a message, through iii's notify worker, when a connection ends soon, has stopped working and only you can renew it, or could not be checked for a long time, and tell your device when a limit is nearly used up.",
+        "Send you a message, through iii's notify worker, when a connection ends soon, has stopped working and only you can renew it, could not be checked for a long time or isn't used by iii, and tell your device when a limit is nearly used up.",
       title: "Tell me when a connection needs me",
     }),
     true
