@@ -18,6 +18,7 @@ jobs:
       matrix:
         of:
           - {name: fields, commit: fca3aa1230a7ca50dbf6580d79962e59e43690d6}
+          - {name: fx-follows, commit: a92f9a5101689f9beca8f9f7248b157b312926a0}
           - {name: offered, commit: c3ae0785e7966bf61dd206cfb72236b73254f67c}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -53,3 +54,22 @@ jobs:
         if: always()
         working-directory: acp-client
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
+  real:
+    name: real OpenCode, pi and fx, ${{ matrix.versions }}
+    strategy:
+      fail-fast: false
+      matrix:
+        versions: [pinned, latest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-node@v4
+        with: {node-version: '22.23.4'}
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git a92f9a5101689f9beca8f9f7248b157b312926a0 && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Stub the embedded page
+        run: mkdir -p acp-client/ui/dist && touch acp-client/ui/dist/page.js acp-client/ui/dist/styles.css
+      - name: Who is asked, and what runs
+        run: rustup show active-toolchain || rustup toolchain install; acp-client/tests/real-agents.sh ${{ matrix.versions }}
