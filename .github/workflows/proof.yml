@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - { what: "2989", worker: acp-client, commit: 3e7cc667f6fe53eb3a94024356a7db270955fa33 }
-          - { what: "the parts on top", worker: acp-client, commit: 9c161e1e5ddd50c70faed9fd28737b6ea11c5892 }
+          - { what: "the parts on top", worker: acp-client, commit: 7bdc6c3574d7735c3e2f3f6d7cf531a9993d48f4 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -55,7 +55,7 @@ jobs:
       matrix:
         include:
           - { what: "2989", commit: 3e7cc667f6fe53eb3a94024356a7db270955fa33 }
-          - { what: "the parts on top", commit: 9c161e1e5ddd50c70faed9fd28737b6ea11c5892 }
+          - { what: "the parts on top", commit: 7bdc6c3574d7735c3e2f3f6d7cf531a9993d48f4 }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
