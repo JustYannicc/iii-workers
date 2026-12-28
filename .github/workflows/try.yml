@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - run: |
-          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git d7910240158aa68190ca2ee69ea49232eb1f4b68 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 2 https://github.com/JustYannicc/workers.git aef58864dee2251b4fe5a55a0acb4471960c02e6 && git checkout -q FETCH_HEAD
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         shell: bash {0}
@@ -26,7 +26,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "browser, with the change: one upload", commit: d7910240158aa68190ca2ee69ea49232eb1f4b68, uploads: "1" }
+          - { name: "browser, with the change: one upload", commit: aef58864dee2251b4fe5a55a0acb4471960c02e6, uploads: "1" }
           - { name: "browser, iii's main: two uploads", commit: 51151c0358b597c0783b8780ea57e054edbfcdb6, uploads: "2" }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
