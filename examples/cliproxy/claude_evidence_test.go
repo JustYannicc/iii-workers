@@ -179,8 +179,9 @@ func TestAnUnnamedLimitIsCounted(t *testing.T) {
 		c.set(func() { c.silentAnswers = false })
 		f.send(t, a, sonnetModel)
 		time.Sleep(time.Minute)
-		// The figure is from before that request, which counts beside it.
-		if got := left(f.row(t, sonnetModel).reading, "five_hour"); got != 5900 {
+		// What was counted stays until the page answers. The figure is from
+		// before that request, which counts beside it.
+		if got := left(f.row(t, sonnetModel).reading, "five_hour"); got != 5600 {
 			t.Errorf("%d left once it is named", got)
 		}
 		// It can end the account, never open it.
@@ -445,14 +446,14 @@ func TestANewClaudeSignInStartsAnew(t *testing.T) {
 	})
 }
 
-// An inventory names the figures' own time while requests can be missing in
-// them. A capture says when the account was looked at.
+// A row says when it was put together, so the Gateway books what ended later. A
+// capture says when the account was looked at.
 func TestTheTimeOfAStandingReading(t *testing.T) {
 	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
 		start := time.Now().UnixMilli()
 		f.row(t, sonnetModel)
 		c.refuseFor(24 * time.Hour)
-		for _, tc := range []struct{ after, want int64 }{{10_000, 0}, {44_000, 0}, {50_000, 5_000}, {200_000, 155_000}} {
+		for _, tc := range []struct{ after, want int64 }{{10_000, 0}, {44_000, 0}, {50_000, 50_000}, {200_000, 200_000}} {
 			time.Sleep(time.Until(time.UnixMilli(start + tc.after)))
 			r := f.row(t, sonnetModel).reading
 			if r.ObservedAt != start+tc.want || slices.ContainsFunc(r.Windows, func(w window) bool { return w.ObservedAt != r.ObservedAt }) {
@@ -468,8 +469,12 @@ func TestTheTimeOfAStandingReading(t *testing.T) {
 		f.send(t, a, sonnetModel)
 		at := time.Now().UnixMilli()
 		time.Sleep(20 * time.Second)
-		if got := f.row(t, sonnetModel).ObservedAt; got != at {
-			t.Errorf("an answer was heard at %d, the row says %d", at, got)
+		if row := f.row(t, sonnetModel); row.ObservedAt >= at || left(row.reading, "five_hour") != 6000 {
+			t.Errorf("a request ended at %d, and a row from %d counts it", at, row.ObservedAt)
+		}
+		time.Sleep(25 * time.Second)
+		if row := f.row(t, sonnetModel); row.ObservedAt <= at || left(row.reading, "five_hour") != 5900 {
+			t.Errorf("a request ended at %d, and a row from %d does not count it: %+v", at, row.ObservedAt, row.Windows)
 		}
 	})
 }

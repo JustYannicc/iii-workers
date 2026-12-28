@@ -76,28 +76,18 @@ func (b usageBlocks) after(now int64) usageBlocks {
 	return b
 }
 
-// heldOnly keeps of the closed models those that a held limit closed.
-func (b usageBlocks) heldOnly() usageBlocks {
-	var held usageBlocks
-	for _, h := range b.held {
-		held.refuseFamily(h.scope)
-	}
-	b.models = held.models
-	return b
-}
-
-// closedUntil says from when on a request may try an account that an unusable
-// answer closed. An answer that says so for a limit without an end, or that
-// could mean that every request is paid, is never tried.
-func (b usageBlocks) closedUntil(now int64) int64 {
+// closedUntil says, by our own clock, from when on a request may try an account
+// that an unusable answer closed. An answer that says so for a limit without an
+// end, or that could mean that every request is paid, is never tried.
+func (b usageBlocks) closedUntil(at moment) int64 {
 	var until int64
 	for _, h := range b.held {
-		until = max(until, h.until+endSlackMs)
+		until = max(until, h.until+endSlackMs-at.wall+at.run)
 	}
 	if until == 0 && (b.all || b.flags&(noLimits|weekUnclear|unknownExhausted) != 0) {
-		return math.MaxInt64
+		return never
 	}
-	return max(until, now+int64(endedRetry/time.Millisecond))
+	return until
 }
 
 func (b usageBlocks) denies(model string) bool {

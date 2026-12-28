@@ -38,7 +38,7 @@ type attempt struct {
 	model      string
 	// The sign-in this request goes out on (claude_evidence.go).
 	generation uint64
-	// When it left, the limits it used, and whether it has ended.
+	// When it left by our own clock, the limits it used, and whether it has ended.
 	sent  int64
 	spent atomic.Pointer[[]string]
 	left  atomic.Bool
@@ -105,7 +105,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Del(fallbackHeader)
-	t.sent = time.Now().UnixMilli()
+	t.sent = momentOf(time.Now()).run
 	res, err := t.send(req)
 	if res != nil {
 		res.Request = original

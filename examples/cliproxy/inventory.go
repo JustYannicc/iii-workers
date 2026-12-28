@@ -114,9 +114,8 @@ func (w window) MarshalJSON() ([]byte, error) {
 
 type reading struct {
 	// Set on what is known of a Claude account between two answers of its page
-	// (claude_evidence.go): when it was put together, and from which state.
-	madeAt  int64
-	turn    uint64
+	// (claude_evidence.go): what was closed when it was put together.
+	shut    string
 	blocked usageBlocks
 	version string
 	paused  bool
@@ -349,7 +348,7 @@ func (r reading) fresh(now int64) bool {
 // Whether a probe answers with this reading instead of asking the provider.
 func (r reading) reusable(now int64) bool {
 	left := max(r.paidAt, r.closedAt)
-	return (now-r.ObservedAt < reuseMs || now >= r.madeAt && now-r.madeAt < standingReuseMs) && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
+	return now-r.ObservedAt < reuseMs && r.fresh(now) || left != 0 && left <= now && now-left < reuseMs
 }
 
 type readingClock struct {

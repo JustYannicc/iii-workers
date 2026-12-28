@@ -42,7 +42,7 @@ func TestAnOddPageAnswerBeforeSilence(t *testing.T) {
 					}
 					return
 				}
-				// Ten minutes out, and the checks around them.
+				// A minute out, or ten, and the checks around them.
 				if got.served < got.wanted-45 || got.served == got.wanted {
 					t.Fatalf("%+v", got)
 				}
@@ -213,7 +213,7 @@ func TestAClaudeReadingAfterTheClockWasSetBack(t *testing.T) {
 		f.row(t, sonnetModel)
 		now := time.Now().UnixMilli()
 		back := now - 3*sessionMs/5
-		r, _ := a.quota.evidence().standing("v", false, back, true)
+		r, _ := a.quota.evidence().standing("v", false, moment{back, momentOf(time.Now()).run}, true)
 		if !r.usableAt(back) || !r.usableAt(back+1000) {
 			t.Fatalf("out after the clock was set back: %+v", r)
 		}
@@ -287,12 +287,12 @@ func TestBlocksEndWithWhatHeldThem(t *testing.T) {
 		blocked usageBlocks
 		want    int64
 	}{
-		"no sense":              {usageBlocks{flags: invalidUsage}, now + 600_000},
+		"no sense":              {usageBlocks{flags: invalidUsage}, 0},
 		"billed by use perhaps": {usageBlocks{flags: noLimits}, math.MaxInt64},
 		"empty without an end":  {usageBlocks{all: true, flags: unknownExhausted}, math.MaxInt64},
 		"empty until its end":   {usageBlocks{all: true, held: []heldLimit{{until: now + 9_000_000}}}, now + 9_000_000 + endSlackMs},
 	} {
-		if got := tc.blocked.closedUntil(now); got != tc.want {
+		if got := tc.blocked.closedUntil(moment{now, now}); got != tc.want {
 			t.Errorf("%s: may be tried from %d, want %d", name, got, tc.want)
 		}
 	}
@@ -305,13 +305,13 @@ func ran(a *slot, name string, sent time.Time, h http.Header) (end func()) {
 	e.mu.Lock()
 	generation := e.generation
 	e.mu.Unlock()
-	turn := &attempt{account: a, model: name, generation: generation, sent: sent.UnixMilli()}
+	turn := &attempt{account: a, model: name, generation: generation, sent: momentOf(sent).run}
 	turn.hear(&http.Response{StatusCode: 200, Header: h})
 	return turn.over
 }
 
 // An answer's figures are from before its own request. The Gateway books that
-// request until a reading is from after its end, and from then on it counts here
+// request until a reading is from after its end. From then on it counts here,
 // until a figure can include it.
 func TestFinishedRequestsThatNoFigureShows(t *testing.T) {
 	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
@@ -344,9 +344,9 @@ func TestFinishedRequestsThatNoFigureShows(t *testing.T) {
 		// Let the first reading grow old, since one is used for 45 seconds.
 		time.Sleep(time.Minute)
 		round(3, "0.92", "rejected")
-		check("still booked by the Gateway", 800, true)
-		time.Sleep(46 * time.Second)
 		check("no longer booked", 500, true)
+		time.Sleep(46 * time.Second)
+		check("a while later", 500, true)
 		// Sent before two of the last round had ended, so it says nothing of them.
 		early := time.Now()
 		round(2, "0.93", "rejected")
@@ -623,9 +623,8 @@ func TestAnOlderAnswerOpensNoEndedSignIn(t *testing.T) {
 		}
 		e := a.quota.evidence()
 		e.mu.Lock()
-		plan, asked := e.plan, early.UnixMilli()
-		e.absorb(plan, asked, time.Now().UnixMilli())
-		out, next := e.ended.is, time.Until(e.page.next)
+		e.absorb(e.plan, momentOf(early).run, momentOf(time.Now()))
+		out, next := e.out.why == outRefused, time.Until(e.page.next)
 		e.mu.Unlock()
 		if !out || next > 10*time.Minute {
 			t.Errorf("an older page: out=%t, asked again in %s", out, next)
@@ -654,17 +653,24 @@ func TestAnUnknownLimitLeavesSiblingsAlone(t *testing.T) {
 	})
 }
 
-// One unreadable row of the page closes its family. If the page is silent after
-// that, requests find out how that family stands.
+// One unreadable row of the page closes its family until the page answers
+// again, and nobody else.
 func TestAnUnreadableRowBeforeSilence(t *testing.T) {
 	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
 		f.live(t, a, fableModel, 5*time.Minute, 20*time.Second)
 		c.set(func() {
 			c.oddOnce = fmt.Sprintf(`{"five_hour":{"utilization":41,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"seven_day_fable":{"utilization":"many"}}`, stamp(c.sessionEnd), stamp(c.weekEnd))
 		})
-		got := f.live(t, a, fableModel, 3*time.Hour-10*time.Minute, 20*time.Second)
-		if c.oddOnce != "" || got.served == got.wanted || got.served < got.wanted-100 {
-			t.Fatalf("%+v", got)
+		if got := f.live(t, a, sonnetModel, 2*time.Hour, 20*time.Second); c.oddOnce != "" || got.served != got.wanted {
+			t.Fatalf("another family has to go on: %+v", got)
+		}
+		if serves(f.row(t, fableModel), time.Now()) {
+			t.Error("open although nobody knows how that week stands")
+		}
+		c.refuseFor(0)
+		f.live(t, a, sonnetModel, 3*time.Hour, time.Minute)
+		if !serves(f.row(t, fableModel), time.Now()) {
+			t.Error("a good answer of the page has to open it")
 		}
 	})
 }
@@ -684,20 +690,20 @@ func TestWhatIsClosedWhenTheClockIsSetBack(t *testing.T) {
 		looks  []look
 	}{
 		"a refused sign-in": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
-			e.hear(e.generation, sonnetModel, 401, http.Header{}, at.UnixMilli(), at)
+			e.hear(e.generation, sonnetModel, 401, http.Header{}, momentOf(at).run, at)
 		}, []look{{0, false}, {9 * time.Minute, false}, {11 * time.Minute, true}}},
 		"an answer without sense": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
-			e.odd, e.oddUntil = &reading{blocked: usageBlocks{flags: invalidUsage}}, at.Add(endedRetry).UnixMilli()
-		}, []look{{0, false}, {9 * time.Minute, false}, {11 * time.Minute, true}}},
+			e.leave(outUnusable, 0, momentOf(at))
+		}, []look{{0, false}, {50 * time.Second, false}, {70 * time.Second, true}}},
 		"an empty limit without a date": {sonnetModel, true, func(e *claudeEvidence, at time.Time) {
-			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), at.UnixMilli(), at)
+			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), momentOf(at).run, at)
 		}, []look{{0, false}, {5*time.Hour + 30*time.Second, false}, {5*time.Hour + 2*time.Minute, true}}},
 		"a limit nobody knows": {fableModel, false, func(e *claudeEvidence, at time.Time) {
-			e.hear(e.generation, fableModel, 429, unified("7d_new-status", "rejected"), at.UnixMilli(), at)
+			e.hear(e.generation, fableModel, 429, unified("7d_new-status", "rejected"), momentOf(at).run, at)
 		}, []look{{0, false}, {50 * time.Minute, false}, {62 * time.Minute, true}}},
 		// Its date is three hours after the clock was set back, and three more.
 		"an empty limit with a date": {sonnetModel, false, func(e *claudeEvidence, at time.Time) {
-			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), at.UnixMilli(), at)
+			e.hear(e.generation, sonnetModel, 429, unified("5h-status", "rejected"), momentOf(at).run, at)
 		}, []look{{0, false}, {5*time.Hour + 40*time.Minute, false}, {6*time.Hour + 2*time.Minute, true}}},
 		"nothing at all": {sonnetModel, false, func(*claudeEvidence, time.Time) {}, []look{{0, true}, {time.Hour, true}, {9 * time.Hour, true}}},
 	} {
@@ -707,15 +713,11 @@ func TestWhatIsClosedWhenTheClockIsSetBack(t *testing.T) {
 					c.session, c.sessionEnd = 0, time.Time{}
 				}
 				f.row(t, tc.model)
-				e := a.quota.evidence()
-				e.mu.Lock()
-				e.page.mute = true
-				e.mu.Unlock()
-				now := time.Now()
+				e, now := a.quota.evidence(), time.Now()
 				tc.happen(e, now)
 				for _, look := range tc.looks {
 					at := now.Add(look.after - back).UnixMilli()
-					r, _ := e.standing("v", false, at, false)
+					r, _ := e.standing("v", false, moment{at, momentOf(now.Add(look.after)).run}, false)
 					if open := r.usableAt(at) && !r.blocked.denies(tc.model); open != look.open {
 						t.Errorf("%s after the clock was set back: open=%t, %+v", look.after, open, r)
 					}
@@ -725,7 +727,7 @@ func TestWhatIsClosedWhenTheClockIsSetBack(t *testing.T) {
 	}
 }
 
-// Finished requests go on counting, and figures keep their age.
+// Finished requests go on counting, and the reading is from now.
 func TestFiguresWhenTheClockIsSetBack(t *testing.T) {
 	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
 		f.row(t, sonnetModel)
@@ -734,21 +736,13 @@ func TestFiguresWhenTheClockIsSetBack(t *testing.T) {
 		for range 3 {
 			ran(a, sonnetModel, time.Now(), h)()
 		}
-		back := time.Now().Add(-3 * time.Hour)
-		for after, want := range map[time.Duration]int{0: 800, 50 * time.Second: 500} {
-			e := a.quota.evidence()
-			e.mu.Lock()
-			saved := e.claudeState
-			saved.limits = slices.Clone(e.limits)
-			e.mu.Unlock()
-			at := back.Add(after).UnixMilli()
-			r, _ := e.standing("v", false, at, false)
-			if left(r, "five_hour") != want || r.ObservedAt > at || at-r.ObservedAt > figureStandsMs {
-				t.Errorf("%s after: %d left, observed %d ms before, want %d", after, left(r, "five_hour"), at-r.ObservedAt, want)
+		for _, after := range []time.Duration{0, 50 * time.Second} {
+			now := time.Now().Add(after)
+			at := now.Add(-3 * time.Hour).UnixMilli()
+			r, _ := a.quota.evidence().standing("v", false, moment{at, momentOf(now).run}, false)
+			if left(r, "five_hour") != 500 || r.ObservedAt != at {
+				t.Errorf("%s after: %d left, observed %d ms before", after, left(r, "five_hour"), at-r.ObservedAt)
 			}
-			e.mu.Lock()
-			e.claudeState = saved
-			e.mu.Unlock()
 		}
 	})
 }
@@ -852,18 +846,16 @@ func TestARetryThatMeetsAnEmptyLimit(t *testing.T) {
 
 // Four requests that were out together are one refusal, not four tries.
 func TestRefusalsAtTheSameTimeAreOne(t *testing.T) {
-	for status, wait := range map[int]time.Duration{401: endedRetry, 403: forbiddenRetry} {
+	for status, wait := range map[int]time.Duration{401: 10 * time.Minute, 403: time.Minute} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
 				f.row(t, sonnetModel)
-				e := a.quota.evidence()
-				sent := time.Now()
+				e, sent := a.quota.evidence(), time.Now()
 				for range 8 {
 					time.Sleep(100 * time.Millisecond)
-					now := time.Now()
-					e.hear(e.generation, sonnetModel, status, http.Header{}, sent.UnixMilli(), now)
+					e.hear(e.generation, sonnetModel, status, http.Header{}, momentOf(sent).run, time.Now())
 				}
-				if got := time.UnixMilli(e.ended.retryAt).Sub(sent); !e.ended.is || got > wait+time.Second {
+				if got := time.Duration(e.out.until-momentOf(sent).run) * time.Millisecond; e.out.why == inService || got > wait+time.Second {
 					t.Errorf("tried again after %s, want %s", got, wait)
 				}
 			})

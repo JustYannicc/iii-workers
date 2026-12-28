@@ -34,9 +34,7 @@ var claudePace = pagePace{
 type pageClock struct {
 	pace pagePace
 	// Until when the page refuses, as far as anybody knows.
-	refused time.Time
-	// The last question got no answer.
-	mute        bool
+	refused     time.Time
 	next, asked time.Time
 	backoff     time.Duration
 	failures    int
@@ -111,19 +109,16 @@ func (m *quotaMember) evidence() *claudeEvidence {
 	return m.group.claude
 }
 
-// outrun reports a reading that something has opened or closed since.
+// outrun reports a reading that something, or time alone, has opened or closed
+// since.
 func (m *quotaMember) outrun(r reading) bool {
 	e := m.evidence()
-	if e == nil || r.madeAt == 0 {
+	if e == nil || r.shut == "" {
 		return false
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.known {
-		// Time alone can close it, when nothing was said of extra usage.
-		e.reshut(time.Now().UnixMilli())
-	}
-	return e.turns != r.turn && !e.page.pace.always
+	return !e.page.pace.always && e.shut(momentOf(time.Now())) != r.shut
 }
 
 // turn says whether to ask the page now. If so, no one else does until settled.
@@ -169,33 +164,31 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 		close(e.page.out)
 		e.page.out = nil
 	}
-	at := now.UnixMilli()
-	refused := said.status == http.StatusUnauthorized || said.status == http.StatusForbidden
-	e.page.mute = said.unread && !refused
+	at := momentOf(now)
 	switch {
 	case said.status == http.StatusTooManyRequests:
 		e.page.refusedAt(now, said.retryAfter, e.known)
-	case refused:
+	case said.status == http.StatusUnauthorized:
 		e.page.failed(now)
-		e.ended = endedSignIn{}
-		e.end(r.denied, endedRetry, at, at)
+		e.leave(outRefused, at.run+refusedOutMs, at)
+	case said.status == http.StatusForbidden:
+		e.page.failed(now)
+		e.leave(outDenied, at.run+refusedOutMs, at)
 	case said.unread:
 		e.page.failed(now)
 	case r.paidAt != 0:
 		e.page.answered(now)
 		e.page.sooner(now)
-		e.paid, e.pagePaid, e.doubted, e.disputed = true, true, false, false
-		e.ended, e.heardAt = endedSignIn{}, at
-		e.turns++
+		e.leave(outExtra, never, at)
+		e.extraSaid, e.heardAt = false, at.run
 	case !r.Healthy:
 		e.page.failed(now)
 		e.page.heard = now
-		e.odd, e.oddUntil = &r, r.blocked.closedUntil(at)
-		e.ended, e.heardAt = endedSignIn{}, at
-		e.turns++
+		e.leave(outUnusable, r.blocked.closedUntil(at), at)
+		e.out.blocked, e.heardAt = r.blocked, at.run
 	default:
 		e.page.answered(now)
-		e.absorb(r, askedAt.UnixMilli(), at)
+		e.absorb(r, momentOf(askedAt).run, at)
 	}
 	if until := retryTime(said.retryAfter, now); said.status != http.StatusTooManyRequests && until.After(e.page.next) && until.Sub(now) <= longestRefusal {
 		e.page.next = until
@@ -226,7 +219,7 @@ func (a *slot) observeClaude(ctx context.Context, e *claudeEvidence, version str
 		case <-ctx.Done():
 		}
 	}
-	r, _ := e.standing(version, held, time.Now().UnixMilli(), false)
+	r, _ := e.standing(version, held, momentOf(time.Now()), false)
 	return r
 }
 
@@ -238,20 +231,19 @@ func (t *attempt) hear(res *http.Response) {
 	if e == nil {
 		return
 	}
-	at := time.Now()
-	closed, used := e.hear(t.generation, t.model, res.StatusCode, res.Header, t.sent, at)
+	now := time.Now()
+	changed, used := e.hear(t.generation, t.model, res.StatusCode, res.Header, t.sent, now)
 	t.spent.Store(&used)
 	if t.left.Load() {
 		// Nobody waited for this answer.
 		t.over()
 	}
-	if !closed {
+	if !changed {
 		return
 	}
-	now := at.UnixMilli()
-	r, _ := e.standing("", false, now, true)
+	r, _ := e.standing("", false, momentOf(now), true)
 	if !r.Healthy {
-		r = reading{Connected: true, ObservedAt: now, blocked: usageBlocks{all: true}}
+		r = reading{Connected: true, ObservedAt: now.UnixMilli(), blocked: usageBlocks{all: true}}
 	}
 	a.quota.veto(a.quota.begin(), r)
 }
@@ -259,7 +251,7 @@ func (t *attempt) hear(res *http.Response) {
 // over notes that the request has ended.
 func (t *attempt) over() {
 	first := !t.left.Swap(true)
-	e, now := t.account.quota.evidence(), time.Now().UnixMilli()
+	e, now := t.account.quota.evidence(), time.Now()
 	if e == nil {
 		return
 	}
@@ -277,7 +269,7 @@ func (a *slot) goAlone() (generation uint64, done func(), err error) {
 	if e == nil {
 		return 0, func() {}, nil
 	}
-	generation, done, ok := e.alone(time.Now().UnixMilli())
+	generation, done, ok := e.alone(momentOf(time.Now()))
 	if !ok {
 		return 0, nil, quotaRefusal{wait: 1}
 	}
@@ -291,7 +283,7 @@ func (a *slot) captured(last evidence, now time.Time) evidence {
 	if e == nil || last.version == "" || !last.Connected {
 		return last
 	}
-	r, known := e.standing(last.version, last.notRotated, now.UnixMilli(), true)
+	r, known := e.standing(last.version, last.notRotated, momentOf(now), true)
 	if !known {
 		return last
 	}
@@ -300,14 +292,11 @@ func (a *slot) captured(last evidence, now time.Time) evidence {
 
 const usagePagesName = "X-Pool-Usage-Pages"
 
-// One answer without its limits is no news. This many show that Claude does not
-// name them, and that the account closes on what the pool counts instead.
-const countedFrom = 10
-
 // Which Claude accounts have a usage page that was asked and gives no answer,
 // and since when. "never" means that none came since this sign-in or this start
-// of the proxy, so the account does not serve. "counted" means that answers do
-// not name a limit they use either.
+// of the proxy, so the account does not serve. "counted" means that answers
+// have not named the limit of five hours or the common week for an hour either.
+// The account then closes on what the pool counts.
 func (p *pool) usagePages(now time.Time) string {
 	parts := []string{"v1"}
 	for _, name := range p.order {
@@ -317,7 +306,9 @@ func (p *pool) usagePages(now time.Time) string {
 		}
 		e.mu.Lock()
 		page, counted := e.page, ""
-		if slices.ContainsFunc(e.limits, func(l claudeLimit) bool { return l.unnamed >= countedFrom }) {
+		if slices.ContainsFunc(e.limits, func(l claudeLimit) bool {
+			return limitScope(l.name) == "" && hasHeader(l.name) && e.heardAt-max(l.heardAt, momentOf(e.page.heard).run) > wordHolds
+		}) {
 			counted = ",counted"
 		}
 		e.mu.Unlock()
