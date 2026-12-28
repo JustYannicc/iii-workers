@@ -447,7 +447,15 @@ if (which === 'back-to-end') {
   // Large text, and the longest word.
   await row('Compare the two flats').scrollIntoViewIfNeeded()
   await move('Compare the two flats', -290)
-  await p.waitForTimeout(1500)
+  // Its notice lies over the end of the list, and goes by itself. The test's mouse still lies where Undo was tapped, which no phone has.
+  const notice = p.locator('[data-undo-notice]')
+  if (webkit) {
+    await p.waitForTimeout(6500)
+    console.log(`     with the mouse left on it the notice is ${await notice.count() ? 'still there' : 'gone'} after 6.5 s`)
+    await p.mouse.move(5, 5)
+  }
+  await notice.waitFor({ state: 'detached', timeout: 8000 })
+  check('the notice goes by itself', true)
   await p.getByText('Archived', { exact: true }).last().scrollIntoViewIfNeeded()
   await p.getByText('Archived', { exact: true }).last().tap()
   await row('Compare the two flats').waitFor()

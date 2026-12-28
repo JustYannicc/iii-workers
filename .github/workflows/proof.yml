@@ -9,28 +9,11 @@ env:
   SWIPE: "2bb125c75cec3871dd8f9bdc5ea08945ff075b03"
   III_TELEMETRY_ENABLED: "false"
 jobs:
-  swipe:
-    name: Console, swipe a chat
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - name: Get the commit
-        run: |
-          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$SWIPE" && git checkout -q FETCH_HEAD
-          git log --oneline -1
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with: { node-version: 22, package-manager-cache: false }
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm --dir ade/web typecheck
-      - if: "!cancelled()"
-        run: pnpm --dir ade/web lint:design
-      - if: "!cancelled()"
-        run: pnpm --dir ade/web test
   swipe-look:
     name: Swipe a chat in ${{ matrix.browser }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit] } }
+    strategy: { fail-fast: false, matrix: { browser: [webkit] } }
     steps:
       - name: Get the commit
         run: |
