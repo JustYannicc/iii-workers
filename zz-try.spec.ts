@@ -235,6 +235,7 @@ test('database: it comes back as it was left', async ({ page, stack }) => {
   await expect(async () => void (await sql('create table if not exists orders (id integer primary key, status text, total integer)'))).toPass({ timeout: 60_000, intervals: [1_000] })
   await sql("insert into orders (status, total) values ('open', 40), ('paid', 250), ('paid', 120), ('void', 900)")
   await sql('create table customers (id integer primary key, name text)')
+  await sql("insert into customers (name) values ('Ada')")
   await openSession(page, stack)
   const open = (chat: string) =>
     stack.invoke('ade::workspace::open', { screen: 'ext:database', belongs_to: 'chat', conversation_id: chat })
