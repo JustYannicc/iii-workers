@@ -27,7 +27,7 @@ import { notifyPerson } from "./callees.ts";
 import { connectionsAt, consolesFrom } from "./consoles.ts";
 import type { Ends } from "./contracts.ts";
 import { usesOf } from "./declared-in-use.ts";
-import type { Use } from "./declared-in-use.ts";
+import type { UseSaid } from "./declared-in-use.ts";
 import { dayNamed } from "./ends.ts";
 import { noticesOver } from "./notices-over.ts";
 import {
@@ -145,7 +145,7 @@ export interface Watched {
   /** The same: since when its checks could not finish. */
   readonly unchecked_since?: string | undefined;
   /** Whether the worker its copy is for uses it; none for an account no worker is asked about. */
-  readonly use?: Use | undefined;
+  readonly use?: Pick<UseSaid, "isConfirmed" | "use"> | undefined;
 }
 
 /** Whether a sign-in that stopped is news to its person, and one they can mend by signing in. */
@@ -228,18 +228,22 @@ export const uncheckedNow = (
 
 /**
  * The same of an account its worker does not use. It is over once the worker does, or is not asked any
- * more; while nobody can tell, a signed-out account's included, what was told stands.
+ * more, or the account is signed out, which has a notice of its own. While the worker does not say it
+ * again, what was told stands, and what was not told yet is seen anew: two looks in a row have to say it.
  */
 export const unusedNow = (
   { status, use }: Watched,
   before: UnusedTold | undefined,
   now: number
 ): UnusedTold | undefined => {
-  if (use === undefined || use === "used") {
+  if (use === undefined || use.use === "used" || status !== "connected") {
     return undefined;
   }
-  return use === "unused" && status === "connected"
-    ? (before ?? { seen_at: now })
+  if (use.isConfirmed) {
+    return before ?? { seen_at: now };
+  }
+  return before?.told_at === undefined && before?.notice === undefined
+    ? undefined
     : before;
 };
 
@@ -444,7 +448,7 @@ const watched = Effect.gen(function* watching() {
 /** What of an account a message may tell now, the first that is due going out. */
 const topicsOf = (row: Watched): readonly Topic[] => {
   if (row.status === "connected") {
-    return row.use === "unused"
+    return row.use?.isConfirmed === true
       ? ["unused", "ends", "unchecked"]
       : ["ends", "unchecked"];
   }
@@ -465,7 +469,7 @@ const dueNow = (row: Watched, note: Note, now: number): Topic | undefined =>
       return about.unsure === true && now - about.told_at >= DAY;
     }
     if (topic === "unused") {
-      // A worker that just started, or whose settings are being changed, acts as nobody for a moment.
+      // Only the second look in a row: whoever changes the settings just now is not told of it.
       return now - about.seen_at >= SETTLES;
     }
     const waits = row.looks_again === true ? LOOKS_AGAIN : SETTLES;
@@ -632,7 +636,7 @@ export const tellPerson = Effect.fnUntraced(
     const rows = yield* watched;
     const uses = yield* usesOf(yield* accountsIncludingSteps());
     for (const { key, row: listed } of rows) {
-      const row = { ...listed, use: uses.get(key)?.use };
+      const row = { ...listed, use: uses.get(key) };
       const stored = Option.getOrElse(yield* told.get(key), () => NOTHING);
       const before = withoutTaken(stored, taken);
       const note = noteNow(row, before, now, hours * 3_600_000);

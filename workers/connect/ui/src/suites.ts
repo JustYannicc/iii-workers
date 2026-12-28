@@ -953,7 +953,15 @@ const accountRow = (
   if (account.app_account !== undefined) {
     row.appAccount = account.app_account;
   }
-  if (account.not_used_by !== undefined) {
+  if (
+    account.not_used_by !== undefined &&
+    // One that is stopped, or can't be told of, is no fault of its setup: its row says that instead.
+    members.every(
+      ({ declared }) =>
+        declared === undefined ||
+        (declared.owner === "running" && declared.held !== true)
+    )
+  ) {
     row.notUsedBy = account.not_used_by;
   }
   notConfirmed(row, account, on[0]);

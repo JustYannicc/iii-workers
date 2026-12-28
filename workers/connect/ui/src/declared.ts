@@ -245,12 +245,22 @@ export const lostBySwitch = (
   return lines.length === 0 ? undefined : lines.join(" ");
 };
 
-/** What is said of an account that works at its service while what it is for doesn't use it. */
-const unusedLine = (suite: SuiteRow, by: string): string => {
+/**
+ * What is said of an account that works at its service while what it is for doesn't use it. While its
+ * service can't be checked, only what was found before can be.
+ */
+const unusedLine = (
+  suite: SuiteRow,
+  { proof }: AccountRow,
+  by: string
+): string => {
   const [given, again] =
     suite.keyHere === undefined
       ? ["sign-in", "Signing in again"]
       : ["key", "Another key"];
+  if (proof === "unreachable") {
+    return `iii's ${logoOf(by).title} didn't use this ${given} when it was last checked, and ${suite.name} couldn't be checked just now.`;
+  }
   return `${suite.name} accepts this ${given}, but iii's ${logoOf(by).title} doesn't use it. ${again} won't change that: whoever runs this server needs to correct its setup.`;
 };
 
@@ -286,7 +296,7 @@ export const declaredAccountLine = (
   }
   return row.notUsedBy === undefined
     ? undefined
-    : unusedLine(suite, row.notUsedBy);
+    : unusedLine(suite, row, row.notUsedBy);
 };
 
 const PASTE_AGAIN = "Paste the key again.";

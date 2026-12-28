@@ -11,6 +11,7 @@ import {
   copies,
   holderOf,
   isFor,
+  nameFor,
   sameHolder,
   sameName,
   sameReaders,
@@ -19,6 +20,7 @@ import type { Copy } from "./declared-copy-records.ts";
 import { acceptedEntries, perAccountCopy } from "./declared-entries.ts";
 import type { Handover } from "./declared-entries.ts";
 import { permissionFor } from "./declared-permission.ts";
+import { deliveryKey } from "./delivery-rules.ts";
 import { fingerprintOf, holdsOurs } from "./delivery-secrets.ts";
 import { atSite } from "./sites.ts";
 
@@ -62,6 +64,42 @@ const holdsKeyNow = Effect.fnUntraced(function* holdsKeyNow(
 });
 
 /**
+ * Whether an account's copy is where its entry puts it and holds its sign-in or key as it is now, as
+ * connect reads it back, and may be kept current there.
+ */
+export const copyStands = Effect.fnUntraced(function* copyStands(
+  service: Service,
+  handover: Handover,
+  record: AccountRecord
+) {
+  const key = deliveryKey(service.id, record.account, perAccountCopy(handover));
+  const copy = Option.getOrUndefined(yield* copies.get(key));
+  // Only the sign-in as last renewed, of an account that needs nobody.
+  if (
+    copy?.holder === undefined ||
+    copy.writing !== undefined ||
+    record.status !== "connected" ||
+    !sameHolder(copy.holder, holderOf(record)) ||
+    !sameName(copy.secret, nameFor(handover, record.account)) ||
+    !sameReaders(copy.readers, handover.readers) ||
+    !(yield* holdsKeyNow(service, record, copy))
+  ) {
+    return false;
+  }
+  // One it may not write anew is not kept current, whatever it holds now.
+  const permission = yield* permissionFor(service, handover, record).pipe(
+    Effect.catchTag("ServiceUnavailable", () => Effect.void)
+  );
+  if (permission === undefined) {
+    return false;
+  }
+  return yield* holdsOurs(copy).pipe(
+    Effect.map(Option.isSome),
+    Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false))
+  );
+});
+
+/**
  * Where one fixed-name copy stands for the suite's default account: held, off when the account has
  * not turned that service on and nothing is kept for another, or waits for its person with its own
  * copy still there, or pending.
@@ -88,33 +126,9 @@ const standingOf = Effect.fnUntraced(function* standingOf(
   ) {
     return "off" as const;
   }
-  // Only the sign-in as last renewed, of an account that needs nobody.
-  if (
-    copy?.holder === undefined ||
-    copy.writing !== undefined ||
-    record.status !== "connected" ||
-    !sameHolder(copy.holder, holderOf(record)) ||
-    !sameName(copy.secret, handover.secret) ||
-    !sameReaders(copy.readers, handover.readers) ||
-    !(yield* holdsKeyNow(service, record, copy))
-  ) {
-    return "pending" as const;
-  }
-  // One it may not write anew is not kept current, whatever it holds now.
-  const permission = yield* permissionFor(service, handover, record).pipe(
-    Effect.catchTag("ServiceUnavailable", () => Effect.void)
-  );
-  if (permission === undefined) {
-    return "pending" as const;
-  }
-  return yield* holdsOurs(copy).pipe(
-    Effect.map((held) =>
-      Option.isSome(held) ? ("held" as const) : ("pending" as const)
-    ),
-    Effect.catchTag("TokenStoreFailed", () =>
-      Effect.succeed("pending" as const)
-    )
-  );
+  return (yield* copyStands(service, handover, record))
+    ? ("held" as const)
+    : ("pending" as const);
 });
 
 /**

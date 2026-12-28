@@ -17,11 +17,14 @@ import { onTestFinished, test } from "vitest";
 
 import { peopleAt } from "../src/acts-as.ts";
 import { notifyPerson, withdrawNotice, workersList } from "../src/callees.ts";
+import { retryMissedChecks } from "../src/check-recovery.ts";
 import { retryChecks } from "../src/check.ts";
 import { checksFinished, isServiceAccount } from "../src/contracts.ts";
 import type { DeclaredEntry, Service } from "../src/contracts.ts";
+import { syncDeclared } from "../src/declared-copies.ts";
 import { Declared, judge } from "../src/declared-entries.ts";
 import type { Declarations } from "../src/declared-entries.ts";
+import { InUse } from "../src/declared-use-look.ts";
 import { registerDeclared } from "../src/declared.ts";
 import {
   checkAccountLive,
@@ -204,6 +207,16 @@ const calledBy =
       within: undefined,
     });
 
+/** Lets a second look that goes on come to its end, the wait before its last question included. */
+const lookEnds = Effect.gen(function* ending() {
+  const { looks } = yield* InUse;
+  yield* TestClock.adjust("11 seconds");
+  yield* waitFor("the second look to end", () => looks.size === 0);
+});
+
+/** What the list says once the look that a first list began is over. */
+const toldThen = told.pipe(Effect.andThen(lookEnds), Effect.andThen(told));
+
 const NOTHING = { "ada-example-com": "nothing" };
 const UNUSED = { "ada-example-com": "slack" };
 
@@ -242,9 +255,13 @@ test("an account whose copy the worker's settings do not name is told to connect
         assert.deepEqual(yield* told.pipe(calledBy(other)), NOTHING, other);
       }
       assert.equal(asked(), 0);
-      assert.deepEqual(yield* told.pipe(calledBy("browser:tab")), UNUSED);
+      assert.deepEqual(yield* told.pipe(calledBy("browser:tab")), NOTHING);
       // Once before its copy was handed over again, and once after.
       assert.equal(asked(), 2);
+      yield* lookEnds;
+      // And once more, eleven seconds later. Only then is it said.
+      assert.equal(asked(), 1);
+      assert.deepEqual(yield* told.pipe(calledBy("browser:tab")), UNUSED);
       const quick = yield* listAccountsLive.handler({ delivery: false });
       assert.doesNotMatch(JSON.stringify(quick), /not_used_by/u);
       // Its settings are put right.
@@ -263,10 +280,11 @@ test("a copy that is gone is handed over once more, and then it is in use", asyn
       made.secrets.delete(ADA);
       assert.deepEqual(yield* told, NOTHING);
       assert.equal(made.secrets.get(ADA), "key-of-ada");
-      // Gone again at once: it is not handed over a second time so soon.
+      // Gone again at once: it is not handed over a second time so soon, and the settings, which are
+      // right, are not blamed for it.
       made.secrets.delete(ADA);
       yield* TestClock.adjust("1 minute");
-      assert.deepEqual(yield* told, UNUSED);
+      assert.deepEqual(yield* toldThen, NOTHING);
       assert.equal(made.secrets.has(ADA), false);
       yield* TestClock.adjust("9 minutes");
       assert.deepEqual(yield* told, NOTHING);
@@ -335,7 +353,7 @@ test("of two accounts only the one the worker does not act as is told", async ()
     Effect.gen(function* two() {
       yield* connects("ada");
       yield* connects("bo");
-      assert.deepEqual(yield* told, {
+      assert.deepEqual(yield* toldThen, {
         "ada-example-com": "slack",
         "bo-example-com": "nothing",
       });
@@ -363,7 +381,7 @@ test("a copy of one name is for the default account: another is not missed", asy
       assert.deepEqual(yield* told, all);
       state.workspaces = { main: "SLACK_OTHER_COPY" };
       yield* TestClock.adjust("1 minute");
-      assert.deepEqual(yield* told, { ...all, "bo-example-com": "slack" });
+      assert.deepEqual(yield* toldThen, { ...all, "bo-example-com": "slack" });
     })
   );
 });
@@ -421,8 +439,8 @@ const checks = () =>
 
 test.each([
   // A 403 may be a firewall's: connect asks again after five minutes, not after one.
-  ["is away", 503, "10 seconds"],
-  ["takes no more calls for now", 429, "10 seconds"],
+  ["is away", 503, "20 seconds"],
+  ["takes no more calls for now", 429, "20 seconds"],
   ["doesn't allow it", 403, "5 minutes"],
 ] as const)(
   "an account is not called unused while its service %s, and is once that is back and the settings are still wrong",
@@ -435,18 +453,18 @@ test.each([
         const back = goesAway(status);
         yield* TestClock.adjust("1 minute");
         // The worker acts as nobody, and connect's own proof is a minute old.
-        assert.deepEqual(yield* told, NOTHING);
+        assert.deepEqual(yield* toldThen, NOTHING);
         const before = checks();
         asked();
         // A page left open asks neither: connect's own next try does.
-        yield* TestClock.adjust("50 seconds");
+        yield* TestClock.adjust("40 seconds");
         assert.deepEqual(yield* told, NOTHING);
         assert.deepEqual([asked(), checks() - before], [0, 0]);
         yield* TestClock.adjust(wait);
         state.workspaces = { main: "SLACK_OTHER_USER_TOKEN" };
         back();
         yield* retryChecks("timer");
-        assert.deepEqual(yield* told, UNUSED);
+        assert.deepEqual(yield* toldThen, UNUSED);
       })
     );
   }
@@ -458,7 +476,7 @@ test("an account found unused stays so while its service is away, and is used as
   await exercise(
     Effect.gen(function* established() {
       yield* connects("ada");
-      assert.deepEqual(yield* told, UNUSED);
+      assert.deepEqual(yield* toldThen, UNUSED);
       const back = goesAway();
       yield* checkAccountLive.handler({
         account: "ada-example-com",
@@ -493,7 +511,7 @@ test("an account found unused stays so in a list that does not wait for the next
   await exercise(
     Effect.gen(function* slowly() {
       yield* connects("ada");
-      assert.deepEqual(yield* told, UNUSED);
+      assert.deepEqual(yield* toldThen, UNUSED);
       yield* TestClock.adjust("61 seconds");
       const first = yield* Deferred.make<undefined>();
       const second = yield* Deferred.make<undefined>();
@@ -517,7 +535,7 @@ test("an account found unused stays so while its worker fails or says nothing in
   await exercise(
     Effect.gen(function* silent() {
       yield* connects("ada");
-      assert.deepEqual(yield* told, UNUSED);
+      assert.deepEqual(yield* toldThen, UNUSED);
       state.fails = true;
       yield* TestClock.adjust("2 minutes");
       assert.deepEqual(yield* told, UNUSED);
@@ -547,7 +565,7 @@ test("while one account's service gives no yes, another found unused stays so", 
       yield* connects("ada");
       yield* connects("bo");
       const ada = { "ada-example-com": "slack", "bo-example-com": "nothing" };
-      assert.deepEqual(yield* told, ada);
+      assert.deepEqual(yield* toldThen, ada);
       goesAway();
       state.workspaces = {};
       yield* TestClock.adjust("1 minute");
@@ -575,14 +593,21 @@ test("a key only its owner reads is not sent to ask whether its service takes it
     Effect.gen(function* ownersOnly() {
       yield* connects("ada");
       const before = checks();
-      assert.deepEqual(yield* told, NOTHING);
+      assert.deepEqual(yield* toldThen, NOTHING);
       assert.equal(checks() - before, 0);
     })
   );
 });
 
-test("a check the person asks for asks the worker anew", async () => {
+test("a check the person asks for asks the worker anew, and the list says while that goes on", async () => {
   const { asked, exercise, state } = slackWorld();
+  const checking = list.pipe(
+    Effect.map(({ accounts }) => {
+      const [row] = accounts;
+      assert.ok(row !== undefined && isServiceAccount(row));
+      return row.use_checking;
+    })
+  );
   await exercise(
     Effect.gen(function* checked() {
       yield* connects("ada");
@@ -595,34 +620,42 @@ test("a check the person asks for asks the worker anew", async () => {
         account: "ada-example-com",
         service: "slack",
       });
+      assert.equal(yield* checking, true);
+      assert.equal(yield* checking.pipe(calledBy("harness")), undefined);
+      yield* lookEnds;
       assert.deepEqual(yield* told, UNUSED);
+      assert.equal(yield* checking, undefined);
     })
   );
 });
 
-test("pages that ask together share one question and one hand-over", async () => {
+test("pages that ask together share each question and one hand-over", async () => {
   const { asked, exercise, state } = slackWorld();
   state.workspaces = {};
   await exercise(
     Effect.gen(function* together() {
       yield* connects("ada");
       asked();
-      const pages = yield* Effect.all([told, told, told], {
+      const pages = Effect.all([told, told, told], {
         concurrency: "unbounded",
       });
-      assert.deepEqual(pages, [UNUSED, UNUSED, UNUSED]);
+      assert.deepEqual(yield* pages, [NOTHING, NOTHING, NOTHING]);
       assert.equal(asked(), 2);
+      yield* lookEnds;
+      assert.equal(asked(), 1);
+      assert.deepEqual(yield* pages, [UNUSED, UNUSED, UNUSED]);
+      assert.equal(asked(), 0);
     })
   );
 });
 
-test("a list does not wait for a slow second answer: the pages read again once it is there", async () => {
-  const { called, exercise, state } = slackWorld();
-  state.workspaces = {};
+test("a list does not wait for a slow answer after the hand-over: the pages read again once it is there", async () => {
+  const { called, exercise, made, state } = slackWorld();
   const questions = () => called.filter((id) => id === STATUS).length;
   await exercise(
     Effect.gen(function* late() {
       yield* connects("ada");
+      made.secrets.delete(ADA);
       const first = yield* Deferred.make<undefined>();
       const second = yield* Deferred.make<undefined>();
       state.silent = first;
@@ -639,7 +672,7 @@ test("a list does not wait for a slow second answer: the pages read again once i
       yield* waitFor("the pages to be told", () =>
         called.includes(checksFinished.id)
       );
-      assert.deepEqual(yield* told, UNUSED);
+      assert.deepEqual(yield* told, NOTHING);
     })
   );
 });
@@ -664,12 +697,15 @@ test("no other worker's function is called, and nothing the worker says goes int
       yield* connects("ada");
       called.length = 0;
       kept.push(JSON.stringify(yield* list));
+      yield* lookEnds;
+      kept.push(JSON.stringify(yield* list));
       state.fails = true;
       yield* TestClock.adjust("1 minute");
       kept.push(JSON.stringify(yield* list));
       assert.deepEqual(
         [...new Set(called)].filter((id) => !id.startsWith("state::")),
-        [STATUS]
+        // And connect's own word to its pages.
+        [STATUS, checksFinished.id]
       );
       assert.ok(traced.some((line) => line.includes(STATUS)));
       assert.deepEqual(
@@ -751,6 +787,18 @@ test.each<[string, unknown, string | undefined]>([
     "acts_as_without_copy",
   ],
   ["no path", { ...ENTRY, acts_as: { read: STATUS } }, "entry_unreadable"],
+  // Two sites may give one id to two people. No declared service has a site at all.
+  [
+    "a site each account gives",
+    {
+      ...ENTRY,
+      description: {
+        ...slack,
+        site: { example: "acme", kind: "label", name: "workspace" },
+      },
+    },
+    "address_chosen_later",
+  ],
 ])("an acts_as with %s is judged by its code", (_what, entry, reason) => {
   assert.equal(judge([entry], true)[0]?.reason, reason);
 });
@@ -760,6 +808,161 @@ const ids = (answer: Json, people: string) =>
     Option.map((found) => [...found]),
     Option.getOrUndefined
   );
+
+const TEAM = {
+  ...ENTRY,
+  store_as: { readers: ["slack"], secret: "SLACK_TEAM_COPY" },
+};
+
+test("a copy connect could not write is not blamed on the worker's settings", async () => {
+  const { exercise, made } = slackWorld();
+  await exercise(
+    Effect.gen(function* notWritten() {
+      yield* connects("ada");
+      made.secrets.delete(ADA);
+      made.refuseWrites.add(ADA);
+      assert.deepEqual(yield* toldThen, NOTHING);
+      // Nor within the ten minutes in which it is not handed over again.
+      yield* TestClock.adjust("2 minutes");
+      assert.deepEqual(yield* toldThen, NOTHING);
+    })
+  );
+});
+
+test("a name held by a secret connect may not read is not blamed on the worker's settings", async () => {
+  const { exercise, made } = slackWorld();
+  await exercise(
+    Effect.gen(function* forbidden() {
+      yield* connects("ada");
+      made.secrets.set(ADA, "somebody-elses");
+      made.forbidden.add(ADA);
+      assert.deepEqual(yield* toldThen, NOTHING);
+    })
+  );
+});
+
+test("a new default whose copy can't be written is not blamed on the worker's settings", async () => {
+  const { exercise, made, state } = slackWorld(TEAM);
+  state.workspaces = { main: "SLACK_TEAM_COPY" };
+  await exercise(
+    Effect.gen(function* switched() {
+      yield* connects("ada");
+      yield* connects("bo");
+      made.refuseWrites.add("SLACK_TEAM_COPY");
+      yield* setDefaultAccountLive.handler({
+        account: "bo-example-com",
+        service: "slack",
+      });
+      yield* TestClock.adjust("1 minute");
+      const all = { "ada-example-com": "nothing", "bo-example-com": "nothing" };
+      assert.deepEqual(yield* toldThen, all);
+    })
+  );
+});
+
+test("a worker that acts as nobody for some seconds is never told of", async () => {
+  const { called, exercise, state } = slackWorld();
+  // As Slack's does after a start: a secret it could not read is not read again for ten seconds.
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* momentary() {
+      yield* connects("ada");
+      assert.deepEqual(yield* told, NOTHING);
+      yield* TestClock.adjust("9 seconds");
+      assert.deepEqual(yield* told, NOTHING);
+      state.workspaces = { main: ADA };
+      called.length = 0;
+      yield* lookEnds;
+      assert.deepEqual(yield* told, NOTHING);
+      assert.ok(!called.includes(checksFinished.id));
+    })
+  );
+});
+
+test("a look asks its last question only after ten seconds, and an answer that has the account meanwhile ends it", async () => {
+  const { exercise, state } = slackWorld();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* meanwhile() {
+      const { looks } = yield* InUse;
+      yield* connects("ada");
+      assert.deepEqual(yield* told, NOTHING);
+      yield* TestClock.adjust("10 seconds");
+      // Longer than the rest of a look takes.
+      yield* connects("bo");
+      assert.equal(looks.size, 1);
+      state.workspaces = { main: ADA };
+      const all = { "ada-example-com": "nothing", "bo-example-com": "nothing" };
+      assert.deepEqual(yield* told, all);
+      state.workspaces = {};
+      yield* TestClock.adjust("1 second");
+      yield* waitFor("the second look to end", () => looks.size === 0);
+      assert.deepEqual(yield* told, all);
+    })
+  );
+});
+
+test("a copy that is lost while a look goes on, or written only then, is not blamed on the settings", async () => {
+  const { exercise, made, state } = slackWorld();
+  await exercise(
+    Effect.gen(function* onTheWay() {
+      yield* connects("ada");
+      state.workspaces = {};
+      assert.deepEqual(yield* told, NOTHING);
+      made.secrets.delete(ADA);
+      yield* lookEnds;
+      assert.deepEqual(yield* told, NOTHING);
+      // Now it is not there at first: the worker may keep that it could not read it.
+      made.refuseWrites.add(ADA);
+      yield* TestClock.adjust("10 minutes");
+      assert.deepEqual(yield* told, NOTHING);
+      made.refuseWrites.delete(ADA);
+      yield* syncDeclared();
+      assert.equal(made.secrets.get(ADA), "key-of-ada");
+      yield* lookEnds;
+      assert.deepEqual(yield* told, NOTHING);
+    })
+  );
+});
+
+test("an open page learns within a minute that an account is used again, and its service is not asked for it", async () => {
+  const { called, exercise, state } = slackWorld();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* again() {
+      yield* connects("ada");
+      yield* Effect.forkChild(retryMissedChecks);
+      assert.deepEqual(yield* toldThen, UNUSED);
+      const before = checks();
+      state.workspaces = { main: ADA };
+      called.length = 0;
+      yield* TestClock.adjust("1 minute");
+      yield* waitFor("the pages to be told", () =>
+        called.includes(checksFinished.id)
+      );
+      assert.equal(checks() - before, 0);
+      assert.deepEqual(yield* told, NOTHING);
+    })
+  );
+});
+
+test("a check the person asks for begins a second look, however short a while ago the last one was", async () => {
+  const { exercise, state } = slackWorld();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* pressed() {
+      yield* connects("ada");
+      const back = goesAway();
+      assert.deepEqual(yield* toldThen, NOTHING);
+      back();
+      yield* checkAccountLive.handler({
+        account: "ada-example-com",
+        service: "slack",
+      });
+      assert.deepEqual(yield* toldThen, UNUSED);
+    })
+  );
+});
 
 test("the ids are found through lists in lists, and a place that is not there says nothing", () => {
   assert.deepEqual(ids({ me: { id: 7 } }, "me.id"), ["7"]);
@@ -775,8 +978,8 @@ test("the ids are found through lists in lists, and a place that is not there sa
   );
 });
 
-test("the person is told once of an account its worker does not use, and that goes once it is used", async () => {
-  const { exercise, state } = slackWorld();
+/** iii's notify beside Slack's worker, and the scheduled look that tells the person. */
+const notified = () => {
   const said: (typeof notifyPerson.input.Type)[] = [];
   const takenBack: string[] = [];
   const notify = serve(
@@ -794,13 +997,95 @@ test("the person is told once of an account its worker does not use, and that go
     )
   );
   const look = tellPerson(() => "Slack").pipe(Effect.provide(notify));
+  return { look, said, takenBack };
+};
+
+test("a finding the worker does not confirm since sends no notice", async () => {
+  const { exercise, state } = slackWorld();
+  const { look, said } = notified();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* unconfirmed() {
+      yield* connects("ada");
+      assert.deepEqual(yield* toldThen, UNUSED);
+      state.fails = true;
+      for (let round = 0; round < 3; round += 1) {
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(yield* look, 0);
+      }
+      // One that is confirmed, one that is not, and one again: never two in a row.
+      for (const fails of [false, true, false]) {
+        state.fails = fails;
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(yield* look, 0);
+      }
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      assert.equal(said.length, 1);
+    })
+  );
+});
+
+test("no notice goes out while the service can't be checked", async () => {
+  const { exercise, state } = slackWorld();
+  const { look } = notified();
+  state.workspaces = {};
+  await exercise(
+    Effect.gen(function* unreachable() {
+      yield* connects("ada");
+      assert.deepEqual(yield* toldThen, UNUSED);
+      goesAway();
+      yield* checkAccountLive.handler({
+        account: "ada-example-com",
+        service: "slack",
+      });
+      for (let round = 0; round < 3; round += 1) {
+        yield* TestClock.adjust("10 minutes");
+        assert.equal(yield* look, 0);
+      }
+      assert.deepEqual(yield* told, UNUSED);
+    })
+  );
+});
+
+test("the notice of an account that is not used goes once its sign-in is over", async () => {
+  const { exercise, state } = slackWorld();
+  const { look, said, takenBack } = notified();
+  state.workspaces = {};
+  onTestFinished(() => {
+    provider.keys.set("key-of-ada", PEOPLE.ada);
+  });
+  await exercise(
+    Effect.gen(function* signedOut() {
+      yield* connects("ada");
+      assert.deepEqual(yield* toldThen, UNUSED);
+      yield* look;
+      yield* TestClock.adjust("10 minutes");
+      assert.equal(yield* look, 1);
+      provider.keys.delete("key-of-ada");
+      yield* checkAccountLive.handler({
+        account: "ada-example-com",
+        service: "slack",
+      });
+      yield* look;
+      assert.deepEqual(takenBack, [said[0]?.deliveryId]);
+    })
+  );
+});
+
+test("the person is told once of an account its worker does not use, and that goes once it is used", async () => {
+  const { exercise, state } = slackWorld();
+  const { look, said, takenBack } = notified();
   await exercise(
     Effect.gen(function* telling() {
       yield* connects("ada");
       assert.equal(yield* look, 0);
       state.workspaces = {};
       yield* TestClock.adjust("10 minutes");
-      // It may be a moment's: only the next look tells.
+      // It may be a moment's: this look only begins to find out.
+      assert.equal(yield* look, 0);
+      yield* lookEnds;
+      yield* TestClock.adjust("10 minutes");
       assert.equal(yield* look, 0);
       yield* TestClock.adjust("10 minutes");
       assert.equal(yield* look, 1);
