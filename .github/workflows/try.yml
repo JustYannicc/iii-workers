@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     env: { SKIP_UI_BUILD: "1" }
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ed08468b1f99b0a3f6875fa9effde2d60b023159 && git checkout -q FETCH_HEAD
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 9d5e6dd35ae5bc8e2f7ae173900ceef9958f0a19 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ide/ui build
       - run: rustup show active-toolchain || rustup toolchain install
       - working-directory: ide
@@ -29,7 +29,7 @@ jobs:
     steps:
       - name: Get the commit and the script
         run: |
-          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 0eed8b9c2fc1ce58bb86b6c40ba9975cb7f2d970 && git checkout -q FETCH_HEAD
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git dc5b38550fc2af87636c214f36a9933b9bc3f55c && git checkout -q FETCH_HEAD
           git fetch -q --depth 1 https://github.com/${{ github.repository }}.git ${{ github.sha }} && git show FETCH_HEAD:zz-try.spec.ts > ade/web/e2e/zz-try.spec.ts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with: { name: bin, run-id: 52163904119, github-token: "${{ github.token }}", path: got }
