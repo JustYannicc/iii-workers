@@ -22,7 +22,7 @@ import {
   setWatched,
 } from "./contracts.ts";
 import type { WriteCheck } from "./contracts.ts";
-import { fanOut, stamped } from "./fan-out.ts";
+import { fanOut, incompleteProblems, stamped } from "./fan-out.ts";
 import { providerContracts } from "./provider.ts";
 import { settings } from "./settings.ts";
 import type { NotOffered, NotPossible, Problem, Progress } from "./shapes.ts";
@@ -145,7 +145,12 @@ export const listListsLive = implement(listLists, ({ limit, ...input }) =>
         stamped(source.account ?? value.account, value.lists)
       ),
       next_cursors,
-      problems,
+      problems: [
+        ...problems,
+        ...results.flatMap(({ source, value }) =>
+          incompleteProblems(source, value.incomplete)
+        ),
+      ],
     };
   })
 );

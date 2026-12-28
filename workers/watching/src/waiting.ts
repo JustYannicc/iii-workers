@@ -8,7 +8,7 @@ import { call } from "iii-effect";
 import { together, withIdsOf } from "./by-thing.ts";
 import type { Together } from "./by-thing.ts";
 import type { Waiting } from "./contracts.ts";
-import { asProblem, fanOut, sourceKey } from "./fan-out.ts";
+import { asProblem, fanOut, incompleteProblems, sourceKey } from "./fan-out.ts";
 import { readPlays } from "./finished.ts";
 import type { Plays } from "./finished.ts";
 import {
@@ -116,6 +116,7 @@ const servicesLists = ({ accounts, services }: Narrowed) =>
           );
           return {
             account: page.account,
+            incomplete: page.incomplete,
             isCut: page.next_cursor !== null,
             next_cursor: null,
             read,
@@ -132,6 +133,7 @@ const servicesLists = ({ accounts, services }: Narrowed) =>
           message: `${sourceKey(source)} has more ${what} than were read; read the rest with watching::lists::list and watching::list-items::list.`,
         });
       };
+      said.push(...incompleteProblems(source, value.incomplete));
       if (value.isCut) {
         cut("lists");
       }

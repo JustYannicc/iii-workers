@@ -1,6 +1,6 @@
 // Plex's lists behind the watching layer: On Deck, the plex.tv watchlist and the server's video
 // playlists; reading them a page at a time, and putting items on and taking them off.
-import { Effect, Schema } from "effect";
+import { Duration, Effect, Result, Schema } from "effect";
 import { EvlogLogger, implement } from "iii-effect";
 import {
   NotPossible,
@@ -27,68 +27,121 @@ const note = (fields: Record<string, unknown>) =>
     log.set({ plex: fields });
   });
 
+/** Its items come from the server. */
+const ON_DECK_LIST: List = {
+  editable: false,
+  id: ON_DECK,
+  kind: "continue",
+  name: "On Deck",
+  service: "plex",
+};
+/** Kept at plex.tv, whatever server the account reaches. */
+const WATCHLIST_LIST: List = {
+  editable: true,
+  id: WATCHLIST,
+  kind: "watchlist",
+  name: "Watchlist",
+  service: "plex",
+  url: "https://app.plex.tv/desktop/#!/watchlist",
+};
+
+/** The server's lists: On Deck leads the first page, its video playlists follow, a page at a time. */
+const serversLists = (
+  account: string | undefined,
+  start: number,
+  size: number
+) =>
+  Effect.gen(function* readingServer() {
+    const { MediaContainer } = yield* toServer({
+      ...who(account),
+      method: "GET",
+      path: "/playlists",
+      query: { ...paging(start, size), playlistType: "video" },
+    }).pipe(
+      server.as(
+        container({
+          Metadata: Schema.optionalKey(Schema.Array(Playlist)),
+          totalSize: Schema.optionalKey(Schema.Finite),
+        })
+      )
+    );
+    const found = MediaContainer.Metadata ?? [];
+    return {
+      next_cursor: nextOf(start, found.length, size, MediaContainer.totalSize),
+      playlists: found.map((each): List => ({
+        ...(each.leafCount === undefined ? {} : { count: each.leafCount }),
+        editable: each.smart !== true,
+        id: `playlist:${each.ratingKey}`,
+        kind: "playlist",
+        name: each.title,
+        service: "plex",
+      })),
+    };
+  });
+
+/**
+ * How long the server may take before the watchlist is answered without it: well under what the
+ * layer waits for a service (service_timeout_seconds), which has to do for the watchlist too.
+ */
+const SERVER_WITHIN = Duration.seconds(8);
+
+/** What is wrong with the account itself, which the watchlist needs as well. */
+const OF_THE_ACCOUNT = new Set(["account_not_found", "sign_in_required"]);
+
 export const listsLive = implement(
   watching.lists,
   ({ account, cursor, limit }) =>
-    watchingFailures(
-      Effect.gen(function* lists() {
-        const size = limit ?? 50;
-        const start = Number(cursor ?? 0) || 0;
-        const playlists = yield* toServer({
-          ...who(account),
-          method: "GET",
-          path: "/playlists",
-          query: { ...paging(start, size), playlistType: "video" },
-        }).pipe(
-          server.as(
-            container({
-              Metadata: Schema.optionalKey(Schema.Array(Playlist)),
-              totalSize: Schema.optionalKey(Schema.Finite),
+    Effect.gen(function* lists() {
+      const start = Number(cursor ?? 0) || 0;
+      const asked = watchingFailures(serversLists(account, start, limit ?? 50));
+      // A later page is the server's alone, so nothing is won by giving up on it early.
+      const read = yield* Effect.result(
+        start > 0
+          ? asked
+          : Effect.timeoutOrElse(asked, {
+              duration: SERVER_WITHIN,
+              orElse: () =>
+                Effect.fail(
+                  new ServiceFailed({
+                    code: "unavailable",
+                    reason: `reading it took longer than ${Duration.toSeconds(SERVER_WITHIN)} seconds`,
+                    service: "plex",
+                  })
+                ),
             })
-          )
-        );
-        const own: List[] = (playlists.MediaContainer.Metadata ?? []).map(
-          (each) => ({
-            ...(each.leafCount === undefined ? {} : { count: each.leafCount }),
-            editable: each.smart !== true,
-            id: `playlist:${each.ratingKey}`,
-            kind: "playlist",
-            name: each.title,
-            service: "plex",
-          })
-        );
-        yield* note({ playlists: own.length });
-        // On Deck and the watchlist lead the first page; playlists follow, a page at a time.
-        const fixed: List[] = [
-          {
-            editable: false,
-            id: ON_DECK,
-            kind: "continue",
-            name: "On Deck",
-            service: "plex",
-          },
-          {
-            editable: true,
-            id: WATCHLIST,
-            kind: "watchlist",
-            name: "Watchlist",
-            service: "plex",
-            url: "https://app.plex.tv/desktop/#!/watchlist",
-          },
-        ];
-        const found = playlists.MediaContainer.Metadata ?? [];
+      );
+      if (Result.isSuccess(read)) {
+        const { next_cursor, playlists } = read.success;
+        yield* note({ playlists: playlists.length });
         return {
-          account: yield* accountUsed(account, server),
-          lists: [...(start === 0 ? fixed : []), ...own],
-          next_cursor: nextOf(
-            start,
-            found.length,
-            size,
-            playlists.MediaContainer.totalSize
-          ),
+          account: yield* watchingFailures(accountUsed(account, server)),
+          lists: [
+            ...(start === 0 ? [ON_DECK_LIST, WATCHLIST_LIST] : []),
+            ...playlists,
+          ],
+          next_cursor,
         };
-      })
-    )
+      }
+      const { failure } = read;
+      // The watchlist needs no server, only the same sign-in.
+      if (
+        start > 0 ||
+        !(failure instanceof ServiceFailed) ||
+        OF_THE_ACCOUNT.has(failure.code)
+      ) {
+        return yield* Effect.fail(failure);
+      }
+      yield* note({ server_not_read: failure.code });
+      return {
+        account: yield* watchingFailures(accountUsed(account, plexTv)),
+        incomplete: {
+          code: failure.code,
+          reason: `On Deck and the playlists are missing, since the server could not be read: ${failure.reason}`,
+        },
+        lists: [WATCHLIST_LIST],
+        next_cursor: null,
+      };
+    })
 );
 
 export const listItemsLive = implement(

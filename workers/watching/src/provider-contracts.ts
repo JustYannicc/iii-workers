@@ -26,6 +26,7 @@ import {
   NextCursor,
   optional,
   Play,
+  ProblemCode,
   Progress,
   ProviderFailure,
   Seconds,
@@ -152,6 +153,10 @@ const make = (service: string) => {
       input: Schema.Struct({ account, cursor, limit }),
       output: Schema.Struct({
         account: used,
+        incomplete: optional(
+          Schema.Struct({ code: ProblemCode, reason: Schema.String }),
+          "Why some of the person's lists are missing from this answer, when only a part of the service could be read."
+        ),
         lists: Schema.Array(List),
         next_cursor: NextCursor,
       }),

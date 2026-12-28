@@ -491,6 +491,45 @@ const services = [
   ),
 ];
 
+test("a service read only in part gives what it could, and says why the rest is missing", async () => {
+  const seen = await answer(
+    withWatching([
+      versionLive("plex"),
+      implement(plex.lists, () =>
+        Effect.succeed({
+          account: "home",
+          incomplete: { code: "unavailable", reason: "the server is away" },
+          lists: [list("plex", "watchlist", "watch_later")],
+          next_cursor: null,
+        })
+      ),
+      implement(plex.listItems, () =>
+        Effect.succeed({
+          account: "home",
+          entries: [{ item: film("plex", "7") }],
+          next_cursor: null,
+        })
+      ),
+    ]),
+    Effect.all([call(listLists, {}), call(listLater, {})])
+  );
+  const [lists, waits] = seen;
+  assert.ok(lists.lists.some(({ id }) => id === "watchlist"));
+  assert.deepEqual(
+    waits.waiting.map(({ item }) => item.id),
+    ["7"]
+  );
+  for (const { problems } of seen) {
+    assert.deepEqual(problems, [
+      {
+        code: "unavailable",
+        message: "plex (unavailable): the server is away",
+        service: "plex",
+      },
+    ]);
+  }
+});
+
 test("the services' own lists are taken in, each thing once with every list it is on", async () => {
   const seen = await answer(
     withWatching(services),
