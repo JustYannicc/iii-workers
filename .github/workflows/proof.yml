@@ -16,10 +16,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "like T3, types and lint", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f, kind: lint }
-          - { name: "like T3, all tests 1", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f, kind: test, tests: "--shard=1/3", times: 1 }
-          - { name: "like T3, all tests 2", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f, kind: test, tests: "--shard=2/3", times: 1 }
-          - { name: "like T3, all tests 3", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f, kind: test, tests: "--shard=3/3", times: 1 }
+          - { name: "like T3, types and lint", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95, kind: lint }
+          - { name: "like T3, all tests 1", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95, kind: test, tests: "--shard=1/3", times: 1 }
+          - { name: "like T3, all tests 2", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95, kind: test, tests: "--shard=2/3", times: 1 }
+          - { name: "like T3, all tests 3", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95, kind: test, tests: "--shard=3/3", times: 1 }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -43,9 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { kind: like, on: "like T3, desktop", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f }
-          - { kind: like, on: "like T3, other sizes", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f }
-          - { kind: like, on: "like T3, a phone", commit: 80eb349f2e6ce41cec9ff39d91a22a10cc7c413f }
+          - { kind: like, on: "like T3, desktop", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95 }
+          - { kind: like, on: "like T3, the new box", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95 }
+          - { kind: like, on: "like T3, other sizes", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95 }
+          - { kind: like, on: "like T3, a phone", commit: a41f09836fe8773aff6eb1f46058b0c4f1f07a95 }
     name: try, ${{ matrix.kind }}, ${{ matrix.on }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
