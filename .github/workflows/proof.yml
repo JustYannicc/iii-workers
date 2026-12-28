@@ -17,7 +17,7 @@ jobs:
         what: [a word for more effort, the project dialog, /clear and /goal]
         part: [1, 2]
     env:
-      COMMIT: ${{ matrix.what == '/clear and /goal' && 'c2e6e72d0cdc4d97d86f239328b469dcbc9972b2' || matrix.what == 'the project dialog' && '9dc90144f83cd9092e0d36df7c554ea2f37f7f06' || '270ff3e1bc11304873db882ea6793731f08f852d' }}
+      COMMIT: ${{ matrix.what == '/clear and /goal' && 'c2e6e72d0cdc4d97d86f239328b469dcbc9972b2' || matrix.what == 'the project dialog' && '9dc90144f83cd9092e0d36df7c554ea2f37f7f06' || '4ed81f056ebad9ca6f68c844a7ac4bcf3b9d135e' }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: a word for more effort, commit: 270ff3e1bc11304873db882ea6793731f08f852d, tests: e2e/skill-phrases.spec.ts e2e/model-picker.spec.ts }
+          - { what: a word for more effort, commit: 4ed81f056ebad9ca6f68c844a7ac4bcf3b9d135e, tests: e2e/skill-phrases.spec.ts e2e/model-picker.spec.ts }
           - { what: the project dialog, commit: 9dc90144f83cd9092e0d36df7c554ea2f37f7f06, tests: --config e2e/tool-switches-harness/playwright.config.ts }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
@@ -120,3 +120,22 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           cargo test --locked --all-features every_function_of_the_repository
+  without:
+    name: the tests of the effort's prefix fail without its fix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 4ed81f056ebad9ca6f68c844a7ac4bcf3b9d135e && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - shell: bash {0}
+        run: |
+          git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 270ff3e1bc11304873db882ea6793731f08f852d
+          cd ade/web && node scripts/generate-vendor-shims.mjs
+          box=src/components/chat/composer/tiptap/prompt-words old=src/components/chat/lexical/prompt-prefix
+          pnpm exec vitest run $box.test.tsx $old.test.ts || { echo "red with the fix"; exit 1; }
+          for file in $box $old; do
+            git show FETCH_HEAD:ade/web/$file.ts > $file.ts
+            pnpm exec vitest run $(ls $file.test.ts*) > out.log 2>&1 && { echo "green without the fix: $file"; exit 1; }
+            grep -E '^ *(FAIL|Tests) |AssertionError' out.log | sort -u
+            grep -qE 'Tests +1 failed' out.log || { cat out.log; exit 1; }
+          done
