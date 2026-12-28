@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, openSession, test } from './harness-stack'
 
@@ -28,6 +28,10 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
   const home = path.join(path.dirname(shop), 'ada')
   mkdirSync(path.join(home, 'notes'), { recursive: true })
   writeFileSync(path.join(home, 'notes/plan.md'), 'water the pear tree\n')
+  writeFileSync(path.join(home, 'notes/old.zip'), 'old')
+  const archive = path.join(shop, 'work/shots.zip')
+  // More than two pieces.
+  writeFileSync(archive, Buffer.from(Array.from({ length: 2_600_000 }, (_, i) => (i * 31) % 251)))
   const log = openSync(path.join(PICS, 'ide.log'), 'a')
   const ide = spawn(path.join(BIN, 'ide'), ['--config', path.join(REPO, 'ide/config.yaml'), '--url', stack.ready.engine_url], { cwd: shop, env: { ...process.env, HOME: home }, stdio: ['ignore', log, log] })
   const failed: string[] = []
@@ -53,7 +57,7 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       await page.waitForTimeout(1_000)
     }
     say('folder', await call('session::patch-meta', { session_id, set: { fs_scope: { root: shop } } }))
-    const text = 'Look at [the greeting](work/greet.txt:12) and [the other](work/other.txt). My notes: `~/notes/plan.md`. The chart: `work/chart.png`.'
+    const text = 'Look at [the greeting](work/greet.txt:12) and [the other](work/other.txt). My notes: `~/notes/plan.md`. The chart: `work/chart.png`. All of them: [the archive](work/shots.zip), and one from home: `~/notes/old.zip`.\n\n' + `![the senders](${picture})`
     say('reply', await call('session::append', { session_id, message: { role: 'assistant', content: [{ type: 'text', text }], stop_reason: 'end', model: 'made-up', provider: 'made-up', timestamp: Date.now() } }))
     await openSession(page, stack)
     const link = (name: string) => page.getByRole('button', { name, exact: true }).first()
@@ -152,6 +156,60 @@ test('a file link opens in a window over the chat', async ({ page, stack }) => {
       const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: 'Download' }).click()])
       expect(download.suggestedFilename()).toBe('chart.png')
       expect(readFileSync(await download.path())).toEqual(readFileSync(picture))
+    })
+    const menu = page.getByRole('menu')
+    const saved = async (name: string, from: string) => {
+      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30_000 }), menu.getByRole('menuitem', { name: 'Download' }).click()])
+      expect(download.suggestedFilename()).toBe(name)
+      expect(readFileSync(await download.path()).equals(readFileSync(from))).toBe(true)
+    }
+    await step('13 a click on an archive opens its menu', async () => {
+      await link('the archive').click()
+      await expect(menu).toBeVisible()
+      say('menu', await menu.getByRole('menuitem').allTextContents())
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${PICS}/13-archive-menu.png` })
+      await saved('shots.zip', archive)
+      await expect(page.getByText(/^Downloading/)).toHaveCount(0)
+    })
+    await step('14 one from the home folder', async () => {
+      await link('~/notes/old.zip').click()
+      await saved('old.zip', path.join(home, 'notes/old.zip'))
+    })
+    await step('15 a right click on a file, in the dark', async () => {
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await link('the other').click({ button: 'right' })
+      await expect(menu).toBeVisible()
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${PICS}/15-dark-menu.png` })
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toContain('the other')
+      await page.emulateMedia({ colorScheme: 'light' })
+    })
+    await step('16 the keyboard opens it at the link', async () => {
+      await link('the greeting').focus()
+      await page.keyboard.press('Shift+F10')
+      await expect(menu).toBeVisible()
+      const [at, box] = [await link('the greeting').boundingBox(), await menu.boundingBox()]
+      say('link and menu', at, box)
+      expect(Math.abs((box?.x ?? 0) - (at?.x ?? 0))).toBeLessThan(200)
+      await page.keyboard.press('Escape')
+    })
+    await step('17 a picture named by its path', async () => {
+      const chip = page.getByRole('button', { name: 'the senders' }).first()
+      await chip.click({ button: 'right' })
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: `${PICS}/17-picture-menu.png` })
+      await saved('chart.png', picture)
+    })
+    await step('18 a file that is gone says so', async () => {
+      rmSync(archive)
+      await link('the archive').click()
+      await menu.getByRole('menuitem', { name: 'Download' }).click()
+      const alert = page.getByRole('alert').filter({ hasText: /\S/ }).first()
+      await expect(alert).toBeVisible({ timeout: 15_000 })
+      say('alert', await alert.textContent())
     })
     expect(failed).toEqual([])
   } finally {

@@ -1,33 +1,32 @@
-name: A file link in a window over the chat
+name: The menu of a file link, and checks everywhere
 on:
   push:
-    branches: ["proof/file-window-2"]
+    branches: ["proof/file-menu-1"]
 permissions:
   contents: read
 env:
-  COMMIT: 66dac0a3d4f3586a0e7a1da77d733aad4e47f1ef
+  COMMIT: d5ccfa038f7e1600aa82f90a71f228b51ac3aab5
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: "window, types", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: "window, design lint", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "pnpm lint:design" }
-          - { name: "window, console tests 1 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
-          - { name: "window, console tests 2 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
-          - { name: "window, console tests 3 of 3", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
-          - { name: "window, IDE types and tests", commit: c07051cf3fbd867777d9dfce8797114345b16eb7, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "download, IDE types and tests", commit: 67d56d704b17956b02569a6cbd372dd966b16902, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "open picture, IDE types and tests", commit: d24b4887c9b70219ed2be4a17ad4ae06b024a460, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "home, types", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
-          - { name: "home, design lint", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "pnpm lint:design" }
-          - { name: "home, console tests 1 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
-          - { name: "home, console tests 2 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
-          - { name: "home, console tests 3 of 3", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
-          - { name: "home, IDE types and tests", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
-          - { name: "home, IDE worker tests", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo test --locked --lib" }
-          - { name: "home, IDE worker lint", commit: ed76eff31431f220369bf09aef940fdaee8bcd59, folder: ide, run: "rustup show active-toolchain || rustup toolchain install; pnpm --dir ui build && cargo fmt -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: "menu, types", commit: ae0e3c6684181e4b33b862e9f5ffacf8cb60d425, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "menu, design lint", commit: ae0e3c6684181e4b33b862e9f5ffacf8cb60d425, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "menu, console tests 1 of 3", commit: ae0e3c6684181e4b33b862e9f5ffacf8cb60d425, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "menu, console tests 2 of 3", commit: ae0e3c6684181e4b33b862e9f5ffacf8cb60d425, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "menu, console tests 3 of 3", commit: ae0e3c6684181e4b33b862e9f5ffacf8cb60d425, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "checks, types", commit: 156a2b68e318fae68917882c3b90655ac4ad7eb9, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "checks, design lint", commit: 156a2b68e318fae68917882c3b90655ac4ad7eb9, folder: ade/web, run: "pnpm lint:design" }
+          - { name: "checks, console tests 1 of 3", commit: 156a2b68e318fae68917882c3b90655ac4ad7eb9, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "checks, console tests 2 of 3", commit: 156a2b68e318fae68917882c3b90655ac4ad7eb9, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "checks, console tests 3 of 3", commit: 156a2b68e318fae68917882c3b90655ac4ad7eb9, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "all six, types", commit: d5ccfa038f7e1600aa82f90a71f228b51ac3aab5, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit" }
+          - { name: "all six, console tests 1 of 3", commit: d5ccfa038f7e1600aa82f90a71f228b51ac3aab5, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=1/3" }
+          - { name: "all six, console tests 2 of 3", commit: d5ccfa038f7e1600aa82f90a71f228b51ac3aab5, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=2/3" }
+          - { name: "all six, console tests 3 of 3", commit: d5ccfa038f7e1600aa82f90a71f228b51ac3aab5, folder: ade/web, run: "node scripts/generate-vendor-shims.mjs && pnpm exec vitest run --shard=3/3" }
+          - { name: "all six, IDE types and tests", commit: d5ccfa038f7e1600aa82f90a71f228b51ac3aab5, folder: ide/ui, run: "pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
