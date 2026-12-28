@@ -1,4 +1,4 @@
-name: iii main merged into four, and settling
+name: Settling, and iii's main in the chat list's stack
 on:
   push:
     branches: ["proof/**"]
@@ -10,14 +10,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: settle, at: a07a03f3318bc980d073c9a69ba14cc89214db25, crate: session-manager, what: clippy }
-          - { pr: settle, at: a07a03f3318bc980d073c9a69ba14cc89214db25, crate: session-manager, what: tests }
-          - { pr: 2711, at: 4827d2ac0f57b2e2438df58d4f8664ceb886a368, crate: session-manager, what: clippy }
-          - { pr: 2711, at: 4827d2ac0f57b2e2438df58d4f8664ceb886a368, crate: session-manager, what: tests }
-          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: harness, what: clippy }
-          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: harness, what: tests }
-          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: session-manager, what: tests }
-          - { pr: 3077, at: 42608ae3a7c9b83777a6055576d1e91ef48a4890, crate: harness/tests/integration, what: tests }
+          - { pr: settle, at: 08488fe0d2224610e99e5900742c1265273d4c1a, crate: session-manager, what: clippy }
+          - { pr: settle, at: 08488fe0d2224610e99e5900742c1265273d4c1a, crate: session-manager, what: tests }
+          - { pr: 2902, at: a059a782e17cb6cefb7e9b441718e73b4c119112, crate: session-manager, what: tests }
+          - { pr: 2947, at: 2868de9264bbb458bfb61b8190b12f9a4b9c998d, crate: harness, what: clippy }
+          - { pr: 2947, at: 2868de9264bbb458bfb61b8190b12f9a4b9c998d, crate: harness, what: tests }
+          - { pr: 2947, at: 2868de9264bbb458bfb61b8190b12f9a4b9c998d, crate: harness/tests/integration, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -48,12 +46,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 2742, at: cf07e46081846f9bcab6f93e94a3aa829ebec19f, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: 2742, at: cf07e46081846f9bcab6f93e94a3aa829ebec19f, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: 2742, at: cf07e46081846f9bcab6f93e94a3aa829ebec19f, what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm run build" }
-          - { pr: 2927, at: cd86863c131b67c3cb7faaaf05386cdd654c18b4, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
-          - { pr: 2927, at: cd86863c131b67c3cb7faaaf05386cdd654c18b4, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
-          - { pr: 2927, at: cd86863c131b67c3cb7faaaf05386cdd654c18b4, what: "types, design lint, build", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm run build" }
+          - { pr: 3348, at: b690f2d74cc3f35d56ad10717b254273824d6d82, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 3348, at: b690f2d74cc3f35d56ad10717b254273824d6d82, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 3348, at: b690f2d74cc3f35d56ad10717b254273824d6d82, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: 3325, at: aa057a6228a9eb69861db5888c4887b673f6dcc6, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 3325, at: aa057a6228a9eb69861db5888c4887b673f6dcc6, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 3325, at: aa057a6228a9eb69861db5888c4887b673f6dcc6, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: 2984, at: 6ab87d99fc1db2bf25dcbff8bfcfd19e79eeea42, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 2984, at: 6ab87d99fc1db2bf25dcbff8bfcfd19e79eeea42, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 2984, at: 6ab87d99fc1db2bf25dcbff8bfcfd19e79eeea42, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: 2948, at: dba39ce064ccd8bb78eb9bea79a3fb3c0b6f6124, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 2948, at: dba39ce064ccd8bb78eb9bea79a3fb3c0b6f6124, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 2948, at: dba39ce064ccd8bb78eb9bea79a3fb3c0b6f6124, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: 2740, at: 4149c0b4f7717c5eae518ce5271585343a29f22e, what: "tests, part 1 of 2", run: "pnpm exec vitest run --shard=1/2" }
+          - { pr: 2740, at: 4149c0b4f7717c5eae518ce5271585343a29f22e, what: "tests, part 2 of 2", run: "pnpm exec vitest run --shard=2/2" }
+          - { pr: 2740, at: 4149c0b4f7717c5eae518ce5271585343a29f22e, what: "types, design lint", run: "pnpm exec tsc -b --noEmit && node --run lint:design" }
+          - { pr: 2739, at: 87d97d66d4ae82c5217329af104974ddfb871fe4, what: "types, design lint, all tests", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vitest run" }
+          - { pr: 2856, at: 3c496a1f121fbd54f497cd8dbfd53be3de1d515f, what: "types, design lint, all tests", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vitest run" }
+          - { pr: 3198, at: 1998d01cc7a4a1934e4ce29e44b2d2c9738a44dd, what: "types, design lint, all tests", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vitest run" }
+          - { pr: 2854, at: 66db56f8d0b8442f1eb0355079b18436fc36a2ce, what: "types, design lint, all tests", run: "pnpm exec tsc -b --noEmit && node --run lint:design && pnpm exec vitest run" }
     name: "${{ matrix.pr }}: ade/web, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
