@@ -542,6 +542,47 @@ test.describe('like T3', () => {
     })
   })
 
+  test.describe('small', () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })
+    test('like T3, a phone', async ({ page, stack }) => {
+      await start(page, stack)
+      const { failed, picture, step } = steps(page, 'phone')
+      await page.waitForTimeout(5_000)
+      await step('new', async () => {
+        await says(page)
+        await picture('1-new')
+        await expect(row(page)).toBeVisible()
+        await expect(page.locator('.composer-tray')).toHaveCount(0)
+        const permissions = row(page).locator('[data-permission-button]')
+        await expect(permissions).toBeVisible()
+        expect((await permissions.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThan(1)
+      })
+      await step('the permissions', async () => {
+        await row(page).locator('[data-permission-button]').tap()
+        await page.waitForTimeout(700)
+        await picture('2-permissions')
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(500)
+      })
+      await step('the project', async () => {
+        await heading(page).getByRole('button').first().tap()
+        await page.waitForTimeout(700)
+        await picture('3-projects')
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(500)
+      })
+      await step('written', async () => {
+        await page.getByLabel('message composer').first().tap()
+        await page.keyboard.type('Tidy up the shop')
+        await page.waitForTimeout(400)
+        await picture('4-written')
+        await expect(row(page)).toBeVisible()
+      })
+      expect(failed).toEqual([])
+    })
+  })
+
   test('like T3, other sizes', async ({ page, stack }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     // Another machine is known, so the row names this one.
