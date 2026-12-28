@@ -17,6 +17,8 @@ jobs:
       max-parallel: 8
       matrix:
         of:
+          - {name: muse, commit: bf51ddde38970d1d7a5a5861553ea803c15853f5}
+          - {name: more, commit: 5fbbd09715df2d9c4dad6ae89a0daced8f7287be}
           - {name: single, commit: e65cb2fcd1c032f0b217d1dc3ae6a591776214bd}
           - {name: fxf, commit: 12efa9d52bcbbbff6e680f3a04b015363a796185}
           - {name: offered, commit: 927bac42cef9874303add061827252a0f36d3562}
@@ -62,7 +64,7 @@ jobs:
         of:
           - {name: card, commit: fc35240a924a4164cfcd0a4079fe5b37bd344f37}
           - {name: fields, commit: badd50b4da2af76cf56b985e78d75189a81d9110}
-          - {name: no-description, commit: 4d1a4811faf9437c1a6e807be52d219d67ae0b6b}
+          - {name: no-description, commit: 1ba386ac075ff818ebfb758116aa3eeb5169872a}
         part: [unit, integration, style]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -128,3 +130,34 @@ jobs:
         if: always()
         working-directory: tmux
         run: cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings
+  claude:
+    name: provider-claude-code each-block-once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 368ca3232997fc18701a2114a1e0d325b3dc58cf && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the worker's pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui web; do [ ! -d provider-claude-code/$p ] || pnpm --dir "provider-claude-code/$p" build; done
+      - name: Tests
+        working-directory: provider-claude-code
+        run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --no-fail-fast
+  home:
+    name: home's list of functions, no-description
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1ba386ac075ff818ebfb758116aa3eeb5169872a && git checkout -q FETCH_HEAD
+      - name: Build its page
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in ui native-ui web; do [ ! -d home/$p ] || pnpm --dir "home/$p" build; done
+      - name: Tests
+        working-directory: home
+        run: rustup show active-toolchain || rustup toolchain install; cargo test --locked --all-features --lib lines
