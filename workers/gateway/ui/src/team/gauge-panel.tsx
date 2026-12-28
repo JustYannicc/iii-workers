@@ -180,16 +180,17 @@ const describePace = (row: Estimate, dial: Dial, details: GaugeDetail[]) => {
       label: "Missing",
       value: `${absent}. It counts as unused, so spare quota may be lower and more accounts may be needed.`,
     });
-  } else if (row.largeRequests) {
-    details.unshift({
-      label: "Large requests",
-      value:
-        "Whether they fit beside each other within five hours changes with their order, so the dial can be a little off. It errs on the careful side.",
-    });
   } else if (row.upperBound) {
     details.unshift({
       label: row.window === "week" ? "Weekly limit" : "Upper limit",
       value: `${missed}, so spare quota may be lower. Growth is excluded. The dial may jump when those weeks drop out and growth returns.`,
+    });
+  }
+  if (row.largeRequests) {
+    const careful = row.upperBound ? "" : " It errs on the careful side.";
+    details.unshift({
+      label: "Large requests",
+      value: `Whether they fit beside each other within five hours changes with their order, so the dial can be a little off.${careful}`,
     });
   }
   if (row.speed !== undefined) {
