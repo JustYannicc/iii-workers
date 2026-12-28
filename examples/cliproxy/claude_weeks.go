@@ -262,6 +262,34 @@ func listedWeeks(data []byte, now int64) map[string]emptyWeek {
 	return weeks
 }
 
+// Whether an answer still names a period that ended in the last two minutes.
+func endedJustNow(data []byte, now int64) bool {
+	type limit struct {
+		Kind  string    `json:"kind"`
+		Reset time.Time `json:"resets_at"`
+	}
+	over := func(raw json.RawMessage) bool {
+		var l limit
+		if json.Unmarshal(raw, &l) != nil || l.Reset.IsZero() {
+			return false
+		}
+		end := evenReset(l.Reset)
+		return end <= now && now-end <= 2*pageLagMs
+	}
+	var body map[string]json.RawMessage
+	if json.Unmarshal(data, &body) != nil {
+		return false
+	}
+	for _, name := range []string{"five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "seven_day_fable"} {
+		if over(body[name]) {
+			return true
+		}
+	}
+	var rows []json.RawMessage
+	_ = json.Unmarshal(body["limits"], &rows)
+	return slices.ContainsFunc(rows, over)
+}
+
 // Whether a scope names a family, or models that the catalog knows.
 func inCatalog(scope string) bool {
 	if knownFamily(scope) {
@@ -320,7 +348,7 @@ func (a *slot) rememberWeeks(data []byte, u *usageWindows, ok bool, order uint64
 		for scope, week := range weeks {
 			if _, listed := shown[scope]; !listed && week.until > u.now {
 				u.blocked.refuseFamily(scope)
-				u.blocked.held = append(u.blocked.held, heldLimit{scope, week.until, week.estimated})
+				u.blocked.held = append(u.blocked.held, heldLimit{scope: scope, until: week.until, estimated: week.estimated})
 			}
 		}
 	}

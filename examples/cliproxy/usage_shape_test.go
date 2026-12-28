@@ -47,7 +47,7 @@ func TestClaudeUsageShape(t *testing.T) {
 		{"malformed list", common + `,"limits":{}`, 0, false, false, false},
 		{"malformed entry", common + `,"limits":[null]`, 0, false, false, false},
 		{"disabled", common + `,"extra_usage":{"is_enabled":false}`, 2, false, false, false},
-		{"paid", common + `,"extra_usage":{"is_enabled":true}`, 0, false, false, false},
+		{"paid", common + `,"extra_usage":{"is_enabled":true}`, 0, false, true, true},
 		{"no week", `"five_hour":` + legacy + `,"limits":[` + weekly + "]", 0, false, false, false},
 		{"null session", `"five_hour":null,"seven_day":` + legacy, 1, false, false, false},
 		{"malformed week", `"five_hour":` + legacy + `,"seven_day":{}`, 0, false, false, false},
