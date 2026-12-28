@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: e33ef34114157f89d03b6e18c7699c0ca1a6e46d
+  COMMIT: 7ce4524c8b522ce2d4d204287e1190311079f410
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -118,7 +118,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "3ad001f146e3e4a78b880fd9324f687d04eddcd4" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "52ebc2ed9507f81a23f1c8ea79308fa08f9db7a4" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
@@ -133,7 +133,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "3ad001f146e3e4a78b880fd9324f687d04eddcd4" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "52ebc2ed9507f81a23f1c8ea79308fa08f9db7a4" && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - working-directory: ade/web
         run: |
@@ -152,8 +152,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { what: of the settings page, commit: 56a885bd0a06559f91b756125659830d4d4749e0 }
-          - { what: with the phrases, commit: e33ef34114157f89d03b6e18c7699c0ca1a6e46d }
+          - { what: of the settings page, commit: 33fe3b40d299cebfdd454235ede96e7398678262 }
+          - { what: with the phrases, commit: 7ce4524c8b522ce2d4d204287e1190311079f410 }
     env: { SKIP_UI_BUILD: "1" }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
