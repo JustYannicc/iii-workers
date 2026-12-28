@@ -7,7 +7,6 @@ import { Effect, Redacted, References } from "effect";
 import type { Duration } from "effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { ForecastView } from "health-contract/forecast-view";
 import { GaugeView } from "health-contract/gauges";
 import { managedSession } from "iii-effect-adapters/managed-postgres";
 import { postgresTransport } from "iii-effect-adapters/postgres-transport";
@@ -27,6 +26,7 @@ import { PlanTimeout } from "./planning-inputs.ts";
 import { planBudgetMs } from "./planning-pressure.ts";
 import { readGaugePlan, readGauges, readProject } from "./queries.ts";
 import type { readSlot } from "./read-slot.ts";
+import { ThreadForecast } from "./report.ts";
 import type { Projection } from "./report.ts";
 import { requireServing, StopFlag } from "./shutdown.ts";
 import { PlanTooLarge, PlanningLimit } from "./stored-reading.ts";
@@ -110,7 +110,18 @@ export const forecastAnswer = <E, R>(
     ...(admittedThrough !== undefined && { admittedThrough }),
   }).pipe(
     Effect.flatMap((row) =>
-      published(row, minimumMode !== undefined, true, true)
+      published(row, minimumMode !== undefined, true, true).pipe(
+        Effect.map((view): typeof ThreadForecast.Type => ({
+          ...view,
+          stages: view.stages.map((stage, i) => ({
+            ...stage,
+            providers: stage.providers.map((provider, j) => {
+              const cause = row.stages[i]?.providers[j]?.cause;
+              return cause ? { ...provider, cause } : provider;
+            }),
+          })),
+        }))
+      )
     )
   );
 
@@ -289,7 +300,7 @@ export const threadRead =
         ...(admittedThrough !== undefined && { admittedThrough }),
       },
       spawn,
-      ForecastView
+      ThreadForecast
     ).pipe(Effect.mapError(unavailable));
 
 export const gaugeThread = (
