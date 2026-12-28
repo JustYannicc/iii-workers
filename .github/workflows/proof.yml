@@ -1,4 +1,4 @@
-name: A run whose provider is away, lint
+name: Schedules that wait, after a review
 on:
   push:
     branches: ["proof/schedules-13"]
@@ -10,7 +10,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: provider away cron lint, commit: 3be41158df2d96e9a90d35139f522de6e9d82a9a, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: the wait tests, commit: 071a061147cf4775844480569fb63811987261c7, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: the wait lint, commit: 071a061147cf4775844480569fb63811987261c7, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: one function tests, commit: 6ebebdc57812fecb757332136b8891a09b6ba0cc, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: one function lint, commit: 6ebebdc57812fecb757332136b8891a09b6ba0cc, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away tests, commit: 14622fd8e68e6eba16365968374d2a3f31d170b2, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: provider away lint, commit: 14622fd8e68e6eba16365968374d2a3f31d170b2, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away page, commit: d551acf1bde73eb9041c83ad243f48da63f01435, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
