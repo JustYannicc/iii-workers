@@ -218,6 +218,12 @@ func TestPaidUsageIsNamed(t *testing.T) {
 				time.Sleep(time.Minute)
 				check("paid_usage", out)
 				fields = ""
+				if tc.provider == "claude" {
+					// Without its word the page does not say that it is off.
+					time.Sleep(time.Minute)
+					check("paid_usage", out)
+					fields = `,"extra_usage":{"is_enabled":false}`
+				}
 				time.Sleep(time.Minute)
 				check("connected", "v1")
 			})
