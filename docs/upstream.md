@@ -5,7 +5,7 @@ What we would change in other people's software so that ours works, and what we 
 - **filed**: a pull request or issue is open or closed upstream; the line links it and gives its state.
 - **pr**: we have, or can write, the change; it goes out as a pull request with working code and tests their maintainers can merge as it stands, never a spec or a proposal on its own and never a draft. A change too big for one review goes out as its smallest complete piece, then the next.
 - **issue**: only where we cannot write the patch: the code is not public, or the decision is theirs before any code makes sense. It goes out with the evidence and the exact change asked for.
-- **ours**: not upstream, with the reason. Our service workers, our guard, the Effect layer and the 1Password store are ours to publish.
+- **ours**: not upstream, with the reason. Our service workers, our guard and the Effect layer are ours to publish.
 - **withdrawn**: no longer true, done upstream since, or a duplicate of another entry.
 
 An entry marked _security_ describes a way to read or change what one should not. It never goes into a public pull request or issue with a recipe: iii has no security policy and private reporting is off on both repositories, so those wait for a private channel (the only address iii publishes is its team address) or go out as a neutral change that does not describe the weakness.
@@ -789,7 +789,7 @@ A vault that held values but no key check pinned the first key that loaded, so a
 
 Status: **filed** [iii-hq/workers#2180](https://github.com/iii-hq/workers/pull/2180), merged as `4e4acd1f2`. The design-only [#2118](https://github.com/iii-hq/workers/pull/2118) before it was closed.
 
-The vault kept every value in its own encrypted file, so people who keep secrets in a password manager or a cloud secret manager copied them in and kept two copies current. With `backend: {provider: worker, worker: <name>}`, another worker holds the values of new secrets, while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114).
+The vault kept every value in its own encrypted file, so people who keep secrets in a password manager or a cloud secret manager copied them in and kept two copies current. With `backend: {provider: worker, worker: <name>}`, another worker holds the values of new secrets, while names, references, consumer lists, caller checks and events stay in `secrets`. Same pattern as `storage`'s `provider: worker` (#2114). [#3333](https://github.com/iii-hq/workers/pull/3333) adds the first such worker, `onepassword`, which keeps them in a 1Password vault.
 
 ### `secrets`: let the backend list the references the vault holds for it
 
@@ -1099,7 +1099,7 @@ An icon fetch needs public destinations even when other calls may use loopback. 
 
 Status: **filed** [iii-hq/workers#2383](https://github.com/iii-hq/workers/pull/2383), merged as `401dfba36`.
 
-`web::fetch` is the one way an agent or a registry worker reads a link, and it reads HTML only: a PDF or an office file comes back as bytes, a page drawn in script as an empty shell, a video as its player page. An optional `page_reader` setting names a worker; for a plain page-reading request (`format` `markdown` or `text`, a GET with no body that follows redirects, without the DOM options or credentials) `web` checks the link against its guard and asks `<worker>::web::fetch` with the link, the format, the method, the caller's content-negotiation headers, `offset` when the caller pages, `fresh: true` on a first window (the key takes any value, as `web` always accepted it; only `true` acts), the resolved `max_bytes` and its share of `timeout_ms`, and nothing else. The reader answers with a `web::fetch` envelope (with what it read under `reader`: kind, site, author, date, length, whether complete or paywalled, warnings, passed on field by field, taking what the body leaves of `max_bytes`), a `timeout` while it is still reading, a failure with its own code, or `{ "pass": true }`; a pass, a reader that is not running, a failure, a failed or late call and a reply of another shape fall back to the plain fetch in the time left, all but a pass and a reader not running with `reader_error: { error, message }` beside its answer, and a request whose caller is the reader is never forwarded. Unset, `web` is unchanged. The same change adds an optional `offset` to page reads, so a long text is read in `max_bytes` windows with `next_offset`, counted in bytes of UTF-8 and cut on character boundaries; it goes to the reader too, whose answers are marked `page_reader: true`, since its offsets count in its own text. Past `offset` 0, a reader that fails, runs late or answers with no envelope leaves an error rather than the plain fetch, whose window would come from another text; a pass still leaves the plain fetch. Same shape as `storage`'s `provider: worker` (#2114). Our `reader` is the backend, behind a `web` built from the fork's branch.
+`web::fetch` is the one way an agent or a registry worker reads a link, and it reads HTML only: a PDF or an office file comes back as bytes, a page drawn in script as an empty shell, a video as its player page. An optional `page_reader` setting names a worker; for a plain page-reading request (`format` `markdown` or `text`, a GET with no body that follows redirects, without the DOM options or credentials) `web` checks the link against its guard and asks `<worker>::web::fetch` with the link, the format, the method, the caller's content-negotiation headers, `offset` when the caller pages, `fresh: true` on a first window (the key takes any value, as `web` always accepted it; only `true` acts), the resolved `max_bytes` and its share of `timeout_ms`, and nothing else. The reader answers with a `web::fetch` envelope (with what it read under `reader`: kind, site, author, date, length, whether complete or paywalled, warnings, passed on field by field, taking what the body leaves of `max_bytes`), a `timeout` while it is still reading, a failure with its own code, or `{ "pass": true }`; a pass, a reader that is not running, a failure, a failed or late call and a reply of another shape fall back to the plain fetch in the time left, all but a pass and a reader not running with `reader_error: { error, message }` beside its answer, and a request whose caller is the reader is never forwarded. Unset, `web` is unchanged. The same change adds an optional `offset` to page reads, so a long text is read in `max_bytes` windows with `next_offset`, counted in bytes of UTF-8 and cut on character boundaries; it goes to the reader too, whose answers are marked `page_reader: true`, since its offsets count in its own text. Past `offset` 0, a reader that fails, runs late or answers with no envelope leaves an error rather than the plain fetch, whose window would come from another text; a pass still leaves the plain fetch. Same shape as `storage`'s `provider: worker` (#2114). [#3346](https://github.com/iii-hq/workers/pull/3346) adds such a worker for iii, `reader`, which gives PDF, office and EPUB files as text. Pages that only their scripts fill are left to `web` there; our own `reader` reads those too.
 
 ### Choose which gateway tools `mcp-server` offers
 
@@ -1233,11 +1233,11 @@ Status: **filed** [iii-hq/workers#2442](https://github.com/iii-hq/workers/pull/2
 
 A gateway has to let those signals through. CLIProxyAPI (read at v8.1.20) forwards OpenAI's error body unchanged, but Anthropic's headers only with `passthrough-headers: true`, which is off by default. Its own `model_cooldown` answer is still retried on the OpenAI surfaces. On the Anthropic surface a cooldown of Claude accounts can carry the same `rejected` headers, so with `passthrough-headers: true` it is reported as `usage_limit`, and without it, it is retried.
 
-### A server for `auth::get_token`, and its contract written down
+### A server for `auth::get_token`
 
-Status: **pr** to iii-hq/workers: the contract written into the docs where its callers already half-describe it.
+Status: **filed** [iii-hq/workers#3360](https://github.com/iii-hq/workers/pull/3360), open.
 
-`email`, `provider-claude-code` and `provider-openai-codex` ask `auth::get_token` for logins and no stock worker answers it (`provider-claude-code/src/auth.rs:2` says "(future)"). The shapes are partly written in `email`'s README and the provider testkit's contract (`crates/provider-integration-testkit/src/contract.rs:31-45`). Writing the contract down in one place (an API key, a password, an OAuth token with its expiry) would let an accounts worker, ours is `connect`, be the backend every stock worker gets logins from. Related: #2112.
+`email`, `tailscale`, `provider-claude-code` and `provider-openai-codex` ask `auth::get_token` for logins, and no stock worker answers it. The proposed `oauth` worker does: a person signs in to a provider once, or an app uses its client credentials, and the worker keeps the token fresh for the workers its settings name. Only the short-lived access token leaves it; the renewal token and the app's secret stay in `secrets`. Related: #2112.
 
 ### `browser`: a proxy per private tab
 
@@ -1477,7 +1477,7 @@ Status: **ours**. `BackingPersistenceStore.set` already takes a `ttl`, so a stat
 
 ### `network_idle` waits out the whole timeout on busy pages
 
-Status: **ours**. Idle means no request for 500 ms, as in Playwright, which discourages it; `reader`'s fixed wait is the right answer.
+Status: **ours**. Idle means no request for 500 ms, as in Playwright, which discourages it; the fixed wait of our own `reader` is the right answer.
 
 ### Search over what a secret is for
 
