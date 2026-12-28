@@ -20,7 +20,7 @@ jobs:
       - name: Files
         run: |
           git init -q . && git fetch -q --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA" && git checkout -q FETCH_HEAD
-          cd german && mkdir after && raw=https://raw.githubusercontent.com/JustYannicc/workers/e9aed389b4aee5a7f29f4652c8b5cbb4ec46c1a6/voice/src
+          cd german && mkdir after && raw=https://raw.githubusercontent.com/JustYannicc/workers/78340cb3e273f7e913516eea13d5793c3b673ad9/voice/src
           curl -fsSL -o after.rs "$raw/rewrite.rs" && curl -fsSL -o after/german.rs "$raw/rewrite/german.rs"
           rustup toolchain install 1.97.1 --profile minimal && rustup default 1.97.1
       - name: Every sentence
