@@ -47,8 +47,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: provider away cron tests, commit: 8b3b035ef175e58404cc2281a7b55d1714e2d4d1, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: provider away cron lint, commit: 8b3b035ef175e58404cc2281a7b55d1714e2d4d1, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: provider away cron tests, commit: a155e775e73a8dd950c8968b36effbcc107e247c, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: provider away cron lint, commit: a155e775e73a8dd950c8968b36effbcc107e247c, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
