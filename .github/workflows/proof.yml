@@ -10,14 +10,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 2902, at: 57565471bc476b7f3b0fde73bb4a8d8de43a35e8, crate: session-manager, what: clippy }
-          - { pr: 2902, at: 57565471bc476b7f3b0fde73bb4a8d8de43a35e8, crate: session-manager, what: tests }
-          - { pr: 2947, at: 804d6c72f89d245963b38268561e1dac6c2db75f, crate: harness, what: clippy }
-          - { pr: 2947, at: 804d6c72f89d245963b38268561e1dac6c2db75f, crate: harness, what: tests }
-          - { pr: 3277, at: 5105cb3952a93e19c44d025090cff4ac0b313112, crate: harness, what: clippy }
-          - { pr: 3277, at: 5105cb3952a93e19c44d025090cff4ac0b313112, crate: harness, what: tests }
-          - { pr: 3277, at: 5105cb3952a93e19c44d025090cff4ac0b313112, crate: provider-claude-code, what: clippy }
-          - { pr: 3277, at: 5105cb3952a93e19c44d025090cff4ac0b313112, crate: provider-claude-code, what: tests }
+          - { pr: 3277, at: 9ec9e4db29dea77cd348887823a0dab86b882921, crate: harness, what: clippy }
+          - { pr: 3277, at: 9ec9e4db29dea77cd348887823a0dab86b882921, crate: harness, what: tests }
+          - { pr: 3277, at: 9ec9e4db29dea77cd348887823a0dab86b882921, crate: harness/tests/integration, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -27,7 +22,7 @@ jobs:
         run: |
           git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.at }} && git checkout -q FETCH_HEAD && git log --oneline -1
           npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts | tail -2
-          if [ -d ${{ matrix.crate }}/ui ]; then pnpm --dir ${{ matrix.crate }}/ui build | tail -3; fi
+          pnpm --dir harness/ui build | tail -3
           mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
           at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
           curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
