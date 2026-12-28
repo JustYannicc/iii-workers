@@ -27,6 +27,11 @@ interface Next {
   readonly resetAt: number | null;
 }
 
+/** From when a limit counts as whole that ended after its answer. The date can
+ * lie up to a minute late, and the next answer before it. */
+export const refilledFrom = (observedAt: number, resetAt: number) =>
+  Math.max(observedAt, resetAt - RESET_LEAD_MS);
+
 /** Whether a later reading shows that the cycle dated `last` is over. A date
  * can lie up to a minute late, so the limit can refill that much before it. */
 export const renewed = (last: number, next: Next) =>
