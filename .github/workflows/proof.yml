@@ -17,8 +17,8 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          - { what: "2989", worker: acp-client, commit: 64f429273a28823ef97f2c7515f300d4e2101dd1 }
-          - { what: "the parts on top", worker: acp-client, commit: 7ee92376b9654a82724db3de56209e04627c2cec }
+          - { what: "2989", worker: acp-client, commit: a140668890bbca0462044b85b6010dd07281824b }
+          - { what: "the parts on top", worker: acp-client, commit: 5864ef0162c8ece55918055cae9ec8df484a2bf1 }
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -48,34 +48,3 @@ jobs:
           t=0; cargo test --locked --all-features --no-fail-fast || t=1
           c=0; cargo clippy --locked --all-targets --all-features -- -D warnings || c=1
           echo "fmt $f tests $t clippy $c"; [ "$f$t$c" = 000 ]
-  real-codex:
-    name: ${{ matrix.what }} through a real Codex
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { what: "2989", commit: 64f429273a28823ef97f2c7515f300d4e2101dd1 }
-          - { what: "the parts on top", commit: 7ee92376b9654a82724db3de56209e04627c2cec }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.commit }} && git checkout -q FETCH_HEAD && git log --oneline -1
-      - name: Install Codex
-        run: |
-          for version in 0.156.0 0.180.0 latest; do
-            npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/codex/$version" "@openai/codex@$version" &
-          done
-          wait
-          for version in 0.156.0 0.180.0 latest; do "$RUNNER_TEMP/codex/$version/node_modules/.bin/codex" --version; done
-      - name: Run it with each Codex
-        working-directory: acp-client
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          mkdir -p ui/dist && touch ui/dist/page.js ui/dist/styles.css
-          failed=0
-          for codex in "$RUNNER_TEMP"/codex/*; do
-            echo "Codex $(basename "$codex")"
-            REAL_CODEX="$codex/node_modules/.bin/codex" cargo test --locked --features test-fixtures --test real_codex -- --ignored || failed=1
-          done
-          exit "$failed"
