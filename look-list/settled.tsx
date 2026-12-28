@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { TooltipProvider } from '@/components/shadcn/tooltip'
 import { useSettleActions } from '@/components/chat/use-settle-actions'
@@ -51,7 +51,13 @@ chats.push(
 const width = Number(query.get('width') ?? 274)
 const none = () => {}
 function List() {
-  const [conversations, setConversations] = useState(chats)
+  const [conversations, show] = useState(chats)
+  // Read live, as the console's own store is.
+  const live = useRef(chats)
+  const setConversations = (change: (all: Conversation[]) => Conversation[]) => {
+    live.current = change(live.current)
+    show(live.current)
+  }
   const [openId, setOpenId] = useState<string | null>('sync')
   const settle = useSettleActions({
     settling: {
@@ -60,7 +66,7 @@ function List() {
         setConversations((all) => all.map((c) => (c.id === id ? { ...c, settled: to ? { at: Date.now() } : undefined } : c)))
         return {}
       },
-      now: (id) => conversations.find((c) => c.id === id)?.settled,
+      now: (id) => live.current.find((c) => c.id === id)?.settled,
     },
     snoozing: NO_SNOOZING,
     conversations,
