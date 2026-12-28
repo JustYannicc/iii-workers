@@ -1,0 +1,51 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Node and browser
+            run: |
+              npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
+              pnpm --filter @iii-dev/observability build; pnpm --filter @iii-dev/helpers build
+              pnpm exec biome check sdk/packages/node/iii/src sdk/packages/node/iii-browser/src sdk/packages/node/iii/tests/observe-local-dispatch.test.ts sdk/packages/node/iii-browser/tests/observe-local-dispatch.test.ts
+              pnpm --filter iii-sdk exec tsc --noEmit; pnpm --filter iii-browser-sdk exec tsc --noEmit
+              (cd sdk/packages/node/iii && pnpm exec vitest run tests/observe-)
+              (cd sdk/packages/node/iii-browser && pnpm exec vitest run)
+          - name: Node's and the browser's new test fail without the fix
+            run: |
+              npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts
+              pnpm --filter @iii-dev/observability build; pnpm --filter @iii-dev/helpers build
+              for p in iii iii-browser; do
+                cd "$GITHUB_WORKSPACE/sdk/packages/node/$p"
+                sed -i '/Once more: other code may have run/,+1d' src/iii.ts; ! git diff --quiet -- src/iii.ts
+                pnpm exec vitest run tests/observe-local-dispatch.test.ts > "$RUNNER_TEMP/out" 2>&1 && exit 1
+                grep "Tests " "$RUNNER_TEMP/out"; grep "1 failed" "$RUNNER_TEMP/out"; grep "FAIL.*right after the connection confirmed it" "$RUNNER_TEMP/out"
+              done
+          - name: Python
+            run: |
+              pipx install uv; cd sdk/packages/python/iii && uv sync --frozen --all-extras
+              uv run --no-sync ruff check src tests/test_observe_local_dispatch.py
+              uv run --no-sync pytest -q -o addopts="" tests/test_observe_*.py tests/test_worker_metadata.py
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMMIT: 5ab110f87cd668b2efa00d70b19916b8625c12f2
+      III_URL: ws://127.0.0.1:9
+      III_ENGINE_WS_URL: ws://127.0.0.1:9
+      III_TELEMETRY_ENABLED: "false"
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Run it
+        shell: bash
+        run: |
+          set -eo pipefail
+          ${{ matrix.run }}
