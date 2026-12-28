@@ -177,6 +177,9 @@ const RecordFields = {
         ),
         given: Schema.optionalKey(Schema.Literal(true)),
         input: Schema.String,
+        // For one person: the key the account had when it was asked, by its fingerprint
+        // (inputs-key.ts).
+        key: Schema.optionalKey(Schema.String),
         refused: Schema.optionalKey(Schema.Literal(true)),
         until: Schema.String,
       })

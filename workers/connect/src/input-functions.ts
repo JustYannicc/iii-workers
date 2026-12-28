@@ -17,7 +17,7 @@ import type { AccountRecord } from "./accounts.ts";
 import { inputChanged, removeInput, setInput } from "./contracts.ts";
 import type { Service } from "./contracts.ts";
 import { inputRefused, unavailable as serviceUnavailable } from "./failures.ts";
-import { dropLater } from "./input-over.ts";
+import { dropLater, dropOfAnotherKey } from "./input-over.ts";
 import {
   aheadOf,
   keptFor,
@@ -27,6 +27,7 @@ import {
   withoutAhead,
 } from "./inputs-ahead.ts";
 import { deleteKept, letGo, noteAgain, noteKept } from "./inputs-kept.ts";
+import { isOfAnotherKey, keyMarkOf } from "./inputs-key.ts";
 import {
   givenKey,
   tellInput,
@@ -94,12 +95,26 @@ export const setInputLive = implement(setInput, (input) =>
     }
     const key = givenKey(service.id, declared.name);
     const at = yield* now;
-    // For one person: only while the page still asks for the very one it showed.
+    // For one person: only while the page still asks for the very one it showed, and the account has
+    // the key it was asked under.
     const isForOne = declared.for_whom === true;
-    const isAskedFor = (current: AccountRecord) =>
-      !isForOne ||
-      (input.for_id !== undefined &&
-        aheadOf(current, key, at)?.for?.id === input.for_id);
+    const mark = isForOne
+      ? yield* keyMarkOf(record).pipe(Effect.mapError(unavailable(service)))
+      : undefined;
+    const isAskedFor = (current: AccountRecord) => {
+      if (!isForOne) {
+        return true;
+      }
+      const standing = aheadOf(current, key, at);
+      return (
+        input.for_id !== undefined &&
+        standing?.for?.id === input.for_id &&
+        !isOfAnotherKey(standing, mark)
+      );
+    };
+    if (isForOne) {
+      yield* dropOfAnotherKey(record, mark);
+    }
     if (!isAskedFor(record)) {
       return yield* inputRefused(say("input-functions.for-whom-changed"));
     }

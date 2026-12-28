@@ -26,13 +26,16 @@ import {
 } from "./input-names.ts";
 import {
   aheadOf,
+  forOneOf,
   keptUnder,
   namedBy,
+  partsOf,
   secretOf,
   valueFor,
   withoutAhead,
 } from "./inputs-ahead.ts";
 import { letGo, noteAgain } from "./inputs-kept.ts";
+import { keyMarkOf } from "./inputs-key.ts";
 import { nameOf, say } from "./said.ts";
 import type { Said } from "./said.ts";
 import { TokenStore } from "./token-store.ts";
@@ -303,6 +306,8 @@ export const whyNotFile = (
 
 /** An input that goes with one request, and what that carries. */
 export interface SentOnce {
+  /** For one person: the mark of the key it was asked for under (inputs-key.ts). */
+  readonly key?: string | undefined;
   readonly name: string;
   /** What its secret holds: the value, or with whom it is for (inputs-ahead.ts). */
   readonly sent: string;
@@ -384,14 +389,15 @@ const valueOf = Effect.fnUntraced(function* valueOf(
     return yield* refuse(service, say("inputs.no-such-input"));
   }
   const missing = (why: Said): Held => ({ _tag: "missing", name, why });
-  const key = givenKey(service.id, name);
+  const given = givenKey(service.id, name);
+  const ahead =
+    whom === undefined ? undefined : aheadOf(record, given, yield* now);
   if (whom === undefined) {
-    if (!(record.inputs ?? []).includes(key)) {
+    if (!(record.inputs ?? []).includes(given)) {
       return missing(say("inputs.not-given"));
     }
   } else {
     // Never asked for here: the request has the id alone, and the person needs a name.
-    const ahead = aheadOf(record, key, yield* now);
     if (ahead?.given !== true) {
       return yield* notGivenFor(service);
     }
@@ -425,7 +431,8 @@ const valueOf = Effect.fnUntraced(function* valueOf(
   }
   const held: Held = {
     _tag: "held",
-    once: input.once === true ? { name, sent, whom } : undefined,
+    once:
+      input.once === true ? { key: ahead?.key, name, sent, whom } : undefined,
     text,
   };
   return held;
@@ -556,6 +563,24 @@ const isGivenOn = (
   return ahead?.given === true && ahead.for?.id === whom;
 };
 
+/** Whether one of these is for one person and was asked for under another key than the account has now. */
+export const isUnderAnotherKey = Effect.fnUntraced(function* isUnderAnotherKey(
+  service: Service,
+  account: AccountRecord,
+  once: readonly SentOnce[]
+) {
+  const marks = once.flatMap(({ key }) => key ?? []);
+  if (marks.length === 0) {
+    return false;
+  }
+  const mark = yield* keyMarkOf(account).pipe(
+    Effect.catchTag("TokenStoreFailed", () =>
+      refuse(service, say("inputs.store-silent"))
+    )
+  );
+  return marks.some((key) => key !== mark);
+});
+
 /** Takes inputs off an account, all in one write or none: whether they were there and it was made. */
 const takenOff = Effect.fnUntraced(function* takenOff(
   service: Service,
@@ -609,6 +634,8 @@ const goneMeanwhile = Effect.fnUntraced(function* goneMeanwhile(
  * is sent. So of two requests that carry the same one the second is refused unsent, and so is one
  * whose input the person deleted or gave again since it was read, or whose account is gone. The lock
  * is for the store: a value the person gives meanwhile is written after the old one is deleted.
+ * What was asked for one person while the account had another key goes too, and the request is refused
+ * unsent: the key was read before, so one put in its place since is seen here.
  */
 export const takeOnce = Effect.fnUntraced(function* takeOnce(
   service: Service,
@@ -623,22 +650,31 @@ export const takeOnce = Effect.fnUntraced(function* takeOnce(
       const account = (yield* accountsOf(record.service)).find((stored) =>
         sameAccount(stored, record)
       );
+      const isOver =
+        account !== undefined &&
+        (yield* isUnderAnotherKey(service, account, once));
+      const going = isOver
+        ? once.filter(({ whom }) => whom !== undefined)
+        : once;
       const isMine =
         account !== undefined &&
         !(yield* Effect.all(
-          once.map((input) => isAsRead(service, account, input))
+          going.map((input) => isAsRead(service, account, input))
         )).includes(false) &&
-        (yield* takenOff(service, account, once));
+        (yield* takenOff(service, account, going));
       if (!isMine) {
         return yield* yield* goneMeanwhile(service, record, once);
       }
-      for (const { name, whom } of once) {
+      for (const { name, whom } of going) {
         yield* letGo({
           input: givenKey(service.id, name),
           isForOne: whom !== undefined,
           record: account,
         });
         yield* tellInput(account, service.id, name, "not_given");
+      }
+      if (isOver) {
+        return yield* notGivenFor(service);
       }
       // Off the account, nothing would delete it later: a caller that stops waiting stops after.
     }).pipe(Effect.uninterruptible),
@@ -660,11 +696,19 @@ const keepCaptured = Effect.fnUntraced(function* keepCaptured(
     .pipe(
       Effect.catchTag("TokenStoreFailed", () => Effect.succeed(Option.none()))
     );
+  // The answer is the only copy: a note that fails keeps nobody from keeping it.
   yield* noteAgain({
     input: givenKey(service.id, name),
     isForOne: false,
     record: account,
-  });
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning(
+        "an answer's secret is kept without its older note being renewed",
+        cause
+      )
+    )
+  );
   const written = yield* store
     .write(kept, Redacted.make(value), before)
     .pipe(Effect.catchTag("TokenStoreFailed", () => Effect.succeed(false)));
@@ -826,6 +870,24 @@ export const forgetInputs = Effect.fnUntraced(function* forgetInputs(
     if (given === true && whom !== undefined) {
       yield* letGo({ input, isForOne: true, record });
     }
+  }
+});
+
+/**
+ * What was asked for or given for one person before the account got another key goes with the key it
+ * had. The new one can be another customer's, whose user of the same id is somebody else, also when the
+ * service says that it is the same person's: one admin can hold a key for each of two customers. It is
+ * off the account already, so what the store does not delete now is tried again.
+ */
+export const letGoOfTheirs = Effect.fnUntraced(function* letGoOfTheirs(
+  record: AccountRecord
+) {
+  for (const { given, input } of forOneOf(record)) {
+    if (given === true) {
+      yield* letGo({ input, isForOne: true, record });
+    }
+    const { name, service } = partsOf(input);
+    yield* tellInput(record, service, name, "not_given");
   }
 });
 

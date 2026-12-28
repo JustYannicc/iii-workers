@@ -57,7 +57,12 @@ import {
 import { answersFile, isSuccess } from "./file-answers.ts";
 import { isFollowed, REDIRECTS } from "./http-redirects.ts";
 import { safeIdentity } from "./identity-filter.ts";
-import { afterAnswer, fillInputs, takeOnce } from "./inputs.ts";
+import {
+  afterAnswer,
+  fillInputs,
+  isUnderAnotherKey,
+  takeOnce,
+} from "./inputs.ts";
 import { asksForChange } from "./left-open.ts";
 import type { Answered as LimitAnswer } from "./limit-readings.ts";
 import { limitObserver } from "./limits.ts";
@@ -2174,6 +2179,10 @@ export const sendAs = Effect.fn("connect.sendAs")(function* sendAs(
     return yield* brokenAs(true);
   }
   const renewed = yield* credentials.token(service, record, token, exact);
+  // A client's secret can have been replaced meanwhile: what is for one person does not go out with that.
+  if (yield* isUnderAnotherKey(service, record, filled.once)) {
+    return yield* answered(first.response);
+  }
   const second = yield* attempt(renewed);
   if (!second.refused) {
     yield* workedOnce(service, record, request, second.response);

@@ -260,6 +260,63 @@ test("while an account does not read, nothing is taken for left behind", async (
   assert.equal(at.made.secrets.has(KEPT), false);
 });
 
+test("what a clock that was ahead noted counts as over once it is set right, whatever one delete did", async () => {
+  const at = world();
+  const certificate = inputSecret("tasks", "main", "certificate");
+  const seen = await at.run(
+    Effect.gen(function* setRight() {
+      const right = Date.now();
+      yield* TestClock.setTime(right + 30 * 24 * 60 * 60 * 1000);
+      yield* given;
+      // One for nobody that no account names, noted at that time too.
+      at.made.secrets.set(certificate, "the-certificate-01234");
+      yield* noteKept({
+        input: "tasks:certificate",
+        isForOne: false,
+        record: yield* record,
+      });
+      yield* TestClock.setTime(right);
+      at.made.refuseRemoves.add(KEPT);
+      const before = provider.apiCalls.length;
+      // By its handler: a call would be answered on the real clock.
+      const sent = yield* Effect.exit(
+        requestLive.handler({
+          ...main,
+          body: { password: inputFor("password", BO.id) },
+          method: "POST",
+          params: { user: BO.id },
+          path: "/api/users/{user}",
+        })
+      );
+      at.made.refuseRemoves.clear();
+      yield* nextLook;
+      return { posted: posted(before), row: yield* record, sent };
+    }).pipe(onItsOwnClock)
+  );
+  assert.match(saidNo(seen.sent), /ask for it first/u);
+  assert.deepEqual(seen.posted, []);
+  assert.equal(seen.row.inputs_ahead, undefined);
+  assert.equal(at.made.secrets.has(KEPT), false);
+  assert.equal(at.made.secrets.has(certificate), false);
+  assert.equal(noted(at), 0);
+});
+
+test("a clock that is set back by a few seconds ends nothing", async () => {
+  const at = world();
+  const kept = await at.run(
+    Effect.gen(function* setBack() {
+      const right = Date.now();
+      yield* TestClock.setTime(right + 5000);
+      yield* given;
+      yield* TestClock.setTime(right);
+      yield* lookThroughInputs;
+      return yield* shown;
+    }).pipe(onItsOwnClock)
+  );
+  assert.equal(kept[0]?.given, true);
+  assert.ok(at.made.secrets.has(KEPT));
+});
+
 /** Six looks: past the hour a value for one person can be used. */
 const pastItsHour = Effect.forEach([1, 2, 3, 4, 5, 6], () => nextLook);
 
@@ -369,6 +426,27 @@ test("an input for nobody that is given again is noted anew where a note was lef
     }).pipe(onItsOwnClock)
   );
   assert.match(at.made.secrets.get(certificate) ?? "", /56789/u);
+});
+
+test("a secret an answer brings is kept though its note could not be renewed", async () => {
+  const at = world();
+  const certificate = inputSecret("tasks", "main", "certificate");
+  const row = await at.run(
+    Effect.gen(function* brought() {
+      const captures = [
+        { field: "email", input: "certificate", path: "/api/me" },
+      ];
+      yield* registerServiceLive
+        .handler({ ...tasks, api: { ...tasks.api, captures } })
+        .pipe(as("tasks"));
+      at.elsewhere.notesDown = true;
+      yield* requestLive.handler({ ...main, method: "GET", path: "/api/me" });
+      at.elsewhere.notesDown = false;
+      return yield* record;
+    })
+  );
+  assert.match(at.made.secrets.get(certificate) ?? "", /@example\.com/u);
+  assert.deepEqual(row.inputs, ["tasks:certificate"]);
 });
 
 test("the same holds for one that an answer brings again", async () => {

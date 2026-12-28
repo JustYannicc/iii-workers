@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 
 import { Effect, Option, Schema } from "effect";
 import { call } from "iii-effect";
+import { stateTake } from "iii-effect/state";
 import { test } from "vitest";
 
+import { keyOf } from "../src/accounts.ts";
 import type { AccountRecord } from "../src/accounts.ts";
 import { request } from "../src/contracts.ts";
 import type { OAuthService, ServiceInput } from "../src/contracts.ts";
@@ -14,8 +16,13 @@ import { askInputLive } from "../src/input-ask.ts";
 import { removeInputLive } from "../src/input-functions.ts";
 import { inputSecret } from "../src/input-names.ts";
 import { dropPast } from "../src/input-over.ts";
-import { inputFor, whyNotWhom } from "../src/inputs-ahead.ts";
-import { whyNotInputs } from "../src/inputs.ts";
+import {
+  inputFor,
+  isNotGivenFor,
+  keptFor,
+  whyNotWhom,
+} from "../src/inputs-ahead.ts";
+import { fillInputs, takeOnce, whyNotInputs } from "../src/inputs.ts";
 import { OldAccountRecord } from "./fixtures/stored-333cef97.ts";
 import {
   ADA,
@@ -637,6 +644,50 @@ test("a request about one does not take off the account what another connect was
     calls.row.inputs_ahead?.map(({ for: whom, given }) => [whom?.id, given]),
     [[ADA.id, true]]
   );
+});
+
+/** What a request about Bo is refused with when this happens between its reading the value and leaving. */
+const leavesAfter = async (
+  meanwhile: (at: ReturnType<typeof world>) => Effect.Effect<unknown, unknown>
+) => {
+  const at = world();
+  return await at.run(
+    Effect.gen(function* leaving() {
+      yield* ask(BO);
+      yield* give(FOR_BO, BO.id);
+      const before = yield* record;
+      const { once } = yield* fillInputs(tasks, before, {
+        body: { password: inputFor("password", BO.id) },
+        params: { user: BO.id },
+        path: "/api/users/{user}",
+      });
+      yield* meanwhile(at);
+      return yield* Effect.flip(takeOnce(tasks, before, once));
+    })
+  );
+};
+
+test("one given again for the same person since it was read does not leave, and that is said", async () => {
+  const refused = await leavesAfter(({ made }) =>
+    Effect.sync(() => {
+      made.secrets.set(KEPT, keptFor(BO.id, "another-password-01"));
+    })
+  );
+  assert.match(refused.reason, /given again just before\. Ask for it again/u);
+  assert.ok(isNotGivenFor(refused.said));
+});
+
+test("the same is said where the account is gone by then", async () => {
+  const refused = await leavesAfter(({ state }) =>
+    Effect.sync(() =>
+      state(stateTake.id, {
+        key: keyOf("tasks", "main"),
+        scope: "connect.accounts",
+      })
+    )
+  );
+  assert.match(refused.reason, /not there any more/u);
+  assert.ok(isNotGivenFor(refused.said));
 });
 
 test("an account made again under the name just then is asked for nothing", async () => {

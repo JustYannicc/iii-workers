@@ -7,7 +7,13 @@ import { sayOnChange } from "iii-effect";
 
 import { everyAccountOf, now } from "./accounts.ts";
 import type { AccountRecord } from "./accounts.ts";
-import { aheadOf, isPast, keptUnder, untilFrom } from "./inputs-ahead.ts";
+import {
+  aheadOf,
+  isPast,
+  keptUnder,
+  SLACK_MS,
+  untilFrom,
+} from "./inputs-ahead.ts";
 import { collection } from "./records.ts";
 import { TokenStore } from "./token-store.ts";
 import { changingAccount } from "./web-links.ts";
@@ -150,7 +156,7 @@ const ended = (listed: Note) =>
     };
     const at = yield* now;
     // Noted at each giving, before the hour of it begins: once that is over no request can use the
-    // value, whatever an account says of it.
+    // value, whatever an account says of it. Nor when it was noted by a clock that was ahead.
     if (note.is_for_one && isPast(untilFrom(note.since), at)) {
       return yield* deleted(kept);
     }
@@ -171,7 +177,8 @@ const ended = (listed: Note) =>
       yield* notes.remove(nameOf(kept));
       return "kept" as const;
     }
-    if (Date.parse(at) - Date.parse(note.since) < JUST_NOW_MS) {
+    const age = Date.parse(at) - Date.parse(note.since);
+    if (age >= -SLACK_MS && age < JUST_NOW_MS) {
       return "kept" as const;
     }
     return yield* deleted(kept);

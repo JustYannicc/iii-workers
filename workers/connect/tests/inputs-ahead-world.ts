@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { Effect, Exit, Layer, Schema } from "effect";
 import {
   call,
+  CallFailed,
   CurrentInvocation,
   implement,
   memoryState,
@@ -84,15 +85,20 @@ export const as =
 /** Another connect: what it does right before the next write of an account. */
 interface Elsewhere {
   onWrite: (() => void) | undefined;
+  /** The engine's state does not answer for the notes of what connect keeps. */
+  notesDown: boolean;
 }
 const isOfAccounts = Schema.is(
   Schema.Struct({ scope: Schema.Literal("connect.accounts") })
+);
+const isOfNotes = Schema.is(
+  Schema.Struct({ scope: Schema.Literal("connect.inputs-kept") })
 );
 
 export const world = () => {
   const told: (typeof inputChanged.input.Type)["status"][] = [];
   const state = memoryState();
-  const elsewhere: Elsewhere = { onWrite: undefined };
+  const elsewhere: Elsewhere = { notesDown: false, onWrite: undefined };
   const made = makeWorld(
     { caller: { worker: "connect" } },
     ({ functionId, payload }, proceed) =>
@@ -102,7 +108,15 @@ export const world = () => {
           elsewhere.onWrite = undefined;
           onWrite?.();
         }
-        return proceed;
+        return elsewhere.notesDown && isOfNotes(payload)
+          ? Effect.fail(
+              new CallFailed({
+                code: "TIMEOUT",
+                functionId,
+                message: "too late",
+              })
+            )
+          : proceed;
       }),
     state
   );

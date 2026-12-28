@@ -49,7 +49,7 @@ import type {
 import { holds } from "./exact-account.ts";
 import { inputRefused, notOwner, requestRefused } from "./failures.ts";
 import { saidBlanked } from "./file-answers.ts";
-import { whyNotWhom } from "./inputs-ahead.ts";
+import { namedBy, whyNotWhom } from "./inputs-ahead.ts";
 import { namedInputs, whyNotPlaced } from "./inputs.ts";
 import { atMediaOrigin, whyNotMedia } from "./media.ts";
 import { fillPath, hasSideBySide } from "./path-template.ts";
@@ -106,8 +106,8 @@ export type ConnectFailure = typeof RequestFailure.Type;
 
 /**
  * What connect answers a request with whose input for one person is not given for them, such as once
- * its hour is over, or while what is given waits for somebody else. The stand-in sends every request, so
- * a worker's test answers with these itself.
+ * its hour is over, or while what is given waits for somebody else. The stand-in keeps nothing that is
+ * given, so a worker's test answers with these itself.
  */
 export { givenForAnother, notGivenFor } from "./inputs.ts";
 
@@ -144,7 +144,9 @@ export interface StandInOptions extends Pick<
    * What connect::inputs::ask answers: asked, unless given. A function of what was asked says it for
    * each ask, such as given for one person and taken for another. The stand-in keeps none of it: a
    * request with `inputFor` goes through whether or not anything was asked for or given, where
-   * connect would refuse it, so assert what a function asked.
+   * connect would refuse it, so assert what a function asked. Only once the input was asked for is a
+   * request for nobody it was asked for refused: a worker that takes two ids for one person would
+   * ask again and again.
    */
   readonly asks?: (asked: AskedInput) => AskAnswer;
 }
@@ -249,6 +251,24 @@ const sendsTo = Effect.fnUntraced(function* sendsTo(
 });
 
 /**
+ * Whether a request carries an input for somebody it was never asked for, though it was asked for
+ * others: connect compares the ids as they are, so it would refuse every such request.
+ */
+const isForAnother = (
+  asked: readonly AskedInput[],
+  input: typeof request.input.Type
+) =>
+  namedInputs(Option.getOrUndefined(readJson(input.body))).some((marked) => {
+    const { name, whom } = namedBy(marked);
+    const askedFor = asked.filter((one) => one.input === name);
+    return (
+      whom !== undefined &&
+      askedFor.length > 0 &&
+      !askedFor.some((one) => one.for?.id === whom)
+    );
+  });
+
+/**
  * Where a request went, as one line a test asserts: its method, its path as connect filled it in,
  * and its query sorted by name after the path's own, as in `GET /api/v1/tasks/t1?lang=de`. A test
  * of a templated path asserts `sent.map(wentTo)`, so a param that lands as `%2F`, or a segment
@@ -324,6 +344,7 @@ export const withConnect = (
     labels: account.labels ?? labels,
   });
   const sent: Sent[] = [];
+  const askedAhead: AskedInput[] = [];
   // connect::request and connect::request-secret, one stand-in: `secret` is the door it serves.
   const standIn = (secret: boolean) => (input: Sent) =>
     Effect.gen(function* standInHandler() {
@@ -342,6 +363,14 @@ export const withConnect = (
           return yield* requestRefused(door);
         }
         const url = yield* sendsTo(at, input);
+        if (isForAnother(askedAhead, input)) {
+          return yield* requestRefused(
+            say("testing.refused", {
+              reason: say("testing.asked-for-other"),
+              service: nameOf(at),
+            })
+          );
+        }
         // The service sees the resolved media origin. The request log keeps what was asked.
         if (input.media !== undefined) {
           destination = { ...one, media: { origin: url.origin } };
@@ -440,7 +469,6 @@ export const withConnect = (
       const { account: _name, labels: _labels, ...answered } = reply;
       return answered;
     });
-  const askedAhead: AskedInput[] = [];
   // As connect holds it: only the service's own worker, a declared input, and whom it is for exactly
   // when it is for one person, by an id and name connect takes. What was asked is recorded once it is taken.
   const askedFor = (input: AskedInput) =>
