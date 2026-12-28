@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
+import { registerWorker } from 'iii-browser-sdk'
 import { expect, openSession, test } from './harness-stack'
 
 test.use({ scenario: 'streamed-text', viewport: { width: 1600, height: 900 } })
@@ -220,6 +221,67 @@ test('preview: the preview names another chat', async ({ page, stack }) => {
   for (const process of [browser, ide]) process.kill('SIGTERM')
   site.close()
   console.log('TRY failed steps preview', JSON.stringify(failed))
+  expect(failed).toEqual([])
+})
+
+test('owner: a page says whose it is, and an agent opens it there', async ({ page, stack }) => {
+  const { ide, site } = await start(page, stack)
+  const { failed, shot, step } = steps(page, 'owner')
+  const root = stack.ready.session.id
+  const { session_id: other } = (await stack.invoke('session::create', { title: 'Elsewhere' })) as { session_id: string }
+  const get = async () => ((await stack.invoke('ade::workspace::get', {})) as { value: Record<string, unknown> }).value
+  const open = (screen: string, chat: string) =>
+    stack.invoke('ade::workspace::open', { screen, conversation_id: chat }) as Promise<{ placement: string }>
+  await openSession(page, stack)
+  const notes = page.getByText('The notes of this chat', { exact: true })
+  const board = page.getByText('The board of all', { exact: true })
+  const sdk = registerWorker(stack.ready.engine_url)
+  sdk.registerFunction('notes::ui-content', async () => ({
+    content_type: 'text/javascript',
+    content: `import { createElement } from 'react'
+export default function setup(host) {
+  host.pages.register({ id: 'notes', title: 'Notes', belongsTo: 'chat', render: () => createElement('p', null, 'The notes of this chat') })
+  host.pages.register({ id: 'board', title: 'Board', render: () => createElement('p', null, 'The board of all') })
+}`,
+  }))
+  await step('1 the worker reads what the page says', async () => {
+    expect((await get()).pageOwners ?? {}).not.toHaveProperty('ext:notes')
+    sdk.observe({ function_id: 'ade::ui::asset', args: { kind: 'script', path: 'notes/page.js' } }, 'notes::ui-content')
+    await expect.poll(async () => (await get()).pageOwners, { timeout: 40_000 }).toMatchObject({ 'ext:notes': 'chat' })
+    const owners = (await get()).pageOwners
+    console.log('TRY owners', JSON.stringify(owners))
+    expect(owners).not.toHaveProperty('ext:board')
+  })
+  await step('2 opened for a chat, it stands beside that chat', async () => {
+    const opened = await open('ext:notes', root)
+    console.log('TRY opened', JSON.stringify(opened))
+    expect(opened.placement).toBe('chat_panel')
+    await expect(notes).toBeVisible({ timeout: 20_000 })
+    await shot('1-beside-its-chat')
+  })
+  await step('3 not beside another one', async () => {
+    await pick(page, 'Elsewhere', other)
+    await expect(notes).toHaveCount(0)
+    await shot('2-another-chat')
+  })
+  await step('4 a page that says nothing is every chat’s, as before', async () => {
+    const opened = await open('ext:board', other)
+    console.log('TRY opened', JSON.stringify(opened))
+    expect(opened.placement).not.toBe('chat_panel')
+    await expect(board).toBeVisible({ timeout: 20_000 })
+    await pick(page, stack.ready.session.title, root)
+    await expect(board).toBeVisible()
+    await expect(notes).toBeVisible()
+    await shot('3-both')
+  })
+  await step('5 after the worker and the browser are gone, it is still known', async () => {
+    await page.goto('about:blank')
+    await sdk.shutdown()
+    expect((await open('ext:notes', other)).placement).toBe('chat_panel')
+  })
+  ide.kill('SIGTERM')
+  site.close()
+  console.log('TRY failed steps owner', JSON.stringify(failed))
   expect(failed).toEqual([])
 })
 
