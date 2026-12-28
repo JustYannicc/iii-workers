@@ -1,7 +1,7 @@
 name: Proof of a public commit
 on:
   push:
-    branches: ["proof/chat-list-e2e-1"]
+    branches: ["proof/chat-list-e2e-2"]
 permissions:
   contents: read
 env: { III_TELEMETRY_ENABLED: "false", CARGO_PROFILE_DEV_DEBUG: "0" }
@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 2ae93998b27e8e248151b0596fffec24b557a66a && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 1c61674bc16451cb6c36e38016c6f9fbb931499f && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts && pnpm --dir ade/ui build && pnpm --dir ade/web build
       - run: pnpm typecheck:e2e && pnpm exec biome check e2e/stress
         working-directory: ade/web
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git 97e3b073584b90ddca72daa19e88587bf3e7c9d2 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/iii.git a6ffab3276cf8b3f8e7f73f963e2418da5b31689 && git checkout -q FETCH_HEAD && git log --oneline -1
       - run: npm install -g pnpm@10.19.0 && pnpm install --frozen-lockfile --ignore-scripts --filter iii-browser-sdk...
       - name: The engine
         run: |
