@@ -76,7 +76,7 @@ def reads(project, cluster, mode="young", *, console=False):
     captured = closing_capture(cluster) and captured
     records = []
     for line in result.stdout.decode("utf-8", "replace").splitlines():
-        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|waiting|(?:ready|bound|minimum) [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
+        match = re.fullmatch(r"PANEL ([a-z-]+) (ok|learning|waiting|(?:ready|about|bound|minimum) [0-9]{1,3}(?: [0-9]{1,3})?|failed [A-Za-z_]{1,40} [A-Za-z_]{1,40})", line)
         if match and match[1] in names:
             print(line)
             records.append(match.groups())
