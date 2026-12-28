@@ -16,15 +16,18 @@ func TestTheWaitOfARefusalIsOnlyAnEstimate(t *testing.T) {
 			c.oddAlways = fmt.Sprintf(`{"five_hour":{"utilization":40,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"seven_day_fable":{"utilization":0,"resets_at":%s},"extra_usage":{"is_enabled":false}}`, stamp(c.sessionEnd), stamp(c.weekEnd), date)
 		})
 	}
-	refuse := func(t *testing.T, a *slot, wait time.Duration) {
+	// Returns how long the caller is told to wait.
+	refuse := func(t *testing.T, a *slot, wait time.Duration) time.Duration {
 		t.Helper()
 		h := unified("5h-utilization", "0.4", "7d-utilization", "0.3", "7d_oi-status", "rejected", "overage-status", "rejected")
 		h.Set("Retry-After", fmt.Sprint(int(wait.Seconds())))
 		e, now := a.quota.evidence(), time.Now()
 		e.hear(e.generation, fableModel, 429, h, momentOf(now).run, now)
-		if _, alone := e.familyAlone(e.generation, fableModel, h, now); !alone {
+		until, alone := e.familyAlone(e.generation, fableModel, h, now)
+		if !alone {
 			t.Fatal("the family is not out alone")
 		}
+		return time.UnixMilli(until).Sub(now)
 	}
 	for name, tc := range map[string]struct {
 		happen func(t *testing.T, c *strictClaude, f *lab, a *slot)
@@ -41,7 +44,9 @@ func TestTheWaitOfARefusalIsOnlyAnEstimate(t *testing.T) {
 		}, short},
 		"a long wait, then a short one": {func(t *testing.T, _ *strictClaude, _ *lab, a *slot) {
 			refuse(t, a, short)
-			refuse(t, a, time.Minute)
+			if told := refuse(t, a, time.Minute); !about(told, short) {
+				t.Errorf("the second caller was told %s", told)
+			}
 		}, short},
 	} {
 		for _, listed := range []bool{true, false} {
@@ -91,6 +96,37 @@ func TestTheWaitOfARefusalIsOnlyAnEstimate(t *testing.T) {
 				t.Error("the wait counted for more than the page's date")
 			}
 			time.Sleep(time.Until(c.weekEnd) + 2*time.Minute)
+			if !serves(f.row(t, fableModel), time.Now()) {
+				t.Error("the family never came back")
+			}
+		})
+	})
+	// The plan has no common week any more, and its page doesn't list Fable's.
+	t.Run("a week that vanishes from the page", func(t *testing.T) {
+		withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+			c.weekEnd = time.Now().Add(real).Truncate(time.Minute)
+			page(c, "null")
+			f.row(t, fableModel)
+			due := a.quota.evidence().page.next
+			time.Sleep(time.Until(due) - 5*time.Minute)
+			end := time.Now().Add(short)
+			refuse(t, a, short)
+			c.set(func() {
+				c.oddAlways = fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":null,"limits":[{"kind":"weekly_scoped","percent":20,"resets_at":%q,"scope":{"model":{"display_name":"Sonnet"}}}],"extra_usage":{"is_enabled":false}}`, stamp(c.sessionEnd), stamp(c.weekEnd))
+			})
+			time.Sleep(time.Until(due) + 30*time.Second)
+			if row := f.row(t, sonnetModel); len(c.asked) != 2 || !row.NoWeek || !serves(row, time.Now()) {
+				t.Fatalf("no such plan after %d questions: %+v", len(c.asked), row.reading)
+			}
+			c.refuseFor(48 * time.Hour)
+			if serves(f.row(t, fableModel), time.Now()) {
+				t.Error("the week vanished, and the family is back")
+			}
+			time.Sleep(time.Until(end) - 2*time.Minute)
+			if serves(f.row(t, fableModel), time.Now()) {
+				t.Error("the family came back too early")
+			}
+			time.Sleep(5 * time.Minute)
 			if !serves(f.row(t, fableModel), time.Now()) {
 				t.Error("the family never came back")
 			}

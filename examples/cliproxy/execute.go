@@ -138,7 +138,7 @@ func (t *attempt) RoundTrip(req *http.Request) (*http.Response, error) {
 			t.family.Store(true)
 			if until != 0 {
 				// As the next one is told, who is refused by what is known here.
-				wait = (until-now.UnixMilli())/1000 + 1
+				wait = (until - now.UnixMilli() + 999) / 1000
 			}
 		}
 		t.retry.Store(max(1, wait))

@@ -292,15 +292,15 @@ func (e *claudeEvidence) familyAlone(generation uint64, model string, h http.Hea
 	if i < 0 {
 		return 0, false
 	}
-	l := &e.limits[i]
+	l, at := &e.limits[i], momentOf(now)
 	if wait := retryTime(h.Get("Retry-After"), now).Sub(now).Milliseconds(); l.date() == 0 && wait > 0 && wait <= weekMs {
 		// Nobody has named the end of that week, so this is it for now. Of several
 		// refusals the longest wait counts.
-		if end := momentOf(now).run + wait; !l.said || end > l.ResetAt {
+		if end := at.run + wait; !l.said || end > l.ResetAt {
 			l.ResetAt, l.estimated, l.said = end, true, true
 		}
 	}
-	return l.date(), true
+	return l.told(at), true
 }
 
 // over notes that the request has ended.
