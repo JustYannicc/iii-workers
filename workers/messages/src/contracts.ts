@@ -469,7 +469,8 @@ const sendAsk = asked(
     ),
   }),
   sendLine,
-  sendWrong
+  sendWrong,
+  "it needs a shorter text or file name, or the person sends it themselves"
 );
 export const send = defineFunction({
   ...sends("messages::send"),
@@ -479,7 +480,12 @@ export const send = defineFunction({
   output: op.SendOutput,
 });
 
-const editAsk = asked(ofMessage(op.EditInput.fields), editLine, editWrong);
+const editAsk = asked(
+  ofMessage(op.EditInput.fields),
+  editLine,
+  editWrong,
+  "a shorter text may fit, else the person changes it themselves, in the network's own app"
+);
 export const edit = defineFunction({
   ...sends("messages::edit"),
   description:
@@ -499,7 +505,8 @@ const removeAsk = asked(
     ),
   }),
   removeLine,
-  removeWrong
+  removeWrong,
+  "only the person can delete it, in the network's own app"
 );
 export const remove = defineFunction({
   ...sends("messages::delete"),

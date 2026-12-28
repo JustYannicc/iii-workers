@@ -317,7 +317,11 @@ test("where room is short a person's name is cut, never their number, and a call
     text: "x".repeat(200),
   });
   assert.ok(reached.includes(`…" ("${handle}"), chat #`), reached);
-  assert.match(c.askedLines.send(long), /^This will be refused: /u);
+  // Refused, it says what helps, and that does.
+  assert.equal(
+    c.askedLines.send(long),
+    "This will be refused: it needs a shorter text or file name, or the person sends it themselves"
+  );
   assert.ok(!Schema.is(c.send.input)(long));
   assert.ok(Schema.is(c.send.input)({ ...long, attachment: picture }));
 });
