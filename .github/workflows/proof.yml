@@ -11,13 +11,18 @@ jobs:
   test:
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 9
       matrix:
         include:
-          - { name: cached harness tests, folder: harness, commit: 5fd7266c0905e96ceb435d719a5c674f95f039bc, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
-          - { name: background autocompact tests, folder: harness, commit: 3ab6a9522b26f295dfb3639d391dce5cd1fa8c6e, run: "cargo fmt --all -- --check && cargo test --locked --all-features --lib --test autocompact" }
-          - { name: background harness clippy, folder: harness, commit: 3ab6a9522b26f295dfb3639d391dce5cd1fa8c6e, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: cached harness clippy, folder: harness, commit: 5fd7266c0905e96ceb435d719a5c674f95f039bc, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: chip harness tests, folder: harness, commit: 166c1c325edf9837420fcaf314a8d1a46efd7023, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip harness clippy, folder: harness, commit: 166c1c325edf9837420fcaf314a8d1a46efd7023, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: chip claude-code tests, folder: provider-claude-code, commit: 166c1c325edf9837420fcaf314a8d1a46efd7023, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: chip claude-code clippy, folder: provider-claude-code, commit: 166c1c325edf9837420fcaf314a8d1a46efd7023, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: background harness tests, folder: harness, commit: 3e3cba969a11607ece1d6c79229ca99cbacb295c, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: background harness clippy, folder: harness, commit: 3e3cba969a11607ece1d6c79229ca99cbacb295c, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
+          - { name: background scenarios crate, folder: harness/tests/integration, commit: 3e3cba969a11607ece1d6c79229ca99cbacb295c, run: "cargo test --locked --no-fail-fast" }
+          - { name: cached harness tests, folder: harness, commit: fb196e74a77d2219d1cb5063b63da74b46221167, run: "cargo fmt --all -- --check && cargo test --locked --all-features --no-fail-fast" }
+          - { name: cached harness clippy, folder: harness, commit: fb196e74a77d2219d1cb5063b63da74b46221167, run: "cargo clippy --locked --all-targets --all-features -- -D warnings" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -79,8 +84,29 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Get the commit
-        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 5fd7266c0905e96ceb435d719a5c674f95f039bc && git checkout -q FETCH_HEAD
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git fb196e74a77d2219d1cb5063b63da74b46221167 && git checkout -q FETCH_HEAD
       - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
       - name: Run it
         working-directory: ade/web
         run: node node_modules/vitest/vitest.mjs run src/components/chat/ChatView.compact-before-send.test.tsx src/hooks/use-chat-settings.skip.test.tsx
+  stack:
+    name: two scenarios on a running stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Get the commit
+        run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 3e3cba969a11607ece1d6c79229ca99cbacb295c && git checkout -q FETCH_HEAD
+      - name: Engine
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -fsSL --retry 3 https://install.iii.dev/iii/main/install.sh | sh -s -- --rc
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"; echo "$HOME/.iii/bin" >> "$GITHUB_PATH"
+      - name: Build the stack
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          npm install -g pnpm@11.13.1
+          .github/scripts/harness_stack_build.sh --profile ci --bin-dir "$PWD/target/harness-stack-bin" queue iii-directory session-manager context-manager cron state database harness harness-integration
+      - name: The background summary, and iii's names of files
+        run: |
+          for s in INT-085 INT-079; do make -C harness integration-run III_BIN="$(command -v iii)" INTEGRATION_BIN_DIR="$PWD/target/harness-stack-bin" INTEGRATION_SCENARIO=$s || bad=1; done
+          [ -z "${bad:-}" ]
