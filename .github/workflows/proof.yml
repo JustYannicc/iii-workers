@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 30
     env:
       REPOSITORY: JustYannicc/workers
-      COMMIT: e9a6854cc2069b9658fd4e4c040b30bfb325f4dd
+      COMMIT: 0f2aa097633c662f7e91ede9767d467a5f7340ec
       BASE: 4280e89e1a
       III_TELEMETRY_ENABLED: "false"
     steps:
