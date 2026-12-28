@@ -1,0 +1,38 @@
+name: Why the dial of a pool with waits is dark
+on:
+  push:
+    branches: ["proof/release-pass-waiting-account-tests-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  why:
+    name: part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: 1, run: "(node --max-old-space-size=3500 tests/dial-why.ts busy 7073) & (node --max-old-space-size=3500 tests/dial-why.ts long 7110 7144) & (node --max-old-space-size=3500 tests/dial-why.ts pair 7004 7016 7018 7025 7040) & (node --max-old-space-size=3500 tests/dial-why.ts pair 7077 7084 7099 7105 7110) & wait" }
+          - { part: 2, run: "(node --max-old-space-size=3500 tests/dial-why.ts pair 7139 7149 7154) & (TIGHT=1 node --max-old-space-size=3500 tests/dial-why.ts long 8023 8024 8051 8052) & (TIGHT=1 node --max-old-space-size=3500 tests/dial-why.ts pair 8003 8013 8014 8021 8023) & (TIGHT=1 node --max-old-space-size=3500 tests/dial-why.ts pair 8024 8041 8047 8051 8052) & wait" }
+          - { part: 3, run: "(TIGHT=1 node --max-old-space-size=3500 tests/dial-why.ts pair 8053 8078) & wait" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Compare with the truth
+        working-directory: workers/watch
+        env:
+          RUN: ${{ matrix.run }}
+        run: |
+          bash -c "$RUN" 2>&1 | tee "$RUNNER_TEMP/out"
+          ! grep -q Error "$RUNNER_TEMP/out"
