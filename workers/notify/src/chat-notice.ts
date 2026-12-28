@@ -47,6 +47,11 @@ const standing = (
   now: number,
   isLeftToChats: boolean
 ): "ring" | "told" | "wait" => {
+  if (item.kind === "action" && !isLeftToChats) {
+    // Only the person can do it, and an agent words it anew at any time. Inbox tells of it once an hour at
+    // most, also once it is back from being away, and its silence is meant.
+    return "told";
+  }
   const other = inboxDeliveryIds(
     inboxNoticeKey({ about: "other", askedAt: item.raised_at, id: item.id })
   );

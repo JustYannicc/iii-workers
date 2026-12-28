@@ -254,6 +254,26 @@ test.each([
   }
 );
 
+test("what only the person can do is Inbox's to tell, until the chats tell of it themselves", async () => {
+  const todo = { id: "ny_w_1_s.waits", kind: "action", raised_at: 0 };
+  const left = device();
+  await world()(
+    Effect.gen(function* run() {
+      yield* TestClock.setTime(3_600_000);
+      assert.equal(yield* ring(needs(todo), left.send), "sent");
+      assert.equal(left.asked.length, 0);
+      // A question beside it rings all the same.
+      const both = { ...needs(todo, question), revision: 2 };
+      assert.equal(yield* ring(both, left.send), "sent");
+      assert.equal(left.asked.length, 1);
+    })
+  );
+  vi.unstubAllEnvs();
+  const own = device();
+  await world({ INBOX_CHAT_NOTICE: "true" })(ring(needs(todo), own.send));
+  assert.equal(own.asked.length, 1);
+});
+
 test("a refused revision is judged by what waits when it comes again", async () => {
   const { asked, send } = device("refused");
   const other = { ...question, id: "ny_q_1_s.other" };

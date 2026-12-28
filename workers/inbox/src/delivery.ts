@@ -28,6 +28,11 @@ const WITHOUT_LINK: Notice = {
   body: "Open Inbox in the console to review what is waiting.",
   title: "Approval requested",
 };
+/** What waits is no held call: a question, or another card. */
+export const NEEDS_YOU: Notice = {
+  body: "Open Inbox in the console to review what is waiting.",
+  title: "Your Inbox needs you",
+};
 export const noticeOf = (item: Item) =>
   Effect.gen(function* writeNotice() {
     const open = yield* OpenPage;
@@ -37,10 +42,7 @@ export const noticeOf = (item: Item) =>
       return WITHOUT_LINK;
     }
     if (kind !== "approval") {
-      return {
-        body: "Open Inbox in the console to review what is waiting.",
-        title: "Your Inbox needs you",
-      };
+      return NEEDS_YOU;
     }
     if (
       Option.isNone(open) ||
@@ -73,7 +75,7 @@ const NOTHING_SENT = new Set(["DeliveryPending", "NowhereToTell", "TooFast"]);
  * Hands one notice to notify, under an id that stays the same however often this is repeated. A
  * link notify does not pass on would be refused every time, so the person is told without it.
  */
-const send = (notice: Notice, key: string) => {
+export const send = (notice: Notice, key: string) => {
   const [deliveryId, withoutLink] = inboxDeliveryIds(key);
   return call(notify, { ...notice, deliveryId }).pipe(
     Effect.catchTag("NotificationLinkRefused", () =>
@@ -81,6 +83,10 @@ const send = (notice: Notice, key: string) => {
     )
   );
 };
+
+export const isSurelyNotSent = (
+  failure: Effect.Error<ReturnType<typeof send>>
+) => NOTHING_SENT.has(failure._tag) || neverLanded(failure, notify);
 
 // Record the attempt before handing it to notify. A timeout or interruption may mean
 // delivery, so only a definite refusal before sending makes it eligible again: at the next
@@ -105,13 +111,11 @@ const tell = (
       yield* mark({ ...attempt, status: "sent" }, attempt);
       return;
     }
-    const { _tag: why } = result.failure;
     // notify may have sent it when it can't read or write its records. It never sends one id twice, but
     // a held call's first message has more than one: that one waits for its reminder, which has one.
     const retry =
-      NOTHING_SENT.has(why) ||
-      neverLanded(result.failure, notify) ||
-      (why === "OutboxUnavailable" &&
+      isSurelyNotSent(result.failure) ||
+      (result.failure._tag === "OutboxUnavailable" &&
         (held === undefined || notice === REMINDER));
     if (retry) {
       // It names its call, so that the next try is known as one, wherever the call is read then.
@@ -265,6 +269,16 @@ const isTold = ({ kind }: Item) =>
       })
     : Effect.succeed(true);
 
+/** What could not be told or noted now is tried again at the next sweep. */
+export const orLater = <A, E, R>(told: Effect.Effect<A, E, R>) =>
+  told.pipe(
+    Effect.catch(() =>
+      Effect.gen(function* retryLater() {
+        (yield* EvlogLogger).set({ delivery: "pending" });
+      })
+    )
+  );
+
 /** `key` is what the item goes by when it was told of before under another id. */
 export const deliver = (item: Item, seen: Seen, key = noticeKey(item)) =>
   Effect.gen(function* deliverItem() {
@@ -289,10 +303,4 @@ export const deliver = (item: Item, seen: Seen, key = noticeKey(item)) =>
       }
       yield* tell(yield* noticeOf(item), { held: heldOf(item), key }, previous);
     }
-  }).pipe(
-    Effect.catch(() =>
-      Effect.gen(function* retryLater() {
-        (yield* EvlogLogger).set({ delivery: "pending" });
-      })
-    )
-  );
+  }).pipe(orLater);

@@ -2,6 +2,7 @@ import { Clock, Effect, Result } from "effect";
 import { call } from "iii-effect";
 import type { CallFailed, IIIWorker } from "iii-effect";
 
+import { ACTION } from "./actions.ts";
 import type { Answer, Item } from "./contracts.ts";
 import { InboxError } from "./contracts.ts";
 import { isOutside } from "./decide/gate.ts";
@@ -112,6 +113,8 @@ const isChatCard = (source: NeedYouItem) =>
 /** Reads the stock harness index and turns its waiting records into Inbox items. */
 export const stockItems = (): Effect.Effect<
   {
+    /** What agents say only the person can do. Told of by conversation, not one by one. */
+    readonly actions: readonly NeedYouItem[];
     /** The ids of the items that a chat's own notice could tell of. Never a held call's. */
     readonly chatCards: ReadonlySet<string>;
     readonly items: readonly Item[];
@@ -155,7 +158,16 @@ export const stockItems = (): Effect.Effect<
     const chatCards = new Set(
       sources.filter(isChatCard).map((source) => source.id)
     );
-    return { chatCards, items: inboxItems, stockAvailable, unreadable };
+    const actions = sources.filter(
+      (source) => source.kind === ACTION && chatCards.has(source.id)
+    );
+    return {
+      actions,
+      chatCards,
+      items: inboxItems,
+      stockAvailable,
+      unreadable,
+    };
   });
 
 type NativeReply = (typeof askAnswer.input.Type)["answers"][number];

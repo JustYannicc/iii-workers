@@ -16,6 +16,8 @@ export const needYouItem = Schema.Struct({
   ref: Schema.Struct({
     question_id: optionalString,
     function_call_id: optionalString,
+    /** What an action hangs on: an observer, a timer, a command. */
+    entry_ids: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   since_ms: Schema.Int,
   harness: Schema.String,

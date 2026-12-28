@@ -69,6 +69,7 @@ So that the device does not ring twice for one thing, it looks for Inbox's recei
 
 - **A held call:** any receipt means Inbox sees to it, also after a refusal or a lost answer. With none it answers `refused` until the call is a minute old, because Inbox may be about to tell, and then rings.
 - **Anything else,** while `INBOX_CHAT_NOTICE` is off: the same, but only a notice the service took counts. With it on, it rings at once.
+- **What only the person can do** (`action`), while `INBOX_CHAT_NOTICE` is off: it calls for no ring, because Inbox tells of that itself, once an hour at most about a chat. An installation without Inbox needs the variable on, or nobody tells of it.
 - **Several things:** it rings if one of them calls for it.
 
 An agent's call comes from the harness as well, so deny `notify::chat-notice` to agents, as `iii-permissions.yaml` does. `notify::status` leaves out a chat's notice that was refused, which the harness shows in the console meanwhile.
