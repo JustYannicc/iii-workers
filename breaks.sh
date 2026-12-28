@@ -37,6 +37,6 @@ try red "nor after an upload" src/hooks/use-conversations.ts "name: uploaded.nam
 try red "nor for a message that is sent" $S "attachmentId: stored.attachmentId, name: stored.name" "attachmentId: stored.attachmentId"
 try red "nor in the open composer" $D "patch.name = known.name" ""
 try red "names are compared as they are spelled" $N "name.trim().normalize('NFC')" "name.trim()"
-try red "only one number is taken off" $N "nameFamily(plain)" "clean(plain)"
+try red "only one number is taken off" $N ": nameFamily(plain)" ": plain"
 try red "a number counts anywhere" $N "(?=(\\.tar)?(\\.[^.\\s/\\\\]{1,12})?\$)" ""
 exit $bad
