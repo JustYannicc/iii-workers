@@ -295,6 +295,11 @@ export interface AccountRow {
    */
   readonly review?: { readonly url?: string };
   readonly reviewUnknown?: true;
+  /**
+   * For a declared service: the part of iii its sign-in is for, which doesn't use it though the
+   * service takes it.
+   */
+  readonly notUsedBy?: string;
   /** What becomes of the copies kept for another account once this one is made the default. */
   readonly switchStops?: SwitchStops;
 }
@@ -797,6 +802,7 @@ const withoutState = (row: AccountRow): AccountRow => {
   const {
     checkEnded: _ended,
     deliveryPending: _pending,
+    notUsedBy: _unused,
     proof: _proof,
     provedAt: _proved,
     seenAt: _seen,
@@ -899,6 +905,18 @@ const accountRow = (
   }
   if (account.title !== undefined) {
     row.title = account.title;
+  }
+  if (
+    account.not_used_by !== undefined &&
+    // One that is stopped, or can't be told of, is no fault of its setup: its row says that instead.
+    !members.some(
+      ({ declared, id }) =>
+        id === account.not_used_service &&
+        declared !== undefined &&
+        (declared.owner !== "running" || declared.held === true)
+    )
+  ) {
+    row.notUsedBy = account.not_used_by;
   }
   notConfirmed(row, account, on[0]);
   if (waiting !== undefined) {
