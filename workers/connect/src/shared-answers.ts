@@ -6,8 +6,10 @@ import { Cache, Clock, Context, Effect, Exit, Layer, Option } from "effect";
 import { call, CallFailed, connectionsContract, saidOnce } from "iii-effect";
 import type { IIIWorker } from "iii-effect";
 
+import { isOwnFunction, peopleAt } from "./acts-as.ts";
 import type { webAccountsList } from "./callees.ts";
-import { ownRead, webCanSignIn } from "./callees.ts";
+import { ownRead, webCanSignIn, whoActs } from "./callees.ts";
+import type { DeclaredEntry } from "./contracts.ts";
 import type { Tool } from "./tool-shapes.ts";
 import { askListing } from "./web-homes.ts";
 import { workerSteps } from "./worker-steps.ts";
@@ -32,6 +34,8 @@ const SITE_WITHIN = "4 seconds";
 const TOOLS_WITHIN = "3 seconds";
 /** How long a worker's own read has to say whether its key works. */
 const WORKS_WITHIN = "4 seconds";
+/** How long a declared entry's worker has to say who it acts as. */
+const ACTS_WITHIN = "4 seconds";
 /** More rows, sites or workers than one engine has. */
 const CAPACITY = 500;
 
@@ -46,6 +50,15 @@ export type Declaration = ReturnType<
 export type Worked =
   | { readonly works: true }
   | { readonly tag: Option.Option<string>; readonly works: false };
+
+/** Where a declared entry's worker says who it acts as. */
+export type ActsAs = NonNullable<DeclaredEntry["acts_as"]>;
+
+/** The ids a worker acts as, and when it was asked (epoch ms). */
+interface Acting {
+  readonly asked_at: number;
+  readonly ids: ReadonlySet<string>;
+}
 
 /** A worker as the engine lists it. */
 export interface Connected {
@@ -85,6 +98,17 @@ interface Answers {
     worker: string,
     read: string
   ) => Effect.Effect<Option.Option<Worked>, never, IIIWorker>;
+  /**
+   * The ids a worker acts as, from an answer to a question asked later than `after` (epoch ms) where
+   * one is given; none when it did not say, and nothing asked for a function of another's.
+   */
+  readonly acting: (
+    worker: string,
+    actsAs: ActsAs,
+    after?: number
+  ) => Effect.Effect<Option.Option<ReadonlySet<string>>, never, IIIWorker>;
+  /** The person asked for a check: who the worker acts as is asked again. */
+  readonly forgetActing: (actsAs: ActsAs) => Effect.Effect<void>;
   /** The command-line tools a running worker says use an account; none when it did not say. */
   readonly tools: (
     worker: string
@@ -132,6 +156,24 @@ const askWorks = (read: string) =>
     Effect.map(Option.some)
   );
 
+const actingKey = ({ people, read }: ActsAs) => `${read} ${people}`;
+
+/** Asks a worker who it acts as. Its answer ends here but for the ids, and a failure whole. */
+const askActing = (key: string) =>
+  Effect.gen(function* askingWhoActs() {
+    const [read = "", people = ""] = key.split(" ");
+    const asked_at = yield* Clock.currentTimeMillis;
+    const answer = yield* call(
+      whoActs(read),
+      {},
+      { timeout: ACTS_WITHIN }
+    ).pipe(Effect.option);
+    return answer.pipe(
+      Option.flatMap((said) => peopleAt(said, people)),
+      Option.map((ids): Acting => ({ asked_at, ids }))
+    );
+  });
+
 /** Answers to one question by what it is asked about, each a yes, a no or none at all. */
 const kept = <A>(
   ask: (about: string) => Effect.Effect<Option.Option<A>, never, IIIWorker>,
@@ -159,6 +201,9 @@ const kept = <A>(
     );
     return {
       forget: (about: string) => Cache.invalidate(cache, about),
+      /** Only the very answer somebody saw: one asked for since stays, and is waited for. */
+      forgetThis: (about: string, seen: Option.Option<A>) =>
+        Cache.invalidateWhen(cache, about, (answer) => answer === seen),
       forgetRefusals: Effect.suspend(() => {
         const asked = [...refused];
         refused.clear();
@@ -204,11 +249,29 @@ export const sharedAnswersLayer = Layer.effect(
       askWorks,
       (answer) => Option.isNone(answer) || !answer.value.works
     );
+    const acting = yield* kept(askActing, Option.isNone);
     const said = new Map<
       string,
       { readonly id: string; readonly declared: Option.Option<Declaration> }
     >();
     return SharedAnswers.of({
+      acting: (worker, actsAs, after) =>
+        Effect.gen(function* actingNow() {
+          if (!isOwnFunction(worker, actsAs.read)) {
+            return Option.none();
+          }
+          const key = actingKey(actsAs);
+          let answer = yield* acting.of(key);
+          if (
+            after !== undefined &&
+            Option.isSome(answer) &&
+            answer.value.asked_at <= after
+          ) {
+            yield* acting.forgetThis(key, answer);
+            answer = yield* acting.of(key);
+          }
+          return answer.pipe(Option.map(({ ids }) => ids));
+        }),
       available: (worker, service) => rows.of(rowKey(worker, service)),
       declared: ({ connected_at_ms: since, id, name }) =>
         Effect.gen(function* declared() {
@@ -240,6 +303,7 @@ export const sharedAnswersLayer = Layer.effect(
           }
           return answer.given;
         }),
+      forgetActing: (actsAs) => acting.forget(actingKey(actsAs)),
       forgetAvailable: (worker, service) =>
         rows.forget(rowKey(worker, service)),
       forgetRefusals: Effect.all(
@@ -248,6 +312,7 @@ export const sharedAnswersLayer = Layer.effect(
           sites.forgetRefusals,
           tools.forgetRefusals,
           reads.forgetRefusals,
+          acting.forgetRefusals,
         ],
         { discard: true }
       ),

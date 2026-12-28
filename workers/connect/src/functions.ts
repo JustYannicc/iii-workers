@@ -6,6 +6,7 @@ import { appCaller, callerIs, EvlogLogger, implement } from "iii-effect";
 import {
   accountAt,
   accountFor,
+  keyOf,
   keyWorked,
   accountIdOf,
   accountsOf,
@@ -75,6 +76,7 @@ import { defaultCopies, withDelivery } from "./declared-active.ts";
 import { DeclaredAttempts } from "./declared-attempts.ts";
 import { reconcileReviews, syncDeclared } from "./declared-copies.ts";
 import { startsOnPageOnly } from "./declared-gate.ts";
+import { askUseAnew, usesOf } from "./declared-in-use.ts";
 import { takeOverKept } from "./declared-takeover.ts";
 import { deliverAll } from "./deliver.ts";
 import { answeredWithItems } from "./discovered-answers.ts";
@@ -154,6 +156,8 @@ export const resolveAccount = Effect.fnUntraced(
   }
 );
 
+const NO_USES: Effect.Success<ReturnType<typeof usesOf>> = new Map();
+
 export const listAccountsLive = implement(listAccounts, (input) =>
   Effect.gen(function* listAccountsHandler() {
     const log = yield* EvlogLogger;
@@ -168,6 +172,8 @@ export const listAccountsLive = implement(listAccounts, (input) =>
     if (!(yield* callerIs(appCaller(WORKER)))) {
       return { accounts: rows };
     }
+    // What a row says of the worker its copy is for is the page's alone, and asked for it alone.
+    const uses = input.delivery === false ? NO_USES : yield* usesOf(rows);
     const open = yield* openSignIns();
     const kept = yield* keptSignIns();
     const apps = yield* appAccounts();
@@ -194,8 +200,11 @@ export const listAccountsLive = implement(listAccounts, (input) =>
         const ahead = aheads.get(at) ?? [];
         const asked =
           ahead.length === 0 ? linked : { ...linked, inputs_ahead: ahead };
+        const use = uses.get(keyOf(row.service, row.account));
+        const used =
+          use?.use === "unused" ? { ...asked, not_used_by: use.by } : asked;
         const waits =
-          signingIn === undefined ? asked : { ...asked, signing_in: signingIn };
+          signingIn === undefined ? used : { ...used, signing_in: signingIn };
         return keptSignIn === undefined
           ? waits
           : { ...waits, kept_sign_in: keptSignIn };
@@ -297,6 +306,7 @@ export const checkAccountLive = implement(checkAccount, (input) =>
         () => "already_checking" as const
       );
       log.set({ connect: { result } });
+      yield* askUseAnew(suite);
     }
     return yield* publicAccount(yield* accountAt(suite, record.account));
   })

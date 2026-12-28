@@ -22,7 +22,7 @@
   {
     "worker": "connect",
     "id": "connect::accounts::list",
-    "why": "Only connect's own page is also told which sign-ins are open and which app account a website belongs to; everyone else gets the same accounts."
+    "why": "Only connect's own page is also told which sign-ins are open, which app account a website belongs to and which account its worker does not use; everyone else gets the same accounts."
   },
   {
     "worker": "connect",

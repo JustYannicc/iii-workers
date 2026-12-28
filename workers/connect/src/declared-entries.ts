@@ -16,6 +16,7 @@ import path from "node:path";
 
 import { Context, Effect, Option, Schema } from "effect";
 
+import { isOwnFunction, isPeoplePath } from "./acts-as.ts";
 import { isLoopbackHttp, publicAddress } from "./addresses.ts";
 import { DeclaredEntry, isGitHubCli, ServiceId } from "./contracts.ts";
 import type { DeclaredReason, Service } from "./contracts.ts";
@@ -237,6 +238,31 @@ const whyNotTakesKept = (entry: DeclaredEntry): DeclaredReason | undefined => {
     : "takes_kept_unfit";
 };
 
+/**
+ * Why connect cannot ask an entry's worker who it acts as: only the worker's own function is called,
+ * an account is told by its identity, and a copy the worker does not read is one it cannot use.
+ */
+const whyNotActsAs = (
+  { acts_as: actsAs, description, owner }: DeclaredEntry,
+  handover: Handover | undefined
+): DeclaredReason | undefined => {
+  if (actsAs === undefined) {
+    return undefined;
+  }
+  if (!isOwnFunction(owner, actsAs.read)) {
+    return "acts_as_not_owner";
+  }
+  if (!isPeoplePath(actsAs.people)) {
+    return "acts_as_path";
+  }
+  if (description.identity === undefined) {
+    return "acts_as_without_identity";
+  }
+  return handover?.readers.includes(owner) === true
+    ? undefined
+    : "acts_as_without_copy";
+};
+
 /** The worker that keeps an MCP server's accounts as entries of its own. */
 export const MCP_CLIENT = "mcp-client";
 
@@ -386,6 +412,7 @@ export const judge = (
       whyNotHandover(entry) ??
       whyNotOneTime(entry, handover) ??
       whyNotTakesKept(entry) ??
+      whyNotActsAs(entry, handover) ??
       whyNotAddresses(entry, loopback) ??
       whyNotGitHubCli(entry, loopback) ??
       whyNotName(handover, names);
