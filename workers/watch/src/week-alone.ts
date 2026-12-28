@@ -2,12 +2,19 @@ import { resetLead } from "pool-routing/claude-windows";
 
 import { limit as whole, week } from "./claude-inventory.ts";
 import { datedIn } from "./codex-limits.ts";
+import { LONGEST_CARRIED_MS } from "./readings.ts";
 import type { Reading } from "./readings.ts";
 
 const lead = resetLead({ billing: "quota", provider: "codex" });
 const wholePercent = whole / 100;
 // Two captures can hold the same answer, and it can't confirm itself.
 const sameAnswer = 2000;
+
+/** What one period lost within one span. */
+interface Part {
+  readonly span: number;
+  units: number;
+}
 
 interface Level {
   observedAt: number;
@@ -16,6 +23,7 @@ interface Level {
   lowest: number;
   /** The answer before, which the next one still has to confirm. */
   last: number;
+  part?: Part | undefined;
 }
 
 interface Span {
@@ -26,25 +34,29 @@ interface Span {
 /** What the weekly limits of Codex lost in each of these spans, at least. It needs
  * no dates of the five hours, so it also holds for a pool whose dates don't fit
  * together. Only a new lowest balance that the next answer confirms counts, since
- * the last booking of a period never comes back. Whole percents can show up to
- * half of one too much at both ends of a span, so each account counts one less. */
+ * the last booking of a period never comes back. Rounding can show a period up to
+ * one percent too much, so each one counts one less in each span. What an account
+ * lost while nobody read it can be somebody else's use, so it counts as unknown. */
 export const weekAlone = (
   samples: readonly Reading[],
   spans: readonly Span[]
 ): readonly number[] => {
   const levels = new Map<string, Level>();
-  const lost = spans.map(() => new Map<string, number>());
+  const parts: Part[] = [];
   for (const row of samples) {
-    const own = lost[spans.findIndex((s) => row.at >= s.from && row.at < s.to)];
+    const span = spans.findIndex((s) => row.at >= s.from && row.at < s.to);
     for (const w of datedIn(row)) {
       if (w.periodMs !== week || w.limit === null) {
         continue;
       }
       const { bucket, limit, observedAt, remaining, resetAt } = w;
       const level = levels.get(bucket);
-      if (!level || Math.abs(resetAt - level.resetAt) > 2 * lead) {
+      const known =
+        level !== undefined &&
+        observedAt - level.observedAt < LONGEST_CARRIED_MS;
+      if (!known || Math.abs(resetAt - level.resetAt) > 2 * lead) {
         // What was gone before the first reading, nothing tells.
-        const lowest = level ? limit : remaining;
+        const lowest = known ? limit : remaining;
         levels.set(bucket, { last: remaining, lowest, observedAt, resetAt });
         continue;
       }
@@ -53,15 +65,26 @@ export const weekAlone = (
         continue;
       }
       const lowest = Math.min(level.lowest, Math.max(level.last, remaining));
-      own?.set(bucket, (own.get(bucket) ?? 0) + level.lowest - lowest);
-      levels.set(bucket, { last: remaining, lowest, observedAt, resetAt });
+      let { part } = level;
+      if (lowest < level.lowest && span !== -1) {
+        if (part?.span !== span) {
+          part = { span, units: 0 };
+          parts.push(part);
+        }
+        part.units += level.lowest - lowest;
+      }
+      levels.set(bucket, {
+        last: remaining,
+        lowest,
+        observedAt,
+        part,
+        resetAt,
+      });
     }
   }
-  return lost.map((accounts) => {
-    let sum = 0;
-    for (const units of accounts.values()) {
-      sum += Math.max(0, units - wholePercent);
-    }
-    return sum;
-  });
+  const lost = spans.map(() => 0);
+  for (const { span, units } of parts) {
+    lost[span] = (lost[span] ?? 0) + Math.max(0, units - wholePercent);
+  }
+  return lost;
 };
