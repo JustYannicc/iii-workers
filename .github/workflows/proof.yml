@@ -1,0 +1,101 @@
+name: Proof of public commits
+on:
+  push:
+    branches: ["proof/switches-in-the-menu-1"]
+permissions:
+  contents: read
+env:
+  COMMIT: b54351550a94963fca92fb36def64fdfe14cd0b2
+  III_TELEMETRY_ENABLED: "false"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  page:
+    name: the page, tests ${{ matrix.part }} of 2
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { part: [1, 2] } }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec vitest run --shard=${{ matrix.part }}/2
+      - name: types and formatting, also after a red test
+        if: always() && matrix.part == 1
+        working-directory: ade/web
+        run: |
+          pnpm exec biome check src/lib src/hooks/use-chat-skills.ts src/components/chat e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts e2e/skill-that-is-off.ts
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
+  harness:
+    name: the harness, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: The engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin="$(find "$PWD" -name iii -type f | head -1)" && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"
+      - working-directory: harness
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          mkdir -p ui/dist native-ui/dist && touch ui/dist/page.js ui/dist/styles.css
+          cargo fmt --check; form=$?
+          cargo test --locked --all-features --no-run || exit 1
+          cargo test --locked --all-features --no-fail-fast --lib --bins > "$RUNNER_TEMP/unit.log" 2>&1 & unit=$!
+          cargo test --locked --all-features --no-fail-fast --test '*' > "$RUNNER_TEMP/integration.log" 2>&1 & integration=$!
+          wait $unit; unit=$?; wait $integration; integration=$?
+          for log in unit integration; do echo "== $log"; grep -E '^(test result|failures:|    [a-z_:]+$|error)|FAILED|panicked' "$RUNNER_TEMP/$log.log" | head -200; done
+          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
+          echo "formatting $form, unit $unit, integration $integration, Clippy $lint"
+          if [ $((unit + integration)) != 0 ]; then cat "$RUNNER_TEMP/unit.log" "$RUNNER_TEMP/integration.log"; fi
+          exit $((form + unit + integration + lint))
+  browser:
+    name: both message boxes in a real console, with pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      SKIP_UI_BUILD: "1"
+      SKIP_WEB_BUILD: "1"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/all
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "$COMMIT" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: Get the engine
+        run: |
+          mkdir -p bin "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && cp "$(find "$PWD" -name iii -type f | head -1)" "$GITHUB_WORKSPACE/bin/iii" && chmod +x "$GITHUB_WORKSPACE/bin/iii"
+      - name: Pages
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          (cd ade/web && node scripts/generate-vendor-shims.mjs && pnpm exec vite build)
+          for w in harness queue iii-directory session-manager context-manager cron state database; do for p in "$w/ui" "$w/native-ui" "$w/web"; do [ ! -d "$p" ] || pnpm --dir "$p" build; done; done
+          pnpm --dir ade/ui build
+      - name: Workers
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in harness queue iii-directory session-manager context-manager cron state database ade; do echo "::group::$w"; cargo build --locked --manifest-path "$w/Cargo.toml" || exit 1; echo "::endgroup::"; done
+          cargo build --locked --manifest-path harness/Cargo.toml -p harness-integration
+          find target/all/debug -maxdepth 1 -type f -perm -u+x ! -name '*.so' -exec cp {} bin/ \;
+      - name: Click through it
+        working-directory: ade/web
+        run: |
+          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          B=$GITHUB_WORKSPACE/bin
+          export III_BIN=$B/iii HARNESS_INTEGRATION_BIN=$B/harness-integration HARNESS_BIN=$B/harness CONSOLE_BIN=$B/ade QUEUE_BIN=$B/queue III_DIRECTORY_BIN=$B/iii-directory SESSION_MANAGER_BIN=$B/session-manager CONTEXT_MANAGER_BIN=$B/context-manager CRON_BIN=$B/cron STATE_BIN=$B/state DATABASE_BIN=$B/database
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm exec playwright test e2e/slash-menu.spec.ts e2e/rich-composer-menus.spec.ts --reporter=line --workers=1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: pictures, path: target/console-e2e/playwright-output/, retention-days: 3, if-no-files-found: ignore }
