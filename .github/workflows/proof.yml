@@ -1,0 +1,122 @@
+name: Claude pools under a silent usage page
+on:
+  push:
+    branches: ["proof/release-pass-fewer-questions-tests-*"]
+permissions:
+  contents: read
+env:
+  GOTOOLCHAIN: local
+  GOWORK: "off"
+  # The commit before the change.
+  BEFORE: "d298434603534868e0029962c000646176caba03"
+jobs:
+  compiles:
+    name: it compiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: examples/cliproxy/go.sum
+      # First, since it prints every error and vet only one.
+      - run: go test -run '^$' -gcflags=-e .
+      - run: test -z "$(gofmt -d . | tee /dev/stderr)" && go vet ./...
+  proxy:
+    needs: compiles
+    name: proxy, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: the source before (must fail)
+            run: |
+              rm claude_evidence.go claude_headers.go claude_page.go claude_evidence_test.go claude_ways_out_test.go claude_worst_day_test.go
+              printf 'package main\n\nfunc usualPace(*slot) {}\n' > claude_pace_test.go
+              git checkout "$BEFORE" -- execute.go inventory.go main.go observer.go shared.go snapshot.go usage_limits.go usage_signals.go claude_fallback.go claude_weeks.go claude_dates_test.go codex_credits_test.go
+              go vet . && ! go test -count=1 -run 'TestClaudeServesAllDay|TestClaudeEmptyLimitWhile' .
+          - part: the new tests
+            run: |
+              go test -c -o "$RUNNER_TEMP/t" .
+              bad=0
+              for name in $(grep -ho '^func Test[A-Za-z]*' claude_silence_test.go claude_evidence_test.go claude_ways_out_test.go claude_worst_day_test.go | cut -c6-); do
+                "$RUNNER_TEMP/t" -test.count=1 -test.v -test.run "^$name\$" > "$RUNNER_TEMP/out" 2>&1 || { bad=1; echo "BROKEN $name"; }
+                grep -v '^=== ' "$RUNNER_TEMP/out" | head -80
+              done
+              exit $bad
+          - part: sent as before
+            run: |
+              export CLAUDE_SENT="$RUNNER_TEMP/sent"
+              cp -r . "$RUNNER_TEMP/new"
+              rm claude_evidence.go claude_headers.go claude_page.go claude_evidence_test.go claude_ways_out_test.go claude_worst_day_test.go
+              printf 'package main\n\nfunc usualPace(*slot) {}\n' > claude_pace_test.go
+              git checkout "$BEFORE" -- execute.go inventory.go main.go observer.go shared.go snapshot.go usage_limits.go usage_signals.go claude_fallback.go claude_weeks.go claude_dates_test.go codex_credits_test.go
+              CLAUDE_SENT_WRITE=1 go test -count=1 -v -run TestSentAsBefore .
+              cd "$RUNNER_TEMP/new" && go test -count=1 -v -run TestSentAsBefore .
+          - part: tests, each by itself
+            run: |
+              go test -c -o "$RUNNER_TEMP/t" .
+              bad=0
+              for name in $("$RUNNER_TEMP/t" -test.list . | grep '^Test' | grep -v TestSeatBesideAnOrdinaryAccount); do
+                "$RUNNER_TEMP/t" -test.count=1 -test.run "^$name\$" > "$RUNNER_TEMP/out" 2>&1 || { bad=1; echo "BROKEN $name"; head -40 "$RUNNER_TEMP/out"; }
+              done
+              exit $bad
+          - part: tests
+            run: go test -count=1 ./...
+          - part: tests with race detection
+            run: go test -race -count=1 ./...
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: examples/cliproxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: examples/cliproxy/go.sum
+      - run: ${{ matrix.run }}
+  behind:
+    needs: compiles
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: writer and Gateway
+            run: pnpm -C workers/gateway exec vitest run --config vitest.gateway.config.ts tests/usage-pages.test.ts tests/accounts-out.test.ts tests/team-config.test.ts
+          - part: private report
+            run: pnpm -C workers/pools exec vitest run --config ../../vitest.config.ts tests/renewals-report.test.ts
+          - part: both releases
+            run: pnpm -C workers/pools exec vitest run --config ../../vitest.config.ts tests/previous-release.test.ts
+          - part: an owner's use in one step
+            run: pnpm -C workers/watch exec vitest run --config ../../vitest.config.ts tests/early-warning.test.ts
+          - part: operator report and outside reader
+            run: python3 -m unittest discover -s examples/pool-runtime -p 'test_managed_signals.py' && python3 -m unittest discover -s examples/pool-runtime -p 'test_managed_outside_reader.py'
+          - part: types
+            run: pnpm typecheck workers/gateway && pnpm typecheck workers/pools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - run: ${{ matrix.run }}
