@@ -238,16 +238,25 @@ const choose = (
   step: Step,
   options: Candidate[],
   source: Slot,
-  share: number
+  share: number,
+  ignoresWaits: boolean | undefined
 ) => {
+  const { slots, waits } = step.frame;
   let best: Candidate | undefined;
   for (const row of options) {
     const start = sessionOffset(source, row);
+    const own = slots[row.source];
     if (
       start === undefined ||
+      // It took no new request then, only what still ran on it. An account added
+      // to the pool waits for nobody.
+      (ignoresWaits !== true &&
+        waits?.[row.source] === true &&
+        own !== source &&
+        !row.clone) ||
       !(row.rate > 0) ||
       (best && !outranks(row, best)) ||
-      row.streams >= (step.frame.slots[row.source]?.maxStreams ?? 0)
+      row.streams >= (own?.maxStreams ?? 0)
     ) {
       continue;
     }
@@ -281,7 +290,8 @@ export const replayClaude = (
   steps: readonly Step[],
   trial: ProjectionReplayRequest,
   template: number,
-  startsWithUse = onlySessions
+  startsWithUse = onlySessions,
+  ignoresWaits?: boolean
 ) => {
   const [first] = steps;
   const reserve = reserveUnits(limit, trial.reserve);
@@ -329,7 +339,7 @@ export const replayClaude = (
         members -= frame.enrolled
       ) {
         const share = Math.min(frame.enrolled, members);
-        const selected = choose(step, options, s, share);
+        const selected = choose(step, options, s, share, ignoresWaits);
         const start = selected && sessionOffset(s, selected);
         if (!selected || start === undefined) {
           return {

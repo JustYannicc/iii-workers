@@ -1,7 +1,13 @@
 import { Schema } from "effect";
 
 import { invalidHistory } from "./aliases.ts";
-import { compile, omitAccounts, packCapture } from "./capture-layout.ts";
+import {
+  accountKey,
+  compile,
+  omitAccounts,
+  packCapture,
+  readyAccounts,
+} from "./capture-layout.ts";
 import type { Envelope, LayoutCache } from "./capture-layout.ts";
 import { RecordedMinute } from "./contracts.ts";
 import { replayPosition, withPosition } from "./reading-order.ts";
@@ -59,6 +65,19 @@ const expand = (
     );
   });
 };
+
+const marked = <T extends RouteReading>(
+  routes: readonly T[],
+  waits: ReadonlySet<string>
+): readonly T[] =>
+  routes.map((route) => {
+    if (!waits.has(accountKey(route))) {
+      return route;
+    }
+    const rank = replayPosition(route);
+    const own = { ...route, waits: true as const };
+    return rank === undefined ? own : withPosition(own, rank);
+  });
 
 const patterns = new WeakMap<Reading, Compact>();
 // Only verified v2 captures have this view. Each link uses
@@ -138,6 +157,10 @@ interface Compact {
   readonly pattern: ReturnType<typeof compile>;
   readonly values: readonly number[];
   readonly order: readonly number[];
+  /** The accounts that take no new request in this minute, by their key. Only the
+   * plan sets it. It is no part of the layout, since almost every such minute
+   * would have a layout of its own. */
+  readonly waits?: ReadonlySet<string> | undefined;
 }
 const remember = (
   { at, regular, unavailable, unmeasured }: Omit<Reading, "routes">,
@@ -149,7 +172,8 @@ const remember = (
     ...(unavailable === true && { unavailable }),
     ...(unmeasured !== undefined && { unmeasured }),
     get routes() {
-      return expand(source.pattern, source.values, source.order);
+      const routes = expand(source.pattern, source.values, source.order);
+      return source.waits ? marked(routes, source.waits) : routes;
     },
   };
   patterns.set(sample, source);
@@ -288,7 +312,7 @@ export const withResets = (
       ),
     };
   }
-  const { pattern, order } = source;
+  const { pattern } = source;
   const values = [...source.values];
   for (const { s, offset } of pattern.entries) {
     if (s.provider === provider) {
@@ -301,7 +325,7 @@ export const withResets = (
       }
     }
   }
-  return remember(row, { pattern, values, order });
+  return remember(row, { ...source, values });
 };
 
 /** A subscription limit, the same in each minute. */
@@ -397,7 +421,7 @@ export const withBalances = (
       }),
     };
   }
-  const { pattern, order } = source;
+  const { pattern } = source;
   let values: number[] | undefined;
   for (const place of quotaPlaces(pattern)) {
     const { offsets } = place;
@@ -419,7 +443,7 @@ export const withBalances = (
       }
     }
   }
-  return values ? remember(row, { pattern, values, order }) : row;
+  return values ? remember(row, { ...source, values }) : row;
 };
 
 /** The same minutes without some accounts of a provider. */
@@ -442,9 +466,131 @@ export const withoutAccounts = (
       known.get(source.pattern) ?? omitAccounts(source.pattern, provider, left);
     known.set(source.pattern, pattern);
     return remember(row, {
+      ...source,
       pattern,
-      values: source.values,
       order: pattern.kept.map((i) => numberAt(source.order, i)),
     });
+  };
+};
+
+/** What one minute says of an account's model, without a figure. */
+export interface RouteState extends Pick<
+  RouteReading,
+  "billing" | "connected" | "healthy" | "model" | "provider"
+> {
+  /** Names the account across providers. */
+  readonly key: string;
+  readonly hold?: object | undefined;
+  readonly unavailable?: boolean | undefined;
+  /** Whether it has any limit. */
+  readonly read: boolean;
+}
+export const statesIn = (row: Reading): readonly RouteState[] => {
+  const pattern = patternOf(row);
+  if (!pattern) {
+    return row.routes.map((r) => ({
+      ...r,
+      key: accountKey(r),
+      read: r.windows.length > 0,
+    }));
+  }
+  return pattern.links.flatMap(({ at, ids, model }) => {
+    const s = pattern.entries[at]?.s;
+    return s ? [{ ...s, key: accountKey(s), model, read: ids.length > 0 }] : [];
+  });
+};
+
+// Where the limits of each account are, once per layout.
+const owners = new WeakMap<
+  object,
+  ReadonlyMap<string, Compact["pattern"]["entries"][number]>
+>();
+/** What is left of each limit of one account. It builds no route, since a month
+ * asks for it very often. */
+export const leftIn = (row: Reading, key: string) => {
+  const source = patterns.get(row);
+  if (!source) {
+    const own = row.routes.find(
+      (r) => r.windows.length > 0 && accountKey(r) === key
+    );
+    return (own?.windows ?? []).map(
+      ({ bucket, claudeWindow, limit, remaining }) => ({
+        bucket,
+        claudeWindow,
+        limit,
+        remaining,
+      })
+    );
+  }
+  const { pattern, values } = source;
+  const entries =
+    owners.get(pattern) ??
+    new Map(
+      pattern.entries
+        .filter(({ s }) => s.windows.length > 0)
+        .map((entry) => [accountKey(entry.s), entry])
+    );
+  owners.set(pattern, entries);
+  const entry = entries.get(key);
+  return (entry?.s.windows ?? []).map(({ bucket, claudeWindow, limit }, i) => ({
+    bucket,
+    claudeWindow,
+    limit,
+    remaining: numberAt(values, (entry?.offset ?? 0) + 3 + i * 4),
+  }));
+};
+
+/** The same minutes with the accounts healthy that waited, each by its key with
+ * the models that stay out. `waits` names those that take no new request. */
+export const withReady = () => {
+  const known = new Map<object, Map<string, Compact["pattern"]>>();
+  // Minutes that differed only in who waited have one layout afterwards.
+  const same = new Map<string, Compact["pattern"]>();
+  const readyIn = (
+    pattern: Compact["pattern"],
+    ready: ReadonlyMap<string, ReadonlySet<string>>
+  ) => {
+    if (ready.size === 0) {
+      return pattern;
+    }
+    const name = JSON.stringify(
+      [...ready].map(([key, refused]) => [key, [...refused]])
+    );
+    const own = known.get(pattern) ?? new Map<string, Compact["pattern"]>();
+    known.set(pattern, own);
+    const before = own.get(name);
+    if (before) {
+      return before;
+    }
+    const made = readyAccounts(pattern, ready);
+    const text = JSON.stringify([made.entries, made.links]);
+    const layout = same.get(text) ?? made;
+    same.set(text, layout);
+    own.set(name, layout);
+    return layout;
+  };
+  return (
+    row: Reading,
+    ready: ReadonlyMap<string, ReadonlySet<string>>,
+    waits: ReadonlySet<string>
+  ): Reading => {
+    const source = patterns.get(row);
+    if (source) {
+      return remember(row, {
+        ...source,
+        pattern: readyIn(source.pattern, ready),
+        ...(waits.size > 0 && { waits }),
+      });
+    }
+    const routes = row.routes.map((route) => {
+      const refused = ready.get(accountKey(route));
+      if (!refused || refused.has(route.model)) {
+        return route;
+      }
+      const rank = replayPosition(route);
+      const own = { ...route, healthy: true };
+      return rank === undefined ? own : withPosition(own, rank);
+    });
+    return { ...row, routes: marked(routes, waits) };
   };
 };
