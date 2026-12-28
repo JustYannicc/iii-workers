@@ -64,6 +64,8 @@ Start it before the pool and leave it running across planned stops, replacements
 | The sign-in of an account could not be renewed | A due renewal has not worked, and the account's access ends within 15 minutes or has ended. The pool keeps trying. Read `renewals` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
 | The pool leaves out an account | A provider's answer says that use beyond the plan of an account would be paid, so the pool does not use it. Said once per account, also across restarts. Read `leftOut` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
 | An account that was left out because of paid use is used again | Its readings have been in order for three minutes. Its plan can still be used up. An account that was signed out or removed meanwhile gets no such message. |
+| Claude's usage page has not answered for an account for six hours | The account serves on. Said once, and no fault. Read `usagePages` in the [operator report](supervisor.md#monitor-the-task-and-stop-it). |
+| Claude's usage page answers again for every account | No account's page has been silent for six hours any more. |
 | Nobody can use Claude now | At least one Claude account is left out like that, and no other one has been read for four minutes. Said once. |
 | Nobody can use Codex now | The same for Codex. |
 | An account serves Claude again | Three minutes with an account that has something left, after the message above. |
