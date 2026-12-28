@@ -7,7 +7,7 @@ import { onTestFinished, test } from "vitest";
 import { findAccount, updateAccount } from "../src/accounts.ts";
 import { Credentials } from "../src/credentials.ts";
 import { syncDeclared } from "../src/declared-copies.ts";
-import { copies } from "../src/declared-copy-records.ts";
+import { copies, grantOf } from "../src/declared-copy-records.ts";
 import { registerDeclared } from "../src/declared.ts";
 import {
   checkAccountsLive,
@@ -466,6 +466,47 @@ test("switching back to an account connected somewhere other than the page says 
       );
       yield* choose("work");
       assert.deepEqual(yield* status, { active: [], pending: ["work"] });
+    }).pipe(under(both))
+  );
+  assert.ok(Exit.isSuccess(result), String(result));
+});
+
+test("switching back asks for no sign-in while the account's own copies still carry the Allow they were handed over with", async () => {
+  const { made, run } = world();
+  const result = await run(
+    Effect.gen(function* handedOver() {
+      yield* operatorApp;
+      yield* registerDeclared;
+      yield* signInToBoth("work");
+      yield* signInToBoth("home");
+      const { account_id, ...work } = yield* findAccount("slack", "work");
+      assert.ok(account_id !== undefined);
+      for (const copy of yield* copies.list) {
+        yield* copies.set(copy.key, {
+          ...copy,
+          allowed: {
+            account_id,
+            grant: grantOf(work),
+            reader: "slack",
+            secret: copy.secret,
+          },
+        });
+      }
+      made.changeAccount("slack", "work", (stored) => {
+        const { begun_on_page: _mark, ...rest } = stored;
+        return rest;
+      });
+      // home can't take the copies over: they stay work's, Allow and all.
+      yield* updateAccount(yield* findAccount("slack", "home"), (account) => ({
+        ...account,
+        status: "needs_sign_in" as const,
+      }));
+      yield* choose("home");
+      assert.equal(yield* asked("work"), undefined);
+      yield* choose("work");
+      assert.deepEqual(yield* status, { active: ["work"], pending: [] });
+      assert.equal(made.secrets.get(FIXED), accessOf(made, "work"));
+      assert.equal(made.secrets.get(FILES), accessOf(made, "work"));
     }).pipe(under(both))
   );
   assert.ok(Exit.isSuccess(result), String(result));
