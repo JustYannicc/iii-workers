@@ -18,6 +18,7 @@ import type { PolicyValues } from "./policy.ts";
 import { replayPosition } from "./reading-order.ts";
 import type { Reading } from "./readings.ts";
 import { unreadAccounts } from "./unread-accounts.ts";
+import { markWaiting } from "./waiting-accounts.ts";
 
 const Stamp = Schema.Struct({
   at: Schema.Int,
@@ -66,9 +67,16 @@ const inventory = (row: Reading) =>
     row.unavailable,
     row.unmeasured,
     row.routes.map((entry) => {
-      const { observedAt: _time, streams: _busy, windows, ...route } = entry;
+      const {
+        observedAt: _time,
+        streams: _busy,
+        waits,
+        windows,
+        ...route
+      } = entry;
       return [
-        route,
+        // What an account can take right now doesn't enter the plan.
+        { ...route, healthy: route.healthy || waits === true },
         replayPosition(entry),
         windows.map(
           ({
@@ -172,7 +180,7 @@ export const reuseGauges = (
 ): Gauges | undefined => {
   const { stamp, view } = plan;
   const { now, roster, policy } = context;
-  const { rows: live } = planReadings(recorded);
+  const { counted, rows: live } = planReadings(recorded);
   // The stamp holds every account, the figures only those not kept apart.
   const latest = keepApart(live).rows.at(-1);
   if (
@@ -190,7 +198,7 @@ export const reuseGauges = (
     comparisons === null
       ? undefined
       : gaugeSpeed(
-          keepApart([...comparisons, ...live]).rows,
+          keepApart([...markWaiting(counted, comparisons), ...live]).rows,
           roster,
           policy.zone
         );
