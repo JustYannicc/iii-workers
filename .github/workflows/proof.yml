@@ -12,6 +12,10 @@ jobs:
     steps:
       - name: Get the commit
         run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git 608f7b856edb696c31f7e0fb118de935ee53f928 && git checkout -q FETCH_HEAD && git log --oneline -1
+      - name: The harness's pages, which its build takes in
+        run: |
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in harness/ui harness/native-ui harness/web; do [ ! -d "$p" ] || pnpm --dir "$p" build; done
       - name: Library tests
         working-directory: harness
         run: |
