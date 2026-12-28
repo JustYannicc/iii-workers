@@ -1,0 +1,218 @@
+name: Proof of a public commit
+on:
+  push:
+    branches: ["proof/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "MEASURE only: how often a stream loses its end on a busy machine", folder: harness, commit: 5b8bd94e33c67c2d94ab9c6bb57a12e44f02e2ef, run: "bash $RUNNER_TEMP/measure.sh" }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      REPOSITORY: JustYannicc/workers
+      COMMIT: ${{ matrix.commit }}
+      FOLDER: ${{ matrix.folder }}
+      ALSO: "" # workers its tests start as real programs: "state" for cron; "state queue session-manager harness" for approval-gate
+      SKIP_UI_BUILD: "1"
+      III_TELEMETRY_ENABLED: "false"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - name: Get the commit
+        run: |
+          git init -q . && git fetch -q --depth 1 "https://github.com/$REPOSITORY.git" "$COMMIT" && git checkout -q FETCH_HEAD
+          git log --oneline -1
+      - name: Build the pages of everything that is compiled
+        run: |
+          # The worker, the workers it needs (path = "../x", tests included) and ALSO: SKIP_UI_BUILD stops at any page that is missing.
+          need="$FOLDER $ALSO"; seen=
+          while set -- $need; [ $# -gt 0 ]; do
+            w=$1; shift; need="$*"
+            case " $seen " in *" $w "*) continue ;; esac; seen="$seen $w"
+            need="$need $(sed -nE 's/.*path *= *"\.\.\/([a-z0-9-]+)".*/\1/p' "$w/Cargo.toml" 2>/dev/null | tr '\n' ' ')"
+          done
+          pages=$(for w in $seen; do ls -d "$w"/ui/package.json "$w"/native-ui/package.json "$w"/web/package.json 2>/dev/null; done | xargs -r -n1 dirname)
+          echo "compiled:$seen"; echo "pages: $pages"
+          [ -n "$pages" ] || exit 0
+          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+          for p in $pages; do pnpm --dir "$p" build; done
+      - name: Get the engine some tests start
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine" && cd "$RUNNER_TEMP/engine"
+          at=https://github.com/iii-hq/iii/releases/download/iii/v0.28.0/iii-x86_64-unknown-linux-gnu
+          curl -fsSL --retry 3 -o engine.tar.gz $at.tar.gz && curl -fsSL --retry 3 -o sum $at.sha256
+          echo "$(cut -d' ' -f1 sum)  engine.tar.gz" | sha256sum -c -
+          tar xzf engine.tar.gz && bin=$(find "$PWD" -name iii -type f | head -1) && chmod +x "$bin" && "$bin" --version
+          echo "III_ENGINE_BIN=$bin" >> "$GITHUB_ENV"; dirname "$bin" >> "$GITHUB_PATH"
+      - name: Build the programs the tests start
+        if: env.ALSO != ''
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          for w in $ALSO; do (cd "$w" && cargo build --locked --bin "$w"); done
+      - name: Write the check without the fix
+        run: |
+          cat > "$RUNNER_TEMP/without.sh" <<'WITHOUT'
+          set -e
+          t=a_broken_stream_is_not_taken_for_a_finished_one
+          python3 -c "p='src/clients/router.rs'; s=open(p).read(); a='Some(Err(error)) => return StreamEnd::Failed(error.to_string()),'; assert s.count(a)==1; open(p,'w').write(s.replace(a, 'Some(Err(_)) => return StreamEnd::Closed,'))"
+          if cargo test --locked --all-features --lib "$t" > /tmp/o 2>&1; then cat /tmp/o; echo "GREEN without the fix"; exit 1; fi
+          grep -E "^test .*$t \.\.\. FAILED" /tmp/o && grep -A3 panicked /tmp/o | head -8
+          WITHOUT
+          cat > "$RUNNER_TEMP/measure.sh" <<'MEASURE'
+          set -e
+          cp "$RUNNER_TEMP/stream_load.rs" tests/stream_load.rs
+          cargo test --locked --all-features --test stream_load --no-run
+          mkdir -p "$RUNNER_TEMP/own" && cd "$RUNNER_TEMP/own"
+          printf 'workers:\n  - name: iii-worker-manager\n    config:\n      host: 127.0.0.1\n      port: 49555\n' > engine.yaml
+          OTEL_ENABLED=false "$III_ENGINE_BIN" --no-update-check --config engine.yaml > engine.log 2>&1 &
+          engine=$!; cd - > /dev/null
+          trap 'code=$?; kill $engine; echo "== engine log, last lines"; tail -25 "$RUNNER_TEMP/own/engine.log" | cut -c1-250; exit $code' EXIT
+          export STREAM_LOAD_ENGINE=ws://127.0.0.1:49555 III_ENGINE_WS_URL=ws://127.0.0.1:49555 III_URL=ws://127.0.0.1:49555
+          nproc; timeout 900 cargo test --locked --all-features --test stream_load -- --nocapture
+          MEASURE
+          cat > "$RUNNER_TEMP/stream_load.rs" <<'LOAD'
+          //! Measures, for the proof run only: how often does the end of a stream get lost between two workers, and what does the reader see?
+          //! One client writes 30 small text frames and a last one, then closes, as the router does. Another reads, as the harness does.
+          use std::collections::BTreeMap;
+          use std::sync::Arc;
+          use std::sync::atomic::{AtomicBool, Ordering};
+          use std::time::{Duration, Instant};
+
+          use futures_util::StreamExt;
+          use iii_sdk::protocol::ChannelItem;
+          use iii_sdk::runtime::{IIIConnectionState, WorkerMetadata};
+          use iii_sdk::{IIIClient, InitOptions, OutputStream, Pipe, register_worker};
+
+          async fn client(url: &str, name: &str) -> Arc<IIIClient> {
+              let iii = Arc::new(register_worker(
+                  url,
+                  InitOptions {
+                      metadata: Some(WorkerMetadata {
+                          name: name.into(),
+                          ..Default::default()
+                      }),
+                      ..Default::default()
+                  },
+              ));
+              let began = Instant::now();
+              while iii.get_connection_state() != IIIConnectionState::Connected {
+                  assert!(
+                      began.elapsed() < Duration::from_secs(20),
+                      "no connection to the engine: {:?}",
+                      iii.get_connection_state()
+                  );
+                  tokio::time::sleep(Duration::from_millis(20)).await;
+              }
+              iii
+          }
+
+          /// One stream: what the writer saw go wrong, what the reader saw at the end, and whether the last frame arrived.
+          async fn one(harness: Arc<IIIClient>, router: Arc<IIIClient>, last: usize) -> (bool, String) {
+              let Pipe { input, output } = match harness.pipe().await {
+                  Ok(pipe) => pipe,
+                  Err(error) => return (true, format!("no pipe, not counted as lost: {error}")),
+              };
+              let sent_on = serde_json::to_value(&output).unwrap();
+              let writer = tokio::spawn(async move {
+                  let output: OutputStream = serde_json::from_value(sent_on).unwrap();
+                  output.bind(&router);
+                  output.keep_open();
+                  for i in 0..30 {
+                      if let Err(error) = output.send_text(&format!("{{\"delta\":{i}}}")).await {
+                          return format!("write {i} failed: {error}");
+                      }
+                  }
+                  if let Err(error) = output.send_text(&format!("LAST{}", "x".repeat(last))).await {
+                      return format!("last write failed: {error}");
+                  }
+                  match output.close().await {
+                      Ok(()) => "ok".to_string(),
+                      Err(error) => format!("close failed: {error}"),
+                  }
+              });
+              let (mut read, mut arrived) = (0, false);
+              let mut frames = input.frames();
+              let end = loop {
+                  match tokio::time::timeout(Duration::from_secs(60), frames.next()).await {
+                      Ok(Some(Ok(ChannelItem::Text(text)))) => {
+                          read += 1;
+                          arrived |= text.starts_with("LAST");
+                      }
+                      Ok(Some(Ok(_))) => {}
+                      Ok(Some(Err(error))) => break format!("read failed: {error}"),
+                      Ok(None) => break "clean end".to_string(),
+                      Err(_) => break "nothing for 60 s".to_string(),
+                  }
+              };
+              let wrote = writer
+                  .await
+                  .unwrap_or_else(|e| format!("writer panicked: {e}"));
+              let read = if arrived {
+                  String::new()
+              } else {
+                  format!(", {read} of 31 frames")
+              };
+              (arrived, format!("writer: {wrote}; reader: {end}{read}"))
+          }
+
+          #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+          async fn measure() {
+              let url = std::env::var("STREAM_LOAD_ENGINE").expect("its own engine");
+              println!("connecting");
+              let (harness, router) = (
+                  client(&url, "load-harness").await,
+                  client(&url, "load-router").await,
+              );
+              println!("connected; one stream first");
+              let first = tokio::time::timeout(
+                  Duration::from_secs(20),
+                  one(harness.clone(), router.clone(), 1_000),
+              );
+              println!("first: {:?}", first.await);
+              let cores = std::thread::available_parallelism().unwrap().get();
+              for (busy, at_once) in [(0, 8), (cores * 4, 8), (cores * 12, 64)] {
+                  let stop = Arc::new(AtomicBool::new(false));
+                  for _ in 0..busy {
+                      let stop = stop.clone();
+                      std::thread::spawn(move || {
+                          while !stop.load(Ordering::Relaxed) {
+                              std::hint::spin_loop()
+                          }
+                      });
+                  }
+                  for last in [1_000, 60_000, 600_000] {
+                      let (began, mut seen, mut total, mut lost) =
+                          (Instant::now(), BTreeMap::<String, u32>::new(), 0, 0);
+                      let mut all = futures_util::stream::iter(
+                          (0..1500).map(|_| one(harness.clone(), router.clone(), last)),
+                      )
+                      .buffer_unordered(at_once);
+                      let limit = tokio::time::Instant::now() + Duration::from_secs(60);
+                      while let Ok(Some((arrived, what))) = tokio::time::timeout_at(limit, all.next()).await {
+                          total += 1;
+                          lost += u32::from(!arrived);
+                          *seen.entry(what).or_default() += 1;
+                      }
+                      println!(
+                          "== busy threads {busy}, {at_once} at once, last frame {last} bytes: {lost} of {total} LOST, {:.0?}",
+                          began.elapsed()
+                      );
+                      for (what, n) in seen {
+                          println!("   {n:5}  {what}");
+                      }
+                  }
+                  stop.store(true, Ordering::Relaxed);
+              }
+          }
+          LOAD
+      - name: Run it
+        working-directory: ${{ env.FOLDER }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          ${{ matrix.run }}
