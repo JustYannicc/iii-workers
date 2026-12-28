@@ -1,4 +1,4 @@
-name: Notices only the person can act on, with iii's main
+name: Settled is named among the reserved keys
 on:
   push:
     branches: ["proof/**"]
@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 3277, at: 496bf451e837d269e617151b24351173ac797b12, crate: home, what: tests }
+          - { pr: 3426, at: 9dd7443d42152367be0c23e8c083b09772ae3bcf, crate: session-manager, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
