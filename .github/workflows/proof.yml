@@ -11,9 +11,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { name: "tools tests 1", commit: 0c0a51bfa7df2ae058b8640a96fbc93d8ad45fdd, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
-          - { name: "tools tests 2", commit: 0c0a51bfa7df2ae058b8640a96fbc93d8ad45fdd, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
-          - { name: "tools types and pictures", commit: 0c0a51bfa7df2ae058b8640a96fbc93d8ad45fdd, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after tools'" }
+          - { name: "tools tests 1", commit: 3d6d6b570b83ccb14b2196cf1271c63a9c7ec230, run: "pnpm --dir ade/web exec vitest run --shard=1/2" }
+          - { name: "tools tests 2", commit: 3d6d6b570b83ccb14b2196cf1271c63a9c7ec230, run: "pnpm --dir ade/web exec vitest run --shard=2/2" }
+          - { name: "tools types and pictures", commit: 3d6d6b570b83ccb14b2196cf1271c63a9c7ec230, run: "both 'pnpm --dir ade/web typecheck && pnpm --dir ade/web lint:design' 'pictures after tools'" }
           - { name: "sidebar keys after", commit: ab47a168153d241f322629e53fb2191a0da3a8d3, run: "pictures after sidebar" }
           - { name: "sidebar keys before", commit: a3ba957585afb81e0b57d34f2cf32f2c32f9468f, run: "pictures before sidebar" }
     name: ${{ matrix.name }}
