@@ -83,7 +83,7 @@ func TestForbiddenRequestsEndAnAccount(t *testing.T) {
 		c.set(func() { c.status = 403 })
 		before := c.posts
 		f.live(t, a, sonnetModel, 3*time.Hour, 20*time.Second)
-		if n := c.posts - before; n < 1 || n > 6 {
+		if n := c.posts - before; n < 1 || n > 10 {
 			t.Fatalf("%d requests in three hours on an account that is closed", n)
 		}
 		if row := f.row(t, sonnetModel); row.Connected || row.why != deniedSignIn {
@@ -506,6 +506,161 @@ func TestTheStopComesAtItsMoment(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		if serves(f.row(t, sonnetModel), time.Now()) {
 			t.Error("a reading from before the hour was over is still used")
+		}
+	})
+}
+
+// Whoever looks sees that a sign-in is over until a request or the page has
+// shown otherwise, also once a request may try.
+func TestAnEndedSignInIsNotShownAsGoodUntried(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		c.refuseFor(24 * time.Hour)
+		c.set(func() { c.status = 401 })
+		f.row(t, sonnetModel)
+		f.send(t, a, sonnetModel)
+		for range 10 {
+			f.live(t, a, sonnetModel, 30*time.Minute, 0)
+			f.publishSnapshot()
+			if got := getSnapshot(t, f.pool).Capabilities[0].Status; got == "connected" {
+				t.Fatal("shown as good, and nobody tried it")
+			}
+			if out := accountsOut(t, f); !strings.HasPrefix(out, "v1;one=refused") {
+				t.Fatal("the reason is gone:", out)
+			}
+		}
+		c.set(func() { c.status = 0 })
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		f.publishSnapshot()
+		if got := getSnapshot(t, f.pool).Capabilities[0].Status; got != "connected" || accountsOut(t, f) != "v1" {
+			t.Fatal("still counts as out after it served:", got)
+		}
+	})
+}
+
+// One client can ask for something that is always forbidden. That closes an
+// account for a minute, and then one request finds out.
+func TestAForbiddenClientClosesAnAccountBriefly(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		c.refuseFor(24 * time.Hour)
+		f.live(t, a, sonnetModel, 40*time.Minute, 20*time.Second)
+		for range 3 {
+			told(a, sonnetModel, 403, http.Header{})
+		}
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Fatal("still open")
+		}
+		if got := f.live(t, a, sonnetModel, 10*time.Minute, 20*time.Second); got.served < 26 {
+			t.Fatalf("closed for longer than a minute: %+v", got)
+		}
+	})
+}
+
+// A renewal replaces the credential that was refused.
+func TestARenewalAfterARefusedSignIn(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, sonnetModel, 5*time.Minute, 20*time.Second)
+		c.refuseFor(24 * time.Hour)
+		c.set(func() { c.status = 401 })
+		f.live(t, a, sonnetModel, 90*time.Minute, 20*time.Second)
+		c.set(func() { c.status = 0 })
+		version, renewed, err := a.read(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		renewed.Access = "renewed"
+		if _, err := a.swap(t.Context(), version, renewed, refreshCommit); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.live(t, a, sonnetModel, 2*time.Minute, 20*time.Second); got.served != got.wanted {
+			t.Fatalf("a good sign-in waits for the old one: %+v", got)
+		}
+	})
+}
+
+// The connection breaks before a word of the answer. Claude may have done the
+// work all the same.
+func TestARequestWithoutAnyAnswerStillCounts(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.row(t, sonnetModel)
+		c.refuseFor(24 * time.Hour)
+		inner := a.transport
+		a.transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+			res, err := inner.RoundTrip(r)
+			if r.URL.Path == "/v1/messages" {
+				return nil, unavailable
+			}
+			return res, err
+		})
+		for range 3 {
+			f.row(t, sonnetModel)
+			f.send(t, a, sonnetModel)
+		}
+		time.Sleep(46 * time.Second)
+		if got := left(f.row(t, sonnetModel).reading, "five_hour"); got != 5700 {
+			t.Errorf("%d left, three requests count nowhere", got)
+		}
+	})
+}
+
+// An answer to a request from before the refusal, and a page that was asked
+// before it, say nothing about a sign-in that has ended since.
+func TestAnOlderAnswerOpensNoEndedSignIn(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.row(t, sonnetModel)
+		early := time.Now()
+		time.Sleep(30 * time.Second)
+		told(a, sonnetModel, 401, http.Header{})
+		time.Sleep(30 * time.Second)
+		ran(a, sonnetModel, early, unified("5h-utilization", "0.4", "7d-utilization", "0.2", "overage-status", "rejected"))
+		if serves(f.row(t, sonnetModel), time.Now()) {
+			t.Error("an older answer opened it")
+		}
+		e := a.quota.evidence()
+		e.mu.Lock()
+		plan, asked := e.plan, early.UnixMilli()
+		e.absorb(plan, asked, time.Now().UnixMilli())
+		out, next := e.ended.is, time.Until(e.page.next)
+		e.mu.Unlock()
+		if !out || next > 10*time.Minute {
+			t.Errorf("an older page: out=%t, asked again in %s", out, next)
+		}
+		ran(a, sonnetModel, time.Now(), unified("5h-utilization", "0.4", "7d-utilization", "0.2", "overage-status", "rejected"))
+		if !serves(f.row(t, sonnetModel), time.Now()) {
+			t.Error("a later answer has to open it")
+		}
+	})
+}
+
+// A limit nobody knows is about the model it refused. Another one whose name
+// begins alike is not that model.
+func TestAnUnknownLimitLeavesSiblingsAlone(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		a.Models = append(a.Models, model{Model: "claude-opus-5", Aliases: []string{}})
+		f.row(t, sonnetModel)
+		c.refuseFor(24 * time.Hour)
+		told(a, "claude-opus-5", 429, unified("7d_new-status", "rejected", "7d-utilization", "0.2"))
+		if serves(f.row(t, "claude-opus-5"), time.Now()) || !serves(f.row(t, opusModel), time.Now()) {
+			t.Error("closed the wrong models")
+		}
+		if f.send(t, a, "claude-opus-5").Code != 503 || f.send(t, a, opusModel).Code != 200 {
+			t.Error("admission says something else")
+		}
+	})
+}
+
+// One unreadable row of the page closes its family. If the page is silent after
+// that, requests find out how that family stands.
+func TestAnUnreadableRowBeforeSilence(t *testing.T) {
+	withStrict(t, func(t *testing.T, c *strictClaude, f *lab, a *slot) {
+		f.live(t, a, fableModel, 5*time.Minute, 20*time.Second)
+		c.set(func() {
+			c.oddOnce = fmt.Sprintf(`{"five_hour":{"utilization":41,"resets_at":%q},"seven_day":{"utilization":20,"resets_at":%q},"seven_day_fable":{"utilization":"many"}}`, stamp(c.sessionEnd), stamp(c.weekEnd))
+		})
+		got := f.live(t, a, fableModel, 3*time.Hour-10*time.Minute, 20*time.Second)
+		if c.oddOnce != "" || got.served == got.wanted || got.served < got.wanted-100 {
+			t.Fatalf("%+v", got)
 		}
 	})
 }

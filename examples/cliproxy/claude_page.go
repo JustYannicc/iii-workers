@@ -178,7 +178,7 @@ func (e *claudeEvidence) settled(r reading, said usageAnswer, generation uint64,
 	case refused:
 		e.page.failed(now)
 		e.ended.tries = 0
-		e.end(r.denied, at)
+		e.end(r.denied, endedRetry, at)
 	case said.unread:
 		e.page.failed(now)
 	case r.paidAt != 0:
@@ -256,11 +256,17 @@ func (t *attempt) hear(res *http.Response) {
 	a.quota.veto(a.quota.begin(), r)
 }
 
-// over notes that the request has ended, once an answer to it had begun.
+// over notes that the request has ended.
 func (t *attempt) over() {
-	t.left.Store(true)
-	if used := t.spent.Swap(nil); used != nil && len(*used) > 0 {
-		t.account.quota.evidence().over(t.generation, *used, time.Now().UnixMilli())
+	first := !t.left.Swap(true)
+	e, now := t.account.quota.evidence(), time.Now().UnixMilli()
+	if e == nil {
+		return
+	}
+	if used := t.spent.Swap(nil); used != nil {
+		e.over(t.generation, t.model, *used, true, now)
+	} else if first && t.fate.Load() == fateSent {
+		e.over(t.generation, t.model, nil, false, now)
 	}
 }
 

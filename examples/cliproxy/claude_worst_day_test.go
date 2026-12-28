@@ -76,10 +76,13 @@ func TestTheWorstClaudeDay(t *testing.T) {
 				c.cost, c.showsFable, c.fable, c.week = 0.1, true, 95, 30
 				f, a := strictSlot(t, c, 2*time.Hour)
 				a.MaxStreams = 4
-				inner := a.transport
+				inner, begin := a.transport, time.Now()
 				a.transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 					// The figures are made when the request arrives. The answer comes later.
 					res, err := inner.RoundTrip(r)
+					if at := time.Since(begin); r.URL.Path == "/v1/messages" && at > 9*time.Hour && at < 9*time.Hour+3*time.Minute {
+						return nil, unavailable
+					}
 					if r.URL.Path == "/v1/messages" {
 						c.mu.Lock()
 						wait := time.Duration(waits.Int64N(int64(40 * time.Second)))
@@ -91,7 +94,6 @@ func TestTheWorstClaudeDay(t *testing.T) {
 				ctx, stop := context.WithCancel(t.Context())
 				go f.observeUsage(ctx)
 				var d worstDay
-				begin := time.Now()
 				blind, closedFor, longest := 0, 0, 0
 				paidWord, ownerWord := 0, 0
 				const day = 24 * time.Hour
@@ -119,7 +121,14 @@ func TestTheWorstClaudeDay(t *testing.T) {
 					}
 					model := []string{sonnetModel, sonnetModel, opusModel, fableModel}[draw.IntN(4)]
 					now := time.Now()
-					if r := f.row(t, model); d.room(r, now, a.MaxStreams) {
+					// Nobody works for a while after the 401.
+					idle := at >= 2*time.Hour+2*time.Minute && at < 4*time.Hour
+					if at == 3*time.Hour+30*time.Minute && getSnapshot(t, f.pool).Capabilities[0].Status == "connected" {
+						t.Error("an ended sign-in looks good, and nobody tried it")
+					}
+					if idle {
+						f.row(t, model)
+					} else if r := f.row(t, model); d.room(r, now, a.MaxStreams) {
 						go d.send(t, f, a, r, model)
 						closedFor = 0
 					} else if model != fableModel {
@@ -153,9 +162,9 @@ func TestTheWorstClaudeDay(t *testing.T) {
 				if blind != 0 {
 					t.Errorf("%d minutes without a capture", blind)
 				}
-				// Four sessions of a thousand requests come before that. The 401
-				// and the odd answer cost ten minutes each.
-				if d.served < 2500 {
+				// Four sessions of up to a thousand requests come before that. Two
+				// hours are idle, and the odd answer costs ten minutes.
+				if d.served < 2300 {
 					t.Errorf("served only %d requests", d.served)
 				}
 			})
