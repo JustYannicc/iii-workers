@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: d081ca46b0ab58fd3554f105f751145db9cbdd2b
+  COMMIT: ad3de982c45c2bbca9bfc0a1e003271d39480ce9
   III_TELEMETRY_ENABLED: "false"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -99,3 +99,58 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with: { name: pictures, path: target/console-e2e/playwright-output/, retention-days: 3, if-no-files-found: ignore }
+  settings:
+    name: the settings and a project's switches, tests, types and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "3ad001f146e3e4a78b880fd9324f687d04eddcd4" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          pnpm exec biome check e2e/tool-switches-harness/backend.js e2e/tool-switches-harness/main.jsx e2e/tool-switches-harness/mock-iii.js e2e/tool-switches-harness/playwright.config.ts e2e/tool-switches-harness/vite.config.ts e2e/tool-switches.spec.ts playwright.config.ts src/components/projects/ProjectDialog.tools.test.tsx src/components/projects/ProjectDialog.tsx src/components/projects/ProjectToolsSection.tsx src/components/projects/ToolSwitchList.tsx src/hooks/use-chat-projects.ts src/hooks/use-chat-settings.ts src/hooks/use-tool-catalog.ts src/lib/backend/mcp-servers.ts src/lib/backend/projects.test.ts src/lib/backend/projects.ts src/lib/errors.test.ts src/lib/errors.ts src/lib/tool-switches.test.ts src/lib/tool-switches.ts src/lib/harnesses.ts src/pages/Configuration/index.tsx src/pages/Configuration/lib/general-settings-index.ts src/pages/Configuration/lib/settings-search.test.ts src/pages/Configuration/tabs/ConsoleSettingsTab.tsx src/pages/Configuration/tabs/ToolSwitchesRow.test.tsx src/pages/Configuration/tabs/ToolSwitchesRow.tsx 
+          pnpm exec vitest run src/pages/Configuration src/components/projects src/hooks src/lib
+          pnpm lint:design
+          pnpm exec tsc -b --noEmit
+          pnpm exec tsc -p tsconfig.e2e.json
+  settings-browser:
+    name: the settings in a browser, with pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "3ad001f146e3e4a78b880fd9324f687d04eddcd4" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ade/web
+        run: |
+          node scripts/generate-vendor-shims.mjs
+          ( { pnpm exec playwright install chromium && node -e "require('@playwright/test').chromium.launch().then((b) => b.close())"; } || timeout 600 pnpm exec playwright install --with-deps chromium )
+          export CONSOLE_E2E_ARTIFACTS_DIR=$GITHUB_WORKSPACE/target/console-e2e
+          pnpm test:e2e:tool-switches --reporter=line
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with: { name: settings-pictures, path: "target/*-e2e/", retention-days: 3, if-no-files-found: ignore }
+  directory:
+    name: iii-directory ${{ matrix.what }}, tests, Clippy and formatting
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: of the settings page, commit: 56a885bd0a06559f91b756125659830d4d4749e0 }
+          - { what: with the phrases, commit: ad3de982c45c2bbca9bfc0a1e003271d39480ce9 }
+    env: { SKIP_UI_BUILD: "1" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git "${{ matrix.commit }}" && git checkout -q FETCH_HEAD && git log --oneline -1
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - run: for p in ui native-ui; do [ ! -d "iii-directory/$p" ] || pnpm --dir "iii-directory/$p" build; done
+      - working-directory: iii-directory
+        shell: bash {0}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fmt --check; form=$?
+          cargo test --locked --all-features --no-fail-fast; tests=$?
+          cargo clippy --locked --all-targets --all-features -- -D warnings; lint=$?
+          echo "formatting $form, tests $tests, Clippy $lint"
+          exit $((form + tests + lint))
