@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  COMMIT: 00d44e85020ce1187d8816258b485c11dcad7f90
+  COMMIT: 4f2f3254a4ca622b7a867d76c88baba079bf02cd
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -67,6 +67,26 @@ jobs:
         run: |
           rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+  compile:
+    # The page's checks don't see these: every Rust folder where this head differs from iii's main.
+    name: "compiles: ${{ matrix.folder }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [harness, session-manager, provider-claude-code, provider-antigravity]
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    steps:
+      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
+      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
+      - working-directory: ${{ matrix.folder }}
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo check --locked --all-targets --all-features
+      - if: matrix.folder == 'harness'
+        working-directory: harness/tests/integration
+        run: cargo check --all-targets
   pages:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -87,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         console:
-          - { name: new, commit: 00d44e85020ce1187d8816258b485c11dcad7f90 }
+          - { name: new, commit: 4f2f3254a4ca622b7a867d76c88baba079bf02cd }
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
       - run: |
