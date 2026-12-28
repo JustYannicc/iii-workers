@@ -28,21 +28,22 @@ const BO = { id: "1002", name: "Bo Lee (bo@example.com)" };
 const ADA = { id: "1001", name: "Ada Lovelace (ada@example.com)" };
 const EMAIL = /@|example\.com/u;
 
+const INPUTS: NonNullable<ServiceEntry["inputs"]> = [
+  {
+    called: { last: "password", needed: "a new password" },
+    does: ["give a user a new password"],
+    for_whom: true,
+    kind: "text",
+    label: "New password",
+    name: "next-password",
+    once: true,
+    purpose: "Only for a user who can't sign in.",
+  },
+];
 const ADMIN: ServiceEntry = {
   ...service("admin", "Admin", "key"),
   accounts: ["main"],
-  inputs: [
-    {
-      called: { last: "password", needed: "a new password" },
-      does: ["give a user a new password"],
-      for_whom: true,
-      kind: "text",
-      label: "New password",
-      name: "next-password",
-      once: true,
-      purpose: "Only for a user who can't sign in.",
-    },
-  ],
+  inputs: INPUTS,
 };
 const { key_unchecked: _unchecked, ...WORKS } = keyAccount("admin", "main");
 const MAIN: Account = {
@@ -57,6 +58,25 @@ const asking = (more: Partial<Ahead> = {}): Account => ({
   inputs_ahead: [{ for: BO, input: PASSWORD, until: UNTIL, ...more }],
 });
 
+/** A website of the service's, whose accounts are signed in for those of its app. */
+const SITE: ServiceEntry = {
+  ...service("admin-site", "Admin website", "web"),
+  accounts: ["main"],
+  connecting: { adds: "reports", part_of: "admin" },
+  inputs: INPUTS,
+};
+const { key_unchecked: _unproved, ...SIGNED_IN } = keyAccount(
+  "admin-site",
+  "main"
+);
+/** The website signed in for the account that is asked for something: both are one entry. */
+const WEBSITE: Account = {
+  ...SIGNED_IN,
+  app_account: "main",
+  named: true,
+  proof: "proved",
+};
+
 /** What connect answers with, which a test changes, and what holds its answer back. */
 interface Lists {
   account: Account;
@@ -65,16 +85,19 @@ interface Lists {
   passedOn?: true;
 }
 
-const show = async (first: Account) => {
+const show = async (first: Account, website?: Account) => {
   const lists: Lists = { account: first };
   const client = fakeConsole(async (id) => {
     switch (id) {
       case "connect::services::list": {
-        return { services: [ADMIN] };
+        return { services: website === undefined ? [ADMIN] : [ADMIN, SITE] };
       }
       case "connect::accounts::list": {
         await lists.held;
-        return { accounts: [lists.account] };
+        return {
+          accounts:
+            website === undefined ? [lists.account] : [lists.account, website],
+        };
       }
       case "connect::clients::list": {
         return { clients: [] };
@@ -84,6 +107,9 @@ const show = async (first: Account) => {
       }
       case "connect::connections::list": {
         return { workers: [] };
+      }
+      case "connect::accounts::web-can-sign-in": {
+        return { apps: [{ account: "main", website: "main" }], ready: true };
       }
       case "connect::inputs::set":
       case "connect::inputs::remove": {
@@ -162,14 +188,17 @@ test("an account that works says for whom something is asked, with their email c
   assert.equal(has(container, "form"), false);
 });
 
+/** How many services the page counts under Needs attention. */
+const waitingIn = (container: ParentNode) =>
+  Number(
+    [...container.querySelectorAll('[role="tab"]')]
+      .find((each) => each.textContent.startsWith("Needs attention"))
+      ?.textContent.replace("Needs attention", "")
+  );
+
 test("it counts under Needs attention, and only while it is asked for", async () => {
   const { change, container, line } = await show(asking());
-  const waiting = () =>
-    Number(
-      [...container.querySelectorAll('[role="tab"]')]
-        .find((each) => each.textContent.startsWith("Needs attention"))
-        ?.textContent.replace("Needs attention", "")
-    );
+  const waiting = () => waitingIn(container);
   const before = waiting();
   assert.ok(before > 0);
   await change(asking({ given: true }), () => {
@@ -266,6 +295,89 @@ test("Stop asking puts only the asking away; closing the dialog changes nothing"
     },
   ]);
   assert.doesNotMatch(aloud(), EMAIL);
+});
+
+test("an account with its website on its line is asked there, for the app's account, and counts once", async () => {
+  const { change, container, line, sentTo } = await show(asking(), WEBSITE);
+  const websites = line().querySelector("ul");
+  assert.match(websites?.textContent ?? "", /^Admin websiteConnected/u);
+  assert.match(line().textContent, /iii needs a new password for Bo Lee /u);
+  // It stands above the website, which nothing is asked for.
+  assert.doesNotMatch(websites?.textContent ?? "", /iii needs/u);
+  const before = waitingIn(container);
+  assert.ok(before > 0);
+
+  const give = `${GIVE} at Admin`;
+  await pressIn(line(), give);
+  assert.equal(titleOf(), "Give a new password for Bo Lee (bo@example.com)");
+  field().value = "the-password-for-bo";
+  await send("Save New password");
+  const about = {
+    account: "main",
+    for_id: BO.id,
+    input: "next-password",
+    service: "admin",
+  };
+  assert.deepEqual(sentTo("connect::inputs::set"), [
+    { ...about, text: "the-password-for-bo" },
+  ]);
+  await change(asking({ refused: true }), () => {
+    assert.match(line().textContent, /iii needs another for Bo Lee /u);
+  });
+  await pressIn(line(), give);
+  await pressIn(dialog(), "Stop asking for a new password for Bo Lee");
+  assert.deepEqual(sentTo("connect::inputs::remove"), [
+    { ...about, asked_only: true },
+  ]);
+  await change(asking({ given: true }), () => {
+    assert.equal(waitingIn(container), before - 1);
+  });
+  assert.ok(findButton(line(), give) === undefined, "nothing is asked for");
+});
+
+test("what is asked for the website's own account stands with the website, and is given there", async () => {
+  const { line, sentTo } = await show(MAIN, {
+    ...WEBSITE,
+    inputs_ahead: [
+      { for: BO, input: "admin-site:next-password", until: UNTIL },
+    ],
+  });
+  const websites = line().querySelector("ul");
+  assert.match(websites?.textContent ?? "", /iii needs a new password for Bo/u);
+  await pressIn(line(), `${GIVE} at Admin website`);
+  field().value = "the-password-for-bo";
+  await send("Save New password");
+  assert.partialDeepStrictEqual(sentTo("connect::inputs::set"), [
+    { account: "main", for_id: BO.id, service: "admin-site" },
+  ]);
+});
+
+test("what is given for the app's account is under What it may do of that account, not of its website", async () => {
+  const { change, container, sentTo } = await show(
+    asking({ given: true }),
+    WEBSITE
+  );
+  await choose(container, "main", "What it may do");
+  assert.match(dialog().textContent, /New password for Bo Lee .*Saved until/u);
+  await pressIn(dialog(), "Replace New password for Bo Lee");
+  field().value = "another-for-bo";
+  await send("Replace New password");
+  assert.partialDeepStrictEqual(sentTo("connect::inputs::set"), [
+    { account: "main", for_id: BO.id, service: "admin" },
+  ]);
+  await change(
+    asking({ given: true, until: "2026-12-26T14:55:00.000Z" }),
+    () => {
+      assert.match(dialog().textContent, /Saved until \d\d:55/u);
+    }
+  );
+  await pressIn(dialog(), "Delete New password for Bo Lee");
+  await vi.waitFor(async () => {
+    await pressIn(dialog(), "Delete");
+    assert.partialDeepStrictEqual(sentTo("connect::inputs::remove"), [
+      { account: "main", for_id: BO.id, service: "admin" },
+    ]);
+  });
 });
 
 test("on a shared screen neither the line nor the dialog shows the email", async () => {
