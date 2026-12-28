@@ -6,6 +6,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Effect, Schedule } from "effect";
 import { InvocationError, registerWorker } from "iii-sdk";
 
+import {
+  largeRequests,
+  missingMinutes,
+} from "../../../../../packages/health-contract/src/forecast-view.ts";
 import { consoleWorker } from "../../../../../packages/iii-effect-ui/src/console.ts";
 import { call } from "../../../../../packages/iii-effect/src/client-entry.ts";
 import * as contracts from "../../../../../workers/gateway/src/contracts.ts";
@@ -140,6 +144,7 @@ function checked(spec, result) {
     assert.equal(row.state, complete ? "ready" : "limited");
     assert.equal(row.weeks, complete ? 4 : 3);
     assert.equal(row.upperBound, complete ? undefined : true);
+    assert.equal(row.gap, complete ? undefined : true);
     assert.equal(row.reservePercent, 20);
     assert.equal(row.sparePercent, spare);
     assert.equal(row.bound, "weekly");
@@ -169,9 +174,8 @@ function checked(spec, result) {
       assert.equal(row.healthy, paid);
       // A minimum and never a count to buy.
       assert.equal(row.quality, "review");
-      // Some reason has to be there. Its words are left open: today they speak of
-      // blocked work, though only a quarter is missing, and will be corrected.
-      assert.ok(typeof row.reason === "string" && row.reason.trim() !== "");
+      // Nothing was refused in the damaged week. Only a quarter is missing.
+      assert.equal(row.reason, complete ? largeRequests : missingMinutes);
       assert.equal(row.required, null);
       assert.equal(row.additional, null);
       assert.equal(row.exactNotComputed, true);
