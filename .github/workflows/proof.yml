@@ -18,8 +18,8 @@ jobs:
       matrix:
         of:
           - {name: fxf, commit: 860d0ad228eeb2b524950883aab61b2b98bc1cc2}
-          - {name: models, commit: 9697e1b44dc91c751e04de9d8cf87bce5107c857}
-          - {name: offered, commit: 916d256413b4693650259ecf6e13b644222c250f}
+          - {name: models, commit: b69662883684b96775433e1fc0b6975dfb84edb1}
+          - {name: offered, commit: 84ffdb62c7033e743ac3a755674acafad2441046}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
