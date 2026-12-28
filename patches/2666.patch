@@ -1,0 +1,3254 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 850a556467..3ac2f53151 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1487,20 +1487,27 @@ jobs:
+         # (pnpm --filter chat-app lint:design:prune) so the count shrinks.
+         run: pnpm --filter chat-app lint:design
+ 
+-      - name: ADE design system baseline never grows
+-        # ESLint accepts any count in eslint-suppressions.json, so a raised
+-        # count would hide a new finding. Compare with the base revision;
+-        # no baseline there (the gate's first) passes.
++      - name: ADE baselines never grow
++        # ESLint accepts any count in eslint-suppressions.json, and the React
++        # Compiler test any in react-compiler-skips.json, so a raised count
++        # would hide a new finding. Compare with the base revision; no
++        # baseline there (the gate's first) passes.
+         env:
+           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+         run: |
+           set -euo pipefail
+-          base_file="$RUNNER_TEMP/base-eslint-suppressions.json"
++          known_base=false
+           if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && ! "$BASE_SHA" =~ ^0+$ ]]; then
+             git fetch --no-tags --depth=1 origin "$BASE_SHA"
+-            git show "$BASE_SHA:ade/web/eslint-suppressions.json" > "$base_file" 2>/dev/null || rm -f "$base_file"
++            known_base=true
+           fi
+-          node ade/web/scripts/check-suppression-growth.mjs "$base_file" ade/web/eslint-suppressions.json
++          for baseline in eslint-suppressions.json react-compiler-skips.json; do
++            base_file="$RUNNER_TEMP/base-$baseline"
++            if [[ "$known_base" == true ]]; then
++              git show "$BASE_SHA:ade/web/$baseline" > "$base_file" 2>/dev/null || rm -f "$base_file"
++            fi
++            node ade/web/scripts/check-suppression-growth.mjs "$base_file" "ade/web/$baseline"
++          done
+ 
+       - name: ADE console tests
+         run: pnpm --filter chat-app test
+diff --git a/ade/CHANGELOG.md b/ade/CHANGELOG.md
+index 623b567d5a..e6b3e30c39 100644
+--- a/ade/CHANGELOG.md
++++ b/ade/CHANGELOG.md
+@@ -4,6 +4,10 @@
+ 
+ ### Changed
+ 
++- **A long reply costs less while it is written.** Blocks that are finished keep what was drawn; only
++  the last one is read again as text arrives.
++- **The console draws less.** It is built with the React Compiler, so most parts draw again only when
++  something they show has changed.
+ - **One set of logos.** A harness, the service behind it and its models show the same logo in the
+   same colours in the composer, the chat, the sidebar, the pickers, Settings and setup. Codex was a
+   blue cloud in one place and OpenAI's mark in another. The logos are T3 Code's, and the ACP
+diff --git a/ade/web/AGENTS.md b/ade/web/AGENTS.md
+index 1a861651b8..b44bed10ee 100644
+--- a/ade/web/AGENTS.md
++++ b/ade/web/AGENTS.md
+@@ -36,6 +36,32 @@ can keep its count but never grow it. After fixing a legacy finding run
+ `pnpm lint:design:prune`; ESLint fails while a suppression is left over. Never
+ run `eslint --suppress-all` to turn a build green.
+ 
++## React Compiler
++
++The build runs the [React Compiler](https://react.dev/learn/react-compiler) over
++`src/` and `packages/traces-ui/src`, so a component draws again only when
++something it uses changed. New components need no `useMemo` or `useCallback` for
++that.
++
++**What a component shows has to come from its props, state or hooks.** The
++clock, the address bar, `localStorage` and module variables change without the
++component being told, so text read from them while drawing stands still:
++
++- An age or a date is `<LiveText read={() => shortAge(at)} />` or `useLive`
++  (`src/hooks/use-live-text.tsx`), which also follow the date format setting.
++- The address is `useHash()`, module state is `useSyncExternalStore`.
++- `'use no memo'` as a component's first line leaves it out. Say why beside it.
++
++It leaves out a component it cannot prove safe, without a word from the build.
++The usual reasons are a ref read or written while drawing, `try` with `finally`,
++`throw` inside `try`, and a dependency list that is not exact.
++`src/lib/react-compiler-coverage.test.ts` prints each one with its place in the
++code. `react-compiler-skips.json` counts those from before the compiler was on:
++lower a count when you fix one, never raise it (CI compares it with the base).
++
++Tests with `// @vitest-environment jsdom` run compiled code. Tests in the node
++environment run the source as it is written.
++
+ Worker stylesheets (`<worker>/ui/styles.css`) read the same tokens through
+ `var()`: `var(--color-ink)`, `var(--text-sm)`, `var(--radius-md)`. The public
+ list is `packages/console-ui/token-names.mjs`.
+diff --git a/ade/web/e2e/stress/cold-start.spec.ts b/ade/web/e2e/stress/cold-start.spec.ts
+index 71b9104f11..d6980c7c1c 100644
+--- a/ade/web/e2e/stress/cold-start.spec.ts
++++ b/ade/web/e2e/stress/cold-start.spec.ts
+@@ -63,7 +63,8 @@ type Figure =
+ const LIMITS: Record<Visit, Record<Figure, number>> = {
+   first: {
+     files: 155,
+-    appKilobytes: 6_700,
++    // 570 of these are the React Compiler's: every screen draws less for it.
++    appKilobytes: 7_350,
+     workerFiles: 129,
+     workerKilobytes: 16_500,
+     workerFilesInARow: 50,
+diff --git a/ade/web/package.json b/ade/web/package.json
+index a38f9c077a..3e31f8ad18 100644
+--- a/ade/web/package.json
++++ b/ade/web/package.json
+@@ -82,12 +82,13 @@
+     "@types/react": "^19.2.14",
+     "@types/react-dom": "^19.2.3",
+     "@typescript-eslint/parser": "^8.73.0",
+-    "@vitejs/plugin-react": "^6.0.2",
++    "@vitejs/plugin-react": "~6.3.1",
+     "@vitest/coverage-v8": "^4.1.6",
+     "agentation": "3.1.2",
+     "eslint": "^10.15.0",
+     "iii-sdk": "0.27.0",
+     "jsdom": "^30.0.1",
++    "oxc-transform-react": "~0.156.0",
+     "storybook": "^10.4.1",
+     "tailwindcss": "^4.3.0",
+     "typescript": "^6.0.3",
+diff --git a/ade/web/react-compiler-skips.json b/ade/web/react-compiler-skips.json
+new file mode 100644
+index 0000000000..b22f6bbd38
+--- /dev/null
++++ b/ade/web/react-compiler-skips.json
+@@ -0,0 +1,107 @@
++{
++  "App.tsx": 15,
++  "Standalone.tsx": 11,
++  "components/ConnectionNotice.tsx": 1,
++  "components/EmailPrompt.tsx": 1,
++  "components/EngineDisconnectOverlay.tsx": 2,
++  "components/PaletteHost.tsx": 1,
++  "components/chat/AccountDialogs.tsx": 2,
++  "components/chat/AcpSignInDialog.tsx": 3,
++  "components/chat/AcpSignInTerminal.tsx": 6,
++  "components/chat/AddProviderPanel.tsx": 2,
++  "components/chat/AgentProfilePicker.tsx": 4,
++  "components/chat/ChatAside.tsx": 23,
++  "components/chat/ChatContextPanel.tsx": 3,
++  "components/chat/ChatPanel.tsx": 5,
++  "components/chat/ChatView.tsx": 34,
++  "components/chat/ClaudeAccountsDialog.tsx": 1,
++  "components/chat/Composer.tsx": 10,
++  "components/chat/ConversationDetailsDialog.tsx": 1,
++  "components/chat/DeviceSignIn.tsx": 1,
++  "components/chat/DirectoryPicker.tsx": 4,
++  "components/chat/ExportSessionButton.tsx": 1,
++  "components/chat/ImportConversationsDialog.tsx": 3,
++  "components/chat/LexicalShell.tsx": 1,
++  "components/chat/LimitCard.tsx": 1,
++  "components/chat/MessageList.tsx": 4,
++  "components/chat/ModelWaitingIndicator.tsx": 1,
++  "components/chat/ObserverDetailDialog.tsx": 1,
++  "components/chat/OpenFolderPicker.tsx": 2,
++  "components/chat/ProviderConfigurationPanel.tsx": 30,
++  "components/chat/ReasoningEffortSlider.tsx": 1,
++  "components/chat/SessionAddonsPicker.tsx": 1,
++  "components/chat/XaiDiscoveryStatus.tsx": 1,
++  "components/chat/background/BackgroundItemView.tsx": 9,
++  "components/chat/background/background-store.ts": 1,
++  "components/chat/background/use-show-background-call.ts": 1,
++  "components/chat/coder/OpenInEditorButton.tsx": 1,
++  "components/chat/decision/DecisionSideChat.tsx": 1,
++  "components/chat/lexical/FileMentionNode.tsx": 1,
++  "components/chat/lexical/FlipMenu.tsx": 2,
++  "components/chat/lexical/FunctionMentionNode.tsx": 1,
++  "components/chat/lexical/SlashCommandNode.tsx": 1,
++  "components/chat/lexical/SlashCommandsPlugin.tsx": 2,
++  "components/chat/mentions/WorkerMentionPill.tsx": 1,
++  "components/chat/question-jump.ts": 3,
++  "components/chat/side-chats.tsx": 1,
++  "components/chat/use-awaiting-questions.ts": 2,
++  "components/chat/use-file-drop.ts": 2,
++  "components/chat/use-harness-switch.tsx": 2,
++  "components/chat/use-model-switch.tsx": 11,
++  "components/chat/use-smooth-text.ts": 8,
++  "components/engine/CloudPanel.tsx": 3,
++  "components/engine/EngineHost.tsx": 1,
++  "components/engine/EngineList.tsx": 1,
++  "components/function-call/FunctionCallCard.tsx": 2,
++  "components/onboarding/DetectedProviders.tsx": 3,
++  "components/onboarding/ModelsStep.tsx": 12,
++  "components/onboarding/OnboardingWizard.tsx": 4,
++  "components/onboarding/ScanButton.tsx": 1,
++  "components/onboarding/use-onboarding.ts": 5,
++  "components/projects/ProjectDialog.tsx": 1,
++  "components/secrets/SecretKeyField.tsx": 3,
++  "components/sidebar/ConversationSidebar.tsx": 1,
++  "components/ui/AnsiText.tsx": 1,
++  "components/ui/CodeEditor.tsx": 23,
++  "components/ui/FileDiff.tsx": 2,
++  "components/ui/PageSidebar.tsx": 4,
++  "components/ui/SplitBar.tsx": 1,
++  "components/ui/code-editor-quick-edit.tsx": 2,
++  "components/workspace/EngineIndicator.tsx": 1,
++  "components/workspace/PaneTabStrip.tsx": 2,
++  "components/workspace/TabStrip.tsx": 1,
++  "components/workspace/pane-controls.tsx": 1,
++  "hooks/use-conversations.ts": 9,
++  "hooks/use-filesystem-grants.ts": 1,
++  "hooks/use-harness-status.ts": 4,
++  "hooks/use-hash-route.ts": 2,
++  "hooks/use-keybindings.ts": 1,
++  "hooks/use-model-picker-source.ts": 1,
++  "hooks/use-worker-presence.ts": 1,
++  "hooks/use-workers-changed.ts": 1,
++  "hooks/use-workspace-tabs.ts": 3,
++  "hooks/use-worktree-events.ts": 2,
++  "lib/backend/claude-accounts.ts": 2,
++  "lib/backend/context-items.ts": 1,
++  "lib/conversations-context.tsx": 12,
++  "lib/file-navigation.tsx": 1,
++  "lib/markdown.tsx": 1,
++  "lib/provider-accounts.tsx": 1,
++  "pages/Configuration/components/motion.tsx": 1,
++  "pages/Configuration/tabs/ConsoleSettingsTab.tsx": 2,
++  "pages/Configuration/tabs/HarnessesSection.tsx": 1,
++  "pages/Workers/components/WorkerConfigurationPanel.tsx": 2,
++  "pages/Workers/index.tsx": 4,
++  "pages/Workers/settings.tsx": 6,
++  "packages/traces-ui/src/TracesView.tsx": 6,
++  "packages/traces-ui/src/components/AttributesFilter.tsx": 1,
++  "packages/traces-ui/src/components/SpanPanel.tsx": 2,
++  "packages/traces-ui/src/components/TraceHeader.tsx": 1,
++  "packages/traces-ui/src/components/WaterfallChart.tsx": 1,
++  "packages/traces-ui/src/components/timeline/TimelineStrip.tsx": 9,
++  "packages/traces-ui/src/components/timeline/TraceTimeline.tsx": 9,
++  "packages/traces-ui/src/hooks/useAllSpans.ts": 1,
++  "packages/traces-ui/src/hooks/useSpanFilterSelection.ts": 1,
++  "packages/traces-ui/src/hooks/useSpanFilteredTraceRows.ts": 12,
++  "packages/traces-ui/src/hooks/useSpanPanelResize.ts": 1
++}
+diff --git a/ade/web/scripts/check-suppression-growth.mjs b/ade/web/scripts/check-suppression-growth.mjs
+index 9c1e6f9984..ea2f5cf1ac 100644
+--- a/ade/web/scripts/check-suppression-growth.mjs
++++ b/ade/web/scripts/check-suppression-growth.mjs
+@@ -1,6 +1,6 @@
+ #!/usr/bin/env node
+ /**
+- * The design-lint baseline only shrinks. ESLint accepts whatever counts
++ * A baseline of known findings only shrinks. ESLint accepts whatever counts
+  * `eslint-suppressions.json` holds, so a change that adds a violation and
+  * bumps its count would pass `lint:design`; this compares every count with
+  * the base revision's file and fails on any growth (a new file or rule in
+@@ -8,9 +8,13 @@
+  *
+  *   node scripts/check-suppression-growth.mjs <base.json> <head.json>
+  *
++ * `react-compiler-skips.json` goes through the same check; it holds one
++ * number per file.
++ *
+  * No base file (the gate's first baseline) passes.
+  */
+ import { existsSync, readFileSync } from 'node:fs'
++import { basename } from 'node:path'
+ 
+ const [basePath, headPath] = process.argv.slice(2)
+ if (!basePath || !headPath) {
+@@ -24,7 +28,17 @@ if (!existsSync(basePath)) {
+   process.exit(0)
+ }
+ 
+-const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
++const read = (path) =>
++  Object.fromEntries(
++    Object.entries(JSON.parse(readFileSync(path, 'utf8'))).map(
++      ([file, rules]) => [
++        file,
++        typeof rules === 'number'
++          ? { 'react-compiler': { count: rules } }
++          : rules,
++      ],
++    ),
++  )
+ const base = read(basePath)
+ const head = read(headPath)
+ 
+@@ -39,7 +53,7 @@ for (const [file, rules] of Object.entries(head)) {
+ if (grown.length > 0) {
+   console.error(
+     [
+-      'eslint-suppressions.json grew. Fix the new findings instead of counting them:',
++      `${basename(headPath)} grew. Fix the new findings instead of counting them:`,
+       ...grown.map((line) => `  ${line}`),
+       'See ade/web/AGENTS.md.',
+     ].join('\n'),
+diff --git a/ade/web/src/components/chat/AccountCard.tsx b/ade/web/src/components/chat/AccountCard.tsx
+index 87e68f8d01..9fc4d6cd8e 100644
+--- a/ade/web/src/components/chat/AccountCard.tsx
++++ b/ade/web/src/components/chat/AccountCard.tsx
+@@ -248,6 +248,7 @@ export function AccountCard({
+   onRemove,
+   className,
+ }: AccountCardProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const plan = claudePlan(a.plan, a.tier)
+   const missing = noReading(a)
+diff --git a/ade/web/src/components/chat/AutocompactDialog.tsx b/ade/web/src/components/chat/AutocompactDialog.tsx
+index e705093525..5e884ed22b 100644
+--- a/ade/web/src/components/chat/AutocompactDialog.tsx
++++ b/ade/web/src/components/chat/AutocompactDialog.tsx
+@@ -29,6 +29,7 @@ import {
+ import { TickSlider } from '@/components/ui/TickSlider'
+ import { useChatProjects } from '@/hooks/use-chat-projects'
+ import { useChatSettings } from '@/hooks/use-chat-settings'
++import { LiveText } from '@/hooks/use-live-text'
+ import { MOBILE_LAYOUT_QUERY, useMediaQuery } from '@/hooks/use-media-query'
+ import {
+   AUTOCOMPACT_DEFAULT_TOKENS,
+@@ -759,7 +760,11 @@ export function AutocompactDialog({
+                           )}
+                         </span>
+                         <span className="w-10 shrink-0 text-right font-mono text-meta text-ink-faint tabular-nums">
+-                          {entry.at_ms ? formatRelative(entry.at_ms) : ''}
++                          {entry.at_ms ? (
++                            <LiveText
++                              read={() => formatRelative(entry.at_ms as number)}
++                            />
++                          ) : null}
+                         </span>
+                       </Pressable>
+                     </li>
+diff --git a/ade/web/src/components/chat/ByAgentPill.tsx b/ade/web/src/components/chat/ByAgentPill.tsx
+index 0d980960b4..6b8079368d 100644
+--- a/ade/web/src/components/chat/ByAgentPill.tsx
++++ b/ade/web/src/components/chat/ByAgentPill.tsx
+@@ -1,3 +1,4 @@
++import { useLive } from '@/hooks/use-live-text'
+ import { shortAge } from '@/lib/short-age'
+ import { cn } from '@/lib/utils'
+ 
+@@ -14,6 +15,9 @@ export function ByAgentPill({
+   now?: number
+   className?: string
+ }) {
++  const text = useLive(() =>
++    atMs ? `by agent · ${shortAge(atMs, now)}` : 'by agent',
++  )
+   return (
+     <span
+       data-by-agent=""
+@@ -25,7 +29,7 @@ export function ByAgentPill({
+         className,
+       )}
+     >
+-      {atMs ? `by agent · ${shortAge(atMs, now)}` : 'by agent'}
++      {text}
+     </span>
+   )
+ }
+diff --git a/ade/web/src/components/chat/ChatAside.tsx b/ade/web/src/components/chat/ChatAside.tsx
+index b54a03640f..54b10cc392 100644
+--- a/ade/web/src/components/chat/ChatAside.tsx
++++ b/ade/web/src/components/chat/ChatAside.tsx
+@@ -268,6 +268,7 @@ export function ChatAside({
+   engineSideChats = false,
+   onSideChatsChanged,
+ }: ChatAsideProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const ctx = useConversationsCtx()
+   const [tab, setTabState] = useState<AsideTab>(readStoredTab)
+@@ -1493,6 +1494,7 @@ function SideChatBar({
+   onKeep: () => void
+   onDiscard: () => void
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   return (
+     <div
+@@ -1571,6 +1573,7 @@ function SideChatIntro({
+   since?: number
+   action?: { label: string; onClick: () => void }
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const facts: { icon: typeof History; label: string; value: string }[] = [
+     {
+@@ -2009,6 +2012,7 @@ function SideChatOptions({
+   onKeep: () => void
+   onDiscard: () => void
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const [open, setOpen] = useState(false)
+   const row =
+diff --git a/ade/web/src/components/chat/ChatContextPanel.tsx b/ade/web/src/components/chat/ChatContextPanel.tsx
+index bdc77053a9..3403bd76b3 100644
+--- a/ade/web/src/components/chat/ChatContextPanel.tsx
++++ b/ade/web/src/components/chat/ChatContextPanel.tsx
+@@ -81,6 +81,7 @@ import { useChatProjects } from '@/hooks/use-chat-projects'
+ import { useFolderChanges } from '@/hooks/use-folder-changes'
+ import { useLazyAttachment } from '@/hooks/use-lazy-attachment'
+ import { useLiveAnnouncer } from '@/hooks/use-live-announcer'
++import { LiveText } from '@/hooks/use-live-text'
+ import {
+   type AutoFixSeen,
+   autoFixBaseline,
+@@ -369,6 +370,7 @@ export function ChatContextPanel({
+   phone = false,
+   sideChats,
+ }: ChatContextPanelProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const [filter, setFilter] = useState<ContextFilter>('all')
+   const workingDir = conversation.workingDir ?? null
+@@ -1029,7 +1031,6 @@ export function ChatContextPanel({
+         >
+           {checklistRows.shown.map((list, index) => {
+             const open = listOpen[list.finishedAt] ?? index === 0
+-            const ago = formatRelative(list.finishedAt)
+             return (
+               <div
+                 key={list.finishedAt}
+@@ -1038,7 +1039,13 @@ export function ChatContextPanel({
+                 <Row
+                   icon={<CircleCheck aria-hidden className="text-ok" />}
+                   label={checklistTitle(list)}
+-                  description={`${list.items.length} ${list.items.length === 1 ? 'step' : 'steps'} · ${ago === 'just now' ? ago : `${ago} ago`}`}
++                  description={
++                    <LiveText
++                      read={() =>
++                        `${list.items.length} ${list.items.length === 1 ? 'step' : 'steps'} · ${agoText(list.finishedAt)}`
++                      }
++                    />
++                  }
+                   aria-expanded={open}
+                   onActivate={() =>
+                     setListOpen((current) => ({
+@@ -1632,7 +1639,9 @@ export function ChatContextPanel({
+             onActivate={() => sideChats.onOpen(row.id)}
+             meta={
+               <span className={uiClasses.treeItemMeta} data-keep-mono="">
+-                {sideChatRowMeta(row, (at) => shortAge(at))}
++                <LiveText
++                  read={() => sideChatRowMeta(row, (at) => shortAge(at))}
++                />
+               </span>
+             }
+             actions={
+@@ -2109,7 +2118,9 @@ function SubagentStatus({
+     return (
+       <>
+         <StatusDot tone="ghost" />
+-        <span className={uiClasses.treeItemMeta}>{formatRelative(at)}</span>
++        <span className={uiClasses.treeItemMeta}>
++          <LiveText read={() => formatRelative(at)} />
++        </span>
+       </>
+     )
+   }
+@@ -2175,7 +2186,9 @@ function TicketItem({ row }: { row: TicketRow }) {
+           <span className="font-mono">{ticket.key} ·</span>
+           {deleted ? null : <StatusDot tone={columnTone(ticket.status)} />}
+           <span className="text-ink">{status}</span>
+-          <span className="truncate">· {ticketTouchText(row)}</span>
++          <span className="truncate">
++            · <LiveText read={() => ticketTouchText(row)} />
++          </span>
+         </>
+       }
+       meta={
+@@ -2198,11 +2211,16 @@ function TicketItem({ row }: { row: TicketRow }) {
+   )
+ }
+ 
++/** `just now`, `12m ago`. */
++function agoText(at: number): string {
++  const ago = formatRelative(at)
++  return ago === 'just now' ? ago : `${ago} ago`
++}
++
+ /** `moved here 12m ago`, the sub-agent's name, or `mentioned`. */
+ function ticketTouchText(row: TicketRow): string {
+   if (row.action) {
+-    const ago = formatRelative(row.at)
+-    return `${row.action} here ${ago === 'just now' ? ago : `${ago} ago`}`
++    return `${row.action} here ${agoText(row.at)}`
+   }
+   return row.by ?? 'mentioned'
+ }
+@@ -2902,7 +2920,6 @@ function FileRow({
+       />
+     )
+   }
+-  const ago = formatRelative(file.at)
+   return (
+     <Row
+       icon={<Icon aria-hidden />}
+@@ -2912,7 +2929,7 @@ function FileRow({
+       description={
+         <>
+           <span className="shrink-0">
+-            Written {ago === 'just now' ? ago : `${ago} ago`} ·
++            Written <LiveText read={() => agoText(file.at)} /> ·
+           </span>
+           <span className="truncate font-mono text-ink-ghost">
+             {parentDir(file.path)}
+diff --git a/ade/web/src/components/chat/ChatView.redraws.test.tsx b/ade/web/src/components/chat/ChatView.redraws.test.tsx
+new file mode 100644
+index 0000000000..dcaed812df
+--- /dev/null
++++ b/ade/web/src/components/chat/ChatView.redraws.test.tsx
+@@ -0,0 +1,178 @@
++// @vitest-environment jsdom
++import { $getRoot, getNearestEditorFromDOMNode } from 'lexical'
++import { act, type ComponentProps } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import type { ChatBackend } from '@/lib/backend'
++import type { Conversation, Message as MessageType } from '@/types/chat'
++
++const { drawn, ctx } = vi.hoisted(() => ({
++  /** `list` for the message list, else the id of the message drawn. */
++  drawn: [] as string[],
++  ctx: {
++    conversations: [],
++    connectionState: 'connected',
++    harnessStatus: { kind: 'ready' },
++    getDraftText: () => undefined,
++    getDraftAttachments: () => undefined,
++    setDraftText: () => {},
++    setSessionMetadata: () => {},
++    shellAvailable: false,
++    worktreeAvailable: false,
++    approvalGateAvailable: false,
++  },
++}))
++vi.mock('@/lib/iii-client', () => ({
++  getIiiClient: async () => ({ call: async () => null }),
++}))
++vi.mock('@/lib/conversations-context', async (original) => ({
++  ...(await original<object>()),
++  useConversationsCtxOptional: () => ctx,
++}))
++vi.mock('./ChatAside', async (original) => ({
++  ...(await original<object>()),
++  ChatAside: () => null,
++}))
++vi.mock('./MessageList', async (original) => {
++  const actual = await original<typeof import('./MessageList')>()
++  return {
++    ...actual,
++    MessageList: (props: ComponentProps<typeof actual.MessageList>) => {
++      drawn.push('list')
++      return <actual.MessageList {...props} />
++    },
++  }
++})
++vi.mock('./Message', async (original) => {
++  const actual = await original<typeof import('./Message')>()
++  return {
++    ...actual,
++    Message: (props: ComponentProps<typeof actual.Message>) => {
++      drawn.push(props.message.id)
++      return <actual.Message {...props} />
++    },
++  }
++})
++
++import { ChatView } from './ChatView'
++
++const backend = {
++  id: 'real',
++  resolveApproval: async () => {},
++} as unknown as ChatBackend
++const mutate = () => {}
++const history: MessageType[] = [
++  { id: 'u1', role: 'user', content: 'Look at it', createdAt: 1 },
++  {
++    id: 'c1',
++    role: 'function-call',
++    functionId: 'shell::run',
++    functionCallId: 'fc_1',
++    sessionId: 's_1',
++    input: { command: 'ls' },
++    output: { ok: true },
++    createdAt: 2,
++  },
++  {
++    id: 'a1',
++    role: 'assistant',
++    content: 'Done.',
++    stopReason: 'end',
++    createdAt: 3,
++  },
++  { id: 'u2', role: 'user', content: 'And now?', createdAt: 4 },
++]
++const chat = (content: string): Conversation => ({
++  id: 's_1',
++  title: 'A chat',
++  model: null,
++  started: true,
++  hydrated: true,
++  status: 'working',
++  messages: [
++    ...history,
++    { id: 'live', role: 'assistant', content, streaming: true, createdAt: 5 },
++  ],
++  createdAt: 1,
++  updatedAt: 2,
++})
++
++let host: HTMLDivElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal('matchMedia', (query: string) => ({
++    matches: query.includes('min-width'),
++    addEventListener: vi.fn(),
++    removeEventListener: vi.fn(),
++  }))
++  host = document.createElement('div')
++  document.body.append(host)
++  root = createRoot(host)
++})
++
++afterEach(async () => {
++  await act(async () => root.unmount())
++  document.body.innerHTML = ''
++  vi.unstubAllGlobals()
++})
++
++const show = (conversation: Conversation) =>
++  act(async () =>
++    root.render(
++      <TooltipProvider>
++        <ChatView
++          conversation={conversation}
++          backend={backend}
++          modelOptions={[]}
++          catalogLoading={false}
++          onUpdateModel={mutate}
++          onUpdateThinkingLevel={mutate}
++          onUpdateWorkingDir={mutate}
++          onAppendMessage={mutate}
++          onPatchMessage={mutate}
++          onCompactConversation={mutate}
++        />
++      </TooltipProvider>,
++    ),
++  )
++const tick = () =>
++  act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
++
++it('a reply being written draws only its own row', async () => {
++  await show(chat('One'))
++  await tick()
++  await show(chat('One two'))
++  await tick()
++  drawn.length = 0
++  await show(chat('One two three'))
++  await show(chat('One two three four'))
++  expect(drawn).toContain('live')
++  expect(drawn.filter((id) => id !== 'list' && id !== 'live')).toEqual([])
++})
++
++it('typing in the composer leaves the message list alone', async () => {
++  await show(chat('One'))
++  await tick()
++  const input = host.querySelector<HTMLElement>(
++    '[aria-label="message composer"]',
++  )
++  const editor = getNearestEditorFromDOMNode(input)
++  if (!input || !editor) throw new Error('no composer')
++  // The first letter turns "stop" into "send", as in the console.
++  const type = (text: string) =>
++    act(async () =>
++      editor.update(() => $getRoot().selectEnd().insertText(text), {
++        discrete: true,
++      }),
++    )
++  await type('a')
++  await tick()
++  drawn.length = 0
++  for (const letter of ' draft') await type(letter)
++  await tick()
++  expect(input.textContent).toBe('a draft')
++  expect(drawn).toEqual([])
++})
+diff --git a/ade/web/src/components/chat/ChatView.tsx b/ade/web/src/components/chat/ChatView.tsx
+index aa9db9d43a..e0c189cfdf 100644
+--- a/ade/web/src/components/chat/ChatView.tsx
++++ b/ade/web/src/components/chat/ChatView.tsx
+@@ -2503,6 +2503,7 @@ export function ChatView({
+   }, [backend, approvalSettings, announcer])
+ 
+   const filesystemGrants = useFilesystemGrants(sessionId)
++  const addFilesystemGrant = filesystemGrants.addOptimistic
+   const [filesystemDialogOpen, setFilesystemDialogOpen] = useState(false)
+   const handleManageFilesystemAccess = useCallback(() => {
+     setFilesystemDialogOpen(true)
+@@ -2540,7 +2541,7 @@ export function ChatView({
+         namespace,
+       })
+       if (requestedRoot && (action === 'session' || action === 'always')) {
+-        filesystemGrants.addOptimistic(requestedRoot)
++        addFilesystemGrant(requestedRoot)
+       }
+       if (requestedRoot) {
+         announcer.announce(
+@@ -2555,7 +2556,7 @@ export function ChatView({
+         )
+       }
+     }
+-  }, [backend, announcer, filesystemGrants])
++  }, [backend, announcer, addFilesystemGrant])
+ 
+   const ensureSession = conversationsCtx?.ensureSession
+ 
+diff --git a/ade/web/src/components/chat/ContextTracking.tsx b/ade/web/src/components/chat/ContextTracking.tsx
+index 6aae30fc55..8e12b75850 100644
+--- a/ade/web/src/components/chat/ContextTracking.tsx
++++ b/ade/web/src/components/chat/ContextTracking.tsx
+@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
+ import { Button } from '@/components/shadcn/button'
+ import { Skeleton } from '@/components/ui/Skeleton'
+ import { StatusPanel } from '@/components/ui/StatusPanel'
++import { LiveText } from '@/hooks/use-live-text'
+ import { getIiiClient, type IIIConnectionState } from '@/lib/iii-client'
+ 
+ export interface ContextTrackingItem {
+@@ -116,6 +117,7 @@ export function ContextTrackingBody({
+   retry: () => void
+   onAskAgent?: (text: string, send: boolean) => void
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   if (loading && items.length === 0)
+     return (
+@@ -234,7 +236,8 @@ export function ContextTrackingBody({
+                 dateTime={new Date(item.updated_at).toISOString()}
+                 title={formatDateTime(item.updated_at)}
+               >
+-                Updated {formatRelative(item.updated_at)}
++                Updated{' '}
++                <LiveText read={() => formatRelative(item.updated_at)} />
+               </time>
+             </p>
+             {onAskAgent ? (
+diff --git a/ade/web/src/components/chat/ConversationDetailsDialog.tsx b/ade/web/src/components/chat/ConversationDetailsDialog.tsx
+index 514ca8fa18..1465b91b09 100644
+--- a/ade/web/src/components/chat/ConversationDetailsDialog.tsx
++++ b/ade/web/src/components/chat/ConversationDetailsDialog.tsx
+@@ -18,6 +18,7 @@ import {
+ import { Pressable } from '@/components/ui/Pressable'
+ import { useChatProjects } from '@/hooks/use-chat-projects'
+ import { useChatSettings } from '@/hooks/use-chat-settings'
++import { LiveText } from '@/hooks/use-live-text'
+ import { useSideChatParent } from '@/hooks/use-side-chat-parent'
+ import {
+   type AutocompactSetting,
+@@ -451,7 +452,11 @@ export function ConversationDetailsDialog({
+                         {entry.text}
+                       </span>
+                       <span className="shrink-0 font-mono text-meta text-ink-faint tabular-nums">
+-                        {entry.at_ms ? shortAge(entry.at_ms, now) : ''}
++                        {entry.at_ms ? (
++                          <LiveText
++                            read={() => shortAge(entry.at_ms as number, now)}
++                          />
++                        ) : null}
+                       </span>
+                     </Pressable>
+                   </li>
+diff --git a/ade/web/src/components/chat/ImportConversationsDialog.tsx b/ade/web/src/components/chat/ImportConversationsDialog.tsx
+index 761c41a75d..36b01b92a4 100644
+--- a/ade/web/src/components/chat/ImportConversationsDialog.tsx
++++ b/ade/web/src/components/chat/ImportConversationsDialog.tsx
+@@ -503,6 +503,7 @@ export function HistoryRow({
+   onOpen: () => void
+   onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const title = conversationTitle(conversation)
+   const project = projectName(conversation.cwd)
+@@ -772,6 +773,7 @@ export function PreviewPane({
+   /** listed: asks the agent again after a failed replay. */
+   onRetry?: () => void
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const rows = useMemo(
+     () => (preview ? previewRows(preview.messages) : []),
+diff --git a/ade/web/src/components/chat/LimitCard.tsx b/ade/web/src/components/chat/LimitCard.tsx
+index a95342ac3c..f78cdf3fd7 100644
+--- a/ade/web/src/components/chat/LimitCard.tsx
++++ b/ade/web/src/components/chat/LimitCard.tsx
+@@ -89,6 +89,7 @@ export function LimitCard({
+   onOpenAccounts,
+   onDismiss,
+ }: LimitCardProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const [busy, setBusy] = useState(false)
+   const [error, setError] = useState<string | null>(null)
+diff --git a/ade/web/src/components/chat/Message.tsx b/ade/web/src/components/chat/Message.tsx
+index 3d64b8d17b..5d1bede343 100644
+--- a/ade/web/src/components/chat/Message.tsx
++++ b/ade/web/src/components/chat/Message.tsx
+@@ -1,4 +1,3 @@
+-import { useDateTimeFormat } from '@iii-dev/console-ui/hooks'
+ import {
+   Check,
+   Copy,
+@@ -38,6 +37,7 @@ import { IconButton } from '@/components/ui/IconButton'
+ import { Pressable } from '@/components/ui/Pressable'
+ import { Prompt } from '@/components/ui/Prompt'
+ import { Card, CardBody, CardHeader } from '@/components/ui/Surface'
++import { LiveText } from '@/hooks/use-live-text'
+ import { useMediaQuery } from '@/hooks/use-media-query'
+ import {
+   AskInSideChatContext,
+@@ -92,7 +92,7 @@ import {
+   TooltipTrigger,
+ } from '@/components/shadcn/tooltip'
+ import { Eyebrow, eyebrowClassName } from '@/components/ui/Eyebrow'
+-import { rememberedProvider } from '@/lib/models-catalog'
++import { useRememberedProvider } from '@/lib/models-catalog'
+ import { connectionKindOf } from '@/lib/provider-connection'
+ import { cn } from '@/lib/utils'
+ 
+@@ -1065,7 +1065,6 @@ function ReplyFooter({
+   turnDurationMs: number | null
+   changedFiles: ChangedFile[]
+ }) {
+-  useDateTimeFormat()
+   const sideChat = useContext(AskInSideChatContext)
+   const sideReplies = useContext(SideChatRepliesContext)
+   const fork = sideChat?.fork
+@@ -1099,7 +1098,11 @@ function ReplyFooter({
+         ) : null}
+         <Tooltip>
+           <TooltipTrigger
+-            render={<span>{formatReplyClock(message.createdAt)}</span>}
++            render={
++              <span>
++                <LiveText read={() => formatReplyClock(message.createdAt)} />
++              </span>
++            }
+           />
+           <TooltipContent side="top">When the reply landed</TooltipContent>
+         </Tooltip>
+@@ -1383,7 +1386,7 @@ function ReplyModel({
+   model: string
+   providerId: string | null
+ }) {
+-  const provider = providerId ? rememberedProvider(providerId) : undefined
++  const provider = useRememberedProvider(providerId)
+   const providerLabel = providerName(providerId, provider?.display_name)
+   // A reply records no account: the one in use now may not be the one that
+   // answered (the chat or the global account changed since), so a past
+diff --git a/ade/web/src/components/chat/MessageList.redraws.test.tsx b/ade/web/src/components/chat/MessageList.redraws.test.tsx
+new file mode 100644
+index 0000000000..23e7c09811
+--- /dev/null
++++ b/ade/web/src/components/chat/MessageList.redraws.test.tsx
+@@ -0,0 +1,392 @@
++// @vitest-environment jsdom
++import { act, type ComponentProps } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import type { SessionObserverInfo } from '@/lib/backend/observers'
++import { clearTurnStartsForTests, noteTurnStart } from '@/lib/turn-starts'
++import { registerExtRenderer } from '@/lib/ui-slots'
++import type {
++  AssistantMessage,
++  FunctionCallMessage,
++  Message as MessageType,
++  ThoughtMessage,
++} from '@/types/chat'
++
++/** Every message drawn since the last `drawn.length = 0`, by id. */
++const { drawn, copied } = vi.hoisted(() => ({
++  drawn: [] as string[],
++  copied: [] as string[],
++}))
++vi.mock('./Message', async (original) => {
++  const actual = await original<typeof import('./Message')>()
++  return {
++    ...actual,
++    Message: (props: ComponentProps<typeof actual.Message>) => {
++      drawn.push(props.message.id)
++      return <actual.Message {...props} />
++    },
++  }
++})
++vi.mock('@/lib/clipboard', () => ({
++  copyTextToClipboard: async (text: string) => {
++    copied.push(text)
++    return true
++  },
++}))
++
++import { MessageList } from './MessageList'
++
++const user = (id: string, createdAt = 1): MessageType => ({
++  id,
++  role: 'user',
++  content: `Question ${id}`,
++  createdAt,
++})
++const reply = (
++  id: string,
++  extra: Partial<AssistantMessage> = {},
++): AssistantMessage => ({
++  id,
++  role: 'assistant',
++  content: `Reply ${id}`,
++  stopReason: 'end',
++  createdAt: 5_001,
++  ...extra,
++})
++const call = (
++  id: string,
++  extra: Partial<FunctionCallMessage> = {},
++): FunctionCallMessage => ({
++  id,
++  role: 'function-call',
++  functionId: 'shell::run',
++  functionCallId: `fc_${id}`,
++  sessionId: 's_1',
++  input: { command: id },
++  output: { ok: true },
++  createdAt: 2,
++  ...extra,
++})
++const thought = (id: string): ThoughtMessage => ({
++  id,
++  role: 'thought',
++  content: `Thinking ${id}`,
++  durationMs: 1_000,
++  createdAt: 2,
++})
++const fired = (id: string): MessageType => ({
++  id,
++  role: 'system',
++  kind: 'observer-fired',
++  content: 'build finished',
++  observer: {
++    observer_id: 'obs_1',
++    target: 'harness::send',
++    once: false,
++    retired: false,
++    fired_at: 1,
++  },
++  createdAt: 1,
++})
++const observer: SessionObserverInfo = {
++  id: 'obs_1',
++  functionId: 'build::finished',
++  args: { branch: 'release' },
++  delivery: { kind: 'notify' },
++}
++
++let host: HTMLDivElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  Element.prototype.scrollTo ??= () => {}
++  drawn.length = 0
++  copied.length = 0
++  host = document.createElement('div')
++  document.body.append(host)
++  root = createRoot(host)
++})
++
++afterEach(async () => {
++  await act(() => root.unmount())
++  host.remove()
++  clearTurnStartsForTests()
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++})
++
++type ListProps = Omit<ComponentProps<typeof MessageList>, 'messages'>
++
++/** Draws the list and says which messages that drew. */
++async function draw(messages: MessageType[], props: ListProps = {}) {
++  drawn.length = 0
++  await act(() =>
++    root.render(
++      <TooltipProvider>
++        <MessageList messages={messages} {...props} />
++      </TooltipProvider>,
++    ),
++  )
++  return [...drawn]
++}
++
++/** Twice: the first draw after a row arrives also ends its entry. */
++async function settle(messages: MessageType[], props: ListProps = {}) {
++  await draw(messages, props)
++  await draw([...messages], props)
++}
++
++const group = () => host.querySelector('[data-function-call-group]')
++const row = (id: string) => host.querySelector(`[data-message-row="${id}"]`)
++
++describe('a reply being written', () => {
++  const history: MessageType[] = [
++    user('u1'),
++    reply('intro', { stopReason: 'function_call' }),
++    call('c1'),
++    call('c2', {
++      functionId: 'coder::create-file',
++      input: { files: [{ path: 'a.ts', content: 'a' }] },
++    }),
++    reply('progress', { stopReason: 'function_call' }),
++    fired('fire1'),
++    thought('t1'),
++    thought('t2'),
++    call('c3'),
++    reply('answer'),
++    user('u2'),
++  ]
++  const streaming = (words: number) => [
++    ...history,
++    reply('live', { content: 'word '.repeat(words), streaming: true }),
++  ]
++  // As ChatView passes them: some are new on every draw.
++  const props = (): ListProps => ({
++    agentName: 'Agent',
++    sessionId: 's_1',
++    spawnContext: { title: 'Chat', model: null },
++    turnVisualPhase: 'answering',
++    observersById: new Map([['obs_1', { ...observer }]]),
++    awaitingQuestionIds: ['c3'],
++  })
++
++  it('draws only its own row', async () => {
++    await settle(streaming(1), props())
++    const redrawn: string[] = []
++    for (let words = 2; words <= 11; words++) {
++      redrawn.push(...(await draw(streaming(words), props())))
++    }
++    expect(redrawn).toEqual(Array(10).fill('live'))
++  })
++
++  it('leaves rows alone whose data was read again and is the same', async () => {
++    await settle(streaming(1), props())
++    expect(await draw(structuredClone(streaming(1)), props())).toEqual([])
++  })
++})
++
++it('a row stays the same one when older history lands above it', async () => {
++  await settle([user('u2'), reply('a2')])
++  const before = row('a2')
++  await settle([user('u1'), reply('a1'), user('u2'), reply('a2')])
++  expect(before).not.toBeNull()
++  expect(row('a2')).toBe(before)
++})
++
++describe('a row draws again when', () => {
++  it('a call settles', async () => {
++    const running = call('c1', { running: true, output: undefined })
++    await settle([user('u1'), running], { turnVisualPhase: 'calling' })
++    expect(group()?.getAttribute('data-live')).toBe('true')
++
++    await draw([user('u1'), call('c1', { output: { error: 'no' } })], {
++      turnVisualPhase: 'calling',
++    })
++    expect(group()?.getAttribute('data-live')).toBe('false')
++    expect(host.querySelector('[data-failed-count="1"]')).not.toBeNull()
++  })
++
++  it('a call asks for approval, and once it can be answered', async () => {
++    const actions = '[data-approval-actions]'
++    const running = call('c1', { running: true, output: undefined })
++    const pending = call('c1', { pendingApproval: true, output: undefined })
++    const first = vi.fn(async () => {})
++    const second = vi.fn(async () => {})
++    await settle([user('u1'), running], { onResolveApproval: first })
++    expect(host.querySelector(actions)).toBeNull()
++
++    await settle([user('u1'), pending], { onResolveApproval: first })
++    expect(host.querySelector(actions)).not.toBeNull()
++
++    await draw([user('u1'), pending], { onResolveApproval: second })
++    await act(async () =>
++      host.querySelector<HTMLElement>(`${actions} button`)?.click(),
++    )
++    expect(first).not.toHaveBeenCalled()
++    expect(second).toHaveBeenCalledOnce()
++  })
++
++  it('its observer registers', async () => {
++    const messages = [fired('fire1'), user('u1')]
++    await settle(messages, { observersById: new Map() })
++    expect(host.textContent).not.toContain('build::finished')
++
++    await draw(messages, { observersById: new Map([['obs_1', observer]]) })
++    expect(host.textContent).toContain('build::finished')
++  })
++
++  it('its header changes', async () => {
++    const messages = [user('u1'), reply('a1')]
++    await settle(messages, { agentName: 'Ada' })
++    expect(row('a1')?.textContent).toContain('Ada')
++
++    await draw(messages, { agentName: 'Grace' })
++    expect(row('a1')?.textContent).toContain('Grace')
++
++    // An older reply by the same author takes the header over.
++    await draw([user('u0'), reply('a0'), ...messages], { agentName: 'Grace' })
++    expect(row('a0')?.textContent).toContain('Grace')
++    expect(row('a1')?.textContent).not.toContain('Grace')
++  })
++
++  it("its turn's duration changes", async () => {
++    const answer = reply('a1')
++    await settle([user('u1', 1), answer])
++    expect(row('a1')?.textContent).toContain('5s')
++
++    await draw([user('u1', 3_001), answer])
++    expect(row('a1')?.textContent).toContain('2s')
++  })
++
++  it("its turn's start, noted outside the transcript, is known", async () => {
++    const messages = [user('u1', 1), reply('e_turn_1_assistant')]
++    await settle(messages)
++    expect(row('e_turn_1_assistant')?.textContent).toContain('5s')
++
++    noteTurnStart('turn', 2_001)
++    await draw([...messages])
++    expect(row('e_turn_1_assistant')?.textContent).toContain('3s')
++  })
++
++  it('its reply time needs a date after midnight', async () => {
++    vi.useFakeTimers({ now: new Date(2026, 4, 5, 23, 59) })
++    const at = new Date(2026, 4, 5, 18, 45).getTime()
++    const messages = [
++      user('u1', at - 5_000),
++      reply('a1', { createdAt: at }),
++      user('u2', at),
++    ]
++    const live = (content: string) =>
++      reply('live', { content, streaming: true })
++    await settle([...messages, live('One')])
++    expect(row('a1')?.textContent).toContain('6:45 PM')
++    expect(row('a1')?.textContent).not.toContain('May 5')
++
++    await act(() => vi.advanceTimersByTimeAsync(120_000))
++    expect(await draw([...messages, live('One two')])).toEqual(['live'])
++    expect(row('a1')?.textContent).toContain('May 5, 6:45 PM')
++  })
++
++  it('older history merges into its group', async () => {
++    const messages = [call('c2'), reply('a1')]
++    await settle(messages)
++    expect(group()?.getAttribute('data-function-call-count')).toBe('1')
++
++    await draw([call('c0'), call('c1'), ...messages])
++    expect(host.querySelectorAll('[data-function-call-group]')).toHaveLength(1)
++    expect(group()?.getAttribute('data-function-call-count')).toBe('3')
++  })
++
++  it('calls after a reply have to go into its copy', async () => {
++    const messages = [user('u1'), reply('a1')]
++    const copy = async () => {
++      await act(async () =>
++        row('a1')
++          ?.querySelector<HTMLElement>('[data-message-action="copy"]')
++          ?.click(),
++      )
++      return copied.at(-1)
++    }
++    await settle(messages)
++    expect(await copy()).toBe('Reply a1')
++
++    await settle([...messages, call('late')])
++    expect(await copy()).toContain('"command": "late"')
++
++    await draw([...messages, call('late', { input: { command: 'fixed' } })])
++    expect(await copy()).toContain('"command": "fixed"')
++  })
++
++  it('a worker that hides a secret arrives: the copy hides it too', async () => {
++    await settle([user('u1'), reply('a1'), call('c1')])
++    const off = registerExtRenderer({
++      scope: 'shell',
++      path: 'shell/page.js',
++      renderer: {
++        id: 'shell/page.js#test',
++        isMatch: (id) => id === 'shell::run',
++        tryRender: () => null,
++        redactRaw: () => 'hidden',
++      },
++    })
++    await settle([user('u1'), reply('a1'), call('c1')])
++    await act(async () =>
++      row('a1')
++        ?.querySelector<HTMLElement>('[data-message-action="copy"]')
++        ?.click(),
++    )
++    off()
++    expect(copied.at(-1)).toContain('hidden')
++    expect(copied.at(-1)).not.toContain('c1')
++  })
++
++  it('the agent moves on: a group watched live folds', async () => {
++    const live = { turnVisualPhase: 'calling' as const }
++    await settle(
++      [
++        user('u1'),
++        call('c1', { running: true }),
++        call('c2', { running: true }),
++      ],
++      live,
++    )
++    const done = [user('u1'), call('c1'), call('c2')]
++    await settle(done, live)
++    expect(group()?.getAttribute('data-expanded')).toBe('true')
++
++    await draw([...done, reply('a1')], live)
++    expect(group()?.getAttribute('data-expanded')).toBe('false')
++  })
++
++  it('a focus target sits folded in its group', async () => {
++    const messages = [call('c1'), call('c2'), call('c3'), reply('a1')]
++    await settle(messages)
++    expect(row('c1')).toBeNull()
++
++    await draw(messages, { focusMessageId: 'c1' })
++    expect(row('c1')).not.toBeNull()
++    expect(group()?.getAttribute('data-expanded')).toBe('true')
++    // A line between calls that stand under one another.
++    const stacked = [...host.querySelectorAll('.chat-activity-item')].map(
++      (item) => item.getAttribute('data-stacked'),
++    )
++    expect(stacked).toEqual(['false', 'true', 'true'])
++  })
++
++  it('a question starts to wait for the person', async () => {
++    const messages = [call('ask'), call('c2'), reply('a1')]
++    await settle(messages)
++    expect(row('ask')).toBeNull()
++
++    await draw(messages, { awaitingQuestionIds: ['ask'] })
++    expect(row('ask')).not.toBeNull()
++  })
++
++  it('a thought joins the one before it', async () => {
++    await settle([call('c1'), thought('t1')])
++    await draw([call('c1'), thought('t1'), thought('t2')])
++    expect(row('t1')?.textContent).toContain('Thought for 2s')
++  })
++})
+diff --git a/ade/web/src/components/chat/MessageList.tsx b/ade/web/src/components/chat/MessageList.tsx
+index a7509dc065..084537ffd8 100644
+--- a/ade/web/src/components/chat/MessageList.tsx
++++ b/ade/web/src/components/chat/MessageList.tsx
+@@ -88,6 +88,7 @@ import type { WorktreePickerOptions } from './DirectoryPicker'
+ import { EmptyState, type EmptyStateProps } from './EmptyState'
+ import { functionCallGroups } from './function-call-groups'
+ import { imageZoomTarget } from './image-zoom-target'
++import { KeptRow, later, useKept } from './kept-row'
+ import { Message, type SpawnTaskContext } from './Message'
+ import { ModelWaitingIndicator } from './ModelWaitingIndicator'
+ import {
+@@ -658,9 +659,11 @@ export function MessageList({
+   )
+   const [waitingMounted, setWaitingMounted] = useState(Boolean(isThinking))
+   if (isThinking && !waitingMounted) setWaitingMounted(true)
+-  const registrations = useMemo(
+-    () => resolveRegistrations(messages, observersById),
+-    [messages, observersById],
++  const registrations = useKept(
++    useMemo(
++      () => resolveRegistrations(messages, observersById),
++      [messages, observersById],
++    ),
+   )
+   const newestPendingApprovalId = useMemo(() => {
+     for (let index = messages.length - 1; index >= 0; index--) {
+@@ -681,7 +684,10 @@ export function MessageList({
+   // sandbox-code-runner's runtime_id) has to cover this exit too — see
+   // function-call-copy.ts.
+   const renderers = useFunctionCallRenderers()
+-  const redactFor = (functionId: string) => rawRedactor(renderers, functionId)
++  const redactFor = useCallback(
++    (functionId: string) => rawRedactor(renderers, functionId),
++    [renderers],
++  )
+ 
+   // Read optionally so isolated renders (Storybook) still work without the
+   // ConversationsProvider; the empty state falls back to `ready` there.
+@@ -1704,7 +1710,10 @@ export function MessageList({
+       : 'px-3 py-5 @2xl:px-6 @2xl:py-7 @5xl:px-9 @5xl:py-8'
+ 
+   const measureRow = windowed ? virtualizer.measureElement : undefined
+-  const renderFlatRow = (flat: FlatTimelineRow, index: number) => {
++  const renderFlatRow = (flat: FlatTimelineRow, index: number) => (
++    <KeptRow key={flat.key}>{renderRow(flat, index)}</KeptRow>
++  )
++  const renderRow = (flat: FlatTimelineRow, index: number) => {
+     const beforeGroup =
+       isProseRow(flat) && flatRows[index + 1]?.kind === 'activity-group'
+     if (flat.kind === 'activity-group') {
+@@ -1755,7 +1764,7 @@ export function MessageList({
+       const calls = fcallsByAssistant.get(summary.id)
+       const copyText =
+         summary.content || calls?.length
+-          ? () => assistantCopyText(summary.content, calls ?? [], redactFor)
++          ? later(assistantCopyText, summary.content, calls ?? [], redactFor)
+           : undefined
+       return (
+         <LiveTimelineRow
+@@ -1791,7 +1800,7 @@ export function MessageList({
+       m.role === 'assistant' ? fcallsByAssistant.get(m.id) : undefined
+     const copyText =
+       m.role === 'assistant' && (m.content || calls?.length)
+-        ? () => assistantCopyText(m.content, calls ?? [], redactFor)
++        ? later(assistantCopyText, m.content, calls ?? [], redactFor)
+         : undefined
+     return (
+       <LiveTimelineRow
+@@ -2268,12 +2277,7 @@ function FunctionCallGroup({
+     return rendered?.renderer.metadata?.display === true
+   })
+   const collapsedKeyValues = collapsedItems.map(timelineActivityPresentationKey)
+-  const collapsedKeySignature = collapsedKeyValues.join('\u0000')
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: the primitive signature is the set's semantic identity.
+-  const collapsedKeys = useMemo(
+-    () => new Set(collapsedKeyValues),
+-    [collapsedKeySignature],
+-  )
++  const collapsedKeys = new Set(collapsedKeyValues)
+   // External landing (trace → "go to message"): a target hidden behind the
+   // collapse must have a DOM row in the same render the request resolves, so
+   // the reveal happens here, via the render-phase setState pattern. Latched
+@@ -2352,22 +2356,16 @@ function FunctionCallGroup({
+   const presentedKeyValues = expanded
+     ? row.items.map(timelineActivityPresentationKey)
+     : collapsedKeyValues
+-  const presentedKeySignature = presentedKeyValues.join('\u0000')
+   // Track expanded rows as desired presence too. When “show latest” is
+   // clicked, they then remain mounted for the closing track instead of
+   // disappearing before their 1fr → 0fr transition can paint.
+-  // biome-ignore lint/correctness/useExhaustiveDependencies: the primitive signature is the set's semantic identity.
+-  const presentedKeys = useMemo(
+-    () => new Set(presentedKeyValues),
+-    [presentedKeySignature],
+-  )
++  const presentedKeys = new Set(presentedKeyValues)
+   const retainedKeys = useDwelledActivityKeys(presentedKeys, reducedMotion)
+-  let visibleOrdinal = 0
+   const presentedItems = row.items.map((item, index) => {
+     const key = timelineActivityPresentationKey(item)
+     const semanticVisible = expanded || collapsedKeys.has(key)
+     const mounted = semanticVisible || retainedKeys.has(key)
+-    const ordinal = semanticVisible ? visibleOrdinal++ : -1
++    const ordinal = presentedKeyValues.indexOf(key)
+     return { item, index, key, semanticVisible, mounted, ordinal }
+   })
+ 
+diff --git a/ade/web/src/components/chat/ModelDetailsPopover.tsx b/ade/web/src/components/chat/ModelDetailsPopover.tsx
+index 45242e70ae..b85fa8b1aa 100644
+--- a/ade/web/src/components/chat/ModelDetailsPopover.tsx
++++ b/ade/web/src/components/chat/ModelDetailsPopover.tsx
+@@ -115,6 +115,7 @@ export function ModelDetails({
+   unavailable,
+   onNavigate,
+ }: ModelDetailsProps & { onNavigate?: () => void }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const kind = connectionKindOf(providerId, provider, account)
+   const status = statusOf(provider, unavailable, kind)
+diff --git a/ade/web/src/components/chat/ObserverDetailDialog.tsx b/ade/web/src/components/chat/ObserverDetailDialog.tsx
+index 47fcadf077..1b1f797002 100644
+--- a/ade/web/src/components/chat/ObserverDetailDialog.tsx
++++ b/ade/web/src/components/chat/ObserverDetailDialog.tsx
+@@ -16,6 +16,7 @@ import { IconButton } from '@/components/ui/IconButton'
+ import { ObserverIcon } from '@/components/ui/ObserverIcon'
+ import { Pressable } from '@/components/ui/Pressable'
+ import { StatusDot } from '@/components/ui/StatusDot'
++import { LiveText } from '@/hooks/use-live-text'
+ import type { SessionObserverInfo } from '@/lib/backend/observers'
+ import { copyTextToClipboard } from '@/lib/clipboard'
+ import { activityIdPrefix } from '@/lib/sessions/stored-records'
+@@ -381,6 +382,7 @@ export function ObserverDetailDialog({
+   onOpenChange: (open: boolean) => void
+   onDispose: (id: string) => void
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const [details, setDetails] = useState(false)
+   const name = observer ? observerDisplayName(observer) : ''
+@@ -478,9 +480,13 @@ export function ObserverDetailDialog({
+                           {text}
+                         </span>
+                         <span className="shrink-0 text-xs text-ink-faint tabular-nums">
+-                          {formatRelative(
+-                            event.observer?.fired_at ?? event.createdAt,
+-                          )}
++                          <LiveText
++                            read={() =>
++                              formatRelative(
++                                event.observer?.fired_at ?? event.createdAt,
++                              )
++                            }
++                          />
+                         </span>
+                       </li>
+                     )
+diff --git a/ade/web/src/components/chat/SystemNotice.tsx b/ade/web/src/components/chat/SystemNotice.tsx
+index b2390a8a09..6c112f0877 100644
+--- a/ade/web/src/components/chat/SystemNotice.tsx
++++ b/ade/web/src/components/chat/SystemNotice.tsx
+@@ -31,7 +31,7 @@ import {
+ import { Fact, FactList } from '@/components/ui/FactCard'
+ import { Card, CardHighlight } from '@/components/ui/Surface'
+ import { LockedAccountContext } from '@/lib/limit-card'
+-import { rememberedProvider } from '@/lib/models-catalog'
++import { useRememberedProvider } from '@/lib/models-catalog'
+ import { skillUpdateSummary } from '@/lib/skill-update'
+ import {
+   classifyTurnFailure,
+@@ -180,9 +180,7 @@ const OWNER_CHIP: Record<TurnFailureOwner, ChipTone> = {
+ function TurnFailureCard({ message }: { message: SystemMessage }) {
+   const titleId = useId()
+   const details = message.technicalDetails
+-  const known = details?.provider
+-    ? rememberedProvider(details.provider)
+-    : undefined
++  const known = useRememberedProvider(details?.provider)
+   const lockedAccount = useContext(LockedAccountContext)
+   const presentation = classifyTurnFailure(message, {
+     lockedAccount,
+diff --git a/ade/web/src/components/chat/UsageFooter.tsx b/ade/web/src/components/chat/UsageFooter.tsx
+index dc5a8fad22..d152496dd1 100644
+--- a/ade/web/src/components/chat/UsageFooter.tsx
++++ b/ade/web/src/components/chat/UsageFooter.tsx
+@@ -129,6 +129,7 @@ const QUOTA_COLORS = ['blue', 'orange', 'green', 'violet', 'pink'] as const
+  * where the worker shows its quota.
+  */
+ function ProviderQuotaRow({ quota }: { quota: ProviderQuota }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const ctx = useConversationsCtxOptional()
+   const entry = ctx?.presentProviders.find((p) => p.id === quota.id)
+diff --git a/ade/web/src/components/chat/background/MonitorCard.tsx b/ade/web/src/components/chat/background/MonitorCard.tsx
+index 87e10ef3e7..5cfaae4fa1 100644
+--- a/ade/web/src/components/chat/background/MonitorCard.tsx
++++ b/ade/web/src/components/chat/background/MonitorCard.tsx
+@@ -37,6 +37,7 @@ function plural(n: number, word: string): string {
+ 
+ /** One event: its time in the reader's clock, then the line. */
+ export function MonitorEventRow({ event }: { event: MonitorEvent }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   return (
+     <li
+diff --git a/ade/web/src/components/chat/coder/ListFolderView.tsx b/ade/web/src/components/chat/coder/ListFolderView.tsx
+index fe1af5b3dd..461c618f69 100644
+--- a/ade/web/src/components/chat/coder/ListFolderView.tsx
++++ b/ade/web/src/components/chat/coder/ListFolderView.tsx
+@@ -7,6 +7,7 @@
+  * actually used), and `non_accessible` is a plain bool, always
+  * serialized, unlike tree's omit-when-false.
+  */
++
+ import { formatBytes, formatMtime } from '@/components/chat/sandbox/format'
+ import { Chip, FooterPill } from '@/components/chat/sandbox/terminal/Terminal'
+ import {
+@@ -17,6 +18,7 @@ import {
+   TableRow,
+   TableViewport,
+ } from '@/components/ui/Table'
++import { LiveText } from '@/hooks/use-live-text'
+ import { iconForEntry, LockedBadge } from './entryShared'
+ import {
+   type EntryKind,
+@@ -134,7 +136,7 @@ function EntriesTable({ path, entries }: EntriesTableProps) {
+                     {e.kind === 'dir' ? '—' : formatBytes(e.size)}
+                   </TableCell>
+                   <TableCell className="whitespace-nowrap text-ink-faint tabular-nums">
+-                    {formatMtime(e.mtime)}
++                    <LiveText read={() => formatMtime(e.mtime)} />
+                   </TableCell>
+                 </TableRow>
+               )
+diff --git a/ade/web/src/components/chat/coder/ReadFileView.tsx b/ade/web/src/components/chat/coder/ReadFileView.tsx
+index 1addf09450..45f3f25bfa 100644
+--- a/ade/web/src/components/chat/coder/ReadFileView.tsx
++++ b/ade/web/src/components/chat/coder/ReadFileView.tsx
+@@ -7,6 +7,7 @@
+  * responses populate only `results` (request order). `total_lines`
+  * ABSENT means "not fully traversed" — distinct from 0.
+  */
++
+ import { TriangleAlert } from '@iii-workers/icons'
+ import {
+   formatBytes,
+@@ -15,6 +16,7 @@ import {
+   inferLangFromPath,
+ } from '@/components/chat/sandbox/format'
+ import { Chip, FooterPill } from '@/components/chat/sandbox/terminal/Terminal'
++import { LiveText } from '@/hooks/use-live-text'
+ import { CodeHighlight } from '@/lib/syntax'
+ import {
+   type ReadEntryResult,
+@@ -243,7 +245,9 @@ function StatBody({ result }: { result: ReadEntryResult }) {
+         {result.mode != null ? formatNumericMode(result.mode) : '—'}
+       </Chip>
+       <Chip label="mtime">
+-        {result.mtime != null ? formatMtime(result.mtime) : '—'}
++        <LiveText
++          read={() => (result.mtime != null ? formatMtime(result.mtime) : '—')}
++        />
+       </Chip>
+       {result.total_lines != null ? (
+         <Chip label="lines">{result.total_lines}</Chip>
+@@ -350,7 +354,9 @@ function SingleRead({
+             <Chip label="mode">{formatNumericMode(r.mode)}</Chip>
+           ) : null}
+           {r.mtime != null ? (
+-            <Chip label="mtime">{formatMtime(r.mtime)}</Chip>
++            <Chip label="mtime">
++              <LiveText read={() => formatMtime(r.mtime as number)} />
++            </Chip>
+           ) : null}
+           <MoreLinesPill entry={entry} />
+         </div>
+diff --git a/ade/web/src/components/chat/engine/WorkerInfoView.tsx b/ade/web/src/components/chat/engine/WorkerInfoView.tsx
+index 9c08f0d774..8cc91583b3 100644
+--- a/ade/web/src/components/chat/engine/WorkerInfoView.tsx
++++ b/ade/web/src/components/chat/engine/WorkerInfoView.tsx
+@@ -5,6 +5,7 @@ import {
+   MetaRow,
+   StatusPill,
+ } from '@/components/chat/sandbox/shared'
++import { useLive } from '@/hooks/use-live-text'
+ import {
+   safeParseRequest,
+   safeParseResponse,
+@@ -120,6 +121,7 @@ export function WorkerInfoView({
+ }
+ 
+ function IdentityRow({ worker }: { worker: WorkerInfoResponse['worker'] }) {
++  const connected = useLive(() => formatConnectedFor(worker.connected_at_ms))
+   const bits: string[] = []
+   bits.push(`id: ${worker.id}`)
+   if (worker.ip_address) bits.push(worker.ip_address)
+@@ -127,7 +129,7 @@ function IdentityRow({ worker }: { worker: WorkerInfoResponse['worker'] }) {
+   if (typeof worker.pid === 'number') bits.push(`pid: ${worker.pid}`)
+   bits.push(`active: ${worker.active_invocations}`)
+   bits.push(`fns: ${worker.function_count}`)
+-  bits.push(formatConnectedFor(worker.connected_at_ms))
++  bits.push(connected)
+   return (
+     <div className="px-3 py-1.5 border-b border-border font-mono text-meta text-ink-faint flex flex-wrap gap-x-3 gap-y-0.5">
+       {bits.map((b) => (
+diff --git a/ade/web/src/components/chat/engine/WorkersListView.tsx b/ade/web/src/components/chat/engine/WorkersListView.tsx
+index e7172af280..e6d53fdb48 100644
+--- a/ade/web/src/components/chat/engine/WorkersListView.tsx
++++ b/ade/web/src/components/chat/engine/WorkersListView.tsx
+@@ -1,4 +1,5 @@
+ import type { ReactNode } from 'react'
++import { LiveText } from '@/hooks/use-live-text'
+ import {
+   safeParseRequest,
+   safeParseResponse,
+@@ -104,7 +105,9 @@ function WorkerRow({ worker }: { worker: WorkerSummary }) {
+           </span>
+         ) : null}
+         {worker.ip_address ? <span>· {worker.ip_address}</span> : null}
+-        <span>· {formatConnectedFor(worker.connected_at_ms)}</span>
++        <span>
++          · <LiveText read={() => formatConnectedFor(worker.connected_at_ms)} />
++        </span>
+       </div>
+       {worker.description ? (
+         <div className="font-mono text-xs text-ink-faint leading-[1.55]">
+diff --git a/ade/web/src/components/chat/kept-row.test.tsx b/ade/web/src/components/chat/kept-row.test.tsx
+new file mode 100644
+index 0000000000..6770df8116
+--- /dev/null
++++ b/ade/web/src/components/chat/kept-row.test.tsx
+@@ -0,0 +1,78 @@
++import { describe, expect, it } from 'vitest'
++import { knownEqual, later } from './kept-row'
++
++const View = (_: { value: unknown }) => null
++
++describe('knownEqual', () => {
++  it.each([
++    ['plain data', () => ({ a: [1, { b: null }], c: undefined })],
++    ['maps and sets', () => new Map([['a', new Set([1, 2])]])],
++    ['elements', () => <View key="k" value={{ a: 1 }} />],
++    ['the same deferred call', () => later(Math.max, 1, 2)],
++  ])('takes %s built twice for equal', (_, make) => {
++    expect(knownEqual(make(), make())).toBe(true)
++  })
++
++  it.each([
++    ['a changed value', { a: 1 }, { a: 2 }],
++    ['one more key', { a: 1 }, { a: 1, b: undefined }],
++    ['another key order', { a: 1, b: 2 }, { b: 2, a: 1 }],
++    ['a longer list', [1], [1, 2]],
++    ['a list and an object', [], {}],
++    ['a map and a set', new Map(), new Set()],
++    ['another map entry', new Map([['a', 1]]), new Map([['a', 2]])],
++    ['another set member', new Set([1]), new Set([2])],
++    ['two functions', () => 1, () => 1],
++    ['a deferred call and a function', later(Math.max, 1), () => 1],
++    ['a function and a deferred call', () => 1, later(Math.max, 1)],
++    ['another argument', later(Math.max, 1), later(Math.max, 2)],
++    ['another function called', later(Math.max, 1), later(Math.min, 1)],
++    ['two dates', new Date(1), new Date(2)],
++    ['two equal dates', new Date(1), new Date(1)],
++    ['another element type', <View key="k" value={1} />, <p key="k">1</p>],
++    ['another key', <View key="a" value={1} />, <View key="b" value={1} />],
++    ['another prop', <View key="k" value={1} />, <View key="k" value={2} />],
++  ])('does not take %s for equal', (_, a, b) => {
++    expect(knownEqual(a, b)).toBe(false)
++  })
++
++  let reads = 0
++  const message = () => ({
++    output: {
++      get rows() {
++        reads++
++        return 'a large output'
++      },
++    },
++  })
++
++  it('reads data once found equal only once', () => {
++    const [drawn, copy] = [message(), message()]
++    expect(knownEqual(drawn, copy)).toBe(true)
++    reads = 0
++    // As the next word does: a new row around the same two messages.
++    expect(knownEqual([drawn], [copy])).toBe(true)
++    expect(reads).toBe(0)
++    expect(knownEqual({ output: { rows: 'changed' } }, copy)).toBe(false)
++  })
++
++  it('ties every copy to the first one, not to the one before', () => {
++    // After each reconnect the row mounts again and draws the newest copy.
++    const [first, second, third] = [message(), message(), message()]
++    expect(knownEqual(first, second)).toBe(true)
++    expect(knownEqual(second, third)).toBe(true)
++    reads = 0
++    expect(knownEqual(first, third)).toBe(true)
++    expect(reads).toBe(0)
++  })
++
++  it('gives up on data that contains itself', () => {
++    const loop = () => {
++      const value: Record<string, unknown> = {}
++      value.left = value
++      value.right = value
++      return value
++    }
++    expect(knownEqual(loop(), loop())).toBe(false)
++  })
++})
+diff --git a/ade/web/src/components/chat/kept-row.tsx b/ade/web/src/components/chat/kept-row.tsx
+new file mode 100644
+index 0000000000..bbccffb581
+--- /dev/null
++++ b/ade/web/src/components/chat/kept-row.tsx
+@@ -0,0 +1,118 @@
++import { isValidElement, memo, type ReactNode, useState } from 'react'
++
++/** Past this depth two values are not known to be equal. */
++const MAX_DEPTH = 100
++
++/**
++ * Data once found equal, each copy to the first one. After a reconnect every
++ * message is an equal copy, and a kept row would compare all its outputs again
++ * on each word. Message data is replaced, never changed in place.
++ */
++const provenEqual = new WeakMap<object, object>()
++
++/** Never the copy before: each would then keep the one before it in memory. */
++const firstOf = (value: object) => provenEqual.get(value) ?? value
++
++/** What each `later` function calls, and with what. */
++const parts = new WeakMap<object, readonly unknown[]>()
++
++/**
++ * `() => make(...args)` for a handler built on every draw: two of them are
++ * equal when `make` and the arguments are.
++ */
++export function later<Args extends unknown[], Result>(
++  make: (...args: Args) => Result,
++  ...args: Args
++): () => Result {
++  const run = () => make(...args)
++  parts.set(run, [make, ...args])
++  return run
++}
++
++function isPlain(value: object): boolean {
++  const proto = Object.getPrototypeOf(value)
++  return proto === Object.prototype || proto === null
++}
++
++/**
++ * Whether two values are known to be equal: the same one, or plain data and
++ * elements with equal content. A function or a class instance never is unless
++ * it is the same one. Data means what JSON can hold, plus Map and Set: symbol
++ * keys and hidden fields are not looked at.
++ */
++export function knownEqual(a: unknown, b: unknown, depth = 0): boolean {
++  if (Object.is(a, b)) return true
++  if (depth > MAX_DEPTH) return false
++  const equal = (x: unknown, y: unknown) => knownEqual(x, y, depth + 1)
++  if (typeof a === 'function' && typeof b === 'function') {
++    const made = parts.get(a)
++    return made !== undefined && equal(made, parts.get(b))
++  }
++  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
++  if (isValidElement(a) || isValidElement(b)) {
++    return (
++      isValidElement(a) &&
++      isValidElement(b) &&
++      a.type === b.type &&
++      a.key === b.key &&
++      sameFields(a.props as object, b.props as object, equal)
++    )
++  }
++  if (a instanceof Map && b instanceof Map) return equal([...a], [...b])
++  if (a instanceof Set && b instanceof Set) return equal([...a], [...b])
++  if (firstOf(a) === firstOf(b)) return true
++  const same =
++    Array.isArray(a) && Array.isArray(b)
++      ? a.length === b.length && a.every((item, i) => equal(item, b[i]))
++      : isPlain(a) && isPlain(b) && sameFields(a, b, equal)
++  if (same) provenEqual.set(b, firstOf(a))
++  return same
++}
++
++/** In order too: a call's arguments are shown in the order they came. */
++function sameFields(
++  a: object,
++  b: object,
++  equal: (x: unknown, y: unknown) => boolean,
++): boolean {
++  const keys = Object.keys(a)
++  const others = Object.keys(b)
++  return (
++    keys.length === others.length &&
++    keys.every(
++      (key, i) =>
++        key === others[i] &&
++        equal(
++          (a as Record<string, unknown>)[key],
++          (b as Record<string, unknown>)[key],
++        ),
++    )
++  )
++}
++
++function keeper<T>() {
++  let kept: T | undefined
++  return (value: T): T => {
++    if (!knownEqual(kept, value)) kept = value
++    return kept as T
++  }
++}
++
++/** The value from before while the new one is equal: one check for every row. */
++export function useKept<T>(value: T): T {
++  const [keep] = useState(() => keeper<T>())
++  return keep(value)
++}
++
++/**
++ * A transcript row that draws again only when something in it changed. The
++ * list builds every row anew on each streamed word; this compares the whole
++ * new row with the drawn one, whatever props it has, so none can be missed.
++ */
++export const KeptRow = memo(function KeptRow({
++  children,
++}: {
++  children: ReactNode
++}) {
++  return children
++}, knownEqual)
+diff --git a/ade/web/src/components/chat/redraw-budget.test.tsx b/ade/web/src/components/chat/redraw-budget.test.tsx
+new file mode 100644
+index 0000000000..1b069d67cf
+--- /dev/null
++++ b/ade/web/src/components/chat/redraw-budget.test.tsx
+@@ -0,0 +1,121 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++
++interface Fiber {
++  tag: number
++  flags: number
++  alternate: Fiber | null
++  child: Fiber | null
++  sibling: Fiber | null
++}
++
++/** Function components, `forwardRef` and `memo`, as React numbers them. */
++const COMPONENTS = new Set([0, 11, 14, 15])
++const PERFORMED_WORK = 1
++
++let redraws = 0
++/** Components drawn again in a commit, found as React's DevTools find them. */
++function count(fiber: Fiber | null, before: Fiber | null) {
++  const old = new Set<Fiber>()
++  for (let f = before; f; f = f.sibling) old.add(f)
++  for (let f = fiber; f; f = f.sibling) {
++    if (old.has(f)) continue
++    const was = f.alternate && old.has(f.alternate) ? f.alternate : null
++    if (was && COMPONENTS.has(f.tag) && f.flags & PERFORMED_WORK) redraws++
++    if (was?.child !== f.child || !was) count(f.child, was?.child ?? null)
++  }
++}
++
++// React looks for the hook when it loads, so it has to be there first.
++vi.hoisted(() => {
++  Object.assign(globalThis, {
++    __REACT_DEVTOOLS_GLOBAL_HOOK__: {
++      supportsFiber: true,
++      inject: () => 1,
++      onCommitFiberUnmount() {},
++      onPostCommitFiberRoot() {},
++      onCommitFiberRoot(_: number, root: { current: Fiber }) {
++        const seen = (globalThis as { __onCommit?: (f: Fiber) => void })
++          .__onCommit
++        seen?.(root.current)
++      },
++    },
++  })
++})
++
++import { createRoot, type Root } from 'react-dom/client'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import type { Message } from '@/types/chat'
++import { MessageList } from './MessageList'
++
++let host: HTMLDivElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.stubGlobal('__onCommit', (f: Fiber) =>
++    count(f.child, f.alternate?.child ?? null),
++  )
++  Element.prototype.scrollTo ??= () => {}
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  vi.unstubAllGlobals()
++})
++
++const history = Array.from({ length: 4 }, (_, i): Message[] => [
++  { id: `u${i}`, role: 'user', content: 'Question', createdAt: 1 },
++  {
++    id: `c${i}`,
++    role: 'function-call',
++    functionId: 'shell::run',
++    functionCallId: `f${i}`,
++    input: { command: 'ls' },
++    output: { ok: true },
++    createdAt: 2,
++  },
++  {
++    id: `a${i}`,
++    role: 'assistant',
++    content: 'An answer with a [link](https://a.example) and `code`.',
++    stopReason: 'end',
++    createdAt: 5_000,
++  },
++]).flat()
++
++/**
++ * What a word of a reply may cost, in components drawn again. A count, so a
++ * slow machine changes nothing. Lower it when a change makes the list cheaper.
++ */
++const BUDGET = 20
++
++it('a word of a reply stays within its redraw budget', () => {
++  const draw = (words: number) =>
++    act(() =>
++      root.render(
++        <TooltipProvider>
++          <MessageList
++            messages={[
++              ...history,
++              {
++                id: 'live',
++                role: 'assistant',
++                content: 'word '.repeat(words),
++                streaming: true,
++                createdAt: 9_000,
++              },
++            ]}
++          />
++        </TooltipProvider>,
++      ),
++    )
++  for (let words = 1; words <= 4; words++) draw(words)
++  redraws = 0
++  for (let words = 5; words <= 24; words++) draw(words)
++  expect(redraws / 20).toBeGreaterThan(0)
++  expect(redraws / 20).toBeLessThanOrEqual(BUDGET)
++})
+diff --git a/ade/web/src/components/function-call/live-card.test.tsx b/ade/web/src/components/function-call/live-card.test.tsx
+new file mode 100644
+index 0000000000..a58b41d823
+--- /dev/null
++++ b/ade/web/src/components/function-call/live-card.test.tsx
+@@ -0,0 +1,67 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, expect, it, vi } from 'vitest'
++import { TooltipProvider } from '@/components/shadcn/tooltip'
++import { registerExtRenderer } from '@/lib/ui-slots'
++import type { FunctionCallMessage } from '@/types/chat'
++import { FunctionCallCard } from './FunctionCallCard'
++
++const START = 1_790_000_000_000
++const call: FunctionCallMessage = {
++  id: 'c1',
++  role: 'function-call',
++  functionId: 'cloud::deploy',
++  input: {},
++  output: { ok: true },
++  createdAt: START,
++}
++let host: HTMLDivElement
++let root: Root
++let off: () => void
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.useFakeTimers({ now: START })
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  off()
++  host.remove()
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++})
++
++/** As a released worker writes it: the time is read while drawing. */
++const minutes = () => Math.floor((Date.now() - START) / 60_000)
++function Card() {
++  'use no memo' // a worker's page is not compiled, this file is
++  return <p>running for {minutes()}m</p>
++}
++
++it.each([
++  ['its component', () => <Card />],
++  ['its function', () => <p>running for {minutes()}m</p>],
++])("a worker's card that reads the time in %s moves on", (_, tryRender) => {
++  off = registerExtRenderer({
++    scope: 'cloud',
++    path: 'cloud/page.js',
++    renderer: {
++      id: 'cloud/page.js#deploy',
++      isMatch: (id) => id === 'cloud::deploy',
++      tryRender,
++    },
++  })
++  act(() =>
++    root.render(
++      <TooltipProvider>
++        <FunctionCallCard message={call} defaultOpen />
++      </TooltipProvider>,
++    ),
++  )
++  expect(host.textContent).toContain('running for 0m')
++  act(() => vi.advanceTimersByTime(3 * 60_000))
++  expect(host.textContent).toContain('running for 3m')
++})
+diff --git a/ade/web/src/components/function-call/live-card.tsx b/ade/web/src/components/function-call/live-card.tsx
+new file mode 100644
+index 0000000000..6070092cab
+--- /dev/null
++++ b/ade/web/src/components/function-call/live-card.tsx
+@@ -0,0 +1,27 @@
++import { type ReactNode, useState } from 'react'
++import { useLive } from '@/hooks/use-live-text'
++
++const TICK_MS = 30_000
++
++/**
++ * What a worker drew, drawn again on the shared clock. Its card may read the
++ * time while drawing ("for 2m") and has no way to say so, and the host around
++ * it draws again only when the call's data changes.
++ */
++export function LiveCard({
++  node,
++  draw,
++}: {
++  /** What `draw` returned to the host just now. */
++  node: ReactNode
++  draw: () => ReactNode
++}) {
++  'use no memo' // calling `draw` again is the point
++  const tick = useLive(() => Math.floor(Date.now() / TICK_MS))
++  const [given, setGiven] = useState({ node, tick })
++  if (given.node !== node) {
++    setGiven({ node, tick })
++    return node
++  }
++  return given.tick === tick ? node : draw()
++}
+diff --git a/ade/web/src/components/function-call/renderer-registry.tsx b/ade/web/src/components/function-call/renderer-registry.tsx
+index d37ead0f24..c0ffc40eac 100644
+--- a/ade/web/src/components/function-call/renderer-registry.tsx
++++ b/ade/web/src/components/function-call/renderer-registry.tsx
+@@ -34,6 +34,7 @@ import {
+   StateFunctionView,
+ } from '@/components/chat/state'
+ import { WebFunctionIdLabel, WebFunctionView } from '@/components/chat/web'
++import { LiveCard } from '@/components/function-call/live-card'
+ import { normalizeRowSummary } from '@/components/function-call/row-summary'
+ import { ExtErrorChip, ScopedExtension } from '@/lib/ui-loader'
+ import { type RegisteredRenderer, useExtRenderers } from '@/lib/ui-slots'
+@@ -186,7 +187,7 @@ function fenceInjected(entry: RegisteredRenderer): FunctionCallRenderer {
+       if (node == null) return null
+       return (
+         <ScopedExtension scope={scope} path={path}>
+-          {node}
++          <LiveCard node={node} draw={() => render(message)} />
+         </ScopedExtension>
+       )
+     }
+diff --git a/ade/web/src/components/observer-activity/ObserverActivityCard.tsx b/ade/web/src/components/observer-activity/ObserverActivityCard.tsx
+index 99d41f7c28..e578ae1a5a 100644
+--- a/ade/web/src/components/observer-activity/ObserverActivityCard.tsx
++++ b/ade/web/src/components/observer-activity/ObserverActivityCard.tsx
+@@ -443,6 +443,7 @@ function ObserverActivityTerminal({
+ }
+ 
+ function ActivityStats({ activity }: { activity: ObserverActivityMessage }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const fires =
+     activity.lifecycle.maxFires !== undefined
+diff --git a/ade/web/src/components/observer-activity/renderer-registry.tsx b/ade/web/src/components/observer-activity/renderer-registry.tsx
+index f375befdca..8f6498e752 100644
+--- a/ade/web/src/components/observer-activity/renderer-registry.tsx
++++ b/ade/web/src/components/observer-activity/renderer-registry.tsx
+@@ -9,6 +9,7 @@
+  */
+ 
+ import { useMemo } from 'react'
++import { LiveCard } from '@/components/function-call/live-card'
+ import { ExtErrorChip, ScopedExtension } from '@/lib/ui-loader'
+ import {
+   type RegisteredObserverActivityRenderer,
+@@ -58,7 +59,7 @@ function fenceInjected(
+       if (node == null) return null
+       return (
+         <ScopedExtension key={boundaryKey} scope={scope} path={path}>
+-          {node}
++          <LiveCard node={node} draw={() => render(activity)} />
+         </ScopedExtension>
+       )
+     }
+diff --git a/ade/web/src/components/sidebar/ConversationRow.tsx b/ade/web/src/components/sidebar/ConversationRow.tsx
+index 28831aa013..ebaa67b043 100644
+--- a/ade/web/src/components/sidebar/ConversationRow.tsx
++++ b/ade/web/src/components/sidebar/ConversationRow.tsx
+@@ -34,6 +34,7 @@ import {
+ import { DotMatrix } from '@/components/ui/DotMatrix'
+ import { Pressable } from '@/components/ui/Pressable'
+ import { TreeItemAction } from '@/components/ui/TreeItemAction'
++import { LiveText } from '@/hooks/use-live-text'
+ import { type ChatProject, NO_PROJECT } from '@/lib/backend/projects'
+ import { useKnownChatCapabilities } from '@/lib/chat-capabilities'
+ import {
+@@ -345,7 +346,7 @@ export function ConversationRow({
+         ) : null}
+         <span className="conversation-row__slot">
+           <span className={uiClasses.treeItemMeta}>
+-            {shortAge(conversation.updatedAt)}
++            <LiveText read={() => shortAge(conversation.updatedAt)} />
+           </span>
+           {/* biome-ignore lint/a11y/noStaticElementInteractions: a propagation boundary around the menu trigger, not a control. */}
+           <span
+diff --git a/ade/web/src/components/sidebar/ConversationSidebar.tsx b/ade/web/src/components/sidebar/ConversationSidebar.tsx
+index 72be0e05e3..e04b770fc0 100644
+--- a/ade/web/src/components/sidebar/ConversationSidebar.tsx
++++ b/ade/web/src/components/sidebar/ConversationSidebar.tsx
+@@ -30,6 +30,7 @@ import { Button } from '@/components/shadcn/button'
+ import { IconButton } from '@/components/ui/IconButton'
+ import { navRowVariants } from '@/components/ui/nav-row'
+ import { Pressable } from '@/components/ui/Pressable'
++import { useLive } from '@/hooks/use-live-text'
+ import type { ChatProject } from '@/lib/backend/projects'
+ import { hideSideChats } from '@/lib/chat-aside'
+ import { useKnownChatCapabilities } from '@/lib/chat-capabilities'
+@@ -624,16 +625,14 @@ export function ConversationSidebar({
+     )
+   }, [roots, grouping, pinned, projectsMode, chatProjects, arrangement])
+ 
+-  /* `Date.now()` is read here rather than held in state: the bucket a chat
+- falls into is only ever read beside its own relative timestamp, which the
+- row computes the same way, and both refresh on the next conversation
+- update. */
++  // The buckets count calendar days, so they move at midnight.
++  const today = useLive(() => new Date().setHours(0, 0, 0, 0))
+   const sections = useMemo(
+     () =>
+       groupConversationRoots(
+         roots,
+         grouping,
+-        Date.now(),
++        today,
+         pinned,
+         projectsMode ? chatProjects : undefined,
+         shownArrangement,
+@@ -678,6 +677,7 @@ export function ConversationSidebar({
+     [
+       roots,
+       grouping,
++      today,
+       projectsMode,
+       chatProjects,
+       projectsExpanded,
+diff --git a/ade/web/src/hooks/use-live-text.test.tsx b/ade/web/src/hooks/use-live-text.test.tsx
+new file mode 100644
+index 0000000000..e0f65ef227
+--- /dev/null
++++ b/ade/web/src/hooks/use-live-text.test.tsx
+@@ -0,0 +1,115 @@
++// @vitest-environment jsdom
++import {
++  formatDateTime,
++  publishDateTimeFormat,
++} from '@iii-dev/console-ui/format'
++import { act, type ReactNode } from 'react'
++import { createRoot, type Root } from 'react-dom/client'
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
++import { ByAgentPill } from '@/components/chat/ByAgentPill'
++import { SystemNotice } from '@/components/chat/SystemNotice'
++import { rememberProviderList } from '@/lib/models-catalog'
++import { formatReplyClock } from '@/lib/turn-summary'
++import { LiveText } from './use-live-text'
++
++const START = new Date(2026, 9, 26, 23, 0).getTime()
++const HOUR = 3_600_000
++let host: HTMLDivElement
++let root: Root
++
++beforeEach(() => {
++  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
++  vi.useFakeTimers({ now: START })
++  host = document.body.appendChild(document.createElement('div'))
++  root = createRoot(host)
++})
++afterEach(() => {
++  act(() => root.unmount())
++  host.remove()
++  publishDateTimeFormat(null)
++  rememberProviderList([])
++  vi.useRealTimers()
++  vi.unstubAllGlobals()
++})
++const show = (node: ReactNode) => act(() => root.render(node))
++
++function ReplyTime({ at }: { at: number }) {
++  return (
++    <p>
++      <LiveText read={() => formatReplyClock(at)} />
++    </p>
++  )
++}
++
++function Day({ at }: { at: number }) {
++  return (
++    <p>
++      <LiveText read={() => formatDateTime(at, { time: false })} />
++    </p>
++  )
++}
++
++// jsdom tests run what the React Compiler made of these components.
++describe('text that changes without its component being told', () => {
++  it('an age moves on by itself', () => {
++    show(<ByAgentPill atMs={START} />)
++    expect(host.textContent).toBe('by agent · now')
++    act(() => vi.advanceTimersByTime(2 * HOUR))
++    expect(host.textContent).toBe('by agent · 2h')
++  })
++
++  it("yesterday's reply gets its date after midnight", () => {
++    show(<ReplyTime at={START} />)
++    expect(host.textContent).toBe('11:00 PM')
++    act(() => vi.advanceTimersByTime(2 * HOUR))
++    expect(host.textContent).toBe('Oct 26, 11:00 PM')
++  })
++
++  it('a date follows the format setting', () => {
++    show(<Day at={START} />)
++    act(() => publishDateTimeFormat({ date: 'ymd' }))
++    expect(host.textContent).toBe('2026-10-26')
++    act(() => publishDateTimeFormat({ date: 'dmy-dot' }))
++    expect(host.textContent).toBe('26.10.2026')
++  })
++
++  it('stops its clock with the last text on screen', () => {
++    show(<ByAgentPill atMs={START} />)
++    expect(vi.getTimerCount()).toBeGreaterThan(0)
++    show(null)
++    expect(vi.getTimerCount()).toBe(0)
++  })
++
++  it('a failed turn shows a provider hint that arrives after it', () => {
++    show(
++      <SystemNotice
++        message={{
++          id: 'e_1_error',
++          role: 'system',
++          kind: 'turn-failure',
++          tone: 'error',
++          content: 'context/overflow: the context is full',
++          technicalDetails: {
++            code: 'harness.context_overflow',
++            class: 'llm.context_overflow',
++            provider: 'llamacpp',
++          },
++          createdAt: 0,
++        }}
++      />,
++    )
++    expect(host.textContent).not.toContain('Raise --ctx-size')
++    act(() =>
++      rememberProviderList([
++        {
++          id: 'llamacpp',
++          display_name: 'llama.cpp',
++          supports_model_listing: true,
++          available: true,
++          context_overflow_hint: 'Raise --ctx-size on the server.',
++        },
++      ]),
++    )
++    expect(host.textContent).toContain('Raise --ctx-size on the server.')
++  })
++})
+diff --git a/ade/web/src/hooks/use-live-text.tsx b/ade/web/src/hooks/use-live-text.tsx
+new file mode 100644
+index 0000000000..bc5b6581b9
+--- /dev/null
++++ b/ade/web/src/hooks/use-live-text.tsx
+@@ -0,0 +1,35 @@
++import { useDateTimeFormat } from '@iii-dev/console-ui/hooks'
++import { useSyncExternalStore } from 'react'
++
++const TICK_MS = 30_000
++const listeners = new Set<() => void>()
++let timer: number | undefined
++
++function subscribe(listener: () => void): () => void {
++  listeners.add(listener)
++  timer ??= window.setInterval(() => {
++    for (const notify of listeners) notify()
++  }, TICK_MS)
++  return () => {
++    listeners.delete(listener)
++    if (listeners.size > 0) return
++    window.clearInterval(timer)
++    timer = undefined
++  }
++}
++
++/**
++ * A value that depends on the clock or on the date format setting, such as
++ * "5m ago". The React Compiler keeps what a component drew until something it
++ * was given changes, and neither of those is given: read while drawing, the
++ * text would stand still. This draws again when `read` returns something else.
++ */
++export function useLive<T extends string | number>(read: () => T): T {
++  useDateTimeFormat()
++  return useSyncExternalStore(subscribe, read, read)
++}
++
++/** `useLive` as an element, for lists and callbacks. */
++export function LiveText({ read }: { read: () => string }) {
++  return useLive(read)
++}
+diff --git a/ade/web/src/lib/markdown.tsx b/ade/web/src/lib/markdown.tsx
+index 06ad680fcc..3baa6fec98 100644
+--- a/ade/web/src/lib/markdown.tsx
++++ b/ade/web/src/lib/markdown.tsx
+@@ -63,6 +63,11 @@ import {
+   type StorageLink,
+   storageLinkLabel,
+ } from '@/lib/storage-link'
++import {
++  type BlockRange,
++  createStreamingMarkdown,
++  type ParsedMarkdown,
++} from '@/lib/streaming-markdown'
+ import { cn } from '@/lib/utils'
+ 
+ interface MarkdownProps {
+@@ -1052,7 +1057,8 @@ const parsed = new Map<string, ReactElement>()
+  * Parse once per text. Opening a long chat parsed every reply, and every
+  * later update to the chat (a streamed token, a status change) parsed them
+  * all again; the element tree for a given text never changes, so it is kept
+- * and shared. A reply still streaming changes every token and is not kept.
++ * and shared. A reply still streaming changes every token and is not kept:
++ * `createStreamingMarkdown` reads that one.
+  */
+ export function markdownTree(source: string, keep: boolean): ReactElement {
+   const hit = parsed.get(source)
+@@ -1079,15 +1085,56 @@ export function markdownTree(source: string, keep: boolean): ReactElement {
+   return tree
+ }
+ 
++interface MarkdownNode {
++  type: string
++  children?: MarkdownNode[]
++  position?: { start: { offset?: number }; end: { offset?: number } }
++}
++
++/** `markdownTree` in pieces, with what `createStreamingMarkdown` asks for. */
++export function parseMarkdownBlocks(source: string): ParsedMarkdown {
++  const blocks: BlockRange[] = []
++  let hasDefinition = false
++  const visit = (node: MarkdownNode) => {
++    if (node.type === 'definition' || node.type === 'footnoteDefinition') {
++      hasDefinition = true
++    }
++    node.children?.forEach(visit)
++  }
++  const readBlocks = () => (tree: MarkdownNode) => {
++    for (const { position } of tree.children ?? []) {
++      const start = position?.start.offset
++      const end = position?.end.offset
++      if (start !== undefined && end !== undefined) blocks.push({ start, end })
++    }
++    visit(tree)
++  }
++  const tree = renderMarkdownTree({
++    children: source,
++    urlTransform,
++    remarkPlugins: [...remarkPlugins, readBlocks],
++    rehypePlugins,
++    components,
++  }) as ReactElement<{ children?: ReactNode }>
++  const { children } = tree.props
++  const nodes = Array.isArray(children) ? children : children ? [children] : []
++  return { nodes, blocks, hasDefinition }
++}
++
+ /** Render sanitized Markdown, routing local references through the enclosing chat when available. */
+ export const Markdown = memo(function Markdown({
+   children,
+   className,
+   streaming = false,
+ }: MarkdownProps) {
++  const [readStream] = useState(() =>
++    createStreamingMarkdown(parseMarkdownBlocks),
++  )
++  // Both hold the same keyed blocks, so a reply that finishes keeps the
++  // elements it was written into.
+   const tree = useMemo(
+-    () => markdownTree(children, !streaming),
+-    [children, streaming],
++    () => (streaming ? readStream(children) : markdownTree(children, true)),
++    [children, streaming, readStream],
+   )
+   return (
+     <MermaidStreamingContext.Provider value={streaming}>
+diff --git a/ade/web/src/lib/models-catalog.ts b/ade/web/src/lib/models-catalog.ts
+index 6f59046514..3b9709d3ca 100644
+--- a/ade/web/src/lib/models-catalog.ts
++++ b/ade/web/src/lib/models-catalog.ts
+@@ -1,3 +1,4 @@
++import { useSyncExternalStore } from 'react'
+ import { makeCatalogModelKey } from '@/lib/catalog-model-key'
+ import { getIiiClient } from '@/lib/iii-client'
+ import { subscribeObserved } from '@/lib/observe-events'
+@@ -483,6 +484,7 @@ export interface ProviderListEntry {
+ }
+ 
+ let lastProviderList: ReadonlyMap<string, ProviderListEntry> = new Map()
++const providerListListeners = new Set<() => void>()
+ 
+ /**
+  * Keep the latest provider list where message-level UI can reach it without
+@@ -491,12 +493,26 @@ let lastProviderList: ReadonlyMap<string, ProviderListEntry> = new Map()
+  */
+ export function rememberProviderList(entries: ProviderListEntry[]): void {
+   lastProviderList = new Map(entries.map((entry) => [entry.id, entry]))
++  for (const notify of providerListListeners) notify()
+ }
+ 
+ export function rememberedProvider(id: string): ProviderListEntry | undefined {
+   return lastProviderList.get(id)
+ }
+ 
++/** The same while drawing: the list can arrive after the message is drawn. */
++export function useRememberedProvider(
++  id: string | null | undefined,
++): ProviderListEntry | undefined {
++  const read = () => (id ? rememberedProvider(id) : undefined)
++  return useSyncExternalStore(subscribeProviderList, read, read)
++}
++
++function subscribeProviderList(listener: () => void): () => void {
++  providerListListeners.add(listener)
++  return () => providerListListeners.delete(listener)
++}
++
+ const CREDENTIAL_SOURCES = new Set(['config', 'env', 'secret', 'none'])
+ 
+ /**
+diff --git a/ade/web/src/lib/react-compiler-coverage.test.ts b/ade/web/src/lib/react-compiler-coverage.test.ts
+new file mode 100644
+index 0000000000..3f6256ad47
+--- /dev/null
++++ b/ade/web/src/lib/react-compiler-coverage.test.ts
+@@ -0,0 +1,52 @@
++import { readdirSync, readFileSync } from 'node:fs'
++import { join } from 'node:path'
++import { fileURLToPath } from 'node:url'
++import { transform } from 'oxc-transform-react'
++import { expect, it } from 'vitest'
++import skips from '../../react-compiler-skips.json'
++
++/** What the console's build compiles. Vite resolves traces-ui to its source. */
++const TRACES = 'packages/traces-ui/src/'
++const src = fileURLToPath(new URL('..', import.meta.url))
++const traces = fileURLToPath(new URL(`../../../../${TRACES}`, import.meta.url))
++
++const sourcesIn = (dir: string, prefix: string) =>
++  readdirSync(dir, { recursive: true })
++    .map((file) => String(file).replaceAll('\\', '/'))
++    .filter((file) => /\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
++    .filter((file) => !/\.(test|stories)\.tsx?$/.test(file))
++    .filter((file) => !/(^|\/)(demo|fixtures|stories|stress)\//.test(file))
++    .map((file) => ({ name: prefix + file, path: join(dir, file) }))
++
++/**
++ * The React Compiler leaves out a component it cannot prove safe, and the
++ * build says nothing: the component still works, but draws again with its
++ * parent. `react-compiler-skips.json` counts the reasons in the files that
++ * had some when the compiler was turned on. A count can go down, never up,
++ * and a file that isn't listed has none.
++ */
++it('compiles every component that compiled before', async () => {
++  const found: Record<string, number> = {}
++  const reasons: string[] = []
++  const known: Record<string, number> = skips
++  const results = await Promise.all(
++    [...sourcesIn(src, ''), ...sourcesIn(traces, TRACES)].map(
++      async ({ name, path }) => {
++        const { errors } = await transform(path, readFileSync(path, 'utf8'), {
++          jsx: { runtime: 'automatic', development: false, refresh: false },
++          reactCompiler: { reportDiagnostics: true },
++        })
++        return { name, errors }
++      },
++    ),
++  )
++  for (const { name, errors } of results) {
++    if (errors.length > 0) found[name] = errors.length
++    if (errors.length > (known[name] ?? 0)) {
++      reasons.push(...errors.map((error) => error.codeframe ?? error.message))
++    }
++  }
++  expect(reasons.join('\n')).toBe('')
++  // Fixed one? Lower its count in react-compiler-skips.json.
++  expect(found).toEqual(known)
++}, 120_000)
+diff --git a/ade/web/src/lib/streaming-markdown.test.tsx b/ade/web/src/lib/streaming-markdown.test.tsx
+new file mode 100644
+index 0000000000..dc76e57f7a
+--- /dev/null
++++ b/ade/web/src/lib/streaming-markdown.test.tsx
+@@ -0,0 +1,121 @@
++// @vitest-environment jsdom
++import { act } from 'react'
++import { createRoot } from 'react-dom/client'
++import { renderToStaticMarkup } from 'react-dom/server'
++import { afterEach, describe, expect, it, vi } from 'vitest'
++import { Markdown, markdownTree, parseMarkdownBlocks } from './markdown'
++import { createStreamingMarkdown } from './streaming-markdown'
++
++;(
++  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
++).IS_REACT_ACT_ENVIRONMENT = true
++
++const REPLIES: Record<string, string> = {
++  prose: '# One\n\nSome **bold** text\nover two lines.\n\nTitle\n===\n\nEnd.',
++  'a loose list that goes on':
++    '- a\n\n- b\n\n  more b\n\n      code in b\n\n- c\n\nAfter.\n\n* other\n* list',
++  'numbers as written': 'Steps:\n\n3. three\n6. six\n\nThen:\n\n7) seven\n',
++  'code with blank lines':
++    'Look:\n\n```ts\nconst a = 1\n\n\n# not a heading\n```\n\nDone.\n\n~~~\nopen\n\nstill',
++  'indented code': 'Text.\n\n    one\n\n    two\n\nText.\n\n    three\n',
++  table: 'Before.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nAfter.\n',
++  'a rule that turns into a list item': '* a\n\n* * * x\n\nend\n',
++  'a list indented differently below':
++    'Text.\n\n  - a\n\n   - b\n\n    c\n\nend\n',
++  'indented code without a blank line below': '    ```\n2) y\n',
++  quotes: '> one\n\n> two\n> - x\n>\n> - y\n\nend\n',
++  html: '<div>\n\ninside\n\n</div>\n\n<!-- a\n\nb -->\n\nend',
++  'a link defined below':
++    'See [docs] and [more][m].\n\nText.\n\n[docs]: https://a.example\n\nText.\n\n[m]: https://b.example\n\nend',
++  footnotes: 'A claim[^1].\n\nMore.\n\n[^1]: The note.\n\nend[^1]',
++  mentions: 'Use @fn(a::b).\n\nRead #file(src/a b.ts) and `x`.\n\nend',
++  'windows line ends': 'One.\r\n\r\n- a\r\n- b\r\n\r\nTwo.\r\n\r\nThree.',
++}
++
++const keys = (nodes: unknown) =>
++  (nodes as Array<{ key?: string } | string>).map((node) =>
++    typeof node === 'string' ? node : node.key,
++  )
++
++describe('createStreamingMarkdown', () => {
++  it.each(Object.entries(REPLIES))('shows %s as one parse does', (_, text) => {
++    for (const step of [1, 7]) {
++      const read = createStreamingMarkdown(parseMarkdownBlocks)
++      for (let end = step; end < text.length + step; end += step) {
++        const prefix = text.slice(0, end)
++        const nodes = read(prefix)
++        expect(renderToStaticMarkup(nodes), prefix).toBe(
++          renderToStaticMarkup(markdownTree(prefix, false)),
++        )
++        expect(keys(nodes), prefix).toEqual(
++          keys(parseMarkdownBlocks(prefix).nodes),
++        )
++      }
++    }
++  })
++
++  it('parses only the open end, and keeps the elements above it', () => {
++    const parse = vi.fn(parseMarkdownBlocks)
++    const read = createStreamingMarkdown(parse)
++    const above = 'A finished paragraph.\n\n'.repeat(50)
++    const before = read(`${above}The open end\n`)
++    parse.mockClear()
++    const after = read(`${above}The open end\ngrows`)
++    expect(after[0]).toBe(before[0])
++    expect(after[98]).toBe(before[98])
++    const longest = Math.max(...parse.mock.calls.map(([text]) => text.length))
++    expect(longest).toBeLessThan(60)
++  })
++
++  it.each([
++    ['rewritten', '- a\n\n# h\n', '- a\n\n- b\n'],
++    ['cut short', '* a\n\n* * *\n', '* a\n\n* '],
++  ])('reads a finished block again when what follows is %s', (_, was, is) => {
++    const read = createStreamingMarkdown(parseMarkdownBlocks)
++    read(was)
++    expect(renderToStaticMarkup(read(is))).toBe(
++      renderToStaticMarkup(markdownTree(is, false)),
++    )
++  })
++
++  it('goes on in pieces after what only looked like a definition', () => {
++    const parse = vi.fn(parseMarkdownBlocks)
++    const read = createStreamingMarkdown(parse)
++    read('[Note]: this')
++    const above = `[Note]: this is prose\n\n${'A paragraph.\n\n'.repeat(20)}`
++    read(`${above}The end\n`)
++    read(`${above}The end\ngrows`)
++    parse.mockClear()
++    read(`${above}The end\ngrows on`)
++    const longest = Math.max(...parse.mock.calls.map(([text]) => text.length))
++    expect(longest).toBeLessThan(60)
++  })
++
++  it('starts over when the text is replaced', () => {
++    const read = createStreamingMarkdown(parseMarkdownBlocks)
++    read('One.\n\nTwo.\n\nThree.\n')
++    expect(renderToStaticMarkup(read('Other.'))).toBe(
++      renderToStaticMarkup(markdownTree('Other.', false)),
++    )
++  })
++})
++
++describe('Markdown while streaming', () => {
++  afterEach(() => document.body.replaceChildren())
++
++  it('keeps every block in place when the reply finishes', () => {
++    const container = document.body.appendChild(document.createElement('div'))
++    const root = createRoot(container)
++    const text = '# Title\n\nOne.\n\nTwo.\n\n- a\n- b'
++    act(() => root.render(<Markdown streaming>{text.slice(0, 20)}</Markdown>))
++    act(() => root.render(<Markdown streaming>{text}</Markdown>))
++    const blocks = [...(container.firstElementChild?.children ?? [])]
++    expect(blocks).toHaveLength(4)
++    act(() => root.render(<Markdown>{text}</Markdown>))
++    expect([...(container.firstElementChild?.children ?? [])]).toEqual(blocks)
++    expect(
++      blocks.every((b, i) => container.firstElementChild?.children[i] === b),
++    ).toBe(true)
++    act(() => root.unmount())
++  })
++})
+diff --git a/ade/web/src/lib/streaming-markdown.ts b/ade/web/src/lib/streaming-markdown.ts
+new file mode 100644
+index 0000000000..1012fc8e75
+--- /dev/null
++++ b/ade/web/src/lib/streaming-markdown.ts
+@@ -0,0 +1,108 @@
++import { cloneElement, isValidElement, type ReactNode } from 'react'
++
++/** A top-level block of a parsed text, as offsets into that text. */
++export interface BlockRange {
++  start: number
++  end: number
++}
++
++export interface ParsedMarkdown {
++  /** The document's top-level nodes, keyed `<tag>-<n>` by react-markdown. */
++  nodes: ReactNode[]
++  blocks: BlockRange[]
++  /**
++   * A link or footnote definition. It reaches back into text above it, so
++   * the document can only be read as a whole.
++   */
++  hasDefinition: boolean
++}
++
++type ParseMarkdown = (source: string) => ParsedMarkdown
++
++/**
++ * Where the open end of `source` starts: everything above it is finished,
++ * whatever arrives next. 0 when nothing is.
++ *
++ * A block is finished once a blank line and a later block follow it. That
++ * later block has to start on a complete line: `* * *` is a rule until the
++ * next character makes it an item of the list above.
++ */
++function openEnd(source: string, blocks: BlockRange[]): number {
++  const lastBreak = source.lastIndexOf('\n')
++  for (let i = blocks.length - 1; i > 0; i--) {
++    const { start } = blocks[i]
++    if (start > lastBreak) continue
++    if (/\n[ \t]*\r?\n/.test(source.slice(blocks[i - 1].end, start))) {
++      // From the line's start: a block's offset leaves out its indentation.
++      return source.lastIndexOf('\n', start - 1) + 1
++    }
++  }
++  return 0
++}
++
++/**
++ * Reads a reply while it is being written. The text grows many times a
++ * second, so finished blocks keep the elements they already have and only
++ * the open end is parsed again. React then skips them too.
++ *
++ * Nodes carry the keys a parse of the whole text gives them, so nothing
++ * remounts when the finished reply is parsed in one piece.
++ */
++export function createStreamingMarkdown(parse: ParseMarkdown) {
++  let last = ''
++  let finishedText = ''
++  let finished: ReactNode[] = []
++  let counts = new Map<string, number>()
++  let whole = false
++
++  const reset = () => {
++    finishedText = ''
++    finished = []
++    counts = new Map()
++    whole = false
++  }
++
++  /** Read all of it, for as long as a definition is in it. */
++  const readWhole = (source: string) => {
++    const { nodes, hasDefinition } = parse(source)
++    whole = hasDefinition
++    return nodes
++  }
++
++  /** Number `nodes` on from the finished ones, in `seen`. */
++  const numbered = (nodes: ReactNode[], seen: Map<string, number>) =>
++    nodes.map((node) => {
++      if (!isValidElement(node) || node.key === null) return node
++      const tag = node.key.slice(0, node.key.lastIndexOf('-'))
++      const count = seen.get(tag) ?? 0
++      seen.set(tag, count + 1)
++      const key = `${tag}-${count}`
++      return key === node.key ? node : cloneElement(node, { key })
++    })
++
++  return (source: string): ReactNode[] => {
++    // What is finished was decided by the text after it, so that has to be
++    // the same too.
++    if (!source.startsWith(last)) reset()
++    last = source
++    if (whole) return readWhole(source)
++
++    const open = source.slice(finishedText.length)
++    let tail = parse(open)
++    if (tail.hasDefinition) {
++      reset()
++      return readWhole(source)
++    }
++
++    const cut = openEnd(open, tail.blocks)
++    if (cut > 0) {
++      const done = numbered(parse(open.slice(0, cut)).nodes, counts)
++      finished = [...finished, ...(finished.length ? ['\n'] : []), ...done]
++      finishedText += open.slice(0, cut)
++      tail = parse(open.slice(cut))
++    }
++    if (tail.nodes.length === 0) return finished
++    const rest = numbered(tail.nodes, new Map(counts))
++    return finished.length ? [...finished, '\n', ...rest] : rest
++  }
++}
+diff --git a/ade/web/src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx b/ade/web/src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx
+index 8c544036b4..e7f9f69b95 100644
+--- a/ade/web/src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx
++++ b/ade/web/src/pages/Configuration/tabs/WorkersTab/WorkerEditor.tsx
+@@ -1,5 +1,6 @@
+ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+ import { Skeleton } from '@/components/ui/Skeleton'
++import { useHash } from '@/hooks/use-hash-route'
+ import { configurationFormFamily } from '@/lib/configuration-family'
+ import {
+   isExtConfigFormPending,
+@@ -94,6 +95,7 @@ export function WorkerEditor({
+     setCommitted(next)
+   }, [])
+   const draft = committed?.value
++  const hash = useHash()
+   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' })
+   const [errors, setErrors] = useState<Map<string, string>>(new Map())
+ 
+@@ -154,7 +156,7 @@ export function WorkerEditor({
+   useEffect(() => {
+     if (draft === undefined) return
+     const focusLinkedField = () => {
+-      const path = fieldPathFromHash(entry.id)
++      const path = fieldPathFromHash(entry.id, window.location.hash)
+       if (!path) return
+       const target = document.getElementById(pathToDomId(path))
+       if (!target) return
+@@ -280,7 +282,7 @@ export function WorkerEditor({
+                     requestCloseSettings ? queueSettingsClose : undefined
+                   }
+                   errors={displayErrors}
+-                  focusField={fieldPathFromHash(entry.id)?.map(String)}
++                  focusField={fieldPathFromHash(entry.id, hash)?.map(String)}
+                 />
+                 {rootError ? (
+                   <p
+@@ -402,16 +404,15 @@ function EditorError({
+   )
+ }
+ 
+-function fieldPathFromHash(workerId: string): Path | null {
+-  if (typeof window === 'undefined') return null
++function fieldPathFromHash(workerId: string, hash: string): Path | null {
+   const encodedWorkerId = encodeURIComponent(workerId)
+   const prefixes = [
+     `#/configuration/workers/${encodedWorkerId}/`,
+     `#/workers/configuration/${encodedWorkerId}/`,
+   ]
+-  const prefix = prefixes.find((p) => window.location.hash.startsWith(p))
++  const prefix = prefixes.find((p) => hash.startsWith(p))
+   if (!prefix) return null
+-  const rest = window.location.hash.slice(prefix.length)
++  const rest = hash.slice(prefix.length)
+   const path = rest
+     .split('/')
+     .filter(Boolean)
+diff --git a/ade/web/src/pages/Workers/container.tsx b/ade/web/src/pages/Workers/container.tsx
+index 50f6feff74..8f1db1621d 100644
+--- a/ade/web/src/pages/Workers/container.tsx
++++ b/ade/web/src/pages/Workers/container.tsx
+@@ -504,6 +504,7 @@ function LogTab({
+   name: string
+   logPath?: string
+ }) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const [lines, setLines] = useState<Line[] | null>(null)
+   const [error, setError] = useState<string | null>(null)
+diff --git a/ade/web/src/pages/Workers/source.tsx b/ade/web/src/pages/Workers/source.tsx
+index e01d3cc1e9..0b485248fa 100644
+--- a/ade/web/src/pages/Workers/source.tsx
++++ b/ade/web/src/pages/Workers/source.tsx
+@@ -23,6 +23,7 @@ import { SegmentedControl } from '@/components/ui/ModeToggle'
+ import { Selector } from '@/components/ui/Selector'
+ import { SettingsSection } from '@/components/ui/Settings'
+ import { Skeleton } from '@/components/ui/Skeleton'
++import { LiveText } from '@/hooks/use-live-text'
+ import { Notice, SearchBox, TextInput } from './components/kit'
+ import type {
+   Checkout,
+@@ -594,7 +595,11 @@ function CheckoutPicker({
+           ) : null}
+           {checkout.committed_at ? (
+             <span className="wk-mono wk-faint" title="Last commit">
+-              {formatRelative(checkout.committed_at * 1000)}
++              <LiveText
++                read={() =>
++                  formatRelative((checkout.committed_at as number) * 1000)
++                }
++              />
+             </span>
+           ) : null}
+         </span>
+diff --git a/ade/web/src/stress/transcript-main.tsx b/ade/web/src/stress/transcript-main.tsx
+index 0007a268cb..edce532cab 100644
+--- a/ade/web/src/stress/transcript-main.tsx
++++ b/ade/web/src/stress/transcript-main.tsx
+@@ -151,6 +151,9 @@ const initialMessages = (): Message[] => [
+   ...range(0, initialTurns),
+ ]
+ 
++/** One for all draws, as the chat's own is: a new one would redraw every row. */
++const resolveApproval = async () => undefined
++
+ function App() {
+   const [messages, setMessages] = useState<Message[]>(initialMessages)
+   const [focusMessageId, setFocusMessageId] = useState<string | null>(null)
+@@ -264,7 +267,7 @@ function App() {
+               ? { hasMore: true, loadingOlder: false, error: undefined }
+               : undefined
+           }
+-          onResolveApproval={async () => undefined}
++          onResolveApproval={resolveApproval}
+         />
+       </div>
+     </TooltipProvider>
+diff --git a/ade/web/vite.config.ts b/ade/web/vite.config.ts
+index 94ffdc766d..6351bccbaf 100644
+--- a/ade/web/vite.config.ts
++++ b/ade/web/vite.config.ts
+@@ -67,7 +67,12 @@ export default defineConfig({
+   // Relative asset paths so the embedded SPA works behind a reverse
+   // proxy that mounts the console at an arbitrary subpath.
+   base: './',
+-  plugins: [react(), tailwindcss(), workerUiOverrides(), notice()],
++  plugins: [
++    react({ compiler: true }),
++    tailwindcss(),
++    workerUiOverrides(),
++    notice(),
++  ],
+   resolve: {
+     alias: {
+       '@': fileURLToPath(new URL('./src', import.meta.url)),
+diff --git a/ade/web/vite.demo.config.ts b/ade/web/vite.demo.config.ts
+index 331949c8ac..303dc15944 100644
+--- a/ade/web/vite.demo.config.ts
++++ b/ade/web/vite.demo.config.ts
+@@ -25,7 +25,7 @@ export default defineConfig({
+   // /console-demo (no trailing slash), making ./assets/* resolve to the
+   // domain root. The marketing site vendors this build at /console-demo/.
+   base: '/console-demo/',
+-  plugins: [react(), tailwindcss(), notice()],
++  plugins: [react({ compiler: true }), tailwindcss(), notice()],
+   resolve: {
+     alias: [
+       // `@pierre/diffs` drags in every shiki grammar (~13MB of chunks) for
+diff --git a/packages/traces-ui/src/components/SpanLogsTab.tsx b/packages/traces-ui/src/components/SpanLogsTab.tsx
+index f4c3ba8a2a..6db4fa4ea1 100644
+--- a/packages/traces-ui/src/components/SpanLogsTab.tsx
++++ b/packages/traces-ui/src/components/SpanLogsTab.tsx
+@@ -21,6 +21,7 @@ interface SpanLogsTabProps {
+ }
+ 
+ export function SpanLogsTab({ span, redact }: SpanLogsTabProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const sortedEvents = [...(span.events || [])].sort(
+     (a, b) => a.timestamp_unix_nano - b.timestamp_unix_nano,
+diff --git a/packages/traces-ui/src/components/SpanOtelLogsTab.tsx b/packages/traces-ui/src/components/SpanOtelLogsTab.tsx
+index f24ec02cdf..12bcea8865 100644
+--- a/packages/traces-ui/src/components/SpanOtelLogsTab.tsx
++++ b/packages/traces-ui/src/components/SpanOtelLogsTab.tsx
+@@ -197,6 +197,7 @@ interface LogCardProps {
+ }
+ 
+ function LogCard({ log, index, firstLogMs }: LogCardProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const logMs = toMs(log.timestamp_unix_nano)
+   const offsetMs = logMs - firstLogMs
+diff --git a/packages/traces-ui/src/components/TraceListRow.tsx b/packages/traces-ui/src/components/TraceListRow.tsx
+index 670f34f2f8..34fbfbf12b 100644
+--- a/packages/traces-ui/src/components/TraceListRow.tsx
++++ b/packages/traces-ui/src/components/TraceListRow.tsx
+@@ -64,6 +64,7 @@ export function TraceListRow({
+   isLive,
+   tabIndex,
+ }: TraceListRowProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const resolved = resolveRowLabel(trace, label)
+   const canHide = !!onHideFunction && !!trace.functionId
+diff --git a/packages/traces-ui/src/components/timeline/SpanHoverCard.tsx b/packages/traces-ui/src/components/timeline/SpanHoverCard.tsx
+index 78d2a44bd2..d4d11bbcb5 100644
+--- a/packages/traces-ui/src/components/timeline/SpanHoverCard.tsx
++++ b/packages/traces-ui/src/components/timeline/SpanHoverCard.tsx
+@@ -63,6 +63,7 @@ export function SpanHoverCard({
+   relativeStart,
+   tracePercent,
+ }: SpanHoverCardProps) {
++  'use no memo' // the dates in it follow the format setting
+   useDateTimeFormat()
+   const running = span.endTime == null
+   const duration = effectiveEnd(span, now) - span.startTime
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 27a9638262..9285662de3 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -309,8 +309,8 @@ importers:
+         specifier: ^8.73.0
+         version: 8.73.0(eslint@10.15.0(jiti@2.7.0))(typescript@6.0.3)
+       '@vitejs/plugin-react':
+-        specifier: ^6.0.2
+-        version: 6.0.3(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
++        specifier: ~6.3.1
++        version: 6.3.1(oxc-transform-react@0.156.0)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))
+       '@vitest/coverage-v8':
+         specifier: ^4.1.6
+         version: 4.1.10(vitest@4.1.10)
+@@ -326,6 +326,9 @@ importers:
+       jsdom:
+         specifier: ^30.0.1
+         version: 30.0.1
++      oxc-transform-react:
++        specifier: ~0.156.0
++        version: 0.156.0
+       storybook:
+         specifier: ^10.4.1
+         version: 10.5.3(@types/react@19.2.17)(react@19.2.8)
+@@ -3973,6 +3976,128 @@ packages:
+     cpu: [x64]
+     os: [win32]
+ 
++  '@oxc-transform-react/binding-android-arm-eabi@0.156.0':
++    resolution: {integrity: sha512-8wQ5hpMtiN6czk57sNwyi4spVd3JlcD77yssCIlnmIZyn/BWLxHKdtxQvCi04JUbIDpQqKvw9bbLeZlzIIrLuw==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm]
++    os: [android]
++
++  '@oxc-transform-react/binding-android-arm64@0.156.0':
++    resolution: {integrity: sha512-e6vRqXEnpXCRXWv8Tesv4Srpk2fspHhw3OZ+NCrJRAADtV/kLqvuHkPV5HvV/CsAmu67wb5oQyRnQOf8jsVH0w==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm64]
++    os: [android]
++
++  '@oxc-transform-react/binding-darwin-arm64@0.156.0':
++    resolution: {integrity: sha512-GIXda96DNSjlFDZEpWvknc7uiUApx94NQ3ue7+HwTRMxn78qNNQzfuBw1duIaaxCu6xcbBjHmX0bo31Rtml6VA==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm64]
++    os: [darwin]
++
++  '@oxc-transform-react/binding-darwin-x64@0.156.0':
++    resolution: {integrity: sha512-rPB5ZKLEPiVMr14T+Dkhi9tiEzLhtA/yN41GwfLrqsWOMxMCSjfagwm/Be/doX4bdlQ798oB8mkZqkUZzKPl9A==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [x64]
++    os: [darwin]
++
++  '@oxc-transform-react/binding-freebsd-x64@0.156.0':
++    resolution: {integrity: sha512-MjzbjHgXD3PWdlWjXVUJsfnJ6nGfLdFvC0sCxq0iIfynR/PHzXAIrFymtvkHvfMT/lpR584gHWv/lz+XmH26Rg==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [x64]
++    os: [freebsd]
++
++  '@oxc-transform-react/binding-linux-arm-gnueabihf@0.156.0':
++    resolution: {integrity: sha512-n6chQcMuiC5k5W6OPHT36VxI8e9IAbH22bF1lyaKLB20lPZaPVoGU7h3lbg9jarM+US96POx3se0HtISEN90PQ==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm]
++    os: [linux]
++
++  '@oxc-transform-react/binding-linux-arm-musleabihf@0.156.0':
++    resolution: {integrity: sha512-9KYZbcBMkuLwB25jw4YJf1qLe3pJ7s4M+PGvqqNi9heGI9BlAjRiiCYx8dlYZ1Qe5GZS6L/5Bb5zJ6WWAYy/Ow==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm]
++    os: [linux]
++
++  '@oxc-transform-react/binding-linux-arm64-gnu@0.156.0':
++    resolution: {integrity: sha512-Ti42+TdrxGmufbaYlTxOVwn+OtyRuhpUBjbA+GmbzGIE9KXGTlJ+GV2W5HFEluxVkyciPoXS1AZQXFdbJrKvww==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm64]
++    os: [linux]
++    libc: [glibc]
++
++  '@oxc-transform-react/binding-linux-arm64-musl@0.156.0':
++    resolution: {integrity: sha512-5CMv/+/iJtZfhJlhVH3aLYzkUwKZpbQlofBXSAhhHqzjLrprTlgnJYis7GFf+rRZd08zjnbUbWANGVZ8jL6u2w==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm64]
++    os: [linux]
++    libc: [musl]
++
++  '@oxc-transform-react/binding-linux-ppc64-gnu@0.156.0':
++    resolution: {integrity: sha512-VYu7RQBQPUHdGDgQ6IS4WjHMB69u7yyIk7xDfipHWopcLnikMc4+Gp2YxIT5ffn/a6U216x6io7oaDJxRepamA==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [ppc64]
++    os: [linux]
++    libc: [glibc]
++
++  '@oxc-transform-react/binding-linux-riscv64-gnu@0.156.0':
++    resolution: {integrity: sha512-AW5XhjiB/W73vwn1dyMsSb/ceR9PGpl4ZojO/X/5lpqbzIB9wGcwLPciFb3pl2yQ1tLsXfBd0V/hg/Q+FxZeag==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [riscv64]
++    os: [linux]
++    libc: [glibc]
++
++  '@oxc-transform-react/binding-linux-riscv64-musl@0.156.0':
++    resolution: {integrity: sha512-bwLtY0g73vra6DFvR/Ec8lyySchTCaHDzkUuA58q2PxYY0GrhsveG+DbFPLdbEo96KiQieJVzW3FvAAFKV8vBA==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [riscv64]
++    os: [linux]
++    libc: [musl]
++
++  '@oxc-transform-react/binding-linux-s390x-gnu@0.156.0':
++    resolution: {integrity: sha512-W2MEasN4NqYw4kkTs5MdaZ8yFPGaslQFLZbNNUygyl26z8nk1zFq5d4gZjlyCmGkw+fB6CykjTy3Cjzowgwh8g==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [s390x]
++    os: [linux]
++    libc: [glibc]
++
++  '@oxc-transform-react/binding-linux-x64-gnu@0.156.0':
++    resolution: {integrity: sha512-+CfzH5OiKZjz/2TqVcgMhYaN0ruogou3T1+nycmG0WjptmDJ7BYHwHIYjfRaAI87beps4MgXltgMFLGkm2N/JQ==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [x64]
++    os: [linux]
++    libc: [glibc]
++
++  '@oxc-transform-react/binding-linux-x64-musl@0.156.0':
++    resolution: {integrity: sha512-3/tonoHWE0nqzkB9+4+X9ipAU325Yd8wCDUrqh0QpcEvs/RTl5VZ3i+PboYRmnu4jPDssh4Lg4pFsgkgBN89fw==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [x64]
++    os: [linux]
++    libc: [musl]
++
++  '@oxc-transform-react/binding-openharmony-arm64@0.156.0':
++    resolution: {integrity: sha512-yRo3fXeIJqTKs5AUUQrt4uOGGmlz1PqrgF2VrehrJFNBm/PHgKjXu7jjAPhu4c3z4UfFyVBHg4FArw3bMDQcLA==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm64]
++    os: [openharmony]
++
++  '@oxc-transform-react/binding-win32-arm64-msvc@0.156.0':
++    resolution: {integrity: sha512-hzNsvmSRyd7gWpzDxL7xtn3nzP2os+2Qhk/pFgrUMt/atd2Lo65+SDt1SL2Izc3t2sgbs1vCSW1udk6FBRlI2g==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [arm64]
++    os: [win32]
++
++  '@oxc-transform-react/binding-win32-ia32-msvc@0.156.0':
++    resolution: {integrity: sha512-DqX6XJMWxx3McbORNbD0ADoaWb6S4iMW0rrtIi8iQt2GXloHYUrYh4jqj1cbZNFXZtTJQJSB+vVRL1UVIiE7gg==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [ia32]
++    os: [win32]
++
++  '@oxc-transform-react/binding-win32-x64-msvc@0.156.0':
++    resolution: {integrity: sha512-q9prdGO0cgS+fFCsHmW6O8ckf6JS0u3D5DbFbg0Vxsft6cwi1aWI+bnFpi6MaiN3hn3zJF763K8DGl9qOQZ9TA==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++    cpu: [x64]
++    os: [win32]
++
+   '@pierre/diffs@1.3.5':
+     resolution: {integrity: sha512-BhaLEiUvR+BdIyOYdogA4JLQjluWPubuwySmmIqEkcE0FwIWRbgJgHNC/r884dlxEr89fO4hTk/sBln0a7NSOw==}
+     peerDependencies:
+@@ -4145,8 +4270,8 @@ packages:
+     cpu: [x64]
+     os: [win32]
+ 
+-  '@rolldown/pluginutils@1.0.1':
+-    resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
++  '@rolldown/pluginutils@1.1.2':
++    resolution: {integrity: sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==}
+ 
+   '@rollup/pluginutils@5.4.0':
+     resolution: {integrity: sha512-MfPp06CjRLfXQ3wY0R8vJDYBy/MvVcc9OulEfR0B8Iv9ko+GCNaRZ+EpJYFl27LhKsZK0o420sYCRHCjfCgeUg==}
+@@ -4899,18 +5024,21 @@ packages:
+   '@upsetjs/venn.js@2.0.0':
+     resolution: {integrity: sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw==}
+ 
+-  '@vitejs/plugin-react@6.0.3':
+-    resolution: {integrity: sha512-vmFvco5/QuC2f9Oj+wTk0+9XeDFkHxSamwZKYc7MxYwKICfvUvlMhqKI0VuICPltGqh1neqBKDvO4kes1ya8vg==}
++  '@vitejs/plugin-react@6.3.1':
++    resolution: {integrity: sha512-kYc/mQZ8hnpFXNJXdrbm6kUbLya+V+Q5o3V2j06tR+4lVSyY9Pgx0eBw+eYTVseNUiMY2hr/3PM/EHVOYNKuHw==}
+     engines: {node: ^20.19.0 || >=22.12.0}
+     peerDependencies:
+-      '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0
++      '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0 || ^0.3.0
+       babel-plugin-react-compiler: ^1.0.0
++      oxc-transform-react: '>=0.152.0 <0.157.0'
+       vite: ^8.0.0
+     peerDependenciesMeta:
+       '@rolldown/plugin-babel':
+         optional: true
+       babel-plugin-react-compiler:
+         optional: true
++      oxc-transform-react:
++        optional: true
+ 
+   '@vitest/coverage-v8@4.1.10':
+     resolution: {integrity: sha512-IM49HmthevbgAO4anp1hwtoT9wYe59w0LR00gr+eagHE+ZJ5lK4sLPeO0ubgoJcwLk6dehU3R24N+FbEEKDc8g==}
+@@ -6654,6 +6782,10 @@ packages:
+   oxc-resolver@11.24.2:
+     resolution: {integrity: sha512-FY91FiDBj7ls5MsFS9jN3tjz2o0/zsdSsymlakySaBwVJZorHhkWyICLZMKxlu1R9vYo+sd3z1jwb4J8x7bNDw==}
+ 
++  oxc-transform-react@0.156.0:
++    resolution: {integrity: sha512-BQQ/DKTy80gwDx+JHFc/gPnt2BXY0yqveRQo9IjWD/H7OpUkG5qQxwrQmQwVQzHfJnrCbUL518aeA9rvar6TDg==}
++    engines: {node: ^20.19.0 || >=22.12.0}
++
+   p-limit@2.3.0:
+     resolution: {integrity: sha512-//88mFWSJx8lxCzwdAABTJL2MyWB12+eIY7MDL2SqLmAkeKU9qxRvWuSyTjm3FUmpBEMuFfckAIqEaVGUDxb6w==}
+     engines: {node: '>=6'}
+@@ -8937,6 +9069,63 @@ snapshots:
+   '@oxc-resolver/binding-win32-x64-msvc@11.24.2':
+     optional: true
+ 
++  '@oxc-transform-react/binding-android-arm-eabi@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-android-arm64@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-darwin-arm64@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-darwin-x64@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-freebsd-x64@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-arm-gnueabihf@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-arm-musleabihf@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-arm64-gnu@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-arm64-musl@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-ppc64-gnu@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-riscv64-gnu@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-riscv64-musl@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-s390x-gnu@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-x64-gnu@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-linux-x64-musl@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-openharmony-arm64@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-win32-arm64-msvc@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-win32-ia32-msvc@0.156.0':
++    optional: true
++
++  '@oxc-transform-react/binding-win32-x64-msvc@0.156.0':
++    optional: true
++
+   '@pierre/diffs@1.3.5(@shikijs/themes@4.3.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)':
+     dependencies:
+       '@pierre/theme': 2.0.0
+@@ -9050,7 +9239,7 @@ snapshots:
+   '@rolldown/binding-win32-x64-msvc@1.1.5':
+     optional: true
+ 
+-  '@rolldown/pluginutils@1.0.1': {}
++  '@rolldown/pluginutils@1.1.2': {}
+ 
+   '@rollup/pluginutils@5.4.0(rollup@4.63.0)':
+     dependencies:
+@@ -9784,10 +9973,12 @@ snapshots:
+       d3-selection: 3.0.0
+       d3-transition: 3.0.1(d3-selection@3.0.0)
+ 
+-  '@vitejs/plugin-react@6.0.3(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))':
++  '@vitejs/plugin-react@6.3.1(oxc-transform-react@0.156.0)(vite@8.1.5(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0))':
+     dependencies:
+-      '@rolldown/pluginutils': 1.0.1
++      '@rolldown/pluginutils': 1.1.2
+       vite: 8.1.5(@types/node@25.9.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.12)(yaml@2.9.0)
++    optionalDependencies:
++      oxc-transform-react: 0.156.0
+ 
+   '@vitest/coverage-v8@4.1.10(vitest@4.1.10)':
+     dependencies:
+@@ -11789,6 +11980,28 @@ snapshots:
+       '@oxc-resolver/binding-win32-arm64-msvc': 11.24.2
+       '@oxc-resolver/binding-win32-x64-msvc': 11.24.2
+ 
++  oxc-transform-react@0.156.0:
++    optionalDependencies:
++      '@oxc-transform-react/binding-android-arm-eabi': 0.156.0
++      '@oxc-transform-react/binding-android-arm64': 0.156.0
++      '@oxc-transform-react/binding-darwin-arm64': 0.156.0
++      '@oxc-transform-react/binding-darwin-x64': 0.156.0
++      '@oxc-transform-react/binding-freebsd-x64': 0.156.0
++      '@oxc-transform-react/binding-linux-arm-gnueabihf': 0.156.0
++      '@oxc-transform-react/binding-linux-arm-musleabihf': 0.156.0
++      '@oxc-transform-react/binding-linux-arm64-gnu': 0.156.0
++      '@oxc-transform-react/binding-linux-arm64-musl': 0.156.0
++      '@oxc-transform-react/binding-linux-ppc64-gnu': 0.156.0
++      '@oxc-transform-react/binding-linux-riscv64-gnu': 0.156.0
++      '@oxc-transform-react/binding-linux-riscv64-musl': 0.156.0
++      '@oxc-transform-react/binding-linux-s390x-gnu': 0.156.0
++      '@oxc-transform-react/binding-linux-x64-gnu': 0.156.0
++      '@oxc-transform-react/binding-linux-x64-musl': 0.156.0
++      '@oxc-transform-react/binding-openharmony-arm64': 0.156.0
++      '@oxc-transform-react/binding-win32-arm64-msvc': 0.156.0
++      '@oxc-transform-react/binding-win32-ia32-msvc': 0.156.0
++      '@oxc-transform-react/binding-win32-x64-msvc': 0.156.0
++
+   p-limit@2.3.0:
+     dependencies:
+       p-try: 2.2.0
+@@ -12124,7 +12337,7 @@ snapshots:
+   rolldown@1.1.5:
+     dependencies:
+       '@oxc-project/types': 0.139.0
+-      '@rolldown/pluginutils': 1.0.1
++      '@rolldown/pluginutils': 1.1.2
+     optionalDependencies:
+       '@rolldown/binding-android-arm64': 1.1.5
+       '@rolldown/binding-darwin-arm64': 1.1.5
