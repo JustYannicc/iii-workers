@@ -17,7 +17,7 @@ jobs:
           - |
             cargo test --locked --all-features --lib --no-run
             for n in $(seq $(( $(nproc) * 2 ))); do yes > /dev/null & done
-            for n in $(seq 300); do cargo test -q --locked --all-features --lib cancelling_takes_back_what > one.log 2>&1 || { cat one.log; echo "failed at $n"; exit 1; }; done; echo "300 times"
+            for n in $(seq 900); do cargo test -q --locked --all-features --lib cancelling_takes_back_what > one.log 2>&1 || { cat one.log; echo "failed at $n"; exit 1; }; done; echo "900 times"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
