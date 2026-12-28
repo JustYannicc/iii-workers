@@ -1,0 +1,66 @@
+name: What the number of made-up Claude pools is worth with steady dates
+on:
+  push:
+    branches: ["proof/release-pass-claude-number-*"]
+permissions:
+  contents: read
+env:
+  III_URL: ws://127.0.0.1:9
+  III_ENGINE_WS_URL: ws://127.0.0.1:9
+jobs:
+  sweep:
+    name: ${{ matrix.group }} ${{ matrix.from }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { group: main, from: 5001 }
+          - { group: main, from: 5041 }
+          - { group: main, from: 5081 }
+          - { group: main, from: 5121 }
+          - { group: main, from: 5161 }
+          - { group: main, from: 5201 }
+          - { group: main, from: 5241 }
+          - { group: main, from: 5281 }
+          - { group: moving, from: 5001 }
+          - { group: early, from: 5001 }
+          - { group: sizes, from: 5001 }
+          - { group: sizes, from: 5041 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GROUP: ${{ matrix.group == 'main' && '' || matrix.group }}
+      FROM: ${{ matrix.from }}
+    steps:
+      - &checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - &node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Compare forty pools with what their maker knows
+        working-directory: workers/watch
+        run: |
+          set +e
+          for n in 0 1 2 3; do node --max-old-space-size=3500 tests/claude-sweep.ts "$((FROM + n * 10))" 10 > "$RUNNER_TEMP/part-$n" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/part-*
+          [[ "$(cat "$RUNNER_TEMP"/part-* | grep -c '^END 10 of 10')" == 4 ]]
+  early:
+    name: limits emptied ahead of their dates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - run: cd workers/watch && node --max-old-space-size=3500 tests/claude-early.ts
