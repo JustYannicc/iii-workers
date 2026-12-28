@@ -1,4 +1,4 @@
-name: Settled is named among the reserved keys
+name: The settled event follows what the list counts
 on:
   push:
     branches: ["proof/**"]
@@ -10,7 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { pr: 3426, at: 9dd7443d42152367be0c23e8c083b09772ae3bcf, crate: session-manager, what: tests }
+          - { pr: 3426, at: d312b94130c80b12b8819e8f227af24b724af154, crate: session-manager, what: clippy }
+          - { pr: 3426, at: d312b94130c80b12b8819e8f227af24b724af154, crate: session-manager, what: tests }
     name: "${{ matrix.pr }}: ${{ matrix.crate }}, ${{ matrix.what }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
