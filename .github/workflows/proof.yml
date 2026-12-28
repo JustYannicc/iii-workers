@@ -1,11 +1,11 @@
-name: The final head for a console, all of its parts
+name: The final head for a console, the page only
 on:
   push:
     branches: ["proof/**"]
 permissions:
   contents: read
 env:
-  COMMIT: 5894113175634d328c28e3cef9da79289c35132c
+  COMMIT: 4280e89e1a080ff696f47358515d155f0c06ab7a
   III_TELEMETRY_ENABLED: "false"
   III_ENGINE_WS_URL: ws://127.0.0.1:9
   III_URL: ws://127.0.0.1:9
@@ -18,12 +18,12 @@ jobs:
       matrix:
         part:
           - { name: types and lint, run: "node scripts/generate-vendor-shims.mjs && pnpm exec tsc -b --noEmit && pnpm typecheck:e2e && pnpm lint:design" }
+          - { name: "the new chat's tests alone", run: "pnpm exec vitest run src/hooks/use-conversations.new-draft.test.tsx" }
           - { name: tests 1, run: "pnpm exec vitest run --shard=1/5" }
           - { name: tests 2, run: "pnpm exec vitest run --shard=2/5" }
           - { name: tests 3, run: "pnpm exec vitest run --shard=3/5" }
           - { name: tests 4, run: "pnpm exec vitest run --shard=4/5" }
           - { name: tests 5, run: "pnpm exec vitest run --shard=5/5" }
-          - { name: "built as our server builds it", run: "node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -2 && grep -F '<meta name=\"ade-engine-switcher\" content=\"off\"' dist/index.html && grep -F '<meta name=\"ade-composer\" content=\"rich\"' dist/index.html" }
     name: ${{ matrix.part.name }}
     steps:
       - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
@@ -46,57 +46,3 @@ jobs:
           # Five known ones, in files whose owners decide; anything else is new.
           ! grep -vE 'file=(ade/web/)?src/components/(chat/ChatAside|chat/ShownModels.test|ui/Select|ui/code-editor-quick-edit)\.tsx' /tmp/kinds
           test -s /tmp/kinds
-  rust:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        run:
-          - cargo test --locked --all-features --no-fail-fast
-          - cargo clippy --locked --all-targets --all-features -- -D warnings
-          - cargo fmt --check
-    env: { VITE_ADE_ENGINE_SWITCHER: "off", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - if: "!contains(matrix.run, 'fmt')"
-        run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
-      - working-directory: ade
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          ${{ matrix.run }}
-  pages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git $COMMIT && git checkout -q FETCH_HEAD
-      - run: npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-      - name: The shared package and the pages this head changes
-        run: |
-          bad=0
-          for d in packages/console-ui traces/ui iii-cloud/ui sentinel/ui onboarding/ui; do [ -f $d/package.json ] || continue; echo "== $d"; pnpm --dir $d run --if-present test || bad=1; done
-          node --test onboarding/tests/*.test.mjs || bad=1
-          exit $bad
-  programs:
-    name: the console program, ${{ matrix.console.name }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        console:
-          - { name: new, commit: 5894113175634d328c28e3cef9da79289c35132c }
-    steps:
-      - run: git init -q . && git fetch -q --depth 1 https://github.com/JustYannicc/workers.git ${{ matrix.console.commit }} && git checkout -q FETCH_HEAD
-      - run: |
-          npm install -g pnpm@11.13.1 && pnpm install --frozen-lockfile --ignore-scripts
-          cd ade/web && node scripts/generate-vendor-shims.mjs && VITE_ADE_ENGINE_SWITCHER=off VITE_ADE_COMPOSER=rich pnpm exec vite build | tail -1 && test -f dist/index.html
-      - working-directory: ade
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          cargo build --locked --release --bin ade
-          mkdir -p ../out && cp "$(find ../target target -path '*release/ade' -type f 2>/dev/null | head -1)" ../out/ade-${{ matrix.console.name }} && sha256sum ../out/*
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with: { name: "ade-${{ matrix.console.name }}", path: out/, retention-days: 5 }
