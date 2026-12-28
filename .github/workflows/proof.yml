@@ -1,7 +1,7 @@
 name: Schedules beside a chat, on their page, and timers after a sleep
 on:
   push:
-    branches: ["proof/schedules-7"]
+    branches: ["proof/schedules-8"]
 permissions:
   contents: read
 jobs:
@@ -10,11 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: one function cron tests, commit: d93af21d011cddd9ae4c8b7d4afbccdb9db571c3, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
-          - { name: one function cron lint, commit: d93af21d011cddd9ae4c8b7d4afbccdb9db571c3, folder: cron, run: "cargo fmt --all -- --check && cargo clippy --locked --all-targets --all-features -- -D warnings" }
-          - { name: new chat each run page, commit: 93963a3baf4ca27e736168a37d4a3a05ec9f99b9, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: the wait shown page, commit: 88f79bb533b5ea7c0a69666a04bf6cccd0bff692, folder: cron/ui, pages: only, run: "pnpm exec tsc --noEmit && node build.mjs && pnpm exec vitest run" }
-          - { name: the wait shown cron tests, commit: 88f79bb533b5ea7c0a69666a04bf6cccd0bff692, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: five together cron tests, commit: 749f6889917277a375d00db209c010f29dd8178e, folder: cron, also: state, run: "timeout 1500 cargo test --locked --all-features --no-fail-fast" }
+          - { name: five together cron program, commit: 749f6889917277a375d00db209c010f29dd8178e, folder: cron, keep: cron, run: "cargo build --locked --release --bin cron && sha256sum target/release/cron" }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -64,3 +61,7 @@ jobs:
         run: |
           [ "${{ matrix.pages }}" = only ] || rustup show active-toolchain || rustup toolchain install
           ${{ matrix.run }}
+      - name: Keep the program
+        if: matrix.keep != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: { name: "${{ matrix.keep }}", path: "${{ matrix.folder }}/target/release/${{ matrix.keep }}", retention-days: 7, if-no-files-found: error }
